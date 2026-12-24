@@ -27,6 +27,9 @@
       "openfilm/studio": [
         "../packages/openfilm/studio/ui/src/studio/index.ts"
       ],
+      "openfilm/workbench/cut": [
+        "./cut/src/index.tsx"
+      ],
       "openfilm/studio/base": [
         "../packages/openfilm/studio/ui/src/studio/base.ts"
       ],

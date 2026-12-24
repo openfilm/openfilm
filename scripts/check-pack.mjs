@@ -84,7 +84,9 @@ try {
     const dest = join(tmp, name.replace(/[@/]/g, '_'));
     execFileSync('pnpm', ['pack', '--pack-destination', dest], { cwd: pkgDir, stdio: ['ignore', 'ignore', 'inherit'], shell: process.platform === 'win32' });
     const tgz = join(dest, readdirSync(dest).find((f) => f.endsWith('.tgz')));
-    const files = tar(['-tzf', tgz]).trim().split('\n').map((f) => f.replace(/^package\//, ''));
+    // Windows bsdtar terminates each entry with CRLF. Keep file names
+    // byte-for-byte intact apart from the line ending and package prefix.
+    const files = tar(['-tzf', tgz]).split(/\r?\n/).filter(Boolean).map((f) => f.replace(/^package\//, ''));
     const read = (file, encoding = 'utf8') => tar(['-xzOf', tgz, `package/${file}`], encoding);
     const manifest = JSON.parse(read('package.json'));
 

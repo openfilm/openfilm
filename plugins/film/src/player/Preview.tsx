@@ -49,6 +49,7 @@ export type PreviewHandle = {
   play?(anchor: Anchor): void;
   /** Stretches rendered to play in place of the film while it plays (plugins/film/server/preview-cache.mjs); [] none. */
   renders?(list: PreviewRender[]): void;
+  proxyWindows?(list: { path: string; from: number; to: number }[]): void;
   update(film: Film, head?: string): void;
   /** The caption tracks' files read again (one was written) and the moment shown drawn again. */
   captions?(): void;
@@ -214,6 +215,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   onShownRef.current = onShown;
   /* the stretches rendered to play in the film's place: told to each load of the film once it is up */
   const rendered = useRef<PreviewRender[]>([]);
+  const proxyWindows = useRef<{ path: string; from: number; to: number }[]>([]);
   useEffect(() => { onErrorRef.current?.(failed); }, [failed]);
 
   const post = (key: number | undefined, message: object) => {
@@ -349,6 +351,10 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       stillSeek.current = null;
       line.current = { ...anchor };
       tellPlay(key);
+    },
+    proxyWindows(list) {
+      proxyWindows.current = list;
+      for (const key of up.current) post(key, { type: 'proxy-windows', list });
     },
     renders(list) {
       rendered.current = list;
@@ -577,6 +583,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         up.current.add(key);
         post(key, { type: 'vision-preview', options: { mode: effectModeRef.current } });
         if (rendered.current.length) post(key, { type: 'renders', list: rendered.current });
+        if (proxyWindows.current.length) post(key, { type: 'proxy-windows', list: proxyWindows.current });
         /* where its clock is: first by where each clock started, then by pings */
         if (Number(m.origin) > 0) clocks.current.set(key, { offset: performance.timeOrigin - Number(m.origin), rtt: Infinity });
         for (let i = 0; i < CLOCK_PINGS; i++) setTimeout(() => post(key, { type: 'clock', ping: performance.now() }), 40 * i);

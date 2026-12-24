@@ -24,7 +24,7 @@ import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
 import { preconnect } from '@/lib/film-stream';
 import { canRemix, type FilmExample } from '@/lib/film-pages';
-import { inPersonsOrder, isConnector, isInstalled, pluginFileUrl, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
+import { inPersonsOrder, isConnector, isInstalled, pluginFileUrl, pluginHere, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useActionName, useKeyHint } from '@/lib/keymap-store';
 import { comboText } from '@/lib/keymap';
 import { closePlugins, COLLECTION_PAGE, EXAMPLE_PAGE, openExample, openPlugins, openTutorial, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
@@ -40,9 +40,7 @@ import { Publisher } from '../ExamplesGallery';
 import { FilmCard } from './FilmCard';
 import { FilmsPage } from './FilmsPage';
 import type { ContextMenuEntry } from '../ContextMenu';
-import {
-  byOrder, TrustMark, hostOf, useScriptsConsent, inLanguage, SkillMark, SkillPage, useSkillWords,
-} from '../SkillPage';
+import { byOrder, TrustMark, SkillMark, SkillPage } from '../SkillPage';
 import { CATEGORIES, categoryOfSkill, type Category } from '@/lib/plugin-profile';
 import { Meter } from './PluginProfile';
 import { AssetsGallery, AssetsPlace, AudioRows, KindPlace, MakerPacks, PackCard, packsApart, type AssetPick, type AssetSet, type AssetsHands } from './CommunityAssets';
@@ -68,7 +66,8 @@ import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
 
-export { PLUGIN_ICONS } from '../WorkbenchMark';
+import { inLanguage, usePluginWords, useSkillWords } from '../PluginWords';
+import { hostOf, useScriptsConsent } from '../scripts-consent';
 import { WorkbenchMark } from '../WorkbenchMark';
 import { AppIcon } from '../AppIcon';
 import { AddConnectorDialog, ConnectorActions, ConnectorBody, ConnectorKeyDialog, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
@@ -102,30 +101,7 @@ import { licenseNote } from './AssetDetail';
 import { Toast, useToast } from '../Toast';
 import { useCommunityIndexEra } from '@/lib/community-live';
 
-/** A plugin as people see it: its title and summary in the language shown, else its id. */
-export function usePluginWords() {
-  const lang = useLanguage();
-  return (plugin: Pick<Plugin, 'id' | 'title' | 'summary'>) => ({ title: inLanguage(plugin.title, lang) ?? plugin.id, summary: inLanguage(plugin.summary, lang) ?? '' });
-}
-
 const Beta = Badge;
-
-/** What a plugin does (its `details`), a line each: when to use it, how, and so on, each line's lead a shade brighter, to find at a glance. */
-export function PluginDetails({ text, className = '', small = false }: { text: string; className?: string; small?: boolean }) {
-  return (
-    <div className={className}>
-      {text.split('\n').map((line) => {
-        const lead = /^(.{1,24}?[：:])\s*(.+)$/.exec(line);
-        return (
-          <p key={line} className={small ? 'mt-1.5 text-[12.5px] leading-[19px] text-[var(--text-muted)]' : 'mt-2 text-[14px] leading-[21px] text-[var(--text-muted)]'}>
-            {lead ? <><span className="font-medium text-[var(--text)]">{lead[1]}</span> {lead[2]}</> : line}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
 
 /** A page asked for of one of OpenFilm's own plugins: `plugin:<id>` (anything else names a skill). */
 export const PLUGIN_PAGE = 'plugin:';
@@ -382,7 +358,12 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     .filter((g) => g.skills.length);
 
   /* a plugin with a workbench turned on: where it now is said, with the way to show it */
-  const workbenchOn = (plugin: Plugin) => { if (plugin.workbench) onWorkbenchOn?.(plugin); };
+  const workbenchOn = (plugin: Plugin) => { if (plugin.workbench && pluginHere(plugin)) onWorkbenchOn?.(plugin); };
+  const showEditor = (plugin: Plugin) => plugin.workbench && pluginHere(plugin) && onShowWorkbench ? () => onShowWorkbench(plugin) : undefined;
+  const editorNotice = (plugin: Plugin) => {
+    const run = showEditor(plugin);
+    return run ? { label: t('assetDrawer.workbenchOpen'), run } : undefined;
+  };
   /* one of OpenFilm's own plugins: its skills go on and off with it, so what was last seen of them is let go and read again */
   const turnPlugin = (plugin: Plugin, on: boolean) => {
     setError(null);
@@ -392,8 +373,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       if (getting && plugin.commandLine) {
         const tried = tryOwn(plugin);
         consent.told(t('assetDrawer.installedSkill').replace('{name}', pluginWords(plugin).title), tried ? { label: t('gallery.tryNow'), run: tried } : undefined);
-      } else if (getting) consent.told(t('assetDrawer.installedEditor').replace('{name}', pluginWords(plugin).title),
-        plugin.workbench && onShowWorkbench ? { label: t('assetDrawer.workbenchOpen'), run: () => onShowWorkbench(plugin) } : undefined);
+      } else if (getting) consent.told(t('assetDrawer.installedEditor').replace('{name}', pluginWords(plugin).title), editorNotice(plugin));
       else if (on) workbenchOn(plugin);
       forgetSeenSkills();
       return sourcesApi.skills(projectId).then(setSkills);
@@ -443,7 +423,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   };
   /* installed from Discover's list, as its page installs it: it stays there, said installed */
   const [installing, setInstalling] = React.useState<string | null>(null);
-  /* one made by someone else that brings scripts: asked before it is installed (SkillPage useScriptsConsent) */
+  /* one made by someone else that brings scripts: asked before it is installed (scripts-consent) */
   const consent = useScriptsConsent();
   /* the Library's 插件和技能: what updated by itself since the person last looked, said once (知道了 lets it go) */
   const [selfUpdates, setSelfUpdates] = React.useState<SelfUpdate[]>([]);
@@ -456,7 +436,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     if (skill.connector) return;
     const name = words(skill).title;
     const bench = isPlugin(skill) ? pluginOfSkill(skill) : null;
-    if (bench) consent.told(t('assetDrawer.installedEditor').replace('{name}', name), bench.workbench && onShowWorkbench ? { label: t('assetDrawer.workbenchOpen'), run: () => onShowWorkbench(bench) } : undefined);
+    if (bench) consent.told(t('assetDrawer.installedEditor').replace('{name}', name), editorNotice(bench));
     else consent.told(t('assetDrawer.installedSkill').replace('{name}', name), studioHost?.useSkill ? { label: t('gallery.tryNow'), run: () => tryIt(skill) } : undefined);
   };
   /** installed from Discover; whether it was */
@@ -556,7 +536,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   const ownPage = opened?.startsWith(PLUGIN_PAGE) ? own.find((p) => p.id === opened.slice(PLUGIN_PAGE.length)) : undefined;
   if (ownPage) {
     return <>{consent.dialog}<PluginPage plugin={ownPage} counts={pluginCounts(ownPage)} error={error} onBack={() => open(null)}
-      onShow={ownPage.workbench && onShowWorkbench ? () => onShowWorkbench(ownPage) : undefined}
+      onShow={showEditor(ownPage)}
       related={related(relatedFor({ plugin: ownPage }))} onTry={tryOwn(ownPage)}
       onTurn={ownPage.soon ? undefined : (on) => turnPlugin(ownPage, on)} onRemove={ownPage.builtIn || !isInstalled(ownPage) ? undefined : () => dropPlugin(ownPage)}
       {...(ownPage.mcpServers && connectorStates ? { connector: { state: isInstalled(ownPage) ? connectorStates.get(connectorIdOf(ownPage)) : undefined, onGet: () => getConnector(ownPage) } } : {})} /></>;
@@ -584,7 +564,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
         <SkillPage key={page.uid} skill={page} {...(copy ? { copy } : {})} setSkills={setSkills} projectId={projectId} onBack={() => open(from)} onAuthor={(owner) => showPluginsLine(`author:${owner}`)}
           onSkill={(uid) => open(uid)} opensReplaced={page !== asked}
           onOn={() => { if (isPlugin(here)) workbenchOn(pluginOfSkill(here)); }} {...(studioHost?.useSkill ? { onTry: tryIt } : {})}
-          onShow={isPlugin(here) && pluginOfSkill(here).workbench && onShowWorkbench ? () => onShowWorkbench(pluginOfSkill(here)) : undefined}
+          onShow={isPlugin(here) ? showEditor(pluginOfSkill(here)) : undefined}
           related={page.source === 'official' && !page.core ? related(relatedFor({ skill: page })) : undefined} />
       </div>
     );
@@ -722,7 +702,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
      Turn on when it is off; Update when the Community has a newer one; with nothing left to do, said installed */
   const step = (text: string, title: string, run: () => void, o: { busy?: boolean; disabled?: boolean } = {}) =>
     <AddButton label={`${text} ${title}`} text={text} onClick={run} busy={Boolean(o.busy)} disabled={Boolean(o.disabled)} />;
-  const openBench = (plugin: Plugin, title: string) => (plugin.workbench && onShowWorkbench ? step(t('assetDrawer.workbenchOpen'), title, () => onShowWorkbench(plugin)) : <StateMark />);
+  const openBench = (plugin: Plugin, title: string) => {
+    const run = showEditor(plugin);
+    return run ? step(t('assetDrawer.workbenchOpen'), title, run) : <StateMark />;
+  };
   /* one of OpenFilm's own plugins' next step: Install; once here, Open (an editor), Connect (a connector) or Try now (a
      connector through a company's command line); Turn on when off */
   const pluginAction = (p: Plugin, title: string) => (p.soon ? <SoonMark />
@@ -1040,7 +1023,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const theirConnectors = listed.filter((k) => k.connector);
     const skillOf = new Map(theirBenches.map((k) => [k.uid, k]));
     /* the workbenches, in the order the top right shows them; the connectors apart, with the agents' own (no place up there) */
-    const benchList = inPersonsOrder([...ownPlugins.filter((p) => isInstalled(p) && !isConnector(p)), ...theirBenches.map(pluginOfSkill)], benchOrder);
+    const benchList = inPersonsOrder([...ownPlugins.filter((p) => isInstalled(p) && !isConnector(p)), ...theirBenches.map(pluginOfSkill).filter(pluginHere)], benchOrder);
     const connectorRows = [...ownPlugins.filter((p) => isInstalled(p) && isConnector(p)).map((p): GroupItem => {
       const { title, summary } = pluginWords(p);
       /* connected or not is said of one the app connects; through a company's command line, there is nothing here to connect */

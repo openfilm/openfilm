@@ -206,7 +206,7 @@ export function watchFolder(root, send, { watch: watchFiles = watchTree, follows
      read reports only what it missed */
   let heard = new Set();
   let heardAll = false;
-  const close = watchFiles(root, (name) => {
+  const changed = (/** @type {string | null} */ name) => {
     if (closed || gone) return;
     if (name) heard.add(name); else heardAll = true;
     if (!name) { pendingFiles = true; for (const f of followed) f.pending = true; paths = null; }
@@ -218,7 +218,8 @@ export function watchFolder(root, send, { watch: watchFiles = watchTree, follows
       else { pendingFiles = true; paths?.add(rel); }
     }
     schedule();
-  });
+  };
+  let close = watchFiles(root, changed);
   /* The folder gone, a file followed gone or back, or a write the native watcher did not report. */
   const presence = setInterval(() => {
     if (closed || gone) return;
@@ -262,7 +263,19 @@ export function watchFolder(root, send, { watch: watchFiles = watchTree, follows
     scanTimer.unref();
   };
   void scan();
-  return () => { closed = true; clearInterval(presence); if (timer) clearTimeout(timer); if (scanTimer) clearTimeout(scanTimer); close(); };
+  const stop = () => { closed = true; clearInterval(presence); if (timer) clearTimeout(timer); if (scanTimer) clearTimeout(scanTimer); close(); };
+  // Windows can rename a watched directory but refuses to rename its parent.
+  // Keep subscriptions and pending edits while the native handle is released.
+  stop.pause = () => {
+    close();
+    close = () => {};
+    return () => {
+      if (closed) return;
+      close = watchFiles(root, changed);
+      changed(null);
+    };
+  };
+  return stop;
 }
 
 /**
@@ -316,7 +329,7 @@ export function watchTree(root, onChange, native = process.platform === 'darwin'
  */
 export function createWatchers({ onChange, follows = () => [], scanMs } = {}) {
   /** @typedef {{ root: string, listener: (e: FolderEvent) => void }} Subscription */
-  /** @type {Map<string, { close: () => void, listeners: Set<Subscription> }>} */
+  /** @type {Map<string, { close: ReturnType<typeof watchFolder>, listeners: Set<Subscription> }>} */
   const byRoot = new Map();
   /** @param {string} root @param {Set<Subscription>} listeners */
   const start = (root, listeners) => ({ listeners, close: watchFolder(root, (e) => { onChange?.(root, e); for (const { listener } of listeners) listener(e); }, { follows: follows(), scanMs }) });
@@ -336,6 +349,12 @@ export function createWatchers({ onChange, follows = () => [], scanMs } = {}) {
         current.listeners.delete(subscription);
         if (!current.listeners.size) { current.close(); byRoot.delete(subscription.root); }
       };
+    },
+    /** Release open parts before moving their parent. Restore on failure unless the page has closed.
+     * @param {string[]} roots */
+    pause(roots) {
+      const restore = [...new Set(roots)].map(root => byRoot.get(root)?.close.pause());
+      return () => { for (const resume of restore.splice(0)) resume?.(); };
     },
     /** A renamed folder: keep its pages subscribed, but watch and read the new path. */
     move(/** @type {string} */ from, /** @type {string} */ to) {

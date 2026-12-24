@@ -1156,3 +1156,158 @@ test("a camera that leaves its surface between two draws keeps its picture until
   settlePreviews();
   assert.equal(page.previewKept(), false);
 });
+
+test("playback stages only continuing cameras and reuses their matching cut frame", async (t) => {
+  const page = await stage(t, 4, new Host());
+  const { clips, rest, rollPreviews, cuePreviews, resumePlayer, place } = page;
+  const [leaving, ...on] = clips;
+  leaving.span.to = 0.52;
+  await rest(9, true);
+  assert.ok(await cuePreviews());
+  assert.ok(clips.every((c) => page.parked(c)));
+  for (const i of [9, 10, 11]) {
+    assert.equal(rollPreviews(() => at(i), 0).size, 4);
+    assert.deepEqual(
+      clips.filter((c) => !page.parked(c)),
+      on.slice(0, i - 8)
+    );
+    const c = on[i - 9];
+    assert.equal(c.el.currentTime, leaving.span.to);
+    c.el.settle();
+    await turn();
+    assert.deepEqual(clips.map(place), Array(4).fill(i));
+  }
+  assert.equal(page.previewStats().scenePrewarmed, 3);
+  assert.equal(
+    rollPreviews((c) => (c === leaving ? null : at(13)), 0),
+    undefined
+  );
+  // Same VFR packet, slightly later clock. A second currentTime assignment
+  // would start a new seek in each player and hold back this entire cut.
+  assert.ok(resumePlayer(on[0], at(13), (c) => c !== leaving));
+  assert.equal(page.previewStats().sceneWarmHits, 3);
+  assert.ok(on.every((c) => !c.el.seeking));
+  assert.equal(leaving.el.src, "");
+  await page.refreshed();
+  assert.deepEqual(on.map(place), [13, 13, 13]);
+});
+
+test("a jump or edit cannot inherit the wrong prewarmed picture", async (t) => {
+  for (const action of ["jump", "edit", "seek"])
+    await t.test(action, async (t) => {
+      const page = await stage(t, 4, new Host());
+      const { clips, rest, rollPreviews, cuePreviews, resumePlayer } = page;
+      const [leaving, first] = clips;
+      leaving.span.to = 0.52;
+      await rest(9, true);
+      assert.ok(await cuePreviews());
+      assert.equal(rollPreviews(() => at(9), 0).size, 4);
+      assert.ok(!page.parked(first));
+      first.el.settle();
+      if (action === "edit") {
+        assert.ok(page.invalidateComposite(first));
+        assert.ok(clips.every(page.parked));
+      } else if (action === "seek") {
+        await rest(3, true);
+        assert.ok(clips.every(page.parked));
+        assert.deepEqual(clips.map(page.place), [3, 3, 3, 3]);
+      } else {
+        assert.equal(
+          resumePlayer(first, at(16), (c) => c !== leaving),
+          false
+        );
+        assert.equal(first.el.currentTime, at(16));
+        assert.equal(first.el.seeking, true);
+      }
+      assert.equal(page.previewStats().sceneWarmHits, 0);
+    });
+});
+
+test("a common trim does not open a second pool of parked players", async (t) => {
+  const page = await stage(t, 4, new Host());
+  for (const c of page.clips) c.span.to = 0.52;
+  await page.rest(9, true);
+  assert.ok(await page.cuePreviews());
+  assert.equal(page.rollPreviews(() => at(10), 0).size, 4);
+  assert.ok(page.clips.every(page.parked));
+  assert.equal(page.previewStats().scenePrewarmed, 0);
+});
+
+test("a complete same-layout camera replacement switches in a single presentation", async (t) => {
+  const page = await stage(t, 5, new Host());
+  const { clips, rest, previewSurface, place } = page;
+  const [incoming, ...before] = clips;
+  incoming.shown = false;
+  await rest(9, true);
+  const old = previewSurface(before[0]);
+  assert.equal(new Set(before.map(previewSurface)).size, 1);
+  const outgoing = before.at(-1);
+  incoming.el.css.zIndex = outgoing.el.css.zIndex;
+  incoming.shown = true;
+  outgoing.shown = false;
+  const after = clips.slice(0, -1);
+  const on = new Set(after.map((c) => c.el));
+  const targets = new Map(after.map((c) => [c, at(12)]));
+  const drawn = await page.seekPreviews(
+    targets,
+    () => true,
+    0,
+    true,
+    false,
+    on
+  );
+  assert.equal(drawn.size, 4);
+  assert.equal(page.previewStats().sceneSwitches, 1);
+  assert.equal(new Set(after.map(previewSurface)).size, 1);
+  assert.deepEqual(after.map(place), [12, 12, 12, 12]);
+  assert.ok(old.gone);
+  assert.equal(page.previewKept(), false);
+  assert.ok(page.parked(outgoing));
+});
+
+test("a visible scrub proxy releases only its own kept surface while the player is stale", async (t) => {
+  const page = await stage(t, 6);
+  const {
+    clips,
+    rest,
+    previewSurface,
+    leavePreview,
+    settlePreviews,
+    outdated,
+  } = page;
+  await rest(9);
+  const surfaces = clips.map(previewSurface);
+  for (const c of clips) leavePreview(c);
+  assert.ok(clips.every(outdated));
+  clips[0].el.setAttribute("data-film-scrub-source", "");
+  settlePreviews();
+  await page.refreshed();
+  assert.ok(surfaces[0].gone);
+  assert.ok(surfaces.slice(1).every((v) => !v.gone));
+  assert.ok(clips.every(outdated));
+  for (const c of clips.slice(1)) {
+    c.el.setAttribute("data-film-scrub-source", "");
+    settlePreviews(c);
+  }
+  await page.refreshed();
+  assert.ok(surfaces.every((v) => v.gone));
+  assert.ok(clips.every(outdated));
+  assert.equal(page.previewKept(), false);
+});
+
+test("a prewarmed clock without the matching decoded picture still reseeks", async (t) => {
+  const page = await stage(t, 4, new Host());
+  const [leaving, first] = page.clips;
+  leaving.span.to = 0.52;
+  await page.rest(9, true);
+  assert.ok(await page.cuePreviews());
+  assert.equal(page.rollPreviews(() => at(9), 0).size, 4);
+  first.el.settle();
+  first.el.picture = 12;
+  assert.equal(
+    page.resumePlayer(first, at(13), (c) => c !== leaving),
+    false
+  );
+  assert.equal(first.el.seeking, true);
+  assert.equal(page.previewStats().sceneWarmHits, 0);
+});

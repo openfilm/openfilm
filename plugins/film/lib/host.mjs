@@ -85,7 +85,7 @@ const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/w
 const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'));
 /* the film's own modules a page loads beside the timeline: its video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['scrub-window.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs']);
 let captionText = null;
 /** The text component's @font-face and @keyframes rules; its fonts are served beside them (`__film/fonts/…`, as the rules say). */
@@ -299,7 +299,9 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
           return packets.read(file, query.get('identity'), Number(frame), stop.signal, Number(skip),
             through == null ? undefined : Number(through));
         }
-        return packets.describe(file, stop.signal);
+        const frame = query?.get('frame');
+        if (frame != null && (!/^\d{1,5}$/.test(frame) || query.getAll('frame').length !== 1)) return null;
+        return packets.describe(file, stop.signal, frame == null ? undefined : Number(frame));
       }, data => {
         res.off('close',cancel);
         if (samples) {
@@ -899,6 +901,8 @@ export class FilmPage {
       if (networkUse?.pngs && r.status() === 200 && r.request().resourceType() === 'image'
           && r.url().startsWith(origin + '/') && /\.png$/i.test(r.url()) && pngs.size < 128) pngs.add(r.url());
       if (r.status() < 400 || r.url().endsWith('/favicon.ico')) return;
+      // Optional repairs have an original sound to fall back to. A missing original is still fatal.
+      if (r.request().method() === 'HEAD' && r.request().headers()['x-openfilm-repair'] === 'optional') return;
       let missingPath;
       if (r.status() === 404 && r.url().startsWith(origin + '/')) {
         try { missingPath = decodeURIComponent(new URL(r.url()).pathname.slice(1)); } catch { /* malformed URL escape */ }

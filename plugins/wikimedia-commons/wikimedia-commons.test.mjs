@@ -1,6 +1,6 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -119,9 +119,15 @@ test('nothing found says what the search wants; a search that is busy is asked a
 
 test('clips: the tallest file that plays, no taller than Full HD and not too large, written to disk as it comes', async (t) => {
   /* this test's own temporary folder, to see what is left in it */
-  const { TMPDIR } = process.env;
-  const kept = process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'of-commons-'));
-  t.after(() => { if (TMPDIR === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = TMPDIR; });
+  const key = process.platform === 'win32' ? 'TEMP' : 'TMPDIR';
+  const original = process.env[key];
+  const kept = mkdtempSync(join(tmpdir(), 'of-commons-'));
+  process.env[key] = kept;
+  t.after(() => {
+    if (original === undefined) delete process.env[key];
+    else process.env[key] = original;
+    rmSync(kept, { recursive: true, force: true });
+  });
   const film = (index, name, info) => ({ index, title: `File:${name}.webm`, videoinfo: [{ url: `${base}/files/${name}.webm`, mime: 'video/webm', width: 3840, height: 2160, size: 900e6, duration: 20.02,
     descriptionurl: `https://commons.wikimedia.org/wiki/File:${name}.webm`, extmetadata: meta('by', 'Dee'), ...info }] });
   const files = (name) => [

@@ -32,12 +32,15 @@ async function readMeta(/** @type {string} */ dir) {
   try { return JSON.parse(await readFile(join(dir, META), 'utf8')); } catch { return null; }
 }
 
+/* The first path is the cover. Keep it the same when the system language changes. */
+const coverOrder = new Intl.Collator('en');
+
 /** The media files under a folder, any depth (its hidden ones left out), by their paths from it. */
 async function filesUnder(/** @type {string} */ dir, rel = '') {
   /** @type {string[]} */
   const found = [];
   const entries = await readdir(join(dir, rel), { withFileTypes: true }).catch(() => []);
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of entries.sort((a, b) => coverOrder.compare(a.name, b.name))) {
     if (entry.name.startsWith('.')) continue;
     const path = rel ? `${rel}/${entry.name}` : entry.name;
     if (entry.isDirectory()) found.push(...await filesUnder(dir, path));

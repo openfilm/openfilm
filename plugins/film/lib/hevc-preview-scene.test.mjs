@@ -311,3 +311,74 @@ test("an unpublished composite sink releases its pending frame even if loadstart
   assert.equal(disposed, 1);
   assert.equal(engine.active, undefined);
 });
+
+test("structural reuse checks live styles, active clips and synchronous edits", () => {
+  const { batch, body, element, label } = scene();
+  const view = body.ownerDocument.defaultView;
+  let notify;
+  const pending = [];
+  view.MutationObserver = class {
+    constructor(callback) {
+      notify = callback;
+    }
+    observe(el, options) {
+      assert.equal(el, body);
+      assert.ok(options.childList && options.subtree);
+    }
+    takeRecords() {
+      return pending.splice(0);
+    }
+  };
+  const section = label.parentElement;
+  const next = element("video", section, {
+    visibility: "hidden",
+    zIndex: "1",
+    position: "absolute",
+  });
+  let reads = 0;
+  view.getComputedStyle = (el) => {
+    if (el === next) reads++;
+    return el.css;
+  };
+  assert.ok(scenePlan(batch));
+  assert.equal(scenePlan(batch, new Set([next])), null);
+  next.css.visibility = "visible";
+  assert.equal(scenePlan(batch), null);
+  next.css.visibility = "hidden";
+  section.css.display = "block";
+  assert.equal(scenePlan(batch), null);
+  section.css.display = "contents";
+  pending.push({ target: label }); // e.g. nested caption text
+  assert.ok(scenePlan(batch));
+  assert.equal(reads, 1);
+  element("div", section, { zIndex: "2", position: "absolute" });
+  pending.push({ target: section });
+  assert.equal(scenePlan(batch), null);
+  section.children.pop();
+  notify([{ target: section }]);
+  assert.ok(scenePlan(batch));
+  const extra = element("video", body, { visibility: "visible" });
+  let composite = true;
+  extra.hasAttribute = () => composite;
+  pending.push({ target: body });
+  assert.ok(scenePlan(batch));
+  composite = false;
+  assert.equal(scenePlan(batch), null);
+});
+
+test("an atomic switch rejects even a higher active camera missing from the batch", () => {
+  const { batch, element } = scene();
+  const track = batch[0][0].c.el.parentElement;
+  const extra = element("video", track, {
+    visibility: "hidden",
+    zIndex: "99",
+    position: "absolute",
+  });
+  const on = new Set(batch.map(([lane]) => lane.c.el));
+  assert.ok(scenePlan(batch, on, true));
+  on.add(extra);
+  assert.ok(scenePlan(batch, on));
+  assert.equal(scenePlan(batch, on, true), null);
+  on.clear();
+  assert.equal(scenePlan(batch, on, true), null);
+});

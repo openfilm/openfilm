@@ -4,7 +4,7 @@
  * (which shows the change at once, before the server has written it) apply, so the two never disagree. Pure: no file,
  * no clock, nothing but the film's value.
  */
-import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, kindOf, levelAt } from '../lib/film-doc.mjs';
+import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, isAudioRepair, kindOf, levelAt } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
 
@@ -297,6 +297,12 @@ export function applyOps(value, ops) {
   if (ops.every((op) => op.op === 'track-layout')) return value;
   /* After the whole edit, so every operation in it names tracks as the ones before it left them. */
   dropEmptyTracks(value);
+  /* A repair belongs to just one recording and stream. Replacing either drops the old binding. */
+  for (const track of value.tracks) for (const clip of track.clips) {
+    if (Array.isArray(clip.overrides) && clip.overrides.some(o => o?.audioRepair) && !audioRepairOf(clip)) {
+      setField(clip, 'audioRepair', null);
+    }
+  }
   fitFades(value);
   fitClipLengths(value);
   ownMotion(value);
@@ -544,7 +550,7 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     else raw.at = v;
     return;
   }
-  if (prop === 'fade' || prop === 'volumeKeys') {
+  if (prop === 'fade' || prop === 'volumeKeys' || prop === 'voiceClean' || prop === 'audioRepair') {
     /* the clip's own entry of its overrides (the one without `at`): first, and gone when it holds nothing. It keeps
        the clip's fades and its volume over its time, each written apart */
     const all = Array.isArray(raw.overrides) ? /** @type {Record<string, unknown>[]} */ (raw.overrides) : [];
@@ -552,14 +558,27 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     const list = all.filter((o) => o?.at !== undefined);
     let fade = /** @type {unknown} */ (was?.fade);
     let volume = /** @type {unknown} */ (was?.volume);
+    let voiceClean = was?.voiceClean;
+    let audioRepair = was?.audioRepair;
     if (prop === 'fade') {
       if (v !== null && !(Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0))) {
         throw new EditError('fade has to be [in, out]: seconds, 0 or more', 'invalid');
       }
       const next = v === null ? null : [round(/** @type {number[]} */ (v)[0]), round(/** @type {number[]} */ (v)[1])];
       fade = next && (next[0] > 0 || next[1] > 0) ? next : undefined;
+    } else if (prop === 'voiceClean') {
+      if (v !== null && !(typeof v === 'number' && v >= 0 && v <= 1)) throw new EditError('voiceClean must be between 0 and 1', 'invalid');
+      voiceClean = v || undefined;
+    } else if (prop === 'audioRepair') {
+      if (v !== null && (!isAudioRepair(v) || !['sound', 'video'].includes(kindOf(clip) ?? ''))) {
+        throw new EditError('audioRepair needs a project WAV tied to a sound or video clip', 'invalid');
+      }
+      if (v && (v.source !== clip.src || v.stream !== (clip.stream ?? 1))) {
+        throw new EditError('The audio source changed before the repair finished.', 'conflict');
+      }
+      audioRepair = v ?? undefined;
     } else volume = volumeKeysValue(v);
-    const own = { ...(fade !== undefined ? { fade } : {}), ...(volume !== undefined ? { volume } : {}) };
+    const own = { ...(fade !== undefined ? { fade } : {}), ...(volume !== undefined ? { volume } : {}), ...(voiceClean ? { voiceClean } : {}), ...(audioRepair ? { audioRepair } : {}) };
     if (Object.keys(own).length) list.unshift(own);
     if (list.length) raw.overrides = list;
     else delete raw.overrides;
@@ -591,7 +610,7 @@ function setReverse(/** @type {Clip} */ clip, /** @type {unknown} */ value) {
     delete clip.reverse;
     return;
   }
-  if (value !== true || kindOf(/** @type {{src: string, sound?: true}} */ (clip)) !== 'video') {
+  if (value !== true || clipKind(clip.src) !== 'video') {
     throw new EditError('reverse is available on video clips', 'invalid');
   }
   clip.reverse = true;

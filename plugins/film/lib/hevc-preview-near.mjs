@@ -5,6 +5,20 @@ const MAX_EXTRA = 4;
 const MAX_SPAN = 12 * 1024 ** 2;
 const MAX_AHEAD_US = 250000;
 
+// Return the display rank, not the decode id. Searching order.indexOf
+// for each camera made a one-frame step cost more near the end of a film.
+export function displayPosition(index, time) {
+  const { order, packets } = index;
+  let lo = 0,
+    hi = order.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (packets[order[mid]].pts <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
 // A CRA may already have been decoded for the previous GOP's leading
 // B pictures. Only the immediately following, self-contained RAP qualifies.
 export function nextAccess(packets, start, key) {
@@ -87,10 +101,14 @@ export function nearFrames(batch, goal, from, packetFor, allow, fallback) {
     const id = packetFor(index, goal);
     const p = index.packets[id];
     if (id < 0 || !p?.seek?.length || p.seek.length > 120) return fallback;
-    const at = index.order.indexOf(id);
+    const at = displayPosition(index, goal);
     // Use actual presentation neighbours, including on a reversal. A jump
     // across multiple pictures must not trigger a dense speculative burst.
-    if (at < 0 || index.packets[index.order[at - direction]]?.pts !== from)
+    if (
+      at < 0 ||
+      index.order[at] !== id ||
+      index.packets[index.order[at - direction]]?.pts !== from
+    )
       return fallback;
     const rap = p.seek[0];
     const row = {

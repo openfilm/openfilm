@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -173,6 +173,74 @@ test('from another disk, a removal that fails after a good copy keeps the copy a
 /* ── Windows: the Recycle Bin itself, or a stand-in for its PowerShell elsewhere ── */
 
 const win = process.platform === 'win32';
+
+/** A local Windows move with the system Recycle Bin completely out of the path. */
+function customTrash(t, attempt) {
+  const root = mkdtempSync(join(tmpdir(), 'of-cover-trash-'));
+  const dir = join(root, 'trash');
+  const old = process.env.OPENFILM_TRASH_DIR;
+  process.env.OPENFILM_TRASH_DIR = dir;
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => { attempt(from, to, rename); rename(from, to); };
+  syncBuiltinESMExports();
+  t.after(() => {
+    fs.renameSync = rename;
+    syncBuiltinESMExports();
+    if (old === undefined) delete process.env.OPENFILM_TRASH_DIR;
+    else process.env.OPENFILM_TRASH_DIR = old;
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  return { root, dir };
+}
+
+if (win) test('a cover held briefly moves to a custom trash folder without losing a concurrent cover of the same name', async t => {
+  const locks = ['EPERM', 'EACCES', 'EBUSY'];
+  const { root, dir } = customTrash(t, from => {
+    if (from === first && locks.length) throw Object.assign(new Error('locked'), { code: locks.shift() });
+  });
+  const first = join(root, 'one', 'landscape');
+  const second = join(root, 'two', 'landscape');
+  for (const folder of [first, second]) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'film.html'), folder);
+  }
+  await Promise.all([recycle(first, 'folder'), recycle(second, 'folder')]);
+  assert.deepEqual(locks, []);
+  assert.deepEqual(readdirSync(dir).sort(), ['landscape', 'landscape 2']);
+  assert.deepEqual(readdirSync(dir).map(name => readFileSync(join(dir, name, 'film.html'), 'utf8')).sort(), [first, second]);
+  assert.ok(!existsSync(first) && !existsSync(second));
+});
+
+if (win) test('a permanent Windows lock is bounded, preserves its error and releases the name for a later move', async t => {
+  const held = Object.assign(new Error('locked'), { code: 'EPERM' });
+  let attempts = 0;
+  const { root, dir } = customTrash(t, () => { if (++attempts <= 12) throw held; });
+  const file = join(root, 'take.wav');
+  writeFileSync(file, 'recording');
+  await assert.rejects(moveToTrash(file), e => e === held);
+  assert.equal(attempts, 12);
+  assert.equal(readFileSync(file, 'utf8'), 'recording');
+  assert.deepEqual(readdirSync(dir), []);
+  await moveToTrash(file);
+  assert.equal(readFileSync(join(dir, 'take.wav'), 'utf8'), 'recording');
+});
+
+if (win) for (const target of ['source', 'destination']) test(`a Windows trash retry refuses to move a replacement at the ${target}`, async t => {
+  let attempts = 0;
+  const { root, dir } = customTrash(t, (from, to, rename) => {
+    if (++attempts !== 1) return;
+    if (target === 'source') rename(from, join(root, 'original.wav'));
+    writeFileSync(target === 'source' ? from : to, 'other');
+    throw Object.assign(new Error('locked'), { code: 'EPERM' });
+  });
+  const file = join(root, 'take.wav');
+  writeFileSync(file, 'recording');
+  await assert.rejects(moveToTrash(file), e => e.code === (target === 'source' ? 'ESTALE' : 'EEXIST'));
+  assert.equal(attempts, 1);
+  assert.equal(readFileSync(target === 'source' ? join(root, 'original.wav') : file, 'utf8'), 'recording');
+  assert.equal(readFileSync(target === 'source' ? file : join(dir, 'take.wav'), 'utf8'), 'other');
+});
+
 /* the tests that set the Recycle Bin's own settings (HKCU) run only in CI: a run killed before they are put back
    would leave every delete on the developer's drive permanent */
 const ci = win && !!process.env.CI;

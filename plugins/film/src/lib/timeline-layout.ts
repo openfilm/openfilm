@@ -544,6 +544,7 @@ export interface TimelineFilm {
     inMs?: number;
     speed?: number;
     rate?: number;
+    reverse?: boolean;
     gainDb?: number;
     duck?: boolean;
     off?: boolean;
@@ -838,8 +839,9 @@ function soundBlockOf(s: TimelineFilm['sounds'][number]): Block {
     ...(s.clipId ? { clipId: s.clipId } : {}),
     ...(s.off ? { off: true } : {}),
     ...speedOf(s.speed ?? s.rate),
+    ...(s.reverse ? { reverse: true } : {}),
     ...audioExtras(s),
-    ...trimRoom(s.durMs, s.sourceDurMs, s.inMs, s.speed ?? s.rate),
+    ...trimRoom(s.durMs, s.sourceDurMs, s.inMs, s.speed ?? s.rate, s.reverse),
     ...metaFields(s.meta),
   };
 }

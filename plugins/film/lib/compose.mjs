@@ -35,7 +35,7 @@ import { neutralDisplay, nv12Fit, residentDelivery } from './windows-resident.mj
 /** @typedef {import('./windows-filters.mjs').WindowsFilterMode} WindowsFilterMode */
 /** @typedef {import('./windows-filters.mjs').Turn} Turn */
 import { watchPagePlanning } from './host.mjs';
-import { footageFrames, footageTick, framesIn, num } from './direct.mjs';
+import { amdDecoder, footageFrames, footageTick, framesIn, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { acquireNvencSlot, FRAMES_709, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
@@ -248,6 +248,14 @@ export function nv12Footage(stream, own) {
     && stream.pix_fmt === 'yuv420p' && stream.field_order === 'progressive'
     && own.w * own.h >= 3840 * 2160 && own.w % 2 === 0 && own.h % 2 === 0
     && uprightRaster({ ...stream, sample_aspect_ratio: stream.sample_aspect_ratio ?? '1:1' }, own);
+}
+
+/** UHD footage already has its own calibrated surface path.
+ * @param {Layer} layer @param {string} encoder @param {NodeJS.Platform} [platform] */
+export function amfCamera(layer, encoder, platform = process.platform) {
+  return platform === 'win32' && encoder === 'h264_amf' && layer.kind === 'video' &&
+    !!layer.regularAVC && !!layer.pixelSizeVerified && !layer.nv12 && !layer.motion &&
+    layer.look?.kind.codec === 'h264' && layer.own.w % 2 === 0 && layer.own.h % 2 === 0;
 }
 
 /** Replace autorotation only for square, unmirrored UHD Main10 rasters.
@@ -1586,7 +1594,7 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
-  /** @type {{ decoding: string[], surfaces: boolean, cudaFit?: WindowsFilterMode, resident?: NonNullable<ReturnType<typeof residentGraph>> }[]} */
+  /** @type {{ decoding: string[], surfaces: boolean, surfacePlan?: Plan, cudaFit?: WindowsFilterMode, resident?: NonNullable<ReturnType<typeof residentGraph>> }[]} */
   const attempts = chip.length ? [{ decoding: chip, surfaces: false }, { decoding: [], surfaces: false }] : [{ decoding: [], surfaces: false }];
   if (deviceSurfaces(plan, chip)) {
     attempts.unshift({ decoding: chip, surfaces: true });
@@ -1603,11 +1611,18 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
     const resident = residentGraph(plan, size, scale, rate, chip);
     if (resident) attempts.unshift({ decoding: chip, surfaces: true, resident });
   }
+  // A single upright AVC shot with a calibrated look still needs the CPU
+  // colour transform. Decode beside AMF and keep the seek lead on that adapter.
+  if (chip[1] === 'cuda' && plan.pieces.length === 1 && amfCamera(plan.pieces[0].layer, format.video[1])) {
+    const piece = plan.pieces[0];
+    const surfacePlan = { ...plan, pieces: [{ ...piece, layer: { ...piece.layer, nv12: true } }] };
+    attempts.unshift({ decoding: [...amdDecoder], surfaces: true, surfacePlan });
+  }
   let stalledFit = false;
-  for (const { decoding, surfaces, cudaFit, resident } of attempts) {
+  for (const { decoding, surfaces, surfacePlan, cudaFit, resident } of attempts) {
     if (stalledFit && surfaces && !cudaFit) continue;
     const { inputs, graph, surfaceFrames, cudaTurns, cudaScales } = resident ??
-      composeGraph(plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
+      composeGraph(surfacePlan ?? plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
     const pix = resident ? 'setsar=1,' + FRAMES_709 : format.pix;
     if (cudaFit && !cudaTurns && !cudaScales) continue; // The ordinary surface graph follows.
     let cached = null;

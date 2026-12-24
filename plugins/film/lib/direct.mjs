@@ -21,7 +21,7 @@ import { extname, join } from 'node:path';
 import { readVtt, subtitleLayout } from './captions.mjs';
 import { clipFade, clipOutsideRanges, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { resolveClips } from './film-videos.mjs';
-import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
+import { acquireNvencSlot, FRAMES_709, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { guessedColors } from 'openfilm/kernel/seekable';
 import { ffmpegRate, footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { fileOf, kill } from './shared.mjs';
@@ -38,7 +38,7 @@ import { fileOf, kill } from './shared.mjs';
  *   the film's caption tracks that are drawn, each with when its cues are on; `still`: a cue's picture is the same for
  *   as long as it is on (nothing in it moves), so it is drawn once and laid over the footage
  * @typedef {{ stage: { w: number, h: number }, ground: string | null, layers: Layer[], captions: Captions }} Layers
- * @typedef {{ file: string, range: 'tv' | 'pc', matrix: 'bt709' | 'bt601', tone: Tone, fit: 'contain' | 'cover', bars: boolean, want: number, speed: number, frames: number, packetClock?: import('./rate.mjs').PacketClock }
+ * @typedef {{ file: string, source?: Footage, range: 'tv' | 'pc', matrix: 'bt709' | 'bt601', tone: Tone, fit: 'contain' | 'cover', bars: boolean, want: number, speed: number, frames: number, packetClock?: import('./rate.mjs').PacketClock }
  *   | { gap: true, frames: number }} Segment frames of one video in a row (`want`: the file's second its first frame shows), or of the bare stage
  * @typedef {{ key: string, runs: [number, number][], at: number }} Overlay a picture laid over the plan's frames (the caption cues on: `key`
  *   says which), over its frames [a, b) counted from the plan's first, and the film's frame to draw it at
@@ -354,7 +354,7 @@ export function straightPlan(film, a, b, fps, duration) {
     else {
       const t = secondOf(run.first, fps, duration);
       const footage = /** @type {Footage} */ (layer.footage);
-      segments.push({ file: /** @type {string} */ (layer.file), range: footage.range, matrix: footage.matrix, tone: footage.tone, fit: layer.fit,
+      segments.push({ file: /** @type {string} */ (layer.file), source: footage, range: footage.range, matrix: footage.matrix, tone: footage.tone, fit: layer.fit,
         ...(footage.packetClock ? { packetClock: footage.packetClock } : {}), bars: layer.fit === 'contain' && !fills(layer.own, film.stage), want: layer.from + Math.max(0, t - (layer.clockAt ?? layer.at)) * layer.speed, speed: layer.speed, frames });
     }
   };
@@ -564,9 +564,32 @@ export function straightGraph(plan, { size, rate, ground, decoding = [], picture
   return { inputs, graph: chains.join(';'), count: input };
 }
 
+// Select by vendor. The default D3D11 adapter on a hybrid PC can be NVIDIA.
+export const amdDecoder = Object.freeze([
+  '-hwaccel', 'd3d11va', '-init_hw_device', 'd3d11va=amd:,vendor_id=0x1002', '-hwaccel_device', 'amd',
+]);
+
+/** A plain SDR shot can stay on AMD from decode to encode, even when CUDA is
+ * the system's preferred decoder. Only time and metadata filters are allowed.
+ * @param {Plan} plan @param {{ w: number, h: number }} size @param {Rate} rate
+ * @param {{ video: string[], pix: string }} format @param {NodeJS.Platform} [platform] */
+export function amfGraph(plan, size, rate, format, platform = process.platform) {
+  if (platform !== 'win32' || plan.segments.length !== 1 || plan.overlays.length ||
+      format.video[0] !== '-c:v' || format.video[1] !== 'h264_amf' || format.video.includes('-pix_fmt') ||
+      format.pix !== `scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,${FRAMES_709}`) return null;
+  const s = plan.segments[0];
+  if ('gap' in s || s.bars || s.range !== 'tv' || s.matrix !== 'bt709' || s.tone !== 'none' ||
+      s.source?.codec !== 'h264' || s.source.pix !== 'yuv420p' || s.source.srgb ||
+      s.source.w !== size.w || s.source.h !== size.h || size.w % 2 || size.h % 2) return null;
+  const { input, chain } = footageFrames(s.file, s, rate, [...amdDecoder, '-hwaccel_output_format', 'd3d11', '-extra_hw_frames', '8']);
+  return { inputs: input, graph: `${chain(0)},setsar=1,setpts=N/((${ffmpegRate(rate)})*TB),${FRAMES_709}:range=tv[out]` };
+}
+
 /** How many pictures a file holds. @param {string} file @param {AbortSignal} [signal] @returns {Promise<number>} */
 export function framesIn(file, signal) {
-  return new Promise((done, fail) => {
+  let closed = Promise.resolve();
+  /** @type {Promise<number>} */
+  const count = new Promise((done, fail) => {
     if (signal?.aborted) { fail(new Error('cancelled')); return; }
     const proc = execFile('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
       { windowsHide: true }, (error, stdout) => {
@@ -574,9 +597,13 @@ export function framesIn(file, signal) {
         if (signal?.aborted) fail(new Error('cancelled'));
         else done(error ? -1 : parseInt(String(stdout), 10));
       });
+    // An execFile error can precede close. On cancellation the caller must
+    // not release a checkpoint directory with a live child still using it.
+    if (signal && proc.pid) closed = new Promise(resolve => proc.once('close', () => resolve()));
     const stop = () => kill(proc);
     signal?.addEventListener('abort', stop, { once: true });
   });
+  return count.finally(() => closed);
 }
 
 /**
@@ -591,8 +618,11 @@ export async function straight(plan, file, { size, rate, ground, format, picture
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
-  for (const decoding of chip.length ? [chip, []] : [[]]) {
-    const { inputs, graph } = straightGraph(plan, { size, rate, ground, decoding, pictures });
+  const amd = chip[1] === 'cuda' && amfGraph(plan, size, rate, format);
+  const attempts = chip.length ? [chip, []] : [[]];
+  for (const attempt of amd ? [amd, ...attempts] : attempts) {
+    const { inputs, graph } = Array.isArray(attempt)
+      ? straightGraph(plan, { size, rate, ground, decoding: attempt, pictures }) : attempt;
     let cached = null;
     if (repeat) {
       // Caption PNG paths belong to this render. Key them by content; footage retains its path and file identity.
@@ -611,7 +641,7 @@ export async function straight(plan, file, { size, rate, ground, format, picture
     /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
     const release = await acquireNvencSlot(format.video, signal);
     try {
-      await encodeGraph([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate),
+      await encodeGraph([...inputs, '-filter_complex', attempt === amd ? graph : `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate),
         ...format.video, '-map_metadata', '-1', '-map_chapters', '-1', file],
         { signal, timeoutMs: encoderTimeoutMs, onFrames }).finally(release);
       const frames = await framesIn(file, signal);

@@ -227,6 +227,9 @@ export function useProjectFrame(projectId: string, front = true) {
     let before: Record<string, MediaProxy> | null = null;
     const undecoded = new Set<string>();
     const listed = rawListing.files.filter(({ kind }) => kind === 'video');
+    const paths = new Set(listed.map(file => file.path));
+    const focusSources = new Map<string, string>();
+    let published: string | null = null;
     let follow: string | true = true;
     let busy = false, again = false, rescan = false, failures = 0;
     const reported = new Set<string>();
@@ -245,9 +248,20 @@ export function useProjectFrame(projectId: string, front = true) {
         if (!listedPath) try { path = decodeURIComponent(path); } catch { /* as written */ }
         if (listedPath || path) undecoded.add(listedPath ?? path);
       }
+      const focus = navigation.current.front ? wiringStore.get()?.proxyFocus?.().flatMap(([src, at]) => {
+        const path = src.replace(/^(?:\.\/)+/, '');
+        // Remember the film-relative name too. Its page resolves paths relative
+        // to film.html, which need not live in the project root.
+        const local = path.replace(/^(?:\.\.\/)+/, '');
+        const match = paths.has(path) ? path : paths.has(local) ? local : listed.find(file => srcHitsAsset(src, file.path))?.path;
+        if (!match) return [];
+        focusSources.set(match, src);
+        return [[match, at]];
+      }) ?? null : undefined;
       const answer = await fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded: [...undecoded], follow }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded: [...undecoded], follow, focus }),
       }).then((r) => r.ok ? r.json() : null).catch(() => null) as {
+        windows?: { path: string; from: number; to: number }[];
         states?: Record<string, MediaProxy>; checks?: Record<string, PlayCheck>; follow?: string; more?: boolean; playing?: boolean;
       } | null;
       if (!alive) return;
@@ -259,6 +273,13 @@ export function useProjectFrame(projectId: string, front = true) {
       }
       failures = 0;
       follow = answer.follow ?? true;
+      const windows = (answer.windows ?? []).map(w => ({ ...w, path: focusSources.get(w.path) ?? w.path }));
+      const key = JSON.stringify(windows);
+      const wiring = navigation.current.front && wiringStore.get();
+      if (wiring && wiring.proxyWindows && published !== key) {
+        wiring.proxyWindows(windows);
+        published = key;
+      }
       undecoded.clear();
       const states = answer.states ?? {};
       const entries = Object.entries(states);

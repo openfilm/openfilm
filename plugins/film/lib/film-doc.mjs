@@ -104,7 +104,7 @@ const CLIP_FIELDS = {
   page: ['src', 'id', 'at', 'time', 'disabled', 'box', 'speed', 'size', 'class', 'style', 'overrides', 'attrs'],
   video: ['src', 'id', 'at', 'time', 'disabled', 'box', 'volume', 'speed', 'reverse', 'class', 'style', 'overrides', 'attrs'],
   still: ['src', 'id', 'at', 'time', 'disabled', 'box', 'class', 'style', 'overrides', 'attrs'],
-  sound: ['src', 'id', 'sound', 'stream', 'at', 'time', 'disabled', 'volume', 'speed', 'overrides', 'attrs'],
+  sound: ['src', 'id', 'sound', 'stream', 'at', 'time', 'disabled', 'volume', 'speed', 'reverse', 'overrides', 'attrs'],
 };
 /** The most sounds a clip can name in one file (`#track=`). */
 export const STREAMS_MAX = 64;
@@ -112,7 +112,7 @@ export const STREAMS_MAX = 64;
 const KEPT_ATTRIBUTE = /^(alt|title|lang|dir|data-[a-z0-9-]+|aria-[a-z]+)$/;
 /** What a track keeps of its element that says nothing to the film: a name, a class, a description. */
 const KEPT_TRACK_ATTRIBUTE = /^(id|class|title|lang|dir|data-[a-z0-9-]+|aria-[a-z]+)$/;
-const OVERRIDE_FIELDS = ['at', 'n', 't', 's', 'r', 'style', 'lock', 'text', 'runs', 'split', 'fade', 'volume'];
+const OVERRIDE_FIELDS = ['at', 'n', 't', 's', 'r', 'style', 'lock', 'text', 'runs', 'split', 'fade', 'volume', 'voiceClean', 'audioRepair'];
 /** The most points a clip's volume over its time has (its own entry's `volume`). */
 export const VOLUME_KEYS_MAX = 1000;
 /** A stretch of an override's words in a look of its own (its `runs`). */
@@ -171,17 +171,23 @@ function checkOverride(o, where, problems, kind) {
   /* an entry without `at` is the clip's own: its fades, and a video's or a sound's volume over its time */
   if (o.at === undefined) {
     const heard = kind === 'video' || kind === 'sound';
-    unknownKeys(o, heard ? ['fade', 'volume'] : ['fade'], `${where}the clip's own entry (no at) holds ${heard ? 'fade and volume' : 'fade'} only: `, problems);
-    if (o.fade === undefined && (!heard || o.volume === undefined)) {
+    unknownKeys(o, heard ? ['fade', 'volume', 'voiceClean', 'audioRepair'] : ['fade'], `${where}the clip's own entry (no at) holds ${heard ? 'fade, volume, voiceClean and audioRepair' : 'fade'} only: `, problems);
+    if (o.fade === undefined && (!heard || (o.volume === undefined && o.voiceClean === undefined && o.audioRepair === undefined))) {
       problems.push(`${where}the clip's own entry (no at) holds its fades, { "fade": [in, out] }${heard ? ', or its volume over its time, { "volume": [[second of its file, level], …] }' : ''}.`);
       return;
     }
     if (o.fade !== undefined && !pair(o.fade, (v) => isFinite(v) && v >= 0)) problems.push(`${where}fade has to be [in, out]: seconds, 0 or more.`);
     if (heard && o.volume !== undefined) checkVolumeKeys(o.volume, where, problems);
+    if (heard && o.voiceClean !== undefined && !(typeof o.voiceClean === 'number' && o.voiceClean >= 0 && o.voiceClean <= 1)) {
+      problems.push(`${where}voiceClean must be a number from 0 to 1.`);
+    }
+    if (heard && o.audioRepair !== undefined && !isAudioRepair(o.audioRepair)) {
+      problems.push(`${where}audioRepair needs a project WAV, the original source, its stream number and optional settings from 0 to 100.`);
+    }
     return;
   }
   if (kind !== 'page') { problems.push(`${where}at names an element inside a web page; this clip is not one (its own entry has no at: { "fade": [in, out] }).`); return; }
-  unknownKeys(o, OVERRIDE_FIELDS.filter((k) => k !== 'fade' && k !== 'volume'), where, problems);
+  unknownKeys(o, OVERRIDE_FIELDS.filter((k) => !['fade', 'volume', 'voiceClean', 'audioRepair'].includes(k)), where, problems);
   if (typeof o.at !== 'string' || !o.at || o.at.length > 512) problems.push(`${where}at has to be a CSS selector of the element.`);
   if (o.n !== undefined && !(Number.isInteger(o.n) && o.n > 0)) problems.push(`${where}n has to be a whole number from 1.`);
   if (o.t !== undefined && !pair(o.t, isFinite)) problems.push(`${where}t has to be [x, y] in px.`);
@@ -291,6 +297,7 @@ function readClip(raw, where, problems) {
   if (raw.time !== undefined) checkTime(raw.time, at, problems);
   if (raw.disabled !== undefined && raw.disabled !== true) problems.push(`${at}disabled is true, or not written.`);
   if (raw.reverse !== undefined && raw.reverse !== true) problems.push(`${at}reverse is true, or not written.`);
+  if (raw.reverse && kind === 'sound' && clipKind(raw.src) !== 'video') problems.push(`${at}reverse applies to videos only, including their detached sounds.`);
   /* the first sound is the one a file plays without a #track=: written so, it is not written */
   if (raw.stream === 1) { raw = { ...raw }; delete raw.stream; }
   if (raw.stream !== undefined && CLIP_FIELDS[kind].includes('stream') && !(Number.isInteger(raw.stream) && raw.stream >= 1 && raw.stream <= STREAMS_MAX)) {
@@ -646,6 +653,45 @@ export function sourceAt(span, localSec, clip, native) {
 }
 
 /* ── fades ───────────────────────────────────────────────────────────────── */
+
+/** A repair is a full-length WAV beside the original media. A nested film names its media from its own folder. */
+export function isAudioRepair(value) {
+  return isObject(value) && typeof value.src === 'string' && /\.wav$/i.test(value.src)
+    && !/^[\/]|[\\:\x00-\x1f]/.test(value.src) && value.src.replace(/^(\.\.\/)+/, '').split('/').every((p) => p && !p.startsWith('.'))
+    && typeof value.source === 'string' && value.source.length > 0 && value.source !== value.src
+    && Number.isInteger(value.stream) && value.stream >= 1 && value.stream <= STREAMS_MAX
+    && Object.keys(value).every((k) => ['src', 'source', 'stream', 'settings'].includes(k))
+    && (value.settings === undefined || (isObject(value.settings) && Object.entries(value.settings).every(([k, v]) =>
+      ['denoise', 'wind', 'room', 'declip'].includes(k) && isFinite(v) && v >= 0 && v <= 100)));
+}
+
+/** A different file or stream must never inherit the repaired samples of the previous one. */
+export function audioRepairOf(clip) {
+  const repair = Array.isArray(clip?.overrides) && clip.overrides.find(o => o && o.at === undefined)?.audioRepair;
+  return isAudioRepair(repair) && repair.source === clip.src && repair.stream === (clip.stream ?? 1) ? repair : null;
+}
+
+/** Both paths in a repair follow the original when moving clips between timeline folders. */
+export function mapClipSources(clip, move) {
+  const src = move(clip.src);
+  const repair = audioRepairOf(clip);
+  if (!repair) return { ...clip, src };
+  const overrides = clip.overrides.map(o => o.audioRepair === repair
+    ? { ...o, audioRepair: { ...repair, src: move(repair.src), source: src } } : o);
+  return { ...clip, src, overrides };
+}
+
+/** An explicit role wins. A repair inherits the original file's stem instead of that of the generated WAV. */
+export function clipAudio(clip) {
+  const amount = clip.overrides?.find((o) => o.at === undefined)?.voiceClean;
+  const label = clip.attrs?.['data-sound-role'];
+  const role = label === 'ambience' ? 'sfx' : label === 'mixed' ? 'footage' : label;
+  const fallback = audioRepairOf(clip) && (clipKind(clip.src) === 'video' ? 'footage' : soundRole(clip.src));
+  return {
+    ...(['music', 'voice', 'sfx', 'footage'].includes(role) ? { role } : fallback ? { role: fallback } : {}),
+    ...(typeof amount === 'number' && amount > 0 && amount <= 1 ? { chain: [{ name: 'voice-clean', amount }] } : {}),
+  };
+}
 
 /** A clip's fades, `[in, out]` in seconds (its overrides' entry without `at`), or null when it has none. */
 export function clipFade(clip) {
@@ -1042,7 +1088,7 @@ function markup(text) {
 
 /**
  * Rewrite the raw resource attributes and CSS of a film in document order. Preserve the rest byte for byte,
- * including timestamps, track labels and overrides (whose URLs resolve against the embedded page).
+ * including timestamps, track labels and page overrides (whose URLs resolve against the embedded page).
  */
 export function rewriteFilmResources(text, url, css) {
   const marks = markup(text);
@@ -1057,6 +1103,16 @@ export function rewriteFilmResources(text, url, css) {
       if (attr.bare) continue;
       if (attr.name === 'style') replace(attr.valueStart, attr.valueEnd, css);
       else if (['src', 'poster', 'href'].includes(attr.name)) replace(attr.valueStart, attr.valueEnd, url);
+      else if (attr.name === 'overrides' && attr.value.includes('audioRepair')) {
+        let overrides;
+        try { overrides = JSON.parse(attr.value); } catch { continue; }
+        const own = Array.isArray(overrides) && overrides.find(o => o?.at === undefined && isAudioRepair(o?.audioRepair));
+        if (!own) continue;
+        for (const k of ['src', 'source']) own.audioRepair[k] = srcPath(url(srcHref(own.audioRepair[k])));
+        const json = JSON.stringify(overrides);
+        replace(attr.valueStart, attr.valueEnd, () => text[attr.valueStart - 1] === '"'
+          ? escapeAttr(json) : json.replace(/&/g, '&amp;').replace(/'/g, '&#39;'));
+      }
     }
     const inner = marks[i + 1];
     if (mark.name === 'style' && inner?.raw) replace(inner.start, inner.end, css);
@@ -1216,7 +1272,7 @@ function clipOfTag(tag, where, problems) {
     else if (name === 'muted') muted = true;
     else if (name === 'disabled') raw.disabled = true;
     else if (name === 'reverse') {
-      if (kind !== 'video') problems.push(`${where}: reverse applies to videos only.`);
+      if (kind !== 'video' && kind !== 'sound') problems.push(`${where}: reverse applies to videos only.`);
       else if (value && value.toLowerCase() !== 'reverse') problems.push(`${where}: write reverse as a boolean attribute, or omit it.`);
       else raw.reverse = true;
     }

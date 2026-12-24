@@ -12,7 +12,7 @@ import { workbenchTabsKey } from '@/lib/workbench-start';
 import { canOwnWindow, useAway } from '@/lib/workbench-windows';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import type { Plugin } from '@/lib/plugins';
-import { usePluginWords } from './library/PluginsPane';
+import { usePluginWords } from './PluginWords';
 import { PLUGIN_ICONS } from './WorkbenchMark';
 import tabStyles from './ProjectTabs.module.css';
 import styles from './DesktopWorkbenchTabs.module.css';

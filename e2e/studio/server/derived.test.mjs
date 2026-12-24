@@ -2,6 +2,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { renameWithRetry } from '../../../packages/openfilm/src/media-tools.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MediaError, frame, loudness, loudnessOf, mixedWaveform, mixLoudness, peakCounter, poster, probe, probedBefore, roomIn, sceneCuts, soundOf, soundsOfVideoFiles, strip, stripPicture, waveform } from '../../../packages/openfilm/studio/server/derived.mjs';
@@ -360,8 +361,13 @@ test('a folder moved away while something is being made of what is in it stays a
     copyFileSync(join(root, 'assets', 'clip.mp4'), join(here, 'clip.mp4'));
     const making = Promise.allSettled([poster(here, 'clip.mp4'), frame(here, 'clip.mp4', 1900, 320), strip(here, 'clip.mp4'), waveform(here, 'clip.mp4')]);
     await new Promise((done) => { setTimeout(done, after); });
-    renameSync(here, join(home, `away ${after}`));
+    const away = join(home, `away ${after}`);
+    // Windows can deny the directory move while FFmpeg has a child open.
+    // Attempt at the original offset and retry only sharing violations.
+    if (process.platform === 'win32') await renameWithRetry(here, away, undefined, { delayMs: 15 });
+    else renameSync(here, away);
     await making;
+    assert.ok(existsSync(join(away, 'clip.mp4')));
     assert.equal(existsSync(here), false, `moved after ${after} ms`);
   }));
 });

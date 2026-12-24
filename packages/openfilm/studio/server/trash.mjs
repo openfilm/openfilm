@@ -14,11 +14,12 @@
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, renameSync } from 'node:fs';
 import { cp, link, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { renameWithRetry } from '../../src/media-tools.mjs';
 import { HttpError } from './http.mjs';
 
 const run = promisify(execFile);
@@ -107,13 +108,36 @@ export function recycleRefused(name, r) {
   return `${name} cannot go to the Recycle Bin: ${why}. It was left where it is; File Explorer can delete it for good`;
 }
 
+// A pending move still owns its name while a lock clears or a cross-volume copy finishes.
+const moving = new Set();
 /** A name in `dir` that is free: `name`, else `name 2.ext`, `name 3.ext`… */
 function freeName(/** @type {string} */ dir, /** @type {string} */ name) {
   const ext = extname(name);
   const stem = name.slice(0, name.length - ext.length);
   let candidate = name;
-  for (let n = 2; existsSync(join(dir, candidate)); n++) candidate = `${stem} ${n}${ext}`;
+  const taken = (/** @type {string} */ file) => process.platform === 'win32'
+    ? moving.has(file.toLowerCase()) || lstatSync(file, { throwIfNoEntry: false }) : existsSync(file);
+  for (let n = 2; taken(join(dir, candidate)); n++) candidate = `${stem} ${n}${ext}`;
   return candidate;
+}
+
+/** A Windows cover may still be open while its last poster is served. Only the
+ * configured trash directory uses this move. Never replace a name claimed
+ * during a retry, or move an item substituted at the original path.
+ * @param {string} from @param {string} to */
+async function moveOnWindows(from, to) {
+  const original = lstatSync(from, { bigint: true });
+  await renameWithRetry(from, to, undefined, {
+    delayMs: 25, // 12 attempts over 1.65 s
+    rename(source, dest) {
+      const now = lstatSync(source, { bigint: true });
+      if (now.dev !== original.dev || now.ino !== original.ino || now.birthtimeNs !== original.birthtimeNs)
+        throw Object.assign(new Error('The item changed while moving it to the trash'), { code: 'ESTALE' });
+      if (lstatSync(dest, { throwIfNoEntry: false }))
+        throw Object.assign(new Error('An item in the trash already has this name'), { code: 'EEXIST' });
+      renameSync(source, dest);
+    },
+  });
 }
 
 /**
@@ -122,7 +146,11 @@ function freeName(/** @type {string} */ dir, /** @type {string} */ name) {
  * Once `to` is whole a failed removal is `copied`: the item is in the trash, and what is left of the original stays.
  */
 async function moveInto(/** @type {string} */ from, /** @type {string} */ to) {
-  try { await rename(from, to); return; }
+  try {
+    if (process.platform === 'win32') await moveOnWindows(from, to);
+    else await rename(from, to);
+    return;
+  }
   catch (e) { if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EXDEV') throw e; }
   const part = `${to}.part-${randomUUID()}`;
   try {
@@ -142,7 +170,12 @@ export async function moveToTrash(path) {
   if (process.env.OPENFILM_TRASH_DIR) {
     const dir = process.env.OPENFILM_TRASH_DIR;
     await mkdir(dir, { recursive: true });
-    await moveInto(path, join(dir, freeName(dir, basename(path))));
+    const to = join(dir, freeName(dir, basename(path)));
+    if (process.platform !== 'win32') return moveInto(path, to);
+    const key = to.toLowerCase();
+    moving.add(key);
+    try { await moveInto(path, to); }
+    finally { moving.delete(key); }
     return;
   }
   if (process.platform === 'win32') {

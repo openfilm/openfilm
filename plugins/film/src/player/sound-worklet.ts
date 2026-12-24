@@ -8,7 +8,8 @@
  *   many frames. Told `{ start, history }`: at the exact start frame swap to a bus primed off the audio
  *   thread with the previous second of the mix, as an export would have heard it.
  * - `openfilm-clip`: a clip's sound through its chain (clipChain), `processorOptions: { chain, warm }`; `warm` is the
- *   clip's own sound of the second before where it starts playing, when it starts inside the clip. Told 'end': done.
+ *   clip's own sound of the second before where it starts playing, when it starts inside the clip. Told `{ chain }`:
+ *   fade to a new setting, or to the unprocessed sound for an empty chain. Told 'end': done.
  */
 import { Bus, clipChain, type limiterHistory, type Processor, type Step } from 'openfilm/kernel/sound-engine';
 
@@ -79,16 +80,26 @@ class BusProcessor extends AudioWorkletProcessor {
 
 class ClipProcessor extends AudioWorkletProcessor {
   private chain: Processor | null;
+  private pending: Step[] | null = null;
+  private next: Processor | null = null;
+  private fade = 0;
+  private readonly frames = Math.max(1, Math.round(sampleRate * 0.02));
+  private wetL = new Float32Array(128);
+  private wetR = new Float32Array(128);
   private ended = false;
   private silence = new Float32Array(128);
   private right = new Float32Array(128);
 
   constructor(options: AudioWorkletNodeOptions) {
     super();
-    const { chain, warm } = (options.processorOptions ?? {}) as { chain?: Step[]; warm?: [Float32Array, Float32Array] | null };
-    this.chain = clipChain(chain, sampleRate);
+    const { chain, warm, fadeIn } = (options.processorOptions ?? {}) as { chain?: Step[]; warm?: [Float32Array, Float32Array] | null; fadeIn?: boolean };
+    this.chain = fadeIn ? null : clipChain(chain, sampleRate);
+    if (fadeIn && chain) this.pending = chain;
     if (warm && this.chain) this.chain.process(warm[0], warm[1], away(warm[0].length), away(warm[0].length));
-    this.port.onmessage = () => { this.ended = true; };
+    this.port.onmessage = (e: MessageEvent<'end' | { chain: Step[] }>) => {
+      if (e.data === 'end') this.ended = true;
+      else this.pending = e.data.chain;
+    };
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
@@ -101,6 +112,24 @@ class ClipProcessor extends AudioWorkletProcessor {
     const outL = out[0], outR = out[1] ?? this.right.subarray(0, n);
     if (this.chain) this.chain.process(l, r, outL, outR);
     else { outL.set(l); outR.set(r); }
+    /* Coalesce slider changes during a ramp. The following ramp starts exactly where the previous one ended. */
+    if (!this.fade && this.pending) {
+      this.next = clipChain(this.pending, sampleRate);
+      this.pending = null;
+      this.fade = this.frames;
+    }
+    if (this.fade) {
+      if (this.wetL.length !== n) { this.wetL = new Float32Array(n); this.wetR = new Float32Array(n); }
+      if (this.next) this.next.process(l, r, this.wetL, this.wetR);
+      const left = this.next ? this.wetL : l, right = this.next ? this.wetR : r;
+      for (let i = 0; i < n; i++) {
+        const k = Math.min(1, (this.frames - this.fade + i + 1) / this.frames);
+        outL[i] += (left[i] - outL[i]) * k;
+        outR[i] += (right[i] - outR[i]) * k;
+      }
+      this.fade = Math.max(0, this.fade - n);
+      if (!this.fade) { this.chain = this.next; this.next = null; }
+    }
     return true;
   }
 }

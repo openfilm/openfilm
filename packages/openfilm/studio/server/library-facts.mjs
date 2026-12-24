@@ -56,6 +56,7 @@ async function open() {
   kept = { root, known, changed: false };
   waiting = [];
   queued.clear();
+  refused.clear();
   return kept;
 }
 
@@ -97,12 +98,19 @@ async function read(root, file) {
 
 function work() {
   while (working < READ_AT_ONCE && waiting.length && kept) {
-    const file = /** @type {Listed} */ (waiting.shift());
+    const file = /** @type {Listed} */ (waiting.pop());
     const into = kept;
     working += 1;
-    void read(into.root, file).then((facts) => { into.known.set(file.path, facts); into.changed = true; refused.delete(file.path); }, () => { refused.set(file.path, Date.now()); }).finally(() => {
+    void read(into.root, file).then((facts) => {
+      if (kept !== into) return;
+      into.known.set(file.path, facts);
+      into.changed = true;
+      refused.delete(file.path);
+    }, () => {
+      if (kept === into) refused.set(file.path, Date.now());
+    }).finally(() => {
       working -= 1;
-      queued.delete(file.path);
+      if (kept === into) queued.delete(file.path);
       if (!waiting.length && !working) for (const tell of [...watchers]) tell();
       keepSoon();
       work();
@@ -141,6 +149,7 @@ const reads = (/** @type {Listed} */ file) => !file.saved && ['video', 'image', 
  */
 export async function libraryFacts(files, patience = 0, links = [], some = false) {
   const { known, root } = await open();
+  for (const path of refused.keys()) if (!isRefused(path)) refused.delete(path);
   const asked = files.filter(reads);
   const unknown = () => asked.filter((file) => !fresh(known.get(file.path), file) && !queued.has(file.path) && !isRefused(file.path));
   let missing = unknown();
@@ -161,7 +170,8 @@ export async function libraryFacts(files, patience = 0, links = [], some = false
   if (missing.length) {
     missing.sort((a, b) => b.mtime - a.mtime);
     for (const file of missing) queued.add(file.path);
-    waiting = [...missing, ...waiting];
+    // Consume from the end in O(1) while preserving newest-first order, including ties.
+    for (let i = missing.length - 1; i >= 0; i--) waiting.push(missing[i]);
     work();
   }
   if (patience && queued.size) {

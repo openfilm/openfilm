@@ -163,13 +163,23 @@ export function workbenchImportMap(): Plugin {
           imports[`openfilm/workbench/${name}`] = `/${chunk.fileName}`;
           /* a workbench is loaded by its name, not by the editor's own modules: its styles (and those of what it
              imports that the page has not linked) are the page's from the start, after the editor's, as when they
-             were part of it; the code of one put in the page with it is fetched with the page's */
+             were part of it. Only project pages need to preload an editor. Home, Chat's home and the list of
+             projects share the same HTML and must not download an unused editor. */
           for (const css of stylesOf(chunk.fileName, new Set())) {
             if (linked.has(css) || html.includes(`/${css}"`)) continue;
             linked.add(css);
             tags.push({ tag: 'link', attrs: { rel: 'stylesheet', crossorigin: true, href: `/${css}` }, injectTo: 'head' });
           }
-          if (withPage) tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `/${chunk.fileName}` }, injectTo: 'head' });
+          if (withPage) tags.push({
+            tag: 'script', attrs: { 'data-workbench': `/${chunk.fileName}` }, injectTo: 'head',
+            children: `if (location.pathname.startsWith('/projects/')) {
+              const link = document.createElement('link');
+              link.rel = 'modulepreload';
+              link.crossOrigin = '';
+              link.href = document.currentScript.dataset.workbench;
+              document.head.append(link);
+            }`,
+          });
         }
         for (const [named, [entry]] of Object.entries(SHARED)) {
           const chunk = Object.values(bundle).find((c) => c.type === 'chunk' && c.isEntry && c.name === entry);

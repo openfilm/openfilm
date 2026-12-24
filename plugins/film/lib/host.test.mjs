@@ -145,7 +145,7 @@ test('a file render freezes the validated edit before opening the tab and still 
   const root = mkdtempSync(join(tmpdir(), 'of-file-snapshot-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = join(root, 'film.html'), title = join(root, 'title.html');
-  const original = '<section><iframe src="title.html#t=0,1"></iframe></section>';
+  const original = '<meta name="viewport" content="width=854, height=480"><section><iframe src="title.html#t=0,1"></iframe></section>';
   const edited = original.replace('0,1', '0,2');
   writeFileSync(file, original);
   writeFileSync(title, 'title');
@@ -154,9 +154,10 @@ test('a file render freezes the validated edit before opening the tab and still 
     observer: options.pageObserver, async close() {},
   }));
   const options = { browser: {}, onSource: asked => used.add(asked) };
-  const frozen = await open(file, { ...options, freezeTimeline: true, onTimeline(text, snapshot) {
+  const frozen = await open(file, { ...options, freezeTimeline: true, onTimeline(text, snapshot, stage) {
     assert.equal(text, original);
     assert.deepEqual(snapshot, { root, entry: 'film.html' });
+    assert.deepEqual(stage, { w: 854, h: 480 });
     writeFileSync(file, edited);
     return { pageObserver: observer };
   } });
@@ -171,9 +172,10 @@ test('a file render freezes the validated edit before opening the tab and still 
   assert.equal(await read(frozen), original);
   assert.equal(await read(frozen, 'title.html'), 'title');
   assert.deepEqual([...used], [title]);
-  const live = await open(root, { ...options, onTimeline(text, snapshot) {
+  const live = await open(root, { ...options, onTimeline(text, snapshot, stage) {
     assert.equal(text, edited);
     assert.equal(snapshot, undefined);
+    assert.equal(stage, undefined);
   } });
   t.after(() => live.close());
   assert.equal(live.frozenTimeline, undefined);
@@ -725,10 +727,20 @@ test('a browser launch opened says how it draws: its backend, chip, raster and v
     const switches = drawingOf(browser);
     assert.ok(switches.includes('--enable-gpu-rasterization') || switches.includes('--disable-gpu-rasterization'), switches.join(' '));
     if (process.platform === 'darwin') assert.ok(switches.includes('--use-angle=metal') && switches.includes('--force_high_performance_gpu'), switches.join(' '));
+    if (process.platform === 'win32') assert.ok(switches.includes('--disable-dawn-features=use_dxc'), switches.join(' '));
     assert.ok(switches.every((s) => !s.startsWith('--openfilm-browser=')), 'not its marker');
     assert.deepEqual(drawingOf(/** @type {any} */ ({})), [], 'none for a browser it did not open');
   } finally {
     await browser.close();
+  }
+});
+
+if (process.platform === 'win32') test('Windows headless respects explicit Dawn compiler switches without overriding or duplicating them', { timeout: 60_000 }, async () => {
+  for (const flag of ['--enable-dawn-features=use_dxc', '--disable-dawn-features=use_dxc']) {
+    const browser = await launch({ args: [flag] });
+    try {
+      assert.deepEqual(drawingOf(browser).filter(s => s.includes('dawn-features=')), [flag]);
+    } finally { await browser.close(); }
   }
 });
 

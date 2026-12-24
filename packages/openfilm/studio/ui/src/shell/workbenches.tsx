@@ -26,10 +26,10 @@ import { keyAction } from '@/lib/keymap-store';
 import { useStudioPlugins, useWorkbenchStart } from '@/lib/plugins';
 import { useAppMode, useChatHere } from '@/lib/app-mode';
 import { usePluginsOf } from '@/lib/project-plugins';
-import { baseOf, drawnBy, isKept, isWithPage, startOf, useWorkModes, workbenchHere } from '@/lib/work-modes';
+import { baseOf, drawnBy, isKept, isWithPage, startOf, useWorkModes } from '@/lib/work-modes';
 import { arrangementOf, arrangementSpecs } from '@/lib/blocks';
 import { LoaderCircle } from 'lucide-react';
-import { usePluginWords } from '@/components/library/PluginsPane';
+import { usePluginWords } from '@/components/PluginWords';
 import { DOCK_GAP } from '@/components/PaneDivider';
 import { activatePlugin, elementTag, elementTagNow, NOTE, PluginSurface } from '@/components/surfaces';
 import { isTypingTarget } from '@/components/typing-target';
@@ -150,7 +150,7 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   /* the workbenches put in the page with it and those kept are not shown: no workbench is on, or a plugin's surface is in their place */
   const away = noBench || surface != null;
   /* the workbenches to pick from on the top bar: with two, one button goes from one to the other; with more, a menu */
-  const benchPlugins = React.useMemo(() => (inChat ? [] : studioPlugins.filter((p) => p.on && p.workbench && workbenchHere(p))), [inChat, studioPlugins]);
+  const benchPlugins = React.useMemo(() => (inChat ? [] : studioPlugins.filter((p) => p.on && p.workbench)), [inChat, studioPlugins]);
   const pickBench = benchPlugins.length > 2;
   const toggleBench = benchPlugins.length === 2;
   /* the workbench shown, told to the wiring (shell/frame): what the shell reaches is that workbench's first */

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
+import { renameWithRetry } from '../../packages/openfilm/src/media-tools.mjs';
 import { catalogListing } from '../../packages/openfilm/studio/server/asset-library.mjs';
 import { throwAway } from '../../packages/openfilm/studio/server/library-bin.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
@@ -515,14 +516,27 @@ test('a part of a clip is taken where it is seen large, and that is what goes in
   });
 });
 
-test('the film that is open here takes the part by its own editor: back in it, ⌘Z takes it off as it does any edit', { skip, timeout: 120_000 }, async () => {
+for (const holdPreview of [false, true]) test('the film that is open here takes the part by its own editor: back in it, ⌘Z takes it off as it does any edit' + (holdPreview ? ' (first preview still loading)' : ''), { skip, timeout: 120_000 }, async () => {
   await withLibrary({ before: sail }, async ({ page, at, films, thing, said }) => {
-    await page.goto(new URL(`/projects/${films['Sea film'].id}`, page.url()).href);
-    await page.locator('[data-navigation-page="library"]').click();
-    await takePart(page, thing);
-    await page.locator('[data-viewer-put]').click();
-    await said.getByText('added at the end of “Sea film”').waitFor();
-    assert.deepEqual(await onFilm(at, 'Sea film'), ['page.html#t=0,4 at 0', 'assets/sail.mp4#t=5,9 at 4']);
+    const preview = Promise.withResolvers();
+    const pageSource = '**/p/*/page.html*';
+    if (holdPreview) await page.route(pageSource, async route => {
+      await preview.promise;
+      await route.continue().catch(() => {});
+    });
+    try {
+      // Open the Library while this request is in flight. Opening it earlier
+      // can pause the viewer before it has even asked for the first frame.
+      const url = new URL(`/projects/${films['Sea film'].id}`, page.url()).href;
+      if (holdPreview) {
+        await Promise.all([page.waitForRequest(pageSource), page.goto(url, { waitUntil: 'domcontentloaded' })]);
+      } else await page.goto(url);
+      await page.locator('[data-navigation-page="library"]').click();
+      await takePart(page, thing);
+      await page.locator('[data-viewer-put]').click();
+      await said.getByText('added at the end of “Sea film”').waitFor();
+      assert.deepEqual(await onFilm(at, 'Sea film'), ['page.html#t=0,4 at 0', 'assets/sail.mp4#t=5,9 at 4']);
+    } finally { preview.resolve(); }
     await said.getByRole('button', { name: 'Back to it' }).click();
     await page.locator('[data-library-body]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('[data-viewer-clip]').count(), 0);
@@ -1176,8 +1190,18 @@ test('the wall as one likes it: the first ones first, with their names, larger; 
   });
 });
 
-/** Pictures of one color each, so that it is known which that is. */
-const COLORED = (at) => { for (const [name, color] of [['sky', '0x2a62c8'], ['door', '0xc81414']]) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:size=640x400`, '-frames:v', '1', '-update', '1', at('saved', 'Kitchen', `${name}.png`)]); };
+/** One solid picture of each color, plus two with both. Rotated color bars can
+ * fall below the 18% threshold after JPEG conversion on some ffmpeg builds. */
+const COLORED = (at) => {
+  const blue = '0x2a62c8', red = '0xc81414';
+  for (const [folder, file, base, half] of [
+    ['Kitchen', 'sky.png', blue], ['Kitchen', 'door.png', red],
+    ['Harbour', 'gulls.jpg', blue, red], ['Kitchen', 'kettle.jpg', red, blue],
+  ]) {
+    const picture = half ? `color=c=${base}:size=680x390,drawbox=c=${half}:w=iw/2:h=ih:t=fill` : `color=c=${base}:size=640x400`;
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', picture, '-frames:v', '1', '-update', '1', at('saved', folder, file)]);
+  }
+};
 const card = (page, of) => page.locator(`[data-library-info="${of}"]`);
 
 test('what is known of things stands beside them: of the whole place, each line of it a way into it; of the one picked, named and noted there, and each thing seen in it finds the others', { skip, timeout: 120_000 }, async () => {
@@ -1390,7 +1414,8 @@ test('the library is not where it was: said, with nothing shown as if it were em
     await thing('Kitchen/bread.jpg').waitFor();
     const away = page.locator('[data-library-point]');
     const again = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await rename(at('saved'), at('elsewhere'));
+    // Windows may still hold a thumbnail open as the simulated disk moves.
+    await renameWithRetry(at('saved'), at('elsewhere'));
     await again();
     await away.waitFor();
     assert.equal(await page.locator('[data-library-body] [data-thing]').count(), 0);
@@ -1406,10 +1431,10 @@ test('the library is not where it was: said, with nothing shown as if it were em
       document.querySelector('[data-library-body]').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
     });
     await said.getByText('“notes.txt” could not be added: The folder with your media isn’t where it was').waitFor();
-    await rename(at('elsewhere'), at('saved'));
+    await renameWithRetry(at('elsewhere'), at('saved'));
     await thing('Kitchen/bread.jpg').waitFor();
 
-    await rename(at('saved'), at('My media'));
+    await renameWithRetry(at('saved'), at('My media'));
     await again();
     await away.waitFor();
     const point = async (folder) => { await page.evaluate((path) => { window.openfilmHost.folders.pick = async () => path; }, folder); await away.click(); };

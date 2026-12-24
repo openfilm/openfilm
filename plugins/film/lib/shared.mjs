@@ -127,12 +127,12 @@ export async function open(target, opts = {}) {
     // reading a disk snapshot, never to an already submitted in-memory edit.
     if (freeze && !readableFile(loc.root, file)) throw new FrameError(`${FILM_FILE}: a link out of the film's folder`);
     const text = (loc.entry === loc.main ? opts.timeline : undefined) ?? readFileSync(file, 'utf8');
-    const { problems } = readFilmFile(text);
+    const { problems, doc } = readFilmFile(text);
     if (problems.length) throw new FrameError(problems.length === 1 ? problems[0] : `${FILM_FILE} has ${problems.length} problems:\n  ${problems.join('\n  ')}`);
     if (freeze) frozenTimeline = text;
     const snapshot = loc.entry === loc.main && !opts.clipView && frozenTimeline === text
       ? { root: loc.root, entry: loc.entry } : undefined;
-    pageObserver = opts.onTimeline?.(text, snapshot)?.pageObserver ?? pageObserver;
+    pageObserver = opts.onTimeline?.(text, snapshot, snapshot ? doc?.stage : undefined)?.pageObserver ?? pageObserver;
   }
   /** @type {Map<string, string>} */
   const copies = new Map();

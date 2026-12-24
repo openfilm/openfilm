@@ -14,7 +14,7 @@ use schedule::{Clock, Frame};
 mod decoder;
 mod gpu;
 mod input;
-use decoder::{Decoder, Picture};
+use decoder::Decoder;
 use gather::{Arrival, gather};
 use gpu::{Gpu, Surface};
 use input::{Job, LANES, SLOTS};
@@ -38,11 +38,12 @@ use windows::{
 
 struct Work {
     job: Job,
+    composed: bool,
     lane: usize,
     offset: usize,
     helper: Option<Sender<Work>>,
     cancel: Cancel,
-    reply: Sender<Result<Arrival<Picture>>>,
+    reply: Sender<Result<Arrival<composite::Source>>>,
 }
 struct Lane {
     send: Sender<Work>,
@@ -76,6 +77,7 @@ fn spawn_worker(device: ID3D11Device, primary: Option<usize>) -> io::Result<Lane
         let mut reset = false;
         while let Ok(Work {
             mut job,
+            composed,
             lane,
             mut offset,
             helper,
@@ -105,6 +107,7 @@ fn spawn_worker(device: ID3D11Device, primary: Option<usize>) -> io::Result<Lane
                     helper
                         .send(Work {
                             lane,
+                            composed,
                             job: older.0,
                             offset: older.1,
                             helper: None,
@@ -114,12 +117,13 @@ fn spawn_worker(device: ID3D11Device, primary: Option<usize>) -> io::Result<Lane
                         .map_err(|_| E_FAIL)?;
                     (job, offset) = newer;
                 }
+                let views = decoder.views(composed);
                 decoder.run(job, cancel, |slot, picture| {
                     reply
                         .send(Ok(Arrival {
                             lane,
                             slot: offset + slot,
-                            picture,
+                            picture: (picture, views.clone()),
                         }))
                         .map_err(|_| E_FAIL.into())
                 })
@@ -190,21 +194,59 @@ struct Slot {
     surface: Option<Surface>,
 }
 impl Slot {
+    // Allow one six-camera P010 set (~142 MiB) or two RGBA16F targets
+    // (~127 MiB) to survive a handoff. DXGI already counts these. Leave
+    // at least 1 GiB free after all possible new surfaces, including any
+    // not yet requested in a staged planar tail.
+    fn spare_limit(composed: bool, fresh: usize, headroom: Option<u64>) -> usize {
+        let mib = if composed { 64 } else { 24 };
+        let reserve = (1024 + fresh as u64 * mib) << 20;
+        if headroom.is_none_or(|free| free < reserve) {
+            0
+        } else if composed {
+            LANES
+        } else {
+            2
+        }
+    }
+
     // The six planar sinks can still lease the first slots while we start
     // composing into higher slots. Once those low indices come back, fill
     // holes only after using existing surfaces of the requested format.
     // A lease is indexed by (batch, ordinal), never by its pool position.
-    fn reserve_free(pool: &mut [Self], composed: bool, maximum: usize) -> Vec<&mut Self> {
+    fn reserve_free(
+        pool: &mut [Self],
+        composed: bool,
+        maximum: usize,
+        headroom: impl FnOnce() -> Option<u64>,
+    ) -> Vec<&mut Self> {
         let mut free = Vec::with_capacity(pool.len());
-        for slot in pool.iter_mut().filter(|s| s.lease.batch == 0) {
+        free.extend(pool.iter_mut().filter(|s| s.lease.batch == 0));
+        // Reuse matching surfaces, then holes, then reclaim the other
+        // format. Never change an outstanding Chromium lease.
+        free.sort_by_key(|s| match &s.surface {
+            Some(_) if s.composed == composed => 0,
+            None => 1,
+            Some(_) => 2,
+        });
+        let count = maximum.min(free.len());
+        let first_spare =
+            count.max(free.partition_point(|s| s.surface.is_none() || s.composed == composed));
+        for slot in &mut free[..count] {
             if slot.composed != composed {
                 slot.surface = None;
                 slot.composed = composed;
             }
-            free.push(slot);
         }
-        free.sort_by_key(|slot| slot.surface.is_none());
-        free.truncate(maximum);
+        // No pressure query on the normal single-format path.
+        if first_spare < free.len() {
+            let fresh = free[..count].iter().filter(|s| s.surface.is_none()).count();
+            let keep = Self::spare_limit(composed, fresh, headroom());
+            for slot in free.iter_mut().skip(first_spare + keep) {
+                slot.surface = None;
+            }
+        }
+        free.truncate(count);
         free
     }
 
@@ -331,7 +373,8 @@ impl Stage {
         // the tail, so check each addition before dispatching that lane.
         let minimum = if staged_planar { n } else { stamps.len() };
         let maximum = if staged_planar { n * 3 } else { stamps.len() };
-        let mut slots = Slot::reserve_free(pool, layers.is_some(), maximum);
+        let mut slots =
+            Slot::reserve_free(pool, layers.is_some(), maximum, || gpu.local_headroom());
         if slots.len() < minimum {
             return Err(ERROR_BUSY.to_hresult().into());
         }
@@ -356,6 +399,7 @@ impl Stage {
                 .send
                 .send(Work {
                     lane: i,
+                    composed: layers.is_some(),
                     offset: 0,
                     helper: self.helpers.for_lane(i),
                     job,
@@ -453,13 +497,14 @@ impl Stage {
             self.phase = "copy";
             // Preserve the keyed P010 path's single submit, in wire order.
             if planar.len() == 1 {
-                gpu.copy(&planar[0].0, planar[0].1, &mut slots[0].surface)?;
+                let ((tex, index), _) = &planar[0];
+                gpu.copy(tex, *index, &mut slots[0].surface)?;
             } else {
                 gpu.copy_batch(
                     planar
                         .iter()
                         .zip(&mut slots)
-                        .map(|((tex, index), slot)| (tex, *index, &mut slot.surface)),
+                        .map(|(((tex, index), _), slot)| (tex, *index, &mut slot.surface)),
                 )?;
             }
         }

@@ -42,7 +42,7 @@ import { shareApi, type FilmPart, type FilmShareable } from '@/lib/community-sha
 import { namesFor } from '@/lib/community-share-names';
 import { askSignIn } from '@/lib/sign-in-gate';
 import { usePublicMaker } from '@/lib/community-profiles';
-import { inLanguage } from '../SkillPage';
+import { inLanguage } from '../PluginWords';
 import { usePlugins } from '@/lib/plugins';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { makerName } from '@/lib/library';

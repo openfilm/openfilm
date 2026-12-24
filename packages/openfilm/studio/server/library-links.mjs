@@ -13,13 +13,25 @@ export const diskOf = (/** @type {string} */ path) => /^(\/Volumes\/[^/]+|\/(?:m
 
 const ANSWERS_MS = 2500;
 /** Whether something is at `path`; null: its disk does not answer. @param {string} path @returns {Promise<boolean | null>} */
-async function answers(path) {
+async function answers(path, requireMissing = false) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
-  try { return await Promise.race([stat(path).then(() => true, () => false), new Promise((/** @type {(silent: null) => void} */ done) => { timer = setTimeout(() => done(null), ANSWERS_MS); })]); } finally { clearTimeout(timer); }
+  const there = stat(path).then(() => true, error =>
+    requireMissing && !['ENOENT', 'ENOTDIR'].includes(error?.code) ? null : false);
+  try { return await Promise.race([there, new Promise((/** @type {(silent: null) => void} */ done) => { timer = setTimeout(() => done(null), ANSWERS_MS); })]); } finally { clearTimeout(timer); }
 }
 /** Whether something is at `path`; a disk that does not answer is one that is away. */
 export const isThere = async (/** @type {string} */ path) => await answers(path) === true;
+
+/** The bin keeps a file on an absent disk visible. On Windows even a local
+ * target has a drive prefix, so check the drive before calling it missing.
+ * @param {string} path @param {typeof answers} [check] */
+export async function linkPresence(path, check = answers) {
+  const there = await check(path, true);
+  if (there) return 'present';
+  const disk = diskOf(path);
+  return !disk || (there === false && await check(disk)) ? 'gone' : 'away';
+}
 
 const AT_ONCE = 8;
 /** What each link's place answers. @param {Record<string, { to: string }>} links @returns {Promise<Map<string, boolean | null>>} */

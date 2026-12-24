@@ -527,6 +527,7 @@
     }
     if (m.type === 'vision-preview') editor()?.stage?.visionPreview?.(m.options);
     if (m.type === 'renders') editor()?.renders?.(m.list);
+    if (m.type === 'proxy-windows') editor()?.proxyWindows?.(m.list);
     if (m.type === 'captions') void editor()?.captions?.();
     if (m.type === 'preview') editor()?.preview(m.clip, m.overrides);
     if (m.type === 'pick') post({ type: 'picked', seq: m.seq, target: editor()?.pick(m.x, m.y) ?? null });

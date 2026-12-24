@@ -24,9 +24,9 @@ import { burned } from './burn.mjs';
 import { ranOutOfMemory } from './render-retry.mjs';
 import { renderSelection, selectionClips, selectionFrame } from './render-ranges.mjs';
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
-import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, chunkStore, chunksOf, plannedFor, settingsOf, signature } from './render-resume.mjs';
+import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, checkedParts, chunkStore, chunksOf, plannedFor, settingsOf, signature } from './render-resume.mjs';
 import { alike, asShown, captionsAlone, framesIn, layersOf, repeatedPlans, settle, straight, straightPlan, straightRuns, straightStarts } from './direct.mjs';
-import { COMPOSE_INPUTS, blocksEveryRun, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, continuousFootage, inputBoundedParts, pictureKeys, warmMain10 } from './compose.mjs';
+import { COMPOSE_INPUTS, amfCamera, blocksEveryRun, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, continuousFootage, inputBoundedParts, pictureKeys, warmMain10 } from './compose.mjs';
 import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 import { deliveryOutputs, encodeMetal, layerCoverage } from './metal.mjs';
@@ -93,6 +93,13 @@ export async function encodeHighAac(encode, signal) {
 const CHIP_BPP = 0.165;
 const mp4Delivery = (encoder, size, fps, quality) => mp4ChipDelivery(encoder,
   Math.min(120e6, Math.max(2e6, size.w * size.h * fps * CHIP_BPP)), { gop: fps * 2, quality });
+
+/** Match the actual even-sized delivery when starting a driver check before Chromium opens.
+ * @param {number} w @param {number} h @param {number} scale */
+function outputSize(w, h, scale) {
+  const even = (/** @type {number} */ n) => n - (n % 2);
+  return { w: even(Math.round(w * scale)), h: even(Math.round(h * scale)) };
+}
 
 /**
  * The container's picture through the graphics chip, when it has an encoder that works and takes the picture's size:
@@ -323,10 +330,22 @@ async function renderPass(args, opts, requestSurface) {
     },
   });
   let earlyGrades;
-  const onTimeline = (text, snapshot) => {
+  const onTimeline = (text, snapshot, stage) => {
     const pages = /<iframe\b/i.test(text);
     const footage = /<video\b/i.test(text);
     const canWarm = opts.compose !== false && opts.straight !== false && !opts.alpha && !opts.fine && !opts.signal?.aborted;
+    // A frozen film has already passed validation. Overlap the encoder trial
+    // and the decoder's pixel comparison with browser startup. Only their
+    // normal, shared caches survive. Recheck the actual size and any later
+    // driver failure when choosing the encoder below.
+    if (stage && !opts.format && opts.hardware !== false && !opts.alpha && !opts.signal?.aborted &&
+        (!opts.out || extname(opts.out).toLowerCase() === '.mp4')) {
+      const scale = opts.scale ?? (opts['4k'] ? 3840 / stage.w : 1);
+      const size = outputSize(stage.w, stage.h, scale);
+      if (Number.isFinite(size.w) && Number.isFinite(size.h)) void chipFormat('.mp4', size, fps).catch(() => {});
+    }
+    if (snapshot && canWarm && footage && !pages && samples === 1 && !opts.ranges)
+      void hardwareDecoding().catch(() => {});
     effects = /(?:clip-path|mask-image|mix-blend-mode|filter)\s*:/i.test(text);
     windowsGPU = canWarm && opts.metal !== false && (effects || (pages && footage && /\.mp4(?:[?#"'])/i.test(text)));
     // Use Dawn's built-in compiler and paint CSS on the seek thread.
@@ -491,9 +510,8 @@ async function renderPass(args, opts, requestSurface) {
      The result says which (`clear`) */
   const clearFormat = alpha && opts.clear ? { ...container, ...opts.clear } : null;
   let clear = false;
-  const evenSize = (/** @type {number} */ n) => n - (n % 2);
   /* the size as it will be written, not as the maths says: the chip is asked about this one, and the summary names it */
-  const size = { w: evenSize(Math.round(meta.width * scale)), h: evenSize(Math.round(meta.height * scale)) };
+  const size = outputSize(meta.width, meta.height, scale);
   const chip = opts.format || opts.hardware === false ? null : await chipFormat(extname(out).toLowerCase(), size, fps);
   let format = chip ? { ...own, ...chip.format } : own;
   let encoder = chip?.encoder ?? encoderOf(own.video);
@@ -799,7 +817,12 @@ async function renderPass(args, opts, requestSurface) {
   const composedPlans = new Map();
   /* the film's first composed second a part of its own: it needs the pictures of its first moments alone, and the
      export shows frames coming within seconds of its start, not once ten seconds' pictures are drawn */
-  const composedIn = (/** @type {{ a: number, b: number }} */ run) => (run.a === f0 && run.b - run.a > 2 * second
+  // Starting a second AMF session for a few seconds of the same camera
+  // costs more than encoding the tail. FFmpeg still reports live progress.
+  const shortAMF = !opts.partSeconds && total > 2 * second && total <= 5 * second && size.w * size.h <= 1920 * 1080 &&
+    composing?.runs.length === 1 && composing.runs[0].composed && composing.film.layers.length === 1 &&
+    amfCamera(composing.film.layers[0], encoder);
+  const composedIn = (/** @type {{ a: number, b: number }} */ run) => (!shortAMF && run.a === f0 && run.b - run.a > 2 * second
     ? [{ a: run.a, b: run.a + second }, ...inChunks({ a: run.a + second, b: run.b })] : inChunks(run));
   /** @type {Map<{ a: number, b: number }, import('./direct.mjs').Plan>} the chunks read straight from footage */
   const plans = new Map();
@@ -1088,9 +1111,9 @@ async function renderPass(args, opts, requestSurface) {
   // An isolated edit has a private staging directory. Keep its temporary
   // pictures beside their destination even when the project is on a NAS.
   const stagedLayer = draftLayer && opts.draftStaging === true;
+  const canReuse = () => !site.usedExternal() && !pageColorFailed;
   const store = chunkStore(stagedLayer ? dirname(out) : outDir(dir, 'render'), opts.resumeAs ?? out, extname(out), {
-    ephemeral: stagedLayer,
-    canReuse: () => !site.usedExternal() && !pageColorFailed,
+    ephemeral: stagedLayer, canReuse,
   });
   const discard = () => { if (opts.signal?.reason !== STUDIO_SHUTDOWN || site.usedExternal()) store.discard(); };
   if (opts.signal?.aborted) discard();
@@ -1105,6 +1128,7 @@ async function renderPass(args, opts, requestSurface) {
     duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, spans: selection?.spans ?? null, format: f,
     // Older manifests could miss reads from an original or an external source.
     externalCheckpoint: 1, originalReads: 1,
+    ...(shortAMF ? { amfSingleWindow: 1 } : {}),
     ...(composing?.film.layers.some(l => l.cudaResident) ? { cudaResident: composing.film.layers.filter(l => l.cudaResident).map(l => l.id) } : {}),
     ...(directGrade ? { gradeDelivery: [2, directGrade.key, directGrade.device, directGrade.quality] } : {}),
     ...(main10 ? { main10: [1,hlg,chunks.map(c=>[c.a,c.b])] } : {}),
@@ -1266,7 +1290,10 @@ async function renderPass(args, opts, requestSurface) {
   /* cancelled (`signal`): stop now, not once every browser has drawn the frame it is on; the finally closes them */
   const cancelled = opts.signal?.aborted ? Promise.reject(new Error('cancelled'))
     : new Promise((_, fail) => opts.signal?.addEventListener('abort', () => fail(new Error('cancelled')), { once: true }));
-  cancelled.catch(() => {});
+  // A probe owns a file until its child exits. Interrupt it on either kind
+  // of cancellation, but never race the probe itself against these promises.
+  const checks = new AbortController();
+  cancelled.catch(reason => checks.abort(reason));
   /** @type {import('playwright-core').Browser[]} */
   const browsers = [];
   let acceptingBrowsers = true;
@@ -1279,7 +1306,7 @@ async function renderPass(args, opts, requestSurface) {
   /** @type {(e: Error) => void} */
   let crash = () => {};
   const crashed = new Promise((_, fail) => { crash = fail; });
-  crashed.catch(() => {});
+  crashed.catch(reason => checks.abort(reason));
   /** @type {Map<import('playwright-core').Browser, () => void>} */
   const unwatch = new Map();
   const watch = (/** @type {import('playwright-core').Browser} */ b) => {
@@ -1425,23 +1452,41 @@ async function renderPass(args, opts, requestSurface) {
     const encodeAll = async (f, opaque) => {
       await store.start(settingsFor(f), planned);
       opts.onChunkRoute?.(null);
-      /** @type {typeof chunks} */
-      const left = [];
-      for (const c of chunks) {
-        // Mac checkpoints already validate each finalized file's identity in store.done.
-        if (!store.done(c) || (process.platform !== 'darwin' && await unlessCancelled(framesIn(store.file(c), opts.signal)) !== c.b - c.a)) {
-          left.push(c);
-          continue;
-        }
+      const lanes = () => {
+        if (process.platform !== 'win32') return 1;
+        const { cores, available } = budget();
+        return Math.max(1, Math.min(sourceBudget([store.folder]).limit, Math.floor(cores / 2), Math.floor(available / 2 ** 30)));
+      };
+      const valid = new Set();
+      // Mac checkpoints already validate each finalized file's identity in store.done.
+      const saved = await checkedParts(chunks, chunks.length > 1 ? lanes() : 1, async c => {
+        const file = store.file(c), count = c.b - c.a, signal = checks.signal;
+        if (process.platform !== 'darwin' && await framesIn(file, signal) !== count) return false;
+        if (!canReuse()) return false;
         if (cudaComposite || main10) {
-          try { acceptStream(await checkedCompositeHash(store.file(c), { size, rate, count: c.b - c.a, signal: opts.signal, hlg })); }
+          try { return await checkedCompositeHash(file, { size, rate, count, signal, hlg }); }
           catch (cause) { throw new CompositeError('unverified CUDA checkpoint', { cause }); }
         } else if (surface) {
-          try { acceptStream(await checkedSurfaceHash(store.file(c), { size, rate, count: c.b - c.a, signal: opts.signal })); }
+          try { return await checkedSurfaceHash(file, { size, rate, count, signal }); }
           catch { throw new SurfaceError('unverified AVC checkpoint'); }
         }
+        return true;
+      }, { ready: store.done, signal: checks.signal });
+      checks.signal.throwIfAborted();
+      for (const { chunk: c, result } of saved) {
+        if (!canReuse()) break;
+        if (!result) continue;
+        if (typeof result === 'string') {
+          try { acceptStream(result); }
+          catch (cause) {
+            if (cudaComposite || main10) throw new CompositeError('unverified CUDA checkpoint', { cause });
+            throw cause;
+          }
+        }
+        valid.add(c);
         opts.onChunkRoute?.({ from: c.a, to: c.b, route: 'checkpoint', reason: 'completed-chunk', state: 'reused', at: Date.now() });
       }
+      const left = chunks.filter(c => !valid.has(c));
       reused = chunks.length - left.length;
       done = total - left.reduce((n, c) => n + c.b - c.a, 0);
       drawn = 0;
@@ -1501,9 +1546,11 @@ async function renderPass(args, opts, requestSurface) {
         // it across independently encoded shots, including resumed chunks.
         if (parts.length > 1) {
           try {
-            for (const c of chunks) acceptStream(await checkedSurfaceHash(store.file(c),
-              { size, rate, count: c.b - c.a, signal: opts.signal }));
+            const hashes = await checkedParts(chunks, lanes(), c => checkedSurfaceHash(store.file(c),
+              { size, rate, count: c.b - c.a, signal: checks.signal }), { signal: checks.signal });
+            for (const { result } of hashes) acceptStream(result);
           } catch (error) {
+            checks.signal.throwIfAborted();
             opts.signal?.throwIfAborted();
             throw new GradeDeliveryError('grade stream mismatch', { cause: error });
           }

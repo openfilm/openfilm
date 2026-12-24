@@ -20,7 +20,7 @@ type WorkspaceContext = {
 export const InspectorReadOnly = React.createContext(false);
 
 /** A tab a plugin added to the inspector (extend/: `cut.inspector`), after the inspector's own: its key, its name, what it shows. */
-export interface AddedTab { key: string; label: string; content: React.ReactNode }
+export interface AddedTab { key: string; label: string; scope?: 'film'; content: React.ReactNode }
 /** The tabs plugins added for what is in hand now (ProjectView gives them). */
 export const AddedTabs = React.createContext<readonly AddedTab[]>([]);
 export const InspectorWorkspaceContext = React.createContext<WorkspaceContext | null>(null);
@@ -92,12 +92,16 @@ export function InspectorWorkspace({ kind, children, label }: {
   }), []);
   const register = React.useCallback((key: string) => add(key, 1), [add]);
   const remove = React.useCallback((key: string) => add(key, -1), [add]);
-  /* the inspector's own, then those plugins added */
-  const tabs: string[] = [...inspectorTabs([...sections]), ...added.map((a) => a.key)];
-  const active = inspectorChoice(preferred, tabs) ?? 'picture';
+  const own = kind === 'film' ? ['draft'] : inspectorTabs([...sections]);
+  /* Keep whole-film actions in reach even when a clip offers enough tabs to scroll. */
+  const tabs: string[] = [...own, ...added.filter((a) => !a.scope).map((a) => a.key)];
+  tabs.splice(1, 0, ...added.filter((a) => a.scope === 'film').map((a) => a.key));
+  /* A film tab may start work when shown. Don't show it for the first frame before the inspector registers its sections. */
+  const active = preferred && tabs.includes(preferred) ? preferred : own[0] ?? 'picture';
   const pages = inspectorPages([...sections], active);
   const page = inspectorChoice(rememberedPages.get(active), pages);
-  const labelOf = (tab: string) => added.find((a) => a.key === tab)?.label ?? t(`plugin.cut.inspector.workspace.tabs.${tab}`);
+  const labelOf = (tab: string) => tab === 'draft' ? t('plugin.cut.draft.title')
+    : added.find((a) => a.key === tab)?.label ?? t(`plugin.cut.inspector.workspace.tabs.${tab}`);
   const choose = (tab: string) => {
     setPreferred(tab);
     rememberedTabs.set(memoryOf(kind), tab);
@@ -159,8 +163,8 @@ export function InspectorWorkspace({ kind, children, label }: {
         <div className={styles.scroll} ref={scroll} id={`${id}-content`}
           role={tabs.length > 1 ? 'tabpanel' : undefined}
           aria-labelledby={tabs.length > 1 ? `${id}-${active}` : undefined}>
-          {children}
-          {added.map((a) => <div key={a.key} hidden={active !== a.key} data-plugin-section={a.key}>{a.content}</div>)}
+          {kind === 'film' ? <div data-draft-panel="" hidden={active !== 'draft'}>{children}</div> : children}
+          {added.map((a) => <div key={a.key} hidden={active !== a.key} data-plugin-section={a.key}>{a.scope === 'film' && active !== a.key ? null : a.content}</div>)}
         </div>
       </div>
     </InspectorWorkspaceContext.Provider>

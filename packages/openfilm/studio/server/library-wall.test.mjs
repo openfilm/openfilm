@@ -1,7 +1,8 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { renameWithRetry } from '../../src/media-tools.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -40,7 +41,7 @@ test('every file however deep, with its shape; one taken away is gone however de
 
 test('a linked folder is read behind the answer, and stays known while its disk is away', async () => {
   await writeFile(join(home, 'disk', 'Old', 'Deep', 'film.png'), png(100, 50));
-  const landed = await bringIn(join(home, 'saved'), '', [join(home, 'disk', 'Old')], 'link', { anywhere: true, makeLink: (/** @type {string} */ source, /** @type {string} */ to) => symlink(source, to, 'dir') });
+  const landed = await bringIn(join(home, 'saved'), '', [join(home, 'disk', 'Old')], 'link', { anywhere: true, makeLink: (/** @type {string} */ source, /** @type {string} */ to) => symlink(source, to, process.platform === 'win32' ? 'junction' : 'dir') });
   await registerLibraryLinks(landed.map((path) => `saved/${path}`));
   const first = await libraryWall();
   assert.equal(first.busy, true);
@@ -48,7 +49,8 @@ test('a linked folder is read behind the answer, and stays known while its disk 
   const next = await libraryWall({ wait: true });
   assert.deepEqual(names(next), ['saved/Old/Deep/film.png', 'saved/loose.png']);
   assert.deepEqual(next.facts['saved/Old/Deep/film.png'], [100, 50]);
-  await rename(join(home, 'disk'), join(home, 'away'));
+  // Background metadata readers can briefly block a directory move on Windows.
+  await renameWithRetry(join(home, 'disk'), join(home, 'away'), undefined);
   assert.deepEqual(names(await libraryWall()), ['saved/Old/Deep/film.png', 'saved/loose.png']);
 });
 
@@ -71,12 +73,12 @@ test('a linked folder that goes away is said to be, and one that is back is ther
   await registerLibraryLinks(landed.map((path) => `saved/${path}`));
   await libraryWall();
   assert.equal((await libraryWall({ wait: true })).links['saved/Clips'].missing, undefined);
-  await rename(join(home, 'card'), join(home, 'pulled'));
+  await renameWithRetry(join(home, 'card'), join(home, 'pulled'), undefined);
   await look();
   const gone = await libraryWall();
   assert.equal(gone.links['saved/Clips'].missing, true);
   assert.ok(names(gone).includes('saved/Clips/one.png'), 'what it had is still known');
-  await rename(join(home, 'pulled'), join(home, 'card'));
+  await renameWithRetry(join(home, 'pulled'), join(home, 'card'), undefined);
   await look();
   assert.equal((await libraryWall()).links['saved/Clips'].missing, undefined);
 });

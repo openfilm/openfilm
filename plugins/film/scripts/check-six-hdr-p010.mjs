@@ -48,7 +48,7 @@ if (dir !== "--pipe") {
 
 const root = process.env.OPENFILM_SIX_HDR_PROJECT;
 const results = process.env.OPENFILM_P010_RESULTS;
-if (!root || !results) throw Error("Missing test environment");
+if (!root) throw Error("Missing OPENFILM_SIX_HDR_PROJECT");
 const { tracks } = JSON.parse(readFileSync(join(root, "six-hdr.json"), "utf8"));
 assert.equal(tracks.length, 6);
 assert.equal(new Set(tracks.map((t) => t.digest)).size, 6);
@@ -173,7 +173,9 @@ for (const { src, digest } of tracks) {
       " native seeks"
   );
 }
-writeFileSync(
+// cargo test --include-ignored also runs the verifier directly. In that
+// case compare all 180 frames but leave no report in the working tree.
+if (results) writeFileSync(
   results,
   JSON.stringify(
     {

@@ -459,6 +459,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cross_format_reserve_leaves_room_for_the_entire_incoming_batch() {
+        use crate::{Slot, input::LANES};
+        for (composed, bytes, cap) in [(false, 24, 2), (true, 64, LANES)] {
+            let threshold = (1024 + 6 * bytes) << 20;
+            assert_eq!(Slot::spare_limit(composed, 6, None), 0);
+            assert_eq!(Slot::spare_limit(composed, 6, Some(threshold - 1)), 0);
+            assert_eq!(Slot::spare_limit(composed, 6, Some(threshold)), cap);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires Windows hardware with shared FP16 and P010 surfaces"]
+    fn alternating_formats_reuse_bounded_spares_and_shed_them_under_pressure() -> Result<()> {
+        use crate::{
+            Slot,
+            input::{LANES, SLOTS},
+        };
+        let gpu = Gpu::new()?;
+        let mut pool: [Slot; SLOTS] = std::array::from_fn(|_| Slot::default());
+        let ample = || Some(4 << 30);
+        for pass in 0..10 {
+            for (composed, n) in [(false, LANES), (true, 2)] {
+                let slots = Slot::reserve_free(&mut pool, composed, n, ample);
+                assert_eq!(slots.len(), n);
+                for slot in slots {
+                    assert_eq!(slot.composed, composed);
+                    assert_eq!(slot.surface.is_none(), pass == 0);
+                    Surface::reserve(&gpu, &mut slot.surface, composed)?;
+                }
+            }
+        }
+        let live = |pool: &[Slot], rgb| {
+            pool.iter()
+                .filter(|s| s.composed == rgb && s.surface.is_some())
+                .count()
+        };
+        // Even when there are many free holes, discard excess spares.
+        for slot in Slot::reserve_free(&mut pool, true, 3, ample) {
+            Surface::reserve(&gpu, &mut slot.surface, true)?;
+        }
+        assert_eq!(live(&pool, true), 3);
+        Slot::reserve_free(&mut pool, false, LANES, ample);
+        assert_eq!(live(&pool, true), 2);
+        let active = Slot::reserve_free(&mut pool, true, 1, ample).remove(0);
+        active.share(1, 0, std::process::id())?;
+        Slot::reserve_free(&mut pool, false, LANES, || Some(0));
+        assert_eq!(live(&pool, true), 1);
+        assert_eq!(live(&pool, false), LANES);
+        crate::release(&mut pool, 1, Some(0))?;
+        Slot::reserve_free(&mut pool, false, LANES, || None);
+        assert_eq!(live(&pool, true), 0);
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "requires Windows hardware with shared FP16 surfaces"]
     fn handoff_reuses_surfaces_above_released_planar_slots() -> Result<()> {
         use crate::Slot;
@@ -466,17 +521,20 @@ mod tests {
         let mut pool: [Slot; 4] = std::array::from_fn(|_| Slot::default());
         pool[0].lease.batch = 1;
         pool[1].lease.batch = 1;
-        for slot in Slot::reserve_free(&mut pool, true, 2) {
+        for slot in Slot::reserve_free(&mut pool, true, 2, || panic!("no opposite surfaces")) {
             Surface::reserve(&gpu, &mut slot.surface, true)?;
         }
         assert!(!pool[0].composed && !pool[1].composed);
         assert!(pool[2].surface.is_some() && pool[3].surface.is_some());
         crate::release(&mut pool, 1, None)?;
-        for slot in Slot::reserve_free(&mut pool, true, 2) {
+        for slot in Slot::reserve_free(&mut pool, true, 2, || panic!("only empty holes")) {
             assert!(slot.surface.is_some());
         }
         pool[2].lease.batch = 2;
-        assert_eq!(Slot::reserve_free(&mut pool, false, 4).len(), 3);
+        assert_eq!(
+            Slot::reserve_free(&mut pool, false, 4, || panic!("all free slots selected")).len(),
+            3
+        );
         assert!(pool[2].composed && pool[2].surface.is_some());
         assert!(!pool[3].composed && pool[3].surface.is_none());
         Ok(())

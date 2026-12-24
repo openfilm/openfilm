@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import child from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beginHeadlessInstallation } from 'openfilm/browser';
-import { createExports } from './exports.mjs';
+import { createExports, exportCapabilities } from './exports.mjs';
 
 test('Windows retries a busy NVENC job on another device, leaves NVENC available and respects the CPU choice',
   { skip: process.platform !== 'win32', timeout: 15000 }, async t => {
@@ -32,13 +33,16 @@ test('Windows retries a busy NVENC job on another device, leaves NVENC available
     t.mock.method(child, 'execFile', (command, args, options, done) => {
       if (command !== 'ffmpeg') return original(command, args, options, done);
       if (args.includes('-encoders')) {
-        const names = ['libx264', 'h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf'];
+        const names = ['libx264', 'h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf',
+          'libx265', 'hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'hevc_mf'];
         queueMicrotask(() => done(null, names.map(name => ' V..... ' + name).join('\n')));
       } else {
         const name = args[args.indexOf('-c:v') + 1];
         probes.push(name);
         probed.resolve();
-        queueMicrotask(() => done(name === 'h264_qsv' ? new Error('Error creating a MFX session: -9') : null, '', ''));
+        const failure = name === 'h264_qsv' ? new Error('Error creating a MFX session: -9')
+          : name === 'hevc_nvenc' ? new Error('Cannot load nvcuda.dll') : null;
+        queueMicrotask(() => done(failure, '', ''));
       }
       return new EventEmitter();
     });
@@ -110,6 +114,15 @@ test('Windows retries a busy NVENC job on another device, leaves NVENC available
     failures = ['ffmpeg: No space left on device'];
     assert.equal((await submit()).diskFull, true);
     assert.deepEqual(attempts, ['h264_nvenc']);
+    if (process.arch === 'x64') {
+      const exists = fs.existsSync;
+      t.mock.method(fs, 'existsSync', file => String(file).endsWith('openfilm-grade.exe') || exists(file));
+      syncBuiltinESMExports();
+      const caps = await exportCapabilities();
+      assert.equal(caps.hevc, true, 'standard HEVC still has the software encoder');
+      assert.equal(caps.hevcHlg, false);
+      assert.deepEqual(probes.filter(name => name.startsWith('hevc_')), ['hevc_nvenc']);
+    }
   });
 
 test('Windows releases an idle video worker on installer failure or cancellation without dispatching project data',

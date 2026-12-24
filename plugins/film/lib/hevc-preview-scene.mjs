@@ -275,6 +275,52 @@ const REPLACED = new Set(["video", "img", "iframe", "canvas"]);
 // words have a layer of their own beside it.
 const SILENT = new Set(["audio", "track"]);
 
+// getComputedStyle returns a live declaration. Cache the structure, never
+// resolved values: CSSOM edits, animations and inspector changes must be
+// seen even when there was no DOM mutation. A seek can add a video and
+// validate the scene again in the same task, before observer delivery.
+const structures = new WeakMap();
+function structure(doc, style) {
+  const { body, defaultView } = doc;
+  let entry = structures.get(body);
+  if (!entry && defaultView.MutationObserver) {
+    const invalidate = (records) => {
+      for (const { target } of records)
+        if (target === body || target.parentElement === body) {
+          entry.layout = null;
+          return;
+        }
+    };
+    const observer = new defaultView.MutationObserver(invalidate);
+    observer.observe(body, { childList: true, subtree: true });
+    entry = { observer, invalidate };
+    structures.set(body, entry);
+  }
+  if (entry?.layout) {
+    entry.invalidate(entry.observer.takeRecords());
+    if (entry.layout) return entry.layout;
+  }
+  const roots = [];
+  const clips = [];
+  for (const el of body.children) {
+    const section = el.localName === "section";
+    roots.push({ el, css: style(el), section });
+    if (section) {
+      for (const clip of el.children) {
+        if (SILENT.has(clip.localName)) continue;
+        clips.push({
+          el: clip,
+          css: style(clip),
+          media: REPLACED.has(clip.localName),
+        });
+      }
+    }
+  }
+  const layout = { roots, clips };
+  if (entry) entry.layout = layout;
+  return layout;
+}
+
 // A single opaque output can replace a stack only above black.
 // Higher DOM overlays (e.g. SVG labels) remain independent. Re-read styles
 // on every request so inspector changes never reuse a stale scene.
@@ -282,7 +328,7 @@ const SILENT = new Set(["audio", "track"]);
 // that is on at the moment drawn (`on`, its elements) has a say in it, as if it
 // were in sight: the timeline shows it once the picture is composed, or once
 // its own player has taken over from the surface it was on.
-export function scenePlan(batch, on) {
+export function scenePlan(batch, on, complete = false) {
   try {
     if (batch.length < 3 || batch.length > 6) return null;
     const doc = batch[0][0].c.el.ownerDocument;
@@ -304,6 +350,7 @@ export function scenePlan(batch, on) {
         const el = lane.c.el;
         valid(
           !replaced.has(el) &&
+            (!complete || on?.has(el)) &&
             el.parentElement?.localName === "section" &&
             el.parentElement.parentElement === doc.body
         );
@@ -318,30 +365,30 @@ export function scenePlan(batch, on) {
       .sort((a, b) => a.z - b.z);
     if (new Set(rows.map((r) => r.z)).size !== rows.length) return null;
     const above = rows.at(-1).z;
-    for (const child of doc.body.children) {
+    const { roots, clips } = structure(doc, style);
+    for (const { el, css, section } of roots) {
+      if (section) {
+        if (css.display !== "contents") return null;
+      } else if (
+        !(el.localName === "video" && el.hasAttribute("data-film-composite")) &&
+        css.display !== "none" &&
+        css.visibility !== "hidden"
+      )
+        return null;
+    }
+    for (const { el, css, media } of clips) {
+      if (replaced.has(el)) continue;
+      // A simultaneous replacement can retire the old composite only if
+      // every active video already has its place in the new picture.
+      if (complete && el.localName === "video" && on.has(el)) return null;
       if (
-        child.localName === "video" &&
-        child.hasAttribute("data-film-composite")
+        media &&
+        (css.visibility === "hidden" || css.display === "none") &&
+        !on?.has(el)
       )
         continue;
-      if (child.localName !== "section") {
-        const s = style(child);
-        if (s.display !== "none" && s.visibility !== "hidden") return null;
-        continue;
-      }
-      if (style(child).display !== "contents") return null;
-      for (const el of child.children) {
-        if (replaced.has(el) || SILENT.has(el.localName)) continue;
-        const s = style(el);
-        if (
-          REPLACED.has(el.localName) &&
-          (s.visibility === "hidden" || s.display === "none") &&
-          !on?.has(el)
-        )
-          continue;
-        if (!(Number(s.zIndex) > above && s.position === "absolute"))
-          return null;
-      }
+      if (!(Number(css.zIndex) > above && css.position === "absolute"))
+        return null;
     }
     return rows.map((r) => r.layer);
   } catch {
