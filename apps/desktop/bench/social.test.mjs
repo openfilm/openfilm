@@ -659,40 +659,11 @@ async function readXiaohongshu({ app, home, studio, saved, capture }) {
   assert.equal(await input.inputValue(), '');
   assert.deepEqual(await load(), before);
   await capture(home, 'xiaohongshu-picker');
-  await selected.click();
-  const preview = home.locator('[data-social-xiaohongshu-preview]');
-  assert.equal(await preview.count(), 0);
-  await pressStrip(app, redManager, 'action', 'xiaohongshuFixture');
-  await preview.waitFor();
-  assert.equal(await preview.getAttribute('data-social-preview-id'), redId);
-  assert.deepEqual(await preview.locator('dt').allTextContents(), ['观看量', '点赞', '评论', '分享', '收藏']);
-  const numbers = ['4,321', '72', '0', '8', '36'];
-  assert.deepEqual(await preview.locator('dd').allTextContents(), numbers);
-  assert.deepEqual(await load(), before);
-  await pressStrip(app, redManager, 'close', 'xiaohongshuFixture');
-  await home.locator('[data-social-xiaohongshu-save]').click();
-  const result = home.locator('[data-social-lookup-result="' + redId + '"]');
-  await result.waitFor();
-  await home.locator('[data-social-saved="true"]').waitFor();
-  const after = await load();
-  const [report, ...earlier] = JSON.parse(after.accounts).reports;
-  assert.deepEqual(earlier, JSON.parse(before.accounts).reports);
-  assert.deepEqual({ ...after, accounts: before.accounts }, before);
-  assert.equal(report.account.platform, 'xiaohongshu');
-  assert.equal(report.account.id, 'xiaohongshu');
-  assert.equal(report.title, redTitle);
-  assert.equal(report.postId, redId);
-  assert.equal(report.bvid, undefined);
-  assert.equal(report.observations.length, 1);
-  assert.equal(report.observations[0].source, 'studio');
-  assert.deepEqual(report.observations[0].values, { views: 4321, likes: 72, comments: 0, shares: 8, saves: 36 });
-  assert.doesNotMatch(after.accounts, /Unselected note|98765|fixture-only/);
-  await reopenLatestReport(home, studio);
-  await result.waitFor();
-  assert.equal(await home.locator('[data-social-lookup-platform]').inputValue(), 'xiaohongshu');
-  assert.equal(await result.locator('h3').innerText(), redTitle);
-  assert.deepEqual(await result.locator('dl dd').allTextContents(), numbers);
-  assert.deepEqual(await load(), after);
+  const { after, numbers } = await saveXiaohongshuNote({
+    app, home, studio, before, selected, id: redId, title: redTitle,
+    values: { views: 4321, likes: 72, comments: 0, shares: 8, saves: 36 },
+  });
+  assert.doesNotMatch(after.accounts, /Unselected note|"views":98765|fixture-only/);
   await capture(home, 'xiaohongshu-saved');
 
   // Pick the saved note on the original export without typing an ID or copying its history.
@@ -717,6 +688,82 @@ async function readXiaohongshu({ app, home, studio, saved, capture }) {
   assert.deepEqual(target.observations, []);
   assert.deepEqual(await app.evaluate(() => globalThis.xiaohongshuFixture.posts), ['/video', '/cover']);
   assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
+}
+
+async function readXiaohongshuCards({ app, home, studio, capture }) {
+  const html = await readFile(new URL('fixtures/locales/zh-CN/xiaohongshu-cards.html', import.meta.url), 'utf8');
+  await app.evaluate((_, { path, html }) => {
+    globalThis.xiaohongshuFixture.pages[path] = html;
+  }, { path: redManager, html });
+  const before = await home.evaluate(() => window.openfilmNative.social.load('local'));
+  await home.locator('[data-social-section="accounts"]').click();
+  await home.locator('[data-social-lookup-open]').click();
+  await home.locator('[data-social-lookup-platform]').selectOption('xiaohongshu');
+  await home.locator('[data-social-lookup-list]').click();
+  await pressStrip(app, redManager, 'action', 'xiaohongshuFixture');
+  const id = '64abcdef0000000012345004', title = 'Evening ferry';
+  const cards = home.locator('[data-social-lookup-card]');
+  const selected = cards.filter({ hasText: title });
+  await selected.waitFor();
+  assert.equal(await home.locator('[data-social-lookup-post]').count(), 0);
+  assert.equal(await cards.count(), 3);
+  assert.ok(await cards.filter({ hasText: 'Awaiting review' }).isDisabled());
+  assert.ok(await cards.filter({ hasText: 'Hilltop walk' }).isEnabled());
+  assert.match(await selected.innerText(), /20:55/);
+  assert.doesNotMatch((await cards.allInnerTexts()).join(' '), /64abcdef|6,?543|98,?761/);
+  const key = await selected.getAttribute('data-social-lookup-card');
+  assert.ok(key && key !== id);
+  assert.equal(await home.locator('[data-social-lookup-id]').inputValue(), '');
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), before);
+  await capture(home, 'xiaohongshu-cards');
+
+  const { after } = await saveXiaohongshuNote({
+    app, home, studio, before, selected, id, title,
+    values: { views: 6543, likes: 87, comments: 2, shares: 0, saves: 41 },
+  });
+  assert.ok(!after.accounts.includes(key));
+  assert.doesNotMatch(after.accounts, /Awaiting review|Hilltop walk|64abcdef000000001234500[35]|noteTarget/);
+  assert.deepEqual(await app.evaluate(() => globalThis.xiaohongshuFixture.posts), ['/video', '/cover']);
+  assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
+  await capture(home, 'xiaohongshu-card-saved');
+}
+
+async function saveXiaohongshuNote({ app, home, studio, before, selected, id, title, values }) {
+  const load = () => home.evaluate(() => window.openfilmNative.social.load('local'));
+  await selected.click();
+  const preview = home.locator('[data-social-xiaohongshu-preview]');
+  assert.equal(await preview.count(), 0);
+  await pressStrip(app, redManager, 'action', 'xiaohongshuFixture');
+  await preview.waitFor();
+  assert.equal(await preview.getAttribute('data-social-preview-id'), id);
+  assert.deepEqual(await preview.locator('dt').allTextContents(), ['观看量', '点赞', '评论', '分享', '收藏']);
+  const numbers = ['views', 'likes', 'comments', 'shares', 'saves'].map(name => values[name].toLocaleString('zh-CN'));
+  assert.deepEqual(await preview.locator('dd').allTextContents(), numbers);
+  assert.deepEqual(await load(), before);
+  await pressStrip(app, redManager, 'close', 'xiaohongshuFixture');
+  await home.locator('[data-social-xiaohongshu-save]').click();
+  const result = home.locator('[data-social-lookup-result="' + id + '"]');
+  await result.waitFor();
+  await home.locator('[data-social-saved="true"]').waitFor();
+  const after = await load();
+  const [report, ...earlier] = JSON.parse(after.accounts).reports;
+  assert.deepEqual(earlier, JSON.parse(before.accounts).reports);
+  assert.deepEqual({ ...after, accounts: before.accounts }, before);
+  assert.equal(report.account.platform, 'xiaohongshu');
+  assert.equal(report.account.id, 'xiaohongshu');
+  assert.equal(report.title, title);
+  assert.equal(report.postId, id);
+  assert.equal(report.bvid, undefined);
+  assert.equal(report.observations.length, 1);
+  assert.equal(report.observations[0].source, 'studio');
+  assert.deepEqual(report.observations[0].values, values);
+  await reopenLatestReport(home, studio);
+  await result.waitFor();
+  assert.equal(await home.locator('[data-social-lookup-platform]').inputValue(), 'xiaohongshu');
+  assert.equal(await result.locator('h3').innerText(), title);
+  assert.deepEqual(await result.locator('dl dd').allTextContents(), numbers);
+  assert.deepEqual(await load(), after);
+  return { after, numbers };
 }
 
 test('Creator Studio: real timeline and export, manual and assisted handoffs, analytics, original timeline', { timeout: 270_000 }, async t => {
@@ -1056,4 +1103,5 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await revisitDouyin({ app, home, studio, saved, after, capture });
   await readDouyinCards({ app, home, studio, capture });
   await readXiaohongshu({ app, home, studio, saved, capture });
+  await readXiaohongshuCards({ app, home, studio, capture });
 });

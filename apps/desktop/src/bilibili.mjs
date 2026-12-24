@@ -27,7 +27,7 @@ const sites = new Map([
     login: url => /^https:\/\/creator\.douyin\.com\/(?:login\/?)?(?:[?#]|$)/.test(url),
   }],
   ['xiaohongshu', {
-    ...xiaohongshu, idKey: 'postId', cardPicker: true, confirmsEmpty: true, prepareCover: xiaohongshuCover,
+    ...xiaohongshu, idKey: 'postId', cardPicker: true, confirmsEmpty: true, refreshReports: true, prepareCover: xiaohongshuCover,
     login: url => /^https:\/\/creator\.xiaohongshu\.com\/login\/?(?:[?#]|$)/.test(url),
   }],
 ]);
@@ -208,9 +208,15 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const subject = [clean(account.label), reporting ? title : clean(file)].filter(Boolean);
     const progress = name => { if (!signal.aborted) browser.toolbar({ text: words[name] }); };
     progress('loading');
+    // A new RedNote list or ID request needs fresh review status and counts.
+    // Picking a card must retain its original document. Never reload an editor or login.
+    const previous = entry.reportPage;
+    const refresh = site.refreshReports && reporting && !cardKey && previous &&
+      !previous.isDestroyed() && previous.getURL() === url;
     // Closing the window or leaving the editor also ends the request during a slow initial load.
-    const page = await Promise.race([browser.open(url), task.promise.then(() => null)]);
+    const page = await Promise.race([browser.open(url, refresh ? { force: true } : undefined), task.promise.then(() => null)]);
     if (!page || signal.aborted) return cancelled;
+    if (site.refreshReports && reporting) entry.reportPage = page;
     if (cardKey && (picker !== entry.picker || page !== picker.page)) {
       picker.clear();
       progress('refreshList');
@@ -311,7 +317,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
               progress('refreshList');
               return task.resolve(changed);
             }
-            if (result.status === 'unverified') return prompt(words.noMatch);
+            if (result.status === 'unverified') return prompt(result.pending ? words.pendingList : words.noMatch);
             if (result.status === 'read') {
               if (cardKey ? result.cardKey !== cardKey || !site.validId(result.postId) || result.bvid !== undefined
                 : result[idKey] !== postId) return prompt(words.noMatch);

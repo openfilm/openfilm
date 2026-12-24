@@ -108,6 +108,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
       }
       if (postId !== undefined) {
         state.calls.push({ postId, bvid });
+        if (state.underReview) return { status: 'unverified', pending: true };
         return { status: 'read', postId: state.returnedId ?? postId, values: { views: 0, saves: 1 }, observedAt: Date.now() };
       }
       state.calls.push(bvid);
@@ -552,6 +553,42 @@ test('Xiaohongshu lists note choices without counts, then confirms the selected 
   f.page.emit('did-navigate-in-page');
   assert.equal((await f.run('lookup', { cardKey: selected.key })).status, 'changed');
   assert.deepEqual(await f.record(), f.draft);
+});
+
+test('RedNote refreshes an old manager on an explicit list or ID request, preserving the chosen card for confirmation', async t => {
+  const f = await fixture(t, true, 'xiaohongshu');
+  f.state.posts = [];
+  f.state.cards = [card('New note', true)];
+  assert.equal((await approveTask(f, 'list')).cards[0].pending, true);
+  assert.equal(f.state.force, undefined);
+  const approved = card('New note');
+  f.state.cards = [approved];
+  assert.deepEqual((await approveTask(f, 'list')).cards, [approved]);
+  assert.equal(f.state.force, true);
+  f.state.cardResult = { postId: noteId };
+  assert.equal((await approveTask(f, 'lookup', { cardKey: approved.key })).postId, noteId);
+  assert.equal(f.state.force, undefined);
+  await approveTask(f, 'lookup', { postId: noteId });
+  assert.equal(f.state.force, true);
+  await approveTask(f, 'report');
+  assert.equal(f.state.force, undefined);
+  await approveTask(f, 'report');
+  assert.equal(f.state.force, true);
+  assert.equal(f.state.windows.length, 2);
+});
+
+test('a linked note under review shows the reason and needs another explicit read after review', async t => {
+  const f = await fixture(t, true, 'xiaohongshu');
+  f.state.underReview = true;
+  const { pending, click } = await f.start();
+  const ask = once(f.state, 'action');
+  await click();
+  const [retry] = await ask;
+  assert.ok(f.state.text.includes(wordsFor('en', 'xiaohongshu').pendingList));
+  assert.deepEqual(await f.record(), f.draft);
+  f.state.underReview = false;
+  await retry();
+  assert.equal((await pending).postId, noteId);
 });
 
 test('Xiaohongshu reads only complete note IDs, and a linked reading uses the saved link even when sent other IDs', async t => {

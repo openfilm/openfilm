@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Xiaohongshu note cards fixture</title>
+<style>
+  body { max-width: 720px; margin: 24px auto; font: 15px/1.6 system-ui; }
+  .note-card { border: 1px solid #ccc; padding: 12px; margin: 8px; }
+  .note-card__row--stats, .note-card__stat { display: flex; align-items: center; gap: 8px; }
+  .note-card__stat { min-width: 88px; }
+</style>
+<body data-fixture="/new/note-manager">
+<!-- Synthetic icons use explicit titles. No site artwork, account metadata or network assets. -->
+<div class="notes-container">
+  <div class="d-tabs-pane"><div class="content">
+    <div class="note-card" data-impression='{"noteTarget":{"type":"NoteTarget","value":{"noteId":"64abcdef0000000012345003"}}}'>
+      <div class="note-card__body">
+        <div class="note-card__row--header">
+          <div class="note-card__title-group">
+            <span class="note-card__title">Awaiting review</span>
+            <span class="note-card__tag">审核中</span>
+          </div>
+        </div>
+        <div class="note-card__row--time"><span class="note-card__time">2026-12-24 20:56</span></div>
+        <div class="note-card__row--stats">
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>观看</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>-</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>评论</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>-</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>点赞</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>-</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>收藏</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>-</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>分享</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>-</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="note-card" data-impression='{"noteTarget":{"type":"NoteTarget","value":{"noteId":"64abcdef0000000012345004"}}}'>
+      <div class="note-card__body">
+        <div class="note-card__row--header">
+          <div class="note-card__title-group">
+            <span class="note-card__title">Evening ferry</span>
+          </div>
+        </div>
+        <div class="note-card__row--time"><span class="note-card__time">2026-12-24 20:55</span></div>
+        <div class="note-card__row--stats">
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>观看</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>6543</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>评论</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>2</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>点赞</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>87</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>收藏</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>41</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>分享</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>0</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="note-card" data-impression='{"noteTarget":{"type":"NoteTarget","value":{"noteId":"64abcdef0000000012345005"}}}'>
+      <div class="note-card__body">
+        <div class="note-card__row--header">
+          <div class="note-card__title-group">
+            <span class="note-card__title">Hilltop walk</span>
+          </div>
+        </div>
+        <div class="note-card__row--time"><span class="note-card__time">2026-12-24 20:54</span></div>
+        <div class="note-card__row--stats">
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>观看</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>98761</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>评论</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>8</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>点赞</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>99</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>收藏</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>52</span></div>
+          <div class="note-card__stat"><svg viewBox="0 0 16 16" width="16" height="16"><title>分享</title><path d="M1 1L15 15" stroke="currentColor"/></svg><span>19</span></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</div>
+</body>
+</html>

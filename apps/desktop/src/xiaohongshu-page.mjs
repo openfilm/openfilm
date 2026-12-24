@@ -1,3 +1,4 @@
+import { listCards, readCard } from './xiaohongshu-cards.mjs';
 import { fillCreatorPost, listCreatorPosts, readCreatorPost } from './creator-page.mjs';
 import { uploadPage } from './xiaohongshu-upload.mjs';
 import { notePage } from './xiaohongshu-report.mjs';
@@ -23,7 +24,7 @@ export function canOperate(address, mode) {
 }
 
 const site = {
-  origin, canOperate, listPage: notePage, reportPage: notePage, uploadPage,
+  origin, canOperate, listCards, readCard, listPage: notePage, reportPage: notePage, uploadPage,
   formTimeout: 120_000, hoverCover: true, coverHistory: true,
   idKey: 'postId', validId, metrics: ['views', 'likes', 'comments', 'shares', 'saves'],
 };
