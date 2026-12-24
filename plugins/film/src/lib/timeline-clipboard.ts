@@ -119,17 +119,35 @@ export function trackByLane(
   return tracks.find((tr) => tr.docIndex === Number(doc));
 }
 
+/** Match a large selection in one pass. A clip can appear in several
+ * layout rows. Keep the same first match as laneOfBlock and clipboardNow.
+ * The map lives only for this edit and is bounded by the selection. */
+function selectedBlocks(tracks: readonly TimelineTrack[], key: 'id' | 'clipId', ids: string[]) {
+  const wanted = new Set(ids);
+  const found = new Map<string, { block: TimelineBlock; lane: string }>();
+  for (const track of tracks) {
+    for (const block of track.blocks) {
+      const id = block[key];
+      if (id == null || !wanted.delete(id)) continue;
+      found.set(id, { block, lane: track.lane });
+      if (!wanted.size) return found;
+    }
+  }
+  return found;
+}
+
 export function clipboardItemsOf(
   blocks: readonly TimelineBlock[],
   tracks: readonly TimelineTrack[],
 ): TimelineClipboardItem[] {
-  return blocks
-    .filter((b) => b.clipId)
+  const clips = blocks.filter((b) => b.clipId);
+  const index = clips.length >= 8 ? selectedBlocks(tracks, 'id', clips.map((b) => b.id)) : null;
+  return clips
     .map((b) => ({
       clipId: b.clipId!,
       startMs: b.startMs,
       durMs: Math.max(1, b.endMs - b.startMs),
-      lane: laneOfBlock(tracks, b.id) ?? '',
+      lane: (index ? index.get(b.id)?.lane : laneOfBlock(tracks, b.id)) ?? '',
     }))
     .sort((a, b) => a.startMs - b.startMs);
 }
@@ -143,11 +161,14 @@ export function clipboardNow(
   tracks: readonly TimelineTrack[],
 ): { items: TimelineClipboardItem[]; missing: number } {
   const items: TimelineClipboardItem[] = [];
+  const index = clipboard.length >= 8 ? selectedBlocks(tracks, 'clipId', clipboard.map((c) => c.clipId)) : null;
   for (const item of clipboard) {
-    const track = tracks.find((tr) => tr.blocks.some((b) => b.clipId === item.clipId));
-    const block = track?.blocks.find((b) => b.clipId === item.clipId);
-    if (!track || !block) continue;
-    items.push({ ...item, durMs: Math.max(1, block.endMs - block.startMs), lane: track.lane });
+    const match = index?.get(item.clipId);
+    const track = index ? undefined : tracks.find((tr) => tr.blocks.some((b) => b.clipId === item.clipId));
+    const block = match?.block ?? track?.blocks.find((b) => b.clipId === item.clipId);
+    const lane = match?.lane ?? track?.lane;
+    if (!block || lane == null) continue;
+    items.push({ ...item, durMs: Math.max(1, block.endMs - block.startMs), lane });
   }
   return { items, missing: clipboard.length - items.length };
 }
@@ -195,6 +216,33 @@ const overlap = (a: { startMs: number; endMs: number }, b: { startMs: number; en
   a.startMs < b.endMs - TOUCH_MS && a.endMs > b.startMs + TOUCH_MS
 );
 
+function occupied(group: CopySpan[], clips: EditModel[number]['clips']): boolean {
+  // Small selections need no index. Keep the exact pairwise comparison
+  // for one-tick spans, which have no interior after applying TOUCH_MS.
+  if (group.length < 8 || group.some((s) => s.endMs <= s.startMs + TOUCH_MS)) {
+    return group.some((s, i) => {
+      if (clips.some((c) => overlap(s, c))) return true;
+      for (let j = 0; j < i; j++) if (overlap(s, group[j]!)) return true;
+      return false;
+    });
+  }
+  const ordered = [...group].sort((a, b) => a.startMs - b.startMs);
+  for (let i = 1; i < ordered.length; i++) {
+    if (overlap(ordered[i]!, ordered[i - 1]!)) return true;
+  }
+  // Disjoint copies end in start order. Only the first one ending far
+  // enough after a clip starts can be its earliest collision.
+  return clips.some((c) => {
+    let lo = 0, hi = ordered.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (ordered[mid]!.endMs <= c.startMs + TOUCH_MS) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < ordered.length && overlap(ordered[lo]!, c);
+  });
+}
+
 /**
  * Copies put down, never cutting or moving what is there. Onto their track where that time is free; where it is taken
  * (by a clip there, or by another copy) the copies headed there all go to a new track beside it instead (newTrackSide),
@@ -221,14 +269,17 @@ function placeCopies(
   const byTrack = new Map<number, CopySpan[]>();
   for (const s of spans) {
     if (typeof s.dest === 'object') openAt(s.dest.insert, s.source, `from-${s.source}`, s);
-    else byTrack.set(s.dest, [...(byTrack.get(s.dest) ?? []), s]);
+    else {
+      const group = byTrack.get(s.dest);
+      if (group) group.push(s);
+      else byTrack.set(s.dest, [s]);
+    }
   }
   for (const [index, group] of byTrack) {
     const track = model.find((t) => t.index === index);
     const clips = track?.clips ?? [];
     /* a caption track takes its cues' copies where they land: one over another cuts it short (lib/caption-blocks) */
-    const taken = !track?.captions && (index === keepOff
-      || group.some((s, i) => clips.some((c) => overlap(s, c)) || group.slice(0, i).some((o) => overlap(s, o))));
+    const taken = !track?.captions && (index === keepOff || occupied(group, clips));
     if (!taken) {
       there.push(...group);
       continue;
