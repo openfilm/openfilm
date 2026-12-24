@@ -1,0 +1,1085 @@
+{
+  "description": {
+    "a": "3f66f73d",
+    "b": "b17b288b",
+    "previous": "3f66f73d including playback",
+    "trial": "experimental early target on short forward sweeps and two-picture playback startup, discarded",
+    "pilot": "single-run alternatives, discarded",
+    "longBase": "18 paged seeks, 3f66f73d",
+    "longNew": "18 paged seeks, previous page reused",
+    "post": "accuracy and playback checks",
+    "steady-stress": "early trial with concurrent build",
+    "final-stress": "shipped scheduler with concurrent desktop and HEVC tests",
+    "before-stress": "3f66f73d during build, type and UI tests",
+    "clean-stress": "shipped scheduler during build, clipboard benchmarks and type checks, no second video workload",
+    "timing": "early/middle/late use 20-50, 80-110 and 145-175 s. Electron working set, GPU memory and helper working set use independent clocks."
+  },
+  "system": {
+    "os": "Windows 11 Pro 26200 x64",
+    "gpu": "NVIDIA GeForce RTX 5060 Ti 8 GB",
+    "driver": "621.47",
+    "cpu": "AMD Ryzen 9 9900X",
+    "node": "24.14.1",
+    "electron": "45.4.1",
+    "ffmpeg": "9.0.2",
+    "viewport": [3840,2160],
+    "deviceScaleFactor": 1,
+    "displayHigh": false,
+    "displaySrgb": true
+  },
+  "baseline": "3f66f73d",
+  "order": ["a1","b1","b2","a2","a3","b3"],
+  "units": {
+    "time": "ms",
+    "sync": "six simultaneous new source PTS/s",
+    "exact": "completed new precise target/s",
+    "gpu": "MiB, utilization %",
+    "memory": "MiB",
+    "interval": "p95 ms",
+    "lag": "p95 ms",
+    "rev": "p95 ms"
+  },
+  "a": {
+    "stats": {
+      "drag60Long": {
+        "sync": 36.18,
+        "exact": 12.24,
+        "interval": 101.9,
+        "worst": 413.3,
+        "lag": 199.4,
+        "rev": 118.1,
+        "release": 30.5,
+        "retries": 0
+      },
+      "dragVarLong": {
+        "sync": 33.76,
+        "exact": 10.88,
+        "interval": 116.7,
+        "worst": 368.8,
+        "lag": 309.8,
+        "rev": 175.5,
+        "release": 233.3,
+        "retries": 0
+      },
+      "gpu": {
+        "max": 4770,
+        "mem95": 4770,
+        "dec95": 97
+      },
+      "checked": 6540,
+      "final": 72,
+      "skew": 0
+    },
+    "runs": {
+      "a1-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15031,"sync":36.87,"exact":12.44,"interval":98.5,"worst":444.6,"lag":186.5,"rev":142.5,"unanswered":0,"release":26.9,"latency":176.3,"groups":130,"frames":756,"promoted":57,"early":4,"overlap":66,"retries":0,"errors":0,"skew":0,"checked":1140,"final":12,"completed":190,"submitted":900,"missing":0,"earlyLead":80,"queuedLead":693,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15260,"sync":33.76,"exact":11.14,"interval":116.7,"worst":359,"lag":311.9,"rev":166,"unanswered":0,"release":256.1,"latency":155.7,"groups":141,"frames":654,"promoted":25,"early":25,"overlap":62,"retries":0,"errors":0,"skew":0,"checked":1116,"final":12,"completed":186,"submitted":900,"missing":0,"earlyLead":379,"queuedLead":183,"releaseExact":true},
+        "gpu": {"max":4770,"mem95":4770,"dec95":97,"load95":13}
+      },
+      "a2-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15038,"sync":36.18,"exact":12.24,"interval":101.9,"worst":412.6,"lag":199.4,"rev":117.8,"unanswered":0,"release":33.8,"latency":184.3,"groups":127,"frames":744,"promoted":57,"early":6,"overlap":71,"retries":0,"errors":0,"skew":0,"checked":1110,"final":12,"completed":185,"submitted":900,"missing":0,"earlyLead":167,"queuedLead":703,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15082,"sync":33.96,"exact":10.88,"interval":115.2,"worst":376.5,"lag":305,"rev":205.7,"unanswered":0,"release":77.7,"latency":169,"groups":134,"frames":645,"promoted":24,"early":32,"overlap":59,"retries":0,"errors":0,"skew":0,"checked":1074,"final":12,"completed":179,"submitted":900,"missing":0,"earlyLead":332,"queuedLead":176,"releaseExact":true},
+        "gpu": {"max":4770,"mem95":4770,"dec95":94,"load95":14}
+      },
+      "a3-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15035,"sync":33.73,"exact":11.64,"interval":108.2,"worst":413.3,"lag":207.9,"rev":118.1,"unanswered":0,"release":30.5,"latency":191.4,"groups":122,"frames":705,"promoted":53,"early":6,"overlap":71,"retries":0,"errors":0,"skew":0,"checked":1086,"final":12,"completed":181,"submitted":900,"missing":0,"earlyLead":186,"queuedLead":715,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15238,"sync":32.49,"exact":10.37,"interval":125.8,"worst":368.8,"lag":309.8,"rev":175.5,"unanswered":0,"release":233.3,"latency":174.8,"groups":134,"frames":638,"promoted":20,"early":23,"overlap":63,"retries":0,"errors":0,"skew":0,"checked":1014,"final":12,"completed":169,"submitted":900,"missing":0,"earlyLead":252,"queuedLead":228,"releaseExact":true},
+        "gpu": {"max":5160,"mem95":4664,"dec95":97,"load95":12}
+      }
+    }
+  },
+  "b": {
+    "stats": {
+      "drag60Long": {
+        "sync": 35.93,
+        "exact": 13.17,
+        "interval": 85.5,
+        "worst": 397.7,
+        "lag": 186,
+        "rev": 125.7,
+        "release": 31.1,
+        "retries": 0
+      },
+      "dragVarLong": {
+        "sync": 34.52,
+        "exact": 11.05,
+        "interval": 113.1,
+        "worst": 364.5,
+        "lag": 332.2,
+        "rev": 163.3,
+        "release": 240,
+        "retries": 0
+      },
+      "gpu": {
+        "max": 5405,
+        "mem95": 4633,
+        "dec95": 97
+      },
+      "checked": 6978,
+      "final": 72,
+      "skew": 18
+    },
+    "runs": {
+      "b1-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15034,"sync":35.93,"exact":13.64,"interval":85.5,"worst":400,"lag":177.1,"rev":42.7,"unanswered":0,"release":31.1,"latency":167.1,"groups":132,"frames":771,"promoted":73,"early":30,"overlap":64,"retries":0,"errors":0,"skew":6,"checked":1254,"final":12,"completed":209,"submitted":900,"missing":0,"earlyLead":724,"queuedLead":567,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15243,"sync":34.58,"exact":11.55,"interval":107.5,"worst":373.3,"lag":301.1,"rev":163.3,"unanswered":0,"release":240,"latency":155.4,"groups":142,"frames":668,"promoted":26,"early":32,"overlap":57,"retries":0,"errors":0,"skew":6,"checked":1146,"final":12,"completed":191,"submitted":900,"missing":0,"earlyLead":323,"queuedLead":202,"releaseExact":true},
+        "gpu": {"max":4895,"mem95":4566,"dec95":97,"load95":12}
+      },
+      "b2-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15041,"sync":36.31,"exact":13.17,"interval":85.1,"worst":370.3,"lag":186,"rev":125.7,"unanswered":0,"release":35.8,"latency":175.3,"groups":131,"frames":783,"promoted":66,"early":26,"overlap":76,"retries":0,"errors":0,"skew":0,"checked":1206,"final":12,"completed":201,"submitted":900,"missing":0,"earlyLead":717,"queuedLead":726,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15211,"sync":34.52,"exact":11.05,"interval":113.1,"worst":364.5,"lag":336.4,"rev":162.4,"unanswered":0,"release":207.9,"latency":150.3,"groups":140,"frames":662,"promoted":19,"early":30,"overlap":62,"retries":0,"errors":0,"skew":0,"checked":1152,"final":12,"completed":192,"submitted":900,"missing":0,"earlyLead":296,"queuedLead":177,"releaseExact":true},
+        "gpu": {"max":5405,"mem95":4633,"dec95":95,"load95":14}
+      },
+      "b3-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15030,"sync":35.61,"exact":11.58,"interval":101.1,"worst":397.7,"lag":200.8,"rev":162.3,"unanswered":0,"release":25.9,"latency":191.9,"groups":122,"frames":714,"promoted":52,"early":32,"overlap":55,"retries":0,"errors":0,"skew":6,"checked":1056,"final":12,"completed":176,"submitted":900,"missing":0,"earlyLead":712,"queuedLead":359,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15245,"sync":32.15,"exact":10.96,"interval":119,"worst":325.5,"lag":332.2,"rev":193.8,"unanswered":0,"release":241.1,"latency":163.8,"groups":136,"frames":635,"promoted":27,"early":30,"overlap":56,"retries":0,"errors":0,"skew":0,"checked":1164,"final":12,"completed":194,"submitted":900,"missing":0,"earlyLead":445,"queuedLead":161,"releaseExact":true},
+        "gpu": {"max":5429,"mem95":4790,"dec95":97,"load95":12}
+      }
+    }
+  },
+  "previous": {
+    "stats": {
+      "drag60Long": {
+        "sync": 37.54,
+        "exact": 11.78,
+        "interval": 92.1,
+        "worst": 416.7,
+        "lag": 206.7,
+        "rev": 88.4,
+        "release": 23.3,
+        "retries": 0
+      },
+      "dragVarLong": {
+        "sync": 34.85,
+        "exact": 10.76,
+        "interval": 112.6,
+        "worst": 365.5,
+        "lag": 338.9,
+        "rev": 171.7,
+        "release": 228.2,
+        "retries": 0
+      },
+      "gpu": {
+        "max": 5536,
+        "mem95": 4758,
+        "dec95": 96
+      },
+      "play": {
+        "cue": 142,
+        "seek": 217,
+        "unobserved": 18,
+        "browserDrops": 0,
+        "mixed": 0,
+        "wrong": 0,
+        "drop": 0,
+        "held": 0,
+        "missing": 0,
+        "late": 0
+      },
+      "checked": 6444,
+      "final": 360,
+      "skew": 6
+    },
+    "runs": {
+      "old1-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15038,"sync":35.45,"exact":12.17,"interval":106.3,"worst":416.7,"lag":206.7,"rev":88.4,"unanswered":0,"release":33.6,"latency":199.1,"groups":126,"frames":715,"promoted":57,"early":5,"overlap":67,"retries":0,"errors":0,"skew":0,"checked":1104,"final":12,"completed":184,"submitted":900,"missing":0,"earlyLead":154,"queuedLead":654,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15232,"sync":34.41,"exact":10.38,"interval":115,"worst":365.5,"lag":343.7,"rev":183,"unanswered":0,"release":228.2,"latency":165,"groups":134,"frames":655,"promoted":19,"early":25,"overlap":58,"retries":0,"errors":0,"skew":0,"checked":1056,"final":12,"completed":176,"submitted":900,"missing":0,"earlyLead":350,"queuedLead":200,"releaseExact":true},
+        "resume": {"hardware":24,"cue":[201,128,125,174],"seek":[377,133,190,198],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":54,"unobserved":0,"browserDrops":0},
+        "sustain": {"hardware":18,"cue":[132,159,164],"seek":[339,217,253],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":42,"unobserved":6,"browserDrops":0},
+        "gpu": {"max":5484,"mem95":5019,"dec95":96,"load95":13}
+      },
+      "old2-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15025,"sync":38.01,"exact":11.78,"interval":92.1,"worst":370.9,"lag":207.3,"rev":57.8,"unanswered":0,"release":21,"latency":199.3,"groups":129,"frames":770,"promoted":48,"early":5,"overlap":76,"retries":0,"errors":0,"skew":0,"checked":1068,"final":12,"completed":178,"submitted":900,"missing":0,"earlyLead":122,"queuedLead":686,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15240,"sync":34.85,"exact":10.76,"interval":110.7,"worst":367.5,"lag":331.5,"rev":170,"unanswered":0,"release":235.7,"latency":158.9,"groups":138,"frames":656,"promoted":20,"early":27,"overlap":62,"retries":0,"errors":0,"skew":6,"checked":1080,"final":12,"completed":180,"submitted":900,"missing":0,"earlyLead":348,"queuedLead":365,"releaseExact":true},
+        "resume": {"hardware":24,"cue":[200,125,123,180],"seek":[372,135,196,183],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":54,"unobserved":6,"browserDrops":0},
+        "sustain": {"hardware":18,"cue":[138,142,141],"seek":[362,211,224],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":42,"unobserved":6,"browserDrops":0},
+        "gpu": {"max":5537,"mem95":4686,"dec95":96,"load95":12}
+      },
+      "old3-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15028,"sync":37.54,"exact":11.38,"interval":87.8,"worst":437.5,"lag":204.6,"rev":129.8,"unanswered":0,"release":23.3,"latency":182.5,"groups":122,"frames":746,"promoted":48,"early":6,"overlap":72,"retries":0,"errors":0,"skew":0,"checked":1050,"final":12,"completed":175,"submitted":900,"missing":0,"earlyLead":145,"queuedLead":981,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15228,"sync":35.27,"exact":10.84,"interval":112.6,"worst":344.8,"lag":338.9,"rev":171.7,"unanswered":1,"release":223.2,"latency":153.8,"groups":140,"frames":685,"promoted":21,"early":27,"overlap":63,"retries":0,"errors":0,"skew":0,"checked":1086,"final":12,"completed":181,"submitted":900,"missing":0,"earlyLead":375,"queuedLead":225,"releaseExact":true},
+        "resume": {"hardware":24,"cue":[176,117,119,168],"seek":[363,122,218,192],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":54,"unobserved":0,"browserDrops":0},
+        "sustain": {"hardware":18,"cue":[122,142,181],"seek":[349,214,277],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":42,"unobserved":0,"browserDrops":0},
+        "gpu": {"max":5536,"mem95":4758,"dec95":95,"load95":15}
+      }
+    }
+  },
+  "trial": {
+    "stats": {
+      "drag60Long": {
+        "sync": 37.95,
+        "exact": 12.91,
+        "interval": 85.4,
+        "worst": 377.6,
+        "lag": 186.7,
+        "rev": 119,
+        "release": 35.1,
+        "retries": 0
+      },
+      "dragVarLong": {
+        "sync": 32.73,
+        "exact": 10.97,
+        "interval": 124.6,
+        "worst": 355.7,
+        "lag": 342.9,
+        "rev": 206.6,
+        "release": 181.9,
+        "retries": 0
+      },
+      "gpu": {
+        "max": 5502,
+        "mem95": 4806,
+        "dec95": 96
+      },
+      "play": {
+        "cue": 157,
+        "seek": 277,
+        "unobserved": 12,
+        "browserDrops": 0,
+        "mixed": 0,
+        "wrong": 0,
+        "drop": 0,
+        "held": 0,
+        "missing": 0,
+        "late": 0
+      },
+      "checked": 6786,
+      "final": 360,
+      "skew": 18
+    },
+    "runs": {
+      "new1-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15042,"sync":36.85,"exact":13.04,"interval":92.7,"worst":377.6,"lag":199.6,"rev":132.5,"unanswered":0,"release":35.1,"latency":177.7,"groups":131,"frames":738,"promoted":65,"early":44,"overlap":52,"retries":1,"errors":0,"skew":0,"checked":1194,"final":12,"completed":199,"submitted":900,"missing":0,"earlyLead":987,"queuedLead":247,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15240,"sync":29.67,"exact":10.3,"interval":136.2,"worst":333.7,"lag":383,"rev":209.9,"unanswered":0,"release":234.6,"latency":193.7,"groups":126,"frames":583,"promoted":28,"early":27,"overlap":57,"retries":0,"errors":0,"skew":6,"checked":1014,"final":12,"completed":169,"submitted":900,"missing":0,"earlyLead":391,"queuedLead":174,"releaseExact":true},
+        "resume": {"hardware":24,"cue":[222,126,138,160],"seek":[417,149,194,215],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":54,"unobserved":0,"browserDrops":0},
+        "sustain": {"hardware":18,"cue":[151,188,164],"seek":[312,237,316],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":42,"unobserved":0,"browserDrops":0},
+        "gpu": {"max":5497,"mem95":4696,"dec95":91,"load95":12}
+      },
+      "new2-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15052,"sync":37.95,"exact":12.49,"interval":85.4,"worst":343.8,"lag":186.7,"rev":119,"unanswered":0,"release":48.4,"latency":182.7,"groups":128,"frames":780,"promoted":59,"early":35,"overlap":68,"retries":0,"errors":0,"skew":6,"checked":1140,"final":12,"completed":190,"submitted":900,"missing":0,"earlyLead":1056,"queuedLead":415,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15188,"sync":32.73,"exact":11.66,"interval":124.6,"worst":386.7,"lag":342.9,"rev":200.1,"unanswered":0,"release":181.9,"latency":159.8,"groups":133,"frames":628,"promoted":37,"early":30,"overlap":57,"retries":0,"errors":0,"skew":0,"checked":1128,"final":12,"completed":188,"submitted":900,"missing":0,"earlyLead":385,"queuedLead":248,"releaseExact":true},
+        "resume": {"hardware":24,"cue":[176,109,125,170],"seek":[346,98,189,188],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":54,"unobserved":6,"browserDrops":0},
+        "sustain": {"hardware":18,"cue":[124,204,179],"seek":[345,303,518],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":42,"unobserved":0,"browserDrops":0},
+        "gpu": {"max":5520,"mem95":4978,"dec95":96,"load95":13}
+      },
+      "new3-ab": {
+        "drag60Long": {"hardware":6,"elapsed":15029,"sync":39.54,"exact":12.91,"interval":76.8,"worst":428.8,"lag":181.4,"rev":109.8,"unanswered":0,"release":24.1,"latency":166.4,"groups":133,"frames":787,"promoted":61,"early":34,"overlap":66,"retries":0,"errors":0,"skew":0,"checked":1170,"final":12,"completed":195,"submitted":900,"missing":0,"earlyLead":807,"queuedLead":471,"releaseExact":true},
+        "dragVarLong": {"hardware":6,"elapsed":15140,"sync":34.82,"exact":10.97,"interval":109.8,"worst":355.7,"lag":318.4,"rev":206.6,"unanswered":0,"release":136.4,"latency":165.7,"groups":141,"frames":666,"promoted":22,"early":35,"overlap":59,"retries":0,"errors":0,"skew":6,"checked":1140,"final":12,"completed":190,"submitted":900,"missing":0,"earlyLead":441,"queuedLead":132,"releaseExact":true},
+        "resume": {"hardware":24,"cue":[157,106,96,156],"seek":[390,117,200,178],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":54,"unobserved":0,"browserDrops":0},
+        "sustain": {"hardware":18,"cue":[149,201,182],"seek":[376,277,317],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":42,"unobserved":6,"browserDrops":0},
+        "gpu": {"max":5502,"mem95":4806,"dec95":96,"load95":19}
+      }
+    }
+  },
+  "longBase": {
+    "stats": {
+      "paged": {
+        "elapsed": 2605,
+        "latency": 381.3
+      },
+      "gpu": {
+        "max": 4238,
+        "mem95": 4238,
+        "dec95": 92
+      },
+      "checked": 432,
+      "final": 456,
+      "skew": 0
+    },
+    "runs": {
+      "longA-paged": {
+        "paged": {"hardware":6,"elapsed":2719,"latency":408.5,"groups":14,"frames":40,"promoted":0,"early":4,"overlap":0,"retries":0,"errors":0,"checked":108,"final":114,"completed":18,"submitted":18,"missing":0,"earlyLead":0,"queuedLead":0},
+        "gpu": {"max":4467,"mem95":4467,"dec95":91,"load95":13}
+      },
+      "longD-paged": {
+        "paged": {"hardware":11,"elapsed":2415,"latency":260.1,"groups":14,"frames":42,"promoted":0,"early":4,"overlap":0,"retries":0,"errors":0,"checked":108,"final":114,"completed":18,"submitted":18,"missing":0,"earlyLead":10,"queuedLead":0},
+        "gpu": {"max":4598,"mem95":4598,"dec95":83,"load95":14}
+      },
+      "longE-paged": {
+        "paged": {"hardware":6,"elapsed":2626,"latency":411.1,"groups":13,"frames":37,"promoted":0,"early":5,"overlap":0,"retries":0,"errors":0,"checked":108,"final":114,"completed":18,"submitted":18,"missing":0,"earlyLead":0,"queuedLead":0},
+        "gpu": {"max":4009,"mem95":4009,"dec95":97,"load95":14}
+      },
+      "longH-paged": {
+        "paged": {"hardware":6,"elapsed":2584,"latency":354.1,"groups":14,"frames":41,"promoted":0,"early":4,"overlap":0,"retries":0,"errors":0,"checked":108,"final":114,"completed":18,"submitted":18,"missing":0,"earlyLead":0,"queuedLead":0},
+        "gpu": {"max":3930,"mem95":3930,"dec95":93,"load95":19}
+      }
+    }
+  },
+  "longNew": {
+    "stats": {
+      "paged": {
+        "elapsed": 2605,
+        "latency": 371.55
+      },
+      "gpu": {
+        "max": 4356,
+        "mem95": 4356,
+        "dec95": 88.5
+      },
+      "checked": 432,
+      "final": 456,
+      "skew": 0
+    },
+    "runs": {
+      "longB-paged": {
+        "paged": {"hardware":6,"elapsed":2817,"latency":473.6,"groups":14,"frames":41,"promoted":0,"early":4,"overlap":0,"retries":0,"errors":0,"checked":108,"final":114,"completed":18,"submitted":18,"missing":0,"earlyLead":0,"queuedLead":0},
+        "gpu": {"max":4582,"mem95":4582,"dec95":87,"load95":30}
+      },
+      "longC-paged": {
+        "paged": {"hardware":6,"elapsed":2487,"latency":305.9,"groups":14,"frames":41,"promoted":0,"early":4,"overlap":0,"retries":0,"errors":0,"checked":108,"final":114,"completed":18,"submitted":18,"missing":0,"earlyLead":0,"queuedLead":0},
+        "gpu": {"max":4253,"mem95":4253,"dec95":90,"load95":35}
+      },
+      "longF-paged": {
+        "paged": {"hardware":11,"elapsed":2455,"latency":260,"groups":14,"frames":42,"promoted":0,"early":4,"overlap":0,"retries":0,"errors":0,"checked":108,"final":114,"completed":18,"submitted":18,"missing":0,"earlyLead":10,"queuedLead":0},
+        "gpu": {"max":4459,"mem95":4459,"dec95":80,"load95":18}
+      },
+      "longG-paged": {
+        "paged": {"hardware":6,"elapsed":2723,"latency":437.2,"groups":14,"frames":41,"promoted":0,"early":4,"overlap":0,"retries":0,"errors":0,"checked":108,"final":114,"completed":18,"submitted":18,"missing":0,"earlyLead":0,"queuedLead":0},
+        "gpu": {"max":4080,"mem95":4080,"dec95":97,"load95":33}
+      }
+    }
+  },
+  "post": {
+    "stats": {
+      "gpu": {
+        "max": 5233,
+        "mem95": 4297.5,
+        "dec95": 91.5
+      },
+      "play": {
+        "cue": 158,
+        "seek": 214,
+        "unobserved": 12,
+        "browserDrops": 0,
+        "mixed": 0,
+        "wrong": 0,
+        "drop": 0,
+        "held": 0,
+        "missing": 0,
+        "late": 0
+      },
+      "checked": 630,
+      "final": 1218,
+      "skew": 0
+    },
+    "runs": {
+      "post-check": {
+        "sharedCheck": {"hardware":6,"errors":0,"passed":true,"comparison":{"frames":120,"targets":48,"references":72,"pixels":995328000,"different":0,"targetDifferent":0,"referenceDifferent":0,"maxAbs":0,"overOneIn1023":0,"invalidMetadata":0,"incomplete":0,"negativeControls":6}},
+        "gpu": {"max":2036,"mem95":2036,"dec95":96,"load95":31}
+      },
+      "post-handoff": {
+        "dragHandoff": {"hardware":12,"elapsed":1048,"sync":26.75,"exact":8.6,"interval":95.7,"worst":255.5,"lag":201.8,"unanswered":0,"release":47.4,"latency":207.9,"groups":7,"frames":42,"promoted":2,"early":0,"overlap":4,"retries":0,"errors":0,"skew":0,"checked":60,"final":18,"completed":10,"submitted":60,"missing":0,"earlyLead":0,"queuedLead":2,"releaseExact":true},
+        "gpu": {"max":5255,"mem95":5255,"dec95":52,"load95":25}
+      },
+      "post-others": {
+        "step": {"hardware":6,"elapsed":2001,"latency":142.2,"groups":11,"frames":68,"promoted":53,"early":1,"overlap":0,"retries":0,"errors":0,"checked":384,"final":12,"completed":64,"submitted":64,"missing":0,"earlyLead":32,"queuedLead":0},
+        "dragReverse": {"hardware":6,"elapsed":1035,"sync":23.2,"exact":9.67,"interval":159.9,"worst":226.7,"lag":280.3,"unanswered":0,"release":34.3,"latency":280.8,"groups":7,"frames":35,"promoted":4,"early":0,"overlap":4,"retries":0,"errors":0,"skew":0,"checked":66,"final":18,"completed":11,"submitted":60,"missing":0,"earlyLead":0,"queuedLead":0,"releaseExact":true},
+        "seek": {"hardware":12,"elapsed":1882,"latency":159.7,"groups":0,"frames":0,"promoted":0,"early":0,"overlap":0,"retries":0,"errors":0,"checked":120,"final":126,"completed":20,"submitted":20,"missing":0,"earlyLead":0,"queuedLead":0},
+        "interrupt": {"hardware":12,"release":135.5,"groups":0,"frames":0,"promoted":0,"early":0,"overlap":0,"retries":0,"errors":0,"final":156,"earlyLead":0,"queuedLead":0},
+        "redirect": {"hardware":6,"release":155.3,"groups":26,"frames":43,"promoted":0,"early":2,"overlap":0,"retries":0,"errors":0,"final":246,"earlyLead":4,"queuedLead":0},
+        "gpu": {"max":5340,"mem95":3890,"dec95":96,"load95":18}
+      },
+      "post-planarCheck": {
+        "surfaceCheck": {"hardware":23,"groups":0,"frames":0,"promoted":0,"early":0,"overlap":0,"retries":0,"errors":0,"passed":true,"comparison":{"frames":24,"targets":24,"references":0,"pixels":199065600,"different":0,"targetDifferent":0,"referenceDifferent":0,"maxAbs":0,"overOneIn1023":0,"invalidMetadata":0,"incomplete":0,"negativeControls":6},"earlyLead":0,"queuedLead":0},
+        "gpu": {"max":6242,"mem95":6242,"dec95":87,"load95":36}
+      },
+      "post-play": {
+        "resume": {"hardware":24,"cue":[241,157,158,188],"seek":[297,185,210,208],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":54,"unobserved":6,"browserDrops":0},
+        "sustain": {"hardware":18,"cue":[142,138,176],"seek":[333,214,350],"mixed":0,"wrong":0,"maxSkew":0,"drop":0,"held":0,"missing":0,"late":0,"final":42,"unobserved":6,"browserDrops":0},
+        "gpu": {"max":5211,"mem95":4662,"dec95":69,"load95":10}
+      },
+      "post-release": {
+        "release": {"hardware":6,"release":197.5,"groups":99,"frames":404,"promoted":4,"early":36,"overlap":31,"retries":0,"errors":0,"final":546,"trials":30,"earlyLead":87,"queuedLead":56},
+        "gpu": {"max":4677,"mem95":3933,"dec95":97,"load95":12}
+      }
+    }
+  },
+  "pilot": {
+    "burst-trace": {
+      "drag60Long": {
+        "hardware": 6,
+        "elapsed": 15035,
+        "sync": 37.13,
+        "exact": 11.71,
+        "interval": 90.9,
+        "worst": 414,
+        "lag": 207.8,
+        "rev": 73.1,
+        "unanswered": 0,
+        "release": 30.5,
+        "latency": 192.1,
+        "groups": 127,
+        "frames": 750,
+        "promoted": 49,
+        "early": 6,
+        "overlap": 70,
+        "retries": 0,
+        "errors": 0,
+        "skew": 6,
+        "checked": 1062,
+        "final": 12,
+        "completed": 177,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 144,
+        "queuedLead": 511,
+        "releaseExact": true
+      },
+      "dragVarLong": {
+        "hardware": 6,
+        "elapsed": 15172,
+        "sync": 32.7,
+        "exact": 10.94,
+        "interval": 101.9,
+        "worst": 379.7,
+        "lag": 337.5,
+        "rev": 187.6,
+        "unanswered": 1,
+        "release": 169,
+        "latency": 168.7,
+        "groups": 137,
+        "frames": 656,
+        "promoted": 25,
+        "early": 31,
+        "overlap": 55,
+        "retries": 0,
+        "errors": 0,
+        "skew": 6,
+        "checked": 1050,
+        "final": 12,
+        "completed": 175,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 319,
+        "queuedLead": 188,
+        "releaseExact": true
+      },
+      "gpu": {
+        "max": 4764,
+        "mem95": 4760,
+        "dec95": 97,
+        "load95": 12
+      }
+    },
+    "early-trace": {
+      "drag60Long": {
+        "hardware": 6,
+        "elapsed": 15035,
+        "sync": 38.79,
+        "exact": 13.57,
+        "interval": 80.2,
+        "worst": 443.6,
+        "lag": 207.6,
+        "rev": 91.8,
+        "unanswered": 0,
+        "release": 31.5,
+        "latency": 173.6,
+        "groups": 132,
+        "frames": 796,
+        "promoted": 72,
+        "early": 33,
+        "overlap": 69,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1230,
+        "final": 12,
+        "completed": 205,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 863,
+        "queuedLead": 626,
+        "releaseExact": true
+      },
+      "dragVarLong": {
+        "hardware": 6,
+        "elapsed": 15253,
+        "sync": 33.84,
+        "exact": 11.08,
+        "interval": 115.8,
+        "worst": 292.9,
+        "lag": 364.5,
+        "rev": 173.6,
+        "unanswered": 0,
+        "release": 250,
+        "latency": 162.2,
+        "groups": 140,
+        "frames": 642,
+        "promoted": 26,
+        "early": 27,
+        "overlap": 62,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1116,
+        "final": 12,
+        "completed": 186,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 516,
+        "queuedLead": 237,
+        "releaseExact": true
+      },
+      "gpu": {
+        "max": 5098,
+        "mem95": 4632,
+        "dec95": 97,
+        "load95": 29
+      }
+    },
+    "leanprior-trace": {
+      "drag60Long": {
+        "hardware": 6,
+        "elapsed": 15019,
+        "sync": 34.5,
+        "exact": 13.52,
+        "interval": 105.7,
+        "worst": 375.8,
+        "lag": 161.5,
+        "rev": 74.4,
+        "unanswered": 0,
+        "release": 16,
+        "latency": 154,
+        "groups": 140,
+        "frames": 724,
+        "promoted": 62,
+        "early": 3,
+        "overlap": 66,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1230,
+        "final": 12,
+        "completed": 205,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 51,
+        "queuedLead": 542,
+        "releaseExact": true
+      },
+      "dragVarLong": {
+        "hardware": 6,
+        "elapsed": 15229,
+        "sync": 34.29,
+        "exact": 10.84,
+        "interval": 116.4,
+        "worst": 349,
+        "lag": 352.9,
+        "rev": 172.4,
+        "unanswered": 1,
+        "release": 224.8,
+        "latency": 164.3,
+        "groups": 141,
+        "frames": 656,
+        "promoted": 21,
+        "early": 32,
+        "overlap": 57,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1092,
+        "final": 12,
+        "completed": 182,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 397,
+        "queuedLead": 194,
+        "releaseExact": true
+      },
+      "gpu": {
+        "max": 5058,
+        "mem95": 4693,
+        "dec95": 95,
+        "load95": 12
+      }
+    },
+    "none-trace": {
+      "drag60Long": {
+        "hardware": 6,
+        "elapsed": 15028,
+        "sync": 38.74,
+        "exact": 12.31,
+        "interval": 83.3,
+        "worst": 609.4,
+        "lag": 185.4,
+        "rev": 96,
+        "unanswered": 0,
+        "release": 24.4,
+        "latency": 175.4,
+        "groups": 130,
+        "frames": 767,
+        "promoted": 54,
+        "early": 4,
+        "overlap": 77,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1128,
+        "final": 12,
+        "completed": 188,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 76,
+        "queuedLead": 592,
+        "releaseExact": true
+      },
+      "dragVarLong": {
+        "hardware": 6,
+        "elapsed": 15216,
+        "sync": 33.07,
+        "exact": 10.72,
+        "interval": 120.6,
+        "worst": 389.4,
+        "lag": 285.6,
+        "rev": 181.6,
+        "unanswered": 0,
+        "release": 212.4,
+        "latency": 163.4,
+        "groups": 133,
+        "frames": 633,
+        "promoted": 21,
+        "early": 25,
+        "overlap": 62,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1080,
+        "final": 12,
+        "completed": 180,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 294,
+        "queuedLead": 154,
+        "releaseExact": true
+      },
+      "gpu": {
+        "max": 4753,
+        "mem95": 4753,
+        "dec95": 97,
+        "load95": 15
+      }
+    },
+    "prior-trace": {
+      "drag60Long": {
+        "hardware": 6,
+        "elapsed": 15029,
+        "sync": 35.47,
+        "exact": 13.31,
+        "interval": 116.8,
+        "worst": 369.2,
+        "lag": 193.5,
+        "rev": 65.3,
+        "unanswered": 0,
+        "release": 24.4,
+        "latency": 174.9,
+        "groups": 124,
+        "frames": 741,
+        "promoted": 76,
+        "early": 5,
+        "overlap": 60,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1206,
+        "final": 12,
+        "completed": 201,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 117,
+        "queuedLead": 499,
+        "releaseExact": true
+      },
+      "dragVarLong": {
+        "hardware": 6,
+        "elapsed": 15236,
+        "sync": 33.35,
+        "exact": 10.64,
+        "interval": 117.5,
+        "worst": 344.9,
+        "lag": 364.5,
+        "rev": 169.3,
+        "unanswered": 0,
+        "release": 231,
+        "latency": 164.2,
+        "groups": 131,
+        "frames": 629,
+        "promoted": 26,
+        "early": 24,
+        "overlap": 57,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1062,
+        "final": 12,
+        "completed": 177,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 453,
+        "queuedLead": 150,
+        "releaseExact": true
+      },
+      "gpu": {
+        "max": 4684,
+        "mem95": 4684,
+        "dec95": 96,
+        "load95": 15
+      }
+    },
+    "rangeprior-trace": {
+      "drag60Long": {
+        "hardware": 6,
+        "elapsed": 15053,
+        "sync": 34.49,
+        "exact": 12.96,
+        "interval": 120.5,
+        "worst": 548.5,
+        "lag": 194.8,
+        "rev": 62.7,
+        "unanswered": 0,
+        "release": 48.9,
+        "latency": 179.8,
+        "groups": 124,
+        "frames": 748,
+        "promoted": 71,
+        "early": 6,
+        "overlap": 59,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1200,
+        "final": 12,
+        "completed": 200,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 149,
+        "queuedLead": 730,
+        "releaseExact": true
+      },
+      "dragVarLong": {
+        "hardware": 6,
+        "elapsed": 15270,
+        "sync": 33.8,
+        "exact": 11,
+        "interval": 111.1,
+        "worst": 347.2,
+        "lag": 328.9,
+        "rev": 189.1,
+        "unanswered": 1,
+        "release": 265.2,
+        "latency": 162.6,
+        "groups": 135,
+        "frames": 652,
+        "promoted": 25,
+        "early": 34,
+        "overlap": 58,
+        "retries": 0,
+        "errors": 0,
+        "skew": 0,
+        "checked": 1152,
+        "final": 12,
+        "completed": 192,
+        "submitted": 900,
+        "missing": 0,
+        "earlyLead": 355,
+        "queuedLead": 222,
+        "releaseExact": true
+      },
+      "gpu": {
+        "max": 4774,
+        "mem95": 4691,
+        "dec95": 90,
+        "load95": 13
+      }
+    }
+  },
+  "page-base": {
+    "stats": {
+      "median": 5.933,
+      "p95": 10.402
+    },
+    "runs": [{"median":5.785,"p95":9.598},{"median":17.099,"p95":50.385},{"median":5.962,"p95":10.402},{"median":5.466,"p95":9.442},{"median":5.772,"p95":18.156},{"median":16.224,"p95":41.779},{"median":5.933,"p95":9.558}]
+  },
+  "page-win": {
+    "stats": {
+      "median": 4.688,
+      "p95": 6.609
+    },
+    "runs": [{"median":4.688,"p95":6.609},{"median":5.108,"p95":7.995},{"median":4.535,"p95":6.432},{"median":14.292,"p95":24.742},{"median":4.261,"p95":5.465},{"median":5.168,"p95":9.372},{"median":3.943,"p95":5.885}]
+  },
+  "before-stress": {
+    "stats": {
+      "hardware": 6,
+      "elapsed": 180349,
+      "sync": 34.45,
+      "exact": 11.28,
+      "interval": 115.1,
+      "worst": 512,
+      "lag": 334,
+      "rev": 180.8,
+      "unanswered": 0,
+      "release": 52.3,
+      "latency": 159.6,
+      "groups": 1660,
+      "frames": 7859,
+      "promoted": 323,
+      "early": 360,
+      "overlap": 671,
+      "retries": 0,
+      "errors": 0,
+      "skew": 0,
+      "checked": 13440,
+      "final": 12,
+      "completed": 2240,
+      "submitted": 10800,
+      "missing": 0,
+      "earlyLead": 4965,
+      "queuedLead": 2191,
+      "releaseExact": true,
+      "max": 4635,
+      "mem95": 4405,
+      "dec95": 96,
+      "load95": 11
+    },
+    "memory": {
+      "electron": {
+        "n": 92,
+        "early": {"renderer":546.5,"browser":214.297,"gpuProcess":216.949,"external":78.351},
+        "middle": {"renderer":543.387,"browser":231.5,"gpuProcess":217.074,"external":82.922},
+        "late": {"renderer":571.949,"browser":209.395,"gpuProcess":217.148,"external":79.784},
+        "peak": {"renderer":778.34,"browser":251.313,"gpuProcess":516.605,"external":94.621},
+        "last": {"ms":184627,"browser":214.645,"renderer":777.898,"gpuProcess":515.781,"external":79.864}
+      },
+      "afterUnload": [{"ms":186637,"browser":216.105,"renderer":571.715,"gpuProcess":424.285,"external":79.864},{"ms":188650,"browser":214.863,"renderer":571.742,"gpuProcess":423.621,"external":79.864},{"ms":190660,"browser":214.898,"renderer":114.004,"gpuProcess":423.637,"external":79.864}],
+      "helper": {
+        "n": 89,
+        "early": {"workingSet":394.699,"private":2546.719},
+        "middle": {"workingSet":445.262,"private":2984.23},
+        "late": {"workingSet":453.711,"private":2988.176},
+        "peak": {"workingSet":456.066,"private":2990.207},
+        "last": {"ms":179894,"workingSet":455.094,"private":2989.32}
+      },
+      "card": {
+        "n": 476,
+        "early": {"vram":3996},
+        "middle": {"vram":4395},
+        "late": {"vram":4395},
+        "peak": {"vram":4635},
+        "last": {"ms":192928,"vram":1162}
+      }
+    }
+  },
+  "clean-stress": {
+    "stats": {
+      "hardware": 6,
+      "elapsed": 180349,
+      "sync": 34.21,
+      "exact": 11.45,
+      "interval": 115.1,
+      "worst": 494,
+      "lag": 315.9,
+      "rev": 176.6,
+      "unanswered": 3,
+      "release": 38.7,
+      "latency": 155.8,
+      "groups": 1658,
+      "frames": 7766,
+      "promoted": 331,
+      "early": 328,
+      "overlap": 713,
+      "retries": 0,
+      "errors": 0,
+      "skew": 6,
+      "checked": 13644,
+      "final": 12,
+      "completed": 2274,
+      "submitted": 10800,
+      "missing": 0,
+      "earlyLead": 4388,
+      "queuedLead": 2581,
+      "releaseExact": true,
+      "max": 4457,
+      "mem95": 4440,
+      "dec95": 93,
+      "load95": 11
+    },
+    "memory": {
+      "electron": {
+        "n": 92,
+        "early": {"renderer":556.891,"browser":212.492,"gpuProcess":216.641,"external":79.131},
+        "middle": {"renderer":548.914,"browser":230.285,"gpuProcess":216.906,"external":82.743},
+        "late": {"renderer":567.934,"browser":235.227,"gpuProcess":216.984,"external":83.107},
+        "peak": {"renderer":783.285,"browser":249.875,"gpuProcess":516.59,"external":93.346},
+        "last": {"ms":184749,"browser":124.652,"renderer":783.176,"gpuProcess":515.383,"external":4.209}
+      },
+      "afterUnload": [{"ms":186765,"browser":126.133,"renderer":571.742,"gpuProcess":424.555,"external":4.209},{"ms":188774,"browser":124.578,"renderer":571.77,"gpuProcess":423.773,"external":4.209},{"ms":190787,"browser":124.613,"renderer":113.734,"gpuProcess":423.777,"external":4.209}],
+      "helper": {
+        "n": 89,
+        "early": {"workingSet":379.754,"private":2561.059},
+        "middle": {"workingSet":380.035,"private":2562.305},
+        "late": {"workingSet":439.895,"private":3000.359},
+        "peak": {"workingSet":443.133,"private":3018.281},
+        "last": {"ms":179736,"workingSet":439.504,"private":3000.055}
+      },
+      "card": {
+        "n": 475,
+        "early": {"vram":3971},
+        "middle": {"vram":3973},
+        "late": {"vram":4370},
+        "peak": {"vram":4457},
+        "last": {"ms":192485,"vram":1118}
+      }
+    }
+  },
+  "final-stress": {
+    "stats": {
+      "hardware": 6,
+      "elapsed": 180352,
+      "sync": 32.5,
+      "exact": 10.46,
+      "interval": 121.5,
+      "worst": 765.2,
+      "lag": 369.6,
+      "rev": 200.8,
+      "unanswered": 11,
+      "release": 39.8,
+      "latency": 169.5,
+      "groups": 1539,
+      "frames": 7445,
+      "promoted": 295,
+      "early": 383,
+      "overlap": 691,
+      "retries": 2,
+      "errors": 0,
+      "skew": 12,
+      "checked": 12258,
+      "final": 12,
+      "completed": 2043,
+      "submitted": 10800,
+      "missing": 0,
+      "earlyLead": 5802,
+      "queuedLead": 2843,
+      "releaseExact": true,
+      "max": 7609,
+      "mem95": 7473,
+      "dec95": 96,
+      "load95": 23
+    },
+    "memory": {
+      "electron": {
+        "n": 92,
+        "early": {"renderer":388.695,"browser":207.402,"gpuProcess":231.656,"external":79.406},
+        "middle": {"renderer":385.082,"browser":217.395,"gpuProcess":231.895,"external":80.224},
+        "late": {"renderer":394.516,"browser":237.484,"gpuProcess":232.008,"external":86.223},
+        "peak": {"renderer":777.891,"browser":247.586,"gpuProcess":530.246,"external":98.243},
+        "last": {"ms":184690,"browser":223.84,"renderer":777.574,"gpuProcess":529.773,"external":84.278}
+      },
+      "afterUnload": [{"ms":186700,"browser":225.277,"renderer":564.938,"gpuProcess":418.668,"external":84.278},{"ms":188708,"browser":223.992,"renderer":564.969,"gpuProcess":418.004,"external":84.278},{"ms":190712,"browser":123.695,"renderer":110.266,"gpuProcess":418.008,"external":4.209}],
+      "helper": {
+        "n": 90,
+        "early": {"workingSet":1799.039,"private":2585.895},
+        "middle": {"workingSet":1577.598,"private":2969.645},
+        "late": {"workingSet":1311.258,"private":3015.328},
+        "peak": {"workingSet":1996.141,"private":3025.754},
+        "last": {"ms":181999,"workingSet":379.207,"private":1279.578}
+      },
+      "card": {
+        "n": 476,
+        "early": {"vram":3671.5},
+        "middle": {"vram":4195},
+        "late": {"vram":4231},
+        "peak": {"vram":7609},
+        "last": {"ms":193008,"vram":817}
+      }
+    }
+  },
+  "steady-stress": {
+    "stats": {
+      "hardware": 6,
+      "elapsed": 180400,
+      "sync": 34.88,
+      "exact": 11.2,
+      "interval": 111.8,
+      "worst": 582.7,
+      "lag": 348.3,
+      "rev": 172.1,
+      "unanswered": 1,
+      "release": 81,
+      "latency": 153,
+      "groups": 1669,
+      "frames": 8082,
+      "promoted": 308,
+      "early": 402,
+      "overlap": 742,
+      "retries": 0,
+      "errors": 0,
+      "skew": 5,
+      "checked": 13158,
+      "final": 12,
+      "completed": 2193,
+      "submitted": 10800,
+      "missing": 0,
+      "earlyLead": 5883,
+      "queuedLead": 2235,
+      "releaseExact": true,
+      "max": 4919,
+      "mem95": 4854,
+      "dec95": 93,
+      "load95": 12
+    },
+    "memory": {
+      "electron": {
+        "n": 92,
+        "early": {"renderer":509.141,"browser":214.129,"gpuProcess":216.891},
+        "middle": {"renderer":504.094,"browser":228.137,"gpuProcess":217.23},
+        "late": {"renderer":526.859,"browser":229.523,"gpuProcess":217.324},
+        "peak": {"renderer":778.414,"browser":252.059,"gpuProcess":492.605},
+        "last": {"ms":184584,"browser":206.184,"renderer":778.324,"gpuProcess":491.402,"external":null}
+      },
+      "card": {
+        "n": 460,
+        "early": {"vram":4359},
+        "middle": {"vram":4761},
+        "late": {"vram":4785},
+        "peak": {"vram":4919},
+        "last": {"ms":186313,"vram":1186}
+      }
+    }
+  },
+  "clipboard": {
+    "base": "ebba4e43",
+    "tracks": 10,
+    "selected": 5000,
+    "rounds": 7,
+    "previous": {
+      "copy": 23.253,
+      "refresh": 27.782,
+      "plan": 13.287
+    },
+    "current": {
+      "copy": 1.095,
+      "refresh": 0.677,
+      "plan": 3.299
+    },
+    "runs": {
+      "current": [{"copy":1.707,"refresh":1.109,"plan":5.813},{"copy":2.1,"refresh":0.653,"plan":3.299},{"copy":1.138,"refresh":0.739,"plan":3.445},{"copy":0.886,"refresh":0.677,"plan":3.14},{"copy":0.913,"refresh":0.805,"plan":3.213},{"copy":1.095,"refresh":0.658,"plan":2.605},{"copy":0.81,"refresh":0.614,"plan":3.559}],
+      "previous": [{"copy":24.603,"refresh":41.083,"plan":29.27},{"copy":23.834,"refresh":27.631,"plan":17.923},{"copy":23.253,"refresh":27.886,"plan":13.287},{"copy":22.422,"refresh":27.782,"plan":12.733},{"copy":29.203,"refresh":29.872,"plan":13.418},{"copy":22.94,"refresh":27.655,"plan":12.163},{"copy":22.424,"refresh":27.462,"plan":10.568}]
+    },
+    "recheck": {
+      "current": [{"copy":2.314,"refresh":0.893,"plan":3.974},{"copy":2.498,"refresh":0.738,"plan":4.111},{"copy":1.071,"refresh":0.854,"plan":3.657},{"copy":1.187,"refresh":0.945,"plan":5.389},{"copy":1.249,"refresh":1.135,"plan":3},{"copy":0.896,"refresh":0.888,"plan":2.582},{"copy":0.914,"refresh":0.719,"plan":3.315}],
+      "previous": [{"copy":25.376,"refresh":37.984,"plan":29.419},{"copy":23.772,"refresh":29.18,"plan":18.583},{"copy":23.574,"refresh":28.225,"plan":25.197},{"copy":46.2,"refresh":61.285,"plan":26.006},{"copy":26.669,"refresh":29.244,"plan":13.716},{"copy":25.802,"refresh":35.038,"plan":13.986},{"copy":33.433,"refresh":42.212,"plan":14.813}]
+    }
+  },
+  "p010": {
+    "frames": 180,
+    "cameras": 6,
+    "distinctFramesPerCamera": 26,
+    "matchingBytes": 4478976000,
+    "format": "P010",
+    "differentFrames": 0
+  },
+  "adapters": {
+    "NVIDIA": "GeForce RTX 5060 Ti, 621.47",
+    "AMD": "Radeon(TM) Graphics, 32.0.21042.62",
+    "AMDHardwareTestsPassed": 20
+  }
+}

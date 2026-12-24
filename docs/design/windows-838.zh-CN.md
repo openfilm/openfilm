@@ -1,5 +1,7 @@
 # Windows 六机位预览与代理实测
 
+本文记录第一轮改动，截止 `3f66f73d`。后续启动、素材库、拖动、内存和导出测量见[第二轮 Windows 实测](windows-performance.zh-CN.md)。
+
 2026-12-25。在 Ryzen 9 9900X、RTX 5060 Ti 8 GB、驱动 621.47、Windows 11 26200 上对照 [#830](https://github.com/openfilm/openfilm/pull/830) 的 `21038a9a`、[#838](https://github.com/openfilm/openfilm/pull/838) 的 `e8832957` 和本分支。使用 Node 24.14.1、Electron 45.4.1、FFmpeg 9.0.2。见[逐轮数据](windows-838.results.json)。
 
 ## 拖动与定位
