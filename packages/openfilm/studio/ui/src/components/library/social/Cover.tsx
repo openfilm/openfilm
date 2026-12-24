@@ -51,10 +51,13 @@ export function Cover({ source, cover, platform, locked, onChange, onGenerate }:
   const [failed, setFailed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [crop, setCrop] = React.useState('');
+  const [wideImage, setWideImage] = React.useState('');
   const canPick = Boolean(studioHost?.social && source.duration > 0 && !locked);
-  const shapes = platform === 'douyin' ? ['4:3', '3:4'] : platform === 'bilibili' ? ['4:3', '16:9'] : ['3:4', '16:9'];
+  const shapes = platform === 'xiaohongshu' ? ['4:3', '3:4', '1:1'] :
+    platform === 'douyin' ? ['4:3', '3:4'] : platform === 'bilibili' ? ['4:3', '16:9'] : ['3:4', '16:9'];
   const shape = shapes.includes(crop) ? crop : '';
-  const fitted = platform === 'douyin' && Boolean(shape);
+  const padWide = platform === 'xiaohongshu' && !!cover && wideImage === cover;
+  const fitted = (platform === 'douyin' || padWide) && Boolean(shape);
   const pickFile = async (file: File) => {
     setFailed(false);
     setBusy(true);
@@ -70,11 +73,11 @@ export function Cover({ source, cover, platform, locked, onChange, onGenerate }:
       {cover ? (
         <>
           <div className={styles.preview} style={{ aspectRatio: shape ? shape.replace(':', '/') : '16/9' }}>
-            <img src={cover} alt={w.cover} style={fitted ? {
-              // Douyin first fits the whole JPEG into 4:3, then derives the optional
-              // portrait crop from that padded frame. Leave the common image untouched.
+            <img src={cover} alt={w.cover} onLoad={({ currentTarget: img }) =>
+              setWideImage(img.naturalWidth * 3 > img.naturalHeight * 4 ? cover : '')} style={fitted ? {
+              // Show the optional narrower crops within the fitted landscape JPEG.
               objectFit: 'contain', background: '#0e2324', position: 'absolute', top: 0, left: '50%',
-              transform: 'translateX(-50%)', width: shape === '3:4' ? (16 / 9 * 100) + '%' : '100%', maxWidth: 'none',
+              transform: 'translateX(-50%)', width: (shape === '3:4' ? 16 / 9 : shape === '1:1' ? 4 / 3 : 1) * 100 + '%', maxWidth: 'none',
             } : { objectFit: shape ? 'cover' : 'contain' }} data-social-cover="" />
             {!locked && <button type="button" title={w.remove} aria-label={w.remove} onClick={() => { setCrop(''); onChange(''); }}><X size={14} aria-hidden /></button>}
           </div>
@@ -110,7 +113,7 @@ export function Cover({ source, cover, platform, locked, onChange, onGenerate }:
             )}
           </div>
           {failed ? <p className={styles.error} role="alert">{w.badPicture}</p> : null}
-          <p className={styles.note}>{w.coverNote}{!source.projectId && ' ' + w.needsProject}</p>
+          <p className={styles.note}>{padWide ? w.fitWide : w.coverNote}{!source.projectId && ' ' + w.needsProject}</p>
           {picking && <FrameDialog source={source} onClose={() => setPicking(false)} onPick={(image) => { onChange(image); setPicking(false); }} />}
           {candidate && (
             <PublishDialog data={{ 'data-social-compose-dialog': '' }} title={w.picture} onClose={() => setCandidate('')} foot={

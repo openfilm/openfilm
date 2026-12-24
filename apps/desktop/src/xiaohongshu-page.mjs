@@ -23,7 +23,8 @@ export function canOperate(address, mode) {
 }
 
 const site = {
-  origin, canOperate, listPage: notePage, reportPage: notePage, uploadPage, formTimeout: 120_000,
+  origin, canOperate, listPage: notePage, reportPage: notePage, uploadPage,
+  formTimeout: 120_000, hoverCover: true, coverHistory: true,
   idKey: 'postId', validId, metrics: ['views', 'likes', 'comments', 'shares', 'saves'],
 };
 

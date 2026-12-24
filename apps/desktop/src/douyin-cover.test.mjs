@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { douyinCover } from './douyin-cover.mjs';
+import { douyinCover, xiaohongshuCover } from './douyin-cover.mjs';
 
 // Only the JPEG frame header is read outside the native codec.
 function frame(width, height) {
@@ -73,6 +73,22 @@ test('Douyin fits each whole frame in a centered landscape JPEG without modifyin
     assert.equal(pixel(720, 540), 0x030201ff);
     assert.equal(x ? pixel(x - 1, 540) : pixel(720, y - 1), border);
     assert.equal(x ? pixel(x + w, 540) : pixel(720, y + h), border);
+  }
+});
+
+test('RedNote preserves the full width of a landscape cover without converting narrower images', () => {
+  const wide = fixture(640, 360);
+  const original = Buffer.from(wide.bytes);
+  assert.equal(xiaohongshuCover(wide.bytes, wide.nativeImage), wide.output);
+  assert.deepEqual(wide.bytes, original);
+  assert.equal(wide.pixel(0, 134), 0x24230eff);
+  assert.equal(wide.pixel(0, 135), 0x370201ff);
+  assert.equal(wide.pixel(1439, 944), 0x630201ff);
+  assert.equal(wide.pixel(1439, 945), 0x24230eff);
+  for (const [w, h] of [[640, 480], [640, 640], [480, 640], [360, 640]]) {
+    const item = fixture(w, h);
+    assert.equal(xiaohongshuCover(item.bytes, item.nativeImage), item.bytes);
+    assert.deepEqual(item.calls, []);
   }
 });
 

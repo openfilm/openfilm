@@ -7,7 +7,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 async function scoped(page, mode, signal, site, run) {
   const { origin, canOperate, uploadPage } = site;
   let address = page.getURL();
-  let navigated = false, videoDispatched = false, composing = false;
+  let navigated = false, videoDispatched = false, composing = false, editingCover = false;
   // Douyin uses pushState to mount its editor immediately after taking the file.
   // Permit just this transition, in the original document with the same isolated receipt.
   function advance(next) {
@@ -18,7 +18,13 @@ async function scoped(page, mode, signal, site, run) {
   }
   const navigation = (event, url, inPlace, main) => {
     if (!(event.isMainFrame ?? main)) return;
-    if ((event.isSameDocument ?? event.isInPlace ?? inPlace) && advance(event.url ?? url)) return;
+    const next = event.url ?? url;
+    if (event.isSameDocument ?? event.isInPlace ?? inPlace) {
+      // Xiaohongshu pushes an identical history entry for its cover overlay.
+      // Keep the original receipt and document. A reload or a new URL still ends it.
+      if (editingCover && site.coverHistory && next === address) return;
+      if (advance(next)) return;
+    }
     navigated = true;
   };
   const check = () => {
@@ -112,6 +118,7 @@ async function scoped(page, mode, signal, site, run) {
       // is attached to the page or sent back to the host, even for two files with the same name.
       let receipt;
       const upload = async (name, input) => {
+        if (main && name === 'cover' && videoDispatched) editingCover = true;
         receipt ??= await evaluate('({})', false);
         if (!receipt) throw new Error('No upload document');
         return evaluate('(' + uploadPage + ')(' + JSON.stringify(name) + ',' + JSON.stringify(input) + ',this)', true, receipt);
@@ -164,7 +171,7 @@ export async function fillCreatorPost({ page, signal, input, videoPath, coverPat
   let coverConfirmed = false;
   const result = (status, fields) => ({ status, committed, sent, coverSent, fields: checked(fields) });
   try {
-    return await scoped(page, 'upload', signal, site, async discover => {
+    return await scoped(page, 'upload', signal, site, async (discover, command) => {
       const probe = async () => {
         let found;
         for (const frame of await discover()) {
@@ -235,6 +242,14 @@ export async function fillCreatorPost({ page, signal, input, videoPath, coverPat
           await pause(400, undefined, { signal });
           const cover = await action('cover');
           if (!cover || cover.status === 'blocked') break;
+          // Some editors reveal their cover action only on a real pointer hover.
+          // Never synthesize a click at these coordinates.
+          if (cover.status === 'hover' && site.hoverCover && form.main && !coverOpened && !coverSent) {
+            const { x, y } = cover;
+            if (![x, y].every(n => Number.isSafeInteger(n) && n >= 0)) break;
+            await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 });
+            continue;
+          }
           if (cover.status === 'opened') coverOpened = true;
           if (cover.status === 'confirmed') { coverConfirmed = coverSent; break; }
           if (cover.status === 'file') {

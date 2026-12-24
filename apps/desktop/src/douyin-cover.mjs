@@ -13,6 +13,16 @@ function jpeg(bytes) {
 
 /** Produce only the temporary landscape upload. Keep the Studio JPEG intact for other destinations. */
 export function douyinCover(bytes, nativeImage) {
+  return fitLandscape(bytes, nativeImage, false);
+}
+
+/** The default RedNote landscape crop cuts off both edges of a wider frame.
+ * Only pad images wider than 4:3. Leave square and portrait choices alone. */
+export function xiaohongshuCover(bytes, nativeImage) {
+  return fitLandscape(bytes, nativeImage, true);
+}
+
+function fitLandscape(bytes, nativeImage, wideOnly) {
   // Mirror coverOf's encoded and decoded bounds before asking Electron to allocate pixels.
   const side = jpeg(bytes) && bytes.length <= 330_000 && iconSize(bytes);
   if (!side || side > 1600) throw new Error('Invalid source cover');
@@ -22,6 +32,7 @@ export function douyinCover(bytes, nativeImage) {
   if (![w, h].every(n => Number.isSafeInteger(n) && n > 0) || Math.max(w, h) !== side) {
     throw new Error('Invalid cover dimensions');
   }
+  if (wideOnly && w * 3 <= h * 4) return bytes;
   if (w * 3 === h * 4 && w >= width) return bytes;
 
   const scale = Math.min(width / w, height / h);

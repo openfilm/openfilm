@@ -51,11 +51,16 @@ test('Xiaohongshu: upload and verify a single draft, never submit it', { timeout
   t.after(() => browser.close());
   const context = await browser.newContext({ offline: true, serviceWorkers: 'block' });
   const page = await context.newPage();
-  const dispatched = [], errors = [];
+  const dispatched = [], posts = [], pointer = [], errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await context.route('**/*', route => {
-    if (route.request().url() === uploadUrl) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
-    if (route.request().method() === 'POST' && ['/video', '/cover'].includes(new URL(route.request().url()).pathname)) return route.fulfill({ status: 204 });
+    const request = route.request();
+    if (request.method() === 'GET' && request.url() === uploadUrl) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
+    if (request.method() === 'POST') {
+      const url = new URL(request.url());
+      posts.push(url.href);
+      if (url.origin === new URL(uploadUrl).origin && ['/video', '/cover'].includes(url.pathname)) return route.fulfill({ status: 204 });
+    }
     return route.abort();
   });
   await writeFile(videoPath, 'fixture only');
@@ -68,18 +73,31 @@ test('Xiaohongshu: upload and verify a single draft, never submit it', { timeout
       isAttached: () => attached, attach() { attached = true; }, detach() { attached = false; },
       sendCommand(name, params) {
         if (name === 'DOM.setFileInputFiles') dispatched.push(...params.files);
+        if (name === 'Input.dispatchMouseEvent') pointer.push(params.type);
         return cdp.send(name, params);
       },
     },
   });
+  // Like Electron, notify the adapter when opening the cover modal pushes
+  // another history entry even though the visible URL does not change.
+  await cdp.send('Page.enable');
+  const routes = [];
+  cdp.on('Page.navigatedWithinDocument', ({ url }) => {
+    routes.push(url);
+    contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true, url });
+  });
+  cdp.on('Page.frameNavigated', ({ frame }) => {
+    if (!frame.parentId) contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: frame.url });
+  });
   async function run({ setup, reserve, changes } = {}) {
     await page.goto(uploadUrl);
-    dispatched.length = 0;
+    dispatched.length = posts.length = pointer.length = routes.length = 0;
+    await page.mouse.move(0, 0);
     await page.evaluate(() => {
       document.addEventListener('submit', e => { e.preventDefault(); document.body.dataset.submitted = 'true'; }, true);
       document.addEventListener('keydown', e => { if (e.key === 'Enter') document.body.dataset.entered = 'true'; }, true);
       document.addEventListener('click', e => {
-        if (/^(发布|立即发布|存草稿|暂存离开)$/.test(e.target.innerText.trim())) document.body.dataset.submitted = 'true';
+        if (/^(发布|立即发布|存草稿|暂存离开)$/.test(e.target.innerText?.trim())) document.body.dataset.submitted = 'true';
       }, true);
     });
     await setup?.();
@@ -96,6 +114,8 @@ test('Xiaohongshu: upload and verify a single draft, never submit it', { timeout
     assert.equal(attached, false);
     assert.equal(contents.listenerCount('did-start-navigation'), 0);
     assert.ok(commits <= 1);
+    assert.ok(pointer.every(type => type === 'mouseMoved'), 'The pointer can hover over the cover, never click by position');
+    assert.deepEqual(posts, dispatched.map(file => new URL(file === videoPath ? '/video' : '/cover', uploadUrl).href));
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => window.fixtureEvents), []);
     assert.equal(await page.locator('body[data-submitted],body[data-entered],body[data-published]').count(), 0);
@@ -108,13 +128,26 @@ test('Xiaohongshu: upload and verify a single draft, never submit it', { timeout
     assert.deepEqual(dispatched, [videoPath, coverPath]);
     assert.equal(await page.inputValue('#title'), input.title);
     assert.equal(await page.locator('#body').innerText(), input.body);
-    assert.ok(await page.locator('#preview').evaluate(el => el.naturalWidth > 0));
+    assert.ok(pointer.length);
+    assert.deepEqual(routes, [uploadUrl, uploadUrl]);
+    assert.equal(await page.locator('.pk-cover-guide-popover').count(), 0);
+    assert.deepEqual(await page.evaluate(() => ({
+      original: window.fixtureVideo.files[0].name,
+      connected: window.fixtureVideo.isConnected,
+      replacement: document.querySelector('input.upload-input').files.length,
+      cover: window.fixtureCover.files[0].name,
+      coverConnected: window.fixtureCover.isConnected,
+    })), { original: 'clip.mp4', connected: false, replacement: 0, cover: 'cover.jpg', coverConnected: false });
+    assert.ok(await page.locator('#preview').evaluate(img =>
+      img.naturalWidth > 0 && img.parentElement.style.backgroundImage.includes(img.src)));
   });
   await t.test('an occupied editor, ambiguous uploader, mixed media input or verification gate dispatches nothing', async () => {
     for (const [setup, expected] of [
       [() => page.locator('#editor').evaluate(e => { e.hidden = false; }), 'occupied'],
       [() => page.locator('#video').evaluate(e => e.after(e.cloneNode())), 'unavailable'],
       [() => page.locator('#video').evaluate(e => { e.accept = '.mp4,image/*'; }), 'unavailable'],
+      [() => page.locator('#video').evaluate(e => { e.multiple = true; }), 'unavailable'],
+      [() => page.locator('#video').evaluate(e => { e.disabled = true; }), 'unavailable'],
       [() => page.locator('body').evaluate(e => e.insertAdjacentHTML('beforeend', '<input placeholder="验证码">')), 'unavailable'],
     ]) {
       const result = await run({ setup });
@@ -131,8 +164,59 @@ test('Xiaohongshu: upload and verify a single draft, never submit it', { timeout
     assert.equal((await page.locator('#body').innerText()).trim(), '');
     assert.deepEqual(dispatched, [videoPath]);
   });
+  await t.test('a different file in the replacement uploader stops the handoff before editing', async () => {
+    const result = await run({ setup: () => page.locator('#video').evaluate(el => {
+      el.addEventListener('change', () => {
+        const data = new DataTransfer();
+        data.items.add(new File(['manual'], 'clip.mp4', { type: 'video/mp4' }));
+        document.querySelector('input.upload-input').files = data.files;
+      });
+    }) });
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(dispatched, [videoPath]);
+    assert.equal(await page.inputValue('#title'), '');
+    assert.equal((await page.locator('#body').innerText()).trim(), '');
+  });
+  await t.test('a lookalike guide dialog must not be dismissed', async () => {
+    const result = await run({ setup: () => page.locator('.pk-cover-guide-close').evaluate(el => {
+      el.setAttribute('aria-label', '关闭其他提示');
+      el.onclick = () => window.fixtureEvents.push('unexpected-close');
+    }) });
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(dispatched, [videoPath]);
+    assert.ok(await page.locator('.pk-cover-guide-popover').isVisible());
+  });
+  await t.test('a different note filename cannot authorize filling the editor', async () => {
+    const result = await run({ setup: () => page.locator('#video').evaluate(el => {
+      el.addEventListener('change', () => { document.querySelector('.preview-new .name').textContent = 'other.mp4'; });
+    }) });
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(dispatched, [videoPath]);
+    assert.equal(await page.inputValue('#title'), '');
+    assert.equal((await page.locator('#body').innerText()).trim(), '');
+  });
+  await t.test('the cover overlay cannot switch to a different note, even with a same-document transition', async () => {
+    const result = await run({ setup: () => page.locator('#edit').evaluate(el => {
+      el.addEventListener('click', () => { history.pushState({}, '', '?noteId=other'); });
+    }) });
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(dispatched, [videoPath]);
+    assert.deepEqual(routes, [uploadUrl, uploadUrl + '?noteId=other']);
+    assert.equal(await page.locator('#cover').evaluate(el => el.files.length), 0);
+  });
+  await t.test('a second matching image input blocks the cover handoff', async () => {
+    const result = await run({ setup: () => page.locator('#cover-editor').evaluate(template => {
+      const label = template.content.querySelector('.upload-btn');
+      label.after(label.cloneNode(true));
+    }) });
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(dispatched, [videoPath]);
+    assert.notEqual(result.fields.cover, 'matched');
+  });
   await t.test('a form-owned cover control and a similarly named completion action cannot submit', async () => {
-    const result = await run({ setup: () => page.locator('#done').evaluate(el => el.setAttribute('form', 'post')) });
+    const result = await run({ setup: () => page.locator('#cover-editor').evaluate(template => {
+      template.content.querySelector('#done').setAttribute('form', 'post');
+    }) });
     assert.equal(result.status, 'partial');
     assert.notEqual(result.fields.cover, 'matched');
     assert.deepEqual(dispatched, [videoPath, coverPath]);

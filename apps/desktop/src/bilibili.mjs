@@ -5,7 +5,7 @@ import { createCreatorBrowser } from './creator-browser.mjs';
 import * as bilibili from './bilibili-page.mjs';
 import * as douyin from './douyin-page.mjs';
 import * as xiaohongshu from './xiaohongshu-page.mjs';
-import { douyinCover } from './douyin-cover.mjs';
+import { douyinCover, xiaohongshuCover } from './douyin-cover.mjs';
 import { bvidOf, managementUrl, reportUrl } from './bilibili-report.mjs';
 import { coverOf } from './social-media.mjs';
 import { wordsFor } from './i18n/bilibili.mjs';
@@ -23,11 +23,11 @@ const sites = new Map([
     validId: id => Boolean(reportUrl(id)), login: url => url.startsWith('https://passport.bilibili.com/'),
   }],
   ['douyin', {
-    ...douyin, idKey: 'postId', cardPicker: true, confirmsEmpty: true,
+    ...douyin, idKey: 'postId', cardPicker: true, confirmsEmpty: true, prepareCover: douyinCover,
     login: url => /^https:\/\/creator\.douyin\.com\/(?:login\/?)?(?:[?#]|$)/.test(url),
   }],
   ['xiaohongshu', {
-    ...xiaohongshu, idKey: 'postId', cardPicker: true, confirmsEmpty: true,
+    ...xiaohongshu, idKey: 'postId', cardPicker: true, confirmsEmpty: true, prepareCover: xiaohongshuCover,
     login: url => /^https:\/\/creator\.xiaohongshu\.com\/login\/?(?:[?#]|$)/.test(url),
   }],
 ]);
@@ -326,7 +326,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             discard(entry);
             entry.folder = mkdtempSync(join(app.getPath('temp'), 'openfilm-post-'));
             coverPath = join(entry.folder, 'cover.jpg');
-            const bytes = platform === 'douyin' ? douyinCover(cover.bytes, nativeImage) : cover.bytes;
+            const bytes = site.prepareCover ? site.prepareCover(cover.bytes, nativeImage) : cover.bytes;
             writeFileSync(coverPath, bytes, { mode: 0o600, flag: 'wx' });
           }
           const result = await (fill ?? site.fillPost)({

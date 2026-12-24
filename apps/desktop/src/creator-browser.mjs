@@ -178,7 +178,8 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     if (root?.isDestroyed()) throw new Error('Studio window closed');
     const display = root ? screen.getDisplayMatching(root.getBounds()) : screen.getPrimaryDisplay();
     const area = display.workArea;
-    const width = Math.min(area.width, Math.max(1060, Math.round(area.width * 0.62)));
+    // Xiaohongshu's 1200px-wide cover editor places its confirmation at the far right.
+    const width = Math.min(area.width, Math.max(platform === 'xiaohongshu' ? 1260 : 1060, Math.round(area.width * 0.62)));
     const height = Math.min(area.height, 940);
     // An independent window can sit behind Studio while the person returns there for their copy or cover.
     const win = new BaseWindow({

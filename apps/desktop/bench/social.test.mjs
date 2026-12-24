@@ -352,17 +352,25 @@ async function prepareXiaohongshu({ app, page, job, cover, capture }) {
       return {
         video: await file(window.fixtureVideo), cover: await file(window.fixtureCover),
         title: document.querySelector('#title').value, body: document.querySelector('#body').innerText.trim(),
-        preview: !!document.querySelector('#preview')?.naturalWidth,
+        preview: [document.querySelector('#preview').naturalWidth, document.querySelector('#preview').naturalHeight],
         publishAvailable: !!document.querySelector('#publish').getClientRects().length,
         events: window.fixtureEvents, bridge: typeof window.openfilmNative, profile: localStorage.getItem('benchProfile'),
       };
     })()`);
   }, redUpload);
   const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const adapted = await app.evaluate(({ nativeImage, app }, base64) => {
+    const local = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/src/main.mjs');
+    const original = Buffer.from(base64, 'base64');
+    const bytes = local('./douyin-cover.mjs').xiaohongshuCover(original, nativeImage);
+    return { source: nativeImage.createFromBuffer(original).getSize(), data: bytes.toString('base64') };
+  }, cover.split(',')[1]);
+  assert.deepEqual(adapted.source, { width: 640, height: 360 });
+  assert.notEqual(adapted.data, cover.split(',')[1]);
   assert.deepEqual(form, {
     video: { name: basename(job.outputs[0]), type: 'video/mp4', hash: hash(await readFile(job.outputs[0])) },
-    cover: { name: 'cover.jpg', type: 'image/jpeg', hash: hash(Buffer.from(cover.split(',')[1], 'base64')) },
-    title: redTitle, body: 'An evening ride along the coast.', preview: true, publishAvailable: true,
+    cover: { name: 'cover.jpg', type: 'image/jpeg', hash: hash(Buffer.from(adapted.data, 'base64')) },
+    title: redTitle, body: 'An evening ride along the coast.', preview: [1440, 1080], publishAvailable: true,
     events: [], bridge: 'undefined', profile: 'note',
   });
   assert.deepEqual(await app.evaluate(() => globalThis.xiaohongshuFixture.posts), ['/video', '/cover']);
@@ -849,6 +857,17 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
     assert.equal(await coverImage.getAttribute('src'), originalCover);
   }
   await draft.locator('[data-social-target="xiaohongshu"] button').click();
+  for (const [ratio, aspect] of [['4:3', 4 / 3], ['3:4', 3 / 4], ['1:1', 1]]) {
+    await draft.getByRole('button', { name: ratio, exact: true }).click();
+    const layout = await coverImage.evaluate(el => ({
+      fit: getComputedStyle(el).objectFit,
+      aspect: el.clientWidth / el.clientHeight, frame: el.parentElement.clientWidth / el.parentElement.clientHeight,
+    }));
+    assert.equal(layout.fit, 'contain');
+    assert.ok(Math.abs(layout.aspect - 4 / 3) < 0.02);
+    assert.ok(Math.abs(layout.frame - aspect) < 0.02);
+    assert.equal(await coverImage.getAttribute('src'), originalCover);
+  }
   await draft.locator('[data-social-title]').fill(redTitle);
   await draft.locator('[data-social-tags]').fill('');
   await draft.locator('[data-social-target="bilibili"] button').click();
