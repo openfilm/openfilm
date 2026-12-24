@@ -71,7 +71,7 @@ export interface FilmShareable {
   title: string; duration?: number;
   /** each part that holds something, in its order; one that always goes (the film itself) says so */
   parts: ({ id: FilmPart; always?: boolean } & Held)[];
-  limits: { files: number; bytes: number; fileBytes: number };
+  limits: { files: number; bytes: number; fileBytes: number; renderBytes?: number };
   /** what cannot go, why, and the part it would have gone in (one the film plays: a problem, the film is not shared) */
   left: { path: string; why: 'empty' | 'name' | 'too-big'; part: FilmPart }[];
   /**

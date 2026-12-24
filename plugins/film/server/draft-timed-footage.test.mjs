@@ -4,7 +4,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readFilmFile } from '../lib/film-doc.mjs';
+import { clipSpan, readFilmFile } from '../lib/film-doc.mjs';
+import { jianyingDraft } from './jianying.mjs';
 import { planNleTimeline } from './nle.mjs';
 import { draftTimedRange, retimeIsolatedSounds, writeDraftTimedFootage } from './draft-timed-footage.mjs';
 
@@ -40,6 +41,20 @@ test('source and link keep the editable speed and handles; unrelated formats, re
   const original = plan({}, { footage: 'source' });
   assert.equal(original.video[0].clips[0].speed, 0.5);
   assert.equal(original.video[0].clips[0].draftSourceRange.start, 1_602_000);
+});
+test('a silent 2× original keeps its NTSC in point in both copied and linked Jianying drafts', () => {
+  const { doc } = readFilmFile('<section><video src="source.mp4#t=1.6016,2.002" speed="2"></video></section>');
+  const { from, to, speed, length } = clipSpan(doc.tracks[0].clips[0], facts.duration);
+  // Original footage goes through the normal clip clock without the renderer's written start.
+  const shot = { from, to, speed, end: length, writtenFrom: undefined, timedAudio: undefined, facts: { ...facts, hasAudio: false } };
+  for (const media of ['copy', 'link']) {
+    const timeline = plan(shot, { footage: 'source', media });
+    assert.deepEqual(timeline.files.map(file => file.job.kind), [media]);
+    const { info } = jianyingDraft(timeline, { name: 'Film', root: '/out', folder: '/out/Film' });
+    const [segment] = info.tracks[0].segments;
+    assert.equal(segment.speed, 2);
+    assert.equal(segment.source_timerange.start, 1_601_600);
+  }
 });
 test('repeated identical EOF trims share the same baked media while keeping independent timeline clips', () => {
   const pictures = [picture, { ...picture, id: 'again', at: 1, end: 1.8 }];

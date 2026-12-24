@@ -36,7 +36,7 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { askPublishKind, takeAskedBoard } from '@/lib/community-share';
 import { ago } from './CommunitySocial';
 import { ARTICLE_TYPES, articleAgain, postKind, refreshArticles, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
-import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
+import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, oversizedArticleVideo, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
 import { importFile } from '@/lib/article-import';
 import { translateArticle } from '@/lib/article-translate';
 import { TranslateError } from '@/lib/community-tutorials';
@@ -156,6 +156,7 @@ export function draftMediaUrl(path: string): string {
 
 /** A picture, clip or sound put into the article, kept by Studio: → what the article names it by. */
 export async function keepArticleMedia(file: File): Promise<string> {
+  if (oversizedArticleVideo(file)) throw new RangeError('article-video');
   if (file.type.startsWith('video/') || VIDEO_EXT.test(file.name) || file.type.startsWith('audio/') || AUDIO_EXT.test(file.name)) {
     const kept = await tutorialsApi.keepMedia(file);
     return `pictures/${kept.id}.${kept.ext}`;
@@ -324,10 +325,16 @@ export function ArticleWritePage({ of = null, start = null }: { of?: string | nu
   const signIn = () => askSignIn('publish', { then: () => { you.read(); setDialog(true); } });
   const profile = usePublicMaker(me ?? '');
 
+  const showUploadError = toast.showError;
   const upload = React.useCallback(async (file: File) => {
     try { return await keepArticleMedia(file); }
-    catch (e) { toast.showError(e instanceof Error && e.message === 'kind' ? t('articleEditor.kindRefused') : t('articleEditor.uploadFailed')); throw e; }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    catch (e) {
+      showUploadError(e instanceof RangeError && e.message === 'article-video'
+        ? t('articleEditor.videoLarge').replace('{size}', `${Math.ceil(file.size / 1024 ** 2).toLocaleString(language)} MiB`)
+        : e instanceof Error && e.message === 'kind' ? t('articleEditor.kindRefused') : t('articleEditor.uploadFailed'));
+      throw e;
+    }
+  }, [language, t, showUploadError]);
   const resolve = React.useCallback(async (url: string) => draftMediaUrl(url), []);
 
   /* the cover: one of the defaults (kept as any picture is), a picture of one's own, or one from a link, each shown in

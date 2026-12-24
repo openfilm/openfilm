@@ -119,7 +119,7 @@ test('each size takes no more bits than the render holds, and all of them fit wh
   /* a render whose bits are not known: the ladder, made to fit */
   assert.ok(most(playbackRates({ height: 1080, seconds: 3600 }), 3600) <= PLAYBACK_MAX_BYTES);
   /* too long to fit in one size: said before anything is made */
-  assert.throws(() => playbackRates({ height: 1080, seconds: 6 * 3600, kbps: 8000 }), /too long to be played in the Community/);
+  assert.throws(() => playbackRates({ height: 1080, seconds: 6 * 3600, kbps: 8000 }), (e) => e.extra?.code === 'playback-long' && Number(e.extra.detail) > 0 && /too long to be played in the Community/.test(e.message));
 });
 
 test('a playback kept larger than the Community takes is not used again', async (t) => {

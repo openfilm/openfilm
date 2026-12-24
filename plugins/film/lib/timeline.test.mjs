@@ -2801,6 +2801,48 @@ for (const speed of [1, 0.25]) {
   });
 }
 
+test('a short preview keeps the two-frame lead already shown at a cut until the timeline catches up', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-roll-lead-'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=30:duration=3', '-g', '10', join(dir, 'clip.mp4')]);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    { id: 'before', src: 'clip.mp4', time: [0, 1] },
+    { id: 'after', src: 'clip.mp4', at: 1, time: [2, 3] },
+  ] }] }));
+  const s = await open(dir);
+  try {
+    const result = await s.film.page.evaluate(async () => {
+      const v = document.getElementById('before');
+      const next = document.getElementById('after');
+      const { watch } = window.__filmEditor;
+      const sought = el => el.seeking ? new Promise(done => el.addEventListener('seeked', done, { once: true })) : Promise.resolve();
+      const frame = el => {
+        const image = new VideoFrame(el);
+        try { return Math.round(image.timestamp * 30 / 1e6); } finally { image.close(); }
+      };
+      await watch(0.7);
+      await watch(0.7, { rate: 1, now: 0.7 });
+      await Promise.all([v.play(), sought(next)]);
+      // Simulate a rolling decoder two pictures ahead of the first guarded draw.
+      v.currentTime = 0.94;
+      await sought(v);
+      const frames = [frame(v)];
+      for (const tick of [26, 27, 28, 29]) {
+        await watch(tick / 30, { rate: 1, now: tick / 30 });
+        await sought(v);
+        frames.push(frame(v));
+      }
+      await watch(1, { rate: 1, now: 1 });
+      return { frames, incoming: frame(next), visible: [v.style.visibility, next.style.visibility] };
+    });
+    assert.deepEqual(result.frames, [28, 28, 28, 28, 29]);
+    assert.equal(result.incoming, 60);
+    assert.deepEqual(result.visible, ['hidden', 'visible']);
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('playback skips the removed frames between two cuts of the same video', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-roll-trim-'));
   execFileSync('ffmpeg', ['-v', 'error',

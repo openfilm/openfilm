@@ -680,6 +680,10 @@ export async function startFilmEdit(raw, { fetch: get = fetch } = {}) {
   return { job: id };
 }
 
+// An invalid upload plan cannot be fixed by reconnecting to the same submission.
+class UploadPlanError extends HttpError {}
+const unexpectedUpload = () => new UploadPlanError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+
 /**
  * What is written of a listed film sent as its next version, its files, render and what it is played from kept as
  * listed (`POST films/:name/edit`), with its poster when one is given (sent if the service has it not): the work of a
@@ -694,12 +698,14 @@ async function sendWords(job, { key, name, words, picture, send, signal }) {
   job.submission = made.submission;
   /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */
   const uploads = Array.isArray(made.uploads) ? made.uploads : [];
+  /* A metadata edit can transfer just one new poster. Check the whole answer before sending it. */
+  if (uploads.length > 1 || (Array.isArray(made.multipart) && made.multipart.length)) throw unexpectedUpload();
   job.state = 'uploading';
   delete job.doing;
   job.total = uploads.length && picture ? picture.length : 0;
   for (const to of uploads) {
     goOn(signal);
-    if (!picture || !poster || to.sha256 !== poster.sha256) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+    if (!picture || !poster || to.sha256 !== poster.sha256) throw unexpectedUpload();
     await put(to, { bytes: picture }, send, (n) => { job.sent += n; });
   }
   goOn(signal);
@@ -741,7 +747,7 @@ async function connected({ job, home, signal }, run) {
       const code = error instanceof HttpError ? /** @type {any} */ (error.extra)?.code : '';
       const throttled = error instanceof HttpError && error.status === 429 && job.submission?.state === 'uploading';
       const transient = code === 'network' || (error instanceof HttpError && error.status === 502 && code === 'failed');
-      if (!home || (!transient && !throttled) || Date.now() - began > RESUME_WITHIN_MS) throw error;
+      if (!home || error instanceof UploadPlanError || (!transient && !throttled) || Date.now() - began > RESUME_WITHIN_MS) throw error;
       job.reconnecting = true;
       try { await delay(throttled ? 120_000 : Math.min(60_000, 1000 * 2 ** n), undefined, { signal }); }
       finally { delete job.reconnecting; }
@@ -785,7 +791,18 @@ async function deliver(transfer, body, local, checkUpload, receipt = null) {
     const uploads = made.uploads ?? [];
     /** @type {{ sha256: string, uploadId: string, partBytes: number, received?: {n:number, etag:string}[], parts: { n: number, url: string, headers: Record<string, string> }[] }[]} */
     const multipart = made.multipart ?? [];
-    const remaining = [...uploads, ...multipart].reduce((n, u) => n + (local.get(u.sha256)?.bytes ?? 0), 0);
+    // Resolve the complete plan before the first PUT, including on resume.
+    const pending = uploads.map((to) => {
+      const file = local.get(to.sha256);
+      if (!file) throw unexpectedUpload();
+      return { to, file };
+    });
+    const split = multipart.map((large) => {
+      const file = local.get(large.sha256);
+      if (!file?.abs) throw unexpectedUpload();
+      return { large, file, abs: file.abs };
+    });
+    const remaining = [...pending, ...split].reduce((n, { file }) => n + file.bytes, 0);
     job.total = Math.max(receipt?.total ?? 0, remaining);
     job.sent = job.total - remaining;
     receipt = { id: made.submission.id, total: job.total, multipart: multipart.map(({ sha256, uploadId }) => ({ sha256, uploadId })) };
@@ -793,17 +810,22 @@ async function deliver(transfer, body, local, checkUpload, receipt = null) {
     goOn(signal);
     job.state = 'uploading';
     delete job.doing;
-    const unknownFile = () => new HttpError(502, 'The requested file does not belong to this upload.', { code: 'invalid' });
-    await eachLimited(uploads, 3, async (to) => {
-      goOn(signal);
-      const file = local.get(to.sha256);
-      if (!file) throw unknownFile();
-      await put(to, file.data ? { bytes: file.data } : { abs: file.abs }, send, (n) => { job.sent += n; }, !!home);
+    // Up to three workers can take large files. The other three only take small stream segments.
+    const small = pending.filter(({ file }) => file.bytes <= MIB);
+    const other = pending.filter(({ file }) => file.bytes > MIB);
+    const slots = Array.from({ length: Math.min(6, pending.length) }, (_, i) => i);
+    let stopped = false;
+    await eachLimited(slots, 6, async (slot) => {
+      const next = () => (slot < 3 ? other.shift() : undefined) ?? small.shift();
+      try {
+        for (let entry = next(); entry && !stopped; entry = next()) {
+          goOn(signal);
+          const { to, file } = entry;
+          await put(to, file.data ? { bytes: file.data } : { abs: file.abs }, send, (n) => { job.sent += n; }, !!home);
+        }
+      } catch (error) { stopped = true; throw error; }
     });
-    for (const large of multipart) {
-      const file = local.get(large.sha256);
-      if (!file?.abs) throw unknownFile();
-      const abs = file.abs;
+    for (const { large, file, abs } of split) {
       const done = [...(large.received ?? [])];
       const kept = new Set(done.map((p) => p.n));
       const missing = large.parts.filter((part) => !kept.has(part.n));
@@ -812,7 +834,7 @@ async function deliver(transfer, body, local, checkUpload, receipt = null) {
         goOn(signal);
         const start = (part.n - 1) * large.partBytes;
         const end = start + Number(part.headers['content-length']) - 1;
-        if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end < start || end >= file.bytes) throw unknownFile();
+        if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end < start || end >= file.bytes) throw unexpectedUpload();
         const etag = await put(part, { abs, range: { start, end } }, send, (n) => { job.sent += n; }, !!home);
         done.push({ n: part.n, etag });
       });
