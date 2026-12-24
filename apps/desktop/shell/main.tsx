@@ -10,11 +10,13 @@ import { FocusNav } from 'openfilm/studio-ui/components/FocusNav.tsx';
 import { SignInDialog } from 'openfilm/studio-ui/components/SignInDialog.tsx';
 import { applyStudioHost } from 'openfilm/studio-ui/lib/host.ts';
 import { mountChat } from '../chat/src/mount';
+import { HomeComposer } from '../chat/src/components/HomeComposer';
 import { CanvasModelPicker, canvasWritingModel } from '../chat/src/components/ModelPopover';
 import { loadWritingMenu, watchWritingMenu, writingMenu } from '../chat/src/lib/writing-menu';
 import './shell.css';
 import '../chat/src/chat.css';
 
+host.composer = HomeComposer;
 host.canvasWriting = {
   Picker: CanvasModelPicker,
   selection: canvasWritingModel,

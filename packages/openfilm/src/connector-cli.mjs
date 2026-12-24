@@ -73,6 +73,30 @@ export async function mcpClient(url) {
   return { request, instructions: typeof init?.instructions === 'string' ? init.instructions : '' };
 }
 
+/** The most pages of tools read of one connector: a server that never comes to its last is not followed for ever. */
+const PAGES = 50;
+
+/**
+ * The tools a connector offers an agent, as its page in the app lists them (apps/desktop connectors.mjs): every page of
+ * them, for a server that gives many a page at a time (`nextCursor`), and not those it keeps for its own cards' buttons
+ * (MCP Apps: `_meta.ui.visibility` without `model`), which no card here presses.
+ * @param {{ request: (method: string, params: unknown) => Promise<any> }} client @returns {Promise<any[]>}
+ */
+async function toolsOf(client) {
+  /** @type {any[]} */
+  const tools = [];
+  const read = new Set();
+  /** @type {string | undefined} */
+  let cursor;
+  do {
+    if (cursor) read.add(cursor);
+    const page = await client.request('tools/list', cursor ? { cursor } : {});
+    if (Array.isArray(page?.tools)) tools.push(...page.tools);
+    cursor = typeof page?.nextCursor === 'string' ? page.nextCursor : undefined;
+  } while (cursor && !read.has(cursor) && read.size < PAGES);
+  return tools.filter((t) => !Array.isArray(t?._meta?.ui?.visibility) || t._meta.ui.visibility.includes('model'));
+}
+
 /** A tool's input schema as `--field` lines. @param {any} tool */
 const optionsOf = (tool) => {
   const props = tool?.inputSchema?.properties ?? {};
@@ -119,7 +143,7 @@ export async function runConnectorCommand(words, run, { cwd = process.cwd(), env
     return 1;
   }
   try {
-    const tools = /** @type {any[]} */ ((await client.request('tools/list', {}))?.tools ?? []);
+    const tools = await toolsOf(client);
     if (!second || help(second)) {
       out([
         `${run} ${first} <tool> …: ${connector.title ?? connector.plugin}, a service or app the person connected in OpenFilm; a tool that may change something there is asked of them first.`,

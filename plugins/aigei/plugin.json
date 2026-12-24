@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "aigei",
+  "description": "Sound effects and music from Aigei: the agent searches effects, tracks, clips and pictures, lets you preview them and brings in your picks.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/aigei",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 128,
+      "icon": "plug",
+      "title": {
+        "en": "Aigei",
+        "zh-CN": "爱给网",
+        "ja": "Aigei",
+        "ko": "Aigei",
+        "es": "Aigei"
+      },
+      "summary": {
+        "en": "Sound effects and music from Aigei: the agent searches effects, tracks, clips and pictures, lets you preview them and brings in your picks.",
+        "zh-CN": "在爱给网找音效和配乐：智能体搜音效、音乐、视频和图片素材，先给你听、给你看，再把选中的拿来用。",
+        "ja": "Aigei（爱给网）で効果音と音楽探し：効果音・曲・動画・画像を検索し、試してから選んだものを使います。",
+        "ko": "Aigei에서 효과음과 음악 찾기: 효과음, 곡, 영상, 이미지를 검색하고 미리 들어 본 뒤 고른 것을 가져옵니다.",
+        "es": "Efectos y música de Aigei: el agente busca efectos, pistas, clips e imágenes, te deja previsualizarlos y trae los que elijas."
+      },
+      "details": {
+        "en": "When to use it: you have an Aigei account and need a sound effect or a track.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find three short whooshes for the transitions on Aigei\". What you can download follows your Aigei account, and each item has its own licence: check it before commercial use. The agent asks you before it changes anything in Aigei.",
+        "zh-CN": "什么时候用：片子缺一个音效或一段配乐，你平时就在爱给网上找。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在爱给网找三个转场用的嗖声，要短的」。能下载什么看你爱给网的账号，每件素材的授权也不一样，商用前先看清楚。智能体改动里面的东西前会先问你。",
+        "ja": "使うとき：Aigei のアカウントがあり、効果音や曲が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Aigei でトランジション用の短いシュッという音を 3 つ探して」。ダウンロードできる範囲はあなたの Aigei のアカウントによります。素材ごとにライセンスが違うので、商用利用の前に確かめてください。何かを変える前には確認されます。",
+        "ko": "언제: Aigei 계정이 있고 효과음이나 곡이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Aigei에서 전환에 쓸 짧은 휙 소리 세 개를 찾아 줘\". 내려받을 수 있는 범위는 내 Aigei 계정에 따르고, 자료마다 라이선스가 다르니 상업적으로 쓰기 전에 확인하세요. 무언가를 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes una cuenta de Aigei y necesitas un efecto de sonido o una pista.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Aigei tres sonidos cortos de barrido para las transiciones». Lo que puedes descargar depende de tu cuenta de Aigei, y cada recurso tiene su licencia: compruébala antes de un uso comercial. El agente te pregunta antes de cambiar algo en Aigei."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在爱给网找三个转场用的嗖声，要短的",
+            "does": "搜音效，列出时长和试听给你挑。"
+          },
+          {
+            "say": "给这段回忆找一首温柔的钢琴配乐",
+            "does": "按气氛搜音乐，选中的放进片子。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find three short whooshes for the transitions on Aigei",
+            "does": "Searches the effects and lists their length and previews for you to pick."
+          },
+          {
+            "say": "Find gentle piano music for this memory scene",
+            "does": "Searches by mood and puts your pick in the film."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Aigei でトランジション用の短いシュッという音を 3 つ探して",
+            "does": "効果音を検索し、長さと試聴を並べて見せます。"
+          },
+          {
+            "say": "この回想シーンに優しいピアノ曲を探して",
+            "does": "雰囲気で曲を探し、選んだものを作品に入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Aigei에서 전환에 쓸 짧은 휙 소리 세 개를 찾아 줘",
+            "does": "효과음을 검색해 길이와 미리 듣기를 보여 줍니다."
+          },
+          {
+            "say": "이 회상 장면에 잔잔한 피아노 음악을 찾아 줘",
+            "does": "분위기로 곡을 찾아 고른 것을 영상에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca en Aigei tres sonidos cortos de barrido para las transiciones",
+            "does": "Busca los efectos y te da su duración y una vista previa para elegir."
+          },
+          {
+            "say": "Busca música de piano suave para esta escena de recuerdo",
+            "does": "Busca por ambiente y pone la elegida en el vídeo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "audio",
+              "title": "音效",
+              "text": "按声音、场景搜。"
+            },
+            {
+              "icon": "music",
+              "title": "配乐",
+              "text": "按气氛找音乐。"
+            },
+            {
+              "icon": "video",
+              "title": "视频和图片",
+              "text": "也能一起搜。"
+            },
+            {
+              "icon": "eye",
+              "title": "先试听",
+              "text": "听过再用。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "audio",
+              "title": "Sound effects",
+              "text": "By sound or by scene."
+            },
+            {
+              "icon": "music",
+              "title": "Music",
+              "text": "Find a track by mood."
+            },
+            {
+              "icon": "video",
+              "title": "Clips and pictures",
+              "text": "Search those too."
+            },
+            {
+              "icon": "eye",
+              "title": "Preview first",
+              "text": "Hear it before you use it."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "audio",
+              "title": "効果音",
+              "text": "音や場面で検索。"
+            },
+            {
+              "icon": "music",
+              "title": "音楽",
+              "text": "雰囲気で曲を探す。"
+            },
+            {
+              "icon": "video",
+              "title": "動画と画像",
+              "text": "一緒に探せます。"
+            },
+            {
+              "icon": "eye",
+              "title": "まず試聴",
+              "text": "聴いてから使う。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "audio",
+              "title": "효과음",
+              "text": "소리나 장면으로 검색."
+            },
+            {
+              "icon": "music",
+              "title": "음악",
+              "text": "분위기로 곡 찾기."
+            },
+            {
+              "icon": "video",
+              "title": "영상과 이미지",
+              "text": "함께 찾을 수 있습니다."
+            },
+            {
+              "icon": "eye",
+              "title": "미리 듣기",
+              "text": "들어 보고 쓰기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "audio",
+              "title": "Efectos de sonido",
+              "text": "Por sonido o por escena."
+            },
+            {
+              "icon": "music",
+              "title": "Música",
+              "text": "Encuentra pistas por ambiente."
+            },
+            {
+              "icon": "video",
+              "title": "Clips e imágenes",
+              "text": "También se buscan."
+            },
+            {
+              "icon": "eye",
+              "title": "Primero, escucha",
+              "text": "Óyelo antes de usarlo."
+            }
+          ]
+        }
+      },
+      "about": "searches Aigei's (爱给网) sound effects, music, clips and pictures, previews them and gets the files on the person's account (Aigei's own MCP server)",
+      "category": "sound",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who look for sounds on Aigei",
+        "zh-CN": "在爱给网找音效配乐的创作者",
+        "ja": "Aigei で音を探すクリエイター",
+        "ko": "Aigei에서 소리를 찾는 크리에이터",
+        "es": "Creadores que buscan sonidos en Aigei"
+      },
+      "on": false
+    }
+  }
+}

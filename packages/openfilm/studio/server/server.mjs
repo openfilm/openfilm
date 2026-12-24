@@ -25,7 +25,11 @@ import { readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
+import { beginIn, beginning } from './begin.mjs';
+import { pagePicture } from './page-picture.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
+import { withLinksNow } from './library-links.mjs';
+import { bringIntoLibrary, dropEmptyFolder, elsewhere, importLibraryFile, keepFrame, moveLibraryFile, moveLibraryFiles, shownAt, trashLibraryFile } from './library-files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
 import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, sceneCuts, soundsOfVideoFiles, strip, stripPicture, soundAhead, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
@@ -63,18 +67,30 @@ import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
 import { busyInPlugins, closePlugins, fromPlugins, historyHooks, noteFor, noteSaid, openedByPlugins, playedByPlugins, projectCoverReader, tellPlugins, watchedByPlugins } from './plugin-hooks.mjs';
 import { CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
-import { BUILT_IN, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
+import { BUILT_IN, catalogNow, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
 import { carryMade, madeView } from './media-made.mjs';
 import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart } from '../../src/plugins.mjs';
 import { createReconnector, missingMedia, reconnect } from './media-reconnect.mjs';
 import { AUTO, appParts, autoClean, autoCleanOn, cacheBudget, clearAppCache, clearProjectCache, keepWithin, lastAutoClean, roomShort, setAutoClean, storage, storageHint, sweepProjectCopies } from './storage.mjs';
-import { chooseSaved, chooseStorage } from './saved-location.mjs';
+import { chooseSaved, chooseStorage, replaceSaved } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
 import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, prepareSaveFile, takeSaved } from './saved.mjs';
 import { editOwnPack, ownPacks } from './own-packs.mjs';
-import { addLibraryAsset, assetCatalog, assetUsage, projectAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
-import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
+import { sourceLine, addLibraryAsset, assetCatalog, assetUsage, projectAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, moveAssets, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetAssets, forgetLibraryPath, savedStarKey, starredListing, starredPaths, usesChanged } from './asset-library.mjs';
+import { libraryTidy } from './library-looks.mjs';
+import { librarySorted } from './library-sort.mjs';
+import { libraryWall } from './library-wall.mjs';
+import { binFollows, deleteForGood, libraryBin, putBack, sweepBin, throwAway } from './library-bin.mjs';
+import { carrySources, takenApart } from './library-liked.mjs';
+import { aboutFile, librarySays } from './library-words.mjs';
+import { libraryColours } from './library-colours.mjs';
+import { seenLike, seenThings, seenWords } from './library-seen.mjs';
+import { brandsRoute } from './brands.mjs';
+import { rolesRoute } from './roles.mjs';
+import { stockRoute } from './stock.mjs';
+import { addCredits } from './credits.mjs';
+import { defaultPlace, ensureShelf, readColors, readHidden, readShelf, readSmart, shelfMoved, shelfRemoved, writeColors, writeShelf, writeSmart } from './library-places.mjs';
 import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
 import { PROJECT_DIR, isProjectFolder, namesPath, outerProject, projectMarks, projectParts } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
@@ -267,6 +283,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* and what cleans by itself (storage.mjs autoClean), after them */
     sweepCopies = setTimeout(() => {
       void sweepProjectCopies().catch(() => {}).then(() => autoClean({ busy })).catch(() => {})
+        /* and what was thrown away in the library a month ago (library-bin.mjs) */
+        .then(async () => { if (existsSync(savedRoot())) await sweepBin(await savedLibrary()); }).catch(() => {})
         .finally(() => { if (sweepCopies) sweepCopiesIn(6 * 3600_000); });
     }, ms);
     sweepCopies.unref();
@@ -499,15 +517,23 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /**
    * `saved`: the asset library is what changes, to a place of its own (`asked`, a folder; null: back with the
    * projects), and the projects folder stays. Else the projects folder changes (`asked`; null: its default; undefined:
-   * as it is, the library going where it belongs), with its projects when `move`.
-   * @param {unknown} asked @param {boolean} [move] @param {boolean} [saved]
+   * as it is, the library going where it belongs), with its projects when `move`. `lost`: the library is not where it
+   * was, and `asked` is where it is now, or where an empty one begins (saved-location.mjs replaceSaved).
+   * @param {unknown} asked @param {boolean} [move] @param {boolean} [saved] @param {'find' | 'fresh'} [lost]
    */
-  async function changeStorage(asked, move = false, saved = false) {
+  async function changeStorage(asked, move = false, saved = false, lost = undefined) {
     if (asked != null && (typeof asked !== 'string' || !isAbsolute(asked))) throw new HttpError(400, 'Choose a folder by its full path.');
     if (movingStorage) throw new HttpError(409, 'The asset library is already moving.');
     const to = typeof asked === 'string' ? resolve(asked) : asked === null ? null : chosenFolder('projectsFolder');
     const change = (async () => {
       await Promise.allSettled(savedRequests);
+      if (lost) {
+        await replaceSaved(asked, lost);
+        pages.folderUrl({ id: SAVED_ORIGIN_ID, path: savedRoot() });
+        /* what films link to in it is where it is now; an empty one has none of it, and they keep what they had */
+        if (lost === 'find') await refreshLibraryReferences('saved').catch(() => {});
+        return { moved: 0, failed: [], left: [], savedMove: null, locations: locations() };
+      }
       if (saved) {
         const oldSaved = await chooseSaved(to);
         return { moved: 0, failed: [], left: [], savedMove: oldSaved ? await savedMoved(oldSaved) : null, locations: locations() };
@@ -624,7 +650,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     const [head, group, action] = parts;
     const usesSaved = head === 'saved' || (head === 'locations' && group === 'saved' && req.method === 'POST')
-      || (head === 'library' && group === 'packs' && action === 'save')
+      || (head === 'library' && ((group === 'packs' && action === 'save') || (group === 'stock' && req.method === 'POST')))
       || (head === 'projects' && (action === 'saved' || (action === 'library' && parts[3] === 'add')
         || (group && !action && req.method === 'GET' && (movingStorage || chosenFolder('savedFolder')))));
     /* answered as the request it is: a share it begins keeps it (http.mjs asking) */
@@ -783,6 +809,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         throw new HttpError(501, /** @type {Error} */ (e).message);
       }
     }
+    /* a picture the page cannot draw (a HEIC photo, a TIFF), sent as it is: back as a JPEG it can (page-picture.mjs);
+       501 where this system cannot read it either */
+    if (parts[0] === 'picture' && parts.length === 1 && req.method === 'POST') {
+      const jpeg = await pagePicture(req);
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': jpeg.length, 'cache-control': 'no-store' });
+      return res.end(jpeg);
+    }
     /* Saved, the person's own library for every project (saved.mjs): its files and folders as a project's media are
        (files.mjs), by their `saved/` paths; a file's bytes, a bundle's picture, and what Studio works out from a file */
     /* OpenFilm's recycle bin (recycle-bin.mjs): what is in it, put back (a project is listed again), deleted for good,
@@ -820,18 +853,28 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const lib = await savedLibrary();
       const rel = (/** @type {unknown} */ path) => { try { return libraryRel(path); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); } };
       const at = url.searchParams.get('path') ?? '';
+      /* what a linked folder has is known from the last time it was read: one something was just put in is read again */
+      const nowIn = async (/** @type {string[]} */ paths) => { for (const folder of new Set(paths.filter((path) => elsewhere(lib, rel(path))).map((path) => path.slice(0, path.lastIndexOf('/'))))) await catalogListing(folder); };
       if (sub === 'catalog' && req.method === 'GET') return json(res, 200, await assetCatalog());
-      /* the places at the library's top (folders made here, folders linked from elsewhere) and the person's shelf of
-         them (library-places.mjs); `name`: the person's word for the first place, made the first time */
+      /* the places at the library's top (folders made here, folders linked from elsewhere), the person's shelf of them,
+         the colours of folders and those that fill themselves (library-places.mjs); `name`: the person's word for the
+         first place, made the first time, and what lay loose put into it (`first`: just now) */
       if (sub === 'places' && req.method === 'GET') {
+        const first = !readShelf();
         const shelf = await ensureShelf(url.searchParams.get('name') ?? undefined, moveAssetCatalog);
-        const top = await catalogListing('saved');
+        const top = await withLinksNow(() => catalogListing('saved'));
         const places = top.folders.filter((path) => path.split('/').length === 2).map((path) => ({ path, ...(top.links[path] ? { link: top.links[path] } : {}) }));
-        return json(res, 200, { places, shelf, hidden: readHidden() });
+        return json(res, 200, { places, shelf, hidden: readHidden(), smart: readSmart(), colors: readColors(), ...(first ? { first } : {}) });
       }
       if (sub === 'shelf' && req.method === 'PUT') {
-        const { shelf, hidden } = /** @type {{ shelf?: unknown, hidden?: unknown }} */ (await readJson(req) ?? {});
-        try { return json(res, 200, { shelf: writeShelf(shelf, hidden), hidden: readHidden() }); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
+        /* any of them by itself; `colors`: only those that change */
+        const { shelf, hidden, smart, colors } = /** @type {{ shelf?: unknown, hidden?: unknown, smart?: unknown, colors?: unknown }} */ (await readJson(req) ?? {});
+        try {
+          if (shelf !== undefined || (smart === undefined && colors === undefined)) writeShelf(shelf, hidden);
+          if (smart !== undefined) writeSmart(smart);
+          if (colors !== undefined) writeColors(colors);
+        } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
+        return json(res, 200, { shelf: readShelf() ?? [], hidden: readHidden(), smart: readSmart(), colors: readColors() });
       }
       /* a thing of OpenFilm's library or a Community pack copied into one of the person's folders (dropped on it in
          the drawer): a file as itself, a page with what it loads as the folder it is kept in. { path } */
@@ -868,6 +911,23 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         await refreshLibraryReferences(libraryPath(rel(linked)));
         return json(res, 200, {});
       }
+      /* every file of the person's own with what is known of each, and those of linked folders (library-wall.mjs): what
+         the Library's page is laid out from; `wait`: once there is more of it */
+      if (sub === 'wall' && req.method === 'GET') return json(res, 200, { ...await libraryWall({ wait: url.searchParams.has('wait') }), folder: pages.folderUrl({ id: SAVED_ORIGIN_ID, path: lib }) });
+      /* what the files show and say, by words (library-words.mjs); and what there is to put in order (library-looks.mjs) */
+      if (sub === 'says' && req.method === 'GET') return json(res, 200, await librarySays(url.searchParams.get('q') ?? '', url.searchParams.get('lang') ?? undefined));
+      /* what is in one's own pictures, a few things of it to look for, or all of it file by file (`files`); and those that look like one (library-seen.mjs) */
+      if (sub === 'seen' && req.method === 'GET') return json(res, 200, await (url.searchParams.has('files') ? seenThings : seenWords)((await catalogListing('saved', 'all')).files, url.searchParams.get('lang') ?? 'en'));
+      if (sub === 'like' && req.method === 'GET') return json(res, 200, { shown: await seenLike(libraryPath(rel(at)), (await catalogListing('saved', 'all')).files, Number(url.searchParams.get('ms')) || undefined) });
+      /* the colours they are made of (library-colours.mjs); and of one of them what is known beside its file (library-words.mjs) */
+      if (sub === 'colours' && req.method === 'GET') return json(res, 200, await libraryColours((await catalogListing('saved', 'all')).files));
+      if (sub === 'about' && req.method === 'GET') return json(res, 200, await aboutFile(libraryPath(rel(at)), url.searchParams.get('lang') ?? 'en'));
+      if (sub === 'tidy' && req.method === 'GET') return json(res, 200, await libraryTidy({ wait: url.searchParams.has('wait') }));
+      /* where what lies in no folder would go, and what the numbered ones could be called (library-sort.mjs). `inbox`: the
+         folder things land in; `known`: no picture is looked at for it */
+      if (sub === 'sort' && req.method === 'GET') return json(res, 200, await librarySorted({ lang: url.searchParams.get('lang') ?? 'en', inbox: url.searchParams.get('inbox') ?? '', wait: url.searchParams.has('wait'), look: !url.searchParams.has('known') }));
+      /* one saved to look at, taken apart: its shots, its colours, the page it is from (library-liked.mjs) */
+      if (sub === 'look' && req.method === 'GET') return json(res, 200, await takenApart(libraryPath(rel(at))));
       if (sub === 'files/transfer' && req.method === 'POST') return json(res, 200, await transferLibraryEntries(await readJson(req)));
       if (sub === 'files') {
         /* `folder`: the library as the film's origin serves it, so a saved page plays in the media pane's viewer as a
@@ -875,15 +935,56 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* `view=starred`: the person's own files and folders starred, flat, wherever they are */
         if (req.method === 'GET' && url.searchParams.get('view') === 'starred') return json(res, 200, { ...await starredListing(libraryFavorites()), folder: pages.folderUrl({ id: SAVED_ORIGIN_ID, path: lib }) });
         if (req.method === 'GET') return json(res, 200, { ...await catalogListing(url.searchParams.get('at') ?? '', url.searchParams.get('view') ?? '', url.searchParams.get('q') ?? ''), folder: pages.folderUrl({ id: SAVED_ORIGIN_ID, path: lib }) });
-        if (req.method === 'PUT') return json(res, 200, { path: libraryPath((await importFile(lib, rel(at), req)).path) });
+        if (req.method === 'PUT') { const path = libraryPath(await importLibraryFile(lib, rel(at), req)); await nowIn([path]); return json(res, 200, { path }); }
+        /* `copied`: it went to another disk, and the original stays where it is (library-files.mjs). Many at once: { moves:
+           [[from, to], …] }, answered with those that went and those that did not; `empties`: folders taken away after
+           that, if nothing is in them */
         if (req.method === 'PATCH') {
-          const { from, to } = /** @type {{ from?: unknown, to?: unknown }} */ (await readJson(req) ?? {});
-          const path = libraryPath((await moveFile(lib, rel(from), rel(to))).path);
+          const { from, to, moves, empties } = /** @type {{ from?: unknown, to?: unknown, moves?: unknown, empties?: unknown }} */ (await readJson(req, 32 << 20) ?? {});
+          if (Array.isArray(moves)) {
+            if (moves.length > 100_000 || moves.some((one) => !Array.isArray(one) || !rel(one[0]) || !rel(one[1]))) throw new HttpError(400, 'Files of the library, each with where it goes.');
+            const { moved, failed } = await moveLibraryFiles(lib, moves.map(([was, now]) => [rel(was), rel(now)]));
+            const went = moved.filter((one) => !one.copied);
+            await moveAssets(went.map((one) => [libraryPath(one.from), libraryPath(one.path)]));
+            for (const one of went) { shelfMoved(libraryPath(one.from), libraryPath(one.path)); await binFollows(lib, one.from, one.path); }
+            await nowIn(moved.filter((one) => one.copied).map((one) => libraryPath(one.path)));
+            for (const path of Array.isArray(empties) ? empties : []) if (rel(path)) await dropEmptyFolder(lib, rel(path)).catch(() => false);
+            return json(res, 200, { moved: moved.map((one) => ({ from: libraryPath(one.from), path: libraryPath(one.path), ...(one.copied ? { copied: true } : {}) })), failed: failed.map((one) => ({ ...one, from: libraryPath(one.from) })) });
+          }
+          const done = await moveLibraryFile(lib, rel(from), rel(to));
+          const path = libraryPath(done.path);
+          if (done.copied) { await nowIn([path]); return json(res, 200, { path, copied: true }); }
           await moveAssetCatalog(libraryPath(rel(from)), path);
           shelfMoved(libraryPath(rel(from)), path);
+          await binFollows(lib, rel(from), done.path);
           return json(res, 200, { path });
         }
-        if (req.method === 'DELETE') { if (!rel(at)) throw new HttpError(403, 'The asset-library root cannot be deleted.'); await trashFile(lib, rel(at)); await forgetLibraryPath(libraryPath(rel(at))); shelfRemoved(libraryPath(rel(at))); return json(res, 200, {}); }
+        /* what was only just brought in, copied or made, taken back again: into the system's trash. What the person throws
+           away goes to the library's own (`bin`) */
+        if (req.method === 'DELETE') { if (!rel(at)) throw new HttpError(403, 'The asset-library root cannot be deleted.'); await trashLibraryFile(lib, rel(at)); await forgetLibraryPath(libraryPath(rel(at))); await forgetAssets([libraryPath(rel(at))]); shelfRemoved(libraryPath(rel(at))); return json(res, 200, {}); }
+      }
+      /* what was thrown away, kept for a month (library-bin.mjs): what is there; files and folders thrown away, { paths };
+         put back where they were or `into` another folder, { ids }; deleted for good, those or (`all`) everything */
+      if (sub === 'bin' && req.method === 'GET') return json(res, 200, await libraryBin(lib));
+      if (sub === 'bin' && req.method === 'POST') {
+        const { paths } = /** @type {{ paths?: unknown }} */ (await readJson(req, 32 << 20) ?? {});
+        if (!Array.isArray(paths) || !paths.length || paths.length > 100_000 || paths.some((path) => !rel(path))) throw new HttpError(400, 'Files or folders of the library, by their paths.');
+        return json(res, 200, await throwAway(lib, paths.map(rel)));
+      }
+      if (sub === 'bin/restore' && req.method === 'POST') {
+        const { ids, into } = /** @type {{ ids?: unknown, into?: unknown }} */ (await readJson(req, 32 << 20) ?? {});
+        return json(res, 200, await putBack(lib, ids, typeof into === 'string' ? rel(into) : undefined));
+      }
+      if (sub === 'bin/delete' && req.method === 'POST') {
+        const { ids, all } = /** @type {{ ids?: unknown, all?: unknown }} */ (await readJson(req, 32 << 20) ?? {});
+        return json(res, 200, await deleteForGood(lib, all === true ? undefined : ids ?? []));
+      }
+      /* a clip's frame at `ms` as a picture of its own beside it; `into`: the folder for it where nothing can be written there */
+      if (sub === 'still' && req.method === 'POST') {
+        const { path: of, ms, taken, into } = /** @type {{ path?: unknown, ms?: unknown, taken?: unknown, into?: unknown }} */ (await readJson(req) ?? {});
+        const path = libraryPath(await keepFrame(lib, rel(of), Number(ms), { ...(typeof taken === 'number' && taken > 0 ? { taken } : {}), ...(typeof into === 'string' ? { otherwise: rel(into) } : {}) }));
+        await nowIn([path]);
+        return json(res, 200, { path });
       }
       if (sub === 'folders' && req.method === 'POST') {
         const { path: folder } = /** @type {{ path?: unknown }} */ (await readJson(req) ?? {});
@@ -892,22 +993,36 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, { path });
       }
       /* files or folders of this computer copied in, or (`mode: link`) linked where they are kept: the paths given,
-         else the person's pick. { landed } */
+         else the person's pick. { landed }. `each`: one that can not come does not keep the rest out, and is answered
+         for in `failed` by its name */
       if (sub === 'files/bring' && req.method === 'POST') {
-        const { into, paths, folder, title, mode } = /** @type {{ into?: unknown, paths?: unknown, folder?: unknown, title?: unknown, mode?: unknown }} */ (await readJson(req) ?? {});
+        const { into, paths, folder, title, mode, each } = /** @type {{ into?: unknown, paths?: unknown, folder?: unknown, title?: unknown, mode?: unknown, each?: unknown }} */ (await readJson(req) ?? {});
         const ask = { title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Choose', at: null };
         const picked = Array.isArray(paths) ? paths.map(String)
           : await (folder === true ? pickFolder(ask).then((p) => (p ? [p] : [])) : pickFiles(ask)).catch((e) => { throw new HttpError(501, String(e?.message ?? e)); });
-        const landed = (await bringIn(lib, rel(into ?? 'saved'), picked, mode === 'link' ? 'link' : mode === 'auto' ? 'auto' : 'copy', { anywhere: true,
-          makeLink: (source, destination, kind) => symlink(source, destination, process.platform === 'win32' && kind === 'dir' ? 'junction' : kind),
-        })).map(libraryPath);
+        /** @type {[from: string, to: string][]} */ const came = [];
+        /** @type {{ name: string, error: string }[]} */ const failed = [];
+        for (const path of picked) {
+          try {
+            const [to] = await bringIntoLibrary(lib, rel(into ?? 'saved'), [path], mode === 'link' ? 'link' : mode === 'auto' ? 'auto' : 'copy', { anywhere: true,
+              makeLink: (source, destination, kind) => symlink(source, destination, process.platform === 'win32' && kind === 'dir' ? 'junction' : kind),
+            });
+            came.push([path, to]);
+          } catch (e) {
+            if (each !== true) throw e;
+            failed.push({ name: basename(path), error: errorText(e) });
+          }
+        }
+        void carrySources(came.map(([from, to]) => [from, join(lib, to)]));
+        const landed = came.map(([, to]) => libraryPath(to));
         await registerLibraryLinks(landed);
-        return json(res, 200, { landed });
+        await nowIn(landed);
+        return json(res, 200, { landed, ...(failed.length ? { failed } : {}) });
       }
       if (sub === 'reveal' && req.method === 'POST') {
         const { path: shown, original } = /** @type {{ path?: unknown, original?: boolean }} */ (await readJson(req) ?? {});
         const where = rel(shown ?? 'saved');
-        if (where) reveal(original ? realpathSync.native(readable(lib, where)) : inside(lib, where)); else openFile(lib);
+        if (where) reveal(original ? realpathSync.native(readable(lib, where)) : shownAt(lib, where)); else openFile(lib);
         return json(res, 200, {});
       }
       /* a file's bytes; a sound file a browser does not play as it is (AIFF, CAF, Apple Lossless) as its WAV, made once */
@@ -935,7 +1050,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        the things the person starred */
     if (parts[0] === 'library') {
       if (parts.length === 1 && req.method === 'GET') {
-        await refreshCommunity();
+        /* as it was read last, at once (the next to ask has what is new): a page asks each time it opens, and would
+           wait for the network with the whole library here */
+        await catalogNow();
         return json(res, 200, libraryIndex());
       }
       if (parts[1] === 'voices' && parts.length === 2 && req.method === 'GET') return json(res, 200, withPairs(libraryVoices(), listProviders()));
@@ -961,7 +1078,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       /* the packs and things in the person's library, OpenFilm's among them (its starter packs put in as they are known): { ids } */
       if (parts[1] === 'added' && parts.length === 2) {
-        if (req.method === 'GET') { await refreshCommunity(); return json(res, 200, { ids: libraryAdded() }); }
+        if (req.method === 'GET') { await catalogNow(); return json(res, 200, { ids: libraryAdded() }); }
         if (req.method === 'PUT') { await refreshCommunity(); return json(res, 200, { ids: setLibraryAdded((/** @type {{ ids?: unknown }} */ (await readJson(req) ?? {})).ids) }); }
       }
       /* a pack of the Community's media kept as a folder of the person's own, and it is added: { path } */
@@ -972,6 +1089,18 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         setLibraryAdded([...libraryAdded(), pack]);
         return json(res, 200, { path });
       }
+      /* free footage of the collections and sites that can be looked at first; one got, into the library or a project
+         (stock.mjs) */
+      if (parts[1] === 'stock') {
+        const to = url.searchParams.get('project');
+        const project = to ? await projectById(to) : null;
+        return stockRoute(req, res, parts.slice(2), url, { ...(project ? { project: project.path } : {}), library: savedLibrary, made: (root) => watchers.emit(root, { type: 'files', made: true }),
+          folderOf: (folder) => { try { return libraryRel(folder); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); } } });
+      }
+      /* the people, things and places that come back in the person's films (roles.mjs) */
+      if (parts[1] === 'roles') return rolesRoute(req, res, parts.slice(2), url, { made: (root) => watchers.emit(root, { type: 'files', made: true }) });
+      /* what every film of the person's has in common (brands.mjs) */
+      if (parts[1] === 'brands') return brandsRoute(req, res, parts.slice(2), { made: (root) => watchers.emit(root, { type: 'files', made: true }), send: (path) => sendMedia(req, res, path, { keep: true }) });
       if (parts[1] === 'favorites' && parts.length === 2) {
         if (req.method === 'GET') return json(res, 200, { ids: libraryFavorites() });
         if (req.method === 'PUT') return json(res, 200, { ids: setLibraryFavorites((/** @type {{ ids?: unknown }} */ (await readJson(req) ?? {})).ids) });
@@ -1138,9 +1267,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'locations' && parts.length === 2 && (parts[1] === 'projects' || parts[1] === 'saved')) {
       if (req.method === 'PUT') {
         if (parts[1] === 'saved') {
-          /* { path }: a place of its own (null: back with the projects); no body: where it belongs now */
-          const body = /** @type {{ path?: unknown } | null} */ (await readJson(req).catch(() => null));
-          return json(res, 200, body && 'path' in body ? await changeStorage(body.path ?? null, false, true) : await changeStorage(undefined));
+          /* { path }: a place of its own (null: back with the projects); no body: where it belongs now. With `lost`, it
+             is not where it was: `path` is where it is ('find'), or where an empty one begins ('fresh') */
+          const body = /** @type {{ path?: unknown, lost?: unknown } | null} */ (await readJson(req).catch(() => null));
+          const lost = body?.lost === 'find' || body?.lost === 'fresh' ? body.lost : undefined;
+          return json(res, 200, body && 'path' in body ? await changeStorage(body.path ?? null, false, true, lost) : await changeStorage(undefined));
         }
         const { path: asked, move } = /** @type {{ path?: unknown, move?: unknown }} */ (await readJson(req) ?? {});
         return json(res, 200, await changeStorage(asked ?? null, move === true));
@@ -1851,10 +1982,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (req.method === 'POST') {
         const body = /** @type {{ path?: string, name?: string, create?: boolean, subtitleStyle?: unknown }} */ (await readJson(req));
         if (body.path) return json(res, 200, { project: await openProject(body.path, { create: body.create !== false }) });
+        /* the person's files it begins with, and a template of the library (begin.mjs): `files` answers where they landed */
+        const ready = await beginning(body);
         const project = await createProject(body.name);
-        /* what the page asked it with is the plugins' to take (plugin-hooks.mjs `created`: the film's subtitle look) */
-        await tellPlugins('created', [project.path, body]);
-        return json(res, 200, { project });
+        const { files, begun } = await beginIn(project.path, ready);
+        /* what the page asked it with is the plugins' to take (plugin-hooks.mjs `created`: the film's subtitle look, the
+           film a template makes, `made`: what an agent is told of that) */
+        const made = (await tellPlugins('created', [project.path, { ...body, ...(begun ? { begun } : {}) }])).flatMap((said) => said.made ?? []);
+        return json(res, 200, { project, ...(files.length ? { files } : {}), ...(made.length ? { made } : {}) });
       }
     }
     /* a film from GitHub (fetch-repo.mjs): POST { url } `projects/fetch` starts it → { job }; GET `projects/fetch/:id`
@@ -2225,6 +2360,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const { path: from, ms } = /** @type {{ path?: string, ms?: number }} */ (await readJson(req));
       return json(res, 200, { path: await freezeFrame(project.path, String(from ?? ''), Number(ms)) });
     }
+    /* the template a project made just now begins with, asked for once the person's files that have no path on this
+       computer were sent up (begin.mjs): `files`, where each landed, in the order they were given */
+    if (rest === 'begin' && req.method === 'POST') {
+      const { begin, files } = /** @type {{ begin?: unknown, files?: unknown }} */ (await readJson(req));
+      const ready = await beginning({ begin });
+      const sent = (Array.isArray(files) ? files.map(String) : []).filter((path) => existsSync(inside(project.path, path)));
+      const { begun } = await beginIn(project.path, ready, sent);
+      return json(res, 200, { made: begun ? (await tellPlugins('created', [project.path, { begun }])).flatMap((said) => said.made ?? []) : [] });
+    }
     if (rest === 'files') {
       const at = url.searchParams.get('path') ?? '';
       if (req.method === 'GET') {
@@ -2266,6 +2410,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       if (req.method === 'DELETE') {
         await notifyReferences(() => trashFile(project.path, at));
+        usesChanged();
         return json(res, 200, {});
       }
     }
@@ -2309,7 +2454,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (rest === 'saved/take' && req.method === 'POST') {
       const { path: from } = /** @type {{ path?: unknown }} */ (await readJson(req) ?? {});
       const taken = await savedCall(async () => await existingLibraryAsset(project.path, from) ?? await takeSaved(project.path, from));
-      if ('path' in taken) await carryMade(project.path, taken.path);
+      if ('path' in taken) { await carryMade(project.path, taken.path); await addCredits(project.path, await sourceLine(from, taken.path)); }
       return json(res, 200, taken);
     }
     /* a file of another project's media (the drawer's Other projects, the Library's Projects), copied into this one's
@@ -2330,6 +2475,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (rest === 'library/add' && req.method === 'POST') {
       const { path: source, mode } = await readJson(req) ?? {};
       const binding = await savedCall(() => addLibraryAsset(project.path, source, mode));
+      if ('path' in binding.taken) await addCredits(project.path, await sourceLine(source, binding.taken.path));
       return json(res, 200, binding);
     }
     /* the film's description, its README.md at the top (any case): what Publish's Details shows and writes (through
@@ -2595,7 +2741,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       ...(icon ? { appIcon: `/api/plugin-icon/${p.id}?v=${encodeURIComponent(`${icon}-${drawn}`)}` } : {}),
       ...(commands ? { commands: Object.keys(commands) } : {}) };
   });
-  /* the plugin host (plugin-host.mjs, as VS Code's extension host): one process apart from Studio running the server
+  /* the plugin host (plugin-host.mjs): one process apart from Studio running the server
      code of every plugin but the libraries, OpenFilm's own and anyone's alike, each loaded when first asked */
   /* OpenFilm's own run as the app does: the person turns the plugin off, not its code */
   const pluginHost = startPluginHost({ bin: join(studioHome(), 'plugin-bin'), studio: origin, cache: join(studioHome(), 'plugin-host-cache'),

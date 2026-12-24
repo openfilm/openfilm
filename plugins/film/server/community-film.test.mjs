@@ -918,10 +918,14 @@ test('a film whose render is larger than the Community takes is shared with it m
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
     '-c:v', 'libx264', '-x264-params', 'nal-hrd=cbr:force-cfr=1', '-b:v', '20M', '-minrate', '20M', '-maxrate', '20M', '-bufsize', '10M', '-c:a', 'aac', '-shortest', render]);
   const own = readFileSync(render);
-  /* what a render may be, made small enough for a test's render to be more */
+  /* a render goes as it is up to 4 GiB (River, 2026-12-19), its other files up to 4 GiB in all */
+  assert.deepEqual([FILM_LIMITS.renderBytes, FILM_LIMITS.bytes, FILM_LIMITS.fileBytes], [4096 * 1024 * 1024, 4096 * 1024 * 1024, 4096 * 1024 * 1024]);
+  /* what a render may be, made small enough for a test's render to be more; and more than one other file may be: still
+     its render, never left out as too large */
   const limits = { ...FILM_LIMITS };
   t.after(() => Object.assign(FILM_LIMITS, limits));
   FILM_LIMITS.renderBytes = 3 * 1024 * 1024;
+  FILM_LIMITS.fileBytes = 3 * 1024 * 1024;
   assert.ok(own.length > FILM_LIMITS.renderBytes);
   /* not a problem before it goes: it is made smaller as it does */
   assert.equal((await filmShareable(root)).problem, undefined);

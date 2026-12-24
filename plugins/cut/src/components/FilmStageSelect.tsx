@@ -316,8 +316,8 @@ function clipLocOf(doc: FilmDoc, id: string): string | undefined {
 }
 
 /** A whole clip in hand: its box is the part that shows. */
-/** The largest a page is laid out at (film.html refuses more). */
-const MAX_PAGE = 8192;
+/** The largest a page is laid out at (film.html refuses more: lib/film-doc.mjs PAGE_SIZE_MAX). */
+const MAX_PAGE = 16384;
 
 /** A line of words' `--size` in `overrides`, in vh of its height (the page's own 62vh when it has none); null in another unit. */
 function vhSizeOf(overrides: readonly unknown[] | undefined): number | null {

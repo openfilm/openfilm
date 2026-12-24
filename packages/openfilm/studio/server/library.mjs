@@ -27,12 +27,12 @@ import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'no
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { communityCatalog, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
+import { catalogNow, communityCatalog, communityHere, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
 import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
 import { ownVoiceKeys } from './voice-store.mjs';
 
-export { refreshCommunity };
+export { catalogNow, refreshCommunity };
 
 /** What a path names the library by (`openfilm/<id>`), as `saved/` names Saved. */
 export const BUILT_IN = 'openfilm';
@@ -257,7 +257,8 @@ export function libraryIndex() {
   const items = [...own.items.map(slotted), ...community.items.filter((it) => !out.has(it.group))];
   const groups = { ...(own.groups ?? {}) };
   for (const [cat, list] of Object.entries(community.groups)) groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !out.has(g.id))];
-  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter } };
+  /* `away`: nothing of the Community's has come yet, so that a page can say so instead of being empty */
+  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter, ...(communityHere() ? {} : { away: true }) } };
   return merged.index;
 }
 
@@ -335,11 +336,14 @@ export const libraryVoices = () => read('voices.json', { version: 1, providers: 
 
 /**
  * The voices with those the services add of their own (contract.mjs `libraryVoices`: Doubao's podcast pairs, `pair`,
- * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm media get tts --voice` takes it.
- * @param {{ voices: object[] }} voices @param {readonly { libraryVoices?: Record<string, unknown>[] }[]} services
+ * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm media get tts --voice` takes it. The voices of
+ * a model a newer one took the place of (`legacy`: Doubao TTS 2.0's) are listed apart: no list of voices offers them, a
+ * dialogue still speaks them, and a film that has one keeps it.
+ * @param {{ voices: { legacy?: boolean }[] }} voices @param {readonly { libraryVoices?: Record<string, unknown>[] }[]} services
  */
 export function withPairs(voices, services) {
-  return { ...voices, voices: [...voices.voices, ...services.flatMap((p) => p.libraryVoices ?? [])] };
+  return { ...voices, voices: [...voices.voices.filter((v) => !v.legacy), ...services.flatMap((p) => p.libraryVoices ?? [])],
+    legacy: voices.voices.filter((v) => v.legacy) };
 }
 
 /**

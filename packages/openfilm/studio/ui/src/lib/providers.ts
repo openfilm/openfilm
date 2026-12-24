@@ -16,8 +16,9 @@ export interface OwnProvider {
   id: string;
   name: string;
   verbs: ProviderVerb[];
-  /** the models it can make each kind of media with, its default first, each with the name people know it by */
-  models: Partial<Record<ProviderVerb, { id: string; name: string; spec?: import('./make').ModelSpec }[]>>;
+  /** the models it can make each kind of media with, its default first, each with the name people know it by; `legacy`: a
+      newer one took its place, so no menu lists it */
+  models: Partial<Record<ProviderVerb, { id: string; name: string; spec?: import('./make').ModelSpec; legacy?: boolean }[]>>;
   /** the provider's page for making a key */
   keysUrl: string;
   /** the provider's own pricing page */

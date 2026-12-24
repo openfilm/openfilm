@@ -2,7 +2,7 @@
  * The app menu opens on click: Settings; where people talk (OpenFilm's groups and its maker's accounts), a flyout that opens on hover like the model menu;
  * feedback; a star.
  *
- * As the account's menu (the sidebar's foot, the account button), it opens as Manus's does, on a card of the account
+ * As the account's menu (the sidebar's foot, the account button), it opens on a card of the account
  * in use: its picture, its name and its @name in the Community, pressed, their profile there; ⇅ at its side, pressed,
  * the accounts signed in on this computer at the menu's side, the one in use ticked, with actions to switch, sign out,
  * or add an account; under them, their creator studio, a rounded button the width of the menu, unlike its lines (their
@@ -34,7 +34,7 @@ import styles from './AppMenu.module.css';
 // Match the composer's side menus, including time to cross the small gap.
 const SIDE_GAP = 2;
 const SIDE_CLOSE_MS = 120;
-/** what opens at the menu's side: the Community's places (on hover), or the accounts (pressed, as Manus's) */
+/** what opens at the menu's side: the Community's places (on hover), or the accounts (pressed) */
 type Side = 'community' | 'accounts';
 
 /**
@@ -330,7 +330,7 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
 }
 
 /**
- * The accounts signed in on this computer, at the account menu's side (as Manus's): the one in use first, ticked; each
+ * The accounts signed in on this computer, at the account menu's side: the one in use first, ticked; each
  * other its picture and name (its Community page's, as kept from when it was last in use; else the website's; else
  * its email), switched to with one press (studio/server/accounts.mjs); under a rule, adding one, which opens the website
  * in the browser, where the person says yes as the account to add (its "use another account" when the browser is

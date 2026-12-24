@@ -5,9 +5,7 @@ import { execFile } from 'node:child_process';
 import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { createHash } from 'node:crypto';
-import { hevcPreviewIndex } from './hevc-preview-index.mjs';
 import { previewPackets } from './hevc-preview-packets.mjs';
-import { sampleRevision } from './avc-samples.mjs';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -87,7 +85,7 @@ const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/w
 const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'));
 /* the film's own modules a page loads beside the timeline: its video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['hevc-preview.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs']);
 let captionText = null;
 /** The text component's @font-face and @keyframes rules; its fonts are served beside them (`__film/fonts/…`, as the rules say). */
@@ -110,7 +108,7 @@ function captionTextCss() {
 // the same initial layout, including contain on letterboxed stills/videos.
 const trackRoot = ':is(body,:where(body>canvas>div[data-film-surface]))>section';
 const filmStart = (stage) => `<style>html,body{margin:0;overflow:hidden}:where(body){background:#000}`
-  + `${trackRoot}{display:contents}${trackRoot}>:is(iframe,video,img,audio){position:absolute;left:0;top:0;margin:0;visibility:hidden}`
+  + `${trackRoot}{display:contents}${trackRoot}>:is(iframe,of-page,video,img,audio){position:absolute;left:0;top:0;margin:0;visibility:hidden}`
   /* a clip not on draws no filter: Chromium paints a hidden element's filter (an feImage, a mask's stroke) all the same */
   + `${trackRoot}>:not([style*="visibility: visible"]){filter:none!important}`
   + `${trackRoot}>iframe{border:0;width:${stage.w}px;height:${stage.h}px}:where(${trackRoot}>:is(video,img)){object-fit:contain}</style>`
@@ -155,8 +153,8 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
   /* the film `timeline` and `renderRanges` are of: the folder's own, or one of a part of it (`timelines/<name>/film.html`) */
   const rootFilm = join(root, mainFilm);
   const scope = renderRanges ? `<script>window.filmHost.renderRanges=${JSON.stringify(renderRanges)}</script>` : '';
-  const timelinePage = (/** @type {string} */ html, /** @type {boolean} */ main, snapshot = '') =>
-    injectFirst(holdPages(html), timelineInject + (main ? scope : '') + snapshot + filmStart(readFilmFile(html).doc?.stage ?? DEFAULT_STAGE));
+  const timelinePage = (/** @type {string} */ html, /** @type {boolean} */ main, snapshot = '', preview = false) =>
+    injectFirst(holdPages(html, preview), timelineInject + (main ? scope : '') + snapshot + filmStart(readFilmFile(html).doc?.stage ?? DEFAULT_STAGE));
   // A frozen render uses the same text for the lifetime of this server.
   // Give it to the timeline on its first response, before local media can occupy the connection pool.
   const snapshot = frozenHost && timeline !== undefined
@@ -226,7 +224,7 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
       // Store the server's file stamp on its element, never in that script.
       const start = snapshot && identity && inject === PAGE_INJECT
         ? `<script data-film-page="${identity}">${HOST_FLAG}</script>` : inject;
-      res.writeHead(200, headers).end(film ? timelinePage(html, asked === rootFilm) : injectFirst(html, start));
+      res.writeHead(200, headers).end(film ? timelinePage(html, asked === rootFilm, '', query?.get('film-missing') === 'skip') : injectFirst(html, start));
       return true;
     },
   });
@@ -291,18 +289,15 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
         if (samples) {
           const frame = query?.get('frame');
           if (!frame || !/^\d{1,6}$/.test(frame)) return null;
-          return packets.read(file,query?.get('identity'),Number(frame),stop.signal);
+          const skip = query?.get('skip') ?? '0';
+          if (!/^\d{1,3}$/.test(skip)) return null;
+          const through = query?.get('through');
+          if (through != null && (!/^\d{1,6}$/.test(through) || query.getAll('through').length !== 1 ||
+              query.getAll('frame').length !== 1 || query.getAll('skip').length > 1)) return null;
+          return packets.read(file, query.get('identity'), Number(frame), stop.signal, Number(skip),
+            through == null ? undefined : Number(through));
         }
-        const index = await hevcPreviewIndex(file, stop.signal);
-        if (!index) return null;
-        const stat = statSync(file);
-        const {revision,...table} = index;
-        if (revision !== sampleRevision(stat)) return null;
-        // The folder server stamps every video range with this identity.
-        // A proxy, a relinked file or a concurrent edit invalidates the table.
-        const identity = createHash('sha256').update(`${file}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}`).digest('hex');
-        const selective = packets.remember(file,index,identity);
-        return {...table,identity,bytes:stat.size,selective};
+        return packets.describe(file, stop.signal);
       }, data => {
         res.off('close',cancel);
         if (samples) {
@@ -310,7 +305,7 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
             'content-length':data?.length ?? 0, 'cache-control':'no-store'}).end(data ?? undefined);
           return;
         }
-        res.writeHead(200, {...extraHeaders,'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(data));
+        res.writeHead(200, {...extraHeaders,'content-type':'application/json','cache-control':'no-store'}).end(data ?? 'null');
       }, res);
       return true;
     }
@@ -550,11 +545,16 @@ export async function serve(root, { port = 0, prepare, swap, onSource, missed, g
  * written); a page the parser had started loading would be cut short, a failed request to every host.
  * @param {string} html
  */
-export function holdPages(html) {
-  return html.replace(/<iframe\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => tag.replace(
+export function holdPages(html, preview = false) {
+  const held = html.replace(/<iframe\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => tag.replace(
     /(\s)([^\s=>"'/]+)(\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?/g,
     (attr, space, name, value = '') => (name.toLowerCase() === 'src' ? `${space}data-film-src${value}` : attr),
   ));
+  /* Even an empty iframe creates a window and a document. On a long preview keep only the ones in the
+     playback window (timeline.mjs wakePage/restPage). Leave the original DOM when stylesheets could
+     select a clip by its tag or its siblings, and always for an exact host. */
+  if (!preview || /<(?:style|link|script)\b/i.test(html) || (html.match(/<iframe\b/gi)?.length ?? 0) < 64) return held;
+  return held.replace(/<iframe\b((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/iframe\s*>/gi, '<of-page$1></of-page>');
 }
 
 export function injectFirst(html, tag) {
@@ -740,6 +740,64 @@ export async function measuredPages(film) {
   return clips.length && !network.external ? { network, entry: film.entry, scale: film.scale, clips } : null;
 }
 
+/**
+ * Installed before any authored code in a Mac render tab. A synchronous 2D canvas can commit at the next
+ * layout tick when the capture asks Chromium for a fresh surface. Observe the context the author actually
+ * requested. Asking an uninitialized canvas for a 2D context would prevent it taking a WebGL one later.
+ */
+export function observeCanvas() {
+  if (window !== window.top) {
+    if (window.parent !== window.top || location.protocol === 'about:') return;
+    const contexts = new WeakMap();
+    const proto = HTMLCanvasElement.prototype;
+    const get = proto.getContext;
+    proto.getContext = function getContext(type) {
+      const ctx = get.apply(this, arguments);
+      if (ctx instanceof CanvasRenderingContext2D) contexts.set(this, ctx);
+      return ctx;
+    };
+    let requested = false;
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = function requestAnimationFrame(cb) {
+      requested = true;
+      return raf.call(this, cb);
+    };
+    window.__filmSynchronousCanvas = canvas => {
+      const ctx = contexts.get(canvas);
+      return !requested && ctx?.isContextLost?.() === false && ctx.getContextAttributes?.().desynchronized === false;
+    };
+    return;
+  }
+  let previous;
+  window.__filmPresentedCanvas = () => {
+    const before = previous;
+    previous = undefined;
+    const stage = window.__filmEditor?.stage;
+    if (!stage || document.getAnimations().length || document.fonts.status !== 'loaded') return false;
+    let page;
+    for (const c of stage.clips()) {
+      if (!c.seen) continue;
+      if (page || c.kind !== 'page' || c.moves || c.fade || c.overrides?.length || !c.win?.filmHost) return false;
+      page = c;
+    }
+    if (!page) return false;
+    const win = page.win, doc = win.document;
+    const canvas = doc.body?.firstElementChild;
+    if (!win.__filmSynchronousCanvas?.(canvas) || doc.readyState !== 'complete' || doc.fonts.status !== 'loaded'
+      || doc.getAnimations().length || canvas.childElementCount || canvas.width !== win.innerWidth || canvas.height !== win.innerHeight
+      || doc.body.querySelector(':not(canvas, script), canvas ~ canvas')) return false;
+    for (const el of [page.el, doc.documentElement, doc.body, canvas]) {
+      const css = el.ownerDocument.defaultView.getComputedStyle(el);
+      if (el.shadowRoot || css.filter !== 'none' || css.backdropFilter !== 'none' || css.perspective !== 'none'
+        || css.transform.startsWith('matrix3d') || css.transformStyle !== 'flat') return false;
+    }
+    // Keep both waits when a page or caption has just appeared, or the canvas has been replaced.
+    const cues = stage.captions().map(c => c.el);
+    previous = { canvas, cues };
+    return before?.canvas === canvas && before.cues.length === cues.length && cues.every((el, i) => el === before.cues[i]);
+  };
+}
+
 /** One web page in one browser tab. */
 export class FilmPage {
   static async open(browser, origin, entry, { scale = 1, size = null, transparent = false, black = false, pictureOnly = false, offline = false, network = {}, waitMs = 10_000, readyMs = READY_MS, onVideoNotShown = videoNotShown, overlayFrom = null, pageFacts = undefined, pageObserver = undefined } = {}) {
@@ -785,6 +843,7 @@ export class FilmPage {
       // Apply to nested timelines as well as the film being previewed.
       if (pictureOnly) Object.defineProperty(window, '__filmPictureOnly', { value: true });
     }, pictureOnly);
+    film.captureCanvas = pageObserver === observeCanvas;
     if (pageObserver) await film.context.addInitScript(pageObserver);
     film.page = await film.context.newPage();
     if (networkUse?.pages && !networkUse.external && pageFacts?.network === networkUse &&
@@ -1094,7 +1153,8 @@ export class FilmPage {
       // A fresh video callback plus an immediate CDPScreenshotNewSurface capture needs no intervening
       // layout frame if the surrounding layers have already painted this exact state. Commit flat changes
       // once and keep both waits for filters, 3D, an author's loop or a layer just coming into view.
-      const ready = captureNext && !asked && !waited.size && window.__filmPresentedVideo?.(stillPictures, true);
+      const ready = captureNext && !asked && !waited.size && (captureNext === 'canvas'
+        ? window.__filmPresentedCanvas?.() : window.__filmPresentedVideo?.(stillPictures, true));
       // A drawable canvas signals its own completed paint. A synchronous,
       // same-origin card can wait for that exact record instead of polling
       // the display twice. Leave the media and author-loop waits intact.
@@ -1120,7 +1180,8 @@ export class FilmPage {
       const late = lateEntries.length > 0;
       const lateFile = lateEntries.some((entry) => entry.initiatorType !== 'css');
       return { videos: window.__filmVideos?.() ?? null, pageReveals: !!window.filmHost?.pendingPageReveals?.size, asked, late, lateFile };
-    }, [t, { sample, samples, preview }, captureNext && !preview && samples === 1, captureNext ? this.stillPictures?.() : null, surface]).catch((e) => {
+    }, [t, { sample, samples, preview }, captureNext && !preview && samples === 1 && (this.captureCanvas ? 'canvas' : 'video'),
+      captureNext && !this.captureCanvas ? this.stillPictures?.() : null, surface]).catch((e) => {
       throw new FrameError(describe(e.message));
     });
     const why = `${frame} did not finish within ${timeoutMs / 1000} s`;

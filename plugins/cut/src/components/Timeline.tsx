@@ -64,6 +64,7 @@ import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'openfilm/studio/
 import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, assetRunMs, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, MOVE_SNAP_PX, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
 import { CLIP_LABELS, filmReference, isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, type ClipLabel, type FilmRange, type FilmRef, type Op } from '@openfilm/film/page';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '../lib/track-heights';
+import { scrubFrames } from '../lib/timeline-scrub';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
 import {
@@ -161,12 +162,6 @@ export interface MarkerLaneView {
 }
 /** The info strip at the top of a clip (name + length). */
 const INFO_H = 15;
-/**
- * While scrubbing, how often the time is told upward: each frame (the editor seeks the picture there and writes the
- * timecode, and renders the rest of itself a few times a second, see ProjectView's scrubPreview). The line itself
- * follows every frame from local state.
- */
-const SCRUB_TELL_MS = 15;
 /** While scrubbing, how often the timeline renders itself for the time (ms): the line itself moves each frame. */
 const SCRUB_STATE_MS = 100;
 /**
@@ -1284,15 +1279,10 @@ export const Timeline = React.memo(function Timeline({
   const [scrubbing, setScrubbing] = React.useState(false);
   const scrubCleanup = React.useRef<(() => void) | null>(null);
   React.useEffect(() => () => scrubCleanup.current?.(), []);
-  /**
-   * The line's own time while scrubbing (null = follow `timeMs`). The line follows every frame from this local state
-   * (only the timeline re-renders); the editor and the picture are told every SCRUB_TELL_MS.
-   */
+  /** The timeline's local time while scrubbing (null = follow `timeMs`). */
   const [scrubMs, setScrubMs] = React.useState<number | null>(null);
   /* a scrub moves the playhead itself each frame (see PlayheadTrack `moveRef`); scrubMs follows a few times a second */
   const playheadMove = React.useRef<((x: number) => void) | null>(null);
-  /** When the time was last told upward (see SCRUB_TELL_MS). */
-  const lastTold = React.useRef(0);
   /* select or split: a mode, because a rough cut is a dozen cuts in a row */
   const [selectedMode, setMode] = React.useState<TimelineMode>('select');
   const mode = onSplit ? selectedMode : 'select';
@@ -2015,39 +2005,27 @@ export const Timeline = React.memo(function Timeline({
       const raw = msAtClientX(clientX);
       return Math.min(totalMs, dragged && targets.length ? snapMs(raw, targets, pxPerMs).ms : raw);
     };
-    let at = timeAt(e.clientX);
-    setScrubMs(at);
-    onScrubPreview(at);
-    lastTold.current = performance.now();
-    let lastState = lastTold.current;
-    setScrubbing(true);
-    /* the line where the time is now, the scroll as it is now (an edge may be scrolling it) */
-    movePlayheadAt(at);
-    /* the scrub cursor holds for the whole drag (an !important class), or clips under the line take it */
-    document.body.classList.add('tl-scrubbing');
-    /* once per frame: the pointer sends far more moves than the screen draws */
-    let raf = 0;
-    let atX = e.clientX;
-    const flush = (): void => {
-      raf = 0;
-      at = timeAt(atX);
+    let atX = startX;
+    let lastState = performance.now();
+    const frames = scrubFrames(() => timeAt(atX), (at) => {
       /* the line every frame, outside React; what else shows the time here, a few times a second */
       movePlayheadAt(at);
       const now = performance.now();
       if (now - lastState >= SCRUB_STATE_MS) { lastState = now; setScrubMs(at); }
-      /* the editor and the picture every SCRUB_TELL_MS */
-      if (now - lastTold.current >= SCRUB_TELL_MS) {
-        lastTold.current = now;
-        onScrubPreview(at);
-      }
-    };
+    }, onScrubPreview);
+    setScrubMs(frames.initial);
+    onScrubPreview(frames.initial);
+    setScrubbing(true);
+    movePlayheadAt(frames.initial);
+    /* the scrub cursor holds for the whole drag (an !important class), or clips under the line take it */
+    document.body.classList.add('tl-scrubbing');
     /* auto-scroll at the edges, then recompute the time under the pointer */
-    const edge = edgeAutoScroll(scrollRef, () => { if (!raf) raf = requestAnimationFrame(flush); });
+    const edge = edgeAutoScroll(scrollRef, frames.queue);
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       atX = ev.clientX;
       dragged ||= Math.abs(atX - startX) >= DRAG_THRESHOLD_PX;
-      if (!raf) raf = requestAnimationFrame(flush);
+      frames.queue();
       edge.at(ev.clientX);
     };
     const cleanup = () => {
@@ -2056,22 +2034,24 @@ export const Timeline = React.memo(function Timeline({
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', finish);
       edge.stop();
-      if (raf) cancelAnimationFrame(raf);
+      frames.stop();
       document.body.classList.remove('tl-scrubbing');
       scrubCleanup.current = null;
     };
     const finish = () => {
+      const at = frames.finish();
       cleanup();
       setScrubbing(false);
       setScrubMs(null);
-      onScrubCommit(timeAt(atX));
+      onScrubCommit(at);
+      return at;
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       atX = ev.clientX;
       dragged ||= Math.abs(atX - startX) >= DRAG_THRESHOLD_PX;
-      finish();
-      warmPlayheadAt(atX, ev.clientY, timeAt(atX));
+      const at = finish();
+      warmPlayheadAt(atX, ev.clientY, at);
     };
     const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointer) finish(); };
     scrubCleanup.current = cleanup;

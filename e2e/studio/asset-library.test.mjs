@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -162,12 +162,14 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     for (let i = 0; i < 50 && added.includes('fixture/city'); i++) await page.waitForTimeout(100);
     assert.deepEqual(added, ['fixture/parks']);
 
-    /* A deleted pack goes to the system trash, represented by the test trash directory. */
+    /* a pack thrown away waits in the Library's own bin */
     await drawer.getByRole('button', { name: 'Media', exact: true }).click();
     await section(pack).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Delete pack (to the system trash)', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Move to Recycle Bin', exact: true }).click();
     await section(pack).waitFor({ state: 'detached' });
-    assert.equal(await readFile(join(process.env.OPENFILM_TRASH_DIR, logos.id, 'Dark', 'night.svg'), 'utf8'), svg('#111111'));
+    const libraryBin = join(process.env.OPENFILM_SAVED, '.openfilm-bin');
+    const [thrown] = (await readdir(libraryBin)).filter((name) => !name.endsWith('.json'));
+    assert.equal(await readFile(join(libraryBin, thrown, logos.id, 'Dark', 'night.svg'), 'utf8'), svg('#111111'));
     await assert.rejects(readFile(join(logosDir, 'Dark', 'night.svg')), { code: 'ENOENT' });
     await page.getByRole('button', { name: 'Switch project', exact: true }).click();
     await page.getByRole('button', { name: /All projects/ }).click();

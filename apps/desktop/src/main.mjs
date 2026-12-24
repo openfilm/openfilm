@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, sharedTexture, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -21,6 +21,8 @@ import { filesDialogOptions, folderDialogOptions, programDialogOptions } from '.
 import { childEnvironment, lastPathSource, loginShellEnvironment, regQuery } from './environment.mjs';
 import { gatherAppReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
+import { registerHevcBridge, studioFilmFolder } from './hevc-bridge.mjs';
+import { createNativePreview } from './hevc-native.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
 import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, writeWindowState } from './window-state.mjs';
 import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer } from './page-presentation.mjs';
@@ -34,6 +36,7 @@ import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
 import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
+import { firstMessageOf } from './first-message.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { configureRepositoryProxy, repositoryProxy, testRepositoryProxy } from './repository-proxy.mjs';
 import { createChatDrafts } from './chat-drafts.mjs';
@@ -62,6 +65,7 @@ import { exportDockProgress, keepAwake } from './keep-awake.mjs';
 import { studioRestarts } from './studio-restart.mjs';
 import { PROTOCOL, createLinks, linkFromArgv, schemeOf } from './deep-links.mjs';
 import { createBrowser } from './browser.mjs';
+import { browserUpdates } from './browser-updates.mjs';
 import { createBrowserDoor } from './browser-door.mjs';
 import { driverOf } from './browser-drive.mjs';
 import { MIN_ZOOM_LEVEL, macButtonsAt, windowsButtonsHeight } from './titlebar.mjs';
@@ -70,6 +74,9 @@ import { windowRect } from './page-zoom.mjs';
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
+// Needed for Electron to deliver textures directly to an isolated Film
+// preload. All ordinary desktop capabilities remain main-frame only.
+const filmTextures = windows && process.arch === 'x64' && !!sharedTexture?.sendSharedTexture;
 /** The page's zoom (View → Zoom In / Out, the same for each tab), which the window's buttons follow (titlebar.mjs) */
 let titlebarZoom = 1;
 /** Let Studio paint the title bar and its bottom edge under the Windows buttons. Match the other icons (--text-muted). */
@@ -90,6 +97,11 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 /* Some Windows networks/drivers fail Chromium's HTTP/3 requests in the main process. Use TCP for downloads
    and update checks as well as the window's requests, before any network session is created. */
 app.commandLine.appendSwitch('disable-quic');
+/* Chromium keeps six connections to one place, for all the windows and tabs of the app together. Everything the app
+   shows is asked of its own Studio, and what Studio must ask the outside for first (the Community, the account, what
+   the services offer) holds its connection until the outside answers: with a cloud slow to answer, a few of those kept
+   the pictures of this computer waiting for seconds. Studio on this computer takes as many as are asked for. */
+app.commandLine.appendSwitch('ignore-connections-limit', '127.0.0.1');
 
 /* each flavour its own name, data folder and single-instance lock (flavor.mjs) */
 app.setName(PRODUCT_NAME);
@@ -484,6 +496,7 @@ function makeView(tabId) {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: filmTextures && tabId !== HOME,
       spellcheck: true,
       autoplayPolicy: 'no-user-gesture-required',
       devTools: !app.isPackaged,
@@ -785,6 +798,7 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: filmTextures,
       spellcheck: true,
       autoplayPolicy: 'no-user-gesture-required',
       devTools: !app.isPackaged,
@@ -1436,6 +1450,7 @@ async function start() {
   showTray();
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 
+  const browserFeed = browserUpdates((projectId) => browser.state(projectId, true));
   browser = createBrowser({
     window: () => win,
     dataDir: DATA,
@@ -1443,8 +1458,7 @@ async function start() {
     /* Studio and the agents' doors are the app's own: no page of the web reaches them */
     ownOrigins: () => [...(studio ? [studio.origin] : []), ...agentDoors],
     language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
-    /* every page of the project, in whichever window: the one that shows its Browser draws it */
-    tell: (projectId, shown) => { for (const page of pagesOfProject(projectId)) page.send('desktop:browser', shown); },
+    tell: (projectId) => browserFeed.tell(projectId, pagesOfProject(projectId)),
     focusAddress: (projectId, where) => {
       const bench = where && where !== win ? [...benchPages.values()].find((b) => b.window === where && b.projectId === projectId) : null;
       const page = bench ? bench.view.webContents : views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
@@ -1455,6 +1469,13 @@ async function start() {
     log,
   });
 
+  if (filmTextures) {
+    const closePreview = registerHevcBridge({
+      ipcMain, sharedTexture, createNativePreview,
+      authorize: event => studioFilmFolder(studio, pageOf(event.sender), event.sender),
+    });
+    app.once('will-quit', closePreview);
+  }
   ipcMain.on('desktop:theme', (event, next) => { if (fromPage(event)) setTheme(next); });
   /* the page was zoomed (View → Zoom In / Out): the window's buttons stay in its top bar, which grows or shrinks
      with it, as a code editor's do (titlebar.mjs); Zoom Out stops where the bar still holds them. Its zoom is read
@@ -1669,11 +1690,12 @@ async function start() {
     toldChats(project.id);
     return true;
   });
-  /* `message`: a new conversation's first message (one begun where no project was open: the chat at home), told to the
-     project's page with the conversation, whose chat sends it as it opens */
+  /* `message`: a new conversation's first message (one begun where its project was not yet: the chat at home, Chat's
+     home), told to the project's page with the conversation, whose chat sends it as it opens */
   tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message }) => {
     if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
-    const first = sessionId === null && typeof message === 'string' && message.trim() ? { message: message.slice(0, 100_000) } : {};
+    const said = sessionId === null ? firstMessageOf(message) : null;
+    const first = said ? { message: said } : {};
     const project = await navigationProject(projectId);
     const target = tabs.open({ projectId: project.id, title: project.name });
     /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for
@@ -1823,6 +1845,11 @@ async function start() {
     return fn(page.projectId, opts ?? {}, page);
   });
   const tabId = (opts) => (typeof opts.id === 'string' ? opts.id : null);
+  ipcMain.on('desktop:browser:watch', (event, mode) => {
+    if (!fromPage(event)) return;
+    const projectId = pageOf(event.sender)?.projectId;
+    if (projectId && browser) browserFeed.watch(projectId, event.sender, mode);
+  });
   browserHandle('desktop:browser:state', (projectId) => browser.state(projectId));
   browserHandle('desktop:browser:open', (projectId, { text }) => browser.open(projectId, typeof text === 'string' ? text.slice(0, 4000) : null));
   browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));
@@ -1869,8 +1896,7 @@ async function start() {
     openExternal: (url) => openWeb(url),
     defs: ({ fresh = false } = {}) => {
       if (fresh || Date.now() - connectorDefs.at > 2_000) {
-        connectorDefs = { at: Date.now(), list: connectorList.listConnectors({ home: prefsHome, mine: mySkills })
-          .map(({ id, title, url, headers, asks, local }) => ({ id, title, ...(local ? { local } : { url, ...(headers ? { headers } : {}), ...(asks ? { asks } : {}) }) })) };
+        connectorDefs = { at: Date.now(), list: connectorList.listConnectors({ home: prefsHome, mine: mySkills }) };
       }
       return connectorDefs.list;
     },

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { baseOf, drawnBy, isKept, isWithPage, startOf, workbenchHere, type Placed } from './work-modes.ts';
 
-/* OpenFilm's own plugins, as Studio reads where the page has their workbenches (src/plugins.mjs placingOf) */
+/* OpenFilm's own plugins, as Studio reads where the page has their workbenches (src/plugins.mjs placingOf); Chat's own
+   (`chat`) is none of Studio's */
 const PLUGINS = new URL('../../../../../../plugins/', import.meta.url);
 const own: Placed[] = readdirSync(PLUGINS, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => {
   try {
     const m = (JSON.parse(readFileSync(new URL(`${e.name}/plugin.json`, PLUGINS), 'utf8')) as { extensions?: Record<string, Record<string, unknown>> }).extensions?.['dev.openfilm'];
-    if (!m || typeof m.workbench !== 'string' || m.soon === true) return [];
+    if (!m || typeof m.workbench !== 'string' || m.soon === true || m.chat === true) return [];
     return [{ workbench: m.workbench, on: m.on === true, ...(m.start === true ? { start: true } : {}), ...(typeof m.view === 'string' ? { view: m.view } : {}), ...(m.kept === true ? { kept: true } : {}), ...(m.web === true ? { web: true } : {}) }];
   } catch { return []; }
 });
@@ -52,8 +53,9 @@ test('Studio\'s shell and its layout name no workbench', () => {
   const files = [
     ...readdirSync(new URL('../shell/', import.meta.url)).map((name) => `../shell/${name}`),
     './workspaces.ts', './work-modes.ts', './workbench-start.ts', './use-workspaces.ts', './blocks.ts', './project-plugins.ts', './workspace-dock.ts', './workspace-preview.ts',
+    './app-mode.ts', './scene-begin.ts',
   ].filter((path) => /\.tsx?$/.test(path) && !path.includes('.test.'));
-  const named = /['"`](cut|edit|canvas|browser|motion|color)['"`]/;
+  const named = /['"`](cut|edit|canvas|browser|motion|color|screening)['"`]/;
   for (const path of files) {
     readFileSync(new URL(path, import.meta.url), 'utf8').split('\n').forEach((line, i) => {
       const code = line.replace(/\/\/.*$/, '').replace(/\/\*.*?\*\//g, '');

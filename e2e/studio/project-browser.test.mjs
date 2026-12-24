@@ -61,6 +61,8 @@ test(
       page.on('pageerror', (error) => errors.push(error.message));
       await page.addInitScript(() => {
         if (!localStorage.getItem('openfilm.language')) localStorage.setItem('openfilm.language', 'en');
+        /* Studio's windows: someone new starts in Chat, whose window with no project is its home (studio/ui lib/app-mode) */
+        if (!localStorage.getItem('openfilm.mode')) localStorage.setItem('openfilm.mode', 'studio');
         window.openedProjects = [];
         window.openfilmHost = {
           version: 1,

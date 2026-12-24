@@ -563,7 +563,8 @@ test('a page\'s size is the px it is laid out at: read from size="WxH", written 
   assert.match(said(page([['<iframe src="t.html#t=0,3" size="wide"></iframe>']])), /size="1920x1080"/);
   assert.match(said(page([['<video src="a.mp4" size="1920x1080"></video>']])), /a file has its own size/);
   assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 0, h: 1080 } })), /size is the px/);
-  assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 9000, h: 1080 } })), /up to 8192/);
+  assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 17000, h: 1080 } })), /up to 16384/);
+  assert.equal(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 10800, h: 1080 } })), '', 'a wall of screens (#723)');
 });
 
 test('soundRole: the nearest folder named for a role decides, then the name, else a voice', () => {

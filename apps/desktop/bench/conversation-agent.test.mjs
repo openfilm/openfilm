@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, inStudio, prepare } from './app.mjs';
 import { loadChat, saveSessions } from '../src/chat-store.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
@@ -123,6 +123,7 @@ try {
     localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'byok', prefs: { byok: { model: 'model-y', effort: 'medium' } }, options: {} }));
   });
   const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
+  await inStudio(app.context(), run.origin);
   const response = await fetch(`${run.origin}/api/open`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
     body: JSON.stringify({ path: film, fallback: 0, pages: 1 }),

@@ -1,4 +1,4 @@
-/* a maker's collections of films (FilmCollections.tsx), as YouTube's playlists: beside a film, in a grid, on their own page */
+/* a maker's collections of films (FilmCollections.tsx): beside a film, in a grid, on their own page */
 
 .round { display: grid; flex: none; width: 40px; height: 40px; place-items: center; border-radius: 50%; color: var(--text); transition: background .15s ease; }
 .round:hover { background: var(--bg-hover); }

@@ -7,6 +7,7 @@
  * not the page's.
  */
 import * as React from 'react';
+import { frameQueue } from './frame-queue.ts';
 import { PROJECT_SIDEBAR_WIDTH } from './hover-open.ts';
 
 const OPEN_KEY = 'openfilm.sidebar.open';
@@ -45,7 +46,8 @@ export function parseWidth(raw: string | null): number | null {
   return Number.isFinite(width) ? clampSidebarWidth(width) : null;
 }
 
-function kept<T>(key: string, parse: (raw: string | null) => T, write: (value: T) => string) {
+/** A value kept in browser storage under `key`: every tab of the app reads the same, and hears the others change it. */
+export function kept<T>(key: string, parse: (raw: string | null) => T, write: (value: T) => string) {
   const read = (): T => {
     try { return parse(localStorage.getItem(key)); } catch { return parse(null); }
   };
@@ -152,6 +154,40 @@ export function useSidebarOrder(): [SidebarOrder, (change: SidebarOrder) => void
 export const useSidebarWidth = (): number | null => React.useSyncExternalStore(widthStore.subscribe, widthStore.get, () => null);
 /** `keep` false while the edge is being dragged (every tab told once, at its release). */
 export const setSidebarWidth = (width: number, keep = true): void => widthStore.set(clampSidebarWidth(width), keep);
+
+/**
+ * A list of the sidebar scrolled as the other tabs' pages have it (each draws its own sidebar, so going to another
+ * project never moves the list under the pointer): told by the page in front, taken up by the others. `apart`: this
+ * page's alone for now (searched: a short list of what was found must not change where the other tabs are scrolled).
+ */
+export function useSharedScroll(list: React.RefObject<HTMLElement | null>, key: string, apart = false): void {
+  React.useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || apart) return undefined;
+    const take = () => {
+      try {
+        const at = Number(localStorage.getItem(key));
+        if (Number.isFinite(at) && Math.abs(el.scrollTop - at) >= 1) el.scrollTop = at;
+      } catch { /* this page's own, then */ }
+    };
+    take();
+    const tell = () => {
+      if (document.visibilityState !== 'visible') return;
+      frameQueue.put(tell, 'paint', () => { try { localStorage.setItem(key, String(Math.round(el.scrollTop))); } catch { /* this page's own */ } });
+    };
+    const told = (event: StorageEvent) => { if (event.key === key) take(); };
+    const shown = () => { if (document.visibilityState === 'visible') take(); };
+    el.addEventListener('scroll', tell, { passive: true });
+    window.addEventListener('storage', told);
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      frameQueue.cancel(tell);
+      el.removeEventListener('scroll', tell);
+      window.removeEventListener('storage', told);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [list, key, apart]);
+}
 
 /**
  * The projects open in the tree, and how to open or fold one. `current` (the page's project) is opened when the page

@@ -13,7 +13,7 @@
  *   { kind: 'video', codec?, frame?, fill?, shortEdge?, fps?, quality?, bitrate?, maxrate?, audio?, clip?, scale?, preset?, sidecar?, sidecarTracks?, timecodes?, loudness?, captions? }
  *       codec    h264 (default) | hevc | vp9 | prores422hq | prores4444 | hevc_alpha | png (a zipped PNG sequence);
  *                vp9, prores4444, hevc_alpha and png keep transparency
- *       frame    native (default), or a ratio W:H from 1:4 to 4:1 (16:9, 9:16, 4:5, 2.39:1…): a delivery frame around
+ *       frame    native (default), or a ratio W:H from 1:10 to 10:1 (16:9, 9:16, 4:5, 2.39:1…): a delivery frame around
  *                the film, which is fitted with bars (fill: 'contain', default) or fills it and is cropped (fill: 'cover')
  *       shortEdge the picture's short side in pixels (default: the film's own size)
  *       clip     only this clip of film.html (by id), from its start, at the stage's size × `scale` (default 1)
@@ -127,7 +127,7 @@ import { OPEN_IN_BLENDER, confirmBlenderMovieClocks, linkedBlenderClock, openInB
 import { MARKERS_FILE, readMarkers } from '../markers.mjs';
 import { markHevcStraightAlpha } from './hevc-alpha.mjs';
 import { containMotion, exportStem, frameSpan, NLE_FPS, nleFps, nleRate, nleShared, ownLook, ownSize, plainFootageCss, planNleTimeline, probeSource, soundStem, xmemlDocument } from './nle.mjs';
-import { draftLibrary, draftsRoot, jianyingClipLook, jianyingDraft, jianyingTimelines } from './jianying.mjs';
+import { draftFile, draftLibrary, draftsRoot, jianyingClipLook, jianyingDraft, jianyingTimelines } from './jianying.mjs';
 import { TIMELINES, TIMELINES_MAX, movedFilmText, nestedTimelines, timelineOfSrc, timelineOuter } from './timelines.mjs';
 import { placeMarkers, sequenceMarkers } from './nle-markers.mjs';
 import { draftAudioSliceArgs } from './draft-audio-slice.mjs';
@@ -439,19 +439,23 @@ export const draftApps = () => ({ jianying: Boolean(defaultDrafts('jianying')), 
 /* ── delivery frames (the same arithmetic as the editor's lib/film-frame.ts) ── */
 
 const MAX_DIM = 4096;
-
+/** The longest side a box longer than MAX_DIM is delivered at, at its own size (a wall of screens, 10800 × 1080). */
+const MAX_OWN_SIDE = 16384;
 
 /**
  * A box's size with its short side at `shortEdge` (even, no side over 4096), in the box's exact shape: a 16:9 frame
- * at 1080 is 1920 × 1080, whatever its rounded pixels around a 2:1 film.
+ * at 1080 is 1920 × 1080, whatever its rounded pixels around a 2:1 film. A box whose own long side is past 4096 (a
+ * wall of screens at an event, #723) may go up to that side, at most 16384, never larger than it is.
  * @param {{ w: number, h: number, ratio?: number }} box @param {number} shortEdge
  */
 export function dimsForShortEdge(box, shortEdge) {
   const r = box.ratio ?? box.w / Math.max(1, box.h);
   let w, h;
   if (r >= 1) { h = even(shortEdge); w = even(h * r); } else { w = even(shortEdge); h = even(w / r); }
-  if (w > MAX_DIM || h > MAX_DIM) {
-    const k = Math.min(MAX_DIM / w, MAX_DIM / h);
+  const long = Math.min(MAX_OWN_SIDE, Math.max(MAX_DIM, Math.floor(Math.max(box.w, box.h) / 2) * 2));
+  const [mw, mh] = w >= h ? [long, MAX_DIM] : [MAX_DIM, long];
+  if (w > mw || h > mh) {
+    const k = Math.min(mw / w, mh / h);
     w = even(w * k); h = even(h * k);
   }
   return { w, h };
@@ -704,7 +708,7 @@ function checked(/** @type {ExportAsk} */ ask) {
   }
   if (ask.label !== undefined && (typeof ask.label !== 'string' || ask.label.length > 120)) throw new ExportError('label: text, at most 120 characters');
   if (ask.name !== undefined && (typeof ask.name !== 'string' || ask.name.length > 120)) throw new ExportError('name: text, at most 120 characters');
-  if ('frame' in ask && ask.frame !== undefined && ask.frame !== 'native' && frameRatio(ask.frame) == null) throw new ExportError('frame: native, or a ratio W:H from 1:4 to 4:1 (16:9, 2.39:1)');
+  if ('frame' in ask && ask.frame !== undefined && ask.frame !== 'native' && frameRatio(ask.frame) == null) throw new ExportError('frame: native, or a ratio W:H from 1:10 to 10:1 (16:9, 2.39:1)');
   if ('fill' in ask && ask.fill !== undefined && ask.fill !== 'contain' && ask.fill !== 'cover') throw new ExportError('fill: contain or cover');
   if ('shortEdge' in ask && !between(ask.shortEdge, 64, MAX_DIM)) throw new ExportError(`shortEdge: 64 to ${MAX_DIM} pixels`);
   if ('burnSubtitles' in ask && ask.burnSubtitles !== undefined && typeof ask.burnSubtitles !== 'boolean') throw new ExportError('burnSubtitles: true or false');
@@ -3941,8 +3945,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* the project fonts its texts are in, beside its media (the draft names them where it will be) */
         if (textFonts.size) await mkdir(join(staging, 'media', 'fonts'), { recursive: true });
         for (const [from, name] of textFonts) await cloneFile(from, join(staging, 'media', 'fonts', name));
-        /* the app on Windows reads draft_content.json, on a Mac draft_info.json: the same draft in both. Several
-           timelines: one draft, each in Timelines/<its id>/, the first the draft's own (jianying.mjs) */
+        /* the draft in the one file the app on this computer reads and saves (jianying.mjs draftFile): a copy under
+           the other name would stay as exported and bring the draft back so. Several timelines: one draft, each in
+           Timelines/<its id>/, the first the draft's own (jianying.mjs) */
         const library = draftLibrary();
         const drafts = timelines.map((t) => ({ t, id: randomUUID().toUpperCase() }));
         /* the subtitles' language: a translation shown alone is in its own; else told from the words (jianying.mjs) */
@@ -3961,9 +3966,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           await writeFile(join(staging, 'draft_cover.jpg'), draftCover);
           made[0].meta.draft_cover = 'draft_cover.jpg';
         }
-        const info = JSON.stringify(made[0].info);
-        await writeFile(join(staging, 'draft_info.json'), info, 'utf8');
-        await writeFile(join(staging, 'draft_content.json'), info, 'utf8');
+        await writeFile(join(staging, draftFile()), JSON.stringify(made[0].info), 'utf8');
         await writeFile(join(staging, 'draft_meta_info.json'), JSON.stringify(made[0].meta), 'utf8');
         if (several) {
           for (const [i, { id }] of drafts.entries()) {
@@ -4041,7 +4044,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         return names.filter((n) => !isCompanion(n, all));
       };
       const media = existsSync(join(final, 'media')) ? (await namesIn(join(final, 'media'))).sort().map((n) => join(final, 'media', n)) : [];
-      const first = app ? 'draft_info.json' : fcp ? '.fcpxml' : otio ? '.otio' : '.xml';
+      const first = app ? draftFile() : fcp ? '.fcpxml' : otio ? '.otio' : '.xml';
       const top = (await namesIn(final)).filter((n) => n !== 'media').sort((a, b) => Number(!a.endsWith(first)) - Number(!b.endsWith(first)) || a.localeCompare(b));
       /* the XML (the draft) first: "Show in Finder" shows the first */
       const outputs = [...top.map((n) => join(final, n)), ...media];

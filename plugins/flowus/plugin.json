@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "flowus",
+  "description": "Your FlowUs pages for the agent: it searches and reads them for a script, and writes pages and table rows back.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/flowus",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 174,
+      "icon": "plug",
+      "title": {
+        "en": "FlowUs",
+        "zh-CN": "FlowUs 息流",
+        "ja": "FlowUs",
+        "ko": "FlowUs",
+        "es": "FlowUs"
+      },
+      "summary": {
+        "en": "Your FlowUs pages for the agent: it searches and reads them for a script, and writes pages and table rows back.",
+        "zh-CN": "让智能体用你的 FlowUs 息流：搜索、读取页面来写稿，也能把稿子和表格写回去。",
+        "ja": "FlowUs のページをエージェントに：検索して読み、台本に使い、ページや表の行も書き戻します。",
+        "ko": "에이전트가 내 FlowUs 페이지를 사용: 검색하고 읽어 대본에 쓰고, 페이지와 표도 다시 써넣습니다.",
+        "es": "Tus páginas de FlowUs para el agente: las busca y lee para un guion, y escribe páginas y filas de tablas."
+      },
+      "details": {
+        "en": "When to use it: your ideas, notes or shot lists are in FlowUs. When you connect, you tick the pages it may use; it cannot see the others.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a film from the first idea in my FlowUs topics table\". The agent asks you before it changes anything in FlowUs.",
+        "zh-CN": "什么时候用：你的选题、笔记或分镜表记在 FlowUs 里。连接时勾选允许它用的页面，没勾的它看不到。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把 FlowUs 选题表里的第一条做成视频」。智能体改动 FlowUs 里的东西前会先问你。",
+        "ja": "使うとき：企画やメモ、カット表を FlowUs に置いているとき。つなぐときに使わせるページを選びます。選ばなかったページは見えません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「FlowUs の企画表のいちばん上を動画にして」。FlowUs の中を変える前には確認されます。",
+        "ko": "언제: 기획, 메모, 촬영 목록이 FlowUs에 있을 때. 연결할 때 써도 되는 페이지를 고르며, 고르지 않은 페이지는 보지 못합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"FlowUs 기획 표의 첫 번째 항목을 영상으로 만들어 줘\". FlowUs의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes las ideas, las notas o la lista de planos en FlowUs. Al conectar marcas las páginas que puede usar; las demás no las ve.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo con la primera idea de mi tabla de temas de FlowUs». El agente te pregunta antes de cambiar algo en FlowUs."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把 FlowUs 选题表里的第一条做成视频",
+            "does": "读出那一条的内容，写稿，再做成片子。"
+          },
+          {
+            "say": "把定稿的脚本存回 FlowUs",
+            "does": "在你选的页面里新建一页，写进去。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a film from the first idea in my FlowUs topics table",
+            "does": "Reads that row, writes the script and builds the film."
+          },
+          {
+            "say": "Save the final script back to FlowUs",
+            "does": "Adds a page where you say and writes it in."
+          }
+        ],
+        "ja": [
+          {
+            "say": "FlowUs の企画表のいちばん上を動画にして",
+            "does": "その行を読み、台本を書いて動画にします。"
+          },
+          {
+            "say": "決まった台本を FlowUs に保存して",
+            "does": "指定のページの下に新しいページを作って書き込みます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "FlowUs 기획 표의 첫 번째 항목을 영상으로 만들어 줘",
+            "does": "그 행을 읽고 대본을 써서 영상으로 만듭니다."
+          },
+          {
+            "say": "완성된 대본을 FlowUs에 저장해 줘",
+            "does": "정한 곳에 새 페이지를 만들어 써넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un vídeo con la primera idea de mi tabla de temas de FlowUs",
+            "does": "Lee esa fila, escribe el guion y monta el vídeo."
+          },
+          {
+            "say": "Guarda el guion final en FlowUs",
+            "does": "Crea una página donde digas y lo escribe."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜页面",
+              "text": "在你允许的范围里找。"
+            },
+            {
+              "icon": "list",
+              "title": "读表格",
+              "text": "选题表、分镜表都能读。"
+            },
+            {
+              "icon": "pen",
+              "title": "写回去",
+              "text": "稿子存成新的一页。"
+            },
+            {
+              "icon": "eye",
+              "title": "你来选范围",
+              "text": "没勾的页面看不到。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "Within what you allowed."
+            },
+            {
+              "icon": "list",
+              "title": "Tables",
+              "text": "Topics and shot lists."
+            },
+            {
+              "icon": "pen",
+              "title": "Written back",
+              "text": "A script as a new page."
+            },
+            {
+              "icon": "eye",
+              "title": "You choose",
+              "text": "Pages you leave out stay unseen."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "許可した範囲から探す。"
+            },
+            {
+              "icon": "list",
+              "title": "表",
+              "text": "企画表もカット表も。"
+            },
+            {
+              "icon": "pen",
+              "title": "書き戻し",
+              "text": "台本を新しいページに。"
+            },
+            {
+              "icon": "eye",
+              "title": "範囲は自分で",
+              "text": "選ばないページは見えない。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "허용한 범위 안에서."
+            },
+            {
+              "icon": "list",
+              "title": "표",
+              "text": "기획표도 촬영 목록도."
+            },
+            {
+              "icon": "pen",
+              "title": "다시 써넣기",
+              "text": "대본을 새 페이지로."
+            },
+            {
+              "icon": "eye",
+              "title": "범위는 내가",
+              "text": "안 고른 페이지는 못 봅니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Búsqueda",
+              "text": "Dentro de lo que permitas."
+            },
+            {
+              "icon": "list",
+              "title": "Tablas",
+              "text": "Temas y listas de planos."
+            },
+            {
+              "icon": "pen",
+              "title": "De vuelta",
+              "text": "El guion, en una página nueva."
+            },
+            {
+              "icon": "eye",
+              "title": "Tú eliges",
+              "text": "Lo que no marcas no lo ve."
+            }
+          ]
+        }
+      },
+      "about": "searches, reads and writes the pages and tables the person allowed in their FlowUs space (FlowUs's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who plan in FlowUs",
+        "zh-CN": "用 FlowUs 做选题和写稿的创作者",
+        "ja": "FlowUs で企画するクリエイター",
+        "ko": "FlowUs로 기획하는 크리에이터",
+        "es": "Creadores que planifican en FlowUs"
+      },
+      "on": false
+    }
+  }
+}

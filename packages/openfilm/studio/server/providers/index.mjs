@@ -2,7 +2,7 @@
 /**
  * Which provider serves each verb of `openfilm media get`, and the API of Studio's Settings → Services.
  *
- * A person's own key for ElevenLabs, Inworld, Cartesia, OpenAI, Google (the Gemini API), fal.ai, OpenRouter, Groq, Microsoft Azure (Azure AI Speech), Pexels,
+ * A person's own key for ElevenLabs, Inworld, Cartesia, Fish Audio, OpenAI, Google (the Gemini API), fal.ai, OpenRouter, Groq, Microsoft Azure (Azure AI Speech), Pexels,
  * Pixabay, Brave Search, Tavily or OpenFilm pays that service directly for what it can do. Each makes a kind of media with the model the person chose for
  * it (the provider's first unless they did). Keenable also works with no key: connected with one click, a key lifts its limits.
  * Who serves a verb: `--via <provider>` on the command, else what the kind of media is made with now (catalog.mjs
@@ -26,7 +26,7 @@ import openfilm, { runsAt } from './openfilm.mjs';
 import local from './local.mjs';
 import comfyui, { comfyuiRoute } from './comfyui.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
-import { catalogOf, defaultOf, wayOf } from './catalog.mjs';
+import { catalogOf, defaultOf, takesNoKey, wayOf } from './catalog.mjs';
 import { hostedProvider, programServices } from '../service-programs.mjs';
 
 /**
@@ -98,17 +98,20 @@ export const isAudioGeneration = (/** @type {string} */ verb) => verb === 'tts' 
 
 export const listProviders = () => OWN;
 
+/** A service's name in each language, as its plugin says it. @param {Provider} p @returns {Record<string, string> | undefined} */
+export const titleOf = (p) => DECLARED.get(p.id)?.title ?? /** @type {{ title?: Record<string, string> }} */ (p).title;
+
 /**
  * The providers brought up to date: the ones the person added read again, and the models of those whose service says
- * what it offers (`refresh`).
+ * what it offers (`refresh`; `here`: nobody is asked for them, only which services there are is wanted).
  */
-export async function freshProviders(/** @type {{ force?: boolean }} */ options = {}) {
+export async function freshProviders(/** @type {{ force?: boolean, here?: boolean }} */ { here = false, ...options } = {}) {
   await servicesReady();
   const added = await addedProviders(new Set(BASE.map((p) => p.id)));
   programProblems.clear();
   const programs = programServices(new Set([...BASE, ...added].map((p) => p.id)), programProblems);
   OWN.splice(BASE.length, OWN.length - BASE.length, ...added, ...programs);
-  await Promise.all(OWN.map((p) => p.refresh?.(options)));
+  if (!here) await Promise.all(OWN.map((p) => p.refresh?.(options)));
   return OWN;
 }
 
@@ -130,7 +133,7 @@ async function named(id, verb, settings, strict) {
   if (!provider.verbs.includes(verb)) return fail(`${provider.name} does not do ${verb}.`);
   if (!providerKey(provider, settings)) {
     return fail(provider.keyless
-      ? `${provider.name} is not connected: connect it in Studio (the OpenFilm logo at the top left opens Settings → Services), no key needed, or set ${provider.env}.`
+      ? `${provider.name} is not connected: connect it in Studio (the OpenFilm logo at the top left opens Settings → Services), no key needed${takesNoKey(provider) ? '' : `, or set ${provider.env}`}.`
       : `There is no ${provider.name} key: add one in Studio (the OpenFilm logo at the top left opens Settings → Services) or set ${provider.env}.`);
   }
   return provider;
@@ -286,8 +289,8 @@ async function state() {
         ...((icon) => (icon ? { icon } : {}))(iconOf(p)),
         /* `keyless`: it connects without a key; connected so, it has no last four */
         ...(p.keyless ? { keyless: true } : {}),
-        /* `noKey`: it takes no key at all (a local service): connected and disconnected with one click */
-        ...(p.ready ? { noKey: true } : {}), source: invalid ? null : key?.source ?? null, last4: key?.key ? key.key.slice(-4) : null,
+        /* `noKey`: it takes no key at all (a local service, one open to everyone): connected and disconnected with one click */
+        ...(takesNoKey(p) ? { noKey: true } : {}), source: invalid ? null : key?.source ?? null, last4: key?.key ? key.key.slice(-4) : null,
         ...(invalid ? { connectionError: INVALID_ACCOUNT } : {}),
         /* connected by signing in (sign-in.mjs), and as whom */
         signIn: Boolean(p.signIn), account: key?.source === 'file' ? settings.accounts[p.id] ?? null : null,

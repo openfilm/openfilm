@@ -45,7 +45,7 @@ test('a video is steadied from the inspector, its copy\'s progress said, the pre
     const video = page.locator('[data-block-kind="video"]').first();
     await video.waitFor();
     await video.click({ position: { x: 30, y: 10 } });
-    const properties = page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Properties', exact: true });
+    const properties = page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Picture', exact: true });
     if (await properties.count()) await properties.click();
     const film = page.frameLocator('iframe[title="film"]:not([data-loading]):not([data-leaving])');
     const playing = () => film.locator('body').evaluate(() => document.querySelector('video')?.currentSrc ?? '');

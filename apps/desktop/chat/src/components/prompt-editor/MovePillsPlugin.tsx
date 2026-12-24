@@ -145,7 +145,7 @@ function $movePill(key: NodeKey, place: DomPlace): void {
 }
 
 /**
- * Pills move within the sentence by dragging, as mentions do in Notion or Cursor: the browser's own drag and drop,
+ * Pills move within the sentence by dragging: the browser's own drag and drop,
  * with the pill itself as the drag image and a caret where it will land. Text drags stay the browser's.
  *
  * `showsCaret` says which other drags land at the pointer too (files from Finder, things from Studio), so they show

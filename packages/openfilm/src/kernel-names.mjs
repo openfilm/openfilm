@@ -4,8 +4,8 @@
  * plugin host (studio/server/plugin-host-main.mjs), by an action run apart (action-run.mjs) and by every Node a plugin
  * starts (studio/server/plugin-host.mjs programBin: its `node` imports this), so `openfilm`, `openfilm/…` and
  * `@openfilm/<library>[/…]` there are the OpenFilm running it, never a copy the plugin brings and never nothing
- * (internal/plugin-spec.md §17.3; VS Code gives its extensions `vscode` so). Names only: what such code does with them
- * it could do anyway, once the person let it run.
+ * (internal/plugin-spec.md §17.3). Names only: what such code does with them it could do anyway, once the person let
+ * it run.
  *
  *   openfilm, openfilm/…        the kernel's package by its own exports (package.json), as a file of it resolves them
  *   @openfilm/<name>[/…]        the library or plugin that comes with OpenFilm (plugins-dir.mjs) whose package.json is

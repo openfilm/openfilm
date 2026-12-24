@@ -364,7 +364,7 @@ function tempo(speed) {
 }
 
 /** atempo can emit more samples than a clip lasts. Keep its result inside the same sample grid as its placement. */
-function clipTempo(c, index = 0) {
+export function clipTempo(c, index = 0) {
   if (c.speed == null || c.speed === 1) return '';
   const prepared = preparedTempo(c, index);
   if (prepared) return prepared;

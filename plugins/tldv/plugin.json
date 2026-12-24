@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tldv",
+  "description": "Your tl;dv meetings for the agent: it searches calls and reads their transcripts, notes and attendees.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/tldv",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 95,
+      "icon": "plug",
+      "title": {
+        "en": "tl;dv",
+        "zh-CN": "tl;dv",
+        "ja": "tl;dv",
+        "ko": "tl;dv",
+        "es": "tl;dv"
+      },
+      "summary": {
+        "en": "Your tl;dv meetings for the agent: it searches calls and reads their transcripts, notes and attendees.",
+        "zh-CN": "让智能体用你的 tl;dv 会议：搜通话，读文字稿、笔记和参会人。",
+        "ja": "tl;dv の会議をエージェントに：通話を検索し、文字起こし・メモ・参加者を読みます。",
+        "ko": "tl;dv 회의를 에이전트에게: 통화를 검색하고 녹취, 노트, 참석자를 읽습니다.",
+        "es": "Tus reuniones de tl;dv para el agente: busca llamadas y lee sus transcripciones, notas y asistentes."
+      },
+      "details": {
+        "en": "When to use it: you record calls with tl;dv on its Pro plan or higher.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Sum up what we agreed in yesterday's kickoff\". It only reads your meetings and changes nothing in tl;dv.",
+        "zh-CN": "什么时候用：你用 tl;dv 录通话（Pro 及以上方案）。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「总结一下昨天开工会上定了什么」。它只读你的会议，不改 tl;dv 里的任何东西。",
+        "ja": "使うとき：tl;dv の Pro 以上のプランで通話を録画しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「昨日のキックオフで決まったことをまとめて」。会議を読むだけで、tl;dv の中は何も変えません。",
+        "ko": "언제: tl;dv Pro 이상 플랜으로 통화를 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"어제 킥오프에서 정한 것을 정리해 줘\". 회의를 읽기만 하고 tl;dv의 내용은 바꾸지 않습니다.",
+        "es": "Cuándo: grabas llamadas con tl;dv en su plan Pro o superior.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Resume lo que acordamos en la reunión de arranque de ayer». Solo lee tus reuniones y no cambia nada en tl;dv."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "总结一下昨天开工会上定了什么",
+            "does": "找到这场会议，读它的笔记和文字稿。"
+          },
+          {
+            "say": "这个月哪些会议提到了预告片",
+            "does": "按关键词搜会议，列出来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Sum up what we agreed in yesterday's kickoff",
+            "does": "Finds the call and reads its notes and transcript."
+          },
+          {
+            "say": "Which calls this month mentioned the trailer?",
+            "does": "Searches meetings by keyword and lists them."
+          }
+        ],
+        "ja": [
+          {
+            "say": "昨日のキックオフで決まったことをまとめて",
+            "does": "その会議を探し、メモと文字起こしを読みます。"
+          },
+          {
+            "say": "今月、予告編の話が出た会議はどれ？",
+            "does": "キーワードで会議を検索し、一覧にします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "어제 킥오프에서 정한 것을 정리해 줘",
+            "does": "그 회의를 찾아 노트와 녹취를 읽습니다."
+          },
+          {
+            "say": "이번 달 예고편 얘기가 나온 회의는?",
+            "does": "키워드로 회의를 검색해 보여 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Resume lo que acordamos en la reunión de arranque de ayer",
+            "does": "Encuentra la llamada y lee sus notas y su transcripción."
+          },
+          {
+            "say": "¿Qué llamadas de este mes hablaron del tráiler?",
+            "does": "Busca reuniones por palabra clave y te las lista."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜会议",
+              "text": "按关键词、日期、参会人。"
+            },
+            {
+              "icon": "captions",
+              "title": "文字稿",
+              "text": "分说话人。"
+            },
+            {
+              "icon": "list",
+              "title": "笔记",
+              "text": "按话题整理。"
+            },
+            {
+              "icon": "eye",
+              "title": "会议信息",
+              "text": "日期、时长、参会人。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search meetings",
+              "text": "By keyword, date or attendee."
+            },
+            {
+              "icon": "captions",
+              "title": "Transcripts",
+              "text": "With speakers."
+            },
+            {
+              "icon": "list",
+              "title": "Notes",
+              "text": "Sorted by topic."
+            },
+            {
+              "icon": "eye",
+              "title": "Details",
+              "text": "Date, length, attendees."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "会議を検索",
+              "text": "キーワード・日付・参加者で。"
+            },
+            {
+              "icon": "captions",
+              "title": "文字起こし",
+              "text": "話者付き。"
+            },
+            {
+              "icon": "list",
+              "title": "メモ",
+              "text": "話題ごとに整理。"
+            },
+            {
+              "icon": "eye",
+              "title": "会議の情報",
+              "text": "日付、長さ、参加者。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "회의 검색",
+              "text": "키워드, 날짜, 참석자로."
+            },
+            {
+              "icon": "captions",
+              "title": "녹취",
+              "text": "화자별로."
+            },
+            {
+              "icon": "list",
+              "title": "노트",
+              "text": "주제별로 정리."
+            },
+            {
+              "icon": "eye",
+              "title": "회의 정보",
+              "text": "날짜, 길이, 참석자."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca reuniones",
+              "text": "Por palabra, fecha o asistente."
+            },
+            {
+              "icon": "captions",
+              "title": "Transcripciones",
+              "text": "Con hablantes."
+            },
+            {
+              "icon": "list",
+              "title": "Notas",
+              "text": "Ordenadas por tema."
+            },
+            {
+              "icon": "eye",
+              "title": "Detalles",
+              "text": "Fecha, duración, asistentes."
+            }
+          ]
+        }
+      },
+      "about": "searches the person's tl;dv meetings by keyword, date or participant and reads their speaker-labeled transcripts, AI notes and details; it changes nothing (tl;dv's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams who record their calls",
+        "zh-CN": "会录下通话的创作者和团队",
+        "ja": "通話を録画するクリエイターとチーム",
+        "ko": "통화를 녹화하는 크리에이터와 팀",
+        "es": "Creadores y equipos que graban sus llamadas"
+      },
+      "on": false
+    }
+  }
+}

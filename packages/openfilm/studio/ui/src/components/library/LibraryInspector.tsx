@@ -354,8 +354,8 @@ function OneFile({ file, meta, starred, shelf: _shelf, known, projectId: _projec
 }
 
 /**
- * The details pane's options, under the … of its head (as a pane's options are in Finder's and VS Code's): whether a
- * click on a file or a thing opens the pane (ticked: the first click opens it; not: only its switch in the toolbar does).
+ * The details pane's options, under the … of its head: whether a click on a file or a thing opens the pane (ticked:
+ * the first click opens it; not: only its switch in the toolbar does).
  */
 export function AutoOpen({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   const t = useT();

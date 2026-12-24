@@ -19,6 +19,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { checkJson } from './json-schema.mjs';
+import { packageOf } from './local-connector.mjs';
 import { readManifest, readMcpServers } from './plugin-manifest.mjs';
 import { atLeast, isName, isVersion } from './plugin-rules.mjs';
 import { serviceOf } from './service-manifest.mjs';
@@ -90,10 +91,11 @@ export const SKILL_ONLY_NOT = Object.freeze(['actions', 'workbench', 'tab', 'blo
 
 /**
  * The plugin or skill in `folder`, checked. `kind` null: it is neither.
- * @param {string} folder @param {{ openfilm?: string }} [options] `openfilm`: the version to check `engines` against
+ * @param {string} folder @param {{ openfilm?: string, here?: boolean }} [options] `openfilm`: the version to check
+ *   `engines` against; `here`: one of OpenFilm's own, which may name an app's server on this computer (readMcpServers)
  * @returns {{ kind: 'plugin' | 'skill' | null, name: string | null, errors: string[], warnings: string[] }}
  */
-export function checkPlugin(folder, { openfilm = OPENFILM } = {}) {
+export function checkPlugin(folder, { openfilm = OPENFILM, here = false } = {}) {
   /** @type {{ errors: string[], warnings: string[] }} */
   const out = { errors: [], warnings: [] };
   const read = readManifest(folder);
@@ -113,7 +115,12 @@ export function checkPlugin(folder, { openfilm = OPENFILM } = {}) {
       if (said !== skill) out.warnings.push(`skills/${skill}/SKILL.md: its name is ${said == null ? 'not said' : JSON.stringify(said)}, and is taken as ${JSON.stringify(skill)}, its folder's`);
       checkSkillFile(join(folder, 'skills', skill, 'SKILL.md'), `skills/${skill}/SKILL.md`, out, { described: true });
     }
-    mcpProblems(folder, out);
+    mcpProblems(folder, out, here);
+    /* a checksum for a package its command does not name: the app would run the command as it says, not the package */
+    const integrity = /** @type {any} */ (manifest.openfilm)?.local?.integrity;
+    if (typeof integrity === 'string' && !Object.values(readMcpServers(folder, { here }) ?? {}).some((s) => s.type === 'stdio' && packageOf(s, integrity))) {
+      out.warnings.push('extensions["dev.openfilm"].local.integrity: its mcp.json runs no npm package at one exact version (`npx -y <name>@<version>`), so nothing is fetched by it');
+    }
     return { kind: 'plugin', name: manifest.name, ...out };
   }
   const skillFile = join(folder, 'SKILL.md');
@@ -136,14 +143,14 @@ export function checkPlugin(folder, { openfilm = OPENFILM } = {}) {
   return { kind: 'skill', name, ...out };
 }
 
-/** Its MCP servers that do not read, said. @param {string} folder @param {{ warnings: string[] }} out */
-function mcpProblems(folder, out) {
+/** Its MCP servers that do not read, said. @param {string} folder @param {{ warnings: string[] }} out @param {boolean} [here] */
+function mcpProblems(folder, out, here = false) {
   for (const file of ['.mcp.json', 'mcp.json']) {
     if (!existsSync(join(folder, file))) continue;
     const json = readJson(join(folder, file));
     if ('error' in json) { out.warnings.push(`${file}: it does not read (${json.error})`); continue; }
     const named = Object.keys(/** @type {{ mcpServers?: Record<string, unknown> }} */ (json.value)?.mcpServers ?? {});
-    const kept = Object.keys(readMcpServers(folder) ?? {});
+    const kept = Object.keys(readMcpServers(folder, { here }) ?? {});
     for (const name of named) if (!kept.includes(name)) out.warnings.push(`${file}: the server ${JSON.stringify(name)} is not one OpenFilm can run (a remote one at an https address, or a program), and is left out`);
   }
 }

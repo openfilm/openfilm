@@ -1,5 +1,5 @@
 /**
- * Collections: a maker's films in the order they play, as a YouTube channel's playlists (River, 2026-12-06: "之后我们也会
+ * Collections: a maker's films in the order they play (River, 2026-12-06: "之后我们也会
  * 推出视频合集", then "Build it" on the design). A film's parts are its chapters; a collection is films put one after
  * another (a series, a course, a project's versions), so there are no parts of a film here.
  *

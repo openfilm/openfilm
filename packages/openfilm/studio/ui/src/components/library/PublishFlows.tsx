@@ -1,6 +1,6 @@
 /**
- * Publishing to the Community, in one large window over 作品管理, as creator platforms do it (YouTube's upload dialog,
- * TikTok Studio, Figma's Publish): its steps across the top (content, details, publish), the step at the left, and at
+ * Publishing to the Community, in one large window over 作品管理, as creator platforms do it:
+ * its steps across the top (content, details, publish), the step at the left, and at
  * the right how it will look in the Community and what is still missing. Started from the Community's Publish menu
  * (choosing what first: a pack of one's own or new files made a pack, a project) or from where the thing is
  * (a library folder's "Publish", a project's, a new version from 作品管理). What is written is kept as a draft on this

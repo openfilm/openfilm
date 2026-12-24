@@ -26,7 +26,7 @@ import { layoutTracks } from '../src/lib/timeline-layout.ts';
 import { filmHtml, levelAt, readFilmFile } from '../lib/film-doc.mjs';
 import { open } from '../lib/shared.mjs';
 import { readProjectFilm } from './film.mjs';
-import { JIANYING_DRAFT_PATH } from './jianying.mjs';
+import { JIANYING_DRAFT_PATH, draftFile } from './jianying.mjs';
 import { draftRasterFilter } from '../scripts/draft-bench-frames.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -721,7 +721,7 @@ test('a cancelled export stops and leaves no file, and a bad ask is refused befo
   assert.equal(stopped.status, 'cancelled');
   assert.ok(!existsSync(running.out), 'the half-written file is gone');
   assert.deepEqual(readdirSync(exportsRoot()).filter((n) => n.startsWith('Cancel') || n.includes('.partial-')), [], 'nothing under its name, nothing half made');
-  for (const bad of [{ kind: 'pdf' }, { kind: 'video', range: [3, 1] }, { kind: 'video', codec: 'av1' }, { kind: 'video', frame: '9:1' }, { kind: 'video', frame: 'wide' },
+  for (const bad of [{ kind: 'pdf' }, { kind: 'video', range: [3, 1] }, { kind: 'video', codec: 'av1' }, { kind: 'video', frame: '11:1' }, { kind: 'video', frame: '1:10.5' }, { kind: 'video', frame: 'wide' },
     { kind: 'audio', mix: false }, { kind: 'stills', range: [0, 1] }, { kind: 'stills', as: 'pdf' }, { kind: 'gif', width: 5000 }, { kind: 'subtitles', format: 'ass' },
     { kind: 'slides', format: 'key' }, { kind: 'slides', range: [0, 1] }, { kind: 'nle', fps: 500 }, { kind: 'nle', audio: 'mix' }, { kind: 'nle', range: [0, 1] },
     { kind: 'video', loudness: -3 }, { kind: 'video', loudness: '-14' }, { kind: 'nle', format: 'fcpxml', alpha: 'png' }, { kind: 'nle', alpha: 'auto' }, { kind: 'nle', format: 'otio', alpha: 'auto' }, { kind: 'nle', format: 'jianying', alpha: 'hevc_alpha' }, { kind: 'nle', format: 'jianying', alpha: 'prores4444' }]) {
@@ -901,7 +901,7 @@ test('macOS graceful video shutdown allows a new queue to use a completed chunk;
   await next.stopAll();
 });
 
-test('the delivery frame: the same box as the editor, the short side asked, never past 4096', () => {
+test('the delivery frame: the same box as the editor, the short side asked, never past 4096 but for a wall of screens at its own size', () => {
   assert.deepEqual(frameBox({ w: 1920, h: 1080 }, '9:16', 'contain'), { w: 1920, h: 3414, ratio: 9 / 16, scale: 1 });
   assert.deepEqual(dimsForShortEdge(frameBox({ w: 1920, h: 1080 }, '9:16', 'contain'), 1080), { w: 1080, h: 1920 });
   assert.deepEqual(dimsForShortEdge(frameBox({ w: 1080, h: 1920 }, '9:19.5', 'contain'), 1080), { w: 1080, h: 2340 });
@@ -914,6 +914,15 @@ test('the delivery frame: the same box as the editor, the short side asked, neve
   assert.deepEqual(dimsForShortEdge(wide, 2160), { w: 3840, h: 2160 });
   /* a frame drawn as a page (subtitles over it) keeps that shape */
   assert.deepEqual(dimsForShortEdge(frameBox(wide, 'native', 'contain'), 1080), { w: 1920, h: 1080 });
+  /* a wall of screens comes out at its own size, lying or standing, never blown up past it (#723) */
+  const screens = frameBox({ w: 10800, h: 1080 }, 'native', 'contain');
+  assert.deepEqual(dimsForShortEdge(screens, 1080), { w: 10800, h: 1080 });
+  assert.deepEqual(dimsForShortEdge(screens, 720), { w: 7200, h: 720 });
+  assert.deepEqual(dimsForShortEdge(screens, 2160), { w: 10800, h: 1080 });
+  assert.deepEqual(dimsForShortEdge(frameBox({ w: 1080, h: 10800 }, 'native', 'contain'), 1080), { w: 1080, h: 10800 });
+  assert.deepEqual(dimsForShortEdge(frameBox({ w: 1920, h: 1080 }, '8:1', 'contain'), 1080), { w: 8640, h: 1080 });
+  /* past 16384 a side, made smaller whole */
+  assert.deepEqual(dimsForShortEdge(frameBox({ w: 1920, h: 1920 }, '10:1', 'contain'), 1920), { w: 16384, h: 1638 });
 });
 
 test('a film in another frame is fitted with bars, or fills it and is cropped', ffmpeg, async () => {
@@ -2107,11 +2116,12 @@ test('剪映: the same timeline as a draft in 剪映\'s drafts folder, its media
   const done = await ended(exports, exports.start(project('Cut', cut), { kind: 'nle', format: 'jianying', fps: 25 }));
   assert.equal(done.status, 'done', done.error);
   const folder = join(drafts, 'Cut');
-  assert.equal(done.out, join(folder, 'draft_info.json'));
-  assert.deepEqual(readdirSync(folder).sort(), ['draft_content.json', 'draft_cover.jpg', 'draft_info.json', 'draft_meta_info.json', 'media']);
+  assert.equal(done.out, join(folder, draftFile()));
+  /* one draft file, the one the app here saves its edits over: a copy under the other name stays as exported, and
+     剪映 on Windows brought the draft back from it after a restart (jianying.mjs draftFile) */
+  assert.deepEqual(readdirSync(folder).sort(), [draftFile(), 'draft_cover.jpg', 'draft_meta_info.json', 'media'].sort());
   assert.equal(JSON.parse(readFileSync(join(folder, 'draft_meta_info.json'), 'utf8')).draft_cover, 'draft_cover.jpg');
   assert.equal(probe(join(folder, 'draft_cover.jpg'), 'stream=codec_name,width,height'), 'mjpeg,320,180');
-  assert.equal(readFileSync(join(folder, 'draft_content.json'), 'utf8'), readFileSync(join(folder, 'draft_info.json'), 'utf8'));
   assert.deepEqual(readdirSync(drafts).filter((n) => n.startsWith('.')), [], 'no half-made draft');
   /* a page lossless, with its alpha (剪映 shows PNG's on both systems), and clear where the page draws nothing */
   const page = join(folder, 'media', 'title.mov');
@@ -2276,7 +2286,7 @@ test('剪映: a photo pushed in and faded, footage swaying in a box, at its spee
   const [codec, kw, kh] = probe(join(folder, 'media', 'keyed.mov'), 'stream=codec_name,width,height').split(',');
   /* the figure drawn at the half it shows at, 40 × 80, and its soft edge where its color bled into the green */
   assert.ok(['png', 'qtrle'].includes(codec) && Number(kw) >= 40 && Number(kw) <= 48 && Number(kh) >= 80 && Number(kh) <= 88, `${codec} ${kw} × ${kh}`);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const segments = info.tracks.filter((t) => t.type === 'video').flatMap((t) => t.segments);
   const of = (name) => segments.filter((s) => info.materials.videos.find((m) => m.id === s.material_id)?.material_name === name);
   const keysOf = (segment) => Object.fromEntries(segment.common_keyframes.map((k) => [k.property_type, k.keyframe_list.map((p) => [p.time_offset / 1e6, p.values[0]])]));
@@ -2354,7 +2364,7 @@ test('剪映: a keyed take used again at other speeds is one layer of the part o
   };
   const walked = leftAt(2.4) - leftAt(0.4);
   assert.ok(Math.abs(walked - 37.5) <= 2, `the figure walked ${walked} px in 2 s of the layer (37.5 at the take's own speed)`);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const material = info.materials.videos.find((m) => m.material_name === 'slow.mov');
   const segments = info.tracks.filter((t) => t.type === 'video').flatMap((t) => t.segments).filter((s) => s.material_id === material.id);
   const bySpeed = new Map(segments.map((s) => [s.speed, s]));
@@ -4002,7 +4012,7 @@ test('剪映: the library\'s lines of words are the app\'s own text (its look, i
   const done = await ended(exports, exports.start(project('Words', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false }));
   assert.equal(done.status, 'done', done.error);
   const folder = dirname(done.out);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   /* the subtitles' own track (flag 1) aside */
   assert.deepEqual(info.tracks.filter((t) => t.type !== 'audio' && t.flag !== 1).map((t) => t.type), ['video', 'video', 'video', 'text'],
     'the background, the line wrapped in its box and the glowing one drawn, the text over them');
@@ -4061,7 +4071,7 @@ test('剪映: characters of a line in a look of their own are a style of its tex
   const done = await ended(exports, exports.start(project('Words apart', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false }));
   assert.equal(done.status, 'done', done.error);
   const folder = dirname(done.out);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   assert.deepEqual(readdirSync(join(folder, 'media')).sort(), ['bg.mov', 'fonts'], 'the line is the editor\'s text, no picture of it');
   assert.deepEqual(readdirSync(join(folder, 'media', 'fonts')), ['Own (Face).ttf'], 'the two characters\' font beside the draft');
   const [segment] = info.tracks.find((t) => t.type === 'text' && t.flag === 0).segments;

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "picsart",
+  "description": "Finish videos with Picsart: the agent joins clips and photos, adds looks, motion and animated titles, and renders the video to your Picsart Drive.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/picsart",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 76,
+      "icon": "plug",
+      "title": {
+        "en": "Picsart",
+        "zh-CN": "Picsart",
+        "ja": "Picsart",
+        "ko": "Picsart",
+        "es": "Picsart"
+      },
+      "summary": {
+        "en": "Finish videos with Picsart: the agent joins clips and photos, adds looks, motion and animated titles, and renders the video to your Picsart Drive.",
+        "zh-CN": "用 Picsart 做成片：智能体把素材和照片接起来，加上调色、动效和动态标题，渲染好存进你的 Picsart Drive。",
+        "ja": "Picsart で仕上げ：クリップと写真をつなぎ、ルック・モーション・動くタイトルを付けて、Picsart Drive に書き出します。",
+        "ko": "Picsart로 완성: 클립과 사진을 잇고 룩, 모션, 움직이는 제목을 넣어 Picsart Drive에 렌더링합니다.",
+        "es": "Termina vídeos con Picsart: el agente une clips y fotos, añade looks, movimiento y títulos animados, y renderiza el vídeo en tu Picsart Drive."
+      },
+      "details": {
+        "en": "When to use it: you want a short, polished video for social from the clips and photos in your Picsart Drive.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Join the clips in my Picsart Drive into a 30-second reel with captions\". It takes files from a link or your Picsart Drive: put clips from your computer in your Drive first. The agent asks you before it changes anything in Picsart.",
+        "zh-CN": "什么时候用：你想用 Picsart Drive 里的素材和照片做一条精致的社媒短视频。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我 Picsart Drive 里的几段素材接成 30 秒的短片，加上字幕」。它只认链接或 Picsart Drive 里的文件：电脑上的素材先放进你的 Drive。智能体改动 Picsart 里的东西前会先问你。",
+        "ja": "使うとき：Picsart Drive の素材と写真から、SNS 向けの仕上がった短い動画を作りたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Picsart Drive のクリップを字幕付きの 30 秒のリールにまとめて」。ファイルはリンクか Picsart Drive から読み込みます。パソコンの素材は先に Drive に入れてください。Picsart の中を変える前には確認されます。",
+        "ko": "언제: Picsart Drive의 클립과 사진으로 소셜용 깔끔한 짧은 영상을 만들고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Picsart Drive의 클립들을 자막 넣은 30초 릴스로 이어 줘\". 파일은 링크나 Picsart Drive에서만 가져오므로, 컴퓨터의 클립은 먼저 Drive에 올려 두세요. Picsart의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres un vídeo corto y pulido para redes con los clips y fotos de tu Picsart Drive.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Une los clips de mi Picsart Drive en un reel de 30 segundos con subtítulos». Toma los archivos de un enlace o de tu Picsart Drive: sube antes a tu Drive los clips de tu ordenador. El agente te pregunta antes de cambiar algo en Picsart."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我 Picsart Drive 里的几段素材接成 30 秒的短片，加上字幕",
+            "does": "用转场接好，给说话配上字幕，渲染存进你的 Drive。"
+          },
+          {
+            "say": "给这段视频加个复古调色和逐字打出的标题",
+            "does": "套上复古观感，让标题逐字出现，先给你看预览。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Join the clips in my Picsart Drive into a 30-second reel with captions",
+            "does": "Joins them with transitions, captions the speech and renders the reel to your Drive."
+          },
+          {
+            "say": "Give this clip a vintage look and a typed-out title",
+            "does": "Applies the look, animates the title letter by letter and shows you previews first."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Picsart Drive のクリップを字幕付きの 30 秒のリールにまとめて",
+            "does": "トランジションでつなぎ、話し声に字幕を付けて、Drive に書き出します。"
+          },
+          {
+            "say": "このクリップにヴィンテージなルックと、一文字ずつ出るタイトルを付けて",
+            "does": "ルックを当て、タイトルを一文字ずつ動かし、まずプレビューを見せます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 Picsart Drive의 클립들을 자막 넣은 30초 릴스로 이어 줘",
+            "does": "전환 효과로 잇고 말소리에 자막을 넣어 Drive에 렌더링합니다."
+          },
+          {
+            "say": "이 클립에 빈티지 룩과 한 글자씩 나타나는 제목을 넣어 줘",
+            "does": "룩을 입히고 제목을 한 글자씩 움직인 뒤 먼저 미리보기를 보여 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Une los clips de mi Picsart Drive en un reel de 30 segundos con subtítulos",
+            "does": "Los une con transiciones, subtitula lo que se dice y renderiza el reel en tu Drive."
+          },
+          {
+            "say": "Dale a este clip un look vintage y un título que se escriba letra a letra",
+            "does": "Aplica el look, anima el título letra a letra y primero te muestra vistas previas."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "layers",
+              "title": "模板",
+              "text": "标题卡、人名条、商品卡。"
+            },
+            {
+              "icon": "palette",
+              "title": "观感和特效",
+              "text": "复古黑白、漏光、模糊。"
+            },
+            {
+              "icon": "wand",
+              "title": "动效和文字",
+              "text": "画面缓缓移动，标题逐字出现。"
+            },
+            {
+              "icon": "crop",
+              "title": "改画幅",
+              "text": "跟着主体转成竖屏。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "layers",
+              "title": "Templates",
+              "text": "Title cards, name strips, product cards."
+            },
+            {
+              "icon": "palette",
+              "title": "Looks and effects",
+              "text": "Vintage, light leaks, blur."
+            },
+            {
+              "icon": "wand",
+              "title": "Motion and text",
+              "text": "Drifts, pops, typed-out titles."
+            },
+            {
+              "icon": "crop",
+              "title": "Reframe",
+              "text": "Follows the subject to vertical."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "layers",
+              "title": "テンプレート",
+              "text": "タイトルカード、名前テロップ、商品カード。"
+            },
+            {
+              "icon": "palette",
+              "title": "ルックと効果",
+              "text": "ヴィンテージ、光漏れ、ぼかし。"
+            },
+            {
+              "icon": "wand",
+              "title": "モーションと文字",
+              "text": "ゆっくり動く写真、一文字ずつのタイトル。"
+            },
+            {
+              "icon": "crop",
+              "title": "リフレーム",
+              "text": "被写体を追って縦長に。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "layers",
+              "title": "템플릿",
+              "text": "타이틀 카드, 이름 자막, 상품 카드."
+            },
+            {
+              "icon": "palette",
+              "title": "룩과 효과",
+              "text": "빈티지, 빛 번짐, 블러."
+            },
+            {
+              "icon": "wand",
+              "title": "모션과 글자",
+              "text": "천천히 움직이는 사진, 한 글자씩 제목."
+            },
+            {
+              "icon": "crop",
+              "title": "화면 비율",
+              "text": "피사체를 따라 세로로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "layers",
+              "title": "Plantillas",
+              "text": "Cartelas, rótulos y fichas de producto."
+            },
+            {
+              "icon": "palette",
+              "title": "Looks y efectos",
+              "text": "Vintage, fugas de luz, desenfoque."
+            },
+            {
+              "icon": "wand",
+              "title": "Movimiento y texto",
+              "text": "Derivas, apariciones, títulos letra a letra."
+            },
+            {
+              "icon": "crop",
+              "title": "Reencuadre",
+              "text": "Sigue al sujeto en vertical."
+            }
+          ]
+        }
+      },
+      "about": "joins clips and photos from links or the person's Picsart Drive into finished videos with looks, motion and titles (Picsart's own MCP server, Media Studio)",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators making short videos for social",
+        "zh-CN": "做社媒短视频的创作者",
+        "ja": "SNS 向けの短い動画を作るクリエイター",
+        "ko": "소셜용 짧은 영상을 만드는 크리에이터",
+        "es": "Creadores de vídeos cortos para redes"
+      },
+      "on": false
+    }
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "orshot",
+  "description": "Make visuals from templates with Orshot: the agent fills your templates into images, videos and PDFs, in batches, and can post them.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/orshot",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 78,
+      "icon": "plug",
+      "title": {
+        "en": "Orshot",
+        "zh-CN": "Orshot",
+        "ja": "Orshot",
+        "ko": "Orshot",
+        "es": "Orshot"
+      },
+      "summary": {
+        "en": "Make visuals from templates with Orshot: the agent fills your templates into images, videos and PDFs, in batches, and can post them.",
+        "zh-CN": "用 Orshot 套模板出图：智能体把内容填进你的模板，批量做成图片、视频和 PDF，还能直接发出去。",
+        "ja": "Orshot でテンプレートから制作：テンプレートに内容を流し込み、画像・動画・PDF をまとめて作り、投稿もできます。",
+        "ko": "Orshot으로 템플릿 제작: 템플릿에 내용을 채워 이미지, 영상, PDF를 한꺼번에 만들고 게시까지 합니다.",
+        "es": "Crea piezas con plantillas en Orshot: el agente rellena tus plantillas en imágenes, vídeos y PDF, por lotes, y puede publicarlas."
+      },
+      "details": {
+        "en": "When to use it: you make many versions of the same visual, such as covers or social posts.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make ten covers from the ten titles in this sheet\". The agent asks you before it changes anything in Orshot.",
+        "zh-CN": "什么时候用：你要把同一种画面做很多版，比如封面或社媒帖子。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用这张表里的十个标题批量做十张封面」。智能体改动 Orshot 里的东西前会先问你。",
+        "ja": "使うとき：カバーや SNS 投稿など、同じデザインを何パターンも作るとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この表の 10 個のタイトルでカバーを 10 枚まとめて作って」。Orshot の中を変える前には確認されます。",
+        "ko": "언제: 표지나 소셜 게시물처럼 같은 디자인을 여러 버전으로 만들 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 표의 제목 열 개로 표지 열 장을 한꺼번에 만들어 줘\". Orshot의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: haces muchas versiones de la misma pieza, como portadas o publicaciones.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz diez portadas con los diez títulos de esta hoja». El agente te pregunta antes de cambiar algo en Orshot."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用这张表里的十个标题批量做十张封面",
+            "does": "把每个标题填进模板，一次渲染出十张图。"
+          },
+          {
+            "say": "把这个模板做成一段竖版短视频",
+            "does": "用模板渲染出一段 9:16 的视频。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make ten covers from the ten titles in this sheet",
+            "does": "Fills each title into the template and renders all ten at once."
+          },
+          {
+            "say": "Render this template as a vertical video",
+            "does": "Renders a 9:16 video from the template."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この表の 10 個のタイトルでカバーを 10 枚まとめて作って",
+            "does": "タイトルをテンプレートに流し込み、10 枚を一度に書き出します。"
+          },
+          {
+            "say": "このテンプレートを縦長の動画にして",
+            "does": "テンプレートから 9:16 の動画を書き出します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 표의 제목 열 개로 표지 열 장을 한꺼번에 만들어 줘",
+            "does": "제목마다 템플릿에 넣어 열 장을 한 번에 렌더링합니다."
+          },
+          {
+            "say": "이 템플릿을 세로 영상으로 만들어 줘",
+            "does": "템플릿으로 9:16 영상을 렌더링합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz diez portadas con los diez títulos de esta hoja",
+            "does": "Pone cada título en la plantilla y renderiza las diez de una vez."
+          },
+          {
+            "say": "Renderiza esta plantilla como un vídeo vertical",
+            "does": "Renderiza un vídeo 9:16 desde la plantilla."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "copy",
+              "title": "批量出图",
+              "text": "一个模板做出上百张。"
+            },
+            {
+              "icon": "video",
+              "title": "图片、视频、PDF",
+              "text": "同一模板多种格式。"
+            },
+            {
+              "icon": "palette",
+              "title": "品牌",
+              "text": "你的颜色和字体。"
+            },
+            {
+              "icon": "send",
+              "title": "发布",
+              "text": "付费版可直接发社媒。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "copy",
+              "title": "In batches",
+              "text": "Hundreds from one template."
+            },
+            {
+              "icon": "video",
+              "title": "Images, video, PDF",
+              "text": "One template, many formats."
+            },
+            {
+              "icon": "palette",
+              "title": "Your brand",
+              "text": "Your colors and fonts."
+            },
+            {
+              "icon": "send",
+              "title": "Post",
+              "text": "To social, on paid plans."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "copy",
+              "title": "一括制作",
+              "text": "1 つのテンプレートから何百枚も。"
+            },
+            {
+              "icon": "video",
+              "title": "画像・動画・PDF",
+              "text": "同じテンプレートで多形式。"
+            },
+            {
+              "icon": "palette",
+              "title": "ブランド",
+              "text": "色とフォントを統一。"
+            },
+            {
+              "icon": "send",
+              "title": "投稿",
+              "text": "有料プランで SNS へ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "copy",
+              "title": "일괄 제작",
+              "text": "템플릿 하나로 수백 장."
+            },
+            {
+              "icon": "video",
+              "title": "이미지·영상·PDF",
+              "text": "한 템플릿, 여러 형식."
+            },
+            {
+              "icon": "palette",
+              "title": "브랜드",
+              "text": "내 색과 글꼴."
+            },
+            {
+              "icon": "send",
+              "title": "게시",
+              "text": "유료 플랜에서 소셜로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "copy",
+              "title": "Por lotes",
+              "text": "Cientos con una plantilla."
+            },
+            {
+              "icon": "video",
+              "title": "Imagen, vídeo, PDF",
+              "text": "Una plantilla, varios formatos."
+            },
+            {
+              "icon": "palette",
+              "title": "Tu marca",
+              "text": "Tus colores y fuentes."
+            },
+            {
+              "icon": "send",
+              "title": "Publica",
+              "text": "En redes, con planes de pago."
+            }
+          ]
+        }
+      },
+      "about": "renders images, videos and PDFs from the person's Orshot templates, in batches, and posts them on paid plans (Orshot's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and marketers who make visuals at scale",
+        "zh-CN": "要大量出图的创作者和营销人员",
+        "ja": "大量のビジュアルを作るクリエイターとマーケター",
+        "ko": "대량으로 비주얼을 만드는 크리에이터와 마케터",
+        "es": "Creadores y equipos de marketing que producen piezas a escala"
+      },
+      "on": false
+    }
+  }
+}

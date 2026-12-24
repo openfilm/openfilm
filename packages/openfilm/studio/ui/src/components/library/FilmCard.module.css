@@ -1,24 +1,35 @@
 /* A film as every place lists one (library/FilmCard): its picture with its length, its name, whose, its sort, its
-   likes (as it was before 2026-12-06, River: "恢复之前的"); its row beside a film's page, as YouTube's. In the
+   likes (as it was before 2026-12-06, River: "恢复之前的"); its row beside a film's page. In the
    window's shades; the pictures carry the colour. */
 
+.box { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .card { display: flex; flex-direction: column; min-width: 0; text-align: left; outline: none; }
 .cover { position: relative; display: block; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); isolation: isolate; }
-/* its cover and its preview whole in the card's 16:9, never cut, the room a square or tall one leaves black, as YouTube
-   shows a thumbnail of another shape (River, 2026-12-11: a square cover's title was cut off its card; "show them
-   whole", "as the mature ones do") */
+/* its cover and its preview whole in the card's 16:9, never cut, the room a square or tall one leaves black
+   (River, 2026-12-11: a square cover's title was cut off its card; "show them whole") */
 .cover img, .cover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .cover img { transition: transform .45s cubic-bezier(.2, .7, .2, 1); }
-.card:hover .cover:not([data-previewing]) img, .row:hover .cover:not([data-previewing]) img { transform: scale(1.04); }
+.box:hover .cover:not([data-previewing]) img, .row:hover .cover:not([data-previewing]) img { transform: scale(1.04); }
 .card:focus-visible .cover, .row:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
 .placeholder { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(135deg, var(--bg-field), var(--bg-pressed, var(--bg-hover))); color: var(--text-faint); }
 .length { position: absolute; z-index: 2; right: 8px; bottom: 8px; height: 19px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .66); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; }
 .spoken { position: absolute; z-index: 2; left: 8px; bottom: 8px; height: 19px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .66); color: #fff; font-size: 11px; font-weight: 700; line-height: 19px; letter-spacing: .02em; }
+/* 做同款, where what is spoken in it stands (River, 2026-12-22): over the picture, whose presses still open the film */
+.over { position: absolute; z-index: 3; inset: 0 0 auto; display: flex; align-items: flex-end; aspect-ratio: 16 / 9; padding: 8px; pointer-events: none; }
+.remix { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; background: #fff; color: #111; font-size: 13px; font-weight: 620; white-space: nowrap; box-shadow: 0 2px 10px rgb(0 0 0 / .28); opacity: 0; transition: opacity .12s ease, background .12s ease; }
+.remix:hover { background: #e3e4e7; }
+.remix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.box:is(:hover, :focus-within) .remix { opacity: 1; pointer-events: auto; }
+.box:has(.remix):is(:hover, :focus-within) .spoken { visibility: hidden; }
+@media (hover: none) {
+  .remix { opacity: 1; pointer-events: auto; }
+  .box:has(.remix) .spoken { visibility: hidden; }
+}
 .muted { position: absolute; z-index: 2; right: 8px; top: 8px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgb(0 0 0 / .55); color: #fff; }
 .progress { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(255 255 255 / .24); }
 .progress i { display: block; height: 100%; background: #fff; }
 
-/* its name always two lines high (two at most, as B站's cards): one line or two, the cards of a row keep their whose
+/* its name always two lines high (two at most): one line or two, the cards of a row keep their whose
    and likes on one line (River, 2026-12-02); the same as a post's card (ArticlesPage .cardTitle) */
 .title { margin-top: 12px; min-height: 44px; color: var(--text); font-size: 15px; font-weight: 650; line-height: 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .card:hover .title { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--text) 28%, transparent); }
@@ -31,7 +42,7 @@
 .count { display: inline-flex; align-items: center; gap: 4px; }
 .count[data-on] { color: #ff5c76; }
 
-/* ---- beside a film's page, as YouTube's: a picture of 168, its words at its right */
+/* ---- beside a film's page: a picture of 168, its words at its right */
 .row { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 8px; align-items: start; width: 100%; padding: 4px; margin: -4px; border-radius: 12px; text-align: left; outline: none; transition: background .15s ease; }
 .row:hover { background: var(--bg-hover); }
 .row .length { right: 4px; bottom: 4px; height: 17px; padding: 0 4px; border-radius: 4px; font-size: 11.5px; line-height: 17px; }

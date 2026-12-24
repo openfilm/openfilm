@@ -28,61 +28,61 @@
         "es": "Diseños de Figma: el agente lee tus marcos, colores y tipografía para hacer títulos, portadas y gráficos a juego."
       },
       "details": {
-        "en": "When to use it: your title cards, covers or brand look are designed in Figma.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make the opening titles from the \"Launch\" frame in Figma\". The agent asks you before it changes anything in Figma.",
-        "zh-CN": "什么时候用：标题卡、封面或品牌视觉是在 Figma 里设计的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Figma 里「发布会」那个画框做片头标题」。智能体改动 Figma 里的东西前会先问你。",
-        "ja": "使うとき：タイトルカードやカバー、ブランドの見た目を Figma でデザインしているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Figma の「発表会」フレームからオープニングタイトルを作って」。Figma の中を変える前には確認されます。",
-        "ko": "언제: 타이틀 카드, 커버, 브랜드 디자인을 Figma에서 만들 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Figma의 「런칭」 프레임으로 오프닝 타이틀을 만들어 줘\". Figma의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tus rótulos, portadas o la imagen de marca están diseñados en Figma.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz los títulos de apertura con el marco «Lanzamiento» de Figma». El agente te pregunta antes de cambiar algo en Figma."
+        "en": "When to use it: your title cards, covers or brand look are designed in Figma. It takes the Figma desktop app and a Dev or Full seat on a paid plan.\nHow: In Figma, open a design file, press Shift D for Dev Mode and click \"Enable desktop MCP server\" in the MCP server section on the right. Then Connect here: no sign-in. Select a frame in Figma and just ask in the chat, for example \"Make the opening titles from the frame I selected in Figma\". It works while Figma is open, and only reads your designs.",
+        "zh-CN": "什么时候用：标题卡、封面或品牌视觉是在 Figma 里设计的。要有 Figma 桌面版，以及付费方案里的 Dev 或 Full 席位。\n怎么用：在 Figma 里打开一个设计文件，按 Shift D 进入 Dev Mode，在右侧 MCP server 一栏点「Enable desktop MCP server」。再回到这里点「连接」，不用登录。之后在 Figma 里选中一个画框，在对话里直接说，比如「用我在 Figma 里选中的画框做片头标题」。Figma 开着的时候才能用，它只读你的设计，不改动。",
+        "ja": "使うとき：タイトルカードやカバー、ブランドの見た目を Figma でデザインしているとき。Figma のデスクトップアプリと、有料プランの Dev または Full シートが必要です。\n使い方：Figma でデザインファイルを開き、Shift D で Dev Mode にして、右側の MCP server 欄で「Enable desktop MCP server」を押します。次にここで「接続」（サインインは不要）。あとは Figma でフレームを選び、チャットで頼むだけ。例：「Figma で選んだフレームからオープニングタイトルを作って」。使えるのは Figma を開いている間だけで、デザインは読むだけです。",
+        "ko": "언제: 타이틀 카드, 커버, 브랜드 디자인을 Figma에서 만들 때. Figma 데스크톱 앱과 유료 요금제의 Dev 또는 Full 시트가 필요합니다.\n사용법: Figma에서 디자인 파일을 열고 Shift D로 Dev Mode로 바꾼 뒤, 오른쪽 MCP server 항목에서 \"Enable desktop MCP server\"를 누르세요. 그다음 여기서 「연결」을 누르면 됩니다(로그인 불필요). 이제 Figma에서 프레임을 선택하고 대화에서 바로 말하면 됩니다. 예: \"Figma에서 선택한 프레임으로 오프닝 타이틀을 만들어 줘\". Figma가 열려 있는 동안만 쓸 수 있고 디자인을 읽기만 합니다.",
+        "es": "Cuándo: tus rótulos, portadas o la imagen de marca están diseñados en Figma. Hace falta la app de escritorio de Figma y un puesto Dev o Full en un plan de pago.\nCómo: en Figma, abre un archivo de diseño, pulsa Shift D para entrar en Dev Mode y haz clic en «Enable desktop MCP server» en la sección MCP server de la derecha. Luego conecta aquí, sin iniciar sesión. Selecciona un marco en Figma y pídelo en el chat, por ejemplo «Haz los títulos de apertura con el marco que he seleccionado en Figma». Funciona mientras Figma está abierto y solo lee tus diseños."
       },
       "examples": {
         "zh-CN": [
           {
-            "say": "按 Figma 里「发布会」那个画框做片头标题",
+            "say": "用我在 Figma 里选中的画框做片头标题",
             "does": "读那个画框的排版、字体和颜色，做出一样的动态标题。"
           },
           {
-            "say": "字幕用我们 Figma 样式里的颜色和字体",
-            "does": "读文件里的颜色和文字样式，按它改字幕。"
+            "say": "字幕用我在 Figma 里选中的画框的颜色和字体",
+            "does": "读那个画框的颜色和文字样式，按它改字幕。"
           }
         ],
         "en": [
           {
-            "say": "Make the opening titles from the \"Launch\" frame in Figma",
+            "say": "Make the opening titles from the frame I selected in Figma",
             "does": "Reads that frame's layout, type and colours and builds animated titles that match."
           },
           {
-            "say": "Use the colours and fonts of our Figma styles for the captions",
-            "does": "Reads the file's colour and text styles and restyles the captions with them."
+            "say": "Use the colours and fonts of the selected Figma frame for the captions",
+            "does": "Reads the frame's colours and text styles and restyles the captions with them."
           }
         ],
         "ja": [
           {
-            "say": "Figma の「発表会」フレームからオープニングタイトルを作って",
+            "say": "Figma で選んだフレームからオープニングタイトルを作って",
             "does": "そのフレームのレイアウト・書体・色を読み、同じ見た目の動くタイトルを作ります。"
           },
           {
-            "say": "字幕は Figma のスタイルの色とフォントで",
-            "does": "ファイルの色とテキストスタイルを読み、字幕をそれに合わせます。"
+            "say": "字幕は Figma で選んだフレームの色とフォントで",
+            "does": "そのフレームの色とテキストスタイルを読み、字幕をそれに合わせます。"
           }
         ],
         "ko": [
           {
-            "say": "Figma의 「런칭」 프레임으로 오프닝 타이틀을 만들어 줘",
+            "say": "Figma에서 선택한 프레임으로 오프닝 타이틀을 만들어 줘",
             "does": "그 프레임의 레이아웃·글꼴·색을 읽고 같은 느낌의 움직이는 타이틀을 만듭니다."
           },
           {
-            "say": "자막은 Figma 스타일의 색과 글꼴로 해 줘",
-            "does": "파일의 색과 텍스트 스타일을 읽고 자막을 거기에 맞춥니다."
+            "say": "자막은 Figma에서 선택한 프레임의 색과 글꼴로 해 줘",
+            "does": "그 프레임의 색과 텍스트 스타일을 읽고 자막을 거기에 맞춥니다."
           }
         ],
         "es": [
           {
-            "say": "Haz los títulos de apertura con el marco «Lanzamiento» de Figma",
+            "say": "Haz los títulos de apertura con el marco que he seleccionado en Figma",
             "does": "Lee la composición, tipografía y colores de ese marco y crea títulos animados a juego."
           },
           {
-            "say": "Usa los colores y fuentes de nuestros estilos de Figma en los subtítulos",
-            "does": "Lee los estilos de color y texto del archivo y adapta los subtítulos."
+            "say": "Usa los colores y fuentes del marco seleccionado en Figma en los subtítulos",
+            "does": "Lee los estilos de color y texto del marco y adapta los subtítulos."
           }
         ]
       },
@@ -106,8 +106,8 @@
             },
             {
               "icon": "search",
-              "title": "找画框",
-              "text": "说画框名字或贴它的链接。"
+              "title": "选中画框",
+              "text": "在 Figma 里选中，再说要做什么。"
             }
           ],
           "en": [
@@ -128,8 +128,8 @@
             },
             {
               "icon": "search",
-              "title": "Find the frame",
-              "text": "Name a frame or paste its link."
+              "title": "Pick the frame",
+              "text": "Select it in Figma, then ask."
             }
           ],
           "ja": [
@@ -150,8 +150,8 @@
             },
             {
               "icon": "search",
-              "title": "フレームを探す",
-              "text": "名前を言うかリンクを貼るだけ。"
+              "title": "フレームを選ぶ",
+              "text": "Figma で選んで、頼むだけ。"
             }
           ],
           "ko": [
@@ -172,8 +172,8 @@
             },
             {
               "icon": "search",
-              "title": "프레임 찾기",
-              "text": "이름을 말하거나 링크를 붙여 넣으세요."
+              "title": "프레임 선택",
+              "text": "Figma에서 선택하고 말하세요."
             }
           ],
           "es": [
@@ -194,13 +194,13 @@
             },
             {
               "icon": "search",
-              "title": "Encuentra el marco",
-              "text": "Di su nombre o pega su enlace."
+              "title": "Elige el marco",
+              "text": "Selecciónalo en Figma y pídelo."
             }
           ]
         }
       },
-      "about": "reads the person's Figma designs: frames, styles and variables (Figma's own MCP server)",
+      "about": "reads the frame the person selected in the Figma app open on this computer: its layout, styles and variables (Figma's own desktop MCP server)",
       "category": "picture",
       "difficulty": 2,
       "ease": 4,

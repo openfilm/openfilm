@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kit",
+  "description": "Newsletters with Kit: the agent writes the email for your new video, schedules it and reads how your emails do.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/kit",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 64,
+      "icon": "plug",
+      "title": {
+        "en": "Kit",
+        "zh-CN": "Kit",
+        "ja": "Kit",
+        "ko": "Kit",
+        "es": "Kit"
+      },
+      "summary": {
+        "en": "Newsletters with Kit: the agent writes the email for your new video, schedules it and reads how your emails do.",
+        "zh-CN": "用 Kit 发邮件通讯：智能体为你的新视频写好邮件，排期发送，再看邮件的数据。",
+        "ja": "Kit でニュースレター：新しい映像のメールを書いて予約し、メールの成果を読みます。",
+        "ko": "Kit으로 뉴스레터: 새 영상 소식 메일을 쓰고 예약하고 메일 성과를 읽습니다.",
+        "es": "Boletines con Kit: el agente escribe el correo de tu nuevo vídeo, lo programa y lee cómo van tus correos."
+      },
+      "details": {
+        "en": "When to use it: you send a newsletter with Kit (formerly ConvertKit).\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write an email announcing this video and schedule it for Sunday\". The agent asks you before it changes anything in Kit.",
+        "zh-CN": "什么时候用：你用 Kit（原 ConvertKit）发邮件通讯。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「写一封邮件介绍这条新视频，排到周日发」。智能体改动 Kit 里的东西前会先问你。",
+        "ja": "使うとき：Kit（旧 ConvertKit）でニュースレターを送っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を知らせるメールを書いて、日曜に予約して」。Kit の中を変える前には確認されます。",
+        "ko": "언제: Kit(옛 ConvertKit)으로 뉴스레터를 보낼 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 알리는 메일을 써서 일요일로 예약해 줘\". Kit의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: envías un boletín con Kit (antes ConvertKit).\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un correo anunciando este vídeo y prográmalo para el domingo». El agente te pregunta antes de cambiar algo en Kit."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "写一封邮件介绍这条新视频，排到周日发",
+            "does": "在 Kit 里写好群发邮件，排到周日。"
+          },
+          {
+            "say": "这个季度我哪几封邮件点击最多？",
+            "does": "读你的数据，列出最好的几封。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write an email announcing this video and schedule it for Sunday",
+            "does": "Drafts the broadcast in Kit and schedules it for Sunday."
+          },
+          {
+            "say": "Which of my emails got the most clicks this quarter?",
+            "does": "Reads your numbers and lists the best ones."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像を知らせるメールを書いて、日曜に予約して",
+            "does": "Kit で一斉配信を書き、日曜に予約します。"
+          },
+          {
+            "say": "今四半期、クリックが一番多かったメールは？",
+            "does": "数字を読み、上位のメールを並べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 알리는 메일을 써서 일요일로 예약해 줘",
+            "does": "Kit에 단체 메일을 쓰고 일요일로 예약합니다."
+          },
+          {
+            "say": "이번 분기 클릭이 가장 많았던 메일은?",
+            "does": "숫자를 읽고 가장 좋았던 메일을 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe un correo anunciando este vídeo y prográmalo para el domingo",
+            "does": "Redacta el envío en Kit y lo programa para el domingo."
+          },
+          {
+            "say": "¿Qué correos míos tuvieron más clics este trimestre?",
+            "does": "Lee tus cifras y lista los mejores."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "写邮件",
+              "text": "替你起草群发。"
+            },
+            {
+              "icon": "send",
+              "title": "排期",
+              "text": "按你定的时间发。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数据",
+              "text": "打开和点击。"
+            },
+            {
+              "icon": "list",
+              "title": "订阅者",
+              "text": "标签和自动序列。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Emails",
+              "text": "Drafts broadcasts for you."
+            },
+            {
+              "icon": "send",
+              "title": "Schedule",
+              "text": "Sends when you choose."
+            },
+            {
+              "icon": "gauge",
+              "title": "Numbers",
+              "text": "Opens and clicks."
+            },
+            {
+              "icon": "list",
+              "title": "Subscribers",
+              "text": "Tags and sequences."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "メール",
+              "text": "一斉配信を下書き。"
+            },
+            {
+              "icon": "send",
+              "title": "予約",
+              "text": "決めた時刻に配信。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数字",
+              "text": "開封とクリック。"
+            },
+            {
+              "icon": "list",
+              "title": "購読者",
+              "text": "タグとシーケンス。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "메일",
+              "text": "단체 메일 초안."
+            },
+            {
+              "icon": "send",
+              "title": "예약",
+              "text": "정한 때에 발송."
+            },
+            {
+              "icon": "gauge",
+              "title": "숫자",
+              "text": "열람과 클릭."
+            },
+            {
+              "icon": "list",
+              "title": "구독자",
+              "text": "태그와 시퀀스."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Correos",
+              "text": "Redacta tus envíos."
+            },
+            {
+              "icon": "send",
+              "title": "Programa",
+              "text": "Envía cuando digas."
+            },
+            {
+              "icon": "gauge",
+              "title": "Cifras",
+              "text": "Aperturas y clics."
+            },
+            {
+              "icon": "list",
+              "title": "Suscriptores",
+              "text": "Etiquetas y secuencias."
+            }
+          ]
+        }
+      },
+      "about": "drafts and schedules emails, manages subscribers, tags and sequences, and reads newsletter numbers in the person's Kit account (Kit's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who send newsletters with Kit",
+        "zh-CN": "用 Kit 发邮件通讯的创作者",
+        "ja": "Kit でニュースレターを送るクリエイター",
+        "ko": "Kit으로 뉴스레터를 보내는 크리에이터",
+        "es": "Creadores que envían boletines con Kit"
+      },
+      "on": false
+    }
+  }
+}

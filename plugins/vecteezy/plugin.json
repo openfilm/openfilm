@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vecteezy",
+  "description": "Vectors, photos and footage from Vecteezy: the agent finds what fits, downloads your picks and keeps them in your collections.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/vecteezy",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 130,
+      "icon": "plug",
+      "title": {
+        "en": "Vecteezy",
+        "zh-CN": "Vecteezy",
+        "ja": "Vecteezy",
+        "ko": "Vecteezy",
+        "es": "Vecteezy"
+      },
+      "summary": {
+        "en": "Vectors, photos and footage from Vecteezy: the agent finds what fits, downloads your picks and keeps them in your collections.",
+        "zh-CN": "用 Vecteezy 的矢量图、照片和视频：智能体找合适的，选中的下载来用，还能存进你的收藏。",
+        "ja": "Vecteezy のベクター・写真・映像：合うものを探し、選んだものをダウンロードしてコレクションにも保存します。",
+        "ko": "Vecteezy의 벡터, 사진, 영상: 어울리는 것을 찾아 내려받고 컬렉션에도 모아 둡니다.",
+        "es": "Vectores, fotos y vídeos de Vecteezy: el agente encuentra lo que encaja, descarga lo que elijas y lo guarda en tus colecciones."
+      },
+      "details": {
+        "en": "When to use it: your film needs vector drawings, photos or stock footage.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a flat city vector set on Vecteezy for the opening animation\". What you can download, and whether to credit the maker, depends on your Vecteezy plan. The agent asks you before it changes anything in Vecteezy.",
+        "zh-CN": "什么时候用：片子要用矢量插画、照片或视频素材。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Vecteezy 找一套扁平风的城市矢量图，做开场动画」。能下载什么、要不要注明作者，看你的 Vecteezy 套餐。智能体改动里面的东西前会先问你。",
+        "ja": "使うとき：作品にベクターイラストや写真、映像素材が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Vecteezy でフラットな街並みのベクターを探して、オープニングのアニメーションに」。ダウンロードできるものや作者のクレジットが要るかは、あなたの Vecteezy のプランによります。何かを変える前には確認されます。",
+        "ko": "언제: 영상에 벡터 그림, 사진, 스톡 영상이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Vecteezy에서 오프닝 애니메이션에 쓸 플랫 스타일 도시 벡터를 찾아 줘\". 내려받을 수 있는 것과 제작자 표기 여부는 내 Vecteezy 요금제에 따릅니다. 무언가를 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu vídeo necesita dibujos vectoriales, fotos o vídeos de stock.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Vecteezy vectores planos de una ciudad para la animación de apertura». Qué puedes descargar y si hay que citar al autor depende de tu plan de Vecteezy. El agente te pregunta antes de cambiar algo en Vecteezy."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 Vecteezy 找一套扁平风的城市矢量图，做开场动画",
+            "does": "搜矢量图，给你看几套风格统一的来挑。"
+          },
+          {
+            "say": "把选中的这几张存到一个叫春季广告的收藏里",
+            "does": "新建收藏，把它们都放进去。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find a flat city vector set on Vecteezy for the opening animation",
+            "does": "Searches the vectors and shows a few sets in one style."
+          },
+          {
+            "say": "Save these picks in a collection called Spring ad",
+            "does": "Makes the collection and puts them all in it."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Vecteezy でフラットな街並みのベクターを探して、オープニングのアニメーションに",
+            "does": "ベクターを検索し、作風のそろったものをいくつか見せます。"
+          },
+          {
+            "say": "選んだものを「春の広告」というコレクションに保存して",
+            "does": "コレクションを作り、まとめて入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Vecteezy에서 오프닝 애니메이션에 쓸 플랫 스타일 도시 벡터를 찾아 줘",
+            "does": "벡터를 검색해 같은 스타일로 몇 세트 보여 줍니다."
+          },
+          {
+            "say": "고른 것들을 봄 광고라는 컬렉션에 저장해 줘",
+            "does": "컬렉션을 만들어 모두 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca en Vecteezy vectores planos de una ciudad para la animación de apertura",
+            "does": "Busca entre los vectores y te enseña varios conjuntos del mismo estilo."
+          },
+          {
+            "say": "Guarda estos en una colección llamada Anuncio de primavera",
+            "does": "Crea la colección y los mete todos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "矢量图",
+              "text": "放多大都清晰。"
+            },
+            {
+              "icon": "image",
+              "title": "照片",
+              "text": "实拍图也有。"
+            },
+            {
+              "icon": "video",
+              "title": "视频素材",
+              "text": "现成的镜头。"
+            },
+            {
+              "icon": "folder",
+              "title": "收藏",
+              "text": "挑中的归到一起。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Vectors",
+              "text": "Sharp at any size."
+            },
+            {
+              "icon": "image",
+              "title": "Photos",
+              "text": "Real pictures too."
+            },
+            {
+              "icon": "video",
+              "title": "Footage",
+              "text": "Shots ready to use."
+            },
+            {
+              "icon": "folder",
+              "title": "Collections",
+              "text": "Keep your picks together."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "ベクター",
+              "text": "どの大きさでもくっきり。"
+            },
+            {
+              "icon": "image",
+              "title": "写真",
+              "text": "実写の画像も。"
+            },
+            {
+              "icon": "video",
+              "title": "映像素材",
+              "text": "すぐ使えるショット。"
+            },
+            {
+              "icon": "folder",
+              "title": "コレクション",
+              "text": "選んだものをまとめる。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "벡터",
+              "text": "어떤 크기에서도 선명."
+            },
+            {
+              "icon": "image",
+              "title": "사진",
+              "text": "실제 사진도 있습니다."
+            },
+            {
+              "icon": "video",
+              "title": "스톡 영상",
+              "text": "바로 쓰는 샷."
+            },
+            {
+              "icon": "folder",
+              "title": "컬렉션",
+              "text": "고른 것을 한데 모아."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Vectores",
+              "text": "Nítidos a cualquier tamaño."
+            },
+            {
+              "icon": "image",
+              "title": "Fotos",
+              "text": "También imágenes reales."
+            },
+            {
+              "icon": "video",
+              "title": "Vídeos",
+              "text": "Planos listos para usar."
+            },
+            {
+              "icon": "folder",
+              "title": "Colecciones",
+              "text": "Lo elegido, junto."
+            }
+          ]
+        }
+      },
+      "about": "searches and downloads Vecteezy's vectors, photos and footage and keeps picks in the person's collections (Vecteezy's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who use vectors, photos and footage",
+        "zh-CN": "用矢量图、照片和视频素材的创作者",
+        "ja": "ベクターや写真、映像素材を使うクリエイター",
+        "ko": "벡터, 사진, 스톡 영상을 쓰는 크리에이터",
+        "es": "Creadores que usan vectores, fotos y vídeos"
+      },
+      "on": false
+    }
+  }
+}

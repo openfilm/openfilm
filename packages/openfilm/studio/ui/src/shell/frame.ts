@@ -163,6 +163,8 @@ export interface Wiring {
   library?: {
     /** "+" or Enter on a file of the media pane: put in the film at the playhead (`saved`: one of Saved, brought into the project first). */
     add: (file: WorkspaceResource, saved: boolean) => void;
+    /** A part of one of the project's files (its own ms) put after what is on the timeline: how it is taken off again, or null when it could not be put there. */
+    placePart?: (file: WorkspaceResource, range: { inMs: number; outMs: number }) => Promise<(() => Promise<void>) | null>;
     /** The file of the media pane in hand, shown in the workbench's viewer and inspector (null: none), and whether it is one of Saved. */
     pickedPath: string | null;
     pickedSaved: boolean;

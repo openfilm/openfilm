@@ -1,6 +1,6 @@
 /**
- * A maker's collections of their own films, in the order they play, as a YouTube channel's playlists (River,
- * 2026-12-06): everyone's as the Community's index carries them (`collections`: each with a film listed, those films
+ * A maker's collections of their own films, in the order they play (River, 2026-12-06): everyone's as the Community's
+ * index carries them (`collections`: each with a film listed, those films
  * alone; read with the rest of the index, examples.mjs), and the person's own, every one, made, changed and deleted
  * on OpenFilm's service (`/v1/community/collections`), the index read again after each so the change shows at once.
  */

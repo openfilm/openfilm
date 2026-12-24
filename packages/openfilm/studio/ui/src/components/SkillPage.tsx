@@ -29,7 +29,7 @@ import { ReadmeSection } from './library/Readme';
 import { SettingsSwitch } from './settings/ui';
 import { PageButton, WorkTabs } from './library/Store';
 import { CommentsSection } from './library/WorkComments';
-import { useMyName } from '@/lib/community-profiles';
+import { useIsMine } from '@/lib/community-profiles';
 import { skillEntry, useSocial } from '@/lib/community-social';
 import { ReportDialog } from './library/ReportDialog';
 import { compactCount, HostList, InstructionsPaper, MediaGallery, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, SkillTile, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './library/WorkPage';
@@ -234,8 +234,9 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
   /* one the Community lists: liked, saved and talked about there */
   const entry = skill.source === 'official' && !skill.core ? skillEntry(skill.uid) : null;
   /* the person's own plugin or skill, as the Community lists it: theirs to manage, not to like */
-  const myName = useMyName();
-  const own = Boolean(entry && myName && authorOf(skill).toLowerCase() === myName.toLowerCase());
+  const isMine = useIsMine();
+  /* theirs under any name they have had (issue 718) */
+  const own = Boolean(entry && isMine(authorOf(skill)));
   const social = useSocial();
   const reportable = ownerOf(skill) !== 'openfilm' && skill.source !== 'mine' && skill.source !== 'project' && !own;
   const [reporting, setReporting] = React.useState(false);
@@ -517,7 +518,7 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
 
 
 /**
- * Its instructions as they are, as Figma shows a skill's: its SKILL.md with its lines numbered (hidden characters and
+ * Its instructions as they are: its SKILL.md with its lines numbered (hidden characters and
  * comments lit, as a project's skill is reviewed), then the files it brings, scripts marked.
  */
 function InstructionsView({ read }: { read: { text: string; files: Array<{ path: string; size: number }>; more: number } | null }) {
@@ -569,7 +570,7 @@ function InstructionsView({ read }: { read: { text: string; files: Array<{ path:
 const CATEGORY_MARKS: Record<string, LucideIcon> = { tool: Wrench, recipe: Clapperboard, sound: AudioLines, picture: Palette, edit: Scissors, material: Shapes };
 
 /**
- * A skill's mark at the start of its line in a list: one for every skill (as Figma's skills share one), a tile with a
+ * A skill's mark at the start of its line in a list: one for every skill, a tile with a
  * scroll of instructions; what tells skills apart is their names and words, not pictures. `skill` is kept for callers.
  */
 /** The marks a listed skill may name (openfilm.schema.json `icon`). */
@@ -578,7 +579,7 @@ const SKILL_MARKS: Record<string, LucideIcon> = {
 };
 
 /**
- * A skill's mark: in a list, the one every skill has (as Figma's skills share one), since what tells skills apart there
+ * A skill's mark: in a list, the one every skill has, since what tells skills apart there
  * is their names and words. `own` is for its own page, where it is drawn as itself: the app icon its folder brings;
  * else a piece of its cover; else the mark its openfilm.json names.
  */

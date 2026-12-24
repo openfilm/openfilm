@@ -247,7 +247,7 @@ private final class Decoder {
                 // Passthrough readers may intersperse empty marker buffers.
                 // They have no media sample and consume no row in the map.
                 let count = CMSampleBufferGetNumSamples(packet)
-                if count == 0 {
+                if count == 0 && CMSampleBufferGetDataBuffer(packet) == nil {
                     markers += 1
                     if markers > 32 { throw Failure.clock("too many marker buffers") }
                     return
@@ -273,11 +273,14 @@ private final class Decoder {
                     throw Failure.clock("packet \(ordinal) disagrees with frame \(index) at \(at)")
                 }
                 let pts = CMSampleBufferGetPresentationTimeStamp(packet)
+                // VideoToolbox reports the output PTS even if the stored
+                // packet retains its pre-edit media timestamp.
+                let shown = CMSampleBufferGetOutputPresentationTimeStamp(packet)
                 let expected = job.time(index)
                 // Compressed samples can retain the media PTS from before
                 // the MP4 edit, especially with B pictures. Lock one mapping
                 // at the verified IDR. Never shift to an arbitrary first PTS.
-                guard pts.isNumeric else { throw Failure.clock("invalid PTS at \(ordinal)") }
+                guard pts.isNumeric, shown.isNumeric else { throw Failure.clock("invalid PTS at \(ordinal)") }
                 if origin == nil {
                     if pts == expected { origin = .track }
                     else if pts == expected + mediaStart { origin = .media }
@@ -287,19 +290,17 @@ private final class Decoder {
                 switch origin {
                 case .track: visible = pts
                 case .media: visible = pts - mediaStart
-                case .output: visible = CMSampleBufferGetOutputPresentationTimeStamp(packet)
+                case .output: visible = shown
                 case nil: throw Failure.clock("missing track origin")
                 }
-                guard visible.isNumeric, visible == expected else {
+                guard visible.isNumeric, !visible.flags.contains(.hasBeenRounded), visible == expected else {
                     throw Failure.clock("input packet \(ordinal), PTS \(visible.value)/\(visible.timescale), frame \(index)")
                 }
                 ordinal += 1
                 var frame: CVPixelBuffer?
                 let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: packet,
                     flags: [], infoFlagsOut: nil) { code, flags, image, time, _ in
-                        // VideoToolbox reports the presentation time after the track edit.
-                        // Compare it with the same clock just verified against the packet map.
-                        if code == noErr && !flags.contains(.frameDropped) && time == visible { frame = image }
+                        if code == noErr && !flags.contains(.frameDropped) && time == shown { frame = image }
                     }
                 guard status == noErr, let frame,
                       CVPixelBufferGetPixelFormatType(frame) == format, CVPixelBufferGetPlaneCount(frame) == 2,

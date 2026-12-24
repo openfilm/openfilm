@@ -7,7 +7,7 @@ import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, inStudio, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
 if (!process.argv.includes('--no-build')) buildShell();
@@ -45,6 +45,7 @@ try {
   assert.ok(response.ok);
   const id = (await response.json()).project.id;
   const home = await windowAt(run.origin);
+  await inStudio(app.context(), run.origin);
   await home.waitForFunction(() => window.openfilmNative?.tabs);
   await home.evaluate(id => {
     localStorage.setItem('openfilm.language', 'zh-CN');

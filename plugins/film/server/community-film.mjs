@@ -136,9 +136,10 @@ const OWN = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 
 const PART = /^[a-z][a-z0-9-]{0,39}$/;
 /**
  * What the Community takes as a film (@openfilm/core communityFilmProblem): how many files, how much in all besides its
- * render, each, and its render (River 2026-11-28: "a finished film up to 1 GB, its files up to 1 GB").
+ * render, each besides its render, and its render (River 2026-11-28: "a finished film up to 1 GB, its files up to 1
+ * GB"; 2026-12-19: both up to 4 GB).
  */
-export const FILM_LIMITS = { files: 1500, bytes: 1024 * MIB, fileBytes: 1024 * MIB, renderBytes: 1024 * MIB };
+export const FILM_LIMITS = { files: 1500, bytes: 4096 * MIB, fileBytes: 4096 * MIB, renderBytes: 4096 * MIB };
 /**
  * Whether a file has its render's name: `<folder>.mp4` beside film.html, as `openfilm film render` and Publish write
  * it. It is its render only when the film does not play it (filmParts `render`, `clash`).
@@ -385,7 +386,8 @@ export async function filmParts(root) {
     if (!part) continue;
     if (!filmPath(file.name, shared)) out.left.push({ path: file.name, why: 'name', part });
     else if (!file.size) out.left.push({ path: file.name, why: 'empty', part });
-    else if (file.size > FILM_LIMITS.fileBytes) out.left.push({ path: file.name, why: 'too-big', part });
+    /* its render is held to its own limit, and sent made smaller past it (smallerRender) */
+    else if (file.size > FILM_LIMITS.fileBytes && !isRender(file.name)) out.left.push({ path: file.name, why: 'too-big', part });
     else out.parts[part]?.push(file);
   }
   return out;
@@ -523,7 +525,8 @@ async function unreadable(root) {
  * in `detail`; `render-name`, a clip has the name its render is written to, named in `file`; `too-big` or `too-many`,
  * the edit alone is more than a shared film may be; `secret`, a file of the edit holds what looks like a key, named in
  * `file`; `remix-missing`, the film or a page of it asks for a file that is not there, named in `file`, the page in
- * `detail`; `remix-page`, a page that cannot be opened as the film plays it, named in `file`, why in `detail`). `parts`:
+ * `detail`; `remix-outside`, the film or a page of it reaches out of its folder (a timeline playing the project around
+ * it), named in `file` as written, the page in `detail`; `remix-page`, a page that cannot be opened as the film plays it, named in `file`, why in `detail`). `parts`:
  * each that holds something, in its order, the edit always first. `left`: files that cannot go. `check`: whether it
  * opens for one who makes it their own, as remix-check.mjs found (remixCheckState): `checking` while it looks, then
  * what the film loads from other sites (`network`).

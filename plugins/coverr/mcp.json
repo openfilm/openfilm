@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "coverr": {
+      "type": "streamable-http",
+      "url": "https://mcp.coverr.co/mcp",
+      "headers": {
+        "x-api-key": "${user_config.key}"
+      }
+    }
+  }
+}

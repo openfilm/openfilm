@@ -1,0 +1,221 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "whimsical",
+  "description": "Flowcharts, mind maps and wireframes in Whimsical: the agent draws them, edits your boards, and brings a board into the film as a picture.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/whimsical",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 166,
+      "icon": "plug",
+      "title": {
+        "en": "Whimsical",
+        "zh-CN": "Whimsical",
+        "ja": "Whimsical",
+        "ko": "Whimsical",
+        "es": "Whimsical"
+      },
+      "summary": {
+        "en": "Flowcharts, mind maps and wireframes in Whimsical: the agent draws them, edits your boards, and brings a board into the film as a picture.",
+        "zh-CN": "在 Whimsical 里画流程图、思维导图和线框图：智能体来画、改你的画板，再把画板变成图片放进片子。",
+        "ja": "Whimsical でフローチャート・マインドマップ・ワイヤーフレーム：描いて、ボードを直し、画像として映像に入れます。",
+        "ko": "Whimsical로 순서도, 마인드맵, 와이어프레임 그리기: 직접 그리고 보드를 고친 뒤, 보드를 이미지로 영상에 넣습니다.",
+        "es": "Diagramas de flujo, mapas mentales y bocetos de pantalla en Whimsical: el agente los dibuja, edita tus tableros y los lleva al vídeo como imagen."
+      },
+      "details": {
+        "en": "When to use it: you plan or explain with Whimsical boards. A free account can add 50 new board objects a month, about one good-sized flowchart. The sign-in ends after a while: connect again then.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw the sign-up steps of this app as a flowchart\". The agent asks you before it changes anything in Whimsical.",
+        "zh-CN": "什么时候用：你用 Whimsical 的画板来规划或讲解。免费账号每个月能新加 50 个图形，差不多一张中等的流程图。登录过一阵会到期，到时再连一次。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这个 App 的注册步骤画成流程图」。智能体改动 Whimsical 里的东西前会先问你。",
+        "ja": "使うとき：Whimsical のボードで計画や説明をするとき。無料アカウントで増やせるのは月 50 個までで、中くらいのフローチャート 1 枚ほどです。サインインはしばらくすると切れるので、そのときはつなぎ直してください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このアプリの登録手順をフローチャートにして」。Whimsical の中を変える前には確認されます。",
+        "ko": "언제: Whimsical 보드로 계획하거나 설명할 때. 무료 계정은 한 달에 도형 50개까지 새로 넣을 수 있는데, 보통 순서도 한 장 정도입니다. 로그인은 얼마 뒤 끝나니 그때 다시 연결하세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 앱의 가입 단계를 순서도로 그려 줘\". Whimsical의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: planificas o explicas con tableros de Whimsical. Una cuenta gratuita puede añadir 50 objetos al mes, más o menos un diagrama mediano. La sesión caduca al cabo de un tiempo: vuelve a conectar entonces.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja los pasos de registro de esta app como diagrama de flujo». El agente te pregunta antes de cambiar algo en Whimsical."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这个 App 的注册步骤画成流程图",
+            "does": "在新画板里画好，给你链接。"
+          },
+          {
+            "say": "把我那张用户旅程图做成一段动画",
+            "does": "读出画板内容，照着一步步动起来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Draw the sign-up steps of this app as a flowchart",
+            "does": "Draws it on a new board and gives you the link."
+          },
+          {
+            "say": "Turn my user journey board into an animation",
+            "does": "Reads the board and brings it to life step by step."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このアプリの登録手順をフローチャートにして",
+            "does": "新しいボードに描き、リンクを渡します。"
+          },
+          {
+            "say": "私のユーザージャーニーのボードをアニメーションにして",
+            "does": "ボードを読み、順番に動かします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 앱의 가입 단계를 순서도로 그려 줘",
+            "does": "새 보드에 그리고 링크를 줍니다."
+          },
+          {
+            "say": "내 사용자 여정 보드를 애니메이션으로 만들어 줘",
+            "does": "보드를 읽고 단계별로 움직이게 합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Dibuja los pasos de registro de esta app como diagrama de flujo",
+            "does": "Lo dibuja en un tablero nuevo y te da el enlace."
+          },
+          {
+            "say": "Convierte mi tablero del recorrido del usuario en una animación",
+            "does": "Lee el tablero y le da vida paso a paso."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "workflow",
+              "title": "流程图",
+              "text": "步骤自动排整齐。"
+            },
+            {
+              "icon": "layers",
+              "title": "思维导图",
+              "text": "从一句话展开。"
+            },
+            {
+              "icon": "crop",
+              "title": "线框图",
+              "text": "先画出界面的样子。"
+            },
+            {
+              "icon": "image",
+              "title": "变成图片",
+              "text": "画板直接进片子。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "workflow",
+              "title": "Flowcharts",
+              "text": "Laid out for you."
+            },
+            {
+              "icon": "layers",
+              "title": "Mind maps",
+              "text": "Grown from one line."
+            },
+            {
+              "icon": "crop",
+              "title": "Wireframes",
+              "text": "What a screen will hold."
+            },
+            {
+              "icon": "image",
+              "title": "As a picture",
+              "text": "A board, into the film."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "workflow",
+              "title": "フローチャート",
+              "text": "並びは自動で整う。"
+            },
+            {
+              "icon": "layers",
+              "title": "マインドマップ",
+              "text": "一言から広げる。"
+            },
+            {
+              "icon": "crop",
+              "title": "ワイヤーフレーム",
+              "text": "画面の形を先に。"
+            },
+            {
+              "icon": "image",
+              "title": "画像に",
+              "text": "ボードをそのまま映像へ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "workflow",
+              "title": "순서도",
+              "text": "배치는 알아서."
+            },
+            {
+              "icon": "layers",
+              "title": "마인드맵",
+              "text": "한마디에서 펼치기."
+            },
+            {
+              "icon": "crop",
+              "title": "와이어프레임",
+              "text": "화면의 뼈대부터."
+            },
+            {
+              "icon": "image",
+              "title": "이미지로",
+              "text": "보드를 바로 영상에."
+            }
+          ],
+          "es": [
+            {
+              "icon": "workflow",
+              "title": "Diagramas de flujo",
+              "text": "Colocados solos."
+            },
+            {
+              "icon": "layers",
+              "title": "Mapas mentales",
+              "text": "Desde una sola frase."
+            },
+            {
+              "icon": "crop",
+              "title": "Bocetos de pantalla",
+              "text": "Lo que tendrá cada una."
+            },
+            {
+              "icon": "image",
+              "title": "En imagen",
+              "text": "Un tablero, al vídeo."
+            }
+          ]
+        }
+      },
+      "about": "draws and edits flowcharts, mind maps, wireframes, sequence diagrams and docs in the person's Whimsical, and takes pictures of boards (Whimsical's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Product people and explainers",
+        "zh-CN": "做产品、做讲解的人",
+        "ja": "プロダクトづくりや解説をする人",
+        "ko": "제품을 만들거나 설명하는 사람",
+        "es": "Gente de producto y divulgadores"
+      },
+      "signIn": {
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

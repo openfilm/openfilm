@@ -245,32 +245,12 @@ test('ASR 2.0: the recording\'s address submitted as a task, asked after until d
   }
 });
 
-test('Seed-Audio 1.0: sound effects and music from one prompt, a length asked said in the prompt\'s language, the billed length kept', async () => {
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  const previous = process.env.OPENFILM_DOUBAO_AUDIO_URL;
-  process.env.OPENFILM_DOUBAO_AUDIO_URL = `${origin}/api/v3/tts/create`;
-  reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ audio: Buffer.alloc(32000, 1).toString('base64'), duration: 2.01, original_duration: 2 }));
-  try {
-    const ctx = { key: 'speech-key', root: '', signal: AbortSignal.timeout(10_000), say: () => {}, read: async () => new Uint8Array() };
-    const from = seen.length;
-    const sfx = await doubao.run('sfx', { prompt: '雨夜，远处有雷声', sec: 8, out: 'rain' }, { ...ctx, model: 'seed-audio-1.0' });
-    const [call] = seen.slice(from);
-    assert.equal(call.url, '/api/v3/tts/create');
-    assert.equal(call.body.model, 'seed-audio-1.0');
-    assert.equal(call.body.text_prompt, '雨夜，远处有雷声\n\n总时长 8 秒。');
-    assert.equal(call.body.audio_config.format, 'mp3');
-    assert.equal(sfx.files[0].path, 'assets/audio/sfx/rain.mp3');
-    assert.equal(sfx.index[0].dur, 2.01);
-    assert.equal(sfx.receipt.billedSeconds, 2);
-    const music = await doubao.run('music', { prompt: 'A calm marimba loop', sec: 500, out: 'loop' }, { ...ctx, model: 'seed-audio-1.0' });
-    assert.equal(seen.at(-1).body.text_prompt, 'A calm marimba loop\n\nTotal length: 120 seconds.');
-    assert.equal(music.files[0].path, 'assets/audio/music/loop.mp3');
-    reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ code: 45000001, message: 'invalid prompt' }));
-    await assert.rejects(doubao.run('sfx', { prompt: 'x' }, ctx), /could not make it: invalid prompt/);
-  } finally {
-    reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json', 'X-Api-Status-Code': '20000000' }).end(JSON.stringify(fixture()));
-    if (previous === undefined) delete process.env.OPENFILM_DOUBAO_AUDIO_URL; else process.env.OPENFILM_DOUBAO_AUDIO_URL = previous;
-  }
+test('Doubao Speech speaks and transcribes; sound effects and music are Seed-Audio 1.5, at Volcengine\'s Ark', async () => {
+  assert.deepEqual(doubao.verbs, ['voice', 'tts', 'asr']);
+  assert.deepEqual(doubao.models.tts.map((m) => m.id), ['seed-tts-3.0', 'seed-tts-2.0', 'seed-podcast']);
+  assert.deepEqual(doubao.models.tts.filter((m) => m.legacy).map((m) => m.id), ['seed-tts-2.0'], 'TTS 3.0 took its place: in no menu, and films made with it still speak');
+  const { receipt } = await doubao.run('voice', {}, { key: 'k', root: '', signal: AbortSignal.timeout(5_000), say: () => {} });
+  assert.ok(receipt.voices.length >= 69 && receipt.voices.every((v) => /_v3_/.test(v.voiceId) || v.voiceId.includes('+')), 'an agent is offered TTS 3.0\'s voices, and the pairs');
 });
 
 test('a dialogue of two voices: the podcast model speaks the script turn by turn; each turn timed from its audio, the tokens kept', async () => {
@@ -377,6 +357,13 @@ test('a Doubao TTS internal speech error is asked once more before audio, then k
   before = seen.length;
   await assert.rejects(doubao.run('tts', { text: 'Hello', voice: 'a' }, ctx), /55000000/);
   assert.equal(seen.length - before, 1);
+  /* what Doubao says is kept; a voice that is not this model's comes with the same code, and is told at once */
+  reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"code":55000000,"message":"backend busy"}\n');
+  await assert.rejects(doubao.run('tts', { text: 'Hello', voice: 'a' }, ctx), /55000000: backend busy\)\. Request: .*Try again shortly/);
+  reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"code":55000000,"message":"resource ID is mismatched with speaker related resource"}\n');
+  before = seen.length;
+  await assert.rejects(doubao.run('tts', { text: 'Hello', voice: 'a' }, ctx), /resource ID is mismatched.*does not speak this voice: choose another/);
+  assert.equal(seen.length - before, 1, 'the same answer every time: not asked again');
   /* any other refusal is told at once too */
   reply = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"code":45000001}\n');
   before = seen.length;
@@ -384,15 +371,122 @@ test('a Doubao TTS internal speech error is asked once more before audio, then k
   assert.equal(seen.length - before, 1);
 });
 
+test('Doubao TTS 3.0: its own voices through its own API, words timed; a voice of the other model is spoken by that model', async (t) => {
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const saved = { voice: process.env.OPENFILM_DOUBAO_VOICE_URL, tts: process.env.OPENFILM_DOUBAO_TTS_URL };
+  process.env.OPENFILM_DOUBAO_VOICE_URL = origin;
+  process.env.OPENFILM_DOUBAO_TTS_URL = origin + '/api/v3/tts/unidirectional';
+  const savedReply = reply;
+  const { internalErrorWaits, tts3Language } = await import('../../../plugins/doubao/doubao-tts.mjs');
+  const waits = internalErrorWaits.ms;
+  internalErrorWaits.ms = [1];
+  t.after(() => {
+    reply = savedReply;
+    internalErrorWaits.ms = waits;
+    for (const [name, value] of [['OPENFILM_DOUBAO_VOICE_URL', saved.voice], ['OPENFILM_DOUBAO_TTS_URL', saved.tts]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  });
+  const audio = Buffer.alloc(4800).toString('base64');
+  const jsonl = (...events) => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
+  const spoken = jsonl({ event: 'ready', session_id: 's1' }, { event: 'audio', audio },
+    { event: 'alignment', text: '你好', words: [{ word: '你', startTime: 0, endTime: 0.04, phonemes: [] }, { word: '好', startTime: 0.04, endTime: 0.09, phonemes: [] }] },
+    { event: 'final', is_final: true, reason: 'TTS_STREAM_FINAL_REASON_CLOSED' });
+  /* TTS 3.0 at /api/v3/text-to-speech/…, TTS 2.0 at its own address */
+  let tts3 = (_req, res) => res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(spoken);
+  reply = (req, res) => req.url.startsWith('/api/v3/text-to-speech/') ? tts3(req, res)
+    : res.writeHead(200, { 'Content-Type': 'application/json' }).end(`{"code":0,"data":"${audio}"}\n{"code":20000000}\n`);
+  const said = [];
+  const ctx = { key: 'speech-key', root: '', signal: AbortSignal.timeout(10_000), say: (m) => said.push(m), read: async () => new Uint8Array() };
+  const voice = 'multi_female_tuanzi_v3_uranus_bigtts';
+
+  let from = seen.length;
+  const made = await doubao.run('tts', { text: '你好', voice, language: 'zh-CN', out: 'hello' }, ctx);
+  const [call] = seen.slice(from);
+  assert.equal(call.url, `/api/v3/text-to-speech/${voice}/streaming`);
+  assert.equal(call.headers['x-api-key'], 'speech-key');
+  assert.ok(call.headers['x-request-id']);
+  assert.deepEqual(call.body, { text: '你好', model_id: 'doubao-seed-tts-3.0', language_code: 'zh',
+    output_format: { format: 'pcm', sample_rate: 24000 }, enable_subtitle: true });
+  assert.equal(made.files[0].path, 'assets/audio/vo/hello.wav');
+  assert.equal(made.index[0].dur, 0.1);
+  assert.deepEqual(made.index[0].words, [{ token: '你', start: 0, end: 0.04 }, { token: '好', start: 0.04, end: 0.09 }]);
+  assert.equal(made.receipt.model, 'seed-tts-3.0');
+  assert.equal(made.receipt.requestId, call.headers['x-request-id']);
+  assert.equal(made.receipt.notes, undefined);
+
+  /* each model speaks its own voices, and says when it was not the one asked */
+  from = seen.length;
+  const older = await doubao.run('tts', { text: 'Hello', voice: 'en_female_dacey_uranus_bigtts', out: 'older' }, { ...ctx, model: 'seed-tts-3.0' });
+  assert.equal(seen[from].url, '/api/v3/tts/unidirectional');
+  assert.equal(seen[from].headers['x-api-resource-id'], 'seed-tts-2.0');
+  assert.equal(older.receipt.model, 'seed-tts-2.0');
+  assert.deepEqual(older.receipt.notes, ['en_female_dacey_uranus_bigtts is a Doubao TTS 2.0 voice: spoken by Doubao TTS 2.0']);
+  const newer = await doubao.run('tts', { text: '你好', voice, out: 'newer' }, { ...ctx, model: 'seed-tts-2.0' });
+  assert.equal(newer.receipt.model, 'seed-tts-3.0');
+  assert.deepEqual(newer.receipt.notes, [`${voice} is a Doubao TTS 3.0 voice: spoken by Doubao TTS 3.0`]);
+
+  /* a language it speaks but does not time is asked without timings; one it does not know is left to its own guess */
+  assert.equal(tts3Language('pt-BR'), 'pt-BR');
+  assert.equal(tts3Language('en-US'), 'en');
+  assert.equal(tts3Language('zh-CN-x-sichuan'), 'zh-CN-x-sichuan');
+  assert.equal(tts3Language('tlh'), null);
+  from = seen.length;
+  await doubao.run('tts', { text: 'नमस्ते', voice, language: 'hi', out: 'hindi' }, ctx);
+  assert.equal(seen[from].body.language_code, 'hi');
+  assert.equal(seen[from].body.enable_subtitle, undefined);
+
+  /* its own guess is a language it cannot time: refused with timings, asked once more without them */
+  let refusals = 1;
+  tts3 = (_req, res) => refusals-- > 0
+    ? res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ event: 'error', error: { type: 'validation_error', code: 'invalid_parameters',
+      message: 'enable_subtitle is not supported for the detected language', param: 'enable_subtitle', request_id: 'r1' } }))
+    : res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(spoken);
+  from = seen.length;
+  await doubao.run('tts', { text: 'Habari', voice, out: 'guessed' }, ctx);
+  assert.equal(seen.length - from, 2);
+  assert.equal(seen[from].body.enable_subtitle, true);
+  assert.equal(seen[from].body.language_code, undefined);
+  assert.equal(seen[from + 1].body.enable_subtitle, undefined);
+
+  /* its internal error before any audio is asked once more; a voice it does not have is told at once */
+  let failures = 1;
+  tts3 = (_req, res) => res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' })
+    .end(failures-- > 0 ? jsonl({ event: 'error', error: { code: 'internal_error', message: 'busy' } }) : spoken);
+  from = seen.length;
+  assert.equal((await doubao.run('tts', { text: '你好', voice, out: 'again' }, ctx)).index[0].dur, 0.1);
+  assert.equal(seen.length - from, 2);
+  assert.match(said.join('\n'), /\(internal_error\): asking again/);
+  tts3 = (_req, res) => res.writeHead(500, { 'Content-Type': 'application/json' })
+    .end(JSON.stringify({ event: 'error', error: { type: 'server_error', code: 'internal_error', message: 'try later' } }));
+  from = seen.length;
+  await assert.rejects(doubao.run('tts', { text: '你好', voice }, ctx), /try later.*Request: /);
+  assert.equal(seen.length - from, 2);
+  tts3 = (_req, res) => res.writeHead(404, { 'Content-Type': 'application/json' })
+    .end(JSON.stringify({ event: 'error', error: { type: 'not_found_error', code: 'voice_not_found', message: 'voice not found' } }));
+  from = seen.length;
+  await assert.rejects(doubao.run('tts', { text: '你好', voice }, ctx), /404: voice not found/);
+  assert.equal(seen.length - from, 1);
+
+  /* a stream that stops before it says it is done is not a whole voice-over */
+  tts3 = (_req, res) => res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(jsonl({ event: 'ready' }, { event: 'audio', audio }));
+  await assert.rejects(doubao.run('tts', { text: '你好', voice }, ctx), /stopped before its end/);
+});
+
 /* the library's catalog (packages/openfilm/library/voices.json), made by the repository's scripts/library-voices.mjs from Doubao's tables */
-test('the shipped catalog contains the complete main and multilingual TTS 2.0 tables and real Vivi audio', async () => {
-  const { doubaoSampleUrl } = await import('../../../plugins/doubao/doubao-samples.mjs');
+test('the shipped catalog offers TTS 3.0\'s voices, with their recordings; TTS 2.0\'s are kept for dialogues and the films that have them', async () => {
+  const { doubaoSampleUrl, TTS3_SAMPLES } = await import('../../../plugins/doubao/doubao-samples.mjs');
+  const { isTts3Voice } = await import('../../../plugins/doubao/doubao-tts.mjs');
   const catalog = JSON.parse(readFileSync(new URL('../../../packages/openfilm/library/voices.json', import.meta.url), 'utf8'));
   const provider = catalog.providers.find((p) => p.id === 'doubao');
   assert.equal(provider.name, 'Doubao');
-  assert.deepEqual(provider.models.map((m) => m.id), ['seed-tts-2.0']);
+  assert.deepEqual(provider.models.map((m) => m.id), ['seed-tts-3.0']);
   const voices = catalog.voices.filter((v) => v.provider === 'doubao');
-  assert.ok(voices.length >= 473);
+  const newest = voices.filter((v) => isTts3Voice(v.id));
+  assert.ok(newest.length >= 67 && voices.length >= 473 + newest.length);
+  assert.ok(voices.every((v) => Boolean(v.legacy) === !isTts3Voice(v.id)), 'every voice but TTS 3.0\'s is marked legacy');
+  assert.ok(voices.slice(0, newest.length).every((v) => isTts3Voice(v.id)), 'the first voice in Chinese and English is a TTS 3.0 voice');
+  assert.ok(newest.every((v) => v.sampleSource?.startsWith(TTS3_SAMPLES) && v.dialogue === false), 'heard from its own list; no pair for the podcast model');
   assert.equal(new Set(voices.map((v) => v.id)).size, voices.length);
   assert.ok(voices.some((v) => v.language === 'ja') && voices.some((v) => v.language === 'fr'));
   assert.ok(voices.every((v) => v.language), 'Mexican Spanish and Filipino IDs have normalized language tags too');

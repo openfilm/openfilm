@@ -35,11 +35,11 @@ test('the new sound\'s name: the file\'s and the voice\'s, no dot or folder, and
 test('how a voice is changed: the person\'s own key for a service that does it first, then OpenFilm\'s credits when offered', () => {
   const provider = (id: string, sts: string[], source: 'file' | null = 'file') => ({ id, source, verbs: sts.length ? ['sts'] : ['tts'], models: sts.length ? { sts: sts.map((m) => ({ id: m, name: m })) } : {} });
   const state = (...providers: ReturnType<typeof provider>[]) => ({ providers }) as never;
-  assert.deepEqual(voiceChangeWay(state(provider('openfilm', ['elevenlabs/eleven_multilingual_sts_v2']), provider('elevenlabs', ['eleven_multilingual_sts_v2']))),
-    { via: 'elevenlabs', model: 'eleven_multilingual_sts_v2', maker: 'elevenlabs' });
-  assert.deepEqual(voiceChangeWay(state(provider('openfilm', ['elevenlabs/eleven_multilingual_sts_v2']), provider('elevenlabs', ['eleven_multilingual_sts_v2'], null))),
-    { via: 'openfilm', model: 'elevenlabs/eleven_multilingual_sts_v2', maker: 'elevenlabs' });
-  assert.equal(voiceChangeWay(state(provider('openfilm', []), provider('elevenlabs', ['eleven_multilingual_sts_v2'], null))), null);
+  assert.deepEqual(voiceChangeWay(state(provider('openfilm', ['elevenlabs/eleven_voice_changer_v2']), provider('elevenlabs', ['eleven_voice_changer_v2']))),
+    { via: 'elevenlabs', model: 'eleven_voice_changer_v2', maker: 'elevenlabs' });
+  assert.deepEqual(voiceChangeWay(state(provider('openfilm', ['elevenlabs/eleven_voice_changer_v2']), provider('elevenlabs', ['eleven_voice_changer_v2'], null))),
+    { via: 'openfilm', model: 'elevenlabs/eleven_voice_changer_v2', maker: 'elevenlabs' });
+  assert.equal(voiceChangeWay(state(provider('openfilm', []), provider('elevenlabs', ['eleven_voice_changer_v2'], null))), null);
   assert.equal(voiceChangeWay(null), null);
 });
 

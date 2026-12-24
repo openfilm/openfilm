@@ -12,6 +12,7 @@
  * Enter or its "+" puts it in the film where the try showed it; a drag puts it where it is let go. A star keeps
  * it among the favorites, for every project.
  */
+import { BIN_DAYS } from '@/lib/library-binned';
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { createPortal, flushSync } from 'react-dom';
@@ -685,11 +686,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(pack.path) },
       /* shared as it is: the Community's own kind of pack */
       { id: 'share', label: t('assetDrawer.sharePackOne'), icon: <Upload size={14} />, onSelect: () => askShare([pack.path]) },
-      { id: 'delete', label: t('assetDrawer.deletePack'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(pack.path) },
+      { id: 'delete', label: t('libraryPage.trash'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(pack.path) },
     ];
   })() : line.kind === 'view' && line.key.startsWith(OWN_LINE) ? [
     { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(`${OWN_PACKS}/${line.key.slice(OWN_LINE.length)}`) },
-    { id: 'delete', label: t('assetDrawer.deletePart'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(`${OWN_PACKS}/${line.key.slice(OWN_LINE.length)}`) },
+    { id: 'delete', label: t('libraryPage.trash'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(`${OWN_PACKS}/${line.key.slice(OWN_LINE.length)}`) },
   ] : line.kind === 'folder' ? [
     ...(studioHost?.conversations ? [{ id: 'library', label: t('assetDrawer.manageInLibrary'), icon: <LibraryBig size={14} />, onSelect: () => sideHistory.open({ page: 'library', place: line.key, at: '' }) }] : []),
     { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(line.key) },
@@ -1019,7 +1020,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const open = !folded[`${cat}:${node.key}`];
     /* what it holds is shown: it, or a line under it */
     const shown = Boolean(node.on) || node.children.some((c) => c.on);
-    /* lit while open with what it holds shown (as CapCut's): a click on it opens it and shows it, another folds it and
+    /* lit while open with what it holds shown: a click on it opens it and shows it, another folds it and
        its light goes */
     const lit = open && shown;
     const whole = Boolean(node.onPick);
@@ -1028,7 +1029,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <button type="button" aria-expanded={node.children.length ? open : undefined} aria-pressed={whole ? Boolean(node.on) : undefined} title={node.name}
           onClick={() => {
             if (!node.children?.length) { node.onPick?.(); return; }
-            /* the whole line (as CapCut's): open and showing what is its own, it folds; else it opens and shows it (a
+            /* the whole line: open and showing what is its own, it folds; else it opens and shows it (a
                pack all of it, even with a part of it shown; a section its first line, unless one of its lines is) */
             const own = node.onPick ? Boolean(node.on) : shown;
             if (open && own) { fold(node.key, true); return; }
@@ -1164,7 +1165,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             {notice ? <div role="status" className="rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]" onClick={() => setNotice('')}>{notice}</div> : null}
             <ConfirmDialog open={Boolean(gone)} danger={!gone?.link}
               title={gone?.link ? t('resourceCenter.removeLink') : t('media.deleteFolderTitle').replace('{name}', gone?.name ?? '')}
-              description={gone?.link ? t('resourceCenter.removeLinkHint') : t('assets.deleteConfirm')}
+              description={gone?.link ? t('resourceCenter.removeLinkHint') : t('libraryPage.goesToBin').replace('{n}', String(BIN_DAYS))}
               confirmLabel={gone?.link ? t('resourceCenter.removeLink') : t('assets.delete')} cancelLabel={t('confirm.cancel')}
               onCancel={() => setGone(null)}
               onConfirm={() => { const line = gone; setGone(null); if (line) void savedActions.remove(line.key).then((result) => { if (result === 'ok' && current.key === line.key) pickLine(head.find((l) => l.kind === 'project')!); }); }} />

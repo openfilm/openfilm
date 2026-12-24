@@ -408,6 +408,17 @@ export function planTransition(model: EditModel, facts: FactsOf, kind: Transitio
     if (off) return off;
     cut = { a: there.a, b: there.b };
   }
+  /* a dip there already: asked for again it is made this long, else it goes first, its white page with it */
+  const dip = cut.a && cut.b && !there
+    ? findTransitions(model, facts).find((x) => (x.kind === 'dip-black' || x.kind === 'dip-white') && x.a === cut.a && x.b === cut.b) : undefined;
+  if (dip?.kind === kind) return planResizeTransition(model, facts, dip, durationMs, opts);
+  if (dip) {
+    const white = dip.white ? findInDraft(d, dip.white) : null;
+    if (white?.track.locked) return { error: 'locked' };
+    if (white) white.track.clips = white.track.clips.filter((c) => c.id !== white.clip.id);
+    for (const c of atEdge(d, model, dip.a, 'out', opts)) setFade(fades, facts, c, 'out', 0);
+    for (const c of atEdge(d, model, dip.b, 'in', opts)) setFade(fades, facts, c, 'in', 0);
+  }
   const a = cut.a ? findInDraft(d, cut.a) : null;
   const b = cut.b ? findInDraft(d, cut.b) : null;
   if (!a && !b) return { error: 'none' };

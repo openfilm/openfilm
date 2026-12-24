@@ -1,5 +1,5 @@
 /**
- * The desktop window's search (the sidebar's Search, ⌘K): a window in the middle of the page over everything, with the
+ * The desktop window's search (⌘K): a window in the middle of the page over everything, with the
  * person's projects, their conversations and what can be done (a new chat, a new project, the sidebar's pages) in one
  * list. Typed words narrow it; its kinds (all, projects, chats, actions) are pills under the field, ← → between them
  * while nothing is typed; ↑ ↓ pick a line, Enter opens it, Esc closes.

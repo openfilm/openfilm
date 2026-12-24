@@ -201,6 +201,14 @@ function paint(node, html) {
   markup.set(node, html);
 }
 
+// The host keeps the order in each changed list. Reuse rows that did
+// not change and keep an existing icon unless the new row sets or clears it.
+function patchRows(rows, updates, key) {
+  if (!updates) return rows;
+  const previous = new Map(rows.map((row) => [row[key], row]));
+  return updates.map((item) => typeof item === 'string' ? previous.get(item) : { ...previous.get(item[key]), ...item });
+}
+
 /** A bookmark's name on its tile: its title's first part (the site's name, before " | ", " - " or ": "), else its host. */
 const shortName = (mark) => {
   const first = String(mark.title ?? '').split(/\s+[|\-–—·]\s+|:\s+/)[0].trim();
@@ -222,7 +230,7 @@ export default class OpenFilmBrowser extends HTMLElement {
   constructor() {
     super();
     this.native = globalThis.openfilmNative?.browser ?? null;
-    this.shown = { active: null, tabs: [], downloads: [] };
+    this.shown = { active: null, tabs: [], downloads: [], bookmarks: [] };
     this.placedAs = '';
     this.attachShadow({ mode: 'open' }).innerHTML = `<style>${STYLE}</style><div class="frame"><div class="tabs" role="tablist"></div><div class="bar"></div><div class="agent" role="status"></div><div class="room"></div><div class="downloads"></div></div>`;
   }
@@ -253,16 +261,18 @@ export default class OpenFilmBrowser extends HTMLElement {
     /* the app tells a page only of its own project's tabs (src/main.mjs `tell`): a timeline's page, kept in the
        project's (lib/page-front) with an id of its own, shows the project's tabs as they change too */
     const connection = this.connection = {};
+    this.drawnWords = null;
     let received = false;
+    const receive = (next) => {
+      if (connection !== this.connection) return;
+      received = true;
+      this.queueState(next);
+    };
     this.stops = [
-      this.native.onState((next) => {
-        if (connection !== this.connection) return;
-        received = true;
-        this.queueState(next);
-      }),
+      this.native.onUpdates ? this.native.onUpdates(receive) : this.native.onState(receive),
       this.native.onFocusAddress(() => { this.field.focus(); this.field.select(); }),
     ];
-    void this.native.state().then((next) => {
+    if (!this.native.onUpdates) void this.native.state().then((next) => {
       if (!received && connection === this.connection) this.take(next);
     }, () => {});
     this.watching = true;
@@ -294,6 +304,7 @@ export default class OpenFilmBrowser extends HTMLElement {
     this.resize?.disconnect();
     cancelAnimationFrame(this.nextFrame);
     clearTimeout(this.safety);
+    clearTimeout(this.focusTimer);
     this.nextFrame = undefined;
     window.removeEventListener('scroll', this.requestCheck, true);
     document.removeEventListener('visibilitychange', this.requestCheck);
@@ -336,7 +347,11 @@ export default class OpenFilmBrowser extends HTMLElement {
     void this.native.go(this.shown.active, text);
     this.field.blur();
     /* the keyboard goes to the page once it is there */
-    setTimeout(() => { if (this.shadowRoot.activeElement !== this.field) void this.native.focus(); }, 400);
+    const id = this.shown.active;
+    clearTimeout(this.focusTimer);
+    this.focusTimer = setTimeout(() => {
+      if (this.shown.active === id && this.shadowRoot.activeElement !== this.field) void this.native.focus();
+    }, 400);
   };
 
   onFieldKey = (event) => {
@@ -345,9 +360,19 @@ export default class OpenFilmBrowser extends HTMLElement {
     this.drawAddress();
   };
 
-  /** Snapshots are complete. Keep the newest progress update for the next paint.
+  /** Merge against the last message, including changes waiting for the next paint.
       Switching tabs, including the address field of a new tab, stays synchronous. */
   queueState(next) {
+    if (next?.partial) {
+      const base = this.pendingState ?? this.shown;
+      if (base.projectId !== next.projectId) return;
+      next = {
+        projectId: next.projectId, active: next.active,
+        tabs: patchRows(base.tabs, next.tabs, 'id'),
+        bookmarks: patchRows(base.bookmarks, next.bookmarks, 'url'),
+        downloads: next.downloads ?? base.downloads,
+      };
+    }
     if (!next || !Array.isArray(next.tabs)) return;
     if (next.active !== this.shown.active || !this.shown.tabs.length) {
       cancelAnimationFrame(this.stateFrame);
@@ -367,12 +392,12 @@ export default class OpenFilmBrowser extends HTMLElement {
   /** The tabs as the app tells them. */
   take(next) {
     if (!next || !Array.isArray(next.tabs)) return;
-    const was = this.shown.active;
+    const previous = this.shown;
     this.shown = next;
-    this.draw();
+    this.draw(previous);
     /* a new tab in front, one shown here: the keyboard to its address field, as a browser's new tab has it */
     const tab = this.tab;
-    if (tab && tab.id !== was && tab.address.state === 'none' && !tab.loading && !tab.failed && this.checkVisibility?.({ visibilityProperty: true }) !== false) this.field.focus();
+    if (tab && tab.id !== previous.active && tab.address.state === 'none' && !tab.loading && !tab.failed && this.checkVisibility?.({ visibilityProperty: true }) !== false) this.field.focus();
   }
 
   drawAddress() {
@@ -385,7 +410,7 @@ export default class OpenFilmBrowser extends HTMLElement {
     if (this.shadowRoot.activeElement !== this.field) this.field.value = this.tab?.failed?.address ?? address.text;
   }
 
-  drawTabs(strip, words) {
+  drawTabs(strip, words, previous) {
     const remaining = new Map([...strip.querySelectorAll('.tab')].map((el) => [el.dataset.tab, el]));
     let position = strip.firstElementChild;
     for (const tab of this.shown.tabs) {
@@ -406,6 +431,7 @@ export default class OpenFilmBrowser extends HTMLElement {
       position = el.nextElementSibling;
       const active = String(tab.id === this.shown.active);
       if (el.getAttribute('aria-selected') !== active) el.setAttribute('aria-selected', active);
+      if (previous?.tabs.includes(tab)) continue;
       if (el.title !== tab.address.text) el.title = tab.address.text;
       const title = el.children[1], text = tab.title || tab.address.host || words.untitled;
       if (title.textContent !== text) title.textContent = text;
@@ -425,13 +451,22 @@ export default class OpenFilmBrowser extends HTMLElement {
     if (add.title !== words.newTab) { add.title = words.newTab; add.setAttribute('aria-label', words.newTab); }
   }
 
-  draw() {
+  draw(previous) {
     const root = this.shadowRoot;
     const w = this.words;
+    if (w !== this.drawnWords) previous = null;
+    this.drawnWords = w;
+    if (previous?.downloads !== this.shown.downloads) this.drawDownloads(w);
     const tab = this.tab;
     /* the tabs, one alone too: each closes there (a page an agent opened is the person's to close, 2026-12-04); the
        last one closed leaves the room's start, where an address typed opens another */
-    this.drawTabs(root.querySelector('.tabs'), w);
+    if (previous?.tabs !== this.shown.tabs || previous.active !== this.shown.active) {
+      this.drawTabs(root.querySelector('.tabs'), w, previous);
+    }
+    // A background title or a download tick cannot change the active
+    // controls. In particular avoid building the entire bookmark HTML.
+    if (previous && previous.active === this.shown.active && previous.bookmarks === this.shown.bookmarks
+      && previous.tabs.find((t) => t.id === previous.active) === tab) return;
     const [back, forward, reload] = root.querySelectorAll('.bar > button');
     back.disabled = !tab?.back;
     forward.disabled = !tab?.forward;
@@ -499,7 +534,10 @@ export default class OpenFilmBrowser extends HTMLElement {
       };
       if (img.complete) look(); else { img.addEventListener('load', look, { once: true }); img.addEventListener('error', look, { once: true }); }
     }
-    paint(root.querySelector('.downloads'), this.shown.downloads.slice(-3).map((d) => {
+  }
+
+  drawDownloads(w) {
+    paint(this.shadowRoot.querySelector('.downloads'), this.shown.downloads.slice(-3).map((d) => {
       const said = d.state === 'completed' ? `${escape(w.done)}${d.path ? `<button data-do="reveal" data-path="${escape(d.path)}">${escape(w.showFile)}</button>` : ''}`
         : d.state === 'progressing' ? (d.total > 0 ? `${Math.round((100 * d.received) / d.total)}%` : '…') : escape(w.failed);
       return `<span>${escape(d.name)} · ${said}</span>`;
@@ -534,7 +572,10 @@ export default class OpenFilmBrowser extends HTMLElement {
     const room = this.shadowRoot.querySelector('.room');
     const r = room.getBoundingClientRect();
     const visible = this.isConnected && r.width >= 40 && r.height >= 40 && getComputedStyle(this).visibility !== 'hidden';
-    this.place(visible && !this.covered(r) ? { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } : null);
+    // Round shared edges, including at fractional display scales. Rounding
+    // the origin and size separately can put a pixel over the next pane.
+    const x = Math.round(r.left), y = Math.round(r.top);
+    this.place(visible && !this.covered(r) ? { x, y, width: Math.round(r.right) - x, height: Math.round(r.bottom) - y } : null);
     this.safety = setTimeout(this.requestCheck, visible ? 400 : 900);
   };
 

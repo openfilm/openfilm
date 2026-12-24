@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LibraryItem } from 'openfilm/studio';
-import { cutTrack, cutsOf, isFilterLayer, isLibraryEffect, isLibrarySticker, isTextClip, lookOf, onCut, placedGroup, withLook, withRootVars } from './library-clips.ts';
+import { cutTrack, cutsOf, filterNamed, isFilterLayer, isLibraryEffect, isLibrarySticker, isTextClip, lookOf, onCut, placedGroup, withLook, withRootVars } from './library-clips.ts';
 import { gradeFilter } from './grade.ts';
 
 const look: LibraryItem = { id: 'filters/bw', cat: 'filter', group: 'mono', name: { en: 'Black and white' }, kind: 'look', filter: 'grayscale(1)' };
@@ -59,9 +59,11 @@ test('a template\'s clip with a place of its own is laid out for the picture, wi
 
 test('a filter on a track of its own is its layer page under the filter\'s name; an effect its own page', () => {
   assert.equal(isFilterLayer('saved/openfilm/filters-warm-film/layer.html#t=0,3'), true);
+  assert.equal(isFilterLayer('saved/openfilm/community-v1-filter-warm-film-v1-15d862f2/layer.html#t=0,3'), true);
   assert.equal(isFilterLayer('saved/openfilm/filters-warm-film/other.html'), false);
   assert.equal(isFilterLayer('saved/openfilm/effects-grain/grain.html'), false);
   assert.equal(isLibraryEffect('saved/openfilm/effects-grain/grain.html#t=0,4'), true);
+  assert.equal(isLibraryEffect('saved/openfilm/community-v1-effect-confetti-v1-0a1b/confetti.html'), true);
 });
 
 test('a sticker of the Community\'s is a sticker, as OpenFilm\'s own were; a text template or an effect is not', () => {
@@ -70,4 +72,17 @@ test('a sticker of the Community\'s is a sticker, as OpenFilm\'s own were; a tex
   assert.equal(isLibrarySticker('saved/openfilm/community-v1-text-lower-block-v1-c5a7665d/lower-block.html'), false);
   assert.equal(isLibrarySticker('saved/openfilm/community-v1-effect-confetti-v1-0a1b/confetti.html'), false);
   assert.equal(isLibrarySticker('stickers/heart.png'), false);
+});
+
+test('a filter in a film is found in the library by its place there, its name, and once the library has a later version', () => {
+  const rev = 'e0cc43b94f8ace2a8f28d455cb4e3f346af1b5d2ef31fd87f913bb34cd534945';
+  const warm = { id: `community/v1/filter/warm-film-v2-${rev}`, cid: 'filter/warm-film', grade: {} };
+  const older = { id: `community/v1/filter/warm-film-v1-${rev}`, cid: 'filter/warm-film', grade: {} };
+  const items = [{ id: 'community/v1/effect/warm-film-v1-0a1b2c3d', cid: 'effect/warm-film' }, warm, older];
+  assert.equal(filterNamed(older.id, items), older, 'the very one');
+  assert.equal(filterNamed(`community/v1/filter/warm-film-v3-${rev}`, items), warm, 'another version of it');
+  assert.equal(filterNamed('filter/warm-film', items), warm, 'its name in the Community');
+  assert.equal(filterNamed('filters/warm-film', items), warm, 'OpenFilm\'s own of before');
+  assert.equal(filterNamed(`community-v1-filter-warm-film-v1-${rev}`, items), warm, 'a file of the film named after its place');
+  assert.equal(filterNamed('filter/warm', items), null);
 });

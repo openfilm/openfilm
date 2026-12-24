@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "keling",
+  "description": "Make clips with Kling's mainland China site: the agent turns words or pictures into shots on your own account and credits.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/keling",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 123,
+      "icon": "plug",
+      "title": {
+        "en": "Kling AI China",
+        "zh-CN": "可灵",
+        "ja": "Kling AI（中国版）",
+        "ko": "Kling AI 중국판",
+        "es": "Kling AI China"
+      },
+      "summary": {
+        "en": "Make clips with Kling's mainland China site: the agent turns words or pictures into shots on your own account and credits.",
+        "zh-CN": "用可灵做视频：智能体用你的可灵账号把文字或图片做成镜头，花你自己的灵感值。",
+        "ja": "Kling の中国本土向けサイトで動画を生成：言葉や画像からショットを作ります。使うのはあなたのアカウントとクレジットです。",
+        "ko": "Kling 중국 본토 사이트로 영상 만들기: 글이나 이미지로 샷을 만듭니다. 내 계정과 크레딧을 씁니다.",
+        "es": "Crea clips en el sitio de Kling para China continental: el agente convierte texto o imágenes en planos con tu cuenta y tus créditos."
+      },
+      "details": {
+        "en": "When to use it: your Kling account is on klingai.com, the site for mainland China. For an account on kling.ai, use Kling AI.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Use Kling to turn this cover into a 5-second shot that slowly pushes in\". Generating uses your Kling credits; the agent asks you before each one. If the sign-in page says it does not know OpenFilm, wait a few minutes and connect again.",
+        "zh-CN": "什么时候用：你有可灵的会员或灵感值，想用它给片子做镜头。用的是国内站 klingai.com 的账号；国际站 kling.ai 的账号请连 Kling AI。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用可灵把这张封面图做成 5 秒的镜头，慢慢推近」。生成会用你的灵感值，每次之前智能体都会先问你。登录页要是说不认识这个应用，等几分钟再连一次。",
+        "ja": "使うとき：中国本土向けの klingai.com に Kling のアカウントがあるとき。kling.ai のアカウントなら Kling AI を使ってください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Kling でこのカバー画像を、ゆっくり寄る 5 秒のショットにして」。生成にはあなたのクレジットを使い、毎回その前に確認されます。サインイン画面で OpenFilm を認識しないと出たら、数分待ってからもう一度接続してください。",
+        "ko": "언제: Kling 계정이 중국 본토용 사이트 klingai.com에 있을 때. kling.ai 계정이면 Kling AI를 쓰세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Kling으로 이 표지 이미지를 천천히 다가가는 5초짜리 샷으로 만들어 줘\". 생성에는 내 크레딧이 쓰이며, 매번 먼저 묻습니다. 로그인 페이지에서 OpenFilm을 모른다고 하면 몇 분 뒤에 다시 연결하세요.",
+        "es": "Cuándo: tu cuenta de Kling está en klingai.com, el sitio para China continental. Si es de kling.ai, usa Kling AI.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Usa Kling para convertir esta portada en un plano de 5 segundos que se acerca despacio». Generar gasta tus créditos; el agente te pregunta antes de cada uno. Si la página de inicio de sesión no reconoce OpenFilm, espera unos minutos y conecta de nuevo."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用可灵把这张封面图做成 5 秒的镜头，慢慢推近",
+            "does": "用这张图生成视频，好了就放进片子。"
+          },
+          {
+            "say": "我可灵还剩多少灵感值？够做十个镜头吗",
+            "does": "查你的余额，按每个镜头的用量算给你看。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Use Kling to turn this cover into a 5-second shot that slowly pushes in",
+            "does": "Makes a clip from the picture and puts it in the film when it is done."
+          },
+          {
+            "say": "How many Kling credits do I have left? Enough for ten shots?",
+            "does": "Reads your balance and works it out with you."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Kling でこのカバー画像を、ゆっくり寄る 5 秒のショットにして",
+            "does": "画像から動画を作り、できたら作品に入れます。"
+          },
+          {
+            "say": "Kling のクレジットはあとどれくらい？ 10 ショット分ある？",
+            "does": "残高を読み、足りるか計算します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Kling으로 이 표지 이미지를 천천히 다가가는 5초짜리 샷으로 만들어 줘",
+            "does": "이미지로 영상을 만들고, 다 되면 영상에 넣습니다."
+          },
+          {
+            "say": "Kling 크레딧이 얼마나 남았어? 샷 열 개는 될까?",
+            "does": "잔액을 읽고 충분한지 계산해 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Usa Kling para convertir esta portada en un plano de 5 segundos que se acerca despacio",
+            "does": "Crea un clip con la imagen y lo pone en el vídeo cuando está listo."
+          },
+          {
+            "say": "¿Cuántos créditos de Kling me quedan? ¿Dan para diez planos?",
+            "does": "Lee tu saldo y lo calcula contigo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "文字做视频",
+              "text": "说清楚要什么镜头就行。"
+            },
+            {
+              "icon": "image",
+              "title": "图片做视频",
+              "text": "让一张图动起来。"
+            },
+            {
+              "icon": "film",
+              "title": "放进片子",
+              "text": "做好的镜头直接用。"
+            },
+            {
+              "icon": "gauge",
+              "title": "你的灵感值",
+              "text": "随时查还剩多少。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Words to video",
+              "text": "Say the shot you want."
+            },
+            {
+              "icon": "image",
+              "title": "Picture to video",
+              "text": "Bring a still to life."
+            },
+            {
+              "icon": "film",
+              "title": "Into the film",
+              "text": "Finished shots, ready to use."
+            },
+            {
+              "icon": "gauge",
+              "title": "Your credits",
+              "text": "Check what is left any time."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "言葉から動画",
+              "text": "ほしいショットを言うだけ。"
+            },
+            {
+              "icon": "image",
+              "title": "画像から動画",
+              "text": "1 枚の画を動かします。"
+            },
+            {
+              "icon": "film",
+              "title": "作品へ",
+              "text": "できたショットをすぐ使用。"
+            },
+            {
+              "icon": "gauge",
+              "title": "あなたのクレジット",
+              "text": "残りをいつでも確認。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "글로 영상",
+              "text": "원하는 샷을 말하면 됩니다."
+            },
+            {
+              "icon": "image",
+              "title": "이미지로 영상",
+              "text": "그림 한 장을 움직이게."
+            },
+            {
+              "icon": "film",
+              "title": "영상 속으로",
+              "text": "완성된 샷을 바로 사용."
+            },
+            {
+              "icon": "gauge",
+              "title": "내 크레딧",
+              "text": "남은 양을 언제든 확인."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "De texto a vídeo",
+              "text": "Di qué plano quieres."
+            },
+            {
+              "icon": "image",
+              "title": "De imagen a vídeo",
+              "text": "Da vida a una imagen."
+            },
+            {
+              "icon": "film",
+              "title": "Al vídeo",
+              "text": "Planos listos para usar."
+            },
+            {
+              "icon": "gauge",
+              "title": "Tus créditos",
+              "text": "Mira cuántos quedan."
+            }
+          ]
+        }
+      },
+      "about": "makes clips on the person's klingai.com account with their credits, and reads the balance; mainland China accounts (Kling's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make shots with Kling in China",
+        "zh-CN": "用可灵做镜头的创作者",
+        "ja": "中国で Kling を使うクリエイター",
+        "ko": "중국에서 Kling을 쓰는 크리에이터",
+        "es": "Creadores que usan Kling en China"
+      },
+      "on": false
+    }
+  }
+}

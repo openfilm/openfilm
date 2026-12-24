@@ -2,14 +2,15 @@
 // @ts-check
 /**
  * The library's voices (library/voices.json): the ready-made voices of the voice-over services OpenFilm offers
- * (ElevenLabs Eleven v4, Inworld TTS-2, Cartesia Sonic 3.6, Doubao TTS 2.0), as each service lists them, each with its
+ * (ElevenLabs Eleven v4, Inworld TTS-2, Cartesia Sonic 3.6, Doubao TTS 3.0), as each service lists them, each with its
  * service's own sample, or an AAC preview synthesized in the same voice.
  *
  *   ELEVENLABS_API_KEY=… INWORLD_API_KEY=… CARTESIA_API_KEY=… node scripts/library-voices.mjs [--make-samples]
  *   DOUBAO_SPEECH_API_KEY=… node scripts/library-voices.mjs --provider=doubao [--make-samples]
  *
- * Listing voices and samples is free. Existing previews are reused. ElevenLabs, Inworld, and Cartesia keep their
- * current catalog entries when no key is set.
+ * Listing voices and samples is free. ElevenLabs, Inworld, and Cartesia keep their current catalog entries when no key is
+ * set. A voice the library already had keeps its sample, which is published; the samples of the new ones are left in
+ * library/voices/, to upload (packages/openfilm/scripts/library-publish.mjs).
  *
  *   ElevenLabs  its own voices (premade), every voice its Voice Library features, and the most used of the library in
  *               each language (its twenty thousand are too many to browse): only those billed at its usual rate,
@@ -17,20 +18,22 @@
  *   Inworld     all its own voices
  *   Cartesia    all its public voices; a voice it gives no sample of has one made with `--make-samples` (Sonic 3.6
  *               says LINES in its language, a few cents for them all), else none
- *   Doubao      both official TTS 2.0 tables, including multilingual voices, without credentials. Official recordings
- *               come from the provider's CDN. With `--make-samples`, voices without a recording speak one sentence.
+ *   Doubao      TTS 3.0's voice list, without credentials, with its official recordings. With `--make-samples`, a voice
+ *               without one speaks one sentence. TTS 2.0's voices stay as they were, `legacy`: no list of voices offers
+ *               them, but the podcast model speaks them in a dialogue (it does not speak TTS 3.0's) and films made with
+ *               them name them.
  *
  * `featured`: the service picked it (ElevenLabs' own voices and the ones its library features); `uses`: how much it is
  * used, where the service says (ElevenLabs: characters spoken in a year), to list the most used first; `dialogue: false`:
- * Doubao's podcast model refuses it (doubao-dialogue.mjs DIALOGUE_REFUSED), so it makes no pair.
+ * Doubao's podcast model refuses it (doubao-dialogue.mjs DIALOGUE_REFUSED) or does not list it (TTS 3.0's voices: its
+ * speakers are its own, TTS 2.0's and cloned voices), so it makes no pair.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { doubaoVoices } from '../plugins/doubao/scripts/doubao-voices.mjs';
-import { doubaoTts } from '../plugins/doubao/doubao-tts.mjs';
-import { DIALOGUE_REFUSED } from '../plugins/doubao/doubao-dialogue.mjs';
+import { doubaoTts, isTts3Voice } from '../plugins/doubao/doubao-tts.mjs';
 import { tempPath, writeAtomic } from '../packages/openfilm/studio/server/atomic.mjs';
 
 const LIBRARY = fileURLToPath(new URL('../packages/openfilm/library/', import.meta.url));
@@ -41,7 +44,7 @@ const SAMPLE_SECONDS = 15;
 /**
  * @typedef {{ provider: string, id: string, name: string, description: string | null, gender: 'm' | 'f' | 'n' | null,
  *   age: 'young' | 'middle' | 'old' | null, language: string | null, accent: string | null, tags: string[], sample: string | null,
- *   featured: boolean, uses: number | null, sampleSource?: string | null, dialogue?: false }} Voice
+ *   featured: boolean, uses: number | null, sampleSource?: string | null, dialogue?: false, legacy?: true }} Voice
  * @typedef {{ voice: Voice, fetch: () => Promise<Uint8Array | null> }} Found
  */
 
@@ -50,7 +53,7 @@ const PROVIDERS = [
   { id: 'elevenlabs', name: 'ElevenLabs', models: [{ id: 'eleven_v4', name: 'Eleven v4' }, { id: 'eleven_v4_turbo', name: 'Eleven v4 Turbo' }] },
   { id: 'inworld', name: 'Inworld', models: [{ id: 'inworld-tts-2', name: 'TTS-2' }, { id: 'inworld-tts-2-flash', name: 'TTS-2 Flash' }] },
   { id: 'cartesia', name: 'Cartesia', models: [{ id: 'sonic-3.6', name: 'Sonic 3.6' }] },
-  { id: 'doubao', name: 'Doubao', models: [{ id: 'seed-tts-2.0', name: 'Doubao TTS 2.0' }] },
+  { id: 'doubao', name: 'Doubao', models: [{ id: 'seed-tts-3.0', name: 'Doubao TTS 3.0' }] },
 ];
 
 const sleep = (/** @type {number} */ ms) => new Promise((done) => setTimeout(done, ms));
@@ -232,11 +235,13 @@ function small(raw, out) {
   }
 }
 
-/** Reuse existing AAC previews and synthesize only voices with no public recording. @param {Voice[]} previous */
+/** TTS 3.0's voices, those without a public recording heard in a preview, then the older ones as they were. @param {Voice[]} previous */
 async function doubao(previous) {
+  /** @type {Voice[]} */
   const voices = await doubaoVoices();
-  /* the ones its podcast model refuses take no part in a dialogue (a pair of two voices) */
-  for (const voice of voices) if (DIALOGUE_REFUSED.has(voice.id)) voice.dialogue = false;
+  /* its podcast model lists none of them: they take no part in a dialogue (a pair of two voices) */
+  for (const voice of voices) voice.dialogue = false;
+  const older = previous.filter((v) => !isTts3Voice(v.id)).map((v) => ({ ...v, legacy: /** @type {const} */ (true) }));
   const key = MAKE_SAMPLES ? process.env.DOUBAO_SPEECH_API_KEY : undefined;
   const kept = new Map(previous.map((v) => [v.id, v.sample]));
   const official = voices.filter((v) => v.sampleSource).length;
@@ -246,12 +251,12 @@ async function doubao(previous) {
     if (kept.get(voice.id) === rel || existsSync(join(LIBRARY, rel))) voice.sample = rel;
     return !voice.sample;
   });
-  console.log(`Doubao: ${voices.length} voices, ${official} official samples, ${missing.length} without a preview`);
+  console.log(`Doubao: ${voices.length} voices, ${official} official samples, ${missing.length} without a preview; ${older.length} older ones kept for dialogues`);
   if (MAKE_SAMPLES && !key && missing.length) {
     console.warn('Doubao needs DOUBAO_SPEECH_API_KEY to make the missing previews.');
     process.exitCode = 1;
   }
-  if (!key || !missing.length) return voices;
+  if (!key || !missing.length) return [...voices, ...older];
 
   mkdirSync(join(LIBRARY, 'voices', 'doubao'), { recursive: true });
   let next = 0;
@@ -264,7 +269,7 @@ async function doubao(previous) {
       const rel = `voices/doubao/${fileName(voice.id)}.m4a`;
       try {
         const result = await doubaoTts({ text: sentence, voice: voice.id, language, out: 'preview' }, {
-          key, model: 'seed-tts-2.0', root: '', signal: AbortSignal.timeout(30_000), say: () => {},
+          key, model: 'seed-tts-3.0', root: '', signal: AbortSignal.timeout(30_000), say: () => {},
         });
         const sample = result.files[0];
         if (!sample || !('bytes' in sample) || !sample.bytes?.length) throw new Error('No preview audio returned.');
@@ -278,18 +283,22 @@ async function doubao(previous) {
   }));
   console.log(`Doubao: made ${made} of ${missing.length} missing previews`);
   if (made < missing.length) process.exitCode = 1;
-  return voices;
+  return [...voices, ...older];
 }
 
 const before = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')) : { voices: [] };
 const previousDoubao = /** @type {Voice[]} */ (before.voices).filter((v) => v.provider === 'doubao');
+/** Doubao's voices as its lists give them (TTS 3.0's first), for the place of one the library did not have. */
+const listedDoubao = new Map();
 /** @type {Voice[]} */
 const voices = [];
 for (const provider of PROVIDERS) {
   const selected = process.argv.find((arg) => arg.startsWith('--provider='))?.slice('--provider='.length);
   if (selected && selected !== provider.id) { voices.push(...before.voices.filter((/** @type {Voice} */ v) => v.provider === provider.id)); continue; }
   if (provider.id === 'doubao') {
-    voices.push(...await doubao(previousDoubao));
+    const found = await doubao(previousDoubao);
+    found.forEach((v, index) => listedDoubao.set(v.id, index));
+    voices.push(...found);
     continue;
   }
   const [list, env] = /** @type {[(key: string) => Promise<Found[]>, string]} */ (LISTS[/** @type {keyof typeof LISTS} */ (provider.id)]);
@@ -304,25 +313,38 @@ for (const provider of PROVIDERS) {
   const found = (await list(key)).filter((f) => f.voice.id).sort((a, b) => Number(b.voice.featured) - Number(a.voice.featured)
     || (b.voice.uses ?? 0) - (a.voice.uses ?? 0) || a.voice.name.localeCompare(b.voice.name));
   mkdirSync(join(LIBRARY, 'voices', provider.id), { recursive: true });
+  /* a voice the library had has its sample published already, whether or not it is on this computer */
+  const had = new Map(before.voices.filter((/** @type {Voice} */ v) => v.provider === provider.id).map((/** @type {Voice} */ v) => [v.id, v.sample]));
   let made = 0;
-  for (const { voice, fetch: sample } of found) {
-    const rel = `voices/${provider.id}/${fileName(voice.id)}.m4a`;
-    const file = join(LIBRARY, rel);
-    if (!existsSync(file)) {
-      const raw = await sample().catch(() => null);
-      if (raw?.length) { small(raw, file); made++; }
+  let next = 0;
+  /* Inworld's are asked for one after another (its limit); the others' a few at a time */
+  await Promise.all(Array.from({ length: provider.id === 'inworld' ? 1 : 6 }, async () => {
+    while (next < found.length) {
+      const { voice, fetch: sample } = found[next++];
+      const rel = `voices/${provider.id}/${fileName(voice.id)}.m4a`;
+      const file = join(LIBRARY, rel);
+      if (had.get(voice.id) !== rel && !existsSync(file)) {
+        const raw = await sample().catch(() => null);
+        if (raw?.length) { small(raw, file); made++; }
+      }
+      if (had.get(voice.id) === rel || existsSync(file)) voice.sample = rel;
     }
-    if (existsSync(file)) voice.sample = rel;
-    voices.push(voice);
-  }
-  console.log(`${provider.name}: ${found.length} voices, ${made} samples made, ${found.filter((f) => f.voice.sample).length} with a sample`);
+  }));
+  voices.push(...found.map((f) => f.voice));
+  const gone = [...had.keys()].filter((id) => !found.some((f) => f.voice.id === id)).length;
+  console.log(`${provider.name}: ${found.length} voices, ${found.filter((f) => !had.has(f.voice.id)).length} new, ${gone} gone, ${made} samples made, ${found.filter((f) => f.voice.sample).length} with a sample`);
 }
 
 /* Mandarin as the other services say it (ElevenLabs says `cmn`) */
 for (const v of voices) if (v.language) v.language = v.language.replace(/^cmn\b/, 'zh');
-/* Keep Doubao's existing order because the first voice in a language can be a Canvas or dialogue default. */
+/*
+ * Doubao's TTS 3.0 voices first, since the first voice in a language is a Canvas default and TTS 3.0 is Doubao's own
+ * first model. Within each model keep the existing order, so a refresh moves no default; a voice new to the library
+ * follows, in the order its list gives.
+ */
 const doubaoOrder = new Map(previousDoubao.map((v, index) => [v.id, index]));
-const doubaoRank = (/** @type {Voice} */ v) => v.provider === 'doubao' ? doubaoOrder.get(v.id) ?? doubaoOrder.size : 0;
+const doubaoRank = (/** @type {Voice} */ v) => v.provider !== 'doubao' ? 0
+  : (isTts3Voice(v.id) ? 0 : 1e6) + (doubaoOrder.get(v.id) ?? doubaoOrder.size + (listedDoubao.get(v.id) ?? 0));
 /* Within each service: its picks, existing Doubao voices, previews, most used, then names. */
 const order = PROVIDERS.map((p) => p.id);
 voices.sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider) || Number(b.featured) - Number(a.featured)

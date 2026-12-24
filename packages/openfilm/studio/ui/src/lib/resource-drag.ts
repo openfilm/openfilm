@@ -150,13 +150,14 @@ const dropPicture = (e?: Event) => {
  * At `dragstart`: the element dragged (`e.currentTarget`) follows the pointer as it was grabbed, a little see-through,
  * in place of the browser's picture.
  */
-export function dragPicture(e: { currentTarget: EventTarget; dataTransfer: DataTransfer; clientX: number; clientY: number }): void {
+/** `own`: a picture made for it (placed from the pointer) instead of a copy of the element. */
+export function dragPicture(e: { currentTarget: EventTarget; dataTransfer: DataTransfer; clientX: number; clientY: number }, own?: HTMLElement): void {
   const from = e.currentTarget as HTMLElement;
   if (!BLANK || !(from instanceof HTMLElement)) return;
   dropPicture();
   const box = from.getBoundingClientRect();
-  const copy = from.cloneNode(true) as HTMLElement;
-  copy.style.cssText = `position:absolute;left:${box.left - e.clientX}px;top:${box.top - e.clientY}px;width:${box.width}px;height:${box.height}px;margin:0`;
+  const copy = own ?? from.cloneNode(true) as HTMLElement;
+  if (!own) copy.style.cssText = `position:absolute;left:${box.left - e.clientX}px;top:${box.top - e.clientY}px;width:${box.width}px;height:${box.height}px;margin:0`;
   const holder = document.createElement('div');
   holder.setAttribute('aria-hidden', 'true');
   holder.style.cssText = `position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;opacity:.85;translate:${e.clientX}px ${e.clientY}px`;

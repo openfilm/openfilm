@@ -11,12 +11,11 @@
   color: var(--text);
 }
 
-/* the first page's row under its banner: its places at the left, its search and Publish at the right (on a line of
-   their own, at the right, when the window is narrow) */
-.lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 22px; }
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.leadTools { display: flex; flex: 1 0 max-content; justify-content: flex-end; min-width: 0; max-width: 100%; }
-.leadTools .tools :global(.side-page-search) { flex-shrink: 1; min-width: 0; }
+/* the first page's row under its banner: its places at the left, its search and Publish at the right, on one line that
+   stays at the top as the stores' bars do (components/OneLineBar). `--bar-pad`: the first page's column (library/CommunityHome
+   .column). The bar's own 12 px above and below its chips are taken off what is round it, so the row rests 22 px under the
+   banner and the first shelf 40 under the row */
+.lead { --bar-pad: 32px; --chip-gap: 8px; margin-top: 10px; margin-bottom: -12px; }
 
 /* a page's search and Publish (StoreTools): a field as tall as the chips beside it, Publish filled as the films' */
 .tools { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -30,6 +29,7 @@
 .publishPage { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 36px; padding: 0 18px; border-radius: 999px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 14px; font-weight: 700; white-space: nowrap; transition: opacity .12s ease; }
 .publishPage:hover { opacity: .9; }
 .publishPage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.publishPage[data-compact] { justify-content: center; width: 36px; padding: 0; }
 /* a place's head: its name large, what it is under it */
 .head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; padding: 36px 0 26px; }
 .headText { min-width: 0; flex: 1 1 420px; }
@@ -60,14 +60,12 @@
 .chip[data-open] .chev { transform: rotate(180deg); }
 .chip:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 @container community (max-width: 1320px) {
-  .lead { column-gap: 16px; }
-  .chips { gap: 6px; }
+  .lead { --chip-gap: 6px; }
   .chip { gap: 7px; padding-inline: 10px; }
 }
 @container community (max-width: 680px) {
-  .lead { margin-top: 16px; }
+  .lead { margin-top: 4px; }
   .chip { gap: 6px; padding-inline: 8px; height: 32px; }
-  .leadTools .tools { flex: 1; justify-content: space-between; }
 }
 
 /* the store's buttons in these pages: quiet, outlined (Get), or a word with a tick (here already) */

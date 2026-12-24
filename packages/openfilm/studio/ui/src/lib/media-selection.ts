@@ -1,5 +1,5 @@
 /**
- * What is picked in the media pane, the way a file manager picks (Finder, File Explorer): a click picks one, ⌘ (Ctrl)
+ * What is picked in the media pane, the way a file manager picks: a click picks one, ⌘ (Ctrl)
  * adds one or takes it away, ⇧ picks the run from the one clicked last, and a box dragged over empty space picks what
  * it touches (with ⌘ or ⇧ held, on top of what was picked). Items are named by their project-relative path, a
  * folder's too, so a key is the path a move or a delete takes.

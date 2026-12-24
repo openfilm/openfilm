@@ -3,9 +3,9 @@
 /**
  * A question from the agent (ask_user), shown above the composer where error cards appear.
  *
- * As with Claude Code's AskUserQuestion and Codex's request_user_input, the turn waits here: a picked option (or
- * number key), or a line written under "Other", is the result of that tool call and the agent carries on, in the
- * same turn, with no new bubble. The "asked you…" row in the conversation then shows the answer. A local question can be hidden and resumed in the same turn.
+ * The turn waits here: a picked option (or number key), or a line written under "Other", is the result of that tool
+ * call and the agent carries on, in the same turn, with no new bubble. The "asked you…" row in the conversation then
+ * shows the answer. A local question can be hidden and resumed in the same turn.
  */
 import React from 'react';
 import { ArrowUp, MessageCircleQuestion } from 'lucide-react';

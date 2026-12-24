@@ -424,12 +424,13 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   const scratch = mkdtempSync(join(tmpdir(), 'of-prompt-skills-'));
   const manual = promptSkills({ home: scratch, mine: join(scratch, 'mine'), official: join(scratch, 'official') });
   const core = coreSkills();
-  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/cut', 'openfilm/media', 'openfilm/canvas', 'openfilm/browser', 'openfilm/blender', 'openfilm/davinci-resolve'], 'in the order they are listed');
+  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/cut', 'openfilm/media', 'openfilm/canvas', 'openfilm/browser', 'openfilm/blender', 'openfilm/davinci-resolve', 'openfilm/jianying',
+    'openfilm/box', 'openfilm/asana', 'openfilm/shopify', 'openfilm/baidu-netdisk', 'openfilm/iqiyihao', 'openfilm/wecom'], 'in the order they are listed');
   for (const s of core) {
     assert.ok(s.shown?.title['zh-CN'] && s.shown.summary.en, `${s.name} has a title and a summary for people`);
     const name = `- \`${s.uid}\`${s.requires ? ` (after ${s.requires.map((n) => `\`openfilm/${n}\``).join(', ')})` : ''}: ${s.description}`;
-    /* the browser and the connectors on this computer ship not got: a skill is given once the person gets its plugin */
-    if (['browser', 'blender', 'davinci-resolve'].includes(s.name)) assert.ok(!manual.includes(name), `${s.name} is not got here: its skill not given`);
+    /* the browser and the connectors that bring a skill ship not got: a skill is given once the person gets its plugin */
+    if (!['film', 'cut', 'media', 'canvas'].includes(s.name)) assert.ok(!manual.includes(name), `${s.name} is not got here: its skill not given`);
     else assert.ok(manual.includes(name), `the prompt lists ${s.name}: the plugins OpenFilm comes with are on, and need it`);
     assert.ok(s.description.length > 40, `${s.name} says when it is read`);
   }

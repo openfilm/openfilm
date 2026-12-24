@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "basecamp",
+  "description": "Your Basecamp projects: the agent reads the brief and the messages, checks to-dos off, and posts updates on the film.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/basecamp",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 142,
+      "icon": "plug",
+      "title": {
+        "en": "Basecamp",
+        "zh-CN": "Basecamp",
+        "ja": "Basecamp",
+        "ko": "Basecamp",
+        "es": "Basecamp"
+      },
+      "summary": {
+        "en": "Your Basecamp projects: the agent reads the brief and the messages, checks to-dos off, and posts updates on the film.",
+        "zh-CN": "用你的 Basecamp 项目：智能体读需求和讨论，勾掉做完的待办，再发一条片子的进度。",
+        "ja": "あなたの Basecamp プロジェクト：要件とメッセージを読み、終わった ToDo にチェックを付け、作品の進み具合を投稿します。",
+        "ko": "내 Basecamp 프로젝트: 요청서와 메시지를 읽고, 끝난 할 일을 체크하고, 영상 진행 상황을 올립니다.",
+        "es": "Tus proyectos de Basecamp: el agente lee el encargo y los mensajes, marca tareas y publica novedades del vídeo."
+      },
+      "details": {
+        "en": "When to use it: your team plans its work in Basecamp.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Read the brief for the Spring launch project in Basecamp and write the script from it\". You choose read-only or full access when you sign in. The agent asks you before it changes anything in Basecamp.",
+        "zh-CN": "什么时候用：你的团队在 Basecamp 里安排工作。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「读一下 Basecamp 里春季发布项目的需求，照着写脚本」。登录时可以选只读还是全部权限。智能体改动 Basecamp 里的东西前会先问你。",
+        "ja": "使うとき：チームの仕事を Basecamp で進めているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Basecamp の春の発表プロジェクトの要件を読んで、脚本を書いて」。サインインのときに、読み取りのみかフルアクセスかを選べます。Basecamp の中を変える前には確認されます。",
+        "ko": "언제: 팀이 Basecamp로 일을 계획할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Basecamp의 봄 출시 프로젝트 요청서를 읽고 대본을 써 줘\". 로그인할 때 읽기 전용과 전체 권한 중에서 고릅니다. Basecamp의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu equipo organiza el trabajo en Basecamp.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Lee el encargo del proyecto Lanzamiento de primavera en Basecamp y escribe el guion». Al iniciar sesión eliges solo lectura o acceso completo. El agente te pregunta antes de cambiar algo en Basecamp."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "读一下 Basecamp 里春季发布项目的需求，照着写脚本",
+            "does": "读项目里的文档和消息，写出脚本初稿。"
+          },
+          {
+            "say": "把这一版的修改点发到项目的留言板上",
+            "does": "写好更新给你看，再发出去。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Read the brief for the Spring launch project in Basecamp and write the script from it",
+            "does": "Reads the project's docs and messages and drafts the script."
+          },
+          {
+            "say": "Post what changed in this version to the project's message board",
+            "does": "Writes the update, shows you, then posts it."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Basecamp の春の発表プロジェクトの要件を読んで、脚本を書いて",
+            "does": "プロジェクトの文書とメッセージを読み、脚本の下書きを書きます。"
+          },
+          {
+            "say": "この版の変更点をプロジェクトの掲示板に投稿して",
+            "does": "文面を書いて見せてから投稿します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Basecamp의 봄 출시 프로젝트 요청서를 읽고 대본을 써 줘",
+            "does": "프로젝트의 문서와 메시지를 읽고 대본 초안을 씁니다."
+          },
+          {
+            "say": "이번 버전에서 바뀐 점을 프로젝트 게시판에 올려 줘",
+            "does": "글을 써서 보여 준 뒤 올립니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Lee el encargo del proyecto Lanzamiento de primavera en Basecamp y escribe el guion",
+            "does": "Lee los documentos y mensajes del proyecto y redacta el guion."
+          },
+          {
+            "say": "Publica en el tablón del proyecto qué cambia en esta versión",
+            "does": "Escribe la novedad, te la enseña y la publica."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "待办",
+              "text": "加待办、派人、勾掉。"
+            },
+            {
+              "icon": "message",
+              "title": "留言和评论",
+              "text": "读讨论，发进度。"
+            },
+            {
+              "icon": "folder",
+              "title": "文档和文件",
+              "text": "需求、脚本都找得到。"
+            },
+            {
+              "icon": "workflow",
+              "title": "卡片",
+              "text": "推进到下一步。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "To-dos",
+              "text": "Add, assign, check off."
+            },
+            {
+              "icon": "message",
+              "title": "Messages",
+              "text": "Read threads, post updates."
+            },
+            {
+              "icon": "folder",
+              "title": "Docs and files",
+              "text": "Find the brief and the script."
+            },
+            {
+              "icon": "workflow",
+              "title": "Cards",
+              "text": "Move them along."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "ToDo",
+              "text": "追加、担当、完了。"
+            },
+            {
+              "icon": "message",
+              "title": "メッセージ",
+              "text": "話の流れを読み、近況を投稿。"
+            },
+            {
+              "icon": "folder",
+              "title": "文書とファイル",
+              "text": "要件や脚本が見つかる。"
+            },
+            {
+              "icon": "workflow",
+              "title": "カード",
+              "text": "次の段階へ動かす。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "할 일",
+              "text": "추가, 배정, 완료."
+            },
+            {
+              "icon": "message",
+              "title": "메시지",
+              "text": "대화를 읽고 소식 올리기."
+            },
+            {
+              "icon": "folder",
+              "title": "문서와 파일",
+              "text": "요청서와 대본 찾기."
+            },
+            {
+              "icon": "workflow",
+              "title": "카드",
+              "text": "다음 단계로 옮기기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Tareas",
+              "text": "Añade, asigna, marca."
+            },
+            {
+              "icon": "message",
+              "title": "Mensajes",
+              "text": "Lee hilos y publica novedades."
+            },
+            {
+              "icon": "folder",
+              "title": "Documentos y archivos",
+              "text": "Encuentra el encargo y el guion."
+            },
+            {
+              "icon": "workflow",
+              "title": "Tarjetas",
+              "text": "Hazlas avanzar."
+            }
+          ]
+        }
+      },
+      "about": "reads and updates the person's Basecamp: to-dos, messages, comments, cards, docs, files and schedule (Basecamp's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who plan in Basecamp",
+        "zh-CN": "用 Basecamp 安排工作的团队",
+        "ja": "Basecamp で仕事を進めるチーム",
+        "ko": "Basecamp로 일하는 팀",
+        "es": "Equipos que trabajan en Basecamp"
+      },
+      "on": false
+    }
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "readwise",
+  "description": "Your Readwise library for the agent: it finds highlights, quotes and saved articles, and builds a script from what you have read.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/readwise",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 164,
+      "icon": "plug",
+      "title": {
+        "en": "Readwise",
+        "zh-CN": "Readwise",
+        "ja": "Readwise",
+        "ko": "Readwise",
+        "es": "Readwise"
+      },
+      "summary": {
+        "en": "Your Readwise library for the agent: it finds highlights, quotes and saved articles, and builds a script from what you have read.",
+        "zh-CN": "让智能体用你的 Readwise：找到你划过的句子、摘录和存下的文章，照着你读过的写稿子。",
+        "ja": "Readwise のライブラリをエージェントに：ハイライトや引用、保存した記事を探し、読んだものから台本を組み立てます。",
+        "ko": "에이전트가 내 Readwise를 사용: 하이라이트, 인용, 저장한 글을 찾고 읽은 것으로 대본을 짭니다.",
+        "es": "Tu biblioteca de Readwise para el agente: encuentra subrayados, citas y artículos guardados y arma un guion con lo que has leído."
+      },
+      "details": {
+        "en": "When to use it: you make films about what you read. It needs a Full, Highlights or Reader plan, or the 30-day trial; Highlights Lite does not have it.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a two-minute script from what I highlighted about habits\". The agent asks you before it changes anything in Readwise.",
+        "zh-CN": "什么时候用：你把读到的东西做成视频。要 Full、Highlights 或 Reader 套餐，或者 30 天试用，Highlights Lite 不行。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用我划过的关于习惯的句子，写一条两分钟的视频稿」。智能体改动 Readwise 里的东西前会先问你。",
+        "ja": "使うとき：読んだものを動画にしているとき。Full・Highlights・Reader のいずれかのプランか、30 日間のお試しが必要です。Highlights Lite では使えません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「習慣について私が線を引いたところから、2 分の台本を書いて」。Readwise の中を変える前には確認されます。",
+        "ko": "언제: 읽은 것을 영상으로 만들 때. Full, Highlights, Reader 요금제나 30일 체험이 필요하고, Highlights Lite에서는 쓸 수 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"습관에 대해 내가 밑줄 친 문장으로 2분짜리 대본을 써 줘\". Readwise의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: haces vídeos sobre lo que lees. Hace falta un plan Full, Highlights o Reader, o la prueba de 30 días; Highlights Lite no lo incluye.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un guion de dos minutos con lo que subrayé sobre los hábitos». El agente te pregunta antes de cambiar algo en Readwise."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用我划过的关于习惯的句子，写一条两分钟的视频稿",
+            "does": "搜你的划线，挑出好句子，写稿并注明出处。"
+          },
+          {
+            "say": "我存的那篇讲城市的文章，核心观点是什么？",
+            "does": "打开文章，说出要点。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write a two-minute script from what I highlighted about habits",
+            "does": "Searches your highlights, picks the best and writes it with the sources."
+          },
+          {
+            "say": "What was the main point of that article I saved on cities?",
+            "does": "Opens the article and tells you."
+          }
+        ],
+        "ja": [
+          {
+            "say": "習慣について私が線を引いたところから、2 分の台本を書いて",
+            "does": "ハイライトを探して選び、出典付きで台本にします。"
+          },
+          {
+            "say": "保存した都市の記事、要点は何だった？",
+            "does": "記事を開いて要点を伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "습관에 대해 내가 밑줄 친 문장으로 2분짜리 대본을 써 줘",
+            "does": "하이라이트를 찾아 좋은 문장을 고르고 출처와 함께 씁니다."
+          },
+          {
+            "say": "저장해 둔 도시에 관한 글, 핵심이 뭐였지?",
+            "does": "글을 열어 요점을 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe un guion de dos minutos con lo que subrayé sobre los hábitos",
+            "does": "Busca en tus subrayados, elige los mejores y escribe con las fuentes."
+          },
+          {
+            "say": "¿Cuál era la idea principal del artículo que guardé sobre ciudades?",
+            "does": "Abre el artículo y te lo cuenta."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找划线",
+              "text": "按主题搜你划过的句子。"
+            },
+            {
+              "icon": "message",
+              "title": "摘录",
+              "text": "原文和出处都在。"
+            },
+            {
+              "icon": "list",
+              "title": "存下的文章",
+              "text": "能读全文。"
+            },
+            {
+              "icon": "pen",
+              "title": "写稿",
+              "text": "从你读过的开始。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Your highlights",
+              "text": "Found by subject."
+            },
+            {
+              "icon": "message",
+              "title": "Quotes",
+              "text": "With where they came from."
+            },
+            {
+              "icon": "list",
+              "title": "Saved articles",
+              "text": "Read in full."
+            },
+            {
+              "icon": "pen",
+              "title": "Scripts",
+              "text": "Begun from what you read."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "ハイライト",
+              "text": "テーマで探す。"
+            },
+            {
+              "icon": "message",
+              "title": "引用",
+              "text": "出典も一緒に。"
+            },
+            {
+              "icon": "list",
+              "title": "保存した記事",
+              "text": "全文を読める。"
+            },
+            {
+              "icon": "pen",
+              "title": "台本",
+              "text": "読んだものから書き出す。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "하이라이트",
+              "text": "주제로 찾기."
+            },
+            {
+              "icon": "message",
+              "title": "인용",
+              "text": "출처와 함께."
+            },
+            {
+              "icon": "list",
+              "title": "저장한 글",
+              "text": "전문을 읽습니다."
+            },
+            {
+              "icon": "pen",
+              "title": "대본",
+              "text": "읽은 것에서 시작."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Tus subrayados",
+              "text": "Por tema."
+            },
+            {
+              "icon": "message",
+              "title": "Citas",
+              "text": "Con su origen."
+            },
+            {
+              "icon": "list",
+              "title": "Artículos guardados",
+              "text": "Leídos enteros."
+            },
+            {
+              "icon": "pen",
+              "title": "Guiones",
+              "text": "A partir de lo que leíste."
+            }
+          ]
+        }
+      },
+      "about": "searches and reads the person's Readwise highlights and saved articles, saves new ones and organizes them (Readwise's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make films about what they read",
+        "zh-CN": "把读书笔记做成视频的创作者",
+        "ja": "読んだものを動画にするクリエイター",
+        "ko": "읽은 것을 영상으로 만드는 크리에이터",
+        "es": "Creadores que hacen vídeos sobre lo que leen"
+      },
+      "on": false
+    }
+  }
+}

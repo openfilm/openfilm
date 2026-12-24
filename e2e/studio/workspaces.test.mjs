@@ -48,6 +48,8 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, start=n
     await page.route('**/api/library', route => route.fulfill({ json: { items: [], groups: {} } }));
     if(hasChat)await page.addInitScript(({ launcher, conversations, start }) => {
       if (window.top !== window) return;
+      /* Studio's editors: someone new starts in Chat, which shows none (studio/ui lib/app-mode) */
+      if (!localStorage.getItem('openfilm.mode')) localStorage.setItem('openfilm.mode', 'studio');
       /* the startup editor as the page kept it the last time it was told (lib/plugins.ts) */
       if (start) localStorage.setItem('openfilm.workbenchStart', start);
       const state = { bounds: null, open: true, preferredWidth: 420, side: 'left', libraryDock: 'left', assetsTop: 0, assets: { open: false, bottom: 120 } };
@@ -176,7 +178,7 @@ test('the clip inspector scrolls within its pane while its tabs stay in place', 
     await page.setViewportSize({ width: 1440, height: 620 });
     await page.locator('[data-block-id]').first().click({ position: { x: 20, y: 10 } });
     const inspector = page.locator('[data-workspace-inspector]');
-    const tabs = inspector.getByRole('tablist');
+    const tabs = inspector.getByRole('tablist').first();
     const properties = inspector.getByRole('tabpanel');
     await properties.locator('[data-section="crop"]').waitFor();
     const height = await inspector.evaluate(pane => {

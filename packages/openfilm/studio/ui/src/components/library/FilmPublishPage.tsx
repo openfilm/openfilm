@@ -171,7 +171,7 @@ function Words({ value, onChange, placeholder, className, max, lines }: { value:
 /**
  * The most a film's 简介 holds (its card and search line; the Community takes 10 to 300), and what it is as sent: its
  * lines as written, each without spaces at its ends or runs of them, one empty line between paragraphs at the most. Its
- * page shows the lines, a card runs them on (River, 2026-12-10: "the description should take line breaks, it can't at all now; do as YouTube does").
+ * page shows the lines, a card runs them on (River, 2026-12-10: "the description should take line breaks, it can't at all now").
  */
 const ABOUT_MAX = 300;
 const aboutAsSent = (text: string) => text.replace(/\r\n?/g, '\n').split('\n').map((line) => line.replace(/[^\S\n]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();

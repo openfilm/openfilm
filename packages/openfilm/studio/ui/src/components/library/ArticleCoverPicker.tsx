@@ -1,5 +1,5 @@
 /**
- * Choosing an article's cover, as Notion's Change cover does: a panel under the button with the default covers
+ * Choosing an article's cover: a panel under the button with the default covers
  * (gradients, film looks, plain colours: lib/article-covers), a picture of one's own (picked or dropped on it), or one
  * from a link; Remove at its top. A cover is not needed: an article published with none gets its own. `drawn` false:
  * only a picture of one's own or a link's (the editor's: OpenFilm's drawn covers show in no list nor on a post's page).

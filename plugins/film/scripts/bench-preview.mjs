@@ -5,8 +5,8 @@ import { resolve, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, serve } from '../lib/host.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
-import { probe } from '../../../packages/openfilm/studio/server/derived.mjs';
-import { ensureProxies, readyProxy } from '../../../packages/openfilm/studio/server/proxies.mjs';
+import { probe } from 'openfilm/kernel/server/derived';
+import { ensureProxies, readyProxy } from 'openfilm/kernel/server/proxies';
 
 if (!process.argv[2]) throw new Error('Expected a local project copy');
 const root = resolve(process.argv[2]);

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "flourish",
+  "description": "Your Flourish charts for the agent: it reads a chart's numbers and design to animate it in the film, and makes or updates charts there.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/flourish",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 171,
+      "icon": "plug",
+      "title": {
+        "en": "Flourish",
+        "zh-CN": "Flourish",
+        "ja": "Flourish",
+        "ko": "Flourish",
+        "es": "Flourish"
+      },
+      "summary": {
+        "en": "Your Flourish charts for the agent: it reads a chart's numbers and design to animate it in the film, and makes or updates charts there.",
+        "zh-CN": "让智能体用你的 Flourish 图表：读出图里的数字和样式，在片子里做成动画，也能新建、更新图表。",
+        "ja": "Flourish のグラフをエージェントに：数字とデザインを読み取って映像の中で動かし、グラフの作成や更新もします。",
+        "ko": "에이전트가 내 Flourish 차트를 사용: 숫자와 디자인을 읽어 영상 속에서 움직이게 하고, 차트를 만들거나 고칩니다.",
+        "es": "Tus gráficos de Flourish para el agente: lee sus números y su diseño para animarlos en el vídeo, y crea o actualiza gráficos allí."
+      },
+      "details": {
+        "en": "When to use it: your charts are in Flourish. It gives the data and the settings, not a picture. If a film shows Flourish's own chart, it has to credit flourish.studio unless your plan says otherwise.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Animate my Flourish population chart in the film\". The agent asks you before it changes anything in Flourish.",
+        "zh-CN": "什么时候用：你的图表做在 Flourish 里。它给的是数据和设置，不是图片。片子里要是放了 Flourish 做的图表，得注明 flourish.studio，除非你的套餐另有说明。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我 Flourish 里那张人口图做成动画放进片子」。智能体改动 Flourish 里的东西前会先问你。",
+        "ja": "使うとき：グラフを Flourish で作っているとき。受け取れるのはデータと設定で、画像ではありません。Flourish のグラフそのものを映像に出す場合は、プランに別の定めがない限り flourish.studio の表記が必要です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Flourish の人口グラフを動画の中で動かして」。Flourish の中を変える前には確認されます。",
+        "ko": "언제: 차트를 Flourish로 만들고 있을 때. 이미지가 아니라 데이터와 설정을 줍니다. 영상에 Flourish의 차트를 그대로 보여 주면, 요금제에 다른 규정이 없는 한 flourish.studio를 표기해야 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Flourish 인구 차트를 영상에서 움직이게 해 줘\". Flourish의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes tus gráficos en Flourish. Da los datos y los ajustes, no una imagen. Si el vídeo muestra el propio gráfico de Flourish, debe citar flourish.studio salvo que tu plan diga otra cosa.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Anima en el vídeo mi gráfico de población de Flourish». El agente te pregunta antes de cambiar algo en Flourish."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我 Flourish 里那张人口图做成动画放进片子",
+            "does": "读出数据和配色，在片子里重画并动起来。"
+          },
+          {
+            "say": "用这张表格在 Flourish 新建一个柱状图",
+            "does": "建好图表，给你编辑链接。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Animate my Flourish population chart in the film",
+            "does": "Reads its data and colors, redraws it in the film and sets it moving."
+          },
+          {
+            "say": "Make a bar chart in Flourish from this table",
+            "does": "Makes the chart and gives you the link to edit it."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Flourish の人口グラフを動画の中で動かして",
+            "does": "データと色を読み、映像の中で描き直して動かします。"
+          },
+          {
+            "say": "この表から Flourish に棒グラフを作って",
+            "does": "グラフを作り、編集リンクを渡します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 Flourish 인구 차트를 영상에서 움직이게 해 줘",
+            "does": "데이터와 색을 읽어 영상 안에 다시 그리고 움직입니다."
+          },
+          {
+            "say": "이 표로 Flourish에 막대그래프를 만들어 줘",
+            "does": "차트를 만들고 편집 링크를 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Anima en el vídeo mi gráfico de población de Flourish",
+            "does": "Lee sus datos y colores, lo vuelve a dibujar en el vídeo y lo pone en marcha."
+          },
+          {
+            "say": "Haz un gráfico de barras en Flourish con esta tabla",
+            "does": "Crea el gráfico y te da el enlace para editarlo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "gauge",
+              "title": "读数据",
+              "text": "图里的每个数字。"
+            },
+            {
+              "icon": "palette",
+              "title": "读样式",
+              "text": "配色和标签照搬。"
+            },
+            {
+              "icon": "wand",
+              "title": "动起来",
+              "text": "在片子里重画成动画。"
+            },
+            {
+              "icon": "pen",
+              "title": "更新图表",
+              "text": "换新数据，图就更新。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "gauge",
+              "title": "The numbers",
+              "text": "Every one in the chart."
+            },
+            {
+              "icon": "palette",
+              "title": "The look",
+              "text": "Colors and labels carried over."
+            },
+            {
+              "icon": "wand",
+              "title": "In motion",
+              "text": "Redrawn as an animation."
+            },
+            {
+              "icon": "pen",
+              "title": "Updates",
+              "text": "New data, same chart."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "gauge",
+              "title": "数字",
+              "text": "グラフの値をすべて。"
+            },
+            {
+              "icon": "palette",
+              "title": "見た目",
+              "text": "色やラベルも引き継ぐ。"
+            },
+            {
+              "icon": "wand",
+              "title": "動きに",
+              "text": "映像の中でアニメーションに。"
+            },
+            {
+              "icon": "pen",
+              "title": "更新",
+              "text": "データだけ差し替える。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "gauge",
+              "title": "숫자",
+              "text": "차트의 모든 값."
+            },
+            {
+              "icon": "palette",
+              "title": "모양",
+              "text": "색과 라벨까지 그대로."
+            },
+            {
+              "icon": "wand",
+              "title": "움직임",
+              "text": "영상 속 애니메이션으로."
+            },
+            {
+              "icon": "pen",
+              "title": "업데이트",
+              "text": "데이터만 바꾸기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "gauge",
+              "title": "Los números",
+              "text": "Todos los del gráfico."
+            },
+            {
+              "icon": "palette",
+              "title": "El estilo",
+              "text": "Colores y etiquetas iguales."
+            },
+            {
+              "icon": "wand",
+              "title": "En movimiento",
+              "text": "Redibujado como animación."
+            },
+            {
+              "icon": "pen",
+              "title": "Cambios",
+              "text": "Datos nuevos, mismo gráfico."
+            }
+          ]
+        }
+      },
+      "about": "reads the data and settings of the person's Flourish charts and makes, duplicates and updates them; gives no picture files (Flourish's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People who tell stories with data",
+        "zh-CN": "用数据讲故事的人",
+        "ja": "データで物語る人",
+        "ko": "데이터로 이야기하는 사람",
+        "es": "Quienes cuentan historias con datos"
+      },
+      "on": false
+    }
+  }
+}

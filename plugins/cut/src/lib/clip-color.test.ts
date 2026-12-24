@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustWrite, clipAdjust, clipFilter, clipLut, draftOf, filterWrite, isFilter, lutName, lutWrite, readLut, type ColorText } from './clip-color.ts';
+import { adjustWrite, clipAdjust, clipFilter, clipLut, draftOf, filterWrite, lutName, lutWrite, readLut, type ColorText } from './clip-color.ts';
 import { chainOf, isImportedLut } from 'openfilm/color';
-import { gradeFilter } from '@openfilm/film/page';
+import { filterNamed, gradeFilter } from '@openfilm/film/page';
 
 const STANDARD = { 'looks/in-rec709.ctf': '<in/>', 'looks/out-rec709.ctf': '<out/>' };
 const grade = { mix: [1.05, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.95, 0], sat: 0.9 };
@@ -73,7 +73,7 @@ test('a library filter: one file a filter and strength, shared, at the end; the 
   ]);
   const f = clipFilter({ id: 'a', style: w.styles[0]!.style! });
   assert.equal(f?.amount, 0.8);
-  assert.ok(f && isFilter(f.slug, 'filters/warm-film'));
+  assert.equal(f && filterNamed(f.slug, [filter]), filter);
   /* a slider on a clip with a filter alone: the filter stays last, after the output */
   files.set('looks/filter-warm-film-80.ctf', w.files[0]!.text);
   const adj = adjustWrite([{ id: 'a', style: w.styles[0]!.style! }], text, () => ({ saturation: 20 }), STANDARD);

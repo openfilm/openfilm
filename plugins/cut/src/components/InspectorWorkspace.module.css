@@ -1,20 +1,58 @@
-.workspace { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; color:var(--text); }
-/* Categories as the library's beside them (LibraryDrawer): its 40 px height and line, the one shown in its color,
-   bolder, on the same raised fill. */
-.tabs { background:var(--bg-panel); display:flex; flex-shrink:0; align-items:stretch; gap:4px; height:40px; padding:0 8px; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
-.tabs button { position:relative; flex:none; margin:6px 0; padding:0 10px; border-radius:6px; color:var(--text); font-size:11.5px; font-weight:500; white-space:nowrap; outline:none; transition:color .12s, background-color .12s; }
-.tabs button:hover { color:var(--accent); }
-.tabs button:focus-visible { box-shadow:inset 0 0 0 1.5px var(--accent); }
-.tabs .selectedTab, .tabs .selectedTab:hover { color:var(--accent); font-weight:600; }
-.scroll { min-height:0; flex:1; overflow-y:auto; overscroll-behavior:contain; padding:0 0 20px; scrollbar-width:none; }
-.scroll::-webkit-scrollbar { display:none; width:0; height:0; }
-.scroll section[data-section] { margin:0 10px; padding:13px 5px 12px; border-top:0; border-bottom:1px solid var(--border); }
-.scroll section[data-section][hidden] { display:none; }
-/* the one section of its category (Section bare): the category names it; no line under it */
-.scroll section[data-section][data-bare] { padding-top:12px; border-bottom:0; }
-.scroll section[data-section]>div:first-child { min-height:25px; }
-.scroll section[data-section]>div:first-child>button { font-size:12px; font-weight:600; }
-.scroll input[data-insp-field] { font-size:11.5px; }
-.scroll fieldset:disabled { opacity:.6; }
-.locked { display:flex; flex-shrink:0; align-items:flex-start; gap:6px; padding:9px 15px; font-size:11px; line-height:1.5; color:var(--text-muted); background:var(--accent-soft); }
-.locked svg { flex-shrink:0; margin-top:2px; }
+/* The inspector's own tones, one quiet fill for everything that takes a value: the fields (inspector-fields.module.css)
+   use them wherever they are, so they are the document's. */
+:global(:root) {
+  --in-fill: rgba(0, 0, 0, .05);
+  --in-fill-hover: rgba(0, 0, 0, .085);
+  --in-chip: #fff;
+  --in-rail: rgba(0, 0, 0, .13);
+  --in-bar: #55555c;
+  --in-line: rgba(0, 0, 0, .08);
+  --in-muted: #62626a;
+  --in-faint: #8b8b93;
+  --in-name: 60px;
+}
+:global([data-theme='dark']) {
+  --in-fill: rgba(255, 255, 255, .075);
+  --in-fill-hover: rgba(255, 255, 255, .115);
+  --in-chip: #48484c;
+  --in-rail: rgba(255, 255, 255, .15);
+  --in-bar: #d4d4d9;
+  --in-line: rgba(255, 255, 255, .075);
+  --in-muted: #a2a2a9;
+  --in-faint: #7c7c84;
+}
+/* names of rows are longer in a language of letters */
+:global(:root:lang(en)) { --in-name: 84px; }
+:global(:root:lang(es)) { --in-name: 92px; }
+:global(:root:lang(ja)) { --in-name: 76px; }
+
+/* what is in the inspector reads in its tones: the parts it shares with the rest of Studio too */
+.skin {
+  --bg-field: var(--in-fill);
+  --text-muted: var(--in-muted);
+  --text-faint: var(--in-faint);
+  --border: var(--in-line);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.workspace { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* the tabs, spread over the width: the one shown is bright, on a line of its own color */
+.tabs { display: flex; flex: none; justify-content: space-between; gap: 6px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--in-line); overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { position: relative; flex: none; height: 44px; padding: 0 2px; border-radius: 4px; color: var(--in-muted); font-size: 13px; white-space: nowrap; outline: none; transition: color .12s; }
+.tabs button:hover { color: var(--text); }
+.tabs button:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.tabs .selectedTab, .tabs .selectedTab:hover { color: var(--text); font-weight: 600; }
+.tabs .selectedTab::after { content: ''; position: absolute; left: 2px; right: 2px; bottom: 0; height: 2px; border-radius: 1px; background: var(--text); }
+/* a few of them stay together at the left */
+.few { justify-content: flex-start; gap: 26px; }
+
+/* the gap to the first section is the section's own, so what scrolls goes away close under the pages */
+.pages { flex: none; padding: 12px 16px 2px; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.scroll fieldset:disabled { opacity: .5; }
+.locked { display: flex; flex: none; align-items: flex-start; gap: 7px; padding: 9px 16px; color: var(--in-muted); border-bottom: 1px solid var(--in-line); }
+.locked svg { flex: none; margin-top: 3px; }

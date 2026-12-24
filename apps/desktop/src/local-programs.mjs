@@ -4,8 +4,9 @@
  * `openfilm <connector> <tool>` (openfilm/src/connector-cli.mjs) reaches either the same way.
  *
  * `findApp`: where the app is and whether it serves (its version, the programs its server runs on), from what its
- * plugin says (openfilm/src/local-connector.mjs), and the program's command as it will run. `setUp`: what Connect runs
- * once (an add-on put in). `createPrograms`: each program started when an agent first uses it, kept while it is used,
+ * plugin says (openfilm/src/local-connector.mjs), and the program's command as it will run: its own, or the npm
+ * package its command names, put in by OpenFilm and run on the app's own Node (npm-package.mjs). `setUp`: what Connect
+ * runs once (an add-on put in). `createPrograms`: each program started when an agent first uses it, kept while it is used,
  * stopped after `idleMs` with no call and when the app quits, started again if it ended. Nothing here runs before the
  * person connects.
  */
@@ -15,6 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
 import { findExecutable } from './agent-installation.mjs';
+import { packageIn, programIn } from './npm-package.mjs';
 
 /** how long a program is kept with no call */
 export const IDLE_MS = 5 * 60_000;
@@ -29,8 +31,11 @@ const VERSION_MS = 20_000;
  * @typedef {import('openfilm/connectors').Local} Local
  * @typedef {{ command: string, args: string[], env: Record<string, string>, cwd?: string }} Run   a program as it runs
  * @typedef {{ ok: true, app: string | null, version?: string, run: Run }
- *   | { ok: false, error: string, download?: string, need?: string, app?: string | null, version?: string }} Found   `need`: the
- *   program it needs that is not there (the app itself found, `app`)
+ *   | { ok: false, error: string, download?: string, need?: string, unfetched?: true, app?: string | null, version?: string }} Found   `need`:
+ *   the program it needs that is not there; `unfetched`: its own program, an npm package, is not here yet, or another
+ *   version of it is (the app itself found, `app`)
+ * @typedef {{ packages?: string, node?: { command: string, env: Record<string, string> } }} Ours   where the npm packages the
+ *   app fetched are, and the Node they run on (the app's own: node-runtime.mjs)
  */
 
 /** Folders a program the person put in may be in that a GUI app's PATH has not (uv's, Homebrew's, Cargo's). */
@@ -95,12 +100,25 @@ const versionOf = (file, args, env) => new Promise((done) => {
 });
 
 /**
+ * The version an app's bundle says it is (macOS): for an app that would open if it were run to ask it.
+ * @param {string} file its program, in its bundle @returns {Promise<{ v: number[], said: string } | null>}
+ */
+const bundleVersionOf = (file) => new Promise((done) => {
+  const [bundle] = file.match(/^.*?\.app(?=\/)/) ?? [];
+  if (!bundle) { done(null); return; }
+  execFile('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist')], { timeout: 5_000 }, (error, stdout) => {
+    const v = error ? null : versionIn(String(stdout));
+    done(v ? { v, said: String(stdout).match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? v.join('.') } : null);
+  });
+});
+
+/**
  * Where a local connector's app is, whether it serves, and its program's command as it will run: what Connect checks
  * before anything is put in, and what a program is started with when the one kept no longer is there.
- * @param {Local} local @param {{ env: Record<string, string>, home?: string, platform?: string, bundles?: (id: string) => Promise<string[]> }} o
+ * @param {Local} local @param {{ env: Record<string, string>, home?: string, platform?: string, bundles?: (id: string) => Promise<string[]> } & Ours} o
  * @returns {Promise<Found>}
  */
-export async function findApp(local, { env, home = homedir(), platform = process.platform, bundles = bundlesOf }) {
+export async function findApp(local, { env, home = homedir(), platform = process.platform, bundles = bundlesOf, ...ours }) {
   const where = { env, home, platform };
   const places = local.find[/** @type {'darwin' | 'win32' | 'linux'} */ (platform)] ?? [];
   const looked = places.length > 0 || (platform === 'darwin' && Boolean(local.bundle));
@@ -115,14 +133,17 @@ export async function findApp(local, { env, home = homedir(), platform = process
     const missing = { ok: /** @type {const} */ (false), error: `${local.app} is not on this computer.`, ...(local.download ? { download: local.download } : {}) };
     if (!candidates.length) return missing;
     if (local.version) {
-      const least = versionIn(local.version.min) ?? [0];
+      const least = local.version.min.split('.').map(Number);
+      const asked = local.version.args.length > 0;
       let best = null;
       let highest = null;
       for (const file of candidates) {
-        const found = await versionOf(file, local.version.args, env);
+        const found = asked ? await versionOf(file, local.version.args, env) : await bundleVersionOf(file);
         if (found && (!highest || compare(found.v, highest.v) > 0)) highest = found;
         if (found && compare(found.v, least) >= 0 && (!best || compare(found.v, best.v) > 0)) best = { file, ...found };
       }
+      /* one not asked, with nothing said of its version (no bundle: Windows), is taken: its own server says what it lacks */
+      if (!best && !highest && !asked) best = { file: candidates[0], said: undefined };
       if (!best) {
         return { ok: false, error: highest
           ? `${local.app} ${local.version.min} or later is needed; this computer has ${highest.said}.`
@@ -133,17 +154,18 @@ export async function findApp(local, { env, home = homedir(), platform = process
       version = best.said;
     } else app = candidates[0];
   }
-  const run = runOf(local, app, { env, home, platform });
-  return run.ok ? { ok: true, app, ...(version ? { version } : {}), run: run.run } : { ...run, ...(run.need ? { app, ...(version ? { version } : {}) } : {}) };
+  const run = runOf(local, app, { env, home, platform, ...ours });
+  return run.ok ? { ok: true, app, ...(version ? { version } : {}), run: run.run } : { ...run, ...(run.need || run.unfetched ? { app, ...(version ? { version } : {}) } : {}) };
 }
 
 /**
  * A local connector's program as it runs with its app at `app` (found by findApp, kept since): its command found, the
- * programs it needs found, its words and variables with `${APP}` filled. No version asked: quick, for each start.
- * @param {Local} local @param {string | null} app @param {{ env: Record<string, string>, home?: string, platform?: string }} o
- * @returns {{ ok: true, run: Run } | { ok: false, error: string, download?: string, need?: string }}
+ * programs it needs found, its words and variables with `${APP}` filled. No version asked: quick, for each start. One
+ * whose command runs an npm package the app fetches itself is that package's program, on the app's own Node.
+ * @param {Local} local @param {string | null} app @param {{ env: Record<string, string>, home?: string, platform?: string } & Ours} o
+ * @returns {{ ok: true, run: Run } | { ok: false, error: string, download?: string, need?: string, unfetched?: true }}
  */
-export function runOf(local, app, { env, home = homedir(), platform = process.platform }) {
+export function runOf(local, app, { env, home = homedir(), platform = process.platform, packages, node }) {
   /** @type {Record<string, string>} */
   const found = {};
   for (const need of local.needs ?? []) {
@@ -152,7 +174,10 @@ export function runOf(local, app, { env, home = homedir(), platform = process.pl
     found[need.command] = file;
   }
   const fill = (/** @type {string} */ s) => (app ? s.replaceAll('${APP}', app) : s);
-  const named = fill(local.server.command);
+  const its = packages && node ? local.package : undefined;
+  const folder = its ? packageIn(packages, its) : null;
+  if (its && !folder) return { ok: false, error: `${local.app}'s program (${its.name} ${its.version}) is not on this computer yet.`, unfetched: true };
+  const named = its ? node.command : fill(local.server.command);
   if (named.includes('${APP}')) return { ok: false, error: `${local.app} is not on this computer.`, ...(local.download ? { download: local.download } : {}) };
   const command = isAbsolute(named) ? (isFile(named) ? named : null)
     : found[named] ?? findExecutable(named, moreDirs(home, platform), env, { win: platform === 'win32' });
@@ -161,8 +186,9 @@ export function runOf(local, app, { env, home = homedir(), platform = process.pl
   const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
   const dirs = [...new Set([dirname(command), ...Object.values(found).map((f) => dirname(f))])];
   const runEnv = { ...env, [pathKey]: [...dirs, env[pathKey] ?? ''].filter(Boolean).join(platform === 'win32' ? ';' : ':'),
-    ...Object.fromEntries(Object.entries(local.server.env ?? {}).map(([k, v]) => [k, fill(v)])) };
-  return { ok: true, run: { command, args: (local.server.args ?? []).map(fill), env: runEnv, ...(local.server.cwd ? { cwd: fill(local.server.cwd) } : {}) } };
+    ...Object.fromEntries(Object.entries(local.server.env ?? {}).map(([k, v]) => [k, fill(v)])), ...(its ? node.env : {}) };
+  const args = its && folder ? [programIn(folder, its), ...its.args.map(fill)] : (local.server.args ?? []).map(fill);
+  return { ok: true, run: { command, args, env: runEnv, ...(local.server.cwd ? { cwd: fill(local.server.cwd) } : {}) } };
 }
 
 /**

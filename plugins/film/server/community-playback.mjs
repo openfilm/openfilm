@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * What a shared film is played from in the Community, made from its render on the computer sharing it (as YouTube cuts
- * an upload, but here, so it costs the Community nothing): the render cut for streaming (HLS: `master.m3u8` names the
+ * What a shared film is played from in the Community, made from its render on the computer sharing it
+ * (here, so it costs the Community nothing): the render cut for streaming (HLS: `master.m3u8` names the
  * sizes it comes in, each size its own playlist, an init piece and 4-second pieces in fMP4, their key frames every 2
  * seconds in every size, so a player moves between sizes at any piece), a few seconds with no sound for its card
  * (`preview.mp4`), and its frames in one picture for the bar's pointer (`frames.jpg`, every `step` seconds). A size is

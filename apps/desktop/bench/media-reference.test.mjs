@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { benchDir, buildShell, launch, prepare, quit, waitForCdp } from './app.mjs';
+import { benchDir, buildShell, inStudio, launch, prepare, quit, waitForCdp } from './app.mjs';
 
 async function until(read) {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -67,6 +67,7 @@ try {
   await rm(missing);
   const before = await readdir(media, { recursive: true });
   const home = await until(async () => context.pages().find(p => p.url().startsWith(run.origin)));
+  await inStudio(context, run.origin);
   await home.waitForFunction(() => window.openfilmNative?.tabs);
   await home.evaluate(id => {
     localStorage.setItem('openfilm.language', 'en');

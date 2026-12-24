@@ -159,9 +159,6 @@ export const zhCN: Words = {
     previewFailed: '无法读取此文件',
   },
   composer: {
-    contextFull: '这段对话已经很长了，开个新对话效果更好。',
-    contextFullNew: '新对话',
-    contextFullNever: '不再显示',
     agentLoading: '正在加载…',
     agentNone: '智能体',
     agentNoneShown: '对话中尚未开启任何智能体。',
@@ -356,6 +353,8 @@ export const zhCN: Words = {
     communityNote: '添加插件、技能和素材',
     libraryNote: '导入素材，找模板、音乐和特效',
     title: '你想做什么？',
+    plainTitle: '想做什么，或者想改哪里？',
+    plainSubtitle: '说一句就行，做好了会在旁边播放。',
   },
   turnAsk: {
     collapse: '收起',

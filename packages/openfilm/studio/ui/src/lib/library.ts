@@ -101,6 +101,8 @@ export interface LibraryIndex {
   items: LibraryItem[];
   /** OpenFilm's packs (its groups, always in the library) and the community's (in it once added) */
   packs?: LibraryPack[];
+  /** nothing of it has come to this computer yet: a first start, and a network that does not answer */
+  away?: true;
 }
 
 /**
@@ -182,12 +184,13 @@ onParts(() => {
 });
 
 function readIndex(): Promise<LibraryIndex | null> {
-  if (index && Date.now() - readAt < 60_000) return Promise.resolve(index);
+  if (index && Date.now() - readAt < (index.away ? 4000 : 60_000)) return Promise.resolve(index);
   reading ??= fetch('/api/library', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((body: LibraryIndex | null) => {
       if (body && Array.isArray(body.items)) {
         withLookFilters(body.items);
+        for (const item of body.items) item.name = NAMES[item.cid ?? ''] ?? item.name;
         index = body;
         readAt = Date.now();
         for (const fn of listeners) fn();
@@ -196,6 +199,9 @@ function readIndex(): Promise<LibraryIndex | null> {
     }).catch(() => index).finally(() => { reading = null; });
   return reading;
 }
+
+/** Asked for again, for whoever waits for it to come at all (`away`). */
+export const readLibraryAgain = (): void => { void readIndex(); };
 
 /** The library's index, once read (null before). */
 export function useLibraryIndex(refresh = false): LibraryIndex | null {
@@ -280,6 +286,7 @@ export function defaultTextWords(): string {
 
 /** A file of the library by its place there. */
 /* `v`: the pictures were drawn again in place (2026-10-31): a copy kept from before is not used */
+import { NAMES } from './library-names.ts';
 import { libraryUrl } from './library-url.ts';
 export { libraryUrl };
 /** A page of the library, served as a page (for a try over the viewer's picture). */
@@ -323,6 +330,8 @@ export function libraryDragItem(item: LibraryItem, name: string): ResourceDragIt
 }
 
 let favorites: readonly string[] | null = null;
+/* read once for everything on the page that shows a star, however many ask while it is on its way */
+let readingFavorites = false;
 const starred = new Set<() => void>();
 const tellStarred = () => { for (const fn of starred) fn(); };
 
@@ -334,8 +343,10 @@ export function useLibraryFavorites(): readonly string[] {
     () => favorites,
   );
   React.useEffect(() => {
-    if (favorites) return;
-    void fetch('/api/library/favorites', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null).then((body: { ids?: string[] } | null) => {
+    if (favorites || readingFavorites) return;
+    readingFavorites = true;
+    void fetch('/api/library/favorites', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((body: { ids?: string[] } | null) => {
+      readingFavorites = false;
       if (body && Array.isArray(body.ids)) { favorites = body.ids; tellStarred(); }
     });
   }, []);
@@ -515,6 +526,16 @@ export function toggleFavorite(id: string): void {
     .then((body: { ids?: string[] } | null) => { if (body && Array.isArray(body.ids)) { favorites = body.ids; tellStarred(); } });
 }
 
+/** Several starred at once, or none of them any longer. */
+export function starFavorites(ids: readonly string[], on: boolean): void {
+  const change = new Set(ids.filter((id) => (favorites ?? []).includes(id) !== on));
+  if (!change.size) return;
+  /* all but one put in as they are; the last tells the server of all of them */
+  const [last, ...rest] = [...change];
+  if (rest.length) favorites = on ? [...(favorites ?? []), ...rest] : (favorites ?? []).filter((id) => !rest.includes(id));
+  toggleFavorite(last!);
+}
+
 /** A number from 0 to 1 that a string always gives (FNV-1a), the `n`th of a string's own. */
 export function seeded(text: string, n: number): number {
   let h = 2166136261 ^ n;
@@ -529,7 +550,8 @@ const SOUND_HUES: Record<string, [number, number]> = {
   animals: [48, 30], people: [320, 35], tech: [205, 40], cartoon: [290, 60], stings: [42, 25], vehicles: [210, 20],
 };
 const MUSIC_HUES: Record<string, [number, number, number]> = {
-  /* hue, range, how bright */
+  /* hue, range, how bright; the moods of the library's page (lib/library-parts) and those a pack may be named by */
+  light: [28, 40, 62], film: [38, 25, 40], business: [210, 25, 50], chinese: [0, 28, 44], opening: [40, 30, 52],
   upbeat: [28, 40, 62], warm: [22, 30, 58], emotional: [235, 45, 46], calm: [185, 40, 52], cinematic: [38, 25, 40],
   tense: [355, 25, 32], electronic: [285, 80, 50], lofi: [265, 60, 48], playful: [320, 90, 64], corporate: [210, 25, 50],
   festive: [0, 120, 52],

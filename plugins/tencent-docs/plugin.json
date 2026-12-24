@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tencent-docs",
+  "description": "Tencent Docs: the agent reads your scripts and sheets, and makes documents, sheets, slides and mind maps for your film.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/tencent-docs",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 69,
+      "icon": "plug",
+      "title": {
+        "en": "Tencent Docs",
+        "zh-CN": "腾讯文档",
+        "ja": "Tencent Docs",
+        "ko": "Tencent Docs",
+        "es": "Tencent Docs"
+      },
+      "summary": {
+        "en": "Tencent Docs: the agent reads your scripts and sheets, and makes documents, sheets, slides and mind maps for your film.",
+        "zh-CN": "腾讯文档：智能体读你的脚本和表格，为片子做文档、表格、幻灯片和思维导图。",
+        "ja": "Tencent Docs：台本や表を読み、映像のためのドキュメント・表・スライド・マインドマップを作ります。",
+        "ko": "Tencent Docs: 대본과 표를 읽고, 영상을 위한 문서·표·슬라이드·마인드맵을 만듭니다.",
+        "es": "Tencent Docs: el agente lee tus guiones y hojas, y crea documentos, hojas, presentaciones y mapas mentales para tu película."
+      },
+      "details": {
+        "en": "When to use it: your scripts and shot lists are in Tencent Docs.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Read the shot list in Tencent Docs and cut the film to it\". The agent asks you before it changes anything in Tencent Docs.",
+        "zh-CN": "什么时候用：你的脚本、分镜表放在腾讯文档里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把腾讯文档里的分镜表读出来，照着剪」。智能体改动腾讯文档里的东西前会先问你。",
+        "ja": "使うとき：台本やショットリストを Tencent Docs に置いているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Tencent Docs のショットリストを読んで、その通りに編集して」。Tencent Docs の中を変える前には確認されます。",
+        "ko": "언제: 대본과 샷 리스트가 Tencent Docs에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Tencent Docs의 샷 리스트를 읽고 그대로 편집해 줘\". Tencent Docs의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus guiones y listas de planos están en Tencent Docs.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Lee la lista de planos de Tencent Docs y monta la película siguiéndola». El agente te pregunta antes de cambiar algo en Tencent Docs."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把腾讯文档里的分镜表读出来，照着剪",
+            "does": "找到表格，按镜头顺序开始剪。"
+          },
+          {
+            "say": "把这部片子的拍摄计划做成一张腾讯文档表格",
+            "does": "建一张表，列出场次、时间和人员。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Read the shot list in Tencent Docs and cut the film to it",
+            "does": "Finds the sheet and starts cutting in its shot order."
+          },
+          {
+            "say": "Turn this film's shooting plan into a Tencent Docs sheet",
+            "does": "Makes a sheet listing scenes, times and people."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Tencent Docs のショットリストを読んで、その通りに編集して",
+            "does": "表を見つけ、ショット順に編集を始めます。"
+          },
+          {
+            "say": "この映像の撮影計画を Tencent Docs の表にして",
+            "does": "シーン・時間・人を並べた表を作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Tencent Docs의 샷 리스트를 읽고 그대로 편집해 줘",
+            "does": "표를 찾아 샷 순서대로 편집을 시작합니다."
+          },
+          {
+            "say": "이 영상의 촬영 계획을 Tencent Docs 표로 만들어 줘",
+            "does": "장면·시간·사람을 정리한 표를 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Lee la lista de planos de Tencent Docs y monta la película siguiéndola",
+            "does": "Encuentra la hoja y empieza a montar en el orden de sus planos."
+          },
+          {
+            "say": "Convierte el plan de rodaje de esta película en una hoja de Tencent Docs",
+            "does": "Crea una hoja con escenas, horarios y personas."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜索",
+              "text": "找到你的文档。"
+            },
+            {
+              "icon": "pen",
+              "title": "文档",
+              "text": "用文字生成智能文档。"
+            },
+            {
+              "icon": "list",
+              "title": "表格",
+              "text": "分镜表和拍摄计划。"
+            },
+            {
+              "icon": "layers",
+              "title": "幻灯片和导图",
+              "text": "提案和思路。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "Finds your documents."
+            },
+            {
+              "icon": "pen",
+              "title": "Documents",
+              "text": "Smart docs from plain text."
+            },
+            {
+              "icon": "list",
+              "title": "Sheets",
+              "text": "Shot lists and shooting plans."
+            },
+            {
+              "icon": "layers",
+              "title": "Slides and mind maps",
+              "text": "Pitches and plans."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "ドキュメントを探す。"
+            },
+            {
+              "icon": "pen",
+              "title": "ドキュメント",
+              "text": "テキストからスマート文書を。"
+            },
+            {
+              "icon": "list",
+              "title": "表",
+              "text": "ショットリストと撮影計画。"
+            },
+            {
+              "icon": "layers",
+              "title": "スライドとマップ",
+              "text": "企画と構想。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "문서를 찾습니다."
+            },
+            {
+              "icon": "pen",
+              "title": "문서",
+              "text": "글로 스마트 문서를."
+            },
+            {
+              "icon": "list",
+              "title": "표",
+              "text": "샷 리스트와 촬영 계획."
+            },
+            {
+              "icon": "layers",
+              "title": "슬라이드와 맵",
+              "text": "기획과 구상."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca",
+              "text": "Encuentra tus documentos."
+            },
+            {
+              "icon": "pen",
+              "title": "Documentos",
+              "text": "Documentos a partir de texto."
+            },
+            {
+              "icon": "list",
+              "title": "Hojas",
+              "text": "Planos y planes de rodaje."
+            },
+            {
+              "icon": "layers",
+              "title": "Presentaciones y mapas",
+              "text": "Propuestas y planes."
+            }
+          ]
+        }
+      },
+      "about": "searches and reads the person's Tencent Docs, and makes documents, sheets, slides, mind maps and flowcharts there (Tencent Docs' own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who work in Tencent Docs",
+        "zh-CN": "用腾讯文档协作的团队",
+        "ja": "Tencent Docs で共同作業するチーム",
+        "ko": "Tencent Docs로 협업하는 팀",
+        "es": "Equipos que trabajan en Tencent Docs"
+      },
+      "on": false
+    }
+  }
+}

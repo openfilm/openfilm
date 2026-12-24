@@ -152,12 +152,13 @@ async function nearestFolder(/** @type {string} */ path, platform = process.plat
 /**
  * Look through `start`, nearest folders first, for the wanted files: one of a wanted size is read for its
  * fingerprint. `byName`: a wanted file that was never recorded is taken by its name (a folder the person pointed at
- * only). Each wanted file found is given to `found` once. Returns when all are found, or `files` media files were
- * looked at.
+ * only). `named`: the same file under its own name is wanted before a copy called something else, which is taken when
+ * there is no other. `not`: a folder that is not looked in. Each wanted file found is given to `found` once. Returns
+ * when all are found, or `files` media files were looked at.
  * @param {string} start @param {Wanted[]} wanted @param {(w: Wanted, abs: string) => void} found
- * @param {{ files: number, depth: number, byName?: boolean }} limits
+ * @param {{ files: number, depth: number, byName?: boolean, named?: boolean | undefined, not?: string | undefined }} limits
  */
-async function search(start, wanted, found, { files, depth, byName = false }) {
+async function search(start, wanted, found, { files, depth, byName = false, named = false, not }) {
   /** @type {Map<number, Wanted[]>} */
   const bySize = new Map();
   /** @type {Map<string, Wanted[]>} */
@@ -170,6 +171,8 @@ async function search(start, wanted, found, { files, depth, byName = false }) {
   if (!left) return;
   /** @type {Set<Wanted>} */
   const done = new Set();
+  /** @type {Map<Wanted, string>} */
+  const copies = new Map();
   /** @type {[string, number][]} */
   const queue = [[start, 0]];
   let seen = 0;
@@ -181,7 +184,7 @@ async function search(start, wanted, found, { files, depth, byName = false }) {
       if (left <= 0 || seen >= files) break;
       if (skipped(entry.name)) continue;
       const abs = join(dir, entry.name);
-      if (entry.isDirectory()) { if (level < depth) queue.push([abs, level + 1]); continue; }
+      if (entry.isDirectory()) { if (level < depth && abs !== not) queue.push([abs, level + 1]); continue; }
       if (!entry.isFile() || !MEDIA.has(kindOf(entry.name))) continue;
       seen++;
       const info = await stat(abs).catch(() => null);
@@ -189,11 +192,85 @@ async function search(start, wanted, found, { files, depth, byName = false }) {
       const sized = (bySize.get(info.size) ?? []).filter((w) => !done.has(w));
       if (sized.length) {
         const fp = await fingerprint(abs, info).catch(() => null);
-        for (const w of sized) if (fp && w.fp === fp) { done.add(w); left--; found(w, abs); }
+        for (const w of sized) {
+          if (!fp || w.fp !== fp) continue;
+          if (named && entry.name !== basename(w.was)) { if (!copies.has(w)) copies.set(w, abs); continue; }
+          done.add(w); left--; found(w, abs);
+        }
       }
       for (const w of (names.get(entry.name.toLowerCase()) ?? []).filter((w) => !done.has(w))) { done.add(w); left--; found(w, abs); }
     }
   }
+  for (const [w, abs] of copies) if (!done.has(w)) found(w, abs);
+}
+
+/** A folder is placed by a few of its files. */
+const sample = (/** @type {Missing} */ m) => (m.folder ? m.files.slice(0, FOLDER_SAMPLE) : m.files);
+
+/**
+ * Where each of `wanted` is now, put into `located`, nearest first: the path it had, on another disk; near where it
+ * was; on record in a project (a copy of that project's own, last). `not`: a folder it is not looked for in.
+ * @param {Wanted[]} wanted @param {Map<Wanted, string>} located
+ * @param {{ platform?: string, others?: (at: string) => string[], not?: string, named?: boolean }} [o]
+ */
+async function locate(wanted, located, { platform, others, not, named } = {}) {
+  const open = () => wanted.filter((w) => !located.has(w));
+  for (const w of open()) {
+    for (const candidate of onOtherDisks(w.was, { platform, others })) {
+      if (await isIt(candidate, w)) { located.set(w, candidate); break; }
+    }
+  }
+  /** @type {Map<string, { up: number, wanted: Wanted[] }>} */
+  const near = new Map();
+  for (const w of open()) {
+    const folder = w.fp ? await nearestFolder(w.was) : null;
+    if (!folder) continue;
+    const group = near.get(folder.at) ?? { up: folder.up, wanted: [] };
+    group.up = Math.max(group.up, folder.up);
+    group.wanted.push(w);
+    near.set(folder.at, group);
+  }
+  for (const [at, group] of near) await search(at, group.wanted, (w, abs) => located.set(w, abs), { files: NEAR_FILES, depth: group.up + NEAR_BELOW, not, named });
+  for (const w of open()) {
+    if (!w.fp) continue;
+    const at = (await whereIs(w.fp)).find((c) => !not || !c.abs.startsWith(`${not}${sep}`));
+    if (at) located.set(w, at.abs);
+  }
+}
+
+/** Where a folder may be, by where its files are now, when they kept their places in it: each place, by how many say so.
+ * @param {Missing} m @param {Map<Wanted, string>} located @returns {Map<string, number>} */
+function votesOf(m, located) {
+  /** @type {Map<string, number>} */
+  const votes = new Map();
+  for (const w of sample(m)) {
+    const to = located.get(w);
+    const tail = posixTail(w.path, m.path).split('/').join(sep);
+    if (to?.endsWith(`${sep}${tail}`)) { const at = to.slice(0, -tail.length - 1); votes.set(at, (votes.get(at) ?? 0) + 1); }
+  }
+  return votes;
+}
+
+/**
+ * Where links that lead nowhere would lead now (the library's: library-looks.mjs), by their path; nothing is changed.
+ * `not`: a folder none of them is looked for in.
+ * @param {Missing[]} missing @param {{ platform?: string, others?: (at: string) => string[], not?: string }} [o]
+ * @returns {Promise<Map<string, string>>}
+ */
+export async function movedTo(missing, o = {}) {
+  /** @type {Map<Wanted, string>} */
+  const located = new Map();
+  const wanted = missing.flatMap(sample);
+  for (const w of wanted) if (await isIt(w.was, w)) located.set(w, w.was);
+  /* a folder is known again by its files under their own names, not by a copy of one of them */
+  await locate(wanted, located, { ...o, named: true });
+  /** @type {Map<string, string>} */
+  const to = new Map();
+  for (const m of missing) {
+    const at = m.folder ? [...votesOf(m, located)].sort((a, b) => b[1] - a[1])[0]?.[0] : located.get(/** @type {Wanted} */ (m.files[0]));
+    if (at && (await stat(at).catch(() => null))?.isDirectory() === m.folder) to.set(m.path, at);
+  }
+  return to;
 }
 
 /**
@@ -216,8 +293,6 @@ export async function reconnect(root, { folders = [], platform, others, by } = {
   const located = new Map();
   /** @type {Found[]} */
   const found = [];
-  /* a folder is placed by a few of its files */
-  const sample = (/** @type {Missing} */ m) => (m.folder ? m.files.slice(0, FOLDER_SAMPLE) : m.files);
   /* a file that left the project's own folder may have been taken out on purpose: unasked, only the same file
      under another name in the folder is taken for it; elsewhere it is looked for when the person asks */
   const asked = folders.length > 0;
@@ -233,31 +308,9 @@ export async function reconnect(root, { folders = [], platform, others, by } = {
     const twin = w.fp ? Object.entries(record).find(([path, e]) => path !== w.path && !e.gone && e.fp === w.fp && !missing.some((other) => under(path, other.path))) : null;
     if (twin && await repoint(project, w.path, twin[0], by ? { by } : {})) { located.set(w, twin[0]); found.push({ path: w.path, to: twin[0] }); }
   }
-  /* the path it had, on another disk */
-  for (const w of open()) {
-    for (const candidate of onOtherDisks(w.was, { platform, others })) {
-      if (await isIt(candidate, w)) { located.set(w, candidate); break; }
-    }
-  }
-  /* near where it was */
-  /** @type {Map<string, { up: number, wanted: Wanted[] }>} */
-  const near = new Map();
-  for (const w of open()) {
-    const folder = w.fp ? await nearestFolder(w.was) : null;
-    if (!folder) continue;
-    const group = near.get(folder.at) ?? { up: folder.up, wanted: [] };
-    group.up = Math.max(group.up, folder.up);
-    group.wanted.push(w);
-    near.set(folder.at, group);
-  }
-  for (const [at, group] of near) await search(at, group.wanted, (w, abs) => located.set(w, abs), { files: NEAR_FILES, depth: group.up + NEAR_BELOW });
-  /* on record: in a folder the person added, or in another project (a copy of that project's own, last). Never
-     one in this project's own folder: a link is not pointed back into the project it is in */
-  for (const w of open()) {
-    if (!w.fp) continue;
-    const at = (await whereIs(w.fp)).find((c) => !c.abs.startsWith(`${project}${sep}`));
-    if (at) located.set(w, at.abs);
-  }
+  /* on another disk, near where it was, on record: never one in this project's own folder, as a link is not pointed
+     back into the project it is in */
+  await locate(open(), located, { platform, others, not: project });
   /* where the person pointed */
   for (const folder of folders) await search(resolve(folder), open(), (w, abs) => located.set(w, abs), { files: TOLD_FILES, depth: TOLD_DEPTH, byName: true });
 
@@ -271,14 +324,7 @@ export async function reconnect(root, { folders = [], platform, others, by } = {
         found.push({ path: m.path, to });
         continue;
       }
-      /* a folder: where its files are now says where it is, when they kept their places in it */
-      /** @type {Map<string, number>} */
-      const votes = new Map();
-      for (const w of sample(m)) {
-        const to = located.get(w);
-        const tail = posixTail(w.path, m.path).split('/').join(sep);
-        if (to?.endsWith(`${sep}${tail}`)) { const at = to.slice(0, -tail.length - 1); votes.set(at, (votes.get(at) ?? 0) + 1); }
-      }
+      const votes = votesOf(m, located);
       /* pointed at: the folder itself, or one of its name inside the place given, when nothing was recorded of its files */
       if (!votes.size && !m.files.length) {
         for (const folder of folders) {

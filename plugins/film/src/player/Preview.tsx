@@ -16,7 +16,7 @@ import type { Film } from '../lib/records.ts';
 import { useT } from 'openfilm/studio/base';
 import type { ClipSpan } from '../lib/film-shape';
 import type { Anchor, Sound } from './player';
-import { failsQuietly, frameTransform, heldNext, left, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale, type Frame } from './preview-frames';
+import { failsQuietly, frameTransform, heldNext, learnedSpans, left, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale, type Frame } from './preview-frames';
 import { usePreviewPrefs } from '../lib/preview-prefs';
 import { chromiumBased } from 'openfilm/studio/base';
 import { PictureZoom } from '../lib/viewer-zoom';
@@ -275,7 +275,8 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     if (!ref) {
       ref = (el) => {
         if (el) { elements.current.set(key, el); return; }
-        elements.current.delete(key); up.current.delete(key); clocks.current.delete(key); scaleOf.current.delete(key); refs.current.delete(key); updateSeq.current.delete(key); frameInfo.current.delete(key);
+        elements.current.delete(key); up.current.delete(key); clocks.current.delete(key); scaleOf.current.delete(key); refs.current.delete(key);
+        born.current.delete(key); updateSeq.current.delete(key); updateDrawn.current.delete(key); frameInfo.current.delete(key);
       };
       refs.current.set(key, ref);
     }
@@ -589,7 +590,11 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         post(key, { type: 'seek', t: time(), seq: ++seq.current, behind, publish: Boolean(frame.revision) });
       } else if (m.type === 'played') {
         if (key === shownRef.current?.key) {
-          onPlayedRef.current?.({ frames: Number(m.frames), drawn: Number(m.drawn) || 0, late: Number(m.late), rendered: Boolean(m.rendered), ms: Number(m.ms), spans: Array.isArray(m.spans) ? m.spans : [] });
+          onPlayedRef.current?.({
+            frames: Number(m.frames), drawn: Number(m.drawn) || 0, late: Number(m.late), rendered: Boolean(m.rendered),
+            ms: Number(m.ms), spans: Array.isArray(m.spans) ? m.spans : [],
+            detailSpans: Array.isArray(m.detailSpans) ? m.detailSpans : [],
+          });
         }
       } else if (m.type === 'clock') {
         const back = performance.now();
@@ -632,8 +637,11 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         } else if (!frame.revision) reload();
       } else if (m.type === 'spans') {
         const info = frameInfo.current.get(key);
-        if (info && Array.isArray(m.spans)) frameInfo.current.set(key, { ...info, spans: m.spans });
-        if (key === shownRef.current?.key && Array.isArray(m.spans)) onSpansRef.current?.(m.spans);
+        if (!info) return;
+        const spans = Array.isArray(m.spans) ? m.spans : learnedSpans(info.spans, m.changes ?? m.span);
+        if (spans === info.spans) return;
+        frameInfo.current.set(key, { ...info, spans });
+        if (key === shownRef.current?.key) onSpansRef.current?.(spans);
       } else if (m.type === 'undecoded') {
         if (typeof m.src === 'string' && m.src) onUndecodedRef.current?.(m.src);
       } else if (m.type === 'shown') {

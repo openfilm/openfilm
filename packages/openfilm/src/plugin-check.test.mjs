@@ -67,7 +67,9 @@ test('a value checked by a schema: each thing wrong said where it is', () => {
 test('OpenFilm\'s own plugins are written as the standard says, as anyone\'s must be', () => {
   const own = readdirSync(pluginsDir(), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
   assert.ok(own.length >= 5);
-  for (const id of own) assert.deepEqual(checkPlugin(join(pluginsDir(), id)), { kind: 'plugin', name: id, errors: [], warnings: [] }, id);
+  for (const id of own) assert.deepEqual(checkPlugin(join(pluginsDir(), id), { here: true }), { kind: 'plugin', name: id, errors: [], warnings: [] }, id);
+  /* theirs alone may name an app's own server on this computer (Figma's): in anyone else's it is said, and left out */
+  assert.match(checkPlugin(join(pluginsDir(), 'figma')).warnings.join(), /^mcp\.json: the server "figma" is not one OpenFilm can run/);
   /* the standard names every field the plugins use, and the code reads */
   for (const field of ['about', 'workbench', 'on', 'library', 'extends', 'examples', 'showcase', 'engines', 'blocks', 'opens']) assert.ok(field in PLUGIN_STANDARD.properties, field);
 });
@@ -97,6 +99,23 @@ test('what keeps one from being installed, and what is only left out of it', () 
     ]);
     /* neither a plugin nor a skill */
     assert.equal(checkPlugin(put('empty', { 'readme.txt': 'x' })).kind, null);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a connector on this computer whose checksum names no package: said, and its program run as its command says', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-plugin-check-package-'));
+  try {
+    const integrity = `sha512-${'A'.repeat(86)}==`;
+    const connector = (name, args) => {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, 'plugin.json'), JSON.stringify({ $schema: PLUGIN_SCHEMA, name, version: '1.0.0', extensions: { 'dev.openfilm': { title: { en: name }, local: { app: 'Acme', integrity } } } }));
+      writeFileSync(join(dir, name, 'mcp.json'), JSON.stringify({ mcpServers: { [name]: { type: 'stdio', command: 'npx', args } } }));
+      return checkPlugin(join(dir, name));
+    };
+    assert.deepEqual(connector('exact', ['-y', '@acme/mcp@1.2.3']), { kind: 'plugin', name: 'exact', errors: [], warnings: [] });
+    const loose = connector('loose', ['-y', '@acme/mcp@latest']);
+    assert.deepEqual(loose.errors, []);
+    assert.deepEqual(loose.warnings, ['extensions["dev.openfilm"].local.integrity: its mcp.json runs no npm package at one exact version (`npx -y <name>@<version>`), so nothing is fetched by it']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

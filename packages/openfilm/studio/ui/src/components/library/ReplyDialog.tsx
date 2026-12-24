@@ -1,10 +1,10 @@
 /**
- * Replying to a post from where it is shown (the Posts feed, a post's card on the first page), as X's reply window:
+ * Replying to a post from where it is shown (the Posts feed, a post's card on the first page), in its own window:
  * where it was pressed, the post stays and the window comes up over it (River, 2026-12-05: going to the post's page
  * to answer it felt strange). Over the words, the post answered (its author's picture, name, when, what it says, its
  * picture small at the right), a line down from that picture to the person's own; "Replying to @name"; the words
  * (⌘↵ sends them); emoji; Reply. Sent, it closes and says so with View, which opens the post at its comments; the
- * card's count goes up at once (commentsApi.add). On the page's own colour, the page under it lightened as X's
+ * card's count goes up at once (commentsApi.add). On the page's own colour, the page under it lightened
  * (River, 2026-12-05: the menu's grey did not suit it). A press beside it, ×, or Esc closes it while it holds no words;
  * with words in it they ask first whether to throw them away (River, 2026-12-05: a press outside closes it when
  * nothing is written, else a second question; there are no drafts). Not signed in: the sign-in window asks first, this

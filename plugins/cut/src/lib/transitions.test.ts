@@ -209,6 +209,24 @@ test('a transition put on a cut that has one replaces it: an overlap in its plac
   assert.deepEqual(fades(dipped), { a: [0, 0.25], b: [0.25, 0] });
 });
 
+test('a dip gives way to another transition: its fades and its white page go in the same edit; the same one again is only made as long', () => {
+  const value = film([['a', 0, 4], ['b', 4, 8], ['c', 8, 10]]);
+  const first = read(value);
+  const cut = { a: 'a', b: 'b' };
+  const white = apply(value, planTransition(first.model, first.facts, 'dip-white', cut, 1000, opts()));
+  const { model, facts } = read(white);
+  const black = apply(white, planTransition(model, facts, 'dip-black', cut, 1000, opts()));
+  assert.deepEqual(layout(black), layout(value), 'the white page gone');
+  assert.deepEqual(fades(black), { a: [0, 0.5], b: [0.5, 0] });
+  const dissolved = apply(white, planTransition(model, facts, 'dissolve', cut, 500, opts()));
+  assert.deepEqual(layout(dissolved), [[['b', 3.5, 4]], [['a', 0, 4], ['b-2', 4, 7.5], ['c', 7.5, 9.5]]]);
+  assert.deepEqual(fades(dissolved), { b: [0.5, 0] });
+  const pushed = apply(white, planTransition(model, facts, 'move', cut, 500, opts()));
+  assert.deepEqual(fades(pushed), {}, 'a move fades no picture');
+  const longer = apply(white, planTransition(model, facts, 'dip-white', cut, 2000, opts()));
+  assert.deepEqual(layout(longer)[1], [['white', 3, 5]], 'one white page, longer');
+});
+
 test('the timeline folds the heads away: a row of nothing but heads drawn as none, the rows numbered without it', () => {
   const value = film(
     [['a', 0, 4, { link: 'la' }], ['b', 4, 8, { link: 'lb' }]],

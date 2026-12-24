@@ -2,10 +2,9 @@
 /**
  * A library's code, for another plugin's Node code (`library` in openfilm/plugin-command and openfilm/plugin-server): a
  * plugin builds on a library it requires (its manifest's `requires`, the film and the media libraries) by asking for it
- * by its id, as an extension asks VS Code for another's API, never by a path into its folder. What it is given is what
- * the library's package exports (its package.json `exports` "." or `main`, else index.mjs), loaded from where OpenFilm
- * keeps the plugins (plugins-dir.mjs), once: the same module the library's own server code runs, so what it keeps (the
- * person's edits of the film) is one.
+ * by its id, never by a path into its folder. What it is given is what the library's package exports (its package.json
+ * `exports` "." or `main`, else index.mjs), loaded from where OpenFilm keeps the plugins (plugins-dir.mjs), once: the
+ * same module the library's own server code runs, so what it keeps (the person's edits of the film) is one.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

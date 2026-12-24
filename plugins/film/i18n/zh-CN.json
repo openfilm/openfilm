@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "或在播放头处手动添加一条字幕",
     "captionsAddOneOn": "或在播放头处给 {track} 手动添加一条字幕",
-    "captionsAutoOff": "{track} 上的字幕改过了，不再自动更新；可以在下面重新生成。",
+    "captionsAutoOff": "{track} 上的字幕改过了，仍会跟着剪辑更新，你改的字会保留；在下面重新生成会按人声重做，改动不保留。",
     "captionsAutoOn": "字幕已自动生成在 {track}，会跟着剪辑更新。",
     "captionsConnect": "连接服务",
     "captionsFile": "导入字幕",

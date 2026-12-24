@@ -5,13 +5,12 @@
  *
  * - `openfilm-bus`: the film's mix through its bus (the delivery gain, then the limiter): what is heard and metered.
  *   Its sound comes out `limiterLatency` frames after it went in. Told `{ gainDb, frames }`: turned there over that
- *   many frames. Told `{ start, warm }`: from frame `start` on (the frame the film is heard from after a play or a
- *   seek) the bus is one started anew and fed `warm` first, the mix of the second before (its output not heard), so it
- *   is where an export of the whole film is at that frame.
+ *   many frames. Told `{ start, history }`: at the exact start frame swap to a bus primed off the audio
+ *   thread with the previous second of the mix, as an export would have heard it.
  * - `openfilm-clip`: a clip's sound through its chain (clipChain), `processorOptions: { chain, warm }`; `warm` is the
  *   clip's own sound of the second before where it starts playing, when it starts inside the clip. Told 'end': done.
  */
-import { Bus, clipChain, type Processor, type Step } from 'openfilm/kernel/sound-engine';
+import { Bus, clipChain, type limiterHistory, type Processor, type Step } from 'openfilm/kernel/sound-engine';
 
 /* what the audio thread's scope has */
 declare const sampleRate: number;
@@ -23,13 +22,7 @@ declare function registerProcessor(name: string, processor: new (options: AudioW
 
 /** A mix and the bus's other messages. */
 /** `end`: its player was closed (the page's audio context goes on for the others): the bus stops for good. */
-export type BusMessage = { gainDb: number; frames: number } | { start: number; warm: [Float32Array, Float32Array] | null } | { end: true };
-
-/** A block's input, both channels: silence when nothing plays into it, the left one on both sides when mono. */
-function sides(input: Float32Array[] | undefined, silence: Float32Array): [Float32Array, Float32Array] {
-  const l = input?.[0] ?? silence;
-  return [l, input?.[1] ?? l];
-}
+export type BusMessage = { gainDb: number; frames: number } | { start: number; history: ReturnType<typeof limiterHistory> | null } | { end: true };
 
 /** A block of `n` frames thrown away: what a warm-up's output goes into. */
 const away = (n: number) => new Float32Array(n);
@@ -59,10 +52,7 @@ class BusProcessor extends AudioWorkletProcessor {
       return;
     }
     const bus = new Bus({ gainDb: this.gainDb, rate: sampleRate });
-    if (m.warm) {
-      const [l, r] = m.warm;
-      bus.process(l, r, away(l.length), away(l.length));
-    }
+    if (m.history) Object.assign(bus.limiter, m.history);
     this.next = { bus, start: m.start };
   }
 
@@ -71,7 +61,8 @@ class BusProcessor extends AudioWorkletProcessor {
     const out = outputs[0];
     const n = out[0].length;
     if (this.silence.length < n) { this.silence = new Float32Array(n); this.right = new Float32Array(n); }
-    const [l, r] = sides(inputs[0], this.silence.subarray(0, n));
+    const l = inputs[0]?.[0] ?? (this.silence.length === n ? this.silence : this.silence.subarray(0, n));
+    const r = inputs[0]?.[1] ?? l;
     const outL = out[0], outR = out[1] ?? this.right.subarray(0, n);
     const next = this.next;
     /* the bus started anew from its frame on: this block's frames before it go through the one there was */
@@ -105,7 +96,8 @@ class ClipProcessor extends AudioWorkletProcessor {
     const out = outputs[0];
     const n = out[0].length;
     if (this.silence.length < n) { this.silence = new Float32Array(n); this.right = new Float32Array(n); }
-    const [l, r] = sides(inputs[0], this.silence.subarray(0, n));
+    const l = inputs[0]?.[0] ?? (this.silence.length === n ? this.silence : this.silence.subarray(0, n));
+    const r = inputs[0]?.[1] ?? l;
     const outL = out[0], outR = out[1] ?? this.right.subarray(0, n);
     if (this.chain) this.chain.process(l, r, outL, outR);
     else { outL.set(l); outR.set(r); }

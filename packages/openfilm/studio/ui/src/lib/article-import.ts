@@ -1,5 +1,5 @@
 /**
- * An article brought in from elsewhere, as Notion imports a page: Markdown (.md, .markdown, .txt), a web page (.html),
+ * An article brought in from elsewhere: Markdown (.md, .markdown, .txt), a web page (.html),
  * a Word document (.docx), or Notion's own export (a .zip of Markdown or HTML pages and their pictures). Its first
  * heading becomes the title when it starts with one; its pictures are kept as the article's own (`keep`), whether in
  * the file, beside it in the export, or on the web; a picture that cannot be had is left out, and said so.

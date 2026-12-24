@@ -79,6 +79,7 @@ test('MCP servers: Agent Plugins\' mcp.json first, its folder put in for ${PLUGI
       notion: { type: 'streamable-http', url: 'https://mcp.notion.com/mcp', headers: { 'X-A': 'b', n: 1 } },
       local: { type: 'stdio', command: 'node', args: ['${PLUGIN_ROOT}/server.mjs', 7], env: { CACHE: '${PLUGIN_DATA}/cache' }, cwd: './work' },
       plain: { type: 'streamable-http', url: 'http://insecure.example.com' },
+      app: { type: 'streamable-http', url: 'http://127.0.0.1:3845/mcp' },
       'Bad Name': { type: 'stdio', command: 'x' },
     } },
     '.mcp.json': { mcpServers: { ignored: { type: 'http', url: 'https://example.com' } } },
@@ -87,6 +88,12 @@ test('MCP servers: Agent Plugins\' mcp.json first, its folder put in for ${PLUGI
     assert.deepEqual(readMcpServers(dir, { data: '/data/x' }), {
       notion: { type: 'http', url: 'https://mcp.notion.com/mcp', headers: { 'X-A': 'b' } },
       local: { type: 'stdio', command: 'node', args: [`${dir}/server.mjs`], env: { CACHE: '/data/x/cache' }, cwd: join(dir, 'work') },
-    });
+    }, 'an app\'s server on this computer is left out of anyone else\'s');
+    /* OpenFilm's own may name one (Figma's), at this computer's own address alone */
+    assert.deepEqual(Object.keys(readMcpServers(dir, { here: true }) ?? {}), ['notion', 'local', 'app']);
+    for (const url of ['http://localhost:3845/mcp', 'http://127.0.0.1/mcp', 'http://127.0.0.1:3845@evil.example/mcp', 'http://127.0.0.1.evil.example:80/mcp', 'http://192.168.1.2:3845/mcp']) {
+      const other = await folder({ 'mcp.json': { $schema: MCP_SCHEMA, mcpServers: { app: { type: 'streamable-http', url } } } });
+      try { assert.equal(readMcpServers(other, { here: true }), null, url); } finally { await rm(other, { recursive: true, force: true }); }
+    }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "nasa",
+  "description": "NASA's own photos and footage of space, rockets and Earth. Free, with no key; name NASA as the source.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/nasa",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 121,
+      "title": {
+        "en": "NASA",
+        "zh-CN": "NASA",
+        "ja": "NASA",
+        "ko": "NASA",
+        "es": "NASA"
+      },
+      "summary": {
+        "en": "NASA's own photos and footage of space, rockets and Earth. Free, with no key; name NASA as the source.",
+        "zh-CN": "NASA 拍摄的太空、火箭和地球的照片与视频。免费，不需要密钥；使用时请注明来自 NASA。",
+        "ja": "NASA が撮影した宇宙、ロケット、地球の写真と映像。無料でキーは不要。出典として NASA を示してください。",
+        "ko": "NASA가 촬영한 우주, 로켓, 지구의 사진과 영상. 무료이며 키가 필요 없습니다. 출처로 NASA를 밝혀 주세요.",
+        "es": "Fotos y vídeos de la NASA del espacio, los cohetes y la Tierra. Gratis y sin clave; indica que son de la NASA."
+      },
+      "about": "NASA: free, open to everyone, with no key",
+      "on": false,
+      "service": {
+        "name": "NASA",
+        "verbs": [
+          "image-search",
+          "video-search"
+        ],
+        "models": {
+          "image-search": [
+            {
+              "id": "pictures",
+              "name": "Pictures"
+            }
+          ],
+          "video-search": [
+            {
+              "id": "clips",
+              "name": "Clips"
+            }
+          ]
+        },
+        "key": {
+          "hosts": []
+        },
+        "keyless": true,
+        "links": {},
+        "looks": true,
+        "site": "images.nasa.gov"
+      }
+    }
+  }
+}

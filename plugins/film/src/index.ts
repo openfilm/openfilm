@@ -36,6 +36,8 @@ export * from './player/player';
 export * from './player/Preview';
 export { useSettledProblem } from './player/use-settled-problem';
 export * from './lib/preview-prefs';
+export { changesPicture, colorFiles, isCoverPath } from './lib/picture-files';
+export { useAgentWorking } from './lib/agent-working';
 /* the player's controls, as the edit's and Screening's: play and pause, the sound's level, full screen, speed */
 export { FullscreenButton, mediaButton, SpeedFace } from './controls/MediaButtons';
 export {
@@ -244,6 +246,12 @@ export function activate({ plugin }: { plugin: string }): void {
     'library.textSample': TextStyleSample as never,
     'library.lookFilter': (item) => (item.grade ? gradeFilter(item.id, item.grade as Grade) : undefined),
     'library.onPicture': TransitionOnPicture as never,
+    'film.takeOff': async (projectId, clips) => {
+      const film = filmOf(projectId);
+      const there = new Set((await film.read()).value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+      const left = clips.filter((id) => there.has(id));
+      if (left.length) await film.write(left.map((clip) => ({ op: 'remove' as const, clip })), null);
+    },
     'project.create': () => { const subtitleStyle = readLastSubtitleStyle(); return subtitleStyle ? { subtitleStyle } : {}; },
     'community.film': communityFilm,
   });

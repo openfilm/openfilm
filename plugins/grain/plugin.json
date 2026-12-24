@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "grain",
+  "description": "Your Grain meetings for the agent: it searches calls, reads transcripts and notes, finds quotes and cuts clips.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/grain",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 94,
+      "icon": "plug",
+      "title": {
+        "en": "Grain",
+        "zh-CN": "Grain",
+        "ja": "Grain",
+        "ko": "Grain",
+        "es": "Grain"
+      },
+      "summary": {
+        "en": "Your Grain meetings for the agent: it searches calls, reads transcripts and notes, finds quotes and cuts clips.",
+        "zh-CN": "让智能体用你的 Grain 会议：搜通话、读文字稿和笔记、找原话、剪片段。",
+        "ja": "Grain の会議をエージェントに：通話を検索し、文字起こしとメモを読み、発言を探してクリップを切り出します。",
+        "ko": "Grain 회의를 에이전트에게: 통화를 검색하고 녹취와 노트를 읽으며, 발언을 찾아 클립으로 자릅니다.",
+        "es": "Tus reuniones de Grain para el agente: busca llamadas, lee transcripciones y notas, encuentra citas y corta clips."
+      },
+      "details": {
+        "en": "When to use it: you record client calls or interviews with Grain.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"What did the client say about the ending in Tuesday's call?\". The agent asks you before it changes anything in Grain.",
+        "zh-CN": "什么时候用：你用 Grain 录客户通话或采访。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「客户在周二的通话里对结尾说了什么」。智能体改动 Grain 里的东西前会先问你。",
+        "ja": "使うとき：クライアントとの通話やインタビューを Grain で録画しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「火曜の通話でクライアントはエンディングについて何と言ってた？」。Grain の中を変える前には確認されます。",
+        "ko": "언제: 고객 통화나 인터뷰를 Grain으로 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"화요일 통화에서 고객이 엔딩에 대해 뭐라고 했어?\". Grain의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: grabas llamadas con clientes o entrevistas con Grain.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué dijo el cliente del final en la llamada del martes?». El agente te pregunta antes de cambiar algo en Grain."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "客户在周二的通话里对结尾说了什么",
+            "does": "搜这通电话，引出原话和时间点。"
+          },
+          {
+            "say": "把她讲想法的那段剪成一个片段",
+            "does": "找到那段，在 Grain 里剪成片段。"
+          }
+        ],
+        "en": [
+          {
+            "say": "What did the client say about the ending in Tuesday's call?",
+            "does": "Searches the call and quotes what they said, with the time."
+          },
+          {
+            "say": "Cut the part where she explains the idea into a clip",
+            "does": "Finds the moment and makes a clip of it in Grain."
+          }
+        ],
+        "ja": [
+          {
+            "say": "火曜の通話でクライアントはエンディングについて何と言ってた？",
+            "does": "通話を検索し、発言を時刻付きで引用します。"
+          },
+          {
+            "say": "彼女がアイデアを説明している部分をクリップにして",
+            "does": "その場面を探し、Grain でクリップにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "화요일 통화에서 고객이 엔딩에 대해 뭐라고 했어?",
+            "does": "통화를 검색해 그 말을 시간과 함께 인용합니다."
+          },
+          {
+            "say": "그녀가 아이디어를 설명하는 부분을 클립으로 잘라 줘",
+            "does": "그 장면을 찾아 Grain에서 클립으로 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Qué dijo el cliente del final en la llamada del martes?",
+            "does": "Busca en la llamada y cita lo que dijo, con el momento."
+          },
+          {
+            "say": "Corta en un clip la parte en la que ella explica la idea",
+            "does": "Encuentra el momento y crea un clip en Grain."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜会议",
+              "text": "按人、话题、日期。"
+            },
+            {
+              "icon": "captions",
+              "title": "文字稿和笔记",
+              "text": "每场会都有。"
+            },
+            {
+              "icon": "message",
+              "title": "找原话",
+              "text": "带时间的引用。"
+            },
+            {
+              "icon": "scissors",
+              "title": "片段和合集",
+              "text": "剪片段，串成故事。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search meetings",
+              "text": "By person, topic or date."
+            },
+            {
+              "icon": "captions",
+              "title": "Transcripts and notes",
+              "text": "For every call."
+            },
+            {
+              "icon": "message",
+              "title": "Quotes",
+              "text": "With their times."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clips and stories",
+              "text": "Cut moments, string them together."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "会議を検索",
+              "text": "人・話題・日付で。"
+            },
+            {
+              "icon": "captions",
+              "title": "文字起こしとメモ",
+              "text": "すべての通話に。"
+            },
+            {
+              "icon": "message",
+              "title": "発言を引用",
+              "text": "時刻付きで。"
+            },
+            {
+              "icon": "scissors",
+              "title": "クリップとストーリー",
+              "text": "場面を切り出してつなぐ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "회의 검색",
+              "text": "사람, 주제, 날짜로."
+            },
+            {
+              "icon": "captions",
+              "title": "녹취와 노트",
+              "text": "모든 통화에."
+            },
+            {
+              "icon": "message",
+              "title": "발언 인용",
+              "text": "시간과 함께."
+            },
+            {
+              "icon": "scissors",
+              "title": "클립과 스토리",
+              "text": "장면을 잘라 이어 붙이기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca reuniones",
+              "text": "Por persona, tema o fecha."
+            },
+            {
+              "icon": "captions",
+              "title": "Transcripciones y notas",
+              "text": "De cada llamada."
+            },
+            {
+              "icon": "message",
+              "title": "Citas",
+              "text": "Con su momento."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clips e historias",
+              "text": "Corta momentos y únelos."
+            }
+          ]
+        }
+      },
+      "about": "searches the person's Grain meetings, reads transcripts, AI notes and action items, finds moments and quotes, cuts clips, builds stories and playlists and tags meetings (Grain's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams who record calls and interviews",
+        "zh-CN": "录通话和采访的创作者和团队",
+        "ja": "通話やインタビューを録画するクリエイターとチーム",
+        "ko": "통화와 인터뷰를 녹화하는 크리에이터와 팀",
+        "es": "Creadores y equipos que graban llamadas y entrevistas"
+      },
+      "on": false
+    }
+  }
+}

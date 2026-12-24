@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "craft",
+  "description": "Your Craft notes for the agent: it reads and writes documents, daily notes and tasks, such as scripts, shot lists and plans.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/craft",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 92,
+      "icon": "plug",
+      "title": {
+        "en": "Craft",
+        "zh-CN": "Craft",
+        "ja": "Craft",
+        "ko": "Craft",
+        "es": "Craft"
+      },
+      "summary": {
+        "en": "Your Craft notes for the agent: it reads and writes documents, daily notes and tasks, such as scripts, shot lists and plans.",
+        "zh-CN": "让智能体用你的 Craft：读写文档、每日笔记和任务，比如脚本、分镜表和计划。",
+        "ja": "Craft のノートをエージェントに：台本、ショットリスト、計画などの文書・デイリーノート・タスクを読み書きします。",
+        "ko": "Craft 노트를 에이전트에게: 대본, 촬영 목록, 계획 같은 문서와 데일리 노트, 할 일을 읽고 씁니다.",
+        "es": "Tus notas de Craft para el agente: lee y escribe documentos, notas diarias y tareas, como guiones, listas de planos y planes."
+      },
+      "details": {
+        "en": "When to use it: your scripts, briefs or plans are in Craft.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Read the script in Craft and make the film from it\". In Craft you choose which documents it may see and whether it may write. The agent asks you before it changes anything in Craft.",
+        "zh-CN": "什么时候用：你的脚本、需求或计划写在 Craft 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「读 Craft 里的脚本，照着做成片子」。在 Craft 里由你决定它能看哪些文档、能不能写。智能体改动 Craft 里的东西前会先问你。",
+        "ja": "使うとき：台本やブリーフ、計画を Craft に書いているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Craft の台本を読んで、それで作品を作って」。見せる文書と書き込みの可否は Craft 側で選べます。Craft の中を変える前には確認されます。",
+        "ko": "언제: 대본, 브리프, 계획을 Craft에 써 두었을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Craft에 있는 대본을 읽고 그대로 영상을 만들어 줘\". 볼 수 있는 문서와 쓰기 허용 여부는 Craft에서 정합니다. Craft의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus guiones, briefs o planes están en Craft.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Lee el guion de Craft y haz el vídeo a partir de él». En Craft eliges qué documentos puede ver y si puede escribir. El agente te pregunta antes de cambiar algo en Craft."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "读 Craft 里的脚本，照着做成片子",
+            "does": "读出文档，当作片子的脚本来用。"
+          },
+          {
+            "say": "把我们定好的镜头在 Craft 里建成明天的任务",
+            "does": "每个镜头建一条任务，日期定在明天。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Read the script in Craft and make the film from it",
+            "does": "Reads the document and uses it as the film's script."
+          },
+          {
+            "say": "Turn the shots we planned into tasks in Craft for tomorrow",
+            "does": "Adds each shot as a task dated tomorrow."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Craft の台本を読んで、それで作品を作って",
+            "does": "文書を読み、作品の台本として使います。"
+          },
+          {
+            "say": "決めたショットを Craft で明日のタスクにして",
+            "does": "ショットごとに明日付けのタスクを作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Craft에 있는 대본을 읽고 그대로 영상을 만들어 줘",
+            "does": "문서를 읽어 영상의 대본으로 씁니다."
+          },
+          {
+            "say": "정한 촬영 컷들을 Craft에 내일 할 일로 넣어 줘",
+            "does": "컷마다 내일 날짜로 할 일을 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Lee el guion de Craft y haz el vídeo a partir de él",
+            "does": "Lee el documento y lo usa como guion del vídeo."
+          },
+          {
+            "say": "Convierte los planos que decidimos en tareas de Craft para mañana",
+            "does": "Crea una tarea por plano con fecha de mañana."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "文档",
+              "text": "读、写、改。"
+            },
+            {
+              "icon": "list",
+              "title": "任务",
+              "text": "建、改、勾掉。"
+            },
+            {
+              "icon": "folder",
+              "title": "收藏集",
+              "text": "像表格一样的条目。"
+            },
+            {
+              "icon": "search",
+              "title": "搜索",
+              "text": "按标签和日期找。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Documents",
+              "text": "Read, write, edit."
+            },
+            {
+              "icon": "list",
+              "title": "Tasks",
+              "text": "Add, update, check off."
+            },
+            {
+              "icon": "folder",
+              "title": "Collections",
+              "text": "Table-like items."
+            },
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "By tag and date."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "文書",
+              "text": "読む、書く、直す。"
+            },
+            {
+              "icon": "list",
+              "title": "タスク",
+              "text": "追加、更新、完了。"
+            },
+            {
+              "icon": "folder",
+              "title": "コレクション",
+              "text": "表のような項目。"
+            },
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "タグと日付で。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "문서",
+              "text": "읽고, 쓰고, 고치기."
+            },
+            {
+              "icon": "list",
+              "title": "할 일",
+              "text": "추가, 수정, 완료."
+            },
+            {
+              "icon": "folder",
+              "title": "컬렉션",
+              "text": "표 같은 항목."
+            },
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "태그와 날짜로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Documentos",
+              "text": "Lee, escribe, edita."
+            },
+            {
+              "icon": "list",
+              "title": "Tareas",
+              "text": "Añade, actualiza, completa."
+            },
+            {
+              "icon": "folder",
+              "title": "Colecciones",
+              "text": "Elementos como en una tabla."
+            },
+            {
+              "icon": "search",
+              "title": "Busca",
+              "text": "Por etiqueta y fecha."
+            }
+          ]
+        }
+      },
+      "about": "reads and writes documents, daily notes, tasks and collections in the person's Craft space (Craft's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who plan and write in Craft",
+        "zh-CN": "在 Craft 里写作和做计划的创作者",
+        "ja": "Craft で計画や執筆をするクリエイター",
+        "ko": "Craft에서 계획하고 글을 쓰는 크리에이터",
+        "es": "Creadores que planifican y escriben en Craft"
+      },
+      "on": false
+    }
+  }
+}

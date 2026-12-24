@@ -348,7 +348,7 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
 
 /* ── Utility classes ──────────────────────────────────────────── */
 
-/* ── Home cards (YouTube's hover) ───────────────────────────────
+/* ── Home cards (on hover) ───────────────────────────────
    A card is a halo (.card-halo) under the thumbnail (.tpl-thumb) and its text. On hover the halo fades in
    and grows a little, holding the card together. Its color is the poster's (--card-tone) mixed into the
    page background: a deep tone in dark, a pastel in light. */
@@ -1217,7 +1217,7 @@ body.tl-scrubbing * {
 }
 
 /* The range bar under the timeline: a 10px hit area (H_SCROLL_H) with a 4px bar centered in it, 8px on
-   hover or drag, as macOS scrollbars do. */
+   hover or drag. */
 .tl-range-thumb {
   top: 50% !important;
   bottom: auto !important;

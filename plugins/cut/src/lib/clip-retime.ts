@@ -1,14 +1,14 @@
 /**
  * Speed for many clips at once, and for the whole film (GitHub #477). Two edits, as mature editors have them:
  *
- *   · Several clips selected, one speed for all (the inspector's Speed with many clips, Premiere's Speed/Duration and
- *     Final Cut's Retime on a group of clips): each clip and the clips linked to it take that speed and keep the part
- *     of its source it plays, so its length changes. On the main track with the magnet (rippling) what follows on
- *     their tracks moves and the gaps between them stay as they are; elsewhere each run of clips that touch keeps its
- *     start and stays together, and a speed too slow to fit before the next clip is refused (`slowest`). With linkage
- *     what rides on the main track stays on its footage; other clips (a music bed under the selection) stay.
- *   · The whole film at a factor (`1.1` = 10% faster), as a compound clip sped up in CapCut, Premiere, Final Cut or
- *     Resolve would be: every time on the film is divided by it. Each clip's start and length, so cut points and
+ *   · Several clips selected, one speed for all (the inspector's Speed with many clips): each clip and the clips linked
+ *     to it take that speed and keep the part of its source it plays, so its length changes. On the main track with the
+ *     magnet (rippling) what follows on their tracks moves and the gaps between them stay as they are; elsewhere each
+ *     run of clips that touch keeps its start and stays together, and a speed too slow to fit before the next clip is
+ *     refused (`slowest`). With linkage what rides on the main track stays on its footage; other clips (a music bed
+ *     under the selection) stay.
+ *   · The whole film at a factor (`1.1` = 10% faster), as a compound clip sped up
+ *     would be: every time on the film is divided by it. Each clip's start and length, so cut points and
  *     overlaps scale and linked picture and dialogue stay in sync; the speed of videos, sounds and pages times the factor
  *     (each keeps its in and out points); pictures shorter or longer; fades, the clips' own animations (Studio's
  *     keyframes included), caption cues and the film's markers too. Locked tracks stay as they are. A factor a clip's
@@ -125,6 +125,34 @@ export function retimeRange(model: EditModel, speedable: ReadonlySet<string>): {
     min: Math.ceil((SPEED_MIN / Math.min(...speeds)) * 1000) / 1000,
     max: Math.floor((SPEED_MAX / Math.max(...speeds)) * 1000) / 1000,
   };
+}
+
+/**
+ * How fast the film plays: the speed most of its main track plays at, by length (most of the whole film, when nothing
+ * there has a speed; 1 when nothing has). Clips slower or faster than the rest keep their place beside it, so the film
+ * put at another speed and back is as it was.
+ */
+export function filmSpeed(model: EditModel, speedable: ReadonlySet<string>): number {
+  const main = mainTrackOf(model);
+  const clipsOf = (tracks: readonly EditTrack[]) => tracks.filter((t) => !t.locked && !t.captions)
+    .flatMap((t) => t.clips.filter((c) => speedable.has(c.id) && takesSpeed(c)));
+  const onMain = clipsOf(model.filter((t) => t.index === main));
+  const by = new Map<number, { speed: number; ms: number }>();
+  for (const c of onMain.length ? onMain : clipsOf(model)) {
+    const key = Math.round(c.speed * 100);
+    const at = by.get(key) ?? { speed: c.speed, ms: 0 };
+    at.ms += lenOf(c);
+    by.set(key, at);
+  }
+  /* two as long as each other: the first of them, whatever a rounded length says */
+  let most: { speed: number; ms: number } | null = null;
+  for (const one of by.values()) if (!most || one.ms > most.ms * 1.001) most = one;
+  return most?.speed ?? 1;
+}
+
+/** How long the film is `factor` times as fast (ms): what is on locked tracks stays, as planRetime leaves it. */
+export function retimedLength(model: EditModel, factor: number): number {
+  return Math.max(0, ...model.filter((t) => !t.captions).flatMap((t) => t.clips.map((c) => (t.locked ? c.endMs : c.endMs / factor))));
 }
 
 /**

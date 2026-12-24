@@ -43,16 +43,16 @@ test('a video\'s bars are filled with it blurred from the inspector\'s fit contr
     const video = page.locator('[data-block-kind="video"]').first();
     await video.waitFor();
     await video.click({ position: { x: 30, y: 10 } });
-    const properties = page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Properties', exact: true });
+    const properties = page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Picture', exact: true });
     if (await properties.count()) await properties.click();
     const fits = page.getByRole('radiogroup', { name: 'How the picture fills its box' });
     await fits.waitFor();
-    assert.deepEqual(await fits.getByRole('radio').allTextContents(), ['Fit', 'Fill', 'Stretch', 'Blur fill']);
+    assert.deepEqual(await fits.getByRole('radio').allTextContents(), ['Fit', 'Fill', 'Stretch', 'Blur']);
 
-    await fits.getByRole('radio', { name: 'Blur fill', exact: true }).click();
+    await fits.getByRole('radio', { name: 'Blur', exact: true }).click();
     /* contain, as a video is unless it says otherwise: nothing more written for it */
     await until(async () => /--of-fill:\s*blur/.test(await style()) && !/object-fit:\s*(cover|fill)/.test(await style()), 'the clip says it is filled');
-    assert.equal(await fits.getByRole('radio', { name: 'Blur fill', exact: true }).getAttribute('aria-checked'), 'true');
+    assert.equal(await fits.getByRole('radio', { name: 'Blur', exact: true }).getAttribute('aria-checked'), 'true');
     /* the preview: a canvas under the video, its bars painted */
     const film = page.frameLocator('iframe[title="film"]:not([data-loading]):not([data-leaving])');
     const painted = () => film.locator('body').evaluate(() => {

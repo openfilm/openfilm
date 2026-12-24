@@ -19,10 +19,11 @@
  * read by the editor's origin (its sound mixer fetches the media), which frames the pages. A media file asked for with
  * `?sound` is its sound, small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it
  * has none. `?sound=2` is its second sound, and so on; `=1`, its first; `&sound-copy` a copy of it whatever the file
- * is (the mixer asks for one when its browser did not decode the file). A sound file a browser does not play (AIFF,
+ * is (the mixer asks for one when its browser did not decode the file). `&sound-tempo=from,to,speed` asks for a
+ * short cut at its edited speed, ready to schedule in Web Audio. A sound file a browser does not play (AIFF,
  * CAF, Apple Lossless: derived.mjs playsAsIs) is played from a WAV of it, made once.
  */
-import { createHmac } from 'node:crypto';
+import { pagesToken } from '../../src/pages-token.mjs';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { Worker } from 'node:worker_threads';
@@ -32,11 +33,12 @@ import { readableLink } from '../../src/media-links.mjs';
 import { outerProject } from '../../src/project-folder.mjs';
 import { recordProblem } from '../../src/problems.mjs';
 import { onUndecoded, undecodedNow } from './proxies.mjs';
-import { MediaError, playableSound, playsAsIs, probe, soundOf } from './derived.mjs';
+import { MediaError, playableSound, playsAsIs, probe, soundOf, tempoSound } from './derived.mjs';
 import { FileError } from './files.mjs';
 
 /** The header a file's sound (`?sound`) tells its length in (s): the editor's mixer decodes only short ones. */
 export const SOUND_LENGTH = 'x-sound-length';
+const SOUND_TEMPO = 'x-sound-tempo';
 
 /**
  * Whether a request was addressed to this machine at `port` by name (its Host): another site whose name is made to
@@ -142,11 +144,25 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     let plain = path;
     try { plain = decodeURIComponent(path); } catch { /* the folder's server refuses it */ }
     if (!servable(entry.root, plain)) { res.writeHead(404, headers).end('not found'); return; }
+    // Film's native index and packet requests carry the camera's full URL
+    // pathname. Strip exactly this request's project prefix just as for path,
+    // preserving escaping for the folder server's single decode.
+    if (plain.endsWith('/__film/hevc-index') || plain.endsWith('/__film/hevc-packets')) {
+      const of = url.searchParams.get('of') ?? '';
+      const base = `/p/${match[1]}`;
+      const media = of.slice(base.length);
+      let allowed = false;
+      try { allowed = of.startsWith(base + '/') && servable(entry.root, decodeURIComponent(media)); } catch { /* invalid path */ }
+      if (!allowed) { res.writeHead(404, headers).end('not found'); return; }
+      url.searchParams.set('of', media);
+    }
     if (url.searchParams.has('sound')) {
       /* waited for while it is made (a few seconds for a long recording): the mixer plays the film without it meanwhile */
       const source = plain.replace(/^\/+/, '');
-      const stream = Number(url.searchParams.get('sound'));
+      const requested = Number(url.searchParams.get('sound'));
+      const stream = Number.isInteger(requested) && requested > 1 ? requested : 1;
       const bounds = url.searchParams.get('sound-reverse');
+      const tempo = url.searchParams.get('sound-tempo');
       /** @type {[number, number] | undefined} */
       let reverse;
       if (bounds !== null) {
@@ -160,8 +176,26 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
       }
       let file;
       try {
-        file = await soundOf(entry.root, source, Number.isInteger(stream) && stream > 1 ? stream : 1, reverse, { copy: url.searchParams.has('sound-copy') });
+        if (tempo !== null) {
+          const parts = tempo.split(',');
+          if (reverse || parts.length !== 3 || !parts.every((v) => /^\d{1,9}(?:\.\d{1,6})?$/.test(v))) {
+            throw new MediaError('invalid sound tempo interval', 400);
+          }
+          const [from, to, speed] = parts.map(Number);
+          if (res.destroyed) return;
+          const controller = new AbortController();
+          res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+          const wav = await tempoSound(entry.root, source, stream, from, to, speed, controller.signal);
+          if (res.destroyed) return;
+          if (!wav) { res.writeHead(204, headers).end(); return; }
+          res.writeHead(200, { ...headers, 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'no-store',
+            [SOUND_LENGTH]: String(Number(((to - from) / speed).toFixed(9))), [SOUND_TEMPO]: '1',
+            'access-control-expose-headers': `${SOUND_LENGTH}, ${SOUND_TEMPO}` }).end(req.method === 'HEAD' ? undefined : wav);
+          return;
+        }
+        file = await soundOf(entry.root, source, stream, reverse, { copy: url.searchParams.has('sound-copy') });
       } catch (e) {
+        if (res.destroyed) return;
         const status = e instanceof MediaError || e instanceof FileError ? e.status : 500;
         if (status >= 422) {
           recordProblem({ area: 'studio', step: 'preview sound', project: entry.root,
@@ -210,7 +244,7 @@ const START_MS = 20_000;
 export async function startPages({ port, editorOrigin, secret, projects, sources = async () => [] }) {
   /** each token's folder, as given out @type {Map<string, string>} */
   const byToken = new Map();
-  const tokenOf = (/** @type {string} */ id) => createHmac('sha256', secret).update(`pages origin\0${id}`).digest().subarray(0, 18).toString('base64url');
+  const tokenOf = (/** @type {string} */ id) => pagesToken(secret, id);
   /** @type {Worker | null} */
   let worker = null;
   let closing = false;

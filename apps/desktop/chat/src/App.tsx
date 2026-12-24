@@ -8,9 +8,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, AtSign, BookOpenText, ChevronLeft, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, ChevronLeft, CornerDownLeft, Loader2, Play, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
-import { translate, useT, useUiLocale } from '@/i18n';
+import { translate, useT } from '@/i18n';
 import { ChatBoundary } from '@/components/ChatBoundary';
 import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
@@ -22,7 +22,7 @@ import { ProjectStarters } from '@/components/ProjectStarters';
 import { HomeChat } from '@/components/HomeChat';
 import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
 import { ModelPopover } from '@/components/ModelPopover';
-import { Popover } from '@/components/Popover';
+import { AddMenu, ComposerAction } from '@/components/ComposerTools';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
 import { CardButton } from '@/components/ComposerCard';
@@ -31,7 +31,7 @@ import { AgentPermissionCard } from '@/components/AgentPermissionCard';
 import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
 import { Tooltip } from '@/components/Tooltip';
 import { StickToBottomContext, useLiveTurnHold, useStickToBottom } from '@/components/useStickToBottom';
-import { PromptEditor, PromptPill, PromptPillHoverContext, PromptPillRevealContext, activatedSkillIds, fileReferenceId, fileReferencePath, promptReferenceToken, resolvePromptReferences, skillReferenceId, skillReferencePackage, splitPromptReferenceText, type MentionProvider, type PromptEditorHandle, type PromptEditorState, type PromptPillHover, type PromptReference } from '@/components/prompt-editor';
+import { PromptEditor, PromptPill, PromptPillHoverContext, PromptPillRevealContext, activatedSkillIds, fileReferenceId, fileReferencePath, promptReferenceToken, resolvePromptReferences, skillReferencePackage, splitPromptReferenceText, type MentionProvider, type PromptEditorHandle, type PromptEditorState, type PromptPillHover, type PromptReference } from '@/components/prompt-editor';
 import { filesFromTransfer, transferHasFiles } from '@/lib/composer-attachments';
 import { PROMPT_PICTURES_MAX, attachedPictures, attachmentBlocker, formatFileSize, turnAttachments, useDesktopAttachments, type DesktopAttachment } from '@/lib/desktop-attachments';
 import { attachmentPill, attachmentsInText, attachmentWords, canResumeAttachments, foldersToRestore, isAttachmentPill, projectFilePath, sentPill } from '@/lib/attachment-pills';
@@ -57,7 +57,6 @@ import {
   restingItems,
   saveLocalAgentTurn,
   undoLocalAgentTurn,
-  useAgentContext,
   useLocalAgentTurn,
   useRunningLocalTurns,
   useWaitingLocalTurns,
@@ -72,7 +71,6 @@ import { forkConversation, forkTitle } from '../../src/conversation-fork.mjs';
 import { referencePictures } from '@/lib/ref-pictures';
 import type { TurnFileChanges } from '@/lib/file-changes';
 import { readBalance, type TurnBalance } from '@/lib/balance';
-import { contextNoticeNeverSaved, contextNoticeShown, saveContextNoticeNever } from '@/lib/context-notice';
 import { BalanceNotice } from '@/components/BalanceNotice';
 import { CopyDiagnostics } from '@/components/CopyDiagnostics';
 import { Notice, type NoticeTone } from '@/components/NoticeCard';
@@ -92,7 +90,7 @@ import { AGENT_DEFINITIONS, isAgentId } from '../../src/agent-definitions.mjs';
 import { agentMark } from '@/components/AgentIcons';
 import type { TranscriptItem } from '@/lib/agent-transcript';
 import type { HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
-import { app, type FfmpegState, type Project, type Reference, type ReferenceSelection, type SkillListing } from './app-bridge';
+import { app, type FfmpegState, type FirstMessage, type Project, type Reference, type ReferenceSelection } from './app-bridge';
 import { plainReference } from 'openfilm/studio-ui/lib/references.ts';
 import { referenceOf } from 'openfilm/studio-ui/lib/own-references.ts';
 import { LOCAL_MEDIA_DRAG, localMediaOf } from 'openfilm/studio-ui/lib/resource-drag.ts';
@@ -101,6 +99,8 @@ import { draftRefs, linkOfRef, localReferencesText, pillCard, refFromPill, refPi
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
 import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
+import { useRoleMentions } from './lib/role-mentions';
+import { namedSkill, useSkillNames } from './lib/skill-names';
 import { useComposerDrafts, useDraftBook } from './lib/use-composer-drafts';
 import type { DraftBook } from './lib/composer-drafts';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
@@ -222,7 +222,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
 }
 
 type PaneProps = { project: Project; banners: React.ReactNode; selection: ReferenceSelection | null; assetsOpen: boolean; assetsOverlay: boolean };
-type StartChat = { id: string; message?: string };
+type StartChat = { id: string; message?: FirstMessage };
 
 /** Only mounted once the history was read. Fork from that record even if the pane cannot render. */
 function forkSession(path: string, id: string, title?: string) {
@@ -505,17 +505,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const pendingDrops = React.useRef(new Set<symbol>());
   /* a file of the message being written, opened to look at */
   const [openedFile, setOpenedFile] = React.useState<AttachmentPreviewItem | null>(null);
-  const attachInputRef = React.useRef<HTMLInputElement>(null);
-  const addButtonRef = React.useRef<HTMLButtonElement>(null);
-  /* the composer's Add menu, and one of its lines (its key, or the character that opens the same, on the right) */
-  const [addOpen, setAddOpen] = React.useState(false);
-  const addItem = (icon: React.ReactNode, text: string, run: () => void, keys?: string) => (
-    <button type="button" role="menuitem" onClick={() => { setAddOpen(false); run(); }} className="of-menu-item">
-      <span className="of-menu-icon">{icon}</span><span className="min-w-0 flex-1 truncate">{text}</span>
-      {keys ? <span className="of-menu-hint">{keys}</span> : null}
-    </button>
-  );
-  const attachKeys = /mac/i.test(navigator.platform) ? '⌘ U' : 'Ctrl+U';
   /* a folder of this computer, as a pill (the agent is given its path; nothing is copied) */
   const attachFolder = async () => {
     const conversation = shownSession.current;
@@ -524,14 +513,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const added = composerFiles.addPaths([path], { error: t('project.referenceFailed') });
     composerRef.current.insertReferences(added.map(attachmentPill));
   };
-  /* ⌘U (Ctrl+U) picks local files for this message. */
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u') { e.preventDefault(); attachInputRef.current?.click(); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
   /* Skills and references open as typing `/` and `@` does, where the caret is */
   const typeTrigger = (char: '/' | '@') => { composerRef.current?.focus(); composerRef.current?.insertText(char); };
   const [dropping, setDropping] = React.useState(false);
@@ -547,8 +528,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   /* the composer's button stops the turn while it runs, until something is written to send */
   const resumeWaiting = Boolean(asset && resumeRequests.current.has(asset.id));
   const stopping = (active || resumeWaiting) && !followUpFilled;
-  /** skills named with the Skills button or `/` (each pill turns into the skill's name, its SKILL.md after the message) */
-  const [skillRefs, setSkillRefs] = React.useState<PromptReference[]>(initial?.skills ?? []);
+  /** skills named with the Skills button or `/`, and those this message can name (lib/skill-names) */
+  const { listing: skillListing, reload: reloadSkills, words: skillWords, pill: skillPill, pills: skillRefs, setPills: setSkillRefs, nameable: nameableSkills, menu: skillMenu } = useSkillNames(project.path, agent, initial?.skills.map(namedSkill));
   const composing = React.useMemo(() => ({
     text: followUp, quotes: quoteDrafts, references: followUpRefs, studio: studioRefs, files: fileRefs, skills: skillRefs,
   }), [followUp, quoteDrafts, followUpRefs, studioRefs, fileRefs, skillRefs]);
@@ -612,43 +593,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     });
     return pills;
   }, []);
-  /* how full the agent's context is in this conversation: said only once it is nearly full */
-  const agentContext = useAgentContext(projectKey, sessionId, agent);
-  const [contextNoticeOff, setContextNoticeOff] = React.useState<string | null>(null);
-  const [contextNeverShow, setContextNeverShow] = React.useState(contextNoticeNeverSaved);
-  const contextFull = contextNoticeShown(agentContext, contextNoticeOff, sessionId, contextNeverShow);
-
-  /* the skills this message can name (the Skills button, and `@`) */
-  const [skillListing, setSkillListing] = React.useState<SkillListing | null>(null);
-  const reloadSkills = React.useCallback(async () => {
-    const next = await app.skills?.list(project.path, agent).catch(() => null);
-    if (next) setSkillListing(next);
-  }, [project.path, agent]);
-  React.useEffect(() => { void reloadSkills(); }, [reloadSkills]);
-  /* a skill as people see it, in the language shown: its title, and what its page says (none: its name and the
-     agent's description) */
-  const locale = useUiLocale();
-  /* the skills named from a card or Try now, not installed so not in the listing: their words as they came */
-  const pickedSkills = React.useRef(new Map<string, PickedSkill>());
-  const skillWords = React.useCallback((name: string, description = '') => {
-    const shown = skillListing?.openfilm.find((s) => s.name === name)?.shown;
-    const picked = pickedSkills.current.get(name);
-    const about = description || picked?.description || '';
-    const pick = (words?: Record<string, string>) => (words ? words[locale] ?? words[locale.split('-')[0]!] ?? words.en ?? Object.values(words)[0] : undefined);
-    const summary = pick(shown?.summary);
-    return {
-      title: pick(shown?.title) ?? picked?.title ?? name,
-      summary: summary ?? about,
-      text: shown ? [summary, ...(pick(shown.details)?.split('\n') ?? [])].filter((w): w is string => Boolean(w)) : about ? [about] : [],
-    };
-  }, [skillListing, locale]);
-  const skillPill = React.useCallback((skill: PickedSkill): PromptReference => {
-    pickedSkills.current.set(skill.name, skill);
-    /* its title alone: what it does is in its hover card */
-    const pill: PromptReference = { id: skillReferenceId(skill.name), kind: 'skill', label: skill.title ?? skillWords(skill.name, skill.description).title };
-    setSkillRefs((list) => (list.some((p) => p.id === pill.id) ? list : [...list, pill]));
-    return pill;
-  }, [skillWords]);
   const pickSkill = React.useCallback((skill: PickedSkill, say?: string) => {
     const pill = skillPill(skill);
     requestAnimationFrame(() => {
@@ -658,11 +602,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       composerRef.current?.focus();
     });
   }, [skillPill]);
-  /* the skills a message can name: OpenFilm's, and of the agent's own those it has (let in, or all when it cannot be told) */
-  const nameableSkills = React.useMemo(() => [
-    ...(skillListing?.openfilm ?? []),
-    ...(skillListing?.own.skills ?? []).filter((s) => !skillListing?.own.filtered || s.allowed),
-  ], [skillListing]);
   /* a skill picked in Studio's skills: named in the message; Try now there: in a new conversation */
   const newConversation = React.useRef<() => void>(() => {});
   React.useEffect(() => app.onUseSkill?.((skill) => {
@@ -678,6 +617,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     window.addEventListener(MAKE_SKILL, make);
     return () => { window.removeEventListener(SKILLS_CHANGED, changed); window.removeEventListener(MAKE_SKILL, make); };
   }, [reloadSkills, skillListing, t]);
+  /* the people, things and places kept for every film, by name */
+  const roleMentions = useRoleMentions({ take: takeStudioRefs });
   const mentionProviders = React.useMemo<MentionProvider[]>(() => {
     const picked = selection?.refs ?? [];
     const range = selection ? selectionRange(selection) : null;
@@ -760,37 +701,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           select: () => takeStudioRefs([referenceOf({ kind: 'folder', path })]),
         })),
       },
-      /* the skills, each the pill the Skills button makes: after the files, which people reach for most and which stop
-         at 20. Every one, uncut: an agent's own can be a hundred or more, and a person may not remember the name to type.
-         Each its name over what it does, with where it comes from when not OpenFilm's or the person's (this project's,
-         the agent's own); typing finds one (the search line says so), and Manage skills at the foot opens the person's
-         skills: the Library's 插件和技能 › 技能, not the Community's (what there is to add) */
-      {
-        id: 'skills',
-        groupLabel: t('skills.button'),
-        limit: Infinity,
-        /* `/` names a skill; `@` points at things */
-        trigger: '/',
-        search: t('skills.search'),
-        detailed: true,
-        footer: { id: 'skills:manage', label: t('skills.manage'), run: () => app.showExamples?.({ kind: 'your-skills' }) },
-        items: nameableSkills.map((skill) => {
-          const words = skillWords(skill.name, skill.description);
-          const badge = !('source' in skill) ? t('skills.badgeAgent') : skill.source === 'project' ? t('skills.badgeProject') : undefined;
-          return {
-            id: skillReferenceId(skill.name),
-            kind: 'skill' as const,
-            label: words.title,
-            /* what it does, under its name */
-            ...(words.summary ? { detail: words.summary, describes: true } : {}),
-            ...(badge ? { badge } : {}),
-            keywords: [skill.name],
-            select: () => skillPill(skill),
-          };
-        }),
-      },
+      ...roleMentions.groups,
+      /* the skills: after the files, which people reach for most and which stop at 20 */
+      skillMenu,
     ];
-  }, [selection, mentionFiles, mentionFolders, nameableSkills, skillWords, skillPill, t, takeStudioRefs, parts]);
+  }, [selection, mentionFiles, mentionFolders, skillMenu, roleMentions.groups, t, takeStudioRefs, parts]);
   const onComposerChange = React.useCallback((state: PromptEditorState) => {
     latestDraft.current = state.text;
     setFollowUp(state.text);
@@ -1084,8 +999,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       ...(origin ? { origin } : {}),
     } as Turn;
     if (shown) setTurns((list) => mergeAssetLists([started], list));
-    /* the conversation is named by the words: a reference reads as its name there, not as "[1: name]" */
-    const title = (instruction || message?.chatQuotes?.[0]?.quotedText || '').replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
+    /* the conversation is named by the words: a reference reads as its name there, not as "[1: name](where)" */
+    const title = (instruction || message?.chatQuotes?.[0]?.quotedText || '').replace(/\[\d+: ([^\]]*)\](?:\([^()]*\))?/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
     /* the agent and the model and effort it ran on, kept on the conversation: it goes on with them when opened again.
        A turn the agent started by itself keeps no options: the person chose none there */
     /* one archived, talked in again, is back on the list */
@@ -1588,7 +1503,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId, live, [...drafts.rows.keys()]) });
   }, [project.id, shownSessions, sessionId, running, waiting, spendAsk, followUpFilled, drafts.rows]);
   React.useEffect(() => () => app.publishConversations(null), []);
-  const selectFromNavigation = React.useRef<(id: string | null, message?: string) => void>(() => {});
+  const selectFromNavigation = React.useRef<(id: string | null, message?: FirstMessage) => void>(() => {});
   selectFromNavigation.current = (id, message) => {
     if (id === null && message) {
       // A message sent from Home must never replace or submit a restored draft.
@@ -1598,22 +1513,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     else if (drafts.rows.has(id) || shownSessions.some(session => session.id === id)) onSelectSession(id);
   };
   React.useEffect(() => app.onSelectConversation(project.id, (id, message) => selectFromNavigation.current(id, message)), [project.id]);
-  /* a new conversation's first message, begun where no project was open (HomeChat: this project's folder was made for
-     it): put in the composer once the chat is read and the new conversation shows, then sent as the person would */
+  /* a new conversation's first message, begun where its project was not yet (HomeChat, Chat's home: this project's
+     folder was made for it): put in the composer once the chat is read and the new conversation shows, what it points
+     at as pills after its words, then sent as the person would */
   const [firstMessage, setFirstMessage] = React.useState(start?.message ? { id: start.id, message: start.message } : null);
-  const firstPlaced = React.useRef<string | null>(null);
+  const firstPlaced = React.useRef<{ id: string; text: string } | null>(null);
   React.useEffect(() => {
     if (!firstMessage) return;
     if (firstMessage.id !== sessionId || shownSession.current !== sessionId) { setFirstMessage(null); return; }
     if (!chatRestored || !blank) return;
-    if (firstPlaced.current !== sessionId && !followUpFilled) {
-      firstPlaced.current = sessionId;
-      composerRef.current?.setText(firstMessage.message);
+    if (firstPlaced.current?.id !== sessionId && !followUpFilled) {
+      const { text, refs = [], paths = [], skills = [] } = firstMessage.message;
+      const pills = [...takeStudioRefs(refs), ...composerFiles.addPaths(paths).map(attachmentPill)];
+      const placed = [text, ...pills.map((pill) => promptReferenceToken(pill.id))].join(' ');
+      firstPlaced.current = { id: sessionId, text: placed };
+      composerRef.current?.setText(placed, [...skills.map(skillPill), ...pills]);
       return;
     }
-    if (!followUpFilled) return;
+    /* as this render has it: what is put in the composer reaches it a moment later, its files once they are looked at */
+    if (!followUpFilled || attachmentsInText(composerFiles.files, followUpRefs).some((file) => file.state === 'pending')) return;
     setFirstMessage(null);
-    if (firstPlaced.current === sessionId && latestDraft.current === firstMessage.message && !quoteDrafts.length) submitFollowUp();
+    if (firstPlaced.current?.id === sessionId && latestDraft.current === firstPlaced.current.text && !quoteDrafts.length) submitFollowUp();
   });
   /* the sidebar renames, pins, archives or deletes one of these conversations (it asked the person before a delete);
      one that is working is not archived or deleted */
@@ -1718,25 +1638,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         />
         <div className="flex items-end gap-1.5 px-2 py-2.5">
           {/* A reference goes in the message. Project storage belongs to the media pane. */}
-          <Popover open={addOpen} onOpenChange={setAddOpen} placement="top" align="start" anchorRef={addButtonRef} bare
-            trigger={(
-              <Tooltip label={addOpen ? undefined : t('project.addMenu')}>
-                <button ref={addButtonRef} type="button" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)} aria-label={t('project.addMenu')}
-                  className={`-my-0.5 flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${addOpen ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
-                  <Plus size={16} strokeWidth={1.75} />
-                </button>
-              </Tooltip>
-            )}>
-            {/* the popup menu (Studio's globals.css .of-menu) */}
-            <div role="menu" aria-label={t('project.addMenu')} className="of-menu flex w-max min-w-[224px] max-w-[320px] flex-col">
-              <div className="of-menu-header">{t('project.referenceHere')}</div>
-              {addItem(<AtSign aria-hidden />, t('project.addReference'), () => typeTrigger('@'), '@')}
-              {addItem(<Paperclip aria-hidden />, t('project.addAttachment'), () => attachInputRef.current?.click(), attachKeys)}
-              {app.pickFolder ? addItem(<Folder aria-hidden />, t('project.addFolder'), () => void attachFolder()) : null}
-              <div role="separator" className="of-menu-sep" />
-              {addItem(<BookOpenText aria-hidden />, t('project.addSkillRef'), () => typeTrigger('/'), '/')}
-            </div>
-          </Popover>
+          <AddMenu onReference={() => typeTrigger('@')} onFiles={(files) => attachFiles(files)} {...(app.pickFolder ? { onFolder: () => void attachFolder() } : {})} onSkill={() => typeTrigger('/')} />
           <div className="min-w-0 flex-1">
             <PromptEditor
               ref={composerRef}
@@ -1758,21 +1660,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
               pillState={attachmentState}
               pillOpens={opensPill}
               showsDropCaret={showsDropCaret}
-              mentions={{ providers: mentionProviders, label: t('mention.menu'), onMention: loadMentionFiles }}
+              mentions={{ providers: mentionProviders, label: t('mention.menu'), onMention: async () => { await Promise.all([loadMentionFiles(), roleMentions.load()]); } }}
             />
           </div>
-          <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
-            <button
-              type="button"
-              onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
-              disabled={!stopping && (continuing ? !canContinue : !canSend)}
-              data-composer-action
-              className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
-              aria-label={sendLabel}
-            >
-              {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <CornerDownLeft size={14} />}
-            </button>
-          </Tooltip>
+          <ComposerAction label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'} data-composer-action=""
+            onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
+            disabled={!stopping && (continuing ? !canContinue : !canSend)}>
+            {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <CornerDownLeft size={14} />}
+          </ComposerAction>
         </div>
       </div>
       <div className="flex items-center gap-0.5 px-0.5">
@@ -1785,13 +1680,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
         />
         <div className="min-w-0 flex-1" />
-        <input
-          ref={attachInputRef}
-          type="file"
-          multiple
-          hidden
-          onChange={(event) => { attachFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }}
-        />
         {/* the Community is the sidebar's page, where what it has is found and looked after; here a film is made with
             what was added (skills and connectors from Add, at the start of the line) */}
         {/* Assets: what this film is made with, at hand beside the chat (its media, and OpenFilm's templates, text, music
@@ -1965,13 +1853,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                   {localTurn?.state.balance && !closed.has(`balance:${sessionId}`) ? <BalanceNotice balance={localTurn.state.balance} onClose={() => close(`balance:${sessionId}`)} /> : null}
                   {drafts.failed ? <Notice tone="warn" onClose={drafts.dismiss}>{t('project.draftSaveFailed')}</Notice> : null}
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
-                  {contextFull ? (
-                    <Notice onClose={() => setContextNoticeOff(sessionId)}
-                      actions={<>
-                        <CardButton weight="quiet" onClick={() => { saveContextNoticeNever(); setContextNeverShow(true); }}>{t('composer.contextFullNever')}</CardButton>
-                        <CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>
-                      </>}>{t('composer.contextFull')}</Notice>
-                  ) : null}
                   {editComposerCard}
                 </div>
               </div>

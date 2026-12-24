@@ -13,33 +13,46 @@
  * box. A page that sets no size of its own is laid out at the canvas's: it is given the old canvas as its `size`, so
  * it is scaled as a video is rather than laid out again in the new shape.
  */
-import { customFilmFrame, filmSrcKind, frameRatioOf, pictureRect, type FilmBox, type FilmFrameId, type FilmSrcKind } from '@openfilm/film/page';
+import { customFilmFrame, filmSrcKind, FRAME_RATIO_LIMIT, frameRatioOf, pictureRect, type FilmBox, type FilmFrameId, type FilmSrcKind } from '@openfilm/film/page';
 
 type Size = { w: number; h: number };
 
-/** Even sizes: H.264 samples chroma in 2×2 blocks and refuses odd dimensions. At most 8192 a side. */
-const even = (n: number) => Math.max(2, Math.min(8192, Math.round(n / 2) * 2));
-
-/** A canvas's sides, in px, and how far from square it may be (as a ratio typed for an export: 1:4 to 4:1). */
-export const CANVAS_SIDE = { min: 16, max: 8192 } as const;
-const CANVAS_STRETCH = 4;
+/**
+ * A canvas's sides, in px: a long side up to 16384, so a wall of screens at an event fits at 1080 high (8640 × 1080,
+ * 10800 × 1080 at 10:1), standing up too (#723).
+ */
+export const CANVAS_SIDE = { min: 16, max: 16384 } as const;
+/** The most pixels a canvas holds: an 8192 × 8192 square's, the largest one before its sides went past 8192. */
+export const CANVAS_AREA_MAX = 8192 * 8192;
+/** How far from square a canvas may be, either way: as far as a frame (1:10 to 10:1). */
+const CANVAS_STRETCH = FRAME_RATIO_LIMIT;
 
 /**
- * A canvas `side` (its width or height) of `n` px, the other side kept: whole even px within CANVAS_SIDE, and no more
- * than 4 times the other side or less than a quarter of it.
+ * A canvas `side` (its width or height) of `n` px, the other side kept: whole even px within CANVAS_SIDE and
+ * CANVAS_AREA_MAX, and no more than 10 times the other side or less than a tenth of it.
  */
 export function canvasSide(n: number, other: number): number {
   const lo = Math.max(CANVAS_SIDE.min, other / CANVAS_STRETCH);
-  const hi = Math.min(CANVAS_SIDE.max, other * CANVAS_STRETCH);
+  const hi = Math.min(CANVAS_SIDE.max, other * CANVAS_STRETCH, CANVAS_AREA_MAX / other);
   return Math.min(Math.floor(hi / 2) * 2, Math.max(Math.ceil(lo / 2) * 2, Math.round(n / 2) * 2));
+}
+
+/**
+ * A canvas `w` × `h` in even px (H.264 samples chroma in 2×2 blocks and refuses odd dimensions), made smaller whole,
+ * its shape kept, when a side is past CANVAS_SIDE or its pixels past CANVAS_AREA_MAX.
+ */
+function within(w: number, h: number): Size {
+  const k = Math.min(1, CANVAS_SIDE.max / w, CANVAS_SIDE.max / h, Math.sqrt(CANVAS_AREA_MAX / (w * h)));
+  const even = (n: number) => Math.max(2, (k < 1 ? Math.floor(n * k / 2) : Math.round(n / 2)) * 2);
+  return { w: even(w), h: even(h) };
 }
 
 /** The canvas in another shape, its short side kept (a typed size is taken as it is elsewhere). */
 export function canvasFor(stage: Size, frame: FilmFrameId): Size {
   const ratio = frame === 'native' ? null : frameRatioOf(frame);
-  if (ratio == null) return { w: even(stage.w), h: even(stage.h) };
+  if (ratio == null) return within(stage.w, stage.h);
   const short = Math.min(stage.w, stage.h);
-  return ratio >= 1 ? { w: even(short * ratio), h: even(short) } : { w: even(short), h: even(short / ratio) };
+  return ratio >= 1 ? within(short * ratio, short) : within(short, short / ratio);
 }
 
 /**
@@ -122,8 +135,8 @@ export function firstPictureSize(
 }
 
 /**
- * The canvas's "Original" shape: the first picture's own (`original`), when there is one and it is between 1:4 and
- * 4:1; and whether the stage has it now.
+ * The canvas's "Original" shape: the first picture's own (`original`), when there is one and it is between 1:10 and
+ * 10:1; and whether the stage has it now.
  */
 export function originalShape(stage: Size, original: Size | null): { frame: FilmFrameId | null; current: boolean } {
   const frame = original ? customFilmFrame(original.w, original.h) : null;

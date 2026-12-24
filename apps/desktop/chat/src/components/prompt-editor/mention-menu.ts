@@ -21,6 +21,8 @@ export interface MentionItem {
   kind: PromptReferenceKind;
   icon?: 'folder';
   label: string;
+  /** Its own picture, in the icon's place: a role's face. */
+  image?: string;
   /** The small text after the label: a file size, a timecode. */
   detail?: string;
   /** Other words that find it besides the label: English aliases, the full path. */

@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
-import { carryMade, madeAnywhere, madeFile, madeView, noteMade, readMade, wordsByFingerprint } from './media-made.mjs';
+import { carryMade, howMade, madeAnywhere, madeFile, madeView, noteMade, readMade, wordsByFingerprint } from './media-made.mjs';
 import { scanProject } from './media-index.mjs';
 import { createProject } from './projects.mjs';
 import { isOutputName } from './providers/common.mjs';
@@ -42,6 +42,10 @@ test('a file made says the words it was asked with, who made it and from what, u
   const record = readMade(root)[await fingerprint(join(root, 'assets/image/hero.png'))];
   assert.deepEqual(record.args, { ratio: '16:9', prompt: 'a fox in snow' });
   assert.deepEqual(record.refs, [{ as: 'ref', path: 'assets/ref/face.png', fp: await fingerprint(join(root, 'assets/ref/face.png')) }]);
+
+  /* and by its print alone, wherever it lies now; what no model made is not said to be made */
+  assert.deepEqual(await howMade(await fingerprint(join(root, 'assets/image/hero.png'))), { words: 'a fox in snow', by: 'fal.ai', model: 'flux-2' });
+  assert.equal(await howMade(await fingerprint(join(root, 'assets/ref/face.png'))), null);
 
   let view = await madeView(root);
   assert.deepEqual(Object.keys(view), ['assets/image/hero.png']);

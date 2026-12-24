@@ -31,7 +31,7 @@ export function canvasRatioLabel(t: (key: string) => string, item: { id: FilmFra
 }
 
 /**
- * A ratio of the person's own, typed as width and height ("2.39" by "1", "5" by "4"), from 1:4 to 4:1: Enter or the
+ * A ratio of the person's own, typed as width and height ("2.39" by "1", "5" by "4"), from 1:10 to 10:1: Enter or the
  * check puts it in use. Starts from the frame in use.
  */
 export function CustomFrame({ value, disabled, onPick, className = '', chip = false }: {

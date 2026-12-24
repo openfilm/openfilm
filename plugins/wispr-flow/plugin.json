@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wispr-flow",
+  "description": "Your Wispr Flow notes for the agent: it reads meeting summaries, transcripts and scratchpad notes, and keeps your tasks.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wispr-flow",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 97,
+      "icon": "plug",
+      "title": {
+        "en": "Wispr Flow",
+        "zh-CN": "Wispr Flow",
+        "ja": "Wispr Flow",
+        "ko": "Wispr Flow",
+        "es": "Wispr Flow"
+      },
+      "summary": {
+        "en": "Your Wispr Flow notes for the agent: it reads meeting summaries, transcripts and scratchpad notes, and keeps your tasks.",
+        "zh-CN": "让智能体用你的 Wispr Flow 笔记：读会议摘要、文字稿和随手记，管理你的任务。",
+        "ja": "Wispr Flow のメモをエージェントに：会議の要約・文字起こし・スクラッチパッドを読み、タスクを管理します。",
+        "ko": "Wispr Flow 노트를 에이전트에게: 회의 요약, 녹취, 스크래치패드 메모를 읽고 할 일을 관리합니다.",
+        "es": "Tus notas de Wispr Flow para el agente: lee resúmenes de reuniones, transcripciones y notas rápidas, y lleva tus tareas."
+      },
+      "details": {
+        "en": "When to use it: you take meeting notes with Wispr Flow's Notetaker.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"What did we decide about the music in this morning's meeting?\". The agent asks you before it changes anything in Wispr Flow.",
+        "zh-CN": "什么时候用：你用 Wispr Flow 的 Notetaker 记会议。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「今天上午的会上，配乐最后怎么定的」。智能体改动 Wispr Flow 里的东西前会先问你。",
+        "ja": "使うとき：Wispr Flow の Notetaker で会議メモを取っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今朝の会議で音楽についてどう決めた？」。Wispr Flow の中を変える前には確認されます。",
+        "ko": "언제: Wispr Flow의 Notetaker로 회의를 기록할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"오늘 아침 회의에서 음악은 어떻게 정했어?\". Wispr Flow의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tomas notas de reuniones con el Notetaker de Wispr Flow.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué decidimos sobre la música en la reunión de esta mañana?». El agente te pregunta antes de cambiar algo en Wispr Flow."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "今天上午的会上，配乐最后怎么定的",
+            "does": "找到这场会，读它的摘要和笔记。"
+          },
+          {
+            "say": "加个任务：周五把成片发给客户",
+            "does": "建好任务，日期定在周五。"
+          }
+        ],
+        "en": [
+          {
+            "say": "What did we decide about the music in this morning's meeting?",
+            "does": "Finds the meeting and reads its summary and notes."
+          },
+          {
+            "say": "Add a task to send the client the final cut on Friday",
+            "does": "Adds the task with Friday's date."
+          }
+        ],
+        "ja": [
+          {
+            "say": "今朝の会議で音楽についてどう決めた？",
+            "does": "その会議を探し、要約とメモを読みます。"
+          },
+          {
+            "say": "金曜にクライアントへ完成版を送るタスクを追加して",
+            "does": "金曜の日付でタスクを追加します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "오늘 아침 회의에서 음악은 어떻게 정했어?",
+            "does": "그 회의를 찾아 요약과 노트를 읽습니다."
+          },
+          {
+            "say": "금요일에 고객에게 최종본 보내기를 할 일로 추가해 줘",
+            "does": "금요일 날짜로 할 일을 추가합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Qué decidimos sobre la música en la reunión de esta mañana?",
+            "does": "Encuentra la reunión y lee su resumen y sus notas."
+          },
+          {
+            "say": "Añade una tarea para enviar el montaje final al cliente el viernes",
+            "does": "Añade la tarea con fecha del viernes."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜会议",
+              "text": "摘要、笔记和参会人。"
+            },
+            {
+              "icon": "captions",
+              "title": "文字稿",
+              "text": "每场会的全文。"
+            },
+            {
+              "icon": "pen",
+              "title": "随手记",
+              "text": "Scratchpad 里的笔记。"
+            },
+            {
+              "icon": "list",
+              "title": "任务",
+              "text": "加、改、查。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search meetings",
+              "text": "Summaries, notes, attendees."
+            },
+            {
+              "icon": "captions",
+              "title": "Transcripts",
+              "text": "Each meeting in full."
+            },
+            {
+              "icon": "pen",
+              "title": "Scratchpad",
+              "text": "Your quick notes."
+            },
+            {
+              "icon": "list",
+              "title": "Tasks",
+              "text": "Add, update, find."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "会議を検索",
+              "text": "要約、メモ、参加者。"
+            },
+            {
+              "icon": "captions",
+              "title": "文字起こし",
+              "text": "会議ごとの全文。"
+            },
+            {
+              "icon": "pen",
+              "title": "スクラッチパッド",
+              "text": "ちょっとしたメモ。"
+            },
+            {
+              "icon": "list",
+              "title": "タスク",
+              "text": "追加、更新、検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "회의 검색",
+              "text": "요약, 노트, 참석자."
+            },
+            {
+              "icon": "captions",
+              "title": "녹취",
+              "text": "회의마다 전문."
+            },
+            {
+              "icon": "pen",
+              "title": "스크래치패드",
+              "text": "빠른 메모."
+            },
+            {
+              "icon": "list",
+              "title": "할 일",
+              "text": "추가, 수정, 찾기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca reuniones",
+              "text": "Resúmenes, notas, asistentes."
+            },
+            {
+              "icon": "captions",
+              "title": "Transcripciones",
+              "text": "Cada reunión entera."
+            },
+            {
+              "icon": "pen",
+              "title": "Notas rápidas",
+              "text": "Tu scratchpad."
+            },
+            {
+              "icon": "list",
+              "title": "Tareas",
+              "text": "Añade, actualiza, busca."
+            }
+          ]
+        }
+      },
+      "about": "reads the person's Wispr Flow meetings, transcripts and scratchpad notes, and adds and updates tasks (Wispr Flow's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who take meeting notes with Wispr Flow",
+        "zh-CN": "用 Wispr Flow 记会议的创作者",
+        "ja": "Wispr Flow で会議メモを取るクリエイター",
+        "ko": "Wispr Flow로 회의를 기록하는 크리에이터",
+        "es": "Creadores que toman notas de reuniones con Wispr Flow"
+      },
+      "on": false
+    }
+  }
+}

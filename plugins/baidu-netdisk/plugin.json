@@ -1,0 +1,226 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "baidu-netdisk",
+  "description": "Your Baidu Netdisk for the agent, through Baidu's own command line: finds footage, downloads it or a shared link into the film, uploads the finished film and shares it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/baidu-netdisk",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 190,
+      "icon": "folder",
+      "title": {
+        "en": "Baidu Netdisk",
+        "zh-CN": "百度网盘",
+        "ja": "Baidu Netdisk",
+        "ko": "Baidu Netdisk",
+        "es": "Baidu Netdisk"
+      },
+      "summary": {
+        "en": "Your Baidu Netdisk for the agent: finds footage, downloads it or a shared link into the film, uploads the finished film and shares it.",
+        "zh-CN": "让智能体用你的百度网盘：找素材，把网盘文件或分享链接下载进片子，上传成片，开分享链接。",
+        "ja": "あなたの Baidu Netdisk（百度网盘）をエージェントが使います：素材や共有リンクのファイルを作品に取り込み、完成した動画をアップロードして共有します。",
+        "ko": "에이전트가 내 Baidu Netdisk를 씁니다: 자료를 찾고, 드라이브나 공유 링크의 파일을 작품으로 받고, 완성한 영상을 올려 공유합니다.",
+        "es": "Tu Baidu Netdisk para el agente: busca material, trae archivos de la unidad o de un enlace, sube la película terminada y la comparte."
+      },
+      "details": {
+        "en": "When to use it: your footage is in Baidu Netdisk, or somebody sent you a Baidu share link.\nHow: it uses Baidu's own command line, bdpan, on macOS and Linux (on Windows, inside WSL). You install it yourself, because that accepts Baidu's terms: the agent gives you the line to run, then the link to sign in. After that, just ask, for example \"Download the footage in this Baidu link into the project\". It sees only one folder of your drive, 我的应用数据/bdpan, so put what it needs there or give it a share link. It asks you before it deletes or replaces a file, or makes a share link.\nTurned off: the agent no longer uses your drive. You stay signed in on this computer until you run bdpan logout.",
+        "zh-CN": "什么时候用：素材存在百度网盘里，或者别人发来了百度网盘的分享链接。\n怎么用：它用的是百度官方的命令行 bdpan，支持 macOS 和 Linux，Windows 上要装在 WSL 里。这个要你自己装，因为装上就表示接受百度的条款：智能体会把要运行的命令给你，再给你登录的链接。之后直接说就行，比如「把这个百度网盘链接里的素材下载到项目里」。它只能看到网盘里「我的应用数据/bdpan」这一个文件夹，要用的东西先放进去，或者给它分享链接。删除、覆盖文件和开分享链接之前，都会先问你。\n关掉后：智能体不再用你的网盘。这台电脑上还登录着，要退出就运行 bdpan logout。",
+        "ja": "使うとき：素材が Baidu Netdisk（百度网盘）にあるとき、または共有リンクをもらったとき。\n使い方：Baidu 公式のコマンドライン bdpan を使います。macOS と Linux に対応し、Windows では WSL の中で使います。インストールは Baidu の規約への同意になるため、あなた自身で行います。実行するコマンドとサインインのリンクはエージェントが渡します。あとは頼むだけです。例：「この Baidu のリンクの素材をプロジェクトに入れて」。見えるのはドライブの「我的应用数据/bdpan」フォルダだけなので、使うものはそこに入れるか、共有リンクを渡してください。削除・上書き・共有リンクの作成の前には、必ず確認します。\nオフにすると：エージェントはあなたのドライブを使いません。このコンピュータではサインインしたままなので、終えるには bdpan logout を実行してください。",
+        "ko": "언제: 자료가 Baidu Netdisk(百度网盘)에 있거나, 공유 링크를 받았을 때.\n사용법: Baidu 공식 명령줄 bdpan을 씁니다. macOS와 Linux를 지원하고, Windows에서는 WSL 안에서 씁니다. 설치하면 Baidu 약관에 동의하는 것이므로 직접 설치해야 합니다. 실행할 명령과 로그인 링크는 에이전트가 알려 줍니다. 그다음에는 바로 말하면 됩니다. 예: \"이 Baidu 링크의 자료를 프로젝트로 받아 줘\". 드라이브의 「我的应用数据/bdpan」 폴더만 볼 수 있으니, 쓸 파일을 거기에 넣거나 공유 링크를 주세요. 파일을 지우거나 덮어쓰거나 공유 링크를 만들기 전에는 항상 묻습니다.\n끄면: 에이전트가 내 드라이브를 쓰지 않습니다. 이 컴퓨터에는 로그인된 채 남아 있으니, 로그아웃하려면 bdpan logout을 실행하세요.",
+        "es": "Cuándo: tu material está en Baidu Netdisk, o alguien te ha pasado un enlace compartido de Baidu.\nCómo: usa la línea de comandos oficial de Baidu, bdpan, en macOS y Linux (en Windows, dentro de WSL). La instalas tú, porque eso acepta las condiciones de Baidu: el agente te da la orden que debes ejecutar y luego el enlace para iniciar sesión. Después, pídelo sin más, por ejemplo «Descarga al proyecto el material de este enlace de Baidu». Solo ve una carpeta de tu unidad, 我的应用数据/bdpan: pon ahí lo que necesite o dale un enlace compartido. Te pregunta antes de borrar o reemplazar un archivo y antes de crear un enlace.\nSi se desactiva: el agente deja de usar tu unidad. La sesión sigue abierta en este ordenador hasta que ejecutes bdpan logout."
+      },
+      "needs": {
+        "en": "macOS, Linux, or WSL on Windows, and Baidu's own command line (bdpan), which you install yourself",
+        "zh-CN": "macOS、Linux，或者 Windows 上的 WSL，和百度官方的命令行 bdpan，要你自己装",
+        "ja": "macOS・Linux、または Windows の WSL と、Baidu 公式のコマンドライン bdpan（あなた自身でインストールします）",
+        "ko": "macOS, Linux 또는 Windows의 WSL, 그리고 직접 설치하는 Baidu 공식 명령줄 bdpan",
+        "es": "macOS, Linux o WSL en Windows, y la línea de comandos oficial de Baidu (bdpan), que instalas tú"
+      },
+      "commandLine": "bdpan",
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这个百度网盘链接里的素材下载到项目里",
+            "does": "先转存到你的网盘，再下载到项目里，检查能不能正常播放。"
+          },
+          {
+            "say": "把成片传到网盘，开一个 7 天的分享链接",
+            "does": "传上去，跟你确认后开链接，把链接和提取码给你。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Download the footage in this Baidu link into the project",
+            "does": "Saves the shared files to your drive, downloads them into the project and checks that they play."
+          },
+          {
+            "say": "Upload the finished film to my netdisk and make a link for 7 days",
+            "does": "Uploads it and, once you agree, gives you the link and its code."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この Baidu のリンクの素材をプロジェクトに入れて",
+            "does": "共有ファイルをドライブに保存してからダウンロードし、再生できるか確かめます。"
+          },
+          {
+            "say": "完成した動画をアップロードして、7 日間のリンクを作って",
+            "does": "アップロードし、確認のうえで、リンクとコードを伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 Baidu 링크의 자료를 프로젝트로 받아 줘",
+            "does": "공유 파일을 내 드라이브에 저장한 뒤 내려받고, 재생되는지 확인합니다."
+          },
+          {
+            "say": "완성한 영상을 올리고 7일짜리 링크를 만들어 줘",
+            "does": "올린 뒤 승인을 받아 링크와 추출 코드를 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Descarga al proyecto el material de este enlace de Baidu",
+            "does": "Guarda los archivos en tu unidad, los descarga al proyecto y comprueba que se reproducen."
+          },
+          {
+            "say": "Sube la película terminada y crea un enlace de 7 días",
+            "does": "La sube y, cuando aceptas, te da el enlace y su código."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找素材",
+              "text": "在应用文件夹里按名字、按类型找。"
+            },
+            {
+              "icon": "open",
+              "title": "分享链接也行",
+              "text": "把别人发来的链接里的文件取下来。"
+            },
+            {
+              "icon": "upload",
+              "title": "上传成片",
+              "text": "有同名的就另存一份，不盖掉旧的。"
+            },
+            {
+              "icon": "share",
+              "title": "开分享链接",
+              "text": "1 天、7 天、30 天或永久，先跟你确认。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Finds footage",
+              "text": "By name or by kind, in the app's folder."
+            },
+            {
+              "icon": "open",
+              "title": "Share links too",
+              "text": "Takes the files out of a link you were sent."
+            },
+            {
+              "icon": "upload",
+              "title": "Films go up",
+              "text": "If the name is taken, both films are kept."
+            },
+            {
+              "icon": "share",
+              "title": "Makes share links",
+              "text": "For 1, 7 or 30 days, or for good, once you agree."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "素材を探す",
+              "text": "アプリのフォルダから、名前や種類で。"
+            },
+            {
+              "icon": "open",
+              "title": "共有リンクも",
+              "text": "もらったリンクの中身を取り込みます。"
+            },
+            {
+              "icon": "upload",
+              "title": "動画を置く",
+              "text": "同じ名前があれば、別の名前で両方残します。"
+            },
+            {
+              "icon": "share",
+              "title": "リンクを作る",
+              "text": "1・7・30 日、または無期限。作る前に確認します。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "자료 찾기",
+              "text": "앱 폴더에서 이름이나 종류로."
+            },
+            {
+              "icon": "open",
+              "title": "공유 링크도",
+              "text": "받은 링크의 파일을 가져옵니다."
+            },
+            {
+              "icon": "upload",
+              "title": "완성본 올리기",
+              "text": "같은 이름이 있으면 둘 다 남깁니다."
+            },
+            {
+              "icon": "share",
+              "title": "링크 만들기",
+              "text": "1일, 7일, 30일 또는 무기한. 먼저 묻습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca material",
+              "text": "Por nombre o tipo, en la carpeta de la app."
+            },
+            {
+              "icon": "open",
+              "title": "También enlaces",
+              "text": "Trae los archivos de un enlace que te pasen."
+            },
+            {
+              "icon": "upload",
+              "title": "Sube la película",
+              "text": "Si ya hay una con ese nombre, guarda las dos."
+            },
+            {
+              "icon": "share",
+              "title": "Crea enlaces",
+              "text": "De 1, 7 o 30 días, o sin fin. Antes te pregunta."
+            }
+          ]
+        }
+      },
+      "about": "teaches the agent Baidu Netdisk's (百度网盘) own command line (bdpan): finds, downloads, uploads and shares files in one folder of the person's drive; asks before it deletes, replaces or shares",
+      "category": "material",
+      "difficulty": 3,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone whose footage is in Baidu Netdisk",
+        "zh-CN": "素材放在百度网盘的人",
+        "ja": "素材を Baidu Netdisk に置いている人",
+        "ko": "자료를 Baidu Netdisk에 두는 사람",
+        "es": "Quien guarda su material en Baidu Netdisk"
+      },
+      "on": false
+    }
+  }
+}

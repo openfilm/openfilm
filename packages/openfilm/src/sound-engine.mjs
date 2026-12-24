@@ -221,6 +221,19 @@ export class Bus {
 }
 
 /**
+ * Prime a fresh limiter before the audio clock starts. Processing a second of loud samples on the
+ * real-time thread itself can take several render quanta. Only the last 512 frames of state need to
+ * cross to the worklet. Both input arrays are scratch buffers and may be overwritten.
+ * @param {Float32Array} left @param {Float32Array} right @param {number} gainDb @param {number} rate
+ */
+export function limiterHistory(left, right, gainDb, rate) {
+  const bus = new Bus({ gainDb, rate });
+  bus.process(left, right, left, right);
+  const { l, r, peak, need, n, filterThrough, low, held, gain } = bus.limiter;
+  return { l, r, peak, need, n, filterThrough, low, held, gain };
+}
+
+/**
  * A processor a clip's sound can go through: made for one clip with its step's settings and the rate, then given the
  * clip's sound block after block from where the clip starts. It may be given the same arrays in and out, and has no
  * latency (what comes out of a frame is that frame's).

@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/iqiyihao/skills/iqiyihao",
+  "order": 13,
+  "icon": "monitor",
+  "title": {
+    "en": "iQIYI Creator",
+    "zh-CN": "爱奇艺号",
+    "ja": "iQIYI クリエイター",
+    "ko": "iQIYI 크리에이터",
+    "es": "iQIYI Creator"
+  },
+  "summary": {
+    "en": "How the agent publishes to your iQIYI creator account: what it shows you first, following the review, reading the numbers.",
+    "zh-CN": "智能体怎么把片子发到你的爱奇艺号：先给你看什么，怎么跟审核，怎么看数据。",
+    "ja": "エージェントが iQIYI（爱奇艺号）で公開する方法：先に見せること、審査の確認、数字の見方。",
+    "ko": "에이전트가 iQIYI 크리에이터 계정에 올리는 법: 먼저 보여 줄 것, 심사 확인, 성적 보기.",
+    "es": "Cómo publica el agente en tu cuenta de creador de iQIYI: qué te enseña antes, cómo sigue la revisión y los números."
+  },
+  "details": {
+    "en": "When it is used: before the agent publishes, looks up or deletes a video on your iQIYI account.\nWhat it teaches: iQIYI's own command line: keeping your key out of the chat, showing you the title, description, cover and AI statement before it uploads, following the review, reading the numbers, and deleting only the one video you agreed to.\nTurned off: the agent does not use your iQIYI account.",
+    "zh-CN": "什么时候用：智能体在你的爱奇艺号上发布、查询或删除视频之前会读它。\n它教什么：怎么用爱奇艺官方的命令行：不让密钥出现在对话里，上传前先给你看标题、简介、封面和 AI 声明，跟进审核，看数据，只删你点头的那一条。\n关掉后：智能体不用你的爱奇艺号。",
+    "ja": "使う場面：エージェントが iQIYI のアカウントで動画を公開する・調べる・削除する前に読みます。\n教えること：iQIYI 公式のコマンドラインの使い方。キーをチャットに出さないこと、アップロードの前にタイトル・説明・カバー・AI の申告を見せること、審査の確認、数字の見方、OK をもらった 1 本だけを削除すること。\nオフにすると：エージェントは iQIYI のアカウントを使いません。",
+    "ko": "언제 쓰나요: 에이전트가 iQIYI 계정에서 영상을 올리거나, 찾아보거나, 지우기 전에 읽습니다.\n무엇을 알려 주나요: iQIYI 공식 명령줄 사용법. 키를 대화에 드러내지 않기, 올리기 전에 제목, 설명, 커버, AI 표시 보여 주기, 심사 확인, 성적 보기, 승인한 영상 하나만 지우기.\n끄면: 에이전트가 iQIYI 계정을 쓰지 않습니다.",
+    "es": "Cuándo se usa: antes de que el agente publique, consulte o borre un vídeo en tu cuenta de iQIYI.\nQué enseña: la línea de comandos de iQIYI: mantener tu clave fuera del chat, enseñarte el título, la descripción, la portada y la declaración de IA antes de subir, seguir la revisión, leer los números y borrar solo el vídeo que aceptaste.\nSi se desactiva: el agente no usa tu cuenta de iQIYI."
+  }
+}

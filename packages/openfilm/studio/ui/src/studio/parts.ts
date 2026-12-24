@@ -16,6 +16,7 @@
  *   library.lookFilter  a look of the Library (its `grade`) as a CSS filter, for its picture
  *   library.onPicture   a transition or a motion of the Library played on a picture
  *   project.create      what a new project is made with beside its name (Studio's `created` hooks read it)
+ *   film.takeOff        clips taken off a film that is not open here, by their ids (what was put on it a moment before)
  *   community.film      a project made a film of the Community (its kind `film`): what of it would go (`read`), the
  *                       project here a film was shared from (`bound`), its
  *                       render made (`render`, told how far, stopped by its signal), what is played of it cut ahead
@@ -41,10 +42,11 @@ export interface Parts {
   'settings.developer': SettingsPart;
   'drawer.captions': React.ComponentType<{ actions: unknown; source: string }>;
   'drawer.covers': React.ComponentType<{ actions: unknown; category: 'cover' | 'coverPicture'; line: string }>;
-  'library.textSample': React.ComponentType<{ vars?: Record<string, string>; lang: string; words?: string; /** a text motion's variables, played on the words while `playing` */ moving?: Record<string, string>; playing?: boolean }>;
+  'library.textSample': React.ComponentType<{ vars?: Record<string, string>; lang: string; words?: string; /** a text motion's variables, played on the words while `playing` */ moving?: Record<string, string>; playing?: boolean; /** the picture they are read on, along its foot, as captions are */ on?: string }>;
   'library.lookFilter': (item: { id: string; grade?: unknown }) => string | undefined;
   'library.onPicture': React.ComponentType<{ item: unknown; picture?: string; playing: boolean; live?: boolean; blur?: number; onEnded?: () => void }>;
   'project.create': () => Record<string, unknown>;
+  'film.takeOff': (projectId: string, clips: readonly string[]) => Promise<void>;
   'community.film': {
     read: (projectId: string) => Promise<import('@/lib/community-share').FilmShareable>;
     /** the project on this computer a film of the Community was shared from, of those the Projects list shows (`all`:

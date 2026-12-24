@@ -8,7 +8,7 @@ import { get } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
+import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, observeCanvas, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
 import { locate, open } from './shared.mjs';
 
 test('a render worker revalidates the D3D11 adapter and only shares a fresh successful Studio check', async () => {
@@ -196,6 +196,51 @@ test('a linked timeline outside the project cannot become a frozen render', asyn
   assert.equal(locate(link).root, root);
   await assert.rejects(open(link, { freezeTimeline: true, onTimeline() { assert.fail('unauthorized text'); } }),
     /link out of the film's folder/);
+});
+
+test('a full-stage 2D canvas commits once before a new-surface capture and keeps both waits for changes and callbacks', {
+  skip: process.platform !== 'darwin' || !!process.env.PLAYWRIGHT_LEGACY_SCREENSHOT,
+}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-canvas-capture-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'film.html'), `<!doctype html><meta name="viewport" content="width=320, height=180">
+    <section><track src="word.vtt" kind="captions"></section>
+    <section><iframe id="one" src="card.html#t=0,1"></iframe><iframe id="two" at="1" src="card.html#t=0,1"></iframe></section>`);
+  writeFileSync(join(dir, 'word.vtt'), 'WEBVTT\n\n00:00:00.200 --> 00:00:00.400\nHello\n');
+  writeFileSync(join(dir, 'card.html'), `<!doctype html><body style="margin:0;overflow:hidden">
+    <canvas width="320" height="180"></canvas><script>
+    const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+    window.film = { width:320, height:180, duration:1, frame(t) {
+      const paint = () => {
+        ctx.fillStyle = 'rgb(' + Math.round(t * 250) + ',60,100)';
+        ctx.fillRect(0, 0, 320, 180);
+        ctx.fillStyle = 'white';
+        ctx.fillRect(Math.round(t * 300), 0, 20, 180);
+      };
+      canvas.style.filter = t >= .55 && t < .65 ? 'blur(2px)' : 'none';
+      if (t >= .8) requestAnimationFrame(() => requestAnimationFrame(paint)); else paint();
+    }};
+    </script>`);
+  const site = await serve(dir);
+  t.after(() => site.close());
+  const browser = await launch();
+  t.after(() => browser.close());
+  const reference = await FilmPage.open(browser, site.url, 'film.html');
+  const observed = await FilmPage.open(browser, site.url, 'film.html', { pageObserver: observeCanvas });
+  await observed.page.evaluate(() => {
+    const raf = window.requestAnimationFrame;
+    window.waits = 0;
+    window.requestAnimationFrame = cb => { window.waits++; return raf(cb); };
+  });
+  const counts = [];
+  for (const time of [0, .1, .2, .3, .4, .5, .6, .7, .75, .8, .9, .1, 1, 1.25, 1.15]) {
+    await reference.seek(time);
+    const expected = await reference.capture();
+    await observed.seek(time, { captureNext: true });
+    assert.ok(expected.equals(await observed.capture()), 'frame at ' + time);
+    counts.push(await observed.page.evaluate(() => { const n = window.waits; window.waits = 0; return n; }));
+  }
+  assert.deepEqual(counts, [2, 1, 2, 1, 2, 1, 2, 2, 1, 2, 2, 2, 2, 1, 1]);
 });
 
 test('a timeline frame error identifies the actual clip and the requested timeline second', async () => {

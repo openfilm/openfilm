@@ -1,0 +1,239 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "smartsheet",
+  "description": "Your Smartsheet sheets for the agent: it reads a schedule or shot list, updates rows as the film moves on, and adds comments.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/smartsheet",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 185,
+      "icon": "plug",
+      "title": {
+        "en": "Smartsheet",
+        "zh-CN": "Smartsheet",
+        "ja": "Smartsheet",
+        "ko": "Smartsheet",
+        "es": "Smartsheet"
+      },
+      "summary": {
+        "en": "Your Smartsheet sheets for the agent: it reads a schedule or shot list, updates rows as the film moves on, and adds comments.",
+        "zh-CN": "让智能体用你的 Smartsheet：读排期表或分镜表，片子有进展就更新，还能写评论。",
+        "ja": "Smartsheet の表をエージェントに：予定表やカット表を読み、制作の進み具合に合わせて行を更新し、コメントも書きます。",
+        "ko": "에이전트가 내 Smartsheet를 사용: 일정표나 촬영 목록을 읽고, 진행에 맞춰 행을 고치고, 댓글도 씁니다.",
+        "es": "Tus hojas de Smartsheet para el agente: lee un calendario o una lista de planos, actualiza las filas según avanza el vídeo y comenta."
+      },
+      "details": {
+        "en": "When to use it: your production plan is a sheet in Smartsheet. It needs a Business plan or higher. This is for accounts in the US; for Europe or Australia, add mcp.smartsheet.eu or mcp.smartsheet.au by its address instead.\nHow: Connect and paste your Smartsheet access token once, then just ask in the chat, for example \"Make the film that is due today in our schedule sheet\". Changed or deleted rows mostly cannot be brought back. The agent asks you before it changes anything in Smartsheet.",
+        "zh-CN": "什么时候用：你的制作计划是 Smartsheet 里的一张表。要 Business 或更高的套餐。这个连的是美国区账号；欧洲、澳洲的账号，用「用网址添加连接器」填 mcp.smartsheet.eu 或 mcp.smartsheet.au。\n怎么用：点「连接」，粘贴一次 Smartsheet 的访问令牌，之后在对话里直接说，比如「按排期表里今天要交的那条做片子」。改过、删掉的行大多恢复不了。智能体改动 Smartsheet 里的东西前会先问你。",
+        "ja": "使うとき：制作の計画を Smartsheet の表で管理しているとき。Business 以上のプランが必要です。これは米国のアカウント用で、欧州とオーストラリアは mcp.smartsheet.eu か mcp.smartsheet.au をアドレスで追加してください。\n使い方：「接続」で Smartsheet のアクセストークンを一度貼り付け、あとはチャットで頼むだけ。例：「予定表で今日が締め切りの動画を作って」。変えたり消したりした行は、ほとんど元に戻せません。Smartsheet の中を変える前には確認されます。",
+        "ko": "언제: 제작 계획이 Smartsheet 표에 있을 때. Business 이상 요금제가 필요합니다. 이 커넥터는 미국 계정용이며, 유럽과 호주 계정은 mcp.smartsheet.eu나 mcp.smartsheet.au를 주소로 추가하세요.\n사용법: 「연결」을 눌러 Smartsheet 액세스 토큰을 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"일정표에서 오늘 마감인 영상을 만들어 줘\". 바꾸거나 지운 행은 대부분 되돌릴 수 없습니다. Smartsheet의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu plan de producción es una hoja de Smartsheet. Hace falta el plan Business o superior. Es para cuentas de EE. UU.; para Europa o Australia, añade mcp.smartsheet.eu o mcp.smartsheet.au por su dirección.\nCómo: conecta y pega una vez tu token de acceso de Smartsheet; luego pídelo en el chat, por ejemplo «Haz el vídeo que toca entregar hoy según nuestra hoja». Las filas cambiadas o borradas casi nunca se pueden recuperar. El agente te pregunta antes de cambiar algo en Smartsheet."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按排期表里今天要交的那条做片子",
+            "does": "读表里的那一行，照着做。"
+          },
+          {
+            "say": "把做完的三条标成已完成",
+            "does": "先给你看要改哪几行，你同意了再改。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make the film that is due today in our schedule sheet",
+            "does": "Reads that row and works from it."
+          },
+          {
+            "say": "Mark the three finished films as done",
+            "does": "Shows you the rows and changes them when you agree."
+          }
+        ],
+        "ja": [
+          {
+            "say": "予定表で今日が締め切りの動画を作って",
+            "does": "その行を読み、内容どおりに作ります。"
+          },
+          {
+            "say": "できた 3 本を完了にして",
+            "does": "変える行を見せ、了承後に更新します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "일정표에서 오늘 마감인 영상을 만들어 줘",
+            "does": "그 행을 읽고 그대로 만듭니다."
+          },
+          {
+            "say": "끝난 영상 세 개를 완료로 바꿔 줘",
+            "does": "바꿀 행을 보여 주고, 동의하면 고칩니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz el vídeo que toca entregar hoy según nuestra hoja",
+            "does": "Lee esa fila y trabaja con ella."
+          },
+          {
+            "say": "Marca como terminados los tres vídeos listos",
+            "does": "Te enseña las filas y las cambia si estás de acuerdo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "读表",
+              "text": "排期、分镜、预算都行。"
+            },
+            {
+              "icon": "pen",
+              "title": "更新进度",
+              "text": "做完一条改一条。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "在那一行留言。"
+            },
+            {
+              "icon": "gauge",
+              "title": "报告",
+              "text": "一眼看到进展。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Reads sheets",
+              "text": "Schedules, shots, budgets."
+            },
+            {
+              "icon": "pen",
+              "title": "Keeps them current",
+              "text": "A row at a time."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Left on the row itself."
+            },
+            {
+              "icon": "gauge",
+              "title": "Reports",
+              "text": "Where things stand."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "表を読む",
+              "text": "予定、カット、予算。"
+            },
+            {
+              "icon": "pen",
+              "title": "進み具合を更新",
+              "text": "一行ずつ。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "その行に残す。"
+            },
+            {
+              "icon": "gauge",
+              "title": "レポート",
+              "text": "いまの状況が分かる。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "표 읽기",
+              "text": "일정, 촬영, 예산."
+            },
+            {
+              "icon": "pen",
+              "title": "진행 업데이트",
+              "text": "한 행씩."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "그 행에 바로."
+            },
+            {
+              "icon": "gauge",
+              "title": "보고서",
+              "text": "지금 상황을 한눈에."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Lee hojas",
+              "text": "Calendarios, planos, gastos."
+            },
+            {
+              "icon": "pen",
+              "title": "Al día",
+              "text": "Fila a fila."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "En la propia fila."
+            },
+            {
+              "icon": "gauge",
+              "title": "Informes",
+              "text": "Cómo va todo."
+            }
+          ]
+        }
+      },
+      "about": "reads and updates sheets, rows, reports and comments in the person's Smartsheet (accounts in the US region), with their own token (Smartsheet's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who plan in Smartsheet",
+        "zh-CN": "用 Smartsheet 排计划的团队",
+        "ja": "Smartsheet で計画するチーム",
+        "ko": "Smartsheet로 계획하는 팀",
+        "es": "Equipos que planifican en Smartsheet"
+      },
+      "userConfig": {
+        "token": {
+          "title": {
+            "en": "Access token",
+            "zh-CN": "访问令牌",
+            "ja": "アクセストークン",
+            "ko": "액세스 토큰",
+            "es": "Token de acceso"
+          },
+          "description": {
+            "en": "In Smartsheet, open Account (your picture) › Personal Settings › API Access › Generate new access token, name it and copy it: it is shown once. It can do whatever you can do there.",
+            "zh-CN": "在 Smartsheet 点头像进 Account › Personal Settings › API Access › Generate new access token，起个名字，复制下来，只显示一次。你在那边能做的，它都能做。",
+            "ja": "Smartsheet で Account（自分の写真）› Personal Settings › API Access › Generate new access token と進み、名前を付けてコピーします。表示は一度だけです。あなたと同じ権限を持ちます。",
+            "ko": "Smartsheet에서 Account(내 사진) › Personal Settings › API Access › Generate new access token을 열어 이름을 붙이고 복사하세요. 한 번만 보입니다. 내가 할 수 있는 일은 모두 할 수 있습니다.",
+            "es": "En Smartsheet, abre Account (tu foto) › Personal Settings › API Access › Generate new access token, ponle nombre y cópialo: solo se muestra una vez. Puede hacer allí todo lo que tú puedes."
+          },
+          "url": "https://app.smartsheet.com/",
+          "sensitive": true,
+          "required": true
+        }
+      },
+      "on": false
+    }
+  }
+}

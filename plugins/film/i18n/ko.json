@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "또는 재생 헤드에 자막 추가",
     "captionsAddOneOn": "또는 재생 헤드에서 {track}에 자막 추가",
-    "captionsAutoOff": "{track}의 자막은 직접 수정되어 자동으로 갱신되지 않습니다. 아래에서 다시 만들 수 있습니다.",
+    "captionsAutoOff": "{track}의 자막은 직접 수정되었습니다. 수정한 내용은 그대로 두고 편집에 맞춰 갱신됩니다. 아래에서 다시 만들면 수정 내용 없이 음성으로부터 새로 만듭니다.",
     "captionsAutoOn": "{track}에 자막이 자동으로 만들어졌습니다. 편집에 맞춰 갱신됩니다.",
     "captionsConnect": "서비스 연결",
     "captionsFile": "자막 가져오기",

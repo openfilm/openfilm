@@ -17,12 +17,19 @@
  * it gives it up) held every page's thumbnail and poster behind it, each time the project was opened. The server
  * draws a few pages' pictures at once (pageframes.mjs PICTURE_LANES), so two are asked for at a time: with the two
  * of the files and the one of the facts, one connection of the six is still the editor's own.
+ *
+ * The library's own pictures (a sticker, a look's poster, a song's cover) are made already: the first time on a
+ * computer Studio fetches each from the web, ever after it only reads the file. In the desktop app, which takes as many
+ * connections to its own Studio as it asks for and says so (lib/host `manyConnections`), they have a line of their own
+ * and many at a time: behind the two of the files, a new computer showed its eighty stickers pair by pair for twenty
+ * seconds.
  */
 import * as React from 'react';
 
 export const MEDIA_IN_FLIGHT = 2;
 export const PAGES_IN_FLIGHT = 1;
 export const PAGE_PICTURES_IN_FLIGHT = 2;
+export const LIBRARY_PICTURES_IN_FLIGHT = 24;
 
 /** A thumbnail's index goes with visible pictures, including when those pictures wait for playback to stop. */
 type Priority = 'visible' | 'thumbnail' | 'normal' | 'background';
@@ -35,9 +42,18 @@ const makeLine = (most: number): Line => ({ running: 0, most, visible: [], facts
 const files = makeLine(MEDIA_IN_FLIGHT);
 const pages = makeLine(PAGES_IN_FLIGHT);
 const pagePictures = makeLine(PAGE_PICTURES_IN_FLIGHT);
+const libraryPictures = makeLine(LIBRARY_PICTURES_IN_FLIGHT);
 
-/** A request about a web page (its `path`) is drawn in the headless browser: its pictures in a line, its facts in another. */
-const lineOf = (url: string, picture = false): Line => (/\.html?$/i.test(new URL(url, 'http://studio').searchParams.get('path') ?? '') ? (picture ? pagePictures : pages) : files);
+/** Not held to a browser's six connections (the app says so before Studio runs). */
+const manyConnections = () => typeof window !== 'undefined' && (window as { openfilmHost?: { manyConnections?: true } }).openfilmHost?.manyConnections === true;
+
+/** A request about a web page (its `path`) is drawn in the headless browser: its pictures in a line, its facts in
+    another. A picture of the library is a file ready to send. */
+function lineOf(url: string, picture = false): Line {
+  const { pathname, searchParams } = new URL(url, 'http://studio');
+  if (/\.html?$/i.test(searchParams.get('path') ?? '')) return picture ? pagePictures : pages;
+  return picture && pathname === '/api/library/file' && manyConnections() ? libraryPictures : files;
+}
 
 let holds = 0;
 
@@ -49,7 +65,7 @@ export function holdMediaQueue(): () => void {
     if (released) return;
     released = true;
     holds -= 1;
-    if (!holds) for (const line of [files, pages, pagePictures]) drain(line);
+    if (!holds) for (const line of [files, pages, pagePictures, libraryPictures]) drain(line);
   };
 }
 

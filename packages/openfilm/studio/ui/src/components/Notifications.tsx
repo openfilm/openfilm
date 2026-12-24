@@ -5,7 +5,7 @@
  * what they shared) and Updates (OpenFilm's news, a new version waiting). Each opens what it is about and is read; a
  * new version is restarted into from where it is told.
  *
- * Drawn as Manus's notifications are: one size whatever a tab holds (its head and tabs stay put, the list under them
+ * One size whatever a tab holds (its head and tabs stay put, the list under them
  * scrolls), the title large, the tabs words with the one shown on a raised pill (← and → go between them), each thing
  * told under a hair line, and a tab with nothing a bell and 暂无通知 in its middle.
  */

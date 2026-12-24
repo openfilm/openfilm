@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { startPages } from 'openfilm/kernel/server/pages';
 import { hevcPreviewIndex } from './hevc-preview-index.mjs';
 import { hevcPrefix } from './hdr-compositor.mjs';
 import { serve } from './host.mjs';
@@ -14,7 +15,7 @@ const skip = !x265.stdout?.includes('yuv420p10le') && 'requires 10-bit libx265';
 const ff = (args, input) =>
   execFileSync('ffmpeg', ['-v', 'error', '-threads', '2', '-filter_threads', '1', ...args], { input, windowsHide: true });
 
-function fixture(t) {
+function fixture(t, size = '256x144') {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-hevc-index-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'open.mp4');
@@ -22,7 +23,7 @@ function fixture(t) {
     '-f',
     'lavfi',
     '-i',
-    'testsrc2=size=256x144:rate=30:duration=1,format=yuv420p10le,' +
+    `testsrc2=size=${size}:rate=30:duration=1,format=yuv420p10le,` +
       'setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc',
     '-frames:v',
     '30',
@@ -73,6 +74,30 @@ function annexB(data, { offset, size }) {
   }
   return out;
 }
+
+test('Studio resolves a camera pathname only within the project token that served the Film', { skip }, async (t) => {
+  const { file, data } = fixture(t);
+  const project = { id: 'film', path: dirname(file) };
+  writeFileSync(join(project.path, 'camera 1.mov'), data);
+  const pages = await startPages({
+    port: 0, editorOrigin: () => 'http://127.0.0.1:1', secret: 'test', projects: async () => [project],
+    sources: async () => [new URL('../server/film-pages.mjs', import.meta.url).href],
+  });
+  t.after(() => pages.close());
+  const folder = pages.folderUrl(project);
+  const of = new URL('camera 1.mov', folder).pathname;
+  const query = (api, params = {}) => fetch(folder + '__film/hevc-' + api + '?' + new URLSearchParams({ of, ...params }));
+  const response = await query('index');
+  assert.equal(response.status, 200);
+  const { identity, packets } = await response.json();
+  const packet = await query('packets', { frame: 0, identity });
+  assert.equal(packet.status, 200);
+  assert.deepEqual(Buffer.from(await packet.arrayBuffer()), data.subarray(packets[0].offset, packets[0].offset + packets[0].size));
+  for (const source of ['/p/another/open.mp4', '/open.mp4', of.replace('camera', '%2e%2e/camera')]) {
+    assert.equal((await query('index', { of: source })).status, 404);
+    assert.equal((await query('packets', { of: source, frame: 0, identity })).status, 404);
+  }
+});
 
 test('the film host serves the requested decode list and rejects stale file identities', { skip }, async (t) => {
   const { file, data } = fixture(t);
@@ -184,6 +209,27 @@ test(
   }
 );
 
+test('only origin-aligned P010 crops and default chroma siting use the preview index', { skip }, async (t) => {
+  // x265 pads this stream to 256 x 144. Move padding to another edge
+  // without changing the visible dimensions or the compressed pictures.
+  const { file } = fixture(t, '250x142');
+  const remux = (params) => {
+    const out = join(dirname(file), 'sps.mp4');
+    ff(['-y', '-i', file, '-c:v', 'copy', '-tag:v', 'hvc1', '-bsf:v', 'hevc_metadata=' + params, out]);
+    return hevcPreviewIndex(out);
+  };
+  const original = await hevcPreviewIndex(file);
+  assert.deepEqual([original.width, original.height], [250, 142]);
+  const valid = await remux('crop_right=6:crop_bottom=2:chroma_sample_loc_type=0');
+  assert.deepEqual(valid.order, original.order);
+  for (const params of [
+    'crop_left=2:crop_right=4',
+    'crop_top=2:crop_bottom=0',
+    'chroma_sample_loc_type=1',
+    'chroma_sample_loc_type=2',
+  ]) assert.equal(await remux(params), null, params);
+});
+
 test('unsupported HDR metadata, edits, bad sample ranges and corrupt key frames fail closed', { skip }, async (t) => {
   const { file, data, save } = fixture(t);
   const { packets } = await hevcPreviewIndex(file);
@@ -215,4 +261,30 @@ test('non-files, URL inputs and aborted index requests never start a decoder', a
   for (const name of ['relative.mov', 'https://example.net/film.mp4', tmpdir()]) assert.equal(await hevcPreviewIndex(name), null);
   const reason = new Error('new seek');
   await assert.rejects(hevcPreviewIndex('ignored.mov', AbortSignal.abort(reason)), (e) => e === reason);
+});
+
+if (process.env.OPENFILM_SIX_HDR_PROJECT) test('six original HDR cameras have identical dependency plans on all backends', async (t) => {
+  const modes = process.platform === 'win32' && process.arch === 'x64' ? ['rust-native', 'rust-wasm', 'js'] : ['rust-wasm', 'js'];
+  const files = Array.from({ length: 6 }, (_, i) => join(process.env.OPENFILM_SIX_HDR_PROJECT, 'assets', 'cam0' + (i + 1) + '.mov'));
+  const previous = process.env.OPENFILM_HEVC_INDEX;
+  t.after(() => {
+    if (previous === undefined) delete process.env.OPENFILM_HEVC_INDEX;
+    else process.env.OPENFILM_HEVC_INDEX = previous;
+  });
+  let reference;
+  for (const mode of modes) {
+    process.env.OPENFILM_HEVC_INDEX = mode;
+    const indexes = await Promise.all(files.map((file) => hevcPreviewIndex(file)));
+    const graphs = indexes.map(({ engine, ...index }) => {
+      assert.equal(engine, mode);
+      const { packets, shared } = index;
+      assert.equal(shared.length, packets.length);
+      for (const [i, packet] of packets.entries()) {
+        assert.deepEqual(shared[i], packet.seek.filter((k) => k !== i).sort((a, b) => packets[a].pts - packets[b].pts));
+      }
+      return index;
+    });
+    if (reference) assert.deepEqual(graphs, reference);
+    else reference = graphs;
+  }
 });

@@ -67,7 +67,7 @@ test('what it offers is what the service says now: the kinds it knows, voices wi
   assert.deepEqual(openfilm.verbs, [], 'nothing before the service said');
   seen.length = 0;
   reply = (call) => (call.url.pathname === '/v1/media/models' ? [200, { models: {
-    tts: [{ id: 'elevenlabs/eleven_v4', name: 'ElevenLabs Eleven v4' }],
+    tts: [{ id: 'elevenlabs/eleven_v4', name: 'ElevenLabs Eleven v4' }, { id: 'doubao/seed-tts-3.0', name: 'Doubao TTS 3.0' }, { id: 'doubao/seed-tts-2.0', name: 'Doubao TTS 2.0' }],
     video: [{ id: 'openrouter/bytedance/seedance-2.0-fast', name: 'Seedance 2.0 Fast' },
       { id: 'openrouter/alibaba/wan-3.0', name: 'Wan 3.0', spec: { refs: 10, clip: 5, voice: 5, frames: true } }, { id: 7 }],
     translate: [{ id: 'x/y', name: 'not a kind of media it offers' }],
@@ -82,6 +82,7 @@ test('what it offers is what the service says now: the kinds it knows, voices wi
     { id: 'openrouter/alibaba/wan-3.0', name: 'Wan 3.0', spec: { refs: 10, clip: 5, voice: 5, frames: true } },
   ]);
   assert.equal(openfilm.models.tts[0].spec, undefined, 'a voice has none');
+  assert.deepEqual(openfilm.models.tts.filter((m) => m.legacy).map((m) => m.id), ['doubao/seed-tts-2.0'], 'one its own service says a newer took the place of, still offered for the apps before it');
   await openfilm.refresh();
   assert.equal(seen.length, 1, 'asked again only after a while');
   reply = () => [503, {}];
@@ -172,7 +173,7 @@ test('a Seedance first-and-last-frame run sends both pictures with Chinese names
   };
   const result = await openfilm.run('video', {
     prompt: '两人在长椅上相视而笑', 'first-frame': first, 'last-frame': last, out: 'scene',
-  }, ctx(files, 'openrouter/bytedance/seedance-2.5'));
+  }, ctx(files, 'openrouter/bytedance/seedance-2.6'));
   assert.equal(result.receipt.dur, 5);
 });
 

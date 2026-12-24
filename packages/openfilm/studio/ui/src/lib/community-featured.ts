@@ -34,23 +34,41 @@ export function homeFirst<T>(fallback: readonly T[], key: (item: T) => string, i
   return out;
 }
 
-/** The five content tabs in navigation order. Plugins and skills share an ID format, but have separate catalogs. */
-const HERO_SECTIONS = ['films', 'posts', 'plugins', 'skills', 'assets'] as const;
+/**
+ * The Community's kinds by what matters most to someone opening it (River, 2026-12-22): the four that make up its
+ * first page, each a shelf, then the three that are only named at its foot. The places over the shelves, Publish and
+ * what a search finds follow the same order.
+ */
+export const HOME_MAIN = ['films', 'skills', 'assets', 'plugins'] as const;
+export const HOME_MORE = ['posts', 'creators', 'benchmark'] as const;
+export type HomeMain = typeof HOME_MAIN[number];
+export type HomeMore = typeof HOME_MORE[number];
+
+/* the order published while every kind had a shelf, the posts second: it was never chosen for this page */
+const BEFORE = 'hero films posts plugins skills assets creators benchmark';
+
+/** The first page's kinds as published in Admin, the four always before the three; none published, as above. */
+export function homeKinds(order: readonly string[] = []): { main: HomeMain[]; more: HomeMore[] } {
+  const chosen = order.join(' ') === BEFORE ? [] : order;
+  return { main: inOrder(HOME_MAIN, chosen), more: inOrder(HOME_MORE, chosen) };
+}
+
+/** Those of `kinds` an order names, as it has them, then the rest as they are. */
+function inOrder<K extends string>(kinds: readonly K[], order: readonly string[]): K[] {
+  return [...new Set([...order.flatMap((id) => kinds.find((kind) => kind === id) ?? []), ...kinds])];
+}
+
+/** The banner's turns: the two kinds with something to do at once, a film to remix and a skill to install. */
+const HERO_SECTIONS = ['films', 'skills'] as const;
 type HeroSection = typeof HERO_SECTIONS[number];
 export type HeroSlide<T> = { section: HeroSection; lead: T; preview: T[] };
 
-/** One turn per populated tab. Previews are peers of its lead, never extra turns. */
+/** One turn per populated kind. Previews are peers of its lead, never extra turns. */
 export function homeHero<T>(rows: Record<HeroSection, readonly T[]>): HeroSlide<T>[] {
   return HERO_SECTIONS.flatMap(section => {
     const [lead, ...preview] = rows[section];
     return lead ? [{ section, lead, preview: preview.slice(0, 4) }] : [];
   });
-}
-
-/** Keep the published order for known sections and append new sections in their default order. */
-export function orderedHomeSections(defaults: readonly string[], order: readonly string[] = []): string[] {
-  const known = new Set(defaults);
-  return [...new Set([...order.filter((id) => known.has(id)), ...defaults])];
 }
 
 /** What OpenFilm has read of each kind: the catalog's plugins and skills, the examples, the library's packs and things. */

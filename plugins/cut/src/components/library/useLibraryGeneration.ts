@@ -63,9 +63,10 @@ export function useLibraryGeneration(options: Options): GenerationActions {
         if (!speech?.src || !speech.clipId) throw new Error(t('plugin.cut.assetGeneration.speechHint'));
         const path = speech.src.split('#')[0]!;
         await makeMedia(folder, verb, { src: path }, pick);
+        /* asked by the file it plays: what is said is known by its file (the clip's id names nothing there) */
         const res = await fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/from-subtitles`, {
           method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ name: job.id, clips: [speech.clipId] }),
+          body: JSON.stringify({ name: job.id, clips: [path] }),
         });
         const body = await res.json() as { src?: string; text?: string; error?: string };
         if (!res.ok || !body.src || !body.text?.includes('-->')) throw new Error(body.error ?? t('plugin.cut.timeline.captionsNone'));

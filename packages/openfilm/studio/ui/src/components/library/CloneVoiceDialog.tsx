@@ -21,15 +21,15 @@ const PREVIEW_TEXT: Record<string, string> = {
   de: 'Hallo, das ist meine Stimme. Ich freue mich auf unsere nächste gemeinsame Geschichte.',
 };
 /** A voice from a recording, made with OpenFilm's service: its engine (Inworld, recommended, or ElevenLabs) chosen here. */
-export function CloneVoiceDialog({ services, projectId, onClose, onSaved }: {
-  services: VoiceConnection[]; projectId?: string | null;
+export function CloneVoiceDialog({ services, projectId, from = 'upload', onClose, onSaved }: {
+  services: VoiceConnection[]; projectId?: string | null; /** where its recording comes from, to begin with */ from?: Source;
   onClose: () => void; onSaved: (voice: PrivateVoice, speak: boolean) => void;
 }) {
   const t = useT();
   const language = useLanguage();
   const service = services.find((s) => s.id === 'openfilm');
   const [engine, setEngine] = React.useState(() => service?.engines?.[0]?.id ?? 'inworld');
-  const [source, setSource] = React.useState<Source>('upload');
+  const [source, setSource] = React.useState<Source>(from);
   const [name, setName] = React.useState(t('myVoices.defaultName'));
   const [spokenLanguage, setSpokenLanguage] = React.useState(language.startsWith('zh') ? 'zh' : 'en');
   const [file, setFile] = React.useState<File | null>(null);

@@ -8,6 +8,9 @@ import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 /** A tab to copy (a drop also specifies where), or an import to this project. */
 export type TimelineCopy = { timeline: FilmTimeline; targetId?: string } | { timeline?: never; targetId?: never };
 
+/* one of a list, picked: a menu would open under this dialog, which is over the whole page */
+const ROW = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--bg-hover)] has-checked:bg-[var(--bg-selected)]';
+
 export function TimelineCopyDialog({ request, mainId, labelOf, onCancel, onCopy }: {
   request: TimelineCopy;
   mainId: string;
@@ -94,7 +97,7 @@ export function TimelineCopyDialog({ request, mainId, labelOf, onCancel, onCopy 
             onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && rows?.length) select(rows[0].id); }} />
           <div className="max-h-[32vh] overflow-auto">
             {rows?.map(p => (
-              <label key={p.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--bg-hover)] has-checked:bg-[var(--bg-selected)]">
+              <label key={p.id} className={ROW}>
                 <input type="radio" name="timeline-project" value={p.id} checked={p.id === selected} onChange={() => select(p.id)} />
                 <span className="min-w-0 break-all">{p.name}<span className="block text-[11px] text-[var(--text-muted)]">{p.path}</span></span>
               </label>
@@ -102,12 +105,17 @@ export function TimelineCopyDialog({ request, mainId, labelOf, onCancel, onCopy 
             {!rows?.length && !error && <p role="status" className="py-2 text-[var(--text-muted)]">{word(rows ? 'noProjects' : 'loadingProjects')}</p>}
           </div>
           {!request.timeline && other && (choices.length ?
-            <label className="mt-3 block">{word('sourceTimeline')}
-              <select value={chosen} onChange={e => { setChosen(e.target.value); setError(''); }}
-                className="mt-1 h-8 w-full rounded-md bg-[var(--bg-field)] px-2 ring-1 ring-inset ring-[var(--border)]">
-                {choices.map(item => <option key={item.id} value={item.id}>{labelOf(item)}</option>)}
-              </select>
-            </label> : !error && <p role="status">{word('reading')}</p>)}
+            <div role="radiogroup" aria-label={word('sourceTimeline')} className="mt-3">
+              {word('sourceTimeline')}
+              <div className="mt-1 max-h-[20vh] overflow-auto">
+                {choices.map(item => (
+                  <label key={item.id} className={ROW}>
+                    <input type="radio" name="timeline-source" value={item.id} checked={item.id === chosen} onChange={() => { setChosen(item.id); setError(''); }} />
+                    <span className="min-w-0 break-words">{labelOf(item)}</span>
+                  </label>
+                ))}
+              </div>
+            </div> : !error && <p role="status">{word('reading')}</p>)}
         </fieldset>
         {error && <p role="alert" className="mt-2 break-words text-[var(--err)]">{error}</p>}
         <CardActions>

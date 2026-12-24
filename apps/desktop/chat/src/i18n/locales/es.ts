@@ -159,9 +159,6 @@ export const es: Words = {
     previewFailed: 'No se pudo leer este archivo',
   },
   composer: {
-    contextFull: 'Esta conversación ya es larga. Una nueva funcionará mejor.',
-    contextFullNew: 'Nueva conversación',
-    contextFullNever: 'No mostrar en esta sesión',
     agentLoading: 'Cargando…',
     agentNone: 'Agente',
     agentNoneShown: 'No hay ningún agente activado para el chat.',
@@ -356,6 +353,8 @@ export const es: Words = {
     communityNote: 'Añade plugins, habilidades y material',
     libraryNote: 'Importa medios, busca plantillas, música y efectos',
     title: '¿Qué quieres hacer?',
+    plainTitle: '¿Qué quieres hacer o cambiar?',
+    plainSubtitle: 'Dilo en una frase. El vídeo se reproduce aquí al lado cuando está listo.',
   },
   turnAsk: {
     collapse: 'Contraer',

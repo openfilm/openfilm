@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "depositphotos",
+  "description": "Stock from Depositphotos: the agent searches photos, videos, music and sound effects, and gets the one you choose with your plan's downloads.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/depositphotos",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 131,
+      "icon": "plug",
+      "title": {
+        "en": "Depositphotos",
+        "zh-CN": "Depositphotos",
+        "ja": "Depositphotos",
+        "ko": "Depositphotos",
+        "es": "Depositphotos"
+      },
+      "summary": {
+        "en": "Stock from Depositphotos: the agent searches photos, videos, music and sound effects, and gets the one you choose with your plan's downloads.",
+        "zh-CN": "用 Depositphotos 的素材：智能体搜照片、视频、音乐和音效，你选定的用套餐里的下载次数拿下来。",
+        "ja": "Depositphotos の素材：写真・動画・音楽・効果音を探し、選んだものをプランのダウンロード枠で入手します。",
+        "ko": "Depositphotos 자료: 사진, 영상, 음악, 효과음을 찾고, 고른 것을 요금제의 다운로드 횟수로 받습니다.",
+        "es": "Stock de Depositphotos: el agente busca fotos, vídeos, música y efectos, y obtiene lo que elijas con las descargas de tu plan."
+      },
+      "details": {
+        "en": "When to use it: you have a Depositphotos plan, or want to look through its library first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find drone videos of a beach at sunrise on Depositphotos\". Searching is free. Getting a file uses a download from your plan at once, so the agent asks you before each one.",
+        "zh-CN": "什么时候用：你有 Depositphotos 的套餐，或者想先看看它的素材库。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Depositphotos 找几段日出时海滩的航拍」。搜索不花钱。拿下一件素材会马上用掉套餐里的一次下载，所以每次之前智能体都会先问你。",
+        "ja": "使うとき：Depositphotos のプランがあるとき、またはまず素材を見てみたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Depositphotos で日の出のビーチの空撮を探して」。検索は無料です。素材を入手するとプランのダウンロード枠をすぐに使うので、毎回その前に確認されます。",
+        "ko": "언제: Depositphotos 요금제가 있거나, 먼저 자료를 둘러보고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Depositphotos에서 해 뜰 때 해변의 드론 영상을 찾아 줘\". 검색은 무료입니다. 자료를 받으면 요금제의 다운로드가 바로 한 번 쓰이므로, 매번 먼저 묻습니다.",
+        "es": "Cuándo: tienes un plan de Depositphotos, o quieres mirar antes su biblioteca.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Depositphotos vídeos con dron de una playa al amanecer». Buscar es gratis. Obtener un archivo gasta al momento una descarga de tu plan, así que el agente te pregunta antes de cada una."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 Depositphotos 找几段日出时海滩的航拍",
+            "does": "搜视频素材，列出几段来挑，这一步不花钱。"
+          },
+          {
+            "say": "找几张和这张图感觉相近的照片",
+            "does": "按这张图（要有公开链接）找相似的给你看。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find drone videos of a beach at sunrise on Depositphotos",
+            "does": "Searches the videos and lists a few to pick from; searching costs nothing."
+          },
+          {
+            "say": "Find photos with the same feel as this one",
+            "does": "Looks for similar pictures from its public link."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Depositphotos で日の出のビーチの空撮を探して",
+            "does": "動画を検索して候補を並べます。検索は無料です。"
+          },
+          {
+            "say": "この写真と雰囲気の近い写真を探して",
+            "does": "公開リンクの画像から、似た写真を探します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Depositphotos에서 해 뜰 때 해변의 드론 영상을 찾아 줘",
+            "does": "영상을 검색해 몇 개 보여 줍니다. 검색은 무료입니다."
+          },
+          {
+            "say": "이 사진과 느낌이 비슷한 사진을 찾아 줘",
+            "does": "공개 링크의 이미지로 비슷한 사진을 찾습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca en Depositphotos vídeos con dron de una playa al amanecer",
+            "does": "Busca entre los vídeos y te lista algunos; buscar no cuesta nada."
+          },
+          {
+            "say": "Busca fotos con el mismo aire que esta",
+            "does": "Busca imágenes parecidas a partir de su enlace público."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "照片",
+              "text": "几个词就能搜。"
+            },
+            {
+              "icon": "video",
+              "title": "视频",
+              "text": "实拍和航拍。"
+            },
+            {
+              "icon": "music",
+              "title": "音乐和音效",
+              "text": "按风格、情绪、乐器找。"
+            },
+            {
+              "icon": "search",
+              "title": "以图找图",
+              "text": "找感觉相近的。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Photos",
+              "text": "A few words will do."
+            },
+            {
+              "icon": "video",
+              "title": "Videos",
+              "text": "Live action and drone shots."
+            },
+            {
+              "icon": "music",
+              "title": "Music and sound",
+              "text": "By genre, mood or instrument."
+            },
+            {
+              "icon": "search",
+              "title": "Similar pictures",
+              "text": "Search by an example."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "写真",
+              "text": "短い言葉で検索。"
+            },
+            {
+              "icon": "video",
+              "title": "動画",
+              "text": "実写と空撮。"
+            },
+            {
+              "icon": "music",
+              "title": "音楽と効果音",
+              "text": "ジャンル、気分、楽器で。"
+            },
+            {
+              "icon": "search",
+              "title": "似た画像",
+              "text": "1 枚を手がかりに。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "사진",
+              "text": "짧은 말로 검색."
+            },
+            {
+              "icon": "video",
+              "title": "영상",
+              "text": "실사와 드론 샷."
+            },
+            {
+              "icon": "music",
+              "title": "음악과 효과음",
+              "text": "장르, 분위기, 악기로."
+            },
+            {
+              "icon": "search",
+              "title": "비슷한 이미지",
+              "text": "한 장으로 찾기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Fotos",
+              "text": "Bastan unas palabras."
+            },
+            {
+              "icon": "video",
+              "title": "Vídeos",
+              "text": "Rodaje y dron."
+            },
+            {
+              "icon": "music",
+              "title": "Música y sonido",
+              "text": "Por género, ambiente o instrumento."
+            },
+            {
+              "icon": "search",
+              "title": "Imágenes parecidas",
+              "text": "Busca con un ejemplo."
+            }
+          ]
+        }
+      },
+      "about": "searches Depositphotos' photos, videos, music and sound effects; purchase_media spends a download of the person's plan at once (Depositphotos' own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators with a Depositphotos plan",
+        "zh-CN": "有 Depositphotos 套餐的创作者",
+        "ja": "Depositphotos を使うクリエイター",
+        "ko": "Depositphotos를 쓰는 크리에이터",
+        "es": "Creadores con un plan de Depositphotos"
+      },
+      "on": false
+    }
+  }
+}

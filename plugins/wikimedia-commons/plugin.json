@@ -1,0 +1,61 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wikimedia-commons",
+  "description": "Free pictures and clips of places, people, art, maps and history. No key; each comes with its author and licence.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wikimedia-commons",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 120,
+      "title": {
+        "en": "Wikimedia Commons",
+        "zh-CN": "维基共享资源",
+        "ja": "ウィキメディア・コモンズ",
+        "ko": "위키미디어 공용",
+        "es": "Wikimedia Commons"
+      },
+      "summary": {
+        "en": "Free pictures and clips of places, people, art, maps and history. No key; each comes with its author and licence.",
+        "zh-CN": "地点、人物、艺术、地图和历史的免费图片与视频。不需要密钥；每个素材都附上作者和授权。",
+        "ja": "場所、人物、美術、地図、歴史の無料の画像と動画。キーは不要で、どれにも作者とライセンスが付きます。",
+        "ko": "장소, 인물, 미술, 지도, 역사에 관한 무료 이미지와 영상. 키가 필요 없고, 저작자와 라이선스가 함께 저장됩니다.",
+        "es": "Imágenes y clips gratuitos de lugares, personas, arte, mapas e historia. Sin clave; cada uno llega con su autor y su licencia."
+      },
+      "about": "Wikimedia Commons: free, open to everyone, with no key",
+      "on": false,
+      "service": {
+        "name": "Wikimedia Commons",
+        "verbs": [
+          "image-search",
+          "video-search"
+        ],
+        "models": {
+          "image-search": [
+            {
+              "id": "pictures",
+              "name": "Pictures"
+            }
+          ],
+          "video-search": [
+            {
+              "id": "clips",
+              "name": "Clips"
+            }
+          ]
+        },
+        "key": {
+          "hosts": []
+        },
+        "keyless": true,
+        "links": {},
+        "looks": true,
+        "site": "commons.wikimedia.org"
+      }
+    }
+  }
+}

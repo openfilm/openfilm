@@ -1,0 +1,3510 @@
+{
+  "conditions": {
+    "source": "HEVC Main 10, BT.2020 NCL HLG, 3840x2160, 30 fps, six unique originals, 4.6 s",
+    "adapter": "NVIDIA GeForce RTX 5060 Ti",
+    "browser": "156.0.8078.100",
+    "deviceScaleFactor": 1,
+    "displayHigh": false,
+    "standardSrgb": true,
+    "baseline": "f6b34f3d",
+    "beforeEngineSha256": "0633c323b4703239656d69c564af37c7c97d69687dbde8dd46110942438c2955",
+    "afterEngineSha256": "e3ad8ead5d4a61503bfed696aaa9d213a4c8070def83da078ef6ca79fbda52d7",
+    "beforeStageSha256": "d8ea98e8a76b8e239599cb2f1c66b1a88fe6f1bbdb1b079a31def3a453f55037",
+    "afterStageSha256": "89cfb5451849f66f1aeaedcc7492c4c84225e0c413566208c256f6e333dce47b",
+    "benchSha256": "7818a0c3124651b24a751f21b2aab683de717440bf781dbff12423e4c8ef78ac"
+  },
+  "medians": {
+    "before": {
+      "drag60": {
+        "syncFps": 34.68,
+        "exactFps": 6.85,
+        "interval95": 66.9,
+        "error50": 466.67,
+        "error95": 700,
+        "input50": 153.7,
+        "input95": 246.6,
+        "release": 65.5,
+        "request50": 141.8,
+        "requestMax": 363.2
+      },
+      "dragVar": {
+        "syncFps": 28.16,
+        "exactFps": 6.64,
+        "interval95": 118.7,
+        "error50": 866.67,
+        "error95": 1800,
+        "input50": 173.8,
+        "input95": 380.8,
+        "release": 161.5,
+        "request50": 160.9,
+        "requestMax": 343.9
+      },
+      "seekMs": 1950,
+      "seek95": 170.8,
+      "interrupt": {
+        "p50": 100.8,
+        "p95": 139.5,
+        "max": 169.6
+      },
+      "redirect": {
+        "p50": 159.6,
+        "p95": 232.2,
+        "max": 238.3
+      }
+    },
+    "after": {
+      "drag60": {
+        "syncFps": 36.24,
+        "exactFps": 6.94,
+        "interval95": 61.1,
+        "error50": 466.67,
+        "error95": 733.33,
+        "input50": 162.1,
+        "input95": 244.8,
+        "release": 30.8,
+        "request50": 138.6,
+        "requestMax": 280.1
+      },
+      "dragVar": {
+        "syncFps": 28.14,
+        "exactFps": 7.27,
+        "interval95": 101.6,
+        "error50": 700,
+        "error95": 1866.67,
+        "input50": 165.9,
+        "input95": 352.3,
+        "release": 162.7,
+        "request50": 141.9,
+        "requestMax": 321.4
+      },
+      "seekMs": 1900,
+      "seek95": 180.7,
+      "interrupt": {
+        "p50": 78.6,
+        "p95": 149.3,
+        "max": 196.5
+      },
+      "redirect": {
+        "p50": 126.8,
+        "p95": 188.2,
+        "max": 188.5
+      }
+    }
+  },
+  "modes": {
+    "before": [
+      {
+        "drag60": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 132,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 18,
+          "composedFrames": 120,
+          "sceneShared": 83,
+          "scenePromoted": 2,
+          "sceneMotionHints": 17,
+          "sceneTargets": 20,
+          "sceneDecodeMs": 2747,
+          "scenePresentMs": 191,
+          "pointer": {
+            "samples": 102,
+            "latestHits": 2,
+            "sourceErrorMs": {
+              "p50": 500,
+              "p95": 700,
+              "max": 733.33
+            },
+            "matchedIn500ms": 76,
+            "matchedAgeMs": {
+              "p50": 165.4,
+              "p95": 246.6,
+              "max": 248
+            }
+          },
+          "surfaceFrames": 102,
+          "preciseFrames": 20,
+          "dragMs": 3070.2,
+          "syncFps": 33.22,
+          "exactFps": 6.51,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.6,
+            "p95": 77,
+            "max": 201.1
+          },
+          "releaseMs": 70.6,
+          "releaseExact": true,
+          "elapsedMs": 3071,
+          "requestMs": {
+            "p50": 141.8,
+            "p95": 248.3,
+            "max": 386.1
+          },
+          "completed": 22,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.3,
+            "max": 0.3
+          }
+        },
+        "dragVar": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 132,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 19,
+          "composedFrames": 123,
+          "sceneShared": 69,
+          "scenePromoted": 2,
+          "sceneMotionHints": 7,
+          "sceneTargets": 21,
+          "sceneDecodeMs": 2978,
+          "scenePresentMs": 101,
+          "pointer": {
+            "samples": 89,
+            "latestHits": 3,
+            "sourceErrorMs": {
+              "p50": 866.67,
+              "p95": 2000,
+              "max": 2066.67
+            },
+            "matchedIn500ms": 52,
+            "matchedAgeMs": {
+              "p50": 169.9,
+              "p95": 386.6,
+              "max": 436.3
+            }
+          },
+          "surfaceFrames": 89,
+          "preciseFrames": 21,
+          "dragMs": 3161,
+          "syncFps": 28.16,
+          "exactFps": 6.64,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.7,
+            "p95": 118.7,
+            "max": 199.6
+          },
+          "releaseMs": 161.5,
+          "releaseExact": true,
+          "elapsedMs": 3162,
+          "requestMs": {
+            "p50": 160.9,
+            "p95": 224,
+            "max": 343.9
+          },
+          "completed": 22,
+          "commitLatency": {
+            "p50": 0.4,
+            "p95": 0.4,
+            "max": 0.4
+          }
+        },
+        "seek": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 19,
+          "nativeFrames": 114,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 120,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 126,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "elapsedMs": 1901,
+          "requestMs": {
+            "p50": 91.2,
+            "p95": 149.1,
+            "max": 208.5
+          },
+          "completed": 20,
+          "commitLatency": {
+            "p50": 0.4,
+            "p95": 0.5,
+            "max": 0.7
+          }
+        },
+        "step": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 384,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 14,
+          "composedFrames": 77,
+          "scenePromoted": 50,
+          "sceneMotionHints": 10,
+          "sceneTargets": 64,
+          "sceneDecodeMs": 1532,
+          "scenePresentMs": 458,
+          "elapsedMs": 2352,
+          "requestMs": {
+            "p50": 17.4,
+            "p95": 131.2,
+            "max": 353.7
+          },
+          "completed": 64,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.3,
+            "max": 0.3
+          }
+        },
+        "interrupt": {
+          "originals": 6,
+          "hardware4K": 16,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 22,
+          "heldTicks": 0,
+          "final": {
+            "checked": 156,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "interruptibleGroups": 47,
+          "requests": 24,
+          "requestMs": {
+            "p50": 100.8,
+            "p95": 132.7,
+            "max": 158
+          }
+        },
+        "redirect": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 20,
+          "heldTicks": 0,
+          "final": {
+            "checked": 246,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "composedGroups": 23,
+          "composedFrames": 35,
+          "composedCancelled": 20,
+          "sceneTargets": 23,
+          "sceneDecodeMs": 4672,
+          "scenePresentMs": 17,
+          "requests": 20,
+          "requestMs": {
+            "p50": 159.6,
+            "p95": 217.4,
+            "max": 237.3
+          },
+          "superseded": 38,
+          "trials": [
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 91.9
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 169.9
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 159.6
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 73.4
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 65.3
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 172.7
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 204.5
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 85.4
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 174.5
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 237.3
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 203.8
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 108.5
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 217.4
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 120.4
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 181.8
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 116.4
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 207.1
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 129.3
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 123.7
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 174.7
+            }
+          ]
+        },
+        "sustain": {
+          "originals": 6,
+          "hardware4K": 18,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "final": {
+            "checked": 42,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 136,
+          "composedFrames": 393,
+          "streamGroups": 130,
+          "sceneTargets": 6,
+          "sceneDecodeMs": 764,
+          "scenePresentMs": 37,
+          "sinksPerRun": [
+            1,
+            1,
+            1
+          ],
+          "unstableSinks": 0,
+          "cue": {
+            "p50": 152,
+            "p95": 187,
+            "max": 187
+          },
+          "error": {
+            "p50": 31.07,
+            "p95": 47.93,
+            "max": 50.2
+          },
+          "expected": 2322,
+          "observed": 2250,
+          "mixed": 0,
+          "refreshes": 729,
+          "wrong": 0,
+          "reverse": 0,
+          "maxSkewUs": 0,
+          "maxRepeatMs": 36.3,
+          "maxGapMs": 18.7,
+          "dropped": 0
+        },
+        "resume": {
+          "originals": 6,
+          "hardware4K": 24,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "final": {
+            "checked": 54,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 68,
+          "composedFrames": 188,
+          "streamGroups": 60,
+          "sceneTargets": 8,
+          "sceneDecodeMs": 1318,
+          "scenePresentMs": 54,
+          "streamCancelled": 3,
+          "sinksPerRun": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "unstableSinks": 0,
+          "cue": {
+            "p50": 112,
+            "p95": 192,
+            "max": 192
+          },
+          "error": {
+            "p50": 29.4,
+            "p95": 48.03,
+            "max": 49.67
+          },
+          "expected": 1026,
+          "observed": 978,
+          "mixed": 0,
+          "refreshes": 321,
+          "wrong": 0,
+          "reverse": 0,
+          "maxSkewUs": 0,
+          "maxRepeatMs": 35.9,
+          "maxGapMs": 18.6,
+          "dropped": 0
+        }
+      },
+      {
+        "drag60": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 150,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 19,
+          "composedFrames": 130,
+          "sceneShared": 83,
+          "scenePromoted": 5,
+          "sceneMotionHints": 18,
+          "sceneTargets": 24,
+          "sceneDecodeMs": 2717,
+          "scenePresentMs": 206,
+          "pointer": {
+            "samples": 106,
+            "latestHits": 1,
+            "sourceErrorMs": {
+              "p50": 433.33,
+              "p95": 566.67,
+              "max": 633.33
+            },
+            "matchedIn500ms": 82,
+            "matchedAgeMs": {
+              "p50": 150.5,
+              "p95": 198.8,
+              "max": 210.1
+            }
+          },
+          "surfaceFrames": 106,
+          "preciseFrames": 24,
+          "dragMs": 3056.7,
+          "syncFps": 34.68,
+          "exactFps": 7.85,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.7,
+            "p95": 66.9,
+            "max": 190.5
+          },
+          "releaseMs": 57,
+          "releaseExact": true,
+          "elapsedMs": 3058,
+          "requestMs": {
+            "p50": 134.5,
+            "p95": 210.5,
+            "max": 363.2
+          },
+          "completed": 25,
+          "commitLatency": {
+            "p50": 0.4,
+            "p95": 0.4,
+            "max": 0.4
+          }
+        },
+        "dragVar": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 132,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 20,
+          "composedFrames": 127,
+          "sceneShared": 70,
+          "scenePromoted": 2,
+          "sceneMotionHints": 7,
+          "sceneTargets": 22,
+          "sceneDecodeMs": 2992,
+          "scenePresentMs": 79,
+          "pointer": {
+            "samples": 91,
+            "latestHits": 1,
+            "sourceErrorMs": {
+              "p50": 866.67,
+              "p95": 1800,
+              "max": 1833.33
+            },
+            "matchedIn500ms": 47,
+            "matchedAgeMs": {
+              "p50": 182.4,
+              "p95": 380.8,
+              "max": 499.6
+            }
+          },
+          "surfaceFrames": 91,
+          "preciseFrames": 22,
+          "dragMs": 3143.7,
+          "syncFps": 28.95,
+          "exactFps": 7,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.6,
+            "p95": 111.1,
+            "max": 162.2
+          },
+          "releaseMs": 143.9,
+          "releaseExact": true,
+          "elapsedMs": 3145,
+          "requestMs": {
+            "p50": 155.2,
+            "p95": 246.8,
+            "max": 346.8
+          },
+          "completed": 22,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.3,
+            "max": 0.3
+          }
+        },
+        "seek": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 19,
+          "nativeFrames": 114,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 120,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 126,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "elapsedMs": 1961,
+          "requestMs": {
+            "p50": 70.8,
+            "p95": 182.8,
+            "max": 304.5
+          },
+          "completed": 20,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.4,
+            "max": 0.7
+          }
+        },
+        "interrupt": {
+          "originals": 6,
+          "hardware4K": 17,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 22,
+          "heldTicks": 0,
+          "final": {
+            "checked": 156,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "interruptibleGroups": 47,
+          "requests": 24,
+          "requestMs": {
+            "p50": 103.5,
+            "p95": 139.5,
+            "max": 261.8
+          }
+        },
+        "redirect": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 20,
+          "heldTicks": 0,
+          "final": {
+            "checked": 246,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "composedGroups": 23,
+          "composedFrames": 35,
+          "composedCancelled": 20,
+          "sceneTargets": 23,
+          "sceneDecodeMs": 4718,
+          "scenePresentMs": 23,
+          "requests": 20,
+          "requestMs": {
+            "p50": 161.1,
+            "p95": 238.8,
+            "max": 246.5
+          },
+          "superseded": 38,
+          "trials": [
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 106.8
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 187.4
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 177.1
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 78
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 57.5
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 171.9
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 238.8
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 73.5
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 187.8
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 246.5
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 210.6
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 106.7
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 223.9
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 109.6
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 161.1
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 116.2
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 218.7
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 126.6
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 121.4
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 173.5
+            }
+          ]
+        }
+      },
+      {
+        "drag60": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 132,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 19,
+          "composedFrames": 127,
+          "sceneShared": 94,
+          "scenePromoted": 2,
+          "sceneMotionHints": 17,
+          "sceneTargets": 21,
+          "sceneDecodeMs": 2788,
+          "scenePresentMs": 191,
+          "pointer": {
+            "samples": 114,
+            "latestHits": 1,
+            "sourceErrorMs": {
+              "p50": 466.67,
+              "p95": 800,
+              "max": 833.33
+            },
+            "matchedIn500ms": 90,
+            "matchedAgeMs": {
+              "p50": 153.7,
+              "p95": 267.3,
+              "max": 271.9
+            }
+          },
+          "surfaceFrames": 114,
+          "preciseFrames": 21,
+          "dragMs": 3064.8,
+          "syncFps": 37.2,
+          "exactFps": 6.85,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.6,
+            "p95": 53.7,
+            "max": 97.3
+          },
+          "releaseMs": 65.5,
+          "releaseExact": true,
+          "elapsedMs": 3066,
+          "requestMs": {
+            "p50": 148.2,
+            "p95": 272.3,
+            "max": 324.6
+          },
+          "completed": 22,
+          "commitLatency": {
+            "p50": 0.4,
+            "p95": 0.4,
+            "max": 0.4
+          }
+        },
+        "dragVar": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 138,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 19,
+          "composedFrames": 121,
+          "sceneShared": 64,
+          "scenePromoted": 2,
+          "sceneMotionHints": 7,
+          "sceneTargets": 21,
+          "sceneDecodeMs": 3074,
+          "scenePresentMs": 84,
+          "pointer": {
+            "samples": 84,
+            "latestHits": 3,
+            "sourceErrorMs": {
+              "p50": 866.67,
+              "p95": 1800,
+              "max": 1900
+            },
+            "matchedIn500ms": 47,
+            "matchedAgeMs": {
+              "p50": 173.8,
+              "p95": 323.1,
+              "max": 381.7
+            }
+          },
+          "surfaceFrames": 84,
+          "preciseFrames": 21,
+          "dragMs": 3238.6,
+          "syncFps": 25.94,
+          "exactFps": 6.48,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.6,
+            "p95": 123.6,
+            "max": 196.8
+          },
+          "releaseMs": 239.1,
+          "releaseExact": true,
+          "elapsedMs": 3239,
+          "requestMs": {
+            "p50": 174.2,
+            "p95": 254.9,
+            "max": 325.2
+          },
+          "completed": 23,
+          "commitLatency": {
+            "p50": 0.4,
+            "p95": 0.4,
+            "max": 0.4
+          }
+        },
+        "seek": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 19,
+          "nativeFrames": 114,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 120,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 126,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "elapsedMs": 1950,
+          "requestMs": {
+            "p50": 93.9,
+            "p95": 170.8,
+            "max": 183.9
+          },
+          "completed": 20,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.5,
+            "max": 0.5
+          }
+        },
+        "interrupt": {
+          "originals": 6,
+          "hardware4K": 17,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 22,
+          "heldTicks": 0,
+          "final": {
+            "checked": 156,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "interruptibleGroups": 47,
+          "requests": 24,
+          "requestMs": {
+            "p50": 87.8,
+            "p95": 141.8,
+            "max": 169.6
+          }
+        },
+        "redirect": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 20,
+          "heldTicks": 0,
+          "final": {
+            "checked": 246,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "composedGroups": 23,
+          "composedFrames": 35,
+          "composedCancelled": 20,
+          "sceneTargets": 23,
+          "sceneDecodeMs": 4776,
+          "scenePresentMs": 5,
+          "requests": 20,
+          "requestMs": {
+            "p50": 156,
+            "p95": 232.2,
+            "max": 238.3
+          },
+          "superseded": 38,
+          "trials": [
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 216.2
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 156
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 163.2
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 73.9
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 64
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 163.2
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 204.1
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 86.7
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 178
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 238.3
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 187.5
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 105
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 206.1
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 100.6
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 153.4
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 116.9
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 232.2
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 127.2
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 119.6
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 230.6
+            }
+          ]
+        }
+      }
+    ],
+    "after": [
+      {
+        "drag60": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 144,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 18,
+          "composedFrames": 112,
+          "sceneShared": 76,
+          "scenePromoted": 4,
+          "sceneMotionHints": 17,
+          "sceneTargets": 22,
+          "sceneDecodeMs": 2394,
+          "scenePresentMs": 160,
+          "sceneEarlyTargets": 3,
+          "sceneEarlyComplete": 3,
+          "sceneEarlyLeadMs": 106,
+          "pointer": {
+            "samples": 97,
+            "latestHits": 1,
+            "sourceErrorMs": {
+              "p50": 466.67,
+              "p95": 766.67,
+              "max": 800
+            },
+            "matchedIn500ms": 74,
+            "matchedAgeMs": {
+              "p50": 162.1,
+              "p95": 258.8,
+              "max": 261.9
+            }
+          },
+          "surfaceFrames": 97,
+          "preciseFrames": 23,
+          "dragMs": 3030.6,
+          "syncFps": 32.01,
+          "exactFps": 7.59,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.6,
+            "p95": 61.1,
+            "max": 246.4
+          },
+          "releaseMs": 30.8,
+          "releaseExact": true,
+          "elapsedMs": 3032,
+          "requestMs": {
+            "p50": 134.9,
+            "p95": 258.3,
+            "max": 280.1
+          },
+          "completed": 24,
+          "commitLatency": {
+            "p50": 0.4,
+            "p95": 0.4,
+            "max": 0.4
+          }
+        },
+        "dragVar": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 150,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 20,
+          "composedFrames": 117,
+          "sceneShared": 61,
+          "scenePromoted": 2,
+          "sceneMotionHints": 8,
+          "sceneTargets": 22,
+          "sceneDecodeMs": 2748,
+          "scenePresentMs": 119,
+          "sceneEarlyTargets": 7,
+          "sceneEarlyComplete": 7,
+          "sceneEarlyLeadMs": 226,
+          "pointer": {
+            "samples": 82,
+            "latestHits": 2,
+            "sourceErrorMs": {
+              "p50": 900,
+              "p95": 1733.33,
+              "max": 1800
+            },
+            "matchedIn500ms": 47,
+            "matchedAgeMs": {
+              "p50": 180.6,
+              "p95": 372.9,
+              "max": 426.2
+            }
+          },
+          "surfaceFrames": 82,
+          "preciseFrames": 22,
+          "dragMs": 3182.1,
+          "syncFps": 25.77,
+          "exactFps": 6.91,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.7,
+            "p95": 95.7,
+            "max": 194.1
+          },
+          "releaseMs": 181.5,
+          "releaseExact": true,
+          "elapsedMs": 3183,
+          "requestMs": {
+            "p50": 153.3,
+            "p95": 238.1,
+            "max": 321.4
+          },
+          "completed": 25,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.3,
+            "max": 0.3
+          }
+        },
+        "seek": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 19,
+          "nativeFrames": 114,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 120,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 126,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "elapsedMs": 1900,
+          "requestMs": {
+            "p50": 85.3,
+            "p95": 183.8,
+            "max": 194.3
+          },
+          "completed": 20,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.5,
+            "max": 0.6
+          }
+        },
+        "step": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 384,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 12,
+          "composedFrames": 70,
+          "scenePromoted": 52,
+          "sceneMotionHints": 8,
+          "sceneTargets": 64,
+          "sceneDecodeMs": 1351,
+          "scenePresentMs": 579,
+          "sceneEarlyTargets": 1,
+          "sceneEarlyComplete": 1,
+          "sceneEarlyLeadMs": 35,
+          "elapsedMs": 2315,
+          "requestMs": {
+            "p50": 17.6,
+            "p95": 125.5,
+            "max": 358.7
+          },
+          "completed": 64,
+          "commitLatency": {
+            "p50": 0.5,
+            "p95": 0.5,
+            "max": 0.5
+          }
+        },
+        "interrupt": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 26,
+          "nativeFrames": 156,
+          "nativeRefs": 24,
+          "nativeFailures": 0,
+          "preemptions": 20,
+          "heldTicks": 0,
+          "final": {
+            "checked": 156,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "nativeCancelled": 20,
+          "requests": 24,
+          "requestMs": {
+            "p50": 88.9,
+            "p95": 189.2,
+            "max": 193.8
+          }
+        },
+        "redirect": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 35,
+          "heldTicks": 0,
+          "final": {
+            "checked": 246,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "composedGroups": 26,
+          "composedFrames": 43,
+          "composedCancelled": 35,
+          "sceneShared": 2,
+          "sceneTargets": 26,
+          "sceneDecodeMs": 3952,
+          "scenePresentMs": 23,
+          "requests": 20,
+          "requestMs": {
+            "p50": 128.3,
+            "p95": 198.7,
+            "max": 199.3
+          },
+          "superseded": 35,
+          "trials": [
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 128.3
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 154.6
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 111.3
+            },
+            {
+              "delay": 75,
+              "superseded": 1,
+              "ms": 141
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 57.7
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 144.1
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 90.5
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 58.1
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 156.7
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 199.3
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 81.9
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 71.1
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 137.7
+            },
+            {
+              "delay": 75,
+              "superseded": 1,
+              "ms": 198.7
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 135.7
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 89.3
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 149.2
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 108.1
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 77.3
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 167.3
+            }
+          ]
+        },
+        "sustain": {
+          "originals": 6,
+          "hardware4K": 18,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "final": {
+            "checked": 42,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 136,
+          "composedFrames": 393,
+          "streamGroups": 130,
+          "sceneTargets": 6,
+          "sceneDecodeMs": 823,
+          "scenePresentMs": 21,
+          "sinksPerRun": [
+            1,
+            1,
+            1
+          ],
+          "unstableSinks": 0,
+          "cue": {
+            "p50": 155,
+            "p95": 179,
+            "max": 179
+          },
+          "error": {
+            "p50": 31.07,
+            "p95": 47.83,
+            "max": 50.53
+          },
+          "expected": 2322,
+          "observed": 2286,
+          "mixed": 0,
+          "refreshes": 727,
+          "wrong": 0,
+          "reverse": 0,
+          "maxSkewUs": 0,
+          "maxRepeatMs": 36.4,
+          "maxGapMs": 18.6,
+          "dropped": 0
+        },
+        "resume": {
+          "originals": 6,
+          "hardware4K": 24,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "final": {
+            "checked": 54,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 68,
+          "composedFrames": 188,
+          "streamGroups": 60,
+          "sceneTargets": 8,
+          "sceneDecodeMs": 1334,
+          "scenePresentMs": 39,
+          "streamCancelled": 3,
+          "sinksPerRun": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "unstableSinks": 0,
+          "cue": {
+            "p50": 112,
+            "p95": 196,
+            "max": 196
+          },
+          "error": {
+            "p50": 30.17,
+            "p95": 48.03,
+            "max": 50.23
+          },
+          "expected": 1026,
+          "observed": 1014,
+          "mixed": 0,
+          "refreshes": 321,
+          "wrong": 0,
+          "reverse": 0,
+          "maxSkewUs": 0,
+          "maxRepeatMs": 36.6,
+          "maxGapMs": 18.8,
+          "dropped": 0
+        }
+      },
+      {
+        "drag60": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 132,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 19,
+          "composedFrames": 130,
+          "sceneShared": 94,
+          "scenePromoted": 2,
+          "sceneMotionHints": 17,
+          "sceneTargets": 21,
+          "sceneDecodeMs": 2660,
+          "scenePresentMs": 179,
+          "sceneEarlyTargets": 3,
+          "sceneEarlyComplete": 3,
+          "sceneEarlyLeadMs": 125,
+          "pointer": {
+            "samples": 114,
+            "latestHits": 2,
+            "sourceErrorMs": {
+              "p50": 500,
+              "p95": 700,
+              "max": 766.67
+            },
+            "matchedIn500ms": 87,
+            "matchedAgeMs": {
+              "p50": 169.9,
+              "p95": 221.9,
+              "max": 262.2
+            }
+          },
+          "surfaceFrames": 114,
+          "preciseFrames": 21,
+          "dragMs": 3025.1,
+          "syncFps": 37.68,
+          "exactFps": 6.94,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.6,
+            "p95": 74.3,
+            "max": 173.2
+          },
+          "releaseMs": 25.3,
+          "releaseExact": true,
+          "elapsedMs": 3026,
+          "requestMs": {
+            "p50": 141.1,
+            "p95": 218.6,
+            "max": 222.4
+          },
+          "completed": 22,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.3,
+            "max": 0.3
+          }
+        },
+        "dragVar": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 162,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 21,
+          "composedFrames": 127,
+          "sceneShared": 67,
+          "scenePromoted": 2,
+          "sceneMotionHints": 8,
+          "sceneTargets": 23,
+          "sceneDecodeMs": 2737,
+          "scenePresentMs": 95,
+          "sceneEarlyTargets": 9,
+          "sceneEarlyComplete": 9,
+          "sceneEarlyLeadMs": 259,
+          "pointer": {
+            "samples": 89,
+            "latestHits": 3,
+            "sourceErrorMs": {
+              "p50": 700,
+              "p95": 2000,
+              "max": 2133.33
+            },
+            "matchedIn500ms": 54,
+            "matchedAgeMs": {
+              "p50": 165.9,
+              "p95": 352.3,
+              "max": 491.4
+            }
+          },
+          "surfaceFrames": 89,
+          "preciseFrames": 23,
+          "dragMs": 3163.1,
+          "syncFps": 28.14,
+          "exactFps": 7.27,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.7,
+            "p95": 101.6,
+            "max": 167.5
+          },
+          "releaseMs": 162.7,
+          "releaseExact": true,
+          "elapsedMs": 3164,
+          "requestMs": {
+            "p50": 129.3,
+            "p95": 221.7,
+            "max": 353.9
+          },
+          "completed": 27,
+          "commitLatency": {
+            "p50": 0.5,
+            "p95": 0.5,
+            "max": 0.5
+          }
+        },
+        "seek": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 19,
+          "nativeFrames": 114,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 120,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 126,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "elapsedMs": 1911,
+          "requestMs": {
+            "p50": 86.8,
+            "p95": 180.7,
+            "max": 209.4
+          },
+          "completed": 20,
+          "commitLatency": {
+            "p50": 0.4,
+            "p95": 0.6,
+            "max": 0.6
+          }
+        },
+        "interrupt": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 26,
+          "nativeFrames": 156,
+          "nativeRefs": 24,
+          "nativeFailures": 0,
+          "preemptions": 20,
+          "heldTicks": 0,
+          "final": {
+            "checked": 156,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "nativeCancelled": 20,
+          "requests": 24,
+          "requestMs": {
+            "p50": 78.6,
+            "p95": 140.7,
+            "max": 196.9
+          }
+        },
+        "redirect": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 35,
+          "heldTicks": 0,
+          "final": {
+            "checked": 246,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "composedGroups": 26,
+          "composedFrames": 43,
+          "composedCancelled": 35,
+          "sceneShared": 2,
+          "sceneTargets": 26,
+          "sceneDecodeMs": 4016,
+          "scenePresentMs": 27,
+          "requests": 20,
+          "requestMs": {
+            "p50": 124.2,
+            "p95": 188.2,
+            "max": 188.5
+          },
+          "superseded": 35,
+          "trials": [
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 79.7
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 148.3
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 132.1
+            },
+            {
+              "delay": 75,
+              "superseded": 1,
+              "ms": 124.4
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 69.2
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 148.3
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 99.7
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 67.1
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 157.8
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 188.2
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 103.9
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 94.5
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 188.5
+            },
+            {
+              "delay": 75,
+              "superseded": 1,
+              "ms": 186.8
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 124.2
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 81.9
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 149.2
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 149.8
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 100.9
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 117
+            }
+          ]
+        }
+      },
+      {
+        "drag60": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 132,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 19,
+          "composedFrames": 123,
+          "sceneShared": 91,
+          "scenePromoted": 2,
+          "sceneMotionHints": 17,
+          "sceneTargets": 21,
+          "sceneDecodeMs": 2782,
+          "scenePresentMs": 140,
+          "sceneEarlyTargets": 2,
+          "sceneEarlyComplete": 2,
+          "sceneEarlyLeadMs": 59,
+          "pointer": {
+            "samples": 111,
+            "latestHits": 1,
+            "sourceErrorMs": {
+              "p50": 466.67,
+              "p95": 733.33,
+              "max": 866.67
+            },
+            "matchedIn500ms": 90,
+            "matchedAgeMs": {
+              "p50": 151.8,
+              "p95": 244.8,
+              "max": 282.6
+            }
+          },
+          "surfaceFrames": 111,
+          "preciseFrames": 21,
+          "dragMs": 3062.8,
+          "syncFps": 36.24,
+          "exactFps": 6.86,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.8,
+            "p95": 53.1,
+            "max": 151.5
+          },
+          "releaseMs": 63.2,
+          "releaseExact": true,
+          "elapsedMs": 3064,
+          "requestMs": {
+            "p50": 138.6,
+            "p95": 283,
+            "max": 334.4
+          },
+          "completed": 22,
+          "commitLatency": {
+            "p50": 0.5,
+            "p95": 0.5,
+            "max": 0.5
+          }
+        },
+        "dragVar": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 138,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 12,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "composedGroups": 22,
+          "composedFrames": 124,
+          "sceneShared": 67,
+          "scenePromoted": 1,
+          "sceneMotionHints": 11,
+          "sceneTargets": 23,
+          "sceneDecodeMs": 2724,
+          "scenePresentMs": 126,
+          "sceneEarlyTargets": 8,
+          "sceneEarlyComplete": 8,
+          "sceneEarlyLeadMs": 253,
+          "pointer": {
+            "samples": 90,
+            "latestHits": 2,
+            "sourceErrorMs": {
+              "p50": 600,
+              "p95": 1866.67,
+              "max": 2100
+            },
+            "matchedIn500ms": 50,
+            "matchedAgeMs": {
+              "p50": 138.2,
+              "p95": 346.3,
+              "max": 395.7
+            }
+          },
+          "surfaceFrames": 90,
+          "preciseFrames": 23,
+          "dragMs": 3140.3,
+          "syncFps": 28.66,
+          "exactFps": 7.32,
+          "invalid": 0,
+          "issues": {
+            "callbackSkew": 0,
+            "unknownPts": 0,
+            "format": 0,
+            "unreadable": 0
+          },
+          "intervalMs": {
+            "p50": 17.6,
+            "p95": 113.4,
+            "max": 151.6
+          },
+          "releaseMs": 139.5,
+          "releaseExact": true,
+          "elapsedMs": 3141,
+          "requestMs": {
+            "p50": 141.9,
+            "p95": 187.7,
+            "max": 321
+          },
+          "completed": 23,
+          "commitLatency": {
+            "p50": 0.4,
+            "p95": 0.4,
+            "max": 0.4
+          }
+        },
+        "seek": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 19,
+          "nativeFrames": 114,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 0,
+          "heldTicks": 0,
+          "accuracy": {
+            "checked": 120,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "final": {
+            "checked": 126,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "missing": 0,
+          "late": 0,
+          "elapsedMs": 1880,
+          "requestMs": {
+            "p50": 80.1,
+            "p95": 178.9,
+            "max": 182.3
+          },
+          "completed": 20,
+          "commitLatency": {
+            "p50": 0.3,
+            "p95": 0.6,
+            "max": 0.8
+          }
+        },
+        "interrupt": {
+          "originals": 6,
+          "hardware4K": 12,
+          "nativeGroups": 27,
+          "nativeFrames": 162,
+          "nativeRefs": 36,
+          "nativeFailures": 0,
+          "preemptions": 19,
+          "heldTicks": 0,
+          "final": {
+            "checked": 156,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "nativeCancelled": 19,
+          "requests": 24,
+          "requestMs": {
+            "p50": 76.8,
+            "p95": 149.3,
+            "max": 196.5
+          }
+        },
+        "redirect": {
+          "originals": 6,
+          "hardware4K": 6,
+          "nativeGroups": 0,
+          "nativeFrames": 0,
+          "nativeRefs": 0,
+          "nativeFailures": 0,
+          "preemptions": 35,
+          "heldTicks": 0,
+          "final": {
+            "checked": 246,
+            "wrongPts": 0,
+            "invalidHdr": 0,
+            "unavailable": 0
+          },
+          "failures": 0,
+          "composedGroups": 26,
+          "composedFrames": 43,
+          "composedCancelled": 35,
+          "sceneShared": 2,
+          "sceneTargets": 26,
+          "sceneDecodeMs": 3978,
+          "scenePresentMs": 18,
+          "requests": 20,
+          "requestMs": {
+            "p50": 126.8,
+            "p95": 165.9,
+            "max": 167.7
+          },
+          "superseded": 35,
+          "trials": [
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 82.6
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 135.6
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 110.1
+            },
+            {
+              "delay": 75,
+              "superseded": 1,
+              "ms": 126.2
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 57.7
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 146.4
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 152.3
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 60.6
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 157.1
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 147.9
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 84.4
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 78.5
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 165.9
+            },
+            {
+              "delay": 75,
+              "superseded": 1,
+              "ms": 167.7
+            },
+            {
+              "delay": 110,
+              "superseded": 2,
+              "ms": 150.4
+            },
+            {
+              "delay": 8,
+              "superseded": 2,
+              "ms": 67.5
+            },
+            {
+              "delay": 20,
+              "superseded": 2,
+              "ms": 163.1
+            },
+            {
+              "delay": 44,
+              "superseded": 2,
+              "ms": 126.8
+            },
+            {
+              "delay": 75,
+              "superseded": 2,
+              "ms": 93.5
+            },
+            {
+              "delay": 110,
+              "superseded": 1,
+              "ms": 158.7
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "candidate": {
+    "drag60": {
+      "syncFps": 27.68,
+      "exactFps": 9.11,
+      "interval95": 101.2,
+      "error50": 400,
+      "error95": 633.33,
+      "input50": 134.5,
+      "input95": 221.4,
+      "release": 35,
+      "request50": 114.1,
+      "requestMax": 335.6
+    },
+    "dragVar": {
+      "syncFps": 28.23,
+      "exactFps": 7.26,
+      "interval95": 121.4,
+      "error50": 733.33,
+      "error95": 2000,
+      "input50": 163,
+      "input95": 359.9,
+      "release": 219.1,
+      "request50": 144.9,
+      "requestMax": 332.9
+    },
+    "seekMs": 1829,
+    "seek95": 168.5,
+    "interrupt": {
+      "p50": 77.6,
+      "p95": 155.9,
+      "max": 197.9
+    },
+    "redirect": {
+      "p50": 134.9,
+      "p95": 186.4,
+      "max": 190.3
+    }
+  },
+  "quality": {
+    "preempted": {
+      "cameras": 6,
+      "abortAfterOutputs": [
+        1,
+        4
+      ],
+      "frames": 48,
+      "matchingBytes": 1194393600,
+      "differentFrames": 0,
+      "reusedFromCancelled": 0
+    },
+    "p010": {
+      "frames": 180,
+      "cameras": 6,
+      "distinctFramesPerCamera": 26,
+      "matchingBytes": 4478976000,
+      "format": "P010",
+      "differentFrames": 0
+    },
+    "sparse": {
+      "cameras": 6,
+      "groupsPerCamera": 7,
+      "frames": 174,
+      "skippedAccessUnitsPerCamera": [
+        0,
+        4,
+        5,
+        0,
+        3,
+        3,
+        3
+      ],
+      "matchingBytes": 4329676800,
+      "differentFrames": 0
+    },
+    "shared": {
+      "frames": 120,
+      "targets": 48,
+      "references": 72,
+      "pixels": 995328000,
+      "different": 0,
+      "targetDifferent": 0,
+      "referenceDifferent": 0,
+      "maxAbs": 0,
+      "overOneIn1023": 0,
+      "invalidMetadata": 0,
+      "incomplete": 0,
+      "negativeControls": 6
+    },
+    "displayedP010": {
+      "frames": 24,
+      "targets": 24,
+      "references": 0,
+      "pixels": 199065600,
+      "different": 0,
+      "targetDifferent": 0,
+      "referenceDifferent": 0,
+      "maxAbs": 0,
+      "overOneIn1023": 0,
+      "invalidMetadata": 0,
+      "incomplete": 0,
+      "negativeControls": 6
+    },
+    "shader": {
+      "samples": 508923,
+      "nativeHlg": {
+        "max": 0.000489563372704227,
+        "aboveWhite": 22840,
+        "overOneIn1023": 0
+      },
+      "desktopHlg": {
+        "max": 0.0004883049145121277,
+        "aboveWhite": 25250,
+        "overOneIn1023": 0
+      }
+    },
+    "before": {
+      "stats": {
+        "originals": 6,
+        "hardware4K": 30,
+        "nativeGroups": 0,
+        "nativeFrames": 0,
+        "nativeRefs": 0,
+        "nativeFailures": 0,
+        "preemptions": 0,
+        "heldTicks": 0,
+        "accuracy": {
+          "checked": 60,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 36,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": 0,
+        "missing": 0,
+        "late": 0,
+        "composedGroups": 8,
+        "composedFrames": 25,
+        "sceneShared": 2,
+        "scenePromoted": 2,
+        "sceneTargets": 10,
+        "sceneDecodeMs": 952,
+        "scenePresentMs": 35,
+        "elapsedMs": 6777,
+        "requestMs": {
+          "p50": 120.4,
+          "p95": 217,
+          "max": 217
+        },
+        "completed": 10,
+        "commitLatency": {
+          "p50": 0.4,
+          "p95": 0.7,
+          "max": 0.7
+        },
+        "sinks": {
+          "scrub-0": "composite",
+          "commit-0": "player",
+          "scrub-1": "composite",
+          "commit-1": "player",
+          "scrub-2": "composite",
+          "commit-2": "player",
+          "scrub-3": "composite",
+          "commit-3": "player",
+          "scrub-4": "composite",
+          "commit-4": "player"
+        }
+      },
+      "frames": [
+        {
+          "action": "scrub",
+          "t": 1.42,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996983,
+            "psnr": 47.088446
+          },
+          "cam01": {
+            "ssim": 0.997795,
+            "psnr": 48.914293
+          },
+          "cam02": {
+            "ssim": 0.997899,
+            "psnr": 49.450273
+          },
+          "cam03": {
+            "ssim": 0.997637,
+            "psnr": 49.894192
+          },
+          "cam04": {
+            "ssim": 0.997755,
+            "psnr": 50.943354
+          },
+          "cam05": {
+            "ssim": 0.99747,
+            "psnr": 47.49453
+          },
+          "cam06": {
+            "ssim": 0.997547,
+            "psnr": 50.580324
+          }
+        },
+        {
+          "action": "commit",
+          "t": 1.42,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 1,
+            "psnr": 98.972327
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": 93.991114
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": 102.615835
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": 111.066815
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": 105.046216
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": 103.285303
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": 99.025616
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 3.73,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996972,
+            "psnr": 47.457404
+          },
+          "cam01": {
+            "ssim": 0.997766,
+            "psnr": 48.932387
+          },
+          "cam02": {
+            "ssim": 0.997844,
+            "psnr": 49.318492
+          },
+          "cam03": {
+            "ssim": 0.997681,
+            "psnr": 50.130946
+          },
+          "cam04": {
+            "ssim": 0.997793,
+            "psnr": 51.214352
+          },
+          "cam05": {
+            "ssim": 0.997465,
+            "psnr": 47.753336
+          },
+          "cam06": {
+            "ssim": 0.997546,
+            "psnr": 50.278616
+          }
+        },
+        {
+          "action": "commit",
+          "t": 3.73,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.39,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996474,
+            "psnr": 47.035824
+          },
+          "cam01": {
+            "ssim": 0.997898,
+            "psnr": 49.393081
+          },
+          "cam02": {
+            "ssim": 0.997877,
+            "psnr": 49.405813
+          },
+          "cam03": {
+            "ssim": 0.997675,
+            "psnr": 50.021968
+          },
+          "cam04": {
+            "ssim": 0.997797,
+            "psnr": 51.163969
+          },
+          "cam05": {
+            "ssim": 0.997257,
+            "psnr": 47.045005
+          },
+          "cam06": {
+            "ssim": 0.997618,
+            "psnr": 51.173479
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.39,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.4666666666666667,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996748,
+            "psnr": 46.726784
+          },
+          "cam01": {
+            "ssim": 0.997812,
+            "psnr": 49.131332
+          },
+          "cam02": {
+            "ssim": 0.997839,
+            "psnr": 49.380921
+          },
+          "cam03": {
+            "ssim": 0.997624,
+            "psnr": 49.768338
+          },
+          "cam04": {
+            "ssim": 0.997785,
+            "psnr": 51.158997
+          },
+          "cam05": {
+            "ssim": 0.997392,
+            "psnr": 47.51492
+          },
+          "cam06": {
+            "ssim": 0.997616,
+            "psnr": 51.202233
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.4666666666666667,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.6666666666666666,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996813,
+            "psnr": 46.35189
+          },
+          "cam01": {
+            "ssim": 0.997686,
+            "psnr": 48.886652
+          },
+          "cam02": {
+            "ssim": 0.997768,
+            "psnr": 49.174656
+          },
+          "cam03": {
+            "ssim": 0.997563,
+            "psnr": 49.598886
+          },
+          "cam04": {
+            "ssim": 0.997721,
+            "psnr": 51.081075
+          },
+          "cam05": {
+            "ssim": 0.997415,
+            "psnr": 47.773107
+          },
+          "cam06": {
+            "ssim": 0.997582,
+            "psnr": 50.938452
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.6666666666666666,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        }
+      ],
+      "scrub": {
+        "channels": 124416000,
+        "mae": 0.6252376703960906,
+        "rms": 1.1500992350166148,
+        "psnr": 46.91609731707163,
+        "p95": 2,
+        "p99": 4,
+        "max": 48,
+        "different": 63201419,
+        "over4": 1058448,
+        "pixelsOver4": 769900
+      },
+      "commit": {
+        "channels": 124416000,
+        "mae": 0.0000016476980452674897,
+        "rms": 0.0012836269104640528,
+        "psnr": 105.96202734386299,
+        "p95": 0,
+        "p99": 0,
+        "max": 1,
+        "different": 205,
+        "over4": 0,
+        "pixelsOver4": 0
+      }
+    },
+    "after": {
+      "stats": {
+        "originals": 6,
+        "hardware4K": 30,
+        "nativeGroups": 0,
+        "nativeFrames": 0,
+        "nativeRefs": 0,
+        "nativeFailures": 0,
+        "preemptions": 0,
+        "heldTicks": 0,
+        "accuracy": {
+          "checked": 60,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 36,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": 0,
+        "missing": 0,
+        "late": 0,
+        "composedGroups": 8,
+        "composedFrames": 23,
+        "scenePromoted": 2,
+        "sceneTargets": 10,
+        "sceneDecodeMs": 1089,
+        "scenePresentMs": 53,
+        "sceneEarlyTargets": 1,
+        "sceneEarlyComplete": 1,
+        "sceneEarlyLeadMs": 99,
+        "elapsedMs": 7125,
+        "requestMs": {
+          "p50": 111,
+          "p95": 401.1,
+          "max": 401.1
+        },
+        "completed": 10,
+        "commitLatency": {
+          "p50": 0.4,
+          "p95": 0.6,
+          "max": 0.6
+        },
+        "sinks": {
+          "scrub-0": "composite",
+          "commit-0": "player",
+          "scrub-1": "composite",
+          "commit-1": "player",
+          "scrub-2": "composite",
+          "commit-2": "player",
+          "scrub-3": "composite",
+          "commit-3": "player",
+          "scrub-4": "composite",
+          "commit-4": "player"
+        }
+      },
+      "frames": [
+        {
+          "action": "scrub",
+          "t": 1.42,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996983,
+            "psnr": 47.088446
+          },
+          "cam01": {
+            "ssim": 0.997795,
+            "psnr": 48.914293
+          },
+          "cam02": {
+            "ssim": 0.997899,
+            "psnr": 49.450273
+          },
+          "cam03": {
+            "ssim": 0.997637,
+            "psnr": 49.894192
+          },
+          "cam04": {
+            "ssim": 0.997755,
+            "psnr": 50.943354
+          },
+          "cam05": {
+            "ssim": 0.99747,
+            "psnr": 47.49453
+          },
+          "cam06": {
+            "ssim": 0.997547,
+            "psnr": 50.580324
+          }
+        },
+        {
+          "action": "commit",
+          "t": 1.42,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 1,
+            "psnr": 107.176249
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": 111.066815
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 3.73,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996972,
+            "psnr": 47.457404
+          },
+          "cam01": {
+            "ssim": 0.997766,
+            "psnr": 48.932387
+          },
+          "cam02": {
+            "ssim": 0.997844,
+            "psnr": 49.318492
+          },
+          "cam03": {
+            "ssim": 0.997681,
+            "psnr": 50.130946
+          },
+          "cam04": {
+            "ssim": 0.997793,
+            "psnr": 51.214352
+          },
+          "cam05": {
+            "ssim": 0.997465,
+            "psnr": 47.753336
+          },
+          "cam06": {
+            "ssim": 0.997546,
+            "psnr": 50.278616
+          }
+        },
+        {
+          "action": "commit",
+          "t": 3.73,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.39,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996474,
+            "psnr": 47.035824
+          },
+          "cam01": {
+            "ssim": 0.997898,
+            "psnr": 49.393081
+          },
+          "cam02": {
+            "ssim": 0.997877,
+            "psnr": 49.405813
+          },
+          "cam03": {
+            "ssim": 0.997675,
+            "psnr": 50.021968
+          },
+          "cam04": {
+            "ssim": 0.997797,
+            "psnr": 51.163969
+          },
+          "cam05": {
+            "ssim": 0.997257,
+            "psnr": 47.045005
+          },
+          "cam06": {
+            "ssim": 0.997618,
+            "psnr": 51.173479
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.39,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.4666666666666667,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996748,
+            "psnr": 46.726784
+          },
+          "cam01": {
+            "ssim": 0.997812,
+            "psnr": 49.131332
+          },
+          "cam02": {
+            "ssim": 0.997839,
+            "psnr": 49.380921
+          },
+          "cam03": {
+            "ssim": 0.997624,
+            "psnr": 49.768338
+          },
+          "cam04": {
+            "ssim": 0.997785,
+            "psnr": 51.158997
+          },
+          "cam05": {
+            "ssim": 0.997392,
+            "psnr": 47.51492
+          },
+          "cam06": {
+            "ssim": 0.997616,
+            "psnr": 51.202233
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.4666666666666667,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.6666666666666666,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996813,
+            "psnr": 46.35189
+          },
+          "cam01": {
+            "ssim": 0.997686,
+            "psnr": 48.886652
+          },
+          "cam02": {
+            "ssim": 0.997768,
+            "psnr": 49.174656
+          },
+          "cam03": {
+            "ssim": 0.997563,
+            "psnr": 49.598886
+          },
+          "cam04": {
+            "ssim": 0.997721,
+            "psnr": 51.081075
+          },
+          "cam05": {
+            "ssim": 0.997415,
+            "psnr": 47.773107
+          },
+          "cam06": {
+            "ssim": 0.997582,
+            "psnr": 50.938452
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.6666666666666666,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 1,
+            "psnr": 107.940132
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": 101.52439
+          }
+        }
+      ],
+      "scrub": {
+        "channels": 124416000,
+        "mae": 0.6252376703960906,
+        "rms": 1.1500992350166148,
+        "psnr": 46.91609731707163,
+        "p95": 2,
+        "p99": 4,
+        "max": 48,
+        "different": 63201419,
+        "over4": 1058448,
+        "pixelsOver4": 769900
+      },
+      "commit": {
+        "channels": 124416000,
+        "mae": 4.5814043209876545e-7,
+        "rms": 0.0006768607183895114,
+        "psnr": 111.52081739769562,
+        "p95": 0,
+        "p99": 0,
+        "max": 1,
+        "different": 57,
+        "over4": 0,
+        "pixelsOver4": 0
+      }
+    },
+    "beforeVsAfter": {
+      "scrub": {
+        "channels": 124416000,
+        "mae": 0,
+        "rms": 0,
+        "psnr": "inf",
+        "p95": 0,
+        "p99": 0,
+        "max": 0,
+        "different": 0,
+        "over4": 0,
+        "pixelsOver4": 0
+      },
+      "commit": {
+        "channels": 124416000,
+        "mae": 0.0000016075102880658436,
+        "rms": 0.0012678762905212178,
+        "psnr": 106.06926599778072,
+        "p95": 0,
+        "p99": 0,
+        "max": 1,
+        "different": 200,
+        "over4": 0,
+        "pixelsOver4": 0
+      }
+    }
+  }
+}

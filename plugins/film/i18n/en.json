@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "Or add a caption at the playhead",
     "captionsAddOneOn": "Or add a caption to {track} at the playhead",
-    "captionsAutoOff": "The captions on {track} were changed by hand and no longer follow the cuts; make them again below.",
+    "captionsAutoOff": "The captions on {track} were changed by hand; they still follow your cuts, your changes kept. Making them again below starts over from what is said, without your changes.",
     "captionsAutoOn": "Captions were made on {track} by themselves; they follow your cuts.",
     "captionsConnect": "Connect a service",
     "captionsFile": "Import subtitles",

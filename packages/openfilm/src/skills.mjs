@@ -53,7 +53,7 @@ import { forWhere } from './system-prompt.mjs';
 import { isPluginFolder, readManifest, readMcpServers } from './plugin-manifest.mjs';
 import { serviceOf } from './service-manifest.mjs';
 import { localOf } from './local-connector.mjs';
-import { userConfigOf } from './user-config.mjs';
+import { signInOf, userConfigOf } from './user-config.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
 const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
@@ -344,7 +344,7 @@ export { parseSkillFile };
  *   scripts: string[], over?: SkillSource[], shown?: SkillShown, version?: string, page?: string, commands?: Record<string, string>, program?: string, element?: string,
  *   manifest?: import('./plugin-manifest.mjs').Manifest['from'], skills?: string[], license?: string, actions?: import('./actions.mjs').Action[],
  *   service?: import('./service-manifest.mjs').ServiceDecl, mcpServers?: Record<string, import('./plugin-manifest.mjs').McpServer>,
- *   local?: import('./local-connector.mjs').LocalDecl, userConfig?: Record<string, import('./user-config.mjs').Ask> } & SkillLook} Skill
+ *   local?: import('./local-connector.mjs').LocalDecl, userConfig?: Record<string, import('./user-config.mjs').Ask>, signIn?: false | import('./user-config.mjs').SignIn } & SkillLook} Skill
  *   `uid`: whose it is and its name (SKILL_UID). `over`: the places that had the same skill (its uid), which this one
  *   takes the place of. `version`: its openfilm.json's, else its front matter's. `page`: its surface (SKILL_PAGE), when
  *   it has one. `commands`: the commands it brings (commandsIn), by name. `program`: its server code (programIn, `server.mjs`). `element`: the element it brings
@@ -555,6 +555,8 @@ function readPluginFolder(folder, source, manifest) {
   const mcpServers = readMcpServers(folder);
   const local = mcpServers && Object.values(mcpServers).some((s) => s.type === 'stdio') ? localOf(/** @type {any} */ (manifest.openfilm)?.local, folder) : undefined;
   const userConfig = mcpServers && Object.values(mcpServers).some((s) => s.type === 'http') ? userConfigOf(/** @type {any} */ (manifest.openfilm)?.userConfig) : undefined;
+  /* a remote one signed in to otherwise than its server says (as plugins.mjs reads OpenFilm's own) */
+  const signIn = mcpServers && !userConfig && Object.values(mcpServers).some((s) => s.type === 'http') ? signInOf(/** @type {any} */ (manifest.openfilm)?.signIn) : undefined;
   /* the service it brings, when what it declares is one */
   const declared = manifest.openfilm?.service === undefined ? null : serviceOf(manifest.openfilm.service);
   const uid = skillUid(source, name, origin);
@@ -566,6 +568,7 @@ function readPluginFolder(folder, source, manifest) {
     scripts: manifest.skills.length || commands ? scriptsIn(folder).filter((path) => path !== element) : [], ...extra, manifest: manifest.from, skills: manifest.skills, ...(manifest.license ? { license: manifest.license } : {}), ...(actions.length ? { actions } : {}),
     ...(existsSync(join(folder, SKILL_PAGE)) ? { page: SKILL_PAGE } : {}), ...(commands ? { commands } : {}), ...(program ? { program } : {}), ...(element ? { element } : {}),
     ...(declared && 'service' in declared ? { service: declared.service } : {}), ...(mcpServers ? { mcpServers } : {}), ...(local ? { local } : {}), ...(userConfig ? { userConfig } : {}),
+    ...(signIn !== undefined ? { signIn } : {}),
   };
 }
 
@@ -1053,7 +1056,7 @@ export function skillCatalogue(given) {
 
 /**
  * The catalogue's skills, a line each, in the order given (catalogueOrder): every one given, in full, however many the
- * person turned on, as Pi and Claude Code list theirs. What is on is what they want used; what is off is not there.
+ * person turned on. What is on is what they want used; what is off is not there.
  * @param {readonly { name: string, after: readonly string[], description: string }[]} skills
  */
 export const catalogueLines = (skills) => skills.map((s) => catalogueLine(s));

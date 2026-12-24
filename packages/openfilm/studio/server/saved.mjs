@@ -27,6 +27,7 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { chosenFolder, savedRoot } from '../../src/locations.mjs';
 import { readableLink } from '../../src/media-links.mjs';
 import { HttpError } from './http.mjs';
+import { addCredits } from './credits.mjs';
 import { bringIn, cleanName, importFile, inProject, inside, kindOf, readable } from './files.mjs';
 import { BUILT_IN, builtInRoot, fetchLibrary, libraryIndex } from './library.mjs';
 import { fromPlugins } from './plugin-hooks.mjs';
@@ -410,7 +411,7 @@ export async function takeSaved(root, path, options = {}) {
 
 /**
  * A thing of the Community's whose licence asks to be credited (`credit`, an emoji's MIT notice): its line in the
- * project's CREDITS.md (as an example film keeps its own), written once. Its licence's text came with its files.
+ * project's CREDITS.md (credits.mjs). Its licence's text came with its files.
  * @param {string} root @param {unknown} path
  */
 async function creditTaken(root, path) {
@@ -418,11 +419,7 @@ async function creditTaken(root, path) {
   const rel = path.slice(BUILT_IN.length + 1);
   const item = /** @type {{ id: string, cid?: string, name?: Record<string, string>, credit?: string, license?: string }[]} */ (/** @type {{ items: unknown[] }} */ (libraryIndex()).items).find((it) => it.id === rel);
   if (!item?.credit) return;
-  const line = `- ${item.name?.en ?? item.cid ?? rel} (${item.cid ?? rel}): ${item.credit}${item.license ? ` — ${item.license}` : ''}`;
-  const file = join(root, 'CREDITS.md');
-  const was = await readFile(file, 'utf8').catch(() => '');
-  if (was.split('\n').includes(line)) return;
-  await writeFile(file, `${was ? `${was.replace(/\n*$/, '')}\n` : '# Credits\n\n'}${line}\n`);
+  await addCredits(root, [{ of: `${item.name?.en ?? item.cid ?? rel} (${item.cid ?? rel})`, says: `${item.credit}${item.license ? ` — ${item.license}` : ''}` }]);
 }
 
 /** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' }} options */

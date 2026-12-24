@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "storyblocks",
+  "description": "Stock from Storyblocks: the agent searches its footage, music, sound effects, images and templates, and downloads your picks on your plan.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/storyblocks",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 129,
+      "icon": "plug",
+      "title": {
+        "en": "Storyblocks",
+        "zh-CN": "Storyblocks",
+        "ja": "Storyblocks",
+        "ko": "Storyblocks",
+        "es": "Storyblocks"
+      },
+      "summary": {
+        "en": "Stock from Storyblocks: the agent searches its footage, music, sound effects, images and templates, and downloads your picks on your plan.",
+        "zh-CN": "用 Storyblocks 的素材：智能体搜视频、音乐、音效、图片和模板，选中的用你的套餐下载来用。",
+        "ja": "Storyblocks の素材：映像・音楽・効果音・画像・テンプレートを探し、選んだものをあなたのプランでダウンロードします。",
+        "ko": "Storyblocks 자료: 영상, 음악, 효과음, 이미지, 템플릿을 찾고, 고른 것을 내 요금제로 내려받습니다.",
+        "es": "Stock de Storyblocks: el agente busca vídeos, música, efectos, imágenes y plantillas, y descarga lo que elijas con tu plan."
+      },
+      "details": {
+        "en": "When to use it: you have a Storyblocks plan and your film needs footage, music or sound effects.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find aerial shots of a coastline at dusk on Storyblocks\". A free account can search but not download. Downloads are under your Storyblocks licence, which does not allow training AI on them. The agent asks you before it changes anything in Storyblocks.",
+        "zh-CN": "什么时候用：你有 Storyblocks 的套餐，片子缺视频素材、音乐或音效。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Storyblocks 找几段航拍海岸线的镜头，要傍晚的」。免费账号只能搜索，不能下载。下载的素材按你的 Storyblocks 许可使用，不能拿去训练 AI。智能体改动里面的东西前会先问你。",
+        "ja": "使うとき：Storyblocks のプランがあり、作品に映像素材・音楽・効果音が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Storyblocks で夕暮れの海岸線の空撮を探して」。無料アカウントは検索だけでダウンロードはできません。素材はあなたの Storyblocks ライセンスで使い、AI の学習には使えません。何かを変える前には確認されます。",
+        "ko": "언제: Storyblocks 요금제가 있고 영상에 스톡 영상, 음악, 효과음이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Storyblocks에서 해 질 녘 해안선 항공 샷을 찾아 줘\". 무료 계정은 검색만 되고 다운로드는 되지 않습니다. 내려받은 자료는 내 Storyblocks 라이선스에 따르며 AI 학습에는 쓸 수 없습니다. 무언가를 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes un plan de Storyblocks y tu vídeo necesita vídeos, música o efectos de sonido.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Storyblocks planos aéreos de una costa al atardecer». Una cuenta gratuita puede buscar, pero no descargar. Lo descargado sigue tu licencia de Storyblocks, que no permite entrenar IA con ello. El agente te pregunta antes de cambiar algo en Storyblocks."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 Storyblocks 找几段航拍海岸线的镜头，要傍晚的",
+            "does": "搜视频素材，给你看几段来挑，选中的下载进片子。"
+          },
+          {
+            "say": "给这条 30 秒的广告找一首有劲的电子乐",
+            "does": "搜音乐，给你试听几首，选好放进去。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find aerial shots of a coastline at dusk on Storyblocks",
+            "does": "Searches the footage, shows a few, and downloads your pick into the film."
+          },
+          {
+            "say": "Find driving electronic music for this 30-second ad",
+            "does": "Searches the music, gives you a few to hear, and lays in the one you choose."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Storyblocks で夕暮れの海岸線の空撮を探して",
+            "does": "映像を検索して何本か見せ、選んだものを作品にダウンロードします。"
+          },
+          {
+            "say": "この 30 秒の広告に勢いのある電子音楽を探して",
+            "does": "曲を検索して何曲か試聴用に出し、決まったら入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Storyblocks에서 해 질 녘 해안선 항공 샷을 찾아 줘",
+            "does": "영상을 검색해 몇 개 보여 주고, 고른 것을 영상에 내려받습니다."
+          },
+          {
+            "say": "이 30초 광고에 힘 있는 전자 음악을 찾아 줘",
+            "does": "음악을 검색해 몇 곡 들려주고, 고르면 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca en Storyblocks planos aéreos de una costa al atardecer",
+            "does": "Busca entre los vídeos, te enseña algunos y descarga el elegido en el vídeo."
+          },
+          {
+            "say": "Busca música electrónica con fuerza para este anuncio de 30 segundos",
+            "does": "Busca en la música, te da varias para escuchar y coloca la que elijas."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "视频素材",
+              "text": "实拍、航拍、动态背景。"
+            },
+            {
+              "icon": "music",
+              "title": "音乐",
+              "text": "配乐直接用。"
+            },
+            {
+              "icon": "audio",
+              "title": "音效",
+              "text": "转场、环境、点击声。"
+            },
+            {
+              "icon": "layers",
+              "title": "模板和图片",
+              "text": "一起搜。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Footage",
+              "text": "Live action, aerials, backgrounds."
+            },
+            {
+              "icon": "music",
+              "title": "Music",
+              "text": "Tracks ready to use."
+            },
+            {
+              "icon": "audio",
+              "title": "Sound effects",
+              "text": "Whooshes, rooms and clicks."
+            },
+            {
+              "icon": "layers",
+              "title": "Templates and images",
+              "text": "Searched along with the rest."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "映像素材",
+              "text": "実写、空撮、動く背景。"
+            },
+            {
+              "icon": "music",
+              "title": "音楽",
+              "text": "すぐ使える曲。"
+            },
+            {
+              "icon": "audio",
+              "title": "効果音",
+              "text": "転換、環境音、クリック音。"
+            },
+            {
+              "icon": "layers",
+              "title": "テンプレートと画像",
+              "text": "一緒に探せます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "스톡 영상",
+              "text": "실사, 항공, 움직이는 배경."
+            },
+            {
+              "icon": "music",
+              "title": "음악",
+              "text": "바로 쓰는 곡."
+            },
+            {
+              "icon": "audio",
+              "title": "효과음",
+              "text": "전환음, 공간음, 클릭음."
+            },
+            {
+              "icon": "layers",
+              "title": "템플릿과 이미지",
+              "text": "함께 검색됩니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Vídeos",
+              "text": "Rodaje, aéreos y fondos."
+            },
+            {
+              "icon": "music",
+              "title": "Música",
+              "text": "Pistas listas para usar."
+            },
+            {
+              "icon": "audio",
+              "title": "Efectos de sonido",
+              "text": "Barridos, ambientes y clics."
+            },
+            {
+              "icon": "layers",
+              "title": "Plantillas e imágenes",
+              "text": "Se buscan junto al resto."
+            }
+          ]
+        }
+      },
+      "about": "searches Storyblocks' footage, music, sound effects, images and templates and downloads picks on the person's plan, a free account only searches (Storyblocks' own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators with a Storyblocks plan",
+        "zh-CN": "有 Storyblocks 套餐的创作者",
+        "ja": "Storyblocks を使うクリエイター",
+        "ko": "Storyblocks를 쓰는 크리에이터",
+        "es": "Creadores con un plan de Storyblocks"
+      },
+      "on": false
+    }
+  }
+}

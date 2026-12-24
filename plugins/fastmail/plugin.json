@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fastmail",
+  "description": "Your Fastmail for the agent: it searches and reads email, drafts replies, and handles your calendar and contacts.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/fastmail",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 96,
+      "icon": "plug",
+      "title": {
+        "en": "Fastmail",
+        "zh-CN": "Fastmail",
+        "ja": "Fastmail",
+        "ko": "Fastmail",
+        "es": "Fastmail"
+      },
+      "summary": {
+        "en": "Your Fastmail for the agent: it searches and reads email, drafts replies, and handles your calendar and contacts.",
+        "zh-CN": "让智能体用你的 Fastmail：搜索和读邮件、起草回复，打理日历和联系人。",
+        "ja": "Fastmail をエージェントに：メールを検索して読み、返信を下書きし、カレンダーと連絡先を扱います。",
+        "ko": "Fastmail을 에이전트에게: 메일을 검색해 읽고, 답장을 초안으로 쓰며, 캘린더와 연락처를 다룹니다.",
+        "es": "Tu Fastmail para el agente: busca y lee correos, redacta respuestas y se ocupa de tu calendario y contactos."
+      },
+      "details": {
+        "en": "When to use it: your client mail and schedule are in Fastmail.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find the client's notes on the second cut and draft a reply\". At sign-in you choose whether it may only read, also write, or also send. The agent asks you before it changes anything in Fastmail.",
+        "zh-CN": "什么时候用：你和客户的邮件、日程都在 Fastmail 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找出客户对第二版的意见，起草一封回复」。登录时由你选：只读、可写，还是也能发信。智能体改动 Fastmail 里的东西前会先问你。",
+        "ja": "使うとき：クライアントとのメールや予定が Fastmail にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「二稿へのクライアントの意見を探して返信を下書きして」。サインイン時に、読むだけか、書き込みも、送信も許すかを選べます。Fastmail の中を変える前には確認されます。",
+        "ko": "언제: 고객과의 메일과 일정이 Fastmail에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"두 번째 편집본에 대한 고객 의견을 찾아 답장 초안을 써 줘\". 로그인할 때 읽기만, 쓰기까지, 보내기까지 중에서 고릅니다. Fastmail의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: el correo con tus clientes y tu agenda están en Fastmail.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca las notas del cliente sobre el segundo montaje y redacta una respuesta». Al iniciar sesión eliges si solo puede leer, también escribir o también enviar. El agente te pregunta antes de cambiar algo en Fastmail."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "找出客户对第二版的意见，起草一封回复",
+            "does": "读这串邮件，写好草稿等你发。"
+          },
+          {
+            "say": "周五下午约 Ana 开个审片会",
+            "does": "在日历里建好活动，把她加为参会人。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find the client's notes on the second cut and draft a reply",
+            "does": "Reads the thread and writes a draft for you to send."
+          },
+          {
+            "say": "Book a review call with Ana on Friday afternoon",
+            "does": "Creates the event with her as a guest."
+          }
+        ],
+        "ja": [
+          {
+            "say": "二稿へのクライアントの意見を探して返信を下書きして",
+            "does": "スレッドを読み、送る前の下書きを書きます。"
+          },
+          {
+            "say": "金曜の午後に Ana とのレビュー会議を入れて",
+            "does": "カレンダーに予定を作り、彼女を参加者に入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "두 번째 편집본에 대한 고객 의견을 찾아 답장 초안을 써 줘",
+            "does": "스레드를 읽고 보낼 초안을 씁니다."
+          },
+          {
+            "say": "금요일 오후에 Ana와 검토 회의를 잡아 줘",
+            "does": "캘린더에 일정을 만들고 그녀를 참석자로 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca las notas del cliente sobre el segundo montaje y redacta una respuesta",
+            "does": "Lee el hilo y escribe un borrador para que lo envíes."
+          },
+          {
+            "say": "Agenda una revisión con Ana el viernes por la tarde",
+            "does": "Crea el evento en el calendario con ella como invitada."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜邮件",
+              "text": "连附件一起。"
+            },
+            {
+              "icon": "pen",
+              "title": "起草",
+              "text": "写好草稿，你来发。"
+            },
+            {
+              "icon": "list",
+              "title": "日历",
+              "text": "建活动、回复邀请。"
+            },
+            {
+              "icon": "folder",
+              "title": "联系人和笔记",
+              "text": "查找和更新。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search mail",
+              "text": "Attachments included."
+            },
+            {
+              "icon": "pen",
+              "title": "Drafts",
+              "text": "Written for you to send."
+            },
+            {
+              "icon": "list",
+              "title": "Calendar",
+              "text": "Events and RSVPs."
+            },
+            {
+              "icon": "folder",
+              "title": "Contacts and notes",
+              "text": "Find and update."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "メール検索",
+              "text": "添付ファイルも。"
+            },
+            {
+              "icon": "pen",
+              "title": "下書き",
+              "text": "送るのはあなた。"
+            },
+            {
+              "icon": "list",
+              "title": "カレンダー",
+              "text": "予定と出欠の返信。"
+            },
+            {
+              "icon": "folder",
+              "title": "連絡先とメモ",
+              "text": "検索と更新。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "메일 검색",
+              "text": "첨부 파일까지."
+            },
+            {
+              "icon": "pen",
+              "title": "초안",
+              "text": "보내는 건 직접."
+            },
+            {
+              "icon": "list",
+              "title": "캘린더",
+              "text": "일정과 참석 회신."
+            },
+            {
+              "icon": "folder",
+              "title": "연락처와 노트",
+              "text": "찾기와 수정."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca correo",
+              "text": "Adjuntos incluidos."
+            },
+            {
+              "icon": "pen",
+              "title": "Borradores",
+              "text": "Listos para que los envíes."
+            },
+            {
+              "icon": "list",
+              "title": "Calendario",
+              "text": "Eventos y respuestas."
+            },
+            {
+              "icon": "folder",
+              "title": "Contactos y notas",
+              "text": "Busca y actualiza."
+            }
+          ]
+        }
+      },
+      "about": "searches and reads the person's Fastmail email, drafts replies, and keeps their calendar, contacts and notes (Fastmail's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who run their mail and schedule in Fastmail",
+        "zh-CN": "用 Fastmail 收发邮件、管理日程的创作者",
+        "ja": "Fastmail でメールと予定を管理するクリエイター",
+        "ko": "Fastmail로 메일과 일정을 관리하는 크리에이터",
+        "es": "Creadores que llevan su correo y agenda en Fastmail"
+      },
+      "on": false
+    }
+  }
+}

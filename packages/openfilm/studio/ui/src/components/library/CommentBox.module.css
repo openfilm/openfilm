@@ -1,4 +1,4 @@
-/* The box a comment is written in (library/CommentBox), as Reddit's: a rounded field whose edge lights when it is
+/* The box a comment is written in (library/CommentBox): a rounded field whose edge lights when it is
    written in; the formatting bar over the words when Aa is on; the pictures put in under them; under all, the tools at
    the left and Cancel and Comment at the right. The emoji panel floats over it. */
 
@@ -39,9 +39,9 @@
 .emojiGrid button { display: grid; place-items: center; height: 36px; border-radius: 8px; font-size: 22px; line-height: 1; transition: background .1s ease, transform .1s ease; }
 .emojiGrid button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); transform: scale(1.12); }
 
-/* a reply, as YouTube's: the person's picture, one line underlined (lit when written in), emoji, Cancel and Reply.
-   A first comment in YouTube's form (`data-line`): the picture at 40, 16 from the line, Comment for Reply; the
-   formatting bar over the line when Aa is on. A work's comments set --comment-gap (YouTube's 16) for their replies. */
+/* a reply: the person's picture, one line underlined (lit when written in), emoji, Cancel and Reply.
+   A first comment on one line too (`data-line`): the picture at 40, 16 from the line, Comment for Reply; the
+   formatting bar over the line when Aa is on. A work's comments set --comment-gap (16) for their replies. */
 .reply { --me: 24px; display: grid; grid-template-columns: var(--me) minmax(0, 1fr); gap: var(--comment-gap, 10px); margin: 8px 0 4px; }
 .reply[data-line] { gap: 16px; margin: 0; }
 .replyMe { width: var(--me); height: var(--me); margin-top: 2px; overflow: hidden; border-radius: 50%; }

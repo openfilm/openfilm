@@ -15,7 +15,8 @@ const MODELS = {
   tts: [{ id: 'gemini-3.8-flash-tts', name: 'Gemini 3.8 Flash TTS' }, { id: 'gemini-3.8-flash-lite-tts', name: 'Gemini 3.8 Flash-Lite TTS' }],
   asr: [{ id: 'gemini-3.5-transcribe', name: 'Gemini 3.5 Transcribe' }],
   image: [
-    { id: 'gemini-3.1-flash-image', name: 'Gemini 3.1 Flash Image' },
+    /* in the place of Gemini 3.1 Flash Image, which Google deprecated on 2026-10-06; paid keys only */
+    { id: 'gemini-nano-banana-3', name: 'Nano Banana 3' },
     { id: 'gemini-3-pro-image', name: 'Nano Banana Pro' },
     { id: 'gemini-3.1-flash-lite-image', name: 'Gemini 3.1 Flash-Lite Image' },
   ],
@@ -247,7 +248,10 @@ function interactionWords(body) {
 /** The first inline file of a `generateContent` answer, or a sentence saying why there is none. */
 function inline(/** @type {any} */ body, /** @type {string} */ what) {
   const parts = body?.candidates?.[0]?.content?.parts ?? [];
-  const found = parts.map((/** @type {any} */ p) => p?.inlineData ?? p?.inline_data).find((/** @type {any} */ d) => typeof d?.data === 'string');
+  /* the last one made: a model that thinks (Nano Banana 3) can send its drafts first, each marked as a thought */
+  const made = (/** @type {boolean} */ drafts) => parts.filter((/** @type {any} */ p) => drafts || p?.thought !== true)
+    .map((/** @type {any} */ p) => p?.inlineData ?? p?.inline_data).filter((/** @type {any} */ d) => typeof d?.data === 'string');
+  const found = made(false).at(-1) ?? made(true).at(-1);
   if (found) return { data: /** @type {string} */ (found.data), mimeType: String(found.mimeType ?? found.mime_type ?? '') };
   const why = body?.promptFeedback?.blockReason ?? body?.candidates?.[0]?.finishReason;
   throw new Error(`Gemini made no ${what}${why ? ` (${why})` : ''}.`);

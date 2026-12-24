@@ -44,6 +44,13 @@ function chunkStamp(/** @type {string} */ path) {
 /** Folders a render in this process is drawing into now: a second render of the same file draws apart. */
 const held = new Set();
 
+/** Size the browser queue for the frames the browsers have to draw, independent of the workers available now.
+ * @param {number} frames @param {number} fps @param {number} [least] */
+export function chunkFrames(frames, fps, least = 1) {
+  const second = Math.max(1, Math.round(fps));
+  return Math.min(Math.max(CHUNK_SECONDS, least) * second, Math.max(least * second, Math.ceil(frames / CHUNKS / second) * second));
+}
+
 /**
  * Frames [f0, f1) in chunks of a second to `CHUNK_SECONDS`, the last one shorter. A chunk is a whole number of seconds
  * (`round(fps)` frames each: 30 at 29.97, 24 at 23.976), so its length is whole milliseconds and the seams between
@@ -54,7 +61,7 @@ const held = new Set();
  */
 export function chunksOf(f0, f1, fps, least = 1) {
   const second = Math.max(1, Math.round(fps));
-  const size = Math.min(Math.max(CHUNK_SECONDS, least) * second, Math.max(least * second, Math.ceil((f1 - f0) / CHUNKS / second) * second));
+  const size = chunkFrames(f1 - f0, fps, least);
   const chunks = [];
   for (let a = f0; a < f1; a += size) chunks.push({ a, b: Math.min(f1, a + size) });
   const last = chunks.at(-1);

@@ -90,9 +90,10 @@ test('Reselect part (重选时段): a clip plays another part of its file from i
     await page.waitForTimeout(300);
     assert.deepEqual((await clip('face')).time, [2, 4]);
 
-    /* the sound, from the inspector's Source: its window dragged along its waveform */
+    /* the sound, from the inspector's Speed tab: its window dragged along its waveform */
     const sound = page.locator('[data-block-id][data-block-kind="music"], [data-block-id][data-block-kind="sfx"], [data-block-id][data-block-kind="voice"]').first();
     await sound.click({ position: { x: 12, y: 10 } });
+    await page.locator('[role="tab"][id$="-speed"]').click();
     const open = page.locator('[data-reselect-open]');
     await open.waitFor({ timeout: 20_000 });
     await open.click();

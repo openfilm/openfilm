@@ -1,59 +1,53 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BYTEPLUS_TONES, DOUBAO_TONES, doubaoVoices, parseDoubaoVoices } from './doubao-voices.mjs';
-import { DOUBAO_SAMPLES } from '../doubao-samples.mjs';
+import { DOUBAO_TONES_3, doubaoVoices, parseDoubaoVoices3 } from './doubao-voices.mjs';
+import { TTS3_SAMPLES } from '../doubao-samples.mjs';
 
-const doc = `# 音色列表
-## **"豆包语音合成模型2.0" 音色列表**
-|场景|音色名称|voice_type|语种/方言|支持能力|特殊标签|
-|---|---|---|---|---|---|
-|通用场景|Vivi 2.0|zh_female_vv_uranus_bigtts|中文、英文|[指令遵循](https://docs.volcengine.com/)|热门|
-## **"豆包语音合成模型2.0" 外语音色列表**
-|场景|音色名称|voice_type|语种/方言|推荐推理模式|支持能力|备注|
+const tuanziSample = `${TTS3_SAMPLES}upload_4bedf8ea04e52978d56b00d358f397ca.wav`;
+const doc3 = `\ufeff# **豆包语音合成模型3.0音色列表**
+## 通用场景
+|<br>**场景**<br> |<br>**音色名称**<br> |<br>**voice_type**<br> |<br>**语种/方言**<br> |<br>**支持能力**<br> |<br>**试听音频**<br> |<br>**特殊标签**<br> |
 |---|---|---|---|---|---|---|
-|外语音色|Tim|en_male_tim_uranus_bigtts|美式英语|QA|情感变化| |
-|外语音色|Tim|en_male_tim_uranus_bigtts|美式英语|QA|情感变化| |
-|Multilingual|Alex|en_male_alex_uranus_bigtts|American English|QA| |
-## "端到端实时语音大模型 S2S-O版本"音色列表
-|场景|vivi|zh_female_vv_jupiter_bigtts|中文|
-## "豆包语音合成模型1.0" 音色列表
-|场景|Legacy|zh_female_legacy_mars_bigtts|中文|
+|通用场景 |团子 3.0 |multi_female_tuanzi_v3_uranus_bigtts |中文 |指令遵循、跨语种、情感标签 |[团子 3.0.wav](${tuanziSample})<br> | |
+|通用场景 |Jamie 3.0 |multi_male_jamie_v3_uranus_bigtts |英语（美式口音） |指令遵循、跨语种 |[Jamie 3.0.wav](https://example.com/jamie.wav)<br> | |
+## 趣味口音
+|趣味口音 |安逸川妹 3.0 |multi_female_sichuandialectfemalevoicedb_3_v3_uranus_bigtts |四川话 |情感标签 |[x.mp3](${TTS3_SAMPLES}upload_x.mp3)<br> |抖音同款,剪映同款 |
+|教学场景 |Jamie 3.0 |multi_male_jamie_v3_uranus_bigtts |英语（美式口音） |指令遵循、跨语种 | | |
+|通用场景 |Vivi 2.0 |zh_female_vv_uranus_bigtts |中文 |指令遵循 | | |
 `;
 
-const timSample = 'https://sf-bpcms.bytepluscdn.com/obj/byteplus-public-aiso/cloud-universal-doc/20260812141452-101140770855.wav';
-const bytePlusDoc = `|<div><br><audio src="${timSample}" title="Tim_English.wav" controls></audio></div>|American English|Tim|Male|General|<div><br>en_male_tim_uranus_bigtts</div><br><div>（Note: Unidirectional Streaming Only）</div>|Description|
-|<audio src="https://example.com/alex.wav">|American English|Alex|Male|General|en_male_alex_uranus_bigtts|Description|`;
-
-test('both official TTS 2.0 tables are included, with distinct IDs, language and gender; incompatible models stay out', () => {
-  const voices = parseDoubaoVoices(doc);
-  assert.equal(voices.length, 3);
-  assert.deepEqual(voices.map((v) => [v.id, v.language, v.gender]), [
-    ['zh_female_vv_uranus_bigtts', 'zh', 'f'], ['en_male_tim_uranus_bigtts', 'en', 'm'],
-    ['en_male_alex_uranus_bigtts', 'en', 'm'],
+test('TTS 3.0\'s list: its own voices only, a voice in two scenes once, its language, and a recording only from its folder', () => {
+  const voices = parseDoubaoVoices3(doc3);
+  assert.deepEqual(voices.map((v) => [v.id, v.name, v.language, v.gender]), [
+    ['multi_female_tuanzi_v3_uranus_bigtts', '团子 3.0', 'zh', 'f'], ['multi_male_jamie_v3_uranus_bigtts', 'Jamie 3.0', 'en', 'm'],
+    ['multi_female_sichuandialectfemalevoicedb_3_v3_uranus_bigtts', '安逸川妹 3.0', 'zh', 'f'],
   ]);
-  assert.ok(voices[0].tags.includes('指令遵循'));
-  assert.throws(() => parseDoubaoVoices('<html>offline</html>'), /existing catalog was kept/);
+  assert.equal(voices[0].sampleSource, tuanziSample);
+  assert.equal(voices[0].sample, 'voices/doubao/multi_female_tuanzi_v3_uranus_bigtts.wav');
+  assert.equal(voices[1].sampleSource, null, 'a recording outside its folder is not taken');
+  assert.deepEqual(voices[1].tags, ['通用场景', '指令遵循', '跨语种', '教学场景']);
+  assert.equal(voices[2].description, '四川话 · 情感标签');
+  assert.ok(voices[2].tags.includes('剪映同款'));
+  assert.throws(() => parseDoubaoVoices3('# 音色列表\n## **"豆包语音合成模型2.0" 音色列表**\n'), /TTS 3\.0 voice list.*existing catalog was kept/);
 });
 
-test('refresh uses both official sources and matches BytePlus samples by exact voice ID', async () => {
+test('a refresh reads TTS 3.0\'s public list alone, without credentials, and keeps a recording only where it answers', async () => {
   const requests = [];
   const voices = await doubaoVoices(async (url, init = {}) => {
     requests.push({ url, init });
-    if (url === DOUBAO_TONES) return new Response(doc);
-    if (url === BYTEPLUS_TONES) return new Response(bytePlusDoc);
-    return url === timSample || url.endsWith('zh_female_vv_uranus_bigtts.wav')
+    if (url === DOUBAO_TONES_3) return new Response(doc3);
+    return url === tuanziSample
       ? new Response(null, { status: 200, headers: { 'content-type': 'audio/x-wav' } })
       : new Response(null, { status: 404 });
   });
-  assert.equal(voices[0].sample, 'voices/doubao/zh_female_vv_uranus_bigtts.wav');
-  assert.equal(voices[0].sampleSource, `${DOUBAO_SAMPLES}zh_female_vv_uranus_bigtts.wav`);
-  assert.equal(voices[1].sample, 'voices/doubao/en_male_tim_uranus_bigtts.wav');
-  assert.equal(voices[1].sampleSource, timSample);
-  assert.equal(voices[2].sample, null);
-  assert.ok(requests.every(({ url }) => !url.startsWith('https://example.com')));
+  assert.deepEqual(voices.map((v) => [v.sample, v.sampleSource]), [
+    ['voices/doubao/multi_female_tuanzi_v3_uranus_bigtts.wav', tuanziSample], [null, null], [null, null],
+  ]);
+  assert.deepEqual(requests.map(({ url }) => url).sort(), [DOUBAO_TONES_3, tuanziSample, `${TTS3_SAMPLES}upload_x.mp3`].sort());
   assert.ok(requests.every(({ init }) => !init.headers), 'public metadata and recordings need no account credentials');
 });
 
-test('a missing BytePlus table stops a refresh before a preview can be mistaken for missing', async () => {
-  await assert.rejects(doubaoVoices(async (url) => new Response(url === DOUBAO_TONES ? doc : '<html>offline</html>')), /existing catalog was kept/);
+test('a list that did not come stops a refresh, and the catalog is kept', async () => {
+  await assert.rejects(doubaoVoices(async () => new Response('<html>offline</html>')), /TTS 3\.0 voice list/);
+  await assert.rejects(doubaoVoices(async () => new Response('', { status: 503 })), /answered 503.*existing catalog was kept/);
 });

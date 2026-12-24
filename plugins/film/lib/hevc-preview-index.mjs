@@ -3,6 +3,7 @@
 import { open, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { presentationOrder } from 'openfilm/kernel/video-index';
+import { hevcDependencies } from 'openfilm/kernel/hevc-index';
 import { sampleRevision } from './avc-samples.mjs';
 
 function check(ok) {
@@ -72,8 +73,12 @@ function checkSps(nal, w, h) {
     height = ue();
   check(width <= 4096 && height <= 4096);
   if (read()) {
-    width -= 2 * (ue() + ue());
-    height -= 2 * (ue() + ue());
+    // Both the P010 copy and the compositor read from pixel (0, 0).
+    // Keep right/bottom decoder padding, but never shift the visible crop.
+    const left = ue(), right = ue(), top = ue(), bottom = ue();
+    check(left === 0 && top === 0);
+    width -= 2 * right;
+    height -= 2 * bottom;
   }
   check(width === w && height === h && ue() === 2 && ue() === 2);
   const pocBits = ue() + 4;
@@ -101,10 +106,9 @@ function checkSps(nal, w, h) {
   check(read());
   read(3);
   check(!read() && read() && read(8) === 9 && read(8) === 18 && read(8) === 9);
-  if (read()) {
-    ue();
-    ue();
-  }
+  // Unspecified 4:2:0 chroma and explicit type 0 use the same left
+  // siting. Other phases require different sampling in source space.
+  if (read()) check(ue() === 0 && ue() === 0);
   read();
   check(!read()); // progressive
   return { id, pocBits };
@@ -412,31 +416,12 @@ async function dependencies(read, info, { packets, order }) {
   }
   if (!sparse) {
     for (const p of packets) p.discardable = false;
-    return;
+    return { engine: 'js', shared: new Array(count).fill(Object.freeze([])) };
   }
-  // A POC can be used as an index only after proving that it matches every
-  // presentation rank, including reordered leading pictures at open GOPs.
-  const rank = new Uint32Array(count);
-  let origin = 0;
-  for (let j = 0; j < count; j++) {
-    const i = order[j],
-      h = headers[i];
-    if (h.idr) origin = j;
-    check(h.poc === (j - origin) % 2 ** info.pocBits);
-    rank[i] = j;
-  }
-  let budget = 65536;
-  for (let i = 0; i < count; i++) {
-    const p = packets[i],
-      required = new Set([p.start, i]);
-    for (const delta of headers[i].refs) {
-      const j = order[rank[i] + delta];
-      check(j >= p.start && j < i && !packets[j].discardable && headers[j].reference);
-      for (const parent of packets[j].seek) required.add(parent);
-    }
-    check(required.size <= 128 && (budget -= required.size) >= 0);
-    p.seek = Array.from(required).sort((a, b) => a - b);
-  }
+  const graph = hevcDependencies(packets, order, headers, info.pocBits);
+  check(graph);
+  for (let i = 0; i < count; i++) packets[i].seek = graph.seek[i];
+  return { engine: graph.engine, shared: graph.shared };
 }
 
 async function build(file, signal) {
@@ -475,11 +460,11 @@ async function build(file, signal) {
     check(moov && media.length);
     const info = camera(moov);
     const samples = sampleTable(info, media);
-    await dependencies(read, info, samples);
+    const graph = await dependencies(read, info, samples);
     const [opened, current] = await Promise.all([fd.stat(), stat(file)]);
     check(sampleRevision(opened) === revision && sampleRevision(current) === revision);
     signal?.throwIfAborted();
-    return { ...info.config, ...samples, revision };
+    return { ...info.config, ...samples, ...graph, revision };
   } finally {
     await fd.close();
   }

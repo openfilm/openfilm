@@ -4,6 +4,7 @@ export declare const SEEK_INSIDE_FRAME: string;
 export declare const FILM_CLOCK: string;
 /** After HOST_FLAG, for a host that keeps a film's pages open: counts the page's WebGL contexts as `filmHost.gl`. */
 export declare const GL_COUNT: string;
+export declare function observeCanvas(): void;
 /** Injected with the clock: a px size given to a 2D canvas context's `font` is rounded to 1/32 px, so no two sizes share a cached font. */
 export declare const FONT_GRID: string;
 export declare function injectFirst(html: string, tag: string): string;
@@ -52,6 +53,7 @@ export interface MeasuredPages { readonly [measured]: true }
 export declare function measuredPages(film: FilmPage): Promise<MeasuredPages | null>;
 export declare class FilmPage {
   readonly scale: number;
+  readonly captureCanvas: boolean;
   static open(browser: Browser, origin: string, entry: string, opts?: { pageObserver?: () => void; scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; pictureOnly?: boolean; overlayFrom?: Page | null; pageFacts?: MeasuredPages | null; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
   page: Page;
   meta: FilmMeta;
@@ -62,7 +64,7 @@ export declare class FilmPage {
    * into the frame (0 of 1), `preview` for a quick look rather than the film's own picture. A frame that stops getting
    * further (`filmHost.progress()`) fails after `timeoutMs`.
    */
-  seek(t: number, opts?: { timeoutMs?: number; sample?: number; samples?: number; preview?: boolean; surface?: import('playwright-core').JSHandle }): Promise<void>;
+  seek(t: number, opts?: { timeoutMs?: number; sample?: number; samples?: number; preview?: boolean; surface?: import('playwright-core').JSHandle; captureNext?: boolean }): Promise<void>;
   capture(opts?: { format?: 'png' | 'jpeg' | 'webp'; quality?: number; width?: number }): Promise<Buffer>;
   /** What the page leaves unpainted from now on: clear (a capture keeps it transparent), else black. */
   ground(clear: boolean): Promise<void>;

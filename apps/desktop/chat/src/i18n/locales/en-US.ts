@@ -159,9 +159,6 @@ export const enUS = {
     previewFailed: 'This file could not be read',
   },
   composer: {
-    contextFull: 'This conversation is getting long. A new one will work better.',
-    contextFullNew: 'New conversation',
-    contextFullNever: 'Hide for this session',
     agentLoading: 'Loading…',
     agentNone: 'Agent',
     agentNoneShown: 'No agent is switched on for the chat.',
@@ -357,6 +354,8 @@ export const enUS = {
     communityNote: 'Add plugins, skills and material',
     libraryNote: 'Import media, find templates, music and effects',
     title: 'What do you want to make?',
+    plainTitle: 'What do you want to make, or change?',
+    plainSubtitle: 'Say it in a sentence. The film plays beside this chat when it’s ready.',
   },
   turnAsk: {
     collapse: 'Collapse',

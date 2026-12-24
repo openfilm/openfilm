@@ -1,5 +1,5 @@
 /**
- * The Community's Films, as YouTube's home lays out its videos (River, 2026-12-06: "对标youtube", the page filled, not
+ * The Community's Films, laid out as a video site's home (River, 2026-12-06: the page filled, not
  * a column with wide margins), under a billboard of its picks (library/FilmBillboard, River 2026-12-06: "用C"): those
  * a maintainer put first on the Community's first page, then the most liked, of the sort chosen; none while searching.
  * Its sorts as chips (only those some film is of, the most films first) in a bar that stays at the top; at its right the
@@ -7,7 +7,7 @@
  * River, 2026-12-05; the search in the page, not the window's bar: River, 2026-12-07: no search or Publish in the window's top
  * bar, they belong to each page); then the films in a grid across the whole page, 1 to 5 across, the page at most 2260 wide
  * (FilmCard). What is typed narrows them by name, words and sort. The last chip, while there are any, is the makers' collections, in the
- * same grid (library/FilmCollections), as a YouTube channel's playlists.
+ * same grid (library/FilmCollections).
  */
 import * as React from 'react';
 import { ArrowUpDown, ListFilter } from 'lucide-react';
@@ -130,6 +130,7 @@ export function FilmsPage({ examples, query = '', projectId }: {
           chips={[ALL, ...sorts, ...(collections.length ? [COLLECTIONS] : [])].map((key) => ({ key, data: { 'data-film-sort': key },
             label: key === ALL ? t('communityHome.profileAll') : key === COLLECTIONS ? t('collection.many') : kindOf(key) ?? key }))}
           search={<StoreSearch asked={find} onAsk={setFind} placeholder={t('stores.searchFilms')} kind="films" projectId={projectId} />}
+          searchLabel={t('stores.searchFilms')}
           menus={<>
             {/* the filter (where they come from, what is spoken in them) and the order, marks only, their words their tips
                 (River, 2026-12-08: the language is one of the filters; filter and sort need only their marks) */}
@@ -158,7 +159,7 @@ export function FilmsPage({ examples, query = '', projectId }: {
         ) : (
           <>
             <div className={styles.grid}>
-              {list.map((f) => <FilmCard key={f.id} film={f} />)}
+              {list.map((f) => <FilmCard key={f.id} film={f} onRemix={remix} />)}
             </div>
             {left ? <div ref={nearEnd} className={styles.more} aria-busy="true" data-films-more="" /> : null}
           </>

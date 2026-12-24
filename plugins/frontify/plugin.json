@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "frontify",
+  "description": "Your brand in Frontify: the agent follows your brand guidelines and uses your logos, pictures and templates in the film.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/frontify",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 63,
+      "icon": "plug",
+      "title": {
+        "en": "Frontify",
+        "zh-CN": "Frontify",
+        "ja": "Frontify",
+        "ko": "Frontify",
+        "es": "Frontify"
+      },
+      "summary": {
+        "en": "Your brand in Frontify: the agent follows your brand guidelines and uses your logos, pictures and templates in the film.",
+        "zh-CN": "Frontify 里的品牌：智能体按你的品牌规范来，在片子里用你的标志、图片和模板。",
+        "ja": "Frontify のブランド：ブランドガイドラインに沿い、ロゴ・写真・テンプレートを映像に使います。",
+        "ko": "Frontify의 브랜드: 브랜드 가이드라인을 따르고 로고·사진·템플릿을 영상에 씁니다.",
+        "es": "Tu marca en Frontify: el agente sigue tus normas de marca y usa tus logos, fotos y plantillas en la película."
+      },
+      "details": {
+        "en": "When to use it: your company keeps its brand guidelines and assets in Frontify.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make the titles match our brand colors and fonts in Frontify\". The agent asks you before it changes anything in Frontify.",
+        "zh-CN": "什么时候用：你们公司的品牌规范和素材放在 Frontify 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「标题按 Frontify 里我们的品牌色和字体来」。智能体改动 Frontify 里的东西前会先问你。",
+        "ja": "使うとき：会社のブランドガイドラインと素材を Frontify で管理しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「タイトルを Frontify にある当社のブランドカラーとフォントに合わせて」。Frontify の中を変える前には確認されます。",
+        "ko": "언제: 회사의 브랜드 가이드라인과 자산을 Frontify에 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"제목을 Frontify에 있는 우리 브랜드 색과 글꼴에 맞춰 줘\". Frontify의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu empresa guarda sus normas de marca y recursos en Frontify.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz que los títulos sigan los colores y fuentes de nuestra marca en Frontify». El agente te pregunta antes de cambiar algo en Frontify."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "标题按 Frontify 里我们的品牌色和字体来",
+            "does": "读品牌规范，把标题改成一致的样子。"
+          },
+          {
+            "say": "在 Frontify 里找我们的产品照片，用在片头",
+            "does": "搜素材库，把照片拿进来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make the titles match our brand colors and fonts in Frontify",
+            "does": "Reads the guidelines and sets the titles to match."
+          },
+          {
+            "say": "Find our product photos in Frontify and use them in the intro",
+            "does": "Searches the library and brings the pictures in."
+          }
+        ],
+        "ja": [
+          {
+            "say": "タイトルを Frontify にある当社のブランドカラーとフォントに合わせて",
+            "does": "ガイドラインを読み、タイトルを合わせます。"
+          },
+          {
+            "say": "Frontify で製品写真を探して、冒頭に使って",
+            "does": "ライブラリを検索し、写真を取り込みます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "제목을 Frontify에 있는 우리 브랜드 색과 글꼴에 맞춰 줘",
+            "does": "가이드라인을 읽고 제목을 맞춥니다."
+          },
+          {
+            "say": "Frontify에서 제품 사진을 찾아 인트로에 써 줘",
+            "does": "라이브러리를 검색해 사진을 가져옵니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz que los títulos sigan los colores y fuentes de nuestra marca en Frontify",
+            "does": "Lee las normas y ajusta los títulos."
+          },
+          {
+            "say": "Busca nuestras fotos de producto en Frontify y úsalas en la intro",
+            "does": "Busca en la biblioteca y trae las fotos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "palette",
+              "title": "品牌规范",
+              "text": "颜色、字体和规矩。"
+            },
+            {
+              "icon": "image",
+              "title": "素材",
+              "text": "标志、照片和视频。"
+            },
+            {
+              "icon": "copy",
+              "title": "模板",
+              "text": "你们的设计模板。"
+            },
+            {
+              "icon": "upload",
+              "title": "存回去",
+              "text": "做好的东西放回素材库。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "palette",
+              "title": "Guidelines",
+              "text": "Your colors, fonts and rules."
+            },
+            {
+              "icon": "image",
+              "title": "Assets",
+              "text": "Logos, photos and videos."
+            },
+            {
+              "icon": "copy",
+              "title": "Templates",
+              "text": "Your creative templates."
+            },
+            {
+              "icon": "upload",
+              "title": "Save back",
+              "text": "Adds what was made to the library."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "palette",
+              "title": "ガイドライン",
+              "text": "色・フォント・ルール。"
+            },
+            {
+              "icon": "image",
+              "title": "素材",
+              "text": "ロゴ・写真・映像。"
+            },
+            {
+              "icon": "copy",
+              "title": "テンプレート",
+              "text": "クリエイティブテンプレート。"
+            },
+            {
+              "icon": "upload",
+              "title": "保存",
+              "text": "作ったものをライブラリへ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "palette",
+              "title": "가이드라인",
+              "text": "색·글꼴·규칙."
+            },
+            {
+              "icon": "image",
+              "title": "자산",
+              "text": "로고·사진·영상."
+            },
+            {
+              "icon": "copy",
+              "title": "템플릿",
+              "text": "크리에이티브 템플릿."
+            },
+            {
+              "icon": "upload",
+              "title": "저장",
+              "text": "만든 것을 라이브러리에."
+            }
+          ],
+          "es": [
+            {
+              "icon": "palette",
+              "title": "Normas",
+              "text": "Tus colores, fuentes y reglas."
+            },
+            {
+              "icon": "image",
+              "title": "Recursos",
+              "text": "Logos, fotos y vídeos."
+            },
+            {
+              "icon": "copy",
+              "title": "Plantillas",
+              "text": "Tus plantillas creativas."
+            },
+            {
+              "icon": "upload",
+              "title": "Guarda",
+              "text": "Añade lo hecho a la biblioteca."
+            }
+          ]
+        }
+      },
+      "about": "reads the person's Frontify brand guidelines, assets and templates, and adds assets back (Frontify's own MCP server)",
+      "category": "material",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Brand and marketing teams on Frontify",
+        "zh-CN": "用 Frontify 的品牌和市场团队",
+        "ja": "Frontify を使うブランド・マーケティングチーム",
+        "ko": "Frontify를 쓰는 브랜드·마케팅 팀",
+        "es": "Equipos de marca y marketing en Frontify"
+      },
+      "on": false
+    }
+  }
+}

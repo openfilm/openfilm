@@ -74,7 +74,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
 
   const byId = React.useMemo(() => new Map((library?.providers ?? []).map((s) => [s.id, s])), [library]);
   const shown = React.useMemo(() => (group === MY_VOICES ? mine.voices : group === STARRED
-    ? [...(library?.voices ?? []), ...mine.voices].filter((v) => favorites.includes(voiceKey(v)))
+    ? [...(library?.voices ?? []), ...(library?.legacy ?? []), ...mine.voices].filter((v) => favorites.includes(voiceKey(v)))
     : (library?.voices ?? []).filter((v) => !group || v.provider === group)), [library, group, favorites, mine.voices]);
   const accessOf = (v: LibraryVoice) => isPrivateVoice(v) ? privateVoiceAccess(v) : access[v.provider];
   const q = query.trim().toLowerCase();
@@ -189,7 +189,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
           </button>
         ) : null}
       </div>
-      {choosing ? <PairPicker voices={(library?.voices ?? []).filter((v) => !v.pair && v.dialogue !== false && v.provider === 'doubao' && accessOf(v))} languageName={languageName}
+      {choosing ? <PairPicker voices={[...(library?.voices ?? []), ...(library?.legacy ?? [])].filter((v) => !v.pair && v.dialogue !== false && v.provider === 'doubao' && accessOf(v))} languageName={languageName}
         onClose={() => setChoosing(false)} onPick={(pair) => { setChoosing(false); player.pause(); setSpeaking(pair); }} /> : null}
       <MiniPlayer target={previewBar} player={player} name={player.item?.voice.name ?? ''} />
       {speaking && speak && accessOf(speaking) ? (

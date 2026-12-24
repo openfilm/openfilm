@@ -15,11 +15,13 @@
  */
 import * as React from 'react';
 import { api, PROXY_PREFS_EVENT, projectEvents, type MediaMade, type MissingMedia } from '@/api';
+import { renameProjectError } from '@/lib/rename-error';
 import { useT } from '@/i18n';
 import { batchMap } from '@/lib/batch-map';
 import { decodes, type PlayCheck } from '@/lib/decodes';
 import { studioHost, type StudioCommand } from '@/lib/host';
-import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
+import { claimantOf, linkOfCommand, parseLink, routeLink } from '@/lib/links';
+import { setAppMode, useChatHere } from '@/lib/app-mode';
 import { commandOfOwn, exampleFolder, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
 import { holdMediaQueue, mediaFetch } from '@/lib/media-queue';
@@ -206,6 +208,8 @@ export function useProjectFrame(projectId: string, front = true) {
       poster: (f) => (usesStudioPoster(f) ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
       still: (f) => (macHeic(f.path) ? `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}?v=${Math.round(f.mtimeMs)}` : undefined),
       wave: (f) => media('wave', f.path, Math.round(f.mtimeMs)),
+      frame: (f, ms, width) => `${media('frame', f.path, Math.round(f.mtimeMs))}&ms=${Math.round(ms)}&w=${width}`,
+      probe: (f) => media('probe', f.path, Math.round(f.mtimeMs)),
       pagePoster: (f) => media('poster', f.path, `${Math.round(f.mtimeMs)}.${filesTick}`),
       pageSurface: (f) => `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}`,
     };
@@ -425,9 +429,18 @@ export function useProjectFrame(projectId: string, front = true) {
   const onNewFolder = React.useCallback(async (path: string) => mediaResult(await fetch(`${projectApi}/folders`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }),
   })), [projectApi]);
+  /** Shown in the system's file manager ('': the project's own folder). */
   const reveal = React.useCallback((path: string, original?: boolean) => {
     void fetch(`${projectApi}/reveal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, ...(original ? { original } : {}) }) });
   }, [projectApi]);
+  /* the project under another name, from its own panel: its title and its folder follow; why not is said */
+  const renameProject = React.useCallback(async (name: string): Promise<boolean> => {
+    try {
+      const project = await api.rename(projectId, name);
+      setLoaded((l) => (l ? { ...l, project } : l));
+      return true;
+    } catch (e) { toast.showError(renameProjectError(e, name, t)); return false; }
+  }, [projectId, setLoaded, toast, t]);
   /* a file of the project the library does not list (an export kept outside assets/), as a link to it asks: opened
      by the server in the app the system plays it with, or shown in the file manager; said when it is gone (#540) */
   const openUnlisted = React.useCallback((path: string) => {
@@ -471,9 +484,26 @@ export function useProjectFrame(projectId: string, front = true) {
      workbench on shows is pointed out in the library ── */
   /* what each workbench's plugin says it shows (its manifest's `opens`): a link opens a workbench not in the page yet */
   const plugins = usePlugins();
+  const chatBench = useChatHere();
   React.useEffect(() => {
-    declareOpens(plugins.flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
-  }, [plugins]);
+    declareOpens([...plugins, ...(chatBench ? [chatBench] : [])].flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
+  }, [plugins, chatBench]);
+  /* in Chat (lib/app-mode) the conversation is beside the film, always: both are there as the person comes to it, a
+     chat folded or an editor put away in Studio */
+  const chatPanel = layout.chat;
+  const chatFolded = chatPanel != null && !chatPanel.open;
+  const toChat = React.useRef(() => {});
+  toChat.current = () => { setHideEditor(false); if (chatFolded) chatPanel.toggle(); };
+  const chatThere = chatPanel != null;
+  React.useEffect(() => { if (front && shown.inChat && chatThere) toChat.current(); }, [front, shown.inChat, chatThere]);
+  /* a link to what only an editor shows (the canvas's), opened in Chat: Studio, and there */
+  const inStudio = React.useRef<{ link: string; fromApp: boolean } | null>(null);
+  React.useEffect(() => {
+    const asked = inStudio.current;
+    if (shown.inChat || !asked) return;
+    inStudio.current = null;
+    openLink.current(asked.link, asked.fromApp);
+  }, [shown.inChat]);
   /* `fromApp`: the app's chat asked (every page of the project is asked: each shows what is shown in it, lib/workbench-windows),
      else something of the page's own */
   const openLink = React.useRef<(link: string, fromApp?: boolean) => void>(() => {});
@@ -485,6 +515,11 @@ export function useProjectFrame(projectId: string, front = true) {
     const rank = (name: string) => (name === nowShown ? 0 : name === showing ? 1 : 2);
     const route = routeLink(link, [...claims].sort(([a], [b]) => rank(a) - rank(b)), shown.workModes);
     if (!route) return;
+    if (shown.inChat && 'file' in route && claimantOf(route.file, claims, shown.studioModes)) {
+      inStudio.current = { link, fromApp };
+      setAppMode('studio');
+      return;
+    }
     /* an editor's own window shows what its workbench shows, and in front; the rest is the main window's (the files, the
        other workbenches), where one of its own links goes. The main window leaves what is shown in such a window to it */
     const own = ownWindow();
@@ -629,7 +664,7 @@ export function useProjectFrame(projectId: string, front = true) {
     loaded, setLoaded, failure: read.failure, slowRead: read.slow, stuckRead: read.stuck, readAgain: read.readAgain, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
     filesTick, rawListing, facts, pageFailures, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick, folder, mediaSources, listing,
     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
-    projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
+    projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal, renameProject,
     projectSidebar,
     ...shown,
     ...layout,

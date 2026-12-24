@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "excalidraw",
+  "description": "Hand-drawn diagrams in Excalidraw+: the agent sketches flowcharts, charts and slides in your workspace and brings them back as pictures.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/excalidraw",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 168,
+      "icon": "plug",
+      "title": {
+        "en": "Excalidraw+",
+        "zh-CN": "Excalidraw+",
+        "ja": "Excalidraw+",
+        "ko": "Excalidraw+",
+        "es": "Excalidraw+"
+      },
+      "summary": {
+        "en": "Hand-drawn diagrams in Excalidraw+: the agent sketches flowcharts, charts and slides in your workspace and brings them back as pictures.",
+        "zh-CN": "在 Excalidraw+ 里画手绘风的图：智能体在你的工作区画流程图、图表和幻灯片，再变成图片拿回来。",
+        "ja": "Excalidraw+ で手描き風の図：ワークスペースにフローチャートやグラフ、スライドを描き、画像で持ち帰ります。",
+        "ko": "Excalidraw+로 손그림 같은 도표 그리기: 내 워크스페이스에 순서도, 차트, 슬라이드를 그리고 이미지로 가져옵니다.",
+        "es": "Diagramas a mano alzada en Excalidraw+: el agente dibuja flujos, gráficos y diapositivas en tu espacio y los trae como imágenes."
+      },
+      "details": {
+        "en": "When to use it: you like a sketched look for an explainer. It needs a paid Excalidraw+ workspace; the free editor cannot connect.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Sketch the water cycle for my science film\". The agent asks you before it changes anything in Excalidraw+.",
+        "zh-CN": "什么时候用：讲解类视频想要手绘的感觉。要付费的 Excalidraw+ 工作区，免费的编辑器连不上。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用手绘风画一张水循环示意图，放进科普片」。智能体改动 Excalidraw+ 里的东西前会先问你。",
+        "ja": "使うとき：解説動画に手描きの雰囲気がほしいとき。有料の Excalidraw+ ワークスペースが必要で、無料のエディターはつながりません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「科学の解説動画に、水の循環を手描き風で描いて」。Excalidraw+ の中を変える前には確認されます。",
+        "ko": "언제: 설명 영상에 손그림 느낌을 내고 싶을 때. 유료 Excalidraw+ 워크스페이스가 필요하고, 무료 편집기는 연결되지 않습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"과학 영상에 넣을 물의 순환을 손그림으로 그려 줘\". Excalidraw+의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres un aire de boceto para explicar algo. Hace falta un espacio de pago de Excalidraw+; el editor gratuito no puede conectarse.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja a mano el ciclo del agua para mi vídeo de ciencia». El agente te pregunta antes de cambiar algo en Excalidraw+."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用手绘风画一张水循环示意图，放进科普片",
+            "does": "画好后导出图片，再配上动画。"
+          },
+          {
+            "say": "把这几组数字画成手绘图表",
+            "does": "在工作区画出图表，把图片拿回来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Sketch the water cycle for my science film",
+            "does": "Draws it, brings back the picture and animates it."
+          },
+          {
+            "say": "Draw these numbers as a hand-drawn chart",
+            "does": "Draws the chart in your workspace and brings the picture back."
+          }
+        ],
+        "ja": [
+          {
+            "say": "科学の解説動画に、水の循環を手描き風で描いて",
+            "does": "描いて画像で受け取り、アニメーションを付けます。"
+          },
+          {
+            "say": "この数字を手描き風のグラフにして",
+            "does": "ワークスペースに描き、画像を持ち帰ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "과학 영상에 넣을 물의 순환을 손그림으로 그려 줘",
+            "does": "그려서 이미지로 가져와 움직이게 합니다."
+          },
+          {
+            "say": "이 숫자들을 손그림 차트로 그려 줘",
+            "does": "워크스페이스에 그리고 이미지를 가져옵니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Dibuja a mano el ciclo del agua para mi vídeo de ciencia",
+            "does": "Lo dibuja, trae la imagen y la anima."
+          },
+          {
+            "say": "Convierte estos números en un gráfico a mano alzada",
+            "does": "Lo dibuja en tu espacio y trae la imagen."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "手绘风",
+              "text": "像在白板上画的。"
+            },
+            {
+              "icon": "workflow",
+              "title": "流程和导图",
+              "text": "说清关系就能画。"
+            },
+            {
+              "icon": "gauge",
+              "title": "图表",
+              "text": "数字也能是手绘的。"
+            },
+            {
+              "icon": "layers",
+              "title": "幻灯片",
+              "text": "一页页讲下去。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Sketched look",
+              "text": "As if drawn on a whiteboard."
+            },
+            {
+              "icon": "workflow",
+              "title": "Flows and maps",
+              "text": "Say how things relate."
+            },
+            {
+              "icon": "gauge",
+              "title": "Charts",
+              "text": "Numbers, by hand too."
+            },
+            {
+              "icon": "layers",
+              "title": "Slides",
+              "text": "One idea after another."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "手描き風",
+              "text": "ホワイトボードに描いたよう。"
+            },
+            {
+              "icon": "workflow",
+              "title": "流れと関係",
+              "text": "関係を言えば図に。"
+            },
+            {
+              "icon": "gauge",
+              "title": "グラフ",
+              "text": "数字も手描き風で。"
+            },
+            {
+              "icon": "layers",
+              "title": "スライド",
+              "text": "一枚ずつ話を進める。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "손그림 느낌",
+              "text": "화이트보드에 그린 듯."
+            },
+            {
+              "icon": "workflow",
+              "title": "흐름과 관계",
+              "text": "관계만 말하면 됩니다."
+            },
+            {
+              "icon": "gauge",
+              "title": "차트",
+              "text": "숫자도 손그림으로."
+            },
+            {
+              "icon": "layers",
+              "title": "슬라이드",
+              "text": "한 장씩 이어 가기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Aire de boceto",
+              "text": "Como en una pizarra."
+            },
+            {
+              "icon": "workflow",
+              "title": "Flujos y mapas",
+              "text": "Di cómo se relaciona todo."
+            },
+            {
+              "icon": "gauge",
+              "title": "Gráficos",
+              "text": "Los números, también a mano."
+            },
+            {
+              "icon": "layers",
+              "title": "Diapositivas",
+              "text": "Una idea tras otra."
+            }
+          ]
+        }
+      },
+      "about": "draws diagrams, charts, tables and slides in the person's Excalidraw+ workspace, edits their scenes and takes pictures of them (Excalidraw's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teachers and explainers who like a sketched look",
+        "zh-CN": "喜欢手绘风的老师和科普创作者",
+        "ja": "手描き風が好きな先生や解説者",
+        "ko": "손그림 느낌을 좋아하는 교사와 해설자",
+        "es": "Docentes y divulgadores a los que les gusta el boceto"
+      },
+      "on": false
+    }
+  }
+}

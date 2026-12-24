@@ -2,13 +2,13 @@
  * The parts of `window.openfilmDesktop` that are this app's own (src/preload-chat.cjs); the parts the copied chat code
  * uses (localAgents, pathForFile) are typed in lib/desktop-bridge.ts.
  */
-import type { CommunityItem, ConversationManagerSlot, HostAsk, HostConversationEdit, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, ConversationManagerSlot, FirstMessage, HostAsk, HostConversationEdit, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'openfilm/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
 import type { PartAimBy, PartTabsAsk, PartTabsShown, PartTurn } from 'openfilm/studio-ui/lib/part-tabs.ts';
 
 /* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
    lib/references): references, whoever's things they are */
-export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection, StudioCommand } from 'openfilm/studio-ui/lib/host.ts';
+export type { FirstMessage, Reference, ReferenceCard, ReferenceImage, ReferenceSelection, StudioCommand } from 'openfilm/studio-ui/lib/host.ts';
 /* a project's parts as Studio's tabs show them (a film's timelines): Studio's own record (lib/part-tabs) */
 export type { PartAimBy, PartTab, PartTabState, PartTabsAsk, PartTabsShown, PartTurn } from 'openfilm/studio-ui/lib/part-tabs.ts';
 
@@ -35,12 +35,12 @@ interface AppBridge {
   conversationTitleSlot: () => HTMLElement | null;
   onConversationTitleSlot: (listener: () => void) => () => void;
   /** the sidebar shows a conversation of this project (null: a new one, `message` its first, which the chat sends) */
-  onSelectConversation: (projectId: string, select: (sessionId: string | null, message?: string) => void) => () => void;
+  onSelectConversation: (projectId: string, select: (sessionId: string | null, message?: FirstMessage) => void) => () => void;
   /**
    * Show a conversation of a project in its tab (null: a new one), from where no project is open: `message`, a new
    * one's first message, sent by that project's chat as it opens (the chat at home, HomeChat).
    */
-  openConversation?(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
+  openConversation?(projectId: string, sessionId: string | null, message?: FirstMessage): Promise<unknown>;
   /** the sidebar changes a conversation of this project: false when it cannot (archived while it works) */
   onEditConversation: (projectId: string, edit: (sessionId: string, edit: HostConversationEdit) => boolean) => () => void;
   workbench(): HostWorkbench | null;

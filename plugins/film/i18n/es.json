@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "O añade un subtítulo en el cabezal",
     "captionsAddOneOn": "O añade un subtítulo a {track} en el cabezal",
-    "captionsAutoOff": "Los subtítulos de {track} se editaron a mano y ya no siguen los cortes; vuelve a crearlos abajo.",
+    "captionsAutoOff": "Los subtítulos de {track} se editaron a mano; siguen tus cortes y conservan tus cambios. Si los vuelves a crear abajo, se rehacen a partir del habla, sin tus cambios.",
     "captionsAutoOn": "Los subtítulos se crearon solos en {track}; siguen tus cortes.",
     "captionsConnect": "Conectar un servicio",
     "captionsFile": "Importar subtítulos",

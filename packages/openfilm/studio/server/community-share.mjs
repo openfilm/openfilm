@@ -371,8 +371,8 @@ export function socialChanged(items) {
 }
 
 /**
- * Views of the Community's films and posts (Studio's lib/community-views.ts: a film each time it starts to play, as
- * YouTube counts; a post each time it is on the screen, as X counts) sent on to the service, which counts them
+ * Views of the Community's films and posts (Studio's lib/community-views.ts: a film each time it starts to play;
+ * a post each time it is on the screen) sent on to the service, which counts them
  * anonymously: the entries alone, no key, nothing of the person. OPENFILM_NO_STATS sends none; one not sent is let go.
  * @param {unknown} body `{ ids }` @param {Options} [o]
  */
@@ -466,7 +466,7 @@ export async function addComment(body, { fetch: get } = {}) {
 }
 
 /**
- * Likes a comment, or not (a post's comments are put in order by their likes, as Reddit's by their votes).
+ * Likes a comment, or not (a post's comments are put in order by their likes).
  * @param {unknown} comment @param {boolean} on @param {Options} [o] @returns {Promise<{ liked: boolean, likes: number }>}
  */
 export async function setCommentLike(comment, on, { fetch: get } = {}) {
@@ -1213,7 +1213,7 @@ export async function mySubmissions({ fetch: get } = {}) {
 
 /* ── a film ──────────────────────────────────────────────────────────────── */
 
-/** A film's description (说明): the README.md at the top of its project, in any case, as GitHub shows a repository's. */
+/** A film's description (说明): the README.md at the top of its project, in any case. */
 export const README = /^readme\.md$/i;
 
 /** Takes back what the person shared: one in review is no longer reviewed, one listed is no longer listed. @param {string} id @param {Options} [o] */
@@ -1226,7 +1226,7 @@ export async function withdrawSubmission(id, { fetch: get } = {}) {
 }
 
 /**
- * Deletes for good the work a submission of the person's is of (as YouTube's and Bilibili's are): every version of it,
+ * Deletes for good the work a submission of the person's is of: every version of it,
  * in whatever state, with its likes, saves, comments and notifications; what others already got of it stays theirs.
  * The Community's lists are read again at once, without it. @param {string} id @param {Options} [o]
  * @returns {Promise<{ deleted: { submissions: number, entries: string[] } }>}

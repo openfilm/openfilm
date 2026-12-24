@@ -17,7 +17,7 @@ const settle = (url: string) => new Promise<void>((done) => {
   onerror: (() => void) | null = null;
   set src(url: string) { asked.push(url); void settle(url).then(() => (url.includes('broken') ? this.onerror : this.onload)?.()); }
 };
-const { MEDIA_IN_FLIGHT, holdMediaQueue, mediaFetch, mediaImage } = await import('./media-queue.ts');
+const { LIBRARY_PICTURES_IN_FLIGHT, MEDIA_IN_FLIGHT, holdMediaQueue, mediaFetch, mediaImage } = await import('./media-queue.ts');
 
 const tick = () => new Promise((done) => setTimeout(done, 0));
 const answer = async (url: string) => { answers.get(url)!(); await tick(); await tick(); };
@@ -181,4 +181,35 @@ test('holds also cover idle page lines and recheck whether a picture is wanted o
   await answer(page(3));
   assert.deepEqual(await Promise.all([shared, again]), [true, true]);
   await Promise.all([...queued, active]);
+});
+
+test('the library\'s own pictures: many at a time in the desktop app, in turn with the others in a browser', async () => {
+  const poster = (where: string, n: number) => `/api/library/file?path=community/v1/sticker/${where}-${n}/poster.png`;
+  asked.length = 0;
+  const few = [mediaImage(poster('browser', 1)), mediaImage(poster('browser', 2)), mediaImage(poster('browser', 3))];
+  await tick();
+  assert.equal(asked.length, MEDIA_IN_FLIGHT);
+  for (let n = 1; n <= 3; n++) await answer(poster('browser', n));
+  await Promise.all(few);
+  const page = globalThis as { window?: unknown };
+  try {
+    /* an app that does not say it takes as many is a browser in this */
+    page.window = { openfilmHost: {} };
+    asked.length = 0;
+    const two = [1, 2, 3].map((n) => mediaImage(poster('older', n)));
+    await tick();
+    assert.equal(asked.length, MEDIA_IN_FLIGHT);
+    for (let n = 1; n <= 3; n++) await answer(poster('older', n));
+    await Promise.all(two);
+    page.window = { openfilmHost: { manyConnections: true } };
+    asked.length = 0;
+    const many = Array.from({ length: LIBRARY_PICTURES_IN_FLIGHT + 4 }, (_, n) => mediaImage(poster('app', n)));
+    /* a file of the person's own still finds its place at once: another line */
+    const own = mediaImage('/api/saved/media?what=poster&path=saved/a.jpg');
+    await tick();
+    assert.equal(asked.length, LIBRARY_PICTURES_IN_FLIGHT + 1);
+    assert.equal(asked.at(-1), '/api/saved/media?what=poster&path=saved/a.jpg');
+    while (answers.size) await answer([...answers.keys()][0]!);
+    assert.ok((await Promise.all([...many, own])).every((had) => had === true));
+  } finally { delete page.window; }
 });

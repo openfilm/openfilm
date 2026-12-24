@@ -6,6 +6,8 @@
  * A link out of a project is followed only to a place the person linked on this computer, kept in Studio's home
  * (`links.json`): a project from elsewhere (a download, a zip) can carry a link to any of the person's files, and the
  * pages in it are code that could read what it reaches. Only reading goes through a link; nothing is written there.
+ * The person's own library is the exception: a folder they added to it is put in order where it is kept
+ * (studio/server/library-files.mjs).
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';

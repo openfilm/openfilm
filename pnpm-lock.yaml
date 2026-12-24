@@ -578,6 +578,18 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  plugins/internet-archive:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   plugins/inworld:
     devDependencies:
       '@types/node':
@@ -609,6 +621,18 @@ importers:
         version: link:../../packages/openfilm
 
   plugins/mimo:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/nasa:
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -668,6 +692,30 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  plugins/screening:
+    devDependencies:
+      '@openfilm/film':
+        specifier: workspace:*
+        version: link:../film
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      lucide-react:
+        specifier: ^0.469.0
+        version: 0.469.0(react@19.3.0)
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.0(react@19.3.0)
+
   plugins/tavily:
     devDependencies:
       '@types/node':
@@ -681,6 +729,18 @@ importers:
         version: 5.9.3
 
   plugins/volcengine:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  plugins/wikimedia-commons:
     devDependencies:
       '@types/node':
         specifier: ^22.20.5

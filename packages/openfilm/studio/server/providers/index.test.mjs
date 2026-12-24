@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { takesNoKey } from './catalog.mjs';
 import { chooseProvider, listProviders, servicesReady, shownChoices } from './index.mjs';
 
 /* OpenFilm's service is asked what it offers: nowhere here (a port that refuses at once) */
@@ -20,12 +21,12 @@ const settings = (keys = {}, use = {}) => ({ keys, use, model: {} });
 const id = async (promise) => (await promise)?.id ?? null;
 
 test('the own-key providers, then Local services and ComfyUI, in the order Settings lists them', () => {
-  assert.deepEqual(listProviders().map((p) => p.id), ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'volcengine', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'doubao', 'dashscope', 'mimo', 'keenable', 'fishaudio', 'firecrawl', 'openfilm', 'local', 'comfyui']);
+  assert.deepEqual(listProviders().map((p) => p.id), ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'volcengine', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'doubao', 'dashscope', 'mimo', 'keenable', 'fishaudio', 'firecrawl', 'wikimedia-commons', 'nasa', 'internet-archive', 'openfilm', 'local', 'comfyui']);
 });
 
-test('each provider paid with a key of its own links its own pricing page; OpenFilm\'s service and Local services none', () => {
+test('each provider paid with a key of its own links its own pricing page; OpenFilm\'s service, Local services and the public collections none', () => {
   for (const p of listProviders()) {
-    if (p.signIn || p.ready) assert.equal(p.pricingUrl, undefined, p.id);
+    if (p.signIn || takesNoKey(p)) assert.equal(p.pricingUrl, undefined, p.id);
     else assert.match(p.pricingUrl ?? '', /^https:\/\//, p.id);
   }
 });
@@ -63,6 +64,9 @@ test('--via names one: it must exist, do the verb and have a key, or it says why
 test('a keyless provider serves nothing until the person connects it; connected without a key it serves with none', async () => {
   assert.equal(await id(chooseProvider('web-search', { settings: settings({}, { 'web-search': 'keenable' }) })), null);
   await assert.rejects(chooseProvider('web-fetch', { via: 'keenable', settings: settings() }), /Keenable is not connected.*no key needed.*KEENABLE_API_KEY/);
+  /* one that takes no key at all names no variable for it */
+  await assert.rejects(chooseProvider('image-search', { via: 'nasa', settings: settings() }), /NASA is not connected.*no key needed\.$/);
+  assert.equal(await id(chooseProvider('image-search', { settings: settings({ nasa: '' }, { 'image-search': 'nasa' }) })), 'nasa');
   const connected = settings({ keenable: '' }, { 'web-search': 'keenable' });
   assert.equal(await id(chooseProvider('web-search', { settings: connected })), 'keenable');
   assert.equal(await id(chooseProvider('web-fetch', { settings: connected })), 'keenable');

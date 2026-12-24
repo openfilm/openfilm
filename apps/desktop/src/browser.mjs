@@ -186,7 +186,7 @@ async function siteIcon(ses, address, named = []) {
  *   ownOrigins: () => string[],
  *   language: () => string,
  *   productName: string,
- *   tell: (projectId: string, state: ReturnType<ReturnType<typeof createBrowser>['state']>) => void,
+ *   tell: (projectId: string) => void,
  *   focusAddress?: (projectId: string, window: Win | null) => void,
  *   log?: (line: string) => void,
  * }} o
@@ -251,15 +251,12 @@ export function createBrowser(o) {
   }
   /** a tab that has been nowhere yet: a new tab's page, which a page asked for next is opened in */
   const blank = (/** @type {Tab} */ tab) => !tab.typed && !tab.failed && !tab.loading && !tab.crashed && !tab.view.webContents.isDestroyed() && tab.view.webContents.getURL() === '';
-  /** the address a tab is at, or is being sent to by the person (a page's own navigation shows only once it lands) */
-  const addressOf = (/** @type {Tab} */ tab) => tab.typed ?? tab.failed?.address ?? (tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL());
-
   /* ── telling the project's page, once for all that changed in a turn of the loop ── */
   const told = new Set();
   function tell(/** @type {string} */ projectId) {
     if (told.has(projectId)) return;
     told.add(projectId);
-    setImmediate(() => { told.delete(projectId); try { o.tell(projectId, api.state(projectId)); } catch { /* its page is gone */ } });
+    setImmediate(() => { told.delete(projectId); try { o.tell(projectId); } catch { /* its page is gone */ } });
   }
 
   /* ── the session: made once, with the first tab ── */
@@ -523,7 +520,10 @@ export function createBrowser(o) {
       });
     });
     page.on('did-navigate-in-page', (_event, _url, isMainFrame) => { if (isMainFrame) changed(); });
-    page.on('page-title-updated', (_event, title) => { tab.title = String(title).slice(0, 300); changed(); });
+    page.on('page-title-updated', (_event, title) => {
+      const next = String(title).slice(0, 300);
+      if (tab.title !== next) { tab.title = next; changed(); }
+    });
     page.on('did-fail-load', (_event, code, text, address, isMainFrame) => {
       /* -3: given up for another navigation, or a download */
       if (!isMainFrame || code === -3) return;
@@ -687,7 +687,7 @@ export function createBrowser(o) {
       return true;
     },
     /** A project's tabs as its page draws them. Every word of it is the app's own reading of the tab. */
-    state(/** @type {string} */ projectId) {
+    state(/** @type {string} */ projectId, forUpdates = false) {
       const p = projects.get(projectId);
       lookForIcons();
       return {
@@ -696,15 +696,17 @@ export function createBrowser(o) {
         tabs: (p?.tabs ?? []).map((tab) => {
           const page = tab.view.webContents;
           const gone = page.isDestroyed();
-          const address = addressOf(tab);
+          const url = gone ? '' : page.getURL();
+          const address = tab.typed ?? tab.failed?.address ?? url;
           /* as shown: a name and password in an address are never kept */
-          const at = gone ? '' : shownAddress(page.getURL()).text;
+          const current = shownAddress(url);
+          const at = current.text;
           return {
             id: tab.id, title: tab.title, icon: tab.icon, loading: tab.loading, crashed: tab.crashed,
             /* the page it shows may be bookmarked (a web page's), and is */
             bookmarkable: !tab.failed && bookmarkable(at), bookmarked: bookmarks.some((b) => b.url === at),
-            address: shownAddress(address),
-            canOpenWith: !gone && !tab.failed && !tab.crashed && !tab.typed && !!profileAddress(page.getURL()),
+            address: address === url ? current : shownAddress(address),
+            canOpenWith: !gone && !tab.failed && !tab.crashed && !tab.typed && !!profileAddress(url),
             /* an address refused has no host to show: what was asked for, as text */
             failed: tab.failed ? { code: tab.failed.code, text: tab.failed.text, address: shownAddress(tab.failed.address).text || tab.failed.address.slice(0, 300) } : null,
             back: !gone && page.navigationHistory.canGoBack(), forward: !gone && page.navigationHistory.canGoForward(),
@@ -713,7 +715,8 @@ export function createBrowser(o) {
           };
         }),
         downloads: (p?.downloads ?? []).map((d) => ({ ...d })),
-        bookmarks: bookmarks.map((b) => ({ ...b })),
+        // Only the main-process update feed can share this immutable list.
+        bookmarks: forUpdates ? bookmarks : bookmarks.map((b) => ({ ...b })),
       };
     },
 

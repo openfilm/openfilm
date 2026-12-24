@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 const common = [
   'scripts/*.test.mjs',
+  'packages/openfilm/scripts/plugin-boundary.test.mjs',
   'packages/openfilm/src/plugin-manifest.test.mjs',
   'e2e/studio/server/service-plugins.test.mjs',
 ];
@@ -11,6 +12,7 @@ const common = [
 const groups = {
   'apps/desktop/': [
     'apps/desktop/src/agent-usage.test.mjs',
+    'apps/desktop/src/hevc-*.test.mjs',
     'apps/desktop/src/menu.test.mjs',
     'apps/desktop/src/pi-config.test.mjs',
     'apps/desktop/src/update*.test.mjs',
@@ -19,6 +21,7 @@ const groups = {
     'e2e/src/vision-assets.test.mjs',
     'packages/openfilm/src/library-words.test.mjs',
     'packages/openfilm/src/webvtt.test.mjs',
+    'packages/openfilm/src/hevc-index.test.mjs',
   ],
   'packages/openfilm/studio/ui/': [
     'packages/openfilm/studio/ui/src/lib/*.test.ts',
@@ -33,6 +36,8 @@ const groups = {
   'plugins/film/': [
     'plugins/film/src/lib/*.test.ts',
     'plugins/film/lib/film-doc.test.mjs',
+    // The Windows preview without a GPU, a browser or FFmpeg. Its index needs FFmpeg fixtures.
+    'plugins/film/lib/hevc-preview-{delivery,motion,native,near,packets,playback,rest,scene,stage,surfaces}.test.mjs',
     'plugins/film/lib/vision-track.test.mjs',
     'plugins/film/lib/clip-motion.test.mjs',
     'plugins/film/server/nle-fractional-cut.test.mjs',
@@ -41,8 +46,8 @@ const groups = {
 };
 
 // Other providers use real FFmpeg fixtures in their full suites.
-const providers = ['azure', 'brave', 'cartesia', 'elevenlabs', 'fal', 'firecrawl', 'fishaudio', 'groq', 'inworld',
-  'keenable', 'openai', 'pexels', 'pixabay', 'tavily', 'volcengine'];
+const providers = ['azure', 'brave', 'cartesia', 'elevenlabs', 'fal', 'firecrawl', 'fishaudio', 'groq', 'internet-archive', 'inworld',
+  'keenable', 'nasa', 'openai', 'pexels', 'pixabay', 'tavily', 'volcengine', 'wikimedia-commons'];
 for (const id of providers) groups[`plugins/${id}/`] = [`plugins/${id}/*.test.mjs`];
 
 export function quickTests(paths) {

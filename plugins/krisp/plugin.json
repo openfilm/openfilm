@@ -1,0 +1,228 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "krisp",
+  "description": "Your Krisp meetings for the agent: it searches them, reads notes and transcripts, and gets a link to download the recording.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/krisp",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 159,
+      "icon": "plug",
+      "title": {
+        "en": "Krisp",
+        "zh-CN": "Krisp",
+        "ja": "Krisp",
+        "ko": "Krisp",
+        "es": "Krisp"
+      },
+      "summary": {
+        "en": "Your Krisp meetings for the agent: it searches them, reads notes and transcripts, and gets a link to download the recording.",
+        "zh-CN": "让智能体用你的 Krisp 会议：搜索、读纪要和文字稿，还能拿到录音的下载链接。",
+        "ja": "Krisp の会議をエージェントに：検索し、メモや文字起こしを読み、録音のダウンロードリンクも受け取ります。",
+        "ko": "에이전트가 내 Krisp 회의를 사용: 검색하고 메모와 대본을 읽고, 녹음을 내려받을 링크도 받습니다.",
+        "es": "Tus reuniones de Krisp para el agente: las busca, lee notas y transcripciones y consigue un enlace para descargar la grabación."
+      },
+      "details": {
+        "en": "When to use it: your calls are recorded in Krisp. It needs a paid plan, or the 7-day trial.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a podcast episode from Tuesday's interview recording\". It asks only for permission to read, so nothing in Krisp changes.",
+        "zh-CN": "什么时候用：你用 Krisp 录会议。要付费套餐，或者 7 天试用。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把周二那场访谈的录音拿来做一期播客」。它只要读取权限，不会改 Krisp 里的任何东西。",
+        "ja": "使うとき：通話を Krisp に録っているとき。有料プランか 7 日間のお試しが必要です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「火曜のインタビューの録音でポッドキャストを 1 回分作って」。求める権限は読み取りだけなので、Krisp の中は何も変わりません。",
+        "ko": "언제: 통화를 Krisp에 녹음하고 있을 때. 유료 요금제나 7일 체험이 필요합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"화요일 인터뷰 녹음으로 팟캐스트 한 편을 만들어 줘\". 읽기 권한만 요청하므로 Krisp의 내용은 바뀌지 않습니다.",
+        "es": "Cuándo: grabas tus llamadas en Krisp. Hace falta un plan de pago o la prueba de 7 días.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un episodio de pódcast con la grabación de la entrevista del martes». Solo pide permiso para leer, así que nada cambia en Krisp."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把周二那场访谈的录音拿来做一期播客",
+            "does": "下载录音，对着文字稿剪掉废话。"
+          },
+          {
+            "say": "找出大家聊到新功能的那几次会议",
+            "does": "搜会议内容，列出时间和要点。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a podcast episode from Tuesday's interview recording",
+            "does": "Downloads the recording and trims it by the transcript."
+          },
+          {
+            "say": "Find the meetings where we talked about the new feature",
+            "does": "Searches what was said and lists the dates and the points."
+          }
+        ],
+        "ja": [
+          {
+            "say": "火曜のインタビューの録音でポッドキャストを 1 回分作って",
+            "does": "録音をダウンロードし、文字起こしを見ながら整えます。"
+          },
+          {
+            "say": "新機能の話が出た会議を探して",
+            "does": "発言を検索し、日付と要点を並べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "화요일 인터뷰 녹음으로 팟캐스트 한 편을 만들어 줘",
+            "does": "녹음을 내려받아 대본을 보며 다듬습니다."
+          },
+          {
+            "say": "새 기능 얘기가 나온 회의를 찾아 줘",
+            "does": "나눈 말을 검색해 날짜와 핵심을 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un episodio de pódcast con la grabación de la entrevista del martes",
+            "does": "Descarga la grabación y la recorta con la transcripción."
+          },
+          {
+            "say": "Encuentra las reuniones en las que hablamos de la nueva función",
+            "does": "Busca en lo que se dijo y lista fechas y puntos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜会议",
+              "text": "按会上说过的话。"
+            },
+            {
+              "icon": "message",
+              "title": "文字稿",
+              "text": "每句都标了是谁。"
+            },
+            {
+              "icon": "audio",
+              "title": "录音",
+              "text": "下载下来接着剪。"
+            },
+            {
+              "icon": "list",
+              "title": "纪要",
+              "text": "重点和待办。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "By what was said."
+            },
+            {
+              "icon": "message",
+              "title": "Transcripts",
+              "text": "Each line has its speaker."
+            },
+            {
+              "icon": "audio",
+              "title": "The recording",
+              "text": "Download it and cut."
+            },
+            {
+              "icon": "list",
+              "title": "Notes",
+              "text": "Key points and tasks."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "話された言葉から。"
+            },
+            {
+              "icon": "message",
+              "title": "文字起こし",
+              "text": "一行ごとに話者付き。"
+            },
+            {
+              "icon": "audio",
+              "title": "録音",
+              "text": "ダウンロードして編集。"
+            },
+            {
+              "icon": "list",
+              "title": "メモ",
+              "text": "要点とやること。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "나눈 말로."
+            },
+            {
+              "icon": "message",
+              "title": "대본",
+              "text": "줄마다 화자 표시."
+            },
+            {
+              "icon": "audio",
+              "title": "녹음",
+              "text": "내려받아 편집."
+            },
+            {
+              "icon": "list",
+              "title": "메모",
+              "text": "핵심과 할 일."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Búsqueda",
+              "text": "Por lo que se dijo."
+            },
+            {
+              "icon": "message",
+              "title": "Transcripciones",
+              "text": "Cada frase con su hablante."
+            },
+            {
+              "icon": "audio",
+              "title": "La grabación",
+              "text": "Descárgala y corta."
+            },
+            {
+              "icon": "list",
+              "title": "Notas",
+              "text": "Puntos clave y tareas."
+            }
+          ]
+        }
+      },
+      "about": "searches the person's Krisp meetings and reads their notes, transcripts with speakers, action items and recording links; asks for reading alone (Krisp's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who record their calls in Krisp",
+        "zh-CN": "用 Krisp 录会议的团队",
+        "ja": "Krisp で通話を録るチーム",
+        "ko": "Krisp으로 통화를 녹음하는 팀",
+        "es": "Equipos que graban sus llamadas en Krisp"
+      },
+      "signIn": {
+        "scopes": [
+          "user::me::read",
+          "user::meetings:metadata::read",
+          "user::meetings:notes::read",
+          "user::meetings:transcripts::read",
+          "user::meetings::list",
+          "user::activities::list"
+        ]
+      },
+      "on": false
+    }
+  }
+}

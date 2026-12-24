@@ -140,7 +140,7 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
   const site = siteOf(provider);
   const kinds = SERVICE_VERBS;
   const paid = provider.signIn ? t('settings.providers.balanceNote').replaceAll('{name}', provider.name)
-    : provider.keyless ? t('settings.providers.keyless').replaceAll('{name}', provider.name)
+    : provider.keyless ? t(provider.noKey ? 'settings.providers.noKeyNeeded' : 'settings.providers.keyless').replaceAll('{name}', provider.name)
       : t('settings.providers.keyNote');
   return (
     <Card label={provider.name} onClose={onClose}>

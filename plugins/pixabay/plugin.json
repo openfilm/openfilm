@@ -78,6 +78,7 @@
           "billing": "https://pixabay.com/api/docs/",
           "pricing": "https://pixabay.com/api/docs/"
         },
+        "looks": true,
         "site": "pixabay.com"
       }
     }

@@ -412,34 +412,56 @@ export function textColorCss(read: (prop: string) => string | undefined, color: 
   return ownFill(read(TEXT_FILL)) ? { color, [TEXT_FILL]: 'currentcolor' } : { color };
 }
 
-/* ───────────── inner shadow: an inset box-shadow ───────────── */
+/* ───────────── a box's own shadows: box-shadow ───────────── */
 
-/** A shadow cast inside the box, over its fill (an inner shadow). */
+/** A shadow of a box: cast inside it, over its fill (`inset`: an inner shadow), or outside, behind it. */
 export type InnerShadow = { x: number; y: number; blur: number; spread: number; color: string };
 
 export const INNER_SHADOW_DEFAULT: InnerShadow = { x: 0, y: 4, blur: 12, spread: 0, color: '#00000066' };
 
-/** One `inset` box-shadow: undefined when there is none, null when it is anything else (several, or not inset). */
-export function innerShadowOf(boxShadow: string | undefined): InnerShadow | null | undefined {
+/** Each shadow of a `box-shadow` as written (`css`) and read (null: not in a way the controls can say). */
+function boxShadows(boxShadow: string | undefined): { inset: boolean; is: InnerShadow | null; css: string }[] {
   const s = (boxShadow ?? '').trim();
-  if (!s || s === 'none') return undefined;
+  if (!s || s === 'none') return [];
+  const list: string[] = [''];
   let depth = 0;
-  for (const ch of s) { if (ch === '(') depth += 1; else if (ch === ')') depth -= 1; else if (ch === ',' && depth === 0) return null; }
-  const parts = words(s);
-  if (!parts.some((w) => w.toLowerCase() === 'inset')) return null;
-  const lengths: number[] = [];
-  const color: string[] = [];
-  for (const w of parts) {
-    if (w.toLowerCase() === 'inset') continue;
-    const n = pxOf(w);
-    if (n != null) lengths.push(n); else color.push(w);
+  for (const ch of s) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) list.push(''); else list[list.length - 1] += ch;
   }
-  if (lengths.length < 2 || lengths.length > 4 || color.length > 1) return null;
-  return { x: lengths[0]!, y: lengths[1]!, blur: lengths[2] ?? 0, spread: lengths[3] ?? 0, color: color[0] ?? 'currentcolor' };
+  return list.map((css) => {
+    const parts = words(css.trim());
+    const lengths: number[] = [];
+    const color: string[] = [];
+    for (const w of parts) {
+      if (w.toLowerCase() === 'inset') continue;
+      const n = pxOf(w);
+      if (n != null) lengths.push(n); else color.push(w);
+    }
+    const readable = lengths.length >= 2 && lengths.length <= 4 && color.length <= 1;
+    return {
+      inset: parts.some((w) => w.toLowerCase() === 'inset'), css: css.trim(),
+      is: readable ? { x: lengths[0]!, y: lengths[1]!, blur: lengths[2] ?? 0, spread: lengths[3] ?? 0, color: color[0] ?? 'currentcolor' } : null,
+    };
+  });
 }
 
-export function innerShadowCss(s: InnerShadow | null): string | null {
-  return s ? `inset ${round(s.x, 1)}px ${round(s.y, 1)}px ${round(Math.max(0, s.blur), 1)}px ${round(s.spread, 1)}px ${s.color}` : null;
+/** The one shadow cast inside, or outside: undefined when there is none, null when there are several or it cannot be read. */
+function oneBoxShadow(boxShadow: string | undefined, inset: boolean): InnerShadow | null | undefined {
+  const found = boxShadows(boxShadow).filter((s) => s.inset === inset);
+  return found.length > 1 ? null : found[0]?.is;
+}
+export const innerShadowOf = (boxShadow: string | undefined) => oneBoxShadow(boxShadow, true);
+export const outerShadowOf = (boxShadow: string | undefined) => oneBoxShadow(boxShadow, false);
+
+/** The `box-shadow` with what is cast inside (or outside) set to `shadow`, or taken out (null); the other side kept. Null: none left. */
+export function withBoxShadow(boxShadow: string | undefined, side: 'inner' | 'outer', shadow: InnerShadow | null): string | null {
+  const inset = side === 'inner';
+  const kept = boxShadows(boxShadow).filter((s) => s.inset !== inset).map((s) => s.css);
+  const own = shadow
+    ? [`${inset ? 'inset ' : ''}${round(shadow.x, 1)}px ${round(shadow.y, 1)}px ${round(Math.max(0, shadow.blur), 1)}px ${round(shadow.spread, 1)}px ${shadow.color}`] : [];
+  return (inset ? [...own, ...kept] : [...kept, ...own]).join(', ') || null;
 }
 
 /* ───────────── background blur: backdrop-filter ───────────── */

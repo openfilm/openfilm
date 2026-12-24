@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { createExports } from './exports.mjs';
-import { JIANYING_DRAFT_PATH } from './jianying.mjs';
+import { JIANYING_DRAFT_PATH, draftFile } from './jianying.mjs';
 import { planNleTimeline, probeSource } from './nle.mjs';
 
 const haveFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -81,7 +81,7 @@ test('a 剪映 draft of a Matroska clip carries its H.264 and AAC as they are, a
   assert.ok(progress.some(n => n > 0.9 && n < 0.98), 'FFmpeg reports media time before the file is complete');
   assert.ok(progress.every((n, i) => !i || n >= progress[i - 1]), 'the draft progress never goes backwards');
   const folder = dirname(state.out);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const material = info.materials.videos.find((m) => m.path.endsWith('rec.mp4'));
   assert.ok(material, info.materials.videos.map((m) => m.path).join(', '));
   assert.deepEqual(readdirSync(join(folder, dirname(material.path.replace(JIANYING_DRAFT_PATH + '/', '')))).filter((n) => n.endsWith('.mov')), [], 'no ProRes copy');

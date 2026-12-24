@@ -159,9 +159,6 @@ export const ja: Words = {
     previewFailed: 'このファイルを読み込めませんでした',
   },
   composer: {
-    contextFull: 'この会話は長くなっています。新しい会話のほうがうまくいきます。',
-    contextFullNew: '新しい会話',
-    contextFullNever: 'このセッションでは表示しない',
     agentLoading: '読み込み中…',
     agentNone: 'エージェント',
     agentNoneShown: 'チャットで使えるエージェントがオンになっていません。',
@@ -356,6 +353,8 @@ export const ja: Words = {
     communityNote: 'プラグイン・スキル・素材を追加',
     libraryNote: '素材を読み込み、テンプレートや音楽を探す',
     title: '何を作りますか？',
+    plainTitle: '何を作りますか？どこを変えますか？',
+    plainSubtitle: 'ひとことで伝えてください。できあがると、となりで再生されます。',
   },
   turnAsk: {
     collapse: '折りたたむ',

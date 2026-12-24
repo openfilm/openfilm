@@ -224,7 +224,7 @@ test('a voice changed: the part sent as 16 kHz PCM, the voice that comes back as
   assert.equal(call.url.searchParams.get('output_format'), 'pcm_24000');
   assert.equal(call.headers['xi-api-key'], KEY);
   const sent = await form(call);
-  assert.equal(sent.get('model_id'), 'eleven_multilingual_sts_v2');
+  assert.equal(sent.get('model_id'), 'eleven_voice_changer_v2');
   assert.equal(sent.get('file_format'), 'pcm_s16le_16');
   assert.equal((await sent.get('audio').arrayBuffer()).byteLength, 2 * 16000 * 2, 'the samples alone, no header');
   const [file] = result.files;
@@ -235,8 +235,19 @@ test('a voice changed: the part sent as 16 kHz PCM, the voice that comes back as
   /* two seconds at 24 kHz, and 20 ms of silence after: its clip never asks past its end */
   assert.equal(bytes.readUInt32LE(40), (2 * 24000 + 480) * 2);
   assert.equal(result.index[0].dur, 2.02);
-  assert.deepEqual(result.index[0].from, { mode: 'sts', src: 'assets/talk.mp4', from: 12, to: 14, voice: 'voice 1', provider: 'elevenlabs', model: 'eleven_multilingual_sts_v2' });
-  assert.deepEqual(result.receipt, { provider: 'elevenlabs', model: 'eleven_multilingual_sts_v2', src: 'assets/audio/vo/talk-river.wav', dur: 2.02, voice: 'voice 1', of: 'assets/talk.mp4' });
+  assert.deepEqual(result.index[0].from, { mode: 'sts', src: 'assets/talk.mp4', from: 12, to: 14, voice: 'voice 1', provider: 'elevenlabs', model: 'eleven_voice_changer_v2' });
+  assert.deepEqual(result.receipt, { provider: 'elevenlabs', model: 'eleven_voice_changer_v2', src: 'assets/audio/vo/talk-river.wav', dur: 2.02, voice: 'voice 1', of: 'assets/talk.mp4' });
+});
+
+test('a voice changer refusal says why: copyrighted music in its own words, a wrong voice as before', async () => {
+  const files = { 'assets/talk.mp4': speech(2) };
+  reply = () => [400, { detail: { status: 'copyrighted_material_detected', message: 'Copyrighted material detected.' } }];
+  await assert.rejects(elevenlabs.run('sts', { out: 'x', src: 'assets/talk.mp4', voice: 'voice 1' }, ctx(files)),
+    (e) => /^ElevenLabs found copyrighted music in assets\/talk\.mp4 and did not change the voice\./.test(e.message) && e.status === 400);
+  reply = () => [400, { detail: { status: 'invalid_uid', message: 'Invalid voice id.' } }];
+  await assert.rejects(elevenlabs.run('sts', { out: 'x', src: 'assets/talk.mp4', voice: 'voice 1' }, ctx(files)), /ElevenLabs answered 400: Invalid voice id\. Choose an ElevenLabs voice/);
+  reply = () => [404, { detail: { status: 'voice_not_found', message: "A voice with voice_id 'voice 1' was not found." } }];
+  await assert.rejects(elevenlabs.run('sts', { out: 'x', src: 'assets/talk.mp4', voice: 'voice 1' }, ctx(files)), /Choose an ElevenLabs voice/);
 });
 
 test('a recording longer than five minutes goes in pieces cut where it is quiet, each fitted, together as long as it', async () => {

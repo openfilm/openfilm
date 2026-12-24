@@ -73,8 +73,8 @@ export const StickToBottomContext = React.createContext<StickToBottom | null>(nu
  *
  * A hold, never extra room. The turn used to be given at least the whole viewport, so every message sent went to
  * the top of the view with the conversation gone above it and an empty screen below. Now a message sent goes
- * under the last one, as in Claude's and Codex's apps, and the view moves only as far as the new lines need
- * (River, 2026-12-10: messages are not pushed to the top on every send).
+ * under the last one, and the view moves only as far as the new lines need (River, 2026-12-10: messages are not pushed
+ * to the top on every send).
  */
 export function useLiveTurnHold(
   pinIfFollowing: () => void,

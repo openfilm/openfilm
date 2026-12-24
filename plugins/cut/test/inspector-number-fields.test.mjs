@@ -81,17 +81,19 @@ async function withPicture(name, run) {
   }
 }
 
-test('selecting a still delays its grade read until the Adjust tab opens', { timeout: 120_000 }, async () => {
+test('selecting a still delays its grade read until the Color tab opens', { timeout: 120_000 }, async () => {
   await withPicture('Deferred grade', async ({ page, gradeReads }) => {
     const inspector = page.locator('[data-film-inspector]');
-    const adjust = inspector.locator('[role="tab"][id$="-adjust"]');
-    await adjust.waitFor();
+    const color = inspector.locator('[role="tab"][id$="-color"]');
+    await color.waitFor();
     assert.equal(gradeReads.length, 0);
-    await adjust.click();
+    await color.click();
+    await inspector.locator('[role="tab"][id$="-color-basic"]').click();
     await inspector.locator('[data-section="adjust"] input[type="range"]:enabled').first().waitFor();
     assert.equal(gradeReads.length, 1);
-    await inspector.locator('[role="tab"][id$="-properties"]').click();
-    await adjust.click();
+    await inspector.locator('[role="tab"][id$="-picture"]').click();
+    await color.click();
+    await inspector.locator('[role="tab"][id$="-color-basic"]').click();
     await inspector.locator('[data-section="adjust"] input[type="range"]:enabled').first().waitFor();
     assert.equal(gradeReads.length, 1);
   });
@@ -101,23 +103,27 @@ test('makeup shades start at a visible strength, undo together and keep the cust
   await withPicture('Makeup colors', async ({ page }) => {
     // Exercise the controls without downloading or running a face model.
     await page.route('**/__film/vision/**', route => route.abort());
-    await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Effects', exact: true }).click();
-    const beauty = page.locator('[data-section="beauty"]');
-    await beauty.getByRole('switch', { name: 'Retouch faces' }).click();
+    await page.locator('[data-inspector-pages]').getByRole('tab', { name: 'Retouch', exact: true }).click();
+    const beauty = page.locator('[data-section="beauty-adjust"]');
+    for (const name of ['Skin', 'Makeup']) await beauty.locator('button[aria-expanded="false"]').filter({ hasText: name }).first().click();
     const amount = name => beauty.getByRole('slider', { name, exact: true });
     const colors = name => beauty.getByRole('group', { name, exact: true });
-    assert.ok(await beauty.getByText('Less shine', { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.ok(await beauty.getByText('Reduce shine', { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth));
     const lip = colors('Lip color');
     const coral = lip.getByRole('button', { name: 'Coral' });
+    /* any other color: there once the makeup is on */
+    const custom = beauty.getByRole('textbox', { name: 'Lip color' });
     assert.equal(await amount('Lip tint').inputValue(), '0');
+    assert.equal(await custom.count(), 0);
     await coral.press('Enter');
     await lip.getByRole('button', { name: 'Coral', pressed: true }).waitFor();
     assert.equal(await amount('Lip tint').inputValue(), '45');
     assert.equal(await amount('Blush').inputValue(), '0');
+    assert.equal(await custom.inputValue(), 'DC604C');
     await page.keyboard.press('ControlOrMeta+z');
     await lip.getByRole('button', { name: 'Coral', pressed: false }).waitFor();
     assert.equal(await amount('Lip tint').inputValue(), '0');
-    assert.equal(await lip.getByRole('textbox').inputValue(), 'A62138');
+    await custom.waitFor({ state: 'detached' });
     for (const [name, group, shade, strength] of [
       ['Blush', 'Blush color', 'Peach', '30'],
       ['Eye shadow', 'Eye shadow color', 'Bronze', '25'],
@@ -132,7 +138,6 @@ test('makeup shades start at a visible strength, undo together and keep the cust
     await coral.click();
     await lip.getByRole('button', { name: 'Coral', pressed: true }).waitFor();
     assert.equal(await amount('Lip tint').inputValue(), '100', 'a shade preserves a manually set amount');
-    const custom = lip.getByRole('textbox');
     await custom.fill('9e2d48');
     await custom.press('Enter');
     await lip.getByRole('button', { name: 'Coral', pressed: false }).waitFor();
@@ -156,7 +161,7 @@ test('a number field at a negative value: arrows and a drag step from it, a type
     await placed(-298, 'two arrows up from -300');
 
     /* the mark at the field's left, dragged 30 px to the right: five steps of 6 px */
-    const mark = await x.locator('xpath=preceding-sibling::span[1]').boundingBox();
+    const mark = await x.locator('xpath=ancestor::div[1]/span[1]').boundingBox();
     const from = { x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 };
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();

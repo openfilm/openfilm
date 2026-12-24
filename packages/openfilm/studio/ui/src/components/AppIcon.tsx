@@ -1,5 +1,5 @@
 /**
- * An app icon, as every plugin and skill has one, drawn as iOS draws an app's: the square picture its folder brings
+ * An app icon, as every plugin and skill has one: the square picture its folder brings
  * (icon.svg, icon.png or icon.webp at its root, full bleed, as an app icon is made: openfilm/src/skills.mjs appIconIn)
  * in the continuous rounded square every icon shares, with a hairline round it. One that brings none, or whose
  * picture does not load, has its kind's default (assets/app-icons); one still to come may show its own mark on that
@@ -14,8 +14,9 @@ export type AppKind = 'plugin' | 'skill';
 
 const DEFAULTS: Record<AppKind, string> = { plugin: pluginIcon, skill: skillIcon };
 
-/** The rounded square every icon is drawn in: a continuous (squircle) corner, as iOS's, where the browser draws one. */
-const shape = (size: number): React.CSSProperties => ({ borderRadius: Math.round(size * 0.3), cornerShape: 'squircle' } as React.CSSProperties);
+/** The rounded square every icon is drawn in: a continuous (squircle) corner, where the browser draws one. How far it goes
+ *  round (--icon-corner) is said by a page that shows icons large, else it is this. */
+const shape = (size: number): React.CSSProperties => ({ borderRadius: `var(--icon-corner, ${Math.round(size * 0.3)}px)`, cornerShape: 'squircle' } as React.CSSProperties);
 
 export function AppIcon({ src, kind, size = 40, mark: Mark, className = '' }: {
   /** its picture (none: the default for its kind) */

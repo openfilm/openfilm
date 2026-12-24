@@ -52,12 +52,19 @@ export function useOwnPacks(kind?: string): OwnPack[] {
   return React.useMemo(() => (packs ?? []).filter((p) => !kind || p.kind === kind), [kind, packs, revision]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/** The person's packs, asked outside a component: read first when nothing has read them yet. */
+export async function ownPacksNow(): Promise<readonly OwnPack[]> {
+  if (!packs) { readAt = -1; await read(0); }
+  return packs ?? [];
+}
 /** Whether the person's packs have been read yet (before, none is no answer). */
 export const ownPacksKnown = () => packs !== null;
 /** A pack's name in the person's language. */
 export const packTitle = (pack: OwnPack, lang: string) => pack.name[lang] || pack.name.en || pack.id;
 /** Whether a place of the library is a pack of one's own, or in one. */
 export const inOwnPacks = (path: string) => path === OWN_PACKS || path.startsWith(`${OWN_PACKS}/`);
+/** The kind of the pack a file is in; none for one that is in no pack, or while the packs have not been read. */
+export const packKindOf = (path: string): string | undefined => packs?.find((pack) => path.startsWith(`${pack.path}/`))?.kind;
 /** The same, by a path from the library's top (as a listing names its folders: no `saved/`). */
 export const inOwnPacksRel = (rel: string) => inOwnPacks(`${SAVED}/${rel}`);
 

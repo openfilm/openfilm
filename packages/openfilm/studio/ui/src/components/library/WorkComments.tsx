@@ -1,12 +1,11 @@
 /**
- * What people said about a work (a film, a plugin, a skill, a pack), as YouTube's comments are, to the same design
- * (River, 2026-12-02): "N Comments" and Sort by (Top comments, Newest first); the person's
- * picture at 40 and "Add a comment…" on one underlined line, which opens into the box (library/CommentBox in YouTube's
- * form: emoji and Aa, Cancel and Comment); then each comment: its author's picture at 40, @name (in a grey pill when it
- * is the work's maker's) and when, its words (Markdown, as a post's comments; four lines, then Read more), like with
- * how many, Reply, and ⋮ at its right on pointing (translate, delete one's own, report another's). Its answers wait
- * behind "▾ n replies", one level under it as YouTube's: oldest first, pictures at 24; answering an answer answers the
- * comment, the name answered written first (@name), ten shown, then Show more replies.
+ * What people said about a work (a film, a plugin, a skill, a pack; River, 2026-12-02): "N Comments" and Sort by (Top
+ * comments, Newest first); the person's picture at 40 and "Add a comment…" on one underlined line, which opens into
+ * the box (library/CommentBox on a line: emoji and Aa, Cancel and Comment); then each comment: its author's picture at
+ * 40, @name (in a grey pill when it is the work's maker's) and when, its words (Markdown, as a post's comments; four
+ * lines, then Read more), like with how many, Reply, and ⋮ at its right on pointing (translate, delete one's own,
+ * report another's). Its answers wait behind "▾ n replies", one level under it: oldest first, pictures at 24;
+ * answering an answer answers the comment, the name answered written first (@name), ten shown, then Show more replies.
  *
  * The words, emoji and formatting are a post's comments' (library/PostComments): the Community keeps every comment's
  * words as Markdown, whatever it is about. Writing needs the person signed in with a Community name; pressed without,
@@ -34,11 +33,11 @@ import styles from './WorkComments.module.css';
 
 type CommentSort = 'top' | 'new';
 const SORTS: readonly CommentSort[] = ['top', 'new'];
-/** Answers shown at a time once opened, as YouTube's (then Show more replies). */
+/** Answers shown at a time once opened (then Show more replies). */
 const REPLIES_AT_ONCE = 10;
 
 const at = (c: CommunityComment) => Date.parse(c.createdAt) || 0;
-/* every answer under a comment, theirs too, oldest first: YouTube's one level (a deeper answer of before joins it) */
+/* every answer under a comment, theirs too, oldest first: one level (a deeper answer of before joins it) */
 const answersOf = (c: CommunityComment): CommunityComment[] => {
   const all: CommunityComment[] = [];
   const walk = (list: readonly CommunityComment[]) => { for (const r of list) { all.push(r); walk(r.replies ?? []); } };
@@ -62,7 +61,7 @@ interface ItemProps {
   onTranslate: (c: CommunityComment, original?: boolean) => void;
 }
 
-/** A comment's words as they read: four lines, then Read more (and Show less once open), as YouTube's. */
+/** A comment's words as they read: four lines, then Read more (and Show less once open). */
 function Said({ text }: { text: string }) {
   const t = useT();
   const box = React.useRef<HTMLDivElement>(null);
@@ -193,7 +192,7 @@ function Thread(p: Omit<ItemProps, 'onReply' | 'answer'> & { onPost: (body: stri
 }
 
 /**
- * A work's comments. `op`: the work's maker (their @name in a grey pill, as YouTube's channel owner). `inTab`: under
+ * A work's comments. `op`: the work's maker (their @name in a grey pill). `inTab`: under
  * a work page's Comments tab, which names and counts them: Sort by alone over the box.
  */
 export function CommentsSection({ entry, op = '', inTab = false }: { entry: string; op?: string; inTab?: boolean }) {

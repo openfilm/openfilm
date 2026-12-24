@@ -26,6 +26,9 @@ const modulesOf = (/** @type {string} */ id) => readdirSync(join(PLUGINS, id)).f
 const code = (/** @type {string} */ file) => readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const IMPORT = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s+['"]([^'"]+)['"]/g;
 
+/** The services that take no key at all: public collections. */
+const OPEN = new Set(['wikimedia-commons', 'nasa', 'internet-archive']);
+
 test('the services are the ones OpenFilm brings, each a plugin of its own, its code its <id>.mjs', () => {
   assert.deepEqual(services, [...OFFICIAL_SERVICES].sort());
   for (const id of services) assert.ok(modulesOf(id).includes(`${id}.mjs`), id);
@@ -82,7 +85,9 @@ test('each service says where its key goes, and holds a pasted key to its rules'
   for (const id of services) {
     const provider = (await import(pathToFileURL(join(PLUGINS, id, `${id}.mjs`)).href)).default;
     assert.equal(provider.id, id);
-    assert.ok(Array.isArray(provider.key?.hosts) && provider.key.hosts.length, `${id}: key.hosts`);
+    /* one open to everyone takes no key, so names no host for one, and no variable it may be read from */
+    if (OPEN.has(id)) assert.deepEqual([provider.key, provider.keyless, provider.env, provider.keysUrl], [{ hosts: [] }, true, '', ''], id);
+    else assert.ok(Array.isArray(provider.key?.hosts) && provider.key.hosts.length, `${id}: key.hosts`);
     for (const host of provider.key.hosts) assert.match(host, /^(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, `${id}: ${host}`);
     for (const name of provider.key.urls ?? []) assert.match(name, /^OPENFILM_[A-Z0-9_]+_URL$/, `${id}: ${name}`);
     assert.equal(typeof provider.checkKey, 'function', `${id}: checkKey`);

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "qiantu",
+  "description": "Pictures and templates from 58pic (Qiantu): the agent searches its licensed library, and can make pictures and clips on your points.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/qiantu",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 127,
+      "icon": "plug",
+      "title": {
+        "en": "58pic",
+        "zh-CN": "千图",
+        "ja": "58pic",
+        "ko": "58pic",
+        "es": "58pic"
+      },
+      "summary": {
+        "en": "Pictures and templates from 58pic (Qiantu): the agent searches its licensed library, and can make pictures and clips on your points.",
+        "zh-CN": "用千图找素材、出图：智能体在千图的正版素材库里搜图片、插画和模板，也能用你的点数生成图片和视频。",
+        "ja": "58pic（千图）の素材：正規ライセンスの画像・イラスト・テンプレートを探し、あなたのポイントで画像や動画も作れます。",
+        "ko": "58pic 자료: 정식 라이선스의 이미지, 일러스트, 템플릿을 찾고, 내 포인트로 이미지와 영상도 만듭니다.",
+        "es": "Imágenes y plantillas de 58pic (Qiantu): el agente busca en su biblioteca con licencia y puede crear imágenes y clips con tus puntos."
+      },
+      "details": {
+        "en": "When to use it: you have a 58pic account and need pictures or templates in a Chinese style, such as for festivals and campaigns.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a few Chinese-style Mid-Autumn illustrations on 58pic for the opening\". Downloading and generating use your 58pic points; the agent asks you before it does either.",
+        "zh-CN": "什么时候用：你用千图的素材，比如节日、国风、电商活动这类图。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在千图找几张国风的中秋插画，做片头背景」。下载和生成会用你的千图点数；智能体做这些之前会先问你。",
+        "ja": "使うとき：58pic のアカウントがあり、中国の祝日やキャンペーン向けの画像やテンプレートが必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「58pic で中秋節の中国風イラストを何枚か探して、オープニングの背景に」。ダウンロードと生成にはあなたの 58pic のポイントを使います。その前には確認されます。",
+        "ko": "언제: 58pic 계정이 있고 중국 명절이나 행사에 맞는 이미지와 템플릿이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"58pic에서 중국풍 추석 일러스트를 몇 장 찾아 인트로 배경으로 써 줘\". 다운로드와 생성에는 내 58pic 포인트가 쓰입니다. 그 전에 먼저 묻습니다.",
+        "es": "Cuándo: tienes una cuenta de 58pic y necesitas imágenes o plantillas de estilo chino, por ejemplo para fiestas y campañas.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en 58pic unas ilustraciones chinas de la Fiesta del Medio Otoño para la apertura». Descargar y generar gasta tus puntos de 58pic; el agente te pregunta antes de hacerlo."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在千图找几张国风的中秋插画，做片头背景",
+            "does": "在素材库里搜，给你看几张来挑，选中的再下载。"
+          },
+          {
+            "say": "这张千图的素材能商用吗？",
+            "does": "查它的商用授权状态，告诉你能怎么用。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find a few Chinese-style Mid-Autumn illustrations on 58pic for the opening",
+            "does": "Searches the library, shows you a few, and downloads the one you pick."
+          },
+          {
+            "say": "Can I use this 58pic picture commercially?",
+            "does": "Checks its commercial licence and tells you how it may be used."
+          }
+        ],
+        "ja": [
+          {
+            "say": "58pic で中秋節の中国風イラストを何枚か探して、オープニングの背景に",
+            "does": "素材を検索して何枚か見せ、選んだものをダウンロードします。"
+          },
+          {
+            "say": "この 58pic の素材は商用利用できる？",
+            "does": "商用ライセンスを調べ、使い方を伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "58pic에서 중국풍 추석 일러스트를 몇 장 찾아 인트로 배경으로 써 줘",
+            "does": "자료를 검색해 몇 장 보여 주고, 고른 것을 내려받습니다."
+          },
+          {
+            "say": "이 58pic 자료를 상업적으로 써도 돼?",
+            "does": "상업 라이선스를 확인해 어떻게 쓸 수 있는지 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca en 58pic unas ilustraciones chinas de la Fiesta del Medio Otoño para la apertura",
+            "does": "Busca en la biblioteca, te enseña algunas y descarga la que elijas."
+          },
+          {
+            "say": "¿Puedo usar comercialmente esta imagen de 58pic?",
+            "does": "Consulta su licencia comercial y te dice cómo se puede usar."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "正版素材",
+              "text": "图片、插画、模板都能搜。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "生成画面",
+              "text": "文字生成图片和视频。"
+            },
+            {
+              "icon": "copy",
+              "title": "做同款",
+              "text": "照着喜欢的那张再做一张。"
+            },
+            {
+              "icon": "eye",
+              "title": "商用授权",
+              "text": "用之前先查清楚。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Licensed stock",
+              "text": "Photos, illustrations, templates."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Generate",
+              "text": "Pictures and clips from words."
+            },
+            {
+              "icon": "copy",
+              "title": "In the same style",
+              "text": "Make another like the one you like."
+            },
+            {
+              "icon": "eye",
+              "title": "Licence check",
+              "text": "Know before you use it."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "正規素材",
+              "text": "写真、イラスト、テンプレート。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "生成",
+              "text": "言葉から画像と動画。"
+            },
+            {
+              "icon": "copy",
+              "title": "同じ作風で",
+              "text": "気に入った 1 枚に似せて。"
+            },
+            {
+              "icon": "eye",
+              "title": "ライセンス確認",
+              "text": "使う前に確かめる。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "정식 자료",
+              "text": "사진, 일러스트, 템플릿."
+            },
+            {
+              "icon": "sparkles",
+              "title": "생성",
+              "text": "글로 이미지와 영상 만들기."
+            },
+            {
+              "icon": "copy",
+              "title": "같은 스타일로",
+              "text": "마음에 든 것처럼 하나 더."
+            },
+            {
+              "icon": "eye",
+              "title": "라이선스 확인",
+              "text": "쓰기 전에 확인."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Con licencia",
+              "text": "Fotos, ilustraciones, plantillas."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Generar",
+              "text": "Imágenes y clips con palabras."
+            },
+            {
+              "icon": "copy",
+              "title": "Del mismo estilo",
+              "text": "Otra como la que te gusta."
+            },
+            {
+              "icon": "eye",
+              "title": "Licencia",
+              "text": "Consúltala antes de usarla."
+            }
+          ]
+        }
+      },
+      "about": "searches 58pic's (千图) licensed pictures and templates, checks licences, downloads, and makes pictures and clips on the person's points (58pic's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who use 58pic's stock",
+        "zh-CN": "用千图素材的创作者",
+        "ja": "58pic の素材を使うクリエイター",
+        "ko": "58pic 자료를 쓰는 크리에이터",
+        "es": "Creadores que usan el banco de 58pic"
+      },
+      "on": false
+    }
+  }
+}

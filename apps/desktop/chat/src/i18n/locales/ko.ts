@@ -155,9 +155,6 @@ export const ko: Words = {
     previewFailed: '이 파일을 읽을 수 없습니다',
   },
   composer: {
-    contextFull: '대화가 길어졌습니다. 새 대화를 시작하면 더 잘 됩니다.',
-    contextFullNew: '새 대화',
-    contextFullNever: '이 세션에서 다시 보지 않음',
     agentLoading: '불러오는 중…',
     agentNone: '에이전트',
     agentNoneShown: '채팅에 켜 둔 에이전트가 없습니다.',
@@ -352,6 +349,8 @@ export const ko: Words = {
     communityNote: '플러그인, 스킬, 소재 추가',
     libraryNote: '소재 가져오기, 템플릿·음악·효과 찾기',
     title: '무엇을 만들고 싶으세요?',
+    plainTitle: '무엇을 만들까요? 어디를 바꿀까요?',
+    plainSubtitle: '한 문장으로 말해 주세요. 완성되면 바로 옆에서 재생돼요.',
   },
   turnAsk: {
     collapse: '접기',

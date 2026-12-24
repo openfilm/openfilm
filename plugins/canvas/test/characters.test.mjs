@@ -46,6 +46,12 @@ test('a character is kept with its pictures, put on any project, renamed and mov
   assert.equal(JSON.parse((await call('PATCH', [kept.id], { kind: 'robot' })).body).character.kind, 'person');
   assert.equal((await saveCharacter(a, { name: 'Lamp', kind: 'place', pictures: [{ role: 'face', path: 'assets/image/mia.png' }] })).kind, 'place');
   for (const c of await listCharacters()) if (c.name === 'Lamp') await call('DELETE', [c.id]);
+  /* what the Library says of one besides (its voice) is written back as it was */
+  const record = join(scratch, 'home', 'canvas-characters', kept.id, 'character.json');
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, 'utf8')), real: true, voice: { key: 'my:abc', name: 'Mine' } }));
+  await call('PATCH', [kept.id], { about: 'blue coat' });
+  const { about, real, voice } = JSON.parse(readFileSync(record, 'utf8'));
+  assert.deepEqual({ about, real, voice }, { about: 'blue coat', real: true, voice: { key: 'my:abc', name: 'Mine' } });
   await call('DELETE', [kept.id]);
   assert.deepEqual(await listCharacters(), []);
   assert.ok(existsSync(join(scratch, 'trash', kept.id)));

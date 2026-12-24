@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { nleRate, planNleTimeline } from './nle.mjs';
-import { draftsRoot, jianyingDraft } from './jianying.mjs';
+import { draftFile, draftsRoot, jianyingDraft } from './jianying.mjs';
 
 const facts = { w: 960, h: 540, duration: 10, hasVideo: true, hasAudio: true, channels: 2, sampleRate: 48000 };
 const sound = { duration: 20, hasVideo: false, hasAudio: true, channels: 2, sampleRate: 48000 };
@@ -40,6 +40,14 @@ test('a 剪映 draft: microseconds edge by edge, the plan\'s tracks, bottom firs
   assert.equal(meta.draft_root_path, '/drafts');
   assert.equal(meta.draft_id, info.id);
   assert.equal(meta.tm_duration, 6_000_000);
+});
+
+test('a draft is one file, named as the app on this computer saves it', () => {
+  /* the app saves its edits over that one and leaves another as exported: 剪映 on Windows brought a draft back from
+     a plain draft_info.json beside its own draft_content.json after a restart, its cutout and new name gone */
+  assert.equal(draftFile('win32'), 'draft_content.json');
+  assert.equal(draftFile('darwin'), 'draft_info.json');
+  assert.equal(draftFile(), process.platform === 'win32' ? 'draft_content.json' : 'draft_info.json');
 });
 
 test('draft footage and its sound preserve the subframe source trim at the first target frame', () => {

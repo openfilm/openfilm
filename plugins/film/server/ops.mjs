@@ -99,6 +99,10 @@ function applyTrackLayout(value, { at, from, to }) {
 /** The colors a clip is labelled with on the timeline (`data-label`; src/lib/timeline-layout.ts CLIP_LABELS, #574). */
 const CLIP_LABELS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
 
+/** A stage's largest side and most pixels (the editor's lib/canvas-fit.ts CANVAS_SIDE and CANVAS_AREA_MAX). */
+const STAGE_SIDE_MAX = 16384;
+const STAGE_AREA_MAX = 8192 * 8192;
+
 /** Fields a person sets from Studio, by kind of clip (the rest of a clip is the agent's to write). */
 const SETTABLE = new Set(['at', 'time', 'box', 'size', 'volume', 'speed', 'reverse', 'overrides', 'src']);
 
@@ -277,8 +281,11 @@ export function applyOps(value, ops) {
         break;
       }
       case 'stage': {
-        /* the canvas's size (a new film's shape, picked before anything is placed on it) */
-        if (!(Number.isInteger(op.w) && Number.isInteger(op.h) && op.w > 0 && op.h > 0 && op.w <= 8192 && op.h <= 8192)) throw new EditError('a stage is whole pixels, up to 8192', 'invalid');
+        /* the canvas's size (a new film's shape, picked before anything is placed on it): a side up to 16384, for a wall
+           of screens (10800 × 1080), and no more pixels than an 8192 square's (the editor's lib/canvas-fit.ts) */
+        if (!(Number.isInteger(op.w) && Number.isInteger(op.h) && op.w > 0 && op.h > 0 && op.w <= STAGE_SIDE_MAX && op.h <= STAGE_SIDE_MAX && op.w * op.h <= STAGE_AREA_MAX)) {
+          throw new EditError(`a stage is whole pixels, a side up to ${STAGE_SIDE_MAX} and no more than ${STAGE_AREA_MAX} in all (8192 × 8192)`, 'invalid');
+        }
         value.stage = { ...value.stage, w: op.w, h: op.h };
         break;
       }

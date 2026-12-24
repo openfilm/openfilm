@@ -1,5 +1,5 @@
 /**
- * Blocks chosen as blocks, as Notion's are: Esc chooses the block being written in, and a box drawn from beside the
+ * Blocks chosen as blocks: Esc chooses the block being written in, and a box drawn from beside the
  * blocks chooses every block it crosses (`startMarquee`); the blocks chosen are tinted. Then ↑ ↓ choose the one before
  * or after, Shift with them grows or shrinks the choice, Enter writes at the end of the last, Backspace or Delete take
  * them away, ⌘D puts a copy of them under them (and of the block being written in, with nothing chosen), ⌘A chooses

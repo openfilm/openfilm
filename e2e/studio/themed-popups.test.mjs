@@ -159,16 +159,17 @@ test('Studio popups use the same themed controls on Windows and Mac browser prof
       const page = await newPage('Win32', 'dark', videoProject.id);
       try {
         await page.locator('[data-block-kind="video"]').first().click({ position: { x: 20, y: 10 } });
-        await page.getByRole('tab', { name: 'Effects', exact: true }).click();
-        const swatch = page.getByRole('button', { name: 'Background color', exact: true });
+        await page.getByRole('tab', { name: 'Picture', exact: true }).click();
+        await page.getByRole('tab', { name: 'Cutout', exact: true }).click();
+        const swatch = page.getByRole('button', { name: 'Key color', exact: true });
         await swatch.click();
         const picker = page.locator('[data-color-picker]');
         await picker.waitFor();
         const bounds = await picker.boundingBox();
         assert.ok(bounds.x >= 12 && bounds.x + bounds.width <= 1488 && bounds.y >= 12 && bounds.y + bounds.height <= 938);
         assert.equal(await page.locator('input[type="color"]').count(), 0);
-        assert.equal(await picker.getByRole('textbox', { name: 'Background color opacity', exact: true }).count(), 0);
-        await picker.getByRole('textbox', { name: 'Background color hex', exact: true }).fill('00AAFF');
+        assert.equal(await picker.getByRole('textbox', { name: 'Key color opacity', exact: true }).count(), 0);
+        await picker.getByRole('textbox', { name: 'Key color hex', exact: true }).fill('00AAFF');
         await page.keyboard.press('Enter');
         await page.waitForFunction(async id => /00aaff/i.test(await (await fetch(`/api/projects/${id}`)).text()), videoProject.id);
         if (process.env.OPENFILM_TEST_ARTIFACTS) await page.screenshot({ path: join(process.env.OPENFILM_TEST_ARTIFACTS, 'color-picker-windows.png') });

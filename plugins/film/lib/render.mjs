@@ -11,8 +11,8 @@ import { BrowserMemoryError, memoryError } from 'openfilm/kernel/browser-memory'
 import { warmWindowsStorage } from 'openfilm/kernel/media-tools';
 import { pageRead } from './page-read.mjs';
 import { repeatMedia } from './repeat-media.mjs';
-import { encoderWait, FootageDecodeError, RepeatedEncoderStall } from './encoder-wait.mjs';
-import { drawingOf, FilmPage, GraphicsStuck, graphicsStuck, launch, measuredPages, PagePlanningTimeout, SOFTWARE_GL, watchPagePlanning } from './host.mjs';
+import { encodeGraph, encoderWait, FootageDecodeError, RepeatedEncoderStall } from './encoder-wait.mjs';
+import { drawingOf, FilmPage, GraphicsStuck, graphicsStuck, launch, measuredPages, observeCanvas, PagePlanningTimeout, SOFTWARE_GL, watchPagePlanning } from './host.mjs';
 import { windowsCommitAvailable } from './windows-memory.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
 import { asIsCopies, browserCopies, canPrepareAhead, cameraCaptureFrames, cameraCompositionCopies, RawPlaybackError, gradedCopies, gradeKey, gradeRange, lateMatrixCopy, partialCopy, playedAsIs, preparePreviewMatrix, readyPreviewMatrix, sweepSeek } from 'openfilm/kernel/seekable';
@@ -129,6 +129,13 @@ function moved(from, to) {
 
 /** The encoder a format's picture options name. @param {string[] | undefined} video */
 const encoderOf = (video = []) => video[video.indexOf('-c:v') + 1] ?? 'ffmpeg';
+
+/** Studio can also request a software Main 10 session with the VideoToolbox encoder name.
+ * @param {string[]} video */
+export function hardwareVideoToolbox(video) {
+  return /^(?:h264|hevc)_videotoolbox$/.test(encoderOf(video))
+    && !video.some(arg => ['-require_sw', '-allow_sw', '-alpha_quality'].includes(arg));
+}
 
 /**
  * An encode's error, said plainly when the encoder ran out of memory: each browser feeds an encoder of its own, so
@@ -357,6 +364,10 @@ async function renderPass(args, opts, requestSurface) {
     return { pageObserver };
   };
   const defaultMP4 = defaultAppleMP4(opts, samples);
+  // On Apple silicon, a frame of a full-stage 2D canvas page can be taken without waiting for two more paints
+  // (observeCanvas). The Windows planning above never runs there.
+  if (process.platform === 'darwin' && process.arch === 'arm64' && !pool && !opts.fine && !opts.keepsChange && !opts.alpha
+      && samples === 1 && !process.env.PLAYWRIGHT_LEGACY_SCREENSHOT && /<iframe\b/i.test(opts.timeline ?? '')) pageObserver = observeCanvas;
   try {
     probe = await open(target, { pageObserver, root: opts.root, timeline: opts.timeline, clipView: opts.clipView, renderRanges, pictureOnly, skipMissingAudio: opts.skipMissingAudio, swap, onSource, missed, grade, prepare: (file, query, source, referer) => prepareLate?.(file, query, source, referer), ...(pool ? { browser: lent[0] } : {}),
       // Dependency scans need the original request for the disk-backed edit.
@@ -491,8 +502,9 @@ async function renderPass(args, opts, requestSurface) {
      chip's, and a master on the chip may be swapped to one (see keepsChange) */
   // Studio supplies its chosen encoder in opts.format. It still uses the
   // hardware memory budget even though Studio owns any software retry.
-  const appleHardware = process.platform === 'darwin' && process.arch === 'arm64' && !format.video.includes('-require_sw') && ['h264_videotoolbox', 'hevc_videotoolbox'].includes(encoder);
-  const hardware = onChip || appleHardware || (process.platform === 'win32' && /^(?:h264|hevc)_(?:nvenc|amf|qsv)$/.test(encoder));
+  const appleHardware = process.platform === 'darwin' && process.arch === 'arm64' && hardwareVideoToolbox(format.video);
+  const hardware = onChip || (process.platform === 'darwin' && hardwareVideoToolbox(format.video))
+    || (process.platform === 'win32' && /^(?:h264|hevc)_(?:nvenc|amf|qsv)$/.test(encoder));
   const lookahead = !own.copy && (!hardware || !!opts.keepsChange || /^lib(x26[45]|vpx|aom|svtav1)/.test(encoder));
   /* (`machine`: how it is read, for tests) */
   const budget = () => (opts.machine ?? machine)();
@@ -567,7 +579,7 @@ async function renderPass(args, opts, requestSurface) {
   // tab as the first painter when it is already at delivery size.
   const pagesOnly = canCompose && !grades.length && !plain.size && pageFilm(source?.timeline);
   const reuseProbe = pagesOnly && scale === 1 && !pool && !opts.keepsChange && !videos.size;
-  const eventPages = pageObserver && reuseProbe && !holdStill && !selection && !site.usedExternal() && source?.timeline
+  const eventPages = pageObserver === observePage && reuseProbe && !holdStill && !selection && !site.usedExternal() && source?.timeline
     ? await pageSourceType(root, entry, source.timeline, opts.signal) : false;
   // The Windows draft worker isolates one video in its own film. Its unsought metadata tab
   // can paint the same source once we know no playback or color replacement is needed.
@@ -586,7 +598,7 @@ async function renderPass(args, opts, requestSurface) {
     ? !software && plain.size && size.w % 4 === 0 && /^(h264|hevc)_(amf|qsv|nvenc)$/.test(encoder)
     : appleQuality;
   const metalDelivery = nativeEncoder && canCompose
-    && (windowsGPU || verifyDolbyPicture) && !verifyDolbyPicture?.burn && !pool && !selection && entry === main
+    && (windowsGPU || verifyDolbyPicture) && !verifyDolbyPicture?.burn && !pool && entry === main
     && !grades.length && !opts.keepsChange && !opts.fine && !opts.partSeconds && !opts.holdStill
     && extname(out).toLowerCase() === '.mp4'
     && nativeRaster && source?.timeline != null
@@ -880,7 +892,8 @@ async function renderPass(args, opts, requestSurface) {
     && !opts.fine && !selection && !alpha && !opts.keepsChange && sourceBudget(plain).fast;
   const workFrames = overlayGPU ? Math.max(framesToDraw, Math.floor(total / 2))
     : heavyDraw ? 2 * FRAMES_PER_WORKER : framesToDraw;
-  let workers = Math.max(1, Math.min(metal ? (size.w * size.h > 3e6 ? 2 : 4) : Infinity, browserCount(workFrames), workFrames, slots));
+  const workerCap = metal ? (size.w * size.h > 3e6 ? 2 : 4) : Infinity;
+  let workers = Math.max(1, Math.min(workerCap, browserCount(workFrames), workFrames, slots));
   if (overlayGPU && opts.workers == null && workers > 1) {
     const storage = sourceBudget(plain);
     workers = storage.limit === 1 ? 1 : Math.min(workers, browserLimit(workers, storage, gpuLoad, each));
@@ -890,7 +903,10 @@ async function renderPass(args, opts, requestSurface) {
     && !plans.size && !composedPlans.size && hardware && framesToDraw >= 480;
   /* Auto follows the memory while it draws (encodeAll). `most`: as many browsers as the rest of the computer takes */
   const follows = !pool && !metal && opts.workers == null;
-  let most = follows ? Math.min(defaultWorkers({ ...budget(), available: Infinity }, framesToDraw), slots) : workers;
+  // A mixed Metal render can spend nearly all its time drawing pages. Keep the same memory response
+  // while it does, within the compositor's lower limit. All-native jobs retain their own schedule.
+  const adaptiveMetal = !pool && !windowsGPU && opts.workers == null && metal?.chunks.some(c => c.mode === 'browser');
+  let most = follows || adaptiveMetal ? Math.min(workerCap, defaultWorkers({ ...budget(), available: Infinity }, framesToDraw), slots) : workers;
   /** @type {string[]} videos whose copy could not be made: drawn as they are, said as it happens and in the result */
   const uncopied = [];
   /* the videos get copies this browser plays: those it does not decode here (ProRes; HEVC without a chip for it), and
@@ -1119,7 +1135,8 @@ async function renderPass(args, opts, requestSurface) {
   /** frames composed here (compose.mjs) */
   let composedFrames = 0, gradeOverlayFrames = 0;
   const coverageByChunk = new Map();
-  let gpuFallbacks = 0, webgpuScaleFrames = 0;
+  let gpuFallbacks = 0, webgpuScaleFrames = 0, browserFrames = 0;
+  let videoToolboxJoin = false;
   let phonePeak = 0, phoneThrottled = 0, alternateFailures = 0, alternateProbes = 0;
   let balancedChunks = 0, drawingWaits = 0;
   let d3d11LayerFrames = 0;
@@ -1433,7 +1450,7 @@ async function renderPass(args, opts, requestSurface) {
       gradeOverlayFrames = 0;
       d3d11LayerFrames = 0;
       cudaLayerFrames = cudaTurnFrames = cudaScaleFrames = cudaResidentFrames = 0;
-      cudaReadCandidates = cudaReadPairs = webgpuScaleFrames = 0;
+      cudaReadCandidates = cudaReadPairs = webgpuScaleFrames = browserFrames = gpuFallbacks = 0;
       phonePeak = phoneThrottled = alternateFailures = alternateProbes = 0;
       balancedChunks = drawingWaits = 0;
       clock.pageEvents = clock.eventFrames = clock.regionFrames = clock.regionPixels = clock.sheets = 0;
@@ -1629,6 +1646,8 @@ async function renderPass(args, opts, requestSurface) {
           try { await drawChunk(c); } finally { gate?.release(); }
           leaves = follows && crew > 1 && itsBrowser !== undefined && itsBrowser !== browser && memoryShort(budget());
         }
+        // A Metal worker calls draw for one chunk at a time. It is still working after that chunk.
+        if (metal) return behind;
         crew--;
         if (leaves) {
           left.unshift(...pending.splice(0));
@@ -1667,8 +1686,18 @@ async function renderPass(args, opts, requestSurface) {
         let overlays, painter, stage;
         let remaining = 0, reserved;
         const capture = c => overlays?.draw(c.a, c.b, c.b - c.a > 64);
+        let leaves = false;
+        const next = () => {
+          // Yield between complete jobs only. The first browser also owns the timeline probe.
+          if (adaptiveMetal && left.length && crew > 1 && engine !== browser && memoryShort(budget())) {
+            leaves = true;
+            drawWith(--crew);
+            return;
+          }
+          return left.shift();
+        };
         try {
-          for (let c = left.shift(); c && !stop.signal.aborted; c = reserved?.chunk ?? left.shift()) {
+          for (let c = left.shift(); c && !stop.signal.aborted; c = reserved?.chunk ?? next()) {
             const pending = reserved;
             reserved = undefined;
             const captured = pending && await pending.ink;
@@ -1738,7 +1767,7 @@ async function renderPass(args, opts, requestSurface) {
               }
               if (cudaComposite) throw new CompositeError('CUDA composition plan unavailable');
               if (made) unprogress(made);
-              if (windowsGPU) gpuFallbacks++;
+              gpuFallbacks++;
               finish?.('fallback');
             }
             refusedBy.set(c, c.mode === 'browser' ? 'stage-effects' : windowsGPU ? 'webgpu-fallback' : 'metal-fallback');
@@ -1751,8 +1780,14 @@ async function renderPass(args, opts, requestSurface) {
               pages.push(painter);
             }
             await draw(painter, [c])();
+            browserFrames += c.b - c.a;
           }
         } finally { await Promise.all([overlays?.close(), stage?.close(), reserved?.ink.catch(() => {})]); }
+        if (!leaves) { crew--; return; }
+        if (painter) pages.splice(pages.indexOf(painter), 1);
+        engines.splice(engines.indexOf(engine), 1);
+        unwatch.get(engine)?.();
+        engine.close().catch(() => {});
       };
       /** @type {{ a: number, b: number }[]} */
       const refused = [];
@@ -1928,30 +1963,34 @@ async function renderPass(args, opts, requestSurface) {
       const oneMore = async () => {
         joining = true;
         /* a browser more that does not start is no failure: the others draw on */
-        const tab = await launch({ args: launchArgs }).then(async (b) => {
+        const joined = await launch({ args: launchArgs }).then(async (b) => {
           if (!acceptingBrowsers) return void await b.close();
           browsers.push(b);
           try {
-            const opened = await openTab(b);
-            await readyTab(opened);
+            // drawWindow opens its own painter after the chunk's video copies are ready.
+            const opened = adaptiveMetal ? null : await openTab(b);
+            if (opened) await readyTab(opened);
             watch(b);
             engines.push(b);
-            if (stagger) opening.push(Promise.resolve(opened));
-            pages.push(opened);
-            return opened;
+            if (opened) {
+              if (stagger) opening.push(Promise.resolve(opened));
+              pages.push(opened);
+            }
+            return { browser: b, tab: opened };
           } catch { await b.close(); }
         }).catch(() => undefined).finally(() => { joining = false; });
-        if (!tab || !left.length || stop.signal.aborted) return;
+        if (!joined || !left.length || stop.signal.aborted) return;
         drawWith(++crew);
         gate?.join();
-        await draw(tab)();
+        if (adaptiveMetal) await drawWindow(joined.browser);
+        else await draw(joined.tab)();
       };
       /** @type {(e: unknown) => void} */
       let fail = () => {};
       const failing = new Promise((_, no) => { fail = no; });
       const growAfter = opts.growAfterMs ?? 10_000;
       const growFrom = Date.now() + growAfter;
-      const growing = follows && !balanced ? setInterval(() => {
+      const growing = (follows || adaptiveMetal) && !balanced ? setInterval(() => {
         if (joining || crew * 2 > most || Date.now() < growFrom) return;
         if (left.reduce((n, c) => n + c.b - c.a, 0) < FRAMES_PER_WORKER * (crew + 1) || !moreWorkers(crew, most, each, budget())) return;
         const run = oneMore();
@@ -2124,13 +2163,35 @@ async function renderPass(args, opts, requestSurface) {
       // FFmpeg resolves concat entries as URLs. A # or ? in an absolute list path
       // cuts off its directory, so open the list from inside the chunk folder.
       const video = parts.length > 1 ? ['-f', 'concat', '-safe', '0', '-i', 'list.txt'] : ['-i', parts[0]];
-      const joined = (/** @type {string[]} */ codec) => ffmpeg([...video, ...(sound ? ['-i', sound, '-map', '0:v', '-map', '1:a'] : []), ...codec, ...after, out],
-        { signal: opts.signal, ...(parts.length > 1 ? { cwd: work } : {}) }).done;
-      if (over) opts.onPhase?.('encoding');
-      const again = over ? await joined([...ceiling.video, '-c:a', 'copy']).then(() => true, (e) => { if (opts.signal?.aborted) throw e; return false; }) : false;
-      if (!again) {
+      const joined = (/** @type {string[]} */ codec) => [...video, ...(sound ? ['-i', sound, '-map', '0:v', '-map', '1:a'] : []), ...codec, ...after, out];
+      const how = { signal: opts.signal, ...(parts.length > 1 ? { cwd: work } : {}) };
+      let encoded = false;
+      if (over) {
+        opts.onPhase?.('encoding');
+        const rate = joined([...ceiling.video, '-c:a', 'copy']);
+        // The completed chunks already have the right geometry and colour. Keep their decoded surfaces
+        // on VideoToolbox through the bitrate pass. Require hardware frames and check the packet count
+        // before accepting the file. An unavailable device or incomplete encode uses the original pass.
+        if (process.platform === 'darwin' && process.arch === 'arm64' && nativeRaster && !alpha
+          && hardwareVideoToolbox(format.video) && hardwareVideoToolbox(ceiling.video)
+          && encoderOf(ceiling.video) === encoderOf(format.video) && !ceiling.video.includes('-pix_fmt')) {
+          try {
+            const chip = await hardwareDecoding();
+            if (chip[1] === 'videotoolbox') {
+              const input = [...chip, '-hwaccel_output_format', 'videotoolbox_vld'];
+              const direct = joined(['-pix_fmt', '+videotoolbox_vld', ...ceiling.video, '-c:a', 'copy']);
+              await encodeGraph([...input, ...direct], { ...how, timeoutMs: opts.encoderTimeoutMs });
+              videoToolboxJoin = await framesIn(out, opts.signal) === total;
+            }
+          } catch (error) {
+            if (opts.signal?.aborted || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(String(error))) throw error;
+          }
+        }
+        encoded = videoToolboxJoin || await ffmpeg(rate, how).done.then(() => true, e => { if (opts.signal?.aborted) throw e; return false; });
+      }
+      if (!encoded) {
         opts.onPhase?.('muxing');
-        await joined(['-c', 'copy']);
+        await ffmpeg(joined(['-c', 'copy']), how).done;
       }
     }
     if (hlg) await checkHlgDelivery(out, {size,rate,count:total,signal:opts.signal});
@@ -2173,7 +2234,8 @@ async function renderPass(args, opts, requestSurface) {
     ...(heldFrames ? { heldFrames } : {}),
     /* how its browsers drew (their renderer and switches) and what drawing took: an export's log says it */
     gpu: { renderer, switches: drawingOf(browser) },
-    ...(main10 || directGrade || timing || clock.seeks || clock.overlayCaptures || d3d11LayerFrames || cudaLayerFrames || cudaReadCandidates || (metal && windowsGPU) ? { drawing: { ...timing,
+    ...(main10 || directGrade || timing || clock.seeks || clock.overlayCaptures || d3d11LayerFrames || cudaLayerFrames || cudaReadCandidates || metal || videoToolboxJoin ? { drawing: { ...timing,
+      ...(videoToolboxJoin ? { videoToolboxRateFrames: total } : {}),
       ...(main10 ? { cudaMain10Frames: composedFrames, deliveryTransfer: hlg ? 'hlg' : 'bt709' } : {}),
       ...(surface ? { ...surfaceLog, ...(d3d12 ? { surfaceD3D12: true } : {}) } : {}),
       ...(directGrade ? { gradeDevice: directGrade.device, gradeFrames: composedFrames, gradeOverlayFrames } : {}),
@@ -2192,6 +2254,7 @@ async function renderPass(args, opts, requestSurface) {
       ...(clock.seeks ? { seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } : {}),
       ...(cudaComposite ? { cudaCompositeFrames: composedFrames } :
         metal && windowsGPU ? { webgpuFrames: composedFrames, webgpuScaleFrames, webgpuFallbacks: gpuFallbacks } : {}),
+      ...(metal && !windowsGPU ? { metalFrames: composedFrames, metalFallbacks: gpuFallbacks, browserFrames } : {}),
     } } : {}),
     ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
     ...(clearFormat ? { clear } : {}),
@@ -2423,7 +2486,7 @@ async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shut
   const alive = { at: Date.now() };
   let written = 0;
   const png = still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 };
-  const captureNext = process.platform === 'win32' && !process.env.PLAYWRIGHT_LEGACY_SCREENSHOT
+  const captureNext = (process.platform === 'win32' || film.captureCanvas) && !process.env.PLAYWRIGHT_LEGACY_SCREENSHOT
     && samples === 1 && !alpha && !opaque && !draftVideo;
   const at = (/** @type {number} */ t) => Math.min(Math.max(0, t), duration - 1e-4);
   /* each seek and capture timed, for the export's log (render's `drawing`) */

@@ -38,7 +38,7 @@ export function SocialActions({ entry, comments = true }: { entry: string; comme
   if (service === 'unavailable') return null;
   return (
     <div className="flex flex-wrap items-center gap-2" data-social={entry}>
-      {/* as a maker's page shows them (Figma's): the bookmark and the heart beside the main button, the heart with how
+      {/* as a maker's page shows them: the bookmark and the heart beside the main button, the heart with how
           many like it; Save (into the Library) is the page's own main button, not here */}
       <button type="button" aria-pressed={saved} onClick={() => act(() => setSaved(entry, !saved))} data-social-save={saved ? 'on' : 'off'}
         aria-label={t(saved ? 'social.saved' : 'social.save')} title={t(saved ? 'social.saved' : 'social.save')}
@@ -64,7 +64,7 @@ export function SocialActions({ entry, comments = true }: { entry: string; comme
 
 /**
  * A work's words as the person reads them: in their language; when OpenFilm translated them, marked so, with the way
- * to its author's own words and back (as Airbnb shows a translated listing).
+ * to its author's own words and back.
  */
 export function SaidIn({ words, field, text, className }: { words?: Words | undefined; field: 'about' | 'title' | 'description'; text: string; className?: string }) {
   const t = useT();

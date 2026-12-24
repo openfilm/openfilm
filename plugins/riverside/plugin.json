@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "riverside",
+  "description": "Edit with Riverside: the agent edits your recordings, adds name titles and your brand, cuts clips and publishes.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/riverside",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 52,
+      "icon": "plug",
+      "title": {
+        "en": "Riverside",
+        "zh-CN": "Riverside",
+        "ja": "Riverside",
+        "ko": "Riverside",
+        "es": "Riverside"
+      },
+      "summary": {
+        "en": "Edit with Riverside: the agent edits your recordings, adds name titles and your brand, cuts clips and publishes.",
+        "zh-CN": "用 Riverside 剪辑：智能体剪你的录制，加人名条和品牌，剪出短片并发布。",
+        "ja": "Riverside で編集：収録を編集し、名前テロップとブランドを入れ、クリップを作って公開します。",
+        "ko": "Riverside로 편집: 녹화를 편집하고, 이름 자막과 브랜드를 넣고, 클립을 만들어 게시합니다.",
+        "es": "Edita con Riverside: el agente edita tus grabaciones, añade rótulos con nombres y tu marca, corta clips y publica."
+      },
+      "details": {
+        "en": "When to use it: you record podcasts, interviews or webinars on Riverside.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add a lower third with each guest's name to the latest Riverside recording\". The agent asks you before it changes anything in Riverside.",
+        "zh-CN": "什么时候用：你在 Riverside 上录播客、访谈或网络研讨会。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给 Riverside 里最新那期加上每位嘉宾的名字条」。智能体改动 Riverside 里的东西前会先问你。",
+        "ja": "使うとき：ポッドキャストやインタビュー、ウェビナーを Riverside で収録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Riverside の最新の収録に、ゲストそれぞれの名前テロップを入れて」。Riverside の中を変える前には確認されます。",
+        "ko": "언제: Riverside로 팟캐스트, 인터뷰, 웨비나를 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Riverside 최신 녹화에 게스트마다 이름 자막을 넣어 줘\". Riverside의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: grabas pódcasts, entrevistas o webinars en Riverside.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade un rótulo con el nombre de cada invitado a la última grabación de Riverside». El agente te pregunta antes de cambiar algo en Riverside."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给 Riverside 里最新那期加上每位嘉宾的名字条",
+            "does": "在剪辑里给每位说话的人加上名字条。"
+          },
+          {
+            "say": "从这周那期里剪三条社媒短片",
+            "does": "找出精彩的片段，在 Riverside 里做成三条短片。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Add a lower third with each guest's name to the latest Riverside recording",
+            "does": "Adds a name title for each speaker in the edit."
+          },
+          {
+            "say": "Cut three short clips for social from this week's episode",
+            "does": "Finds strong moments and makes three clips in Riverside."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Riverside の最新の収録に、ゲストそれぞれの名前テロップを入れて",
+            "does": "編集の中で話し手ごとに名前テロップを入れます。"
+          },
+          {
+            "say": "今週の回から SNS 用の短いクリップを 3 本作って",
+            "does": "見どころを探し、Riverside で 3 本のクリップにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Riverside 최신 녹화에 게스트마다 이름 자막을 넣어 줘",
+            "does": "편집에서 말하는 사람마다 이름 자막을 넣습니다."
+          },
+          {
+            "say": "이번 주 에피소드에서 소셜용 짧은 클립 세 개를 만들어 줘",
+            "does": "좋은 순간을 찾아 Riverside에서 클립 세 개로 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Añade un rótulo con el nombre de cada invitado a la última grabación de Riverside",
+            "does": "Añade un rótulo con el nombre de cada persona que habla en la edición."
+          },
+          {
+            "say": "Corta tres clips cortos para redes del episodio de esta semana",
+            "does": "Encuentra los mejores momentos y hace tres clips en Riverside."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "layers",
+              "title": "智能布局",
+              "text": "画面跟着说话的人换。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕条",
+              "text": "人名条和屏幕文字。"
+            },
+            {
+              "icon": "palette",
+              "title": "你的品牌",
+              "text": "用你的颜色、标志和字体。"
+            },
+            {
+              "icon": "scissors",
+              "title": "短片",
+              "text": "长录制剪成短片。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "layers",
+              "title": "Smart layouts",
+              "text": "The frame follows who is talking."
+            },
+            {
+              "icon": "captions",
+              "title": "Titles",
+              "text": "Name titles and text on screen."
+            },
+            {
+              "icon": "palette",
+              "title": "Your brand",
+              "text": "Your colors, logo and fonts."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clips",
+              "text": "Short clips from long recordings."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "layers",
+              "title": "スマートレイアウト",
+              "text": "話す人に合わせて画面を切り替え。"
+            },
+            {
+              "icon": "captions",
+              "title": "テロップ",
+              "text": "名前テロップと画面の文字。"
+            },
+            {
+              "icon": "palette",
+              "title": "ブランド",
+              "text": "色・ロゴ・フォントを統一。"
+            },
+            {
+              "icon": "scissors",
+              "title": "クリップ",
+              "text": "長い収録から短いクリップを。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "layers",
+              "title": "스마트 레이아웃",
+              "text": "말하는 사람을 따라 화면 전환."
+            },
+            {
+              "icon": "captions",
+              "title": "자막",
+              "text": "이름 자막과 화면 글자."
+            },
+            {
+              "icon": "palette",
+              "title": "브랜드",
+              "text": "내 색·로고·글꼴 그대로."
+            },
+            {
+              "icon": "scissors",
+              "title": "클립",
+              "text": "긴 녹화에서 짧은 클립을."
+            }
+          ],
+          "es": [
+            {
+              "icon": "layers",
+              "title": "Diseños inteligentes",
+              "text": "El plano sigue a quien habla."
+            },
+            {
+              "icon": "captions",
+              "title": "Rótulos",
+              "text": "Nombres y texto en pantalla."
+            },
+            {
+              "icon": "palette",
+              "title": "Tu marca",
+              "text": "Tus colores, logo y fuentes."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clips",
+              "text": "Clips cortos de grabaciones largas."
+            }
+          ]
+        }
+      },
+      "about": "edits the person's Riverside recordings: layouts, lower thirds, brand, clips and publishing (Riverside's own MCP server)",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Podcasters and teams who record on Riverside",
+        "zh-CN": "在 Riverside 上录制的播客主和团队",
+        "ja": "Riverside で収録するポッドキャスターとチーム",
+        "ko": "Riverside로 녹화하는 팟캐스터와 팀",
+        "es": "Podcasters y equipos que graban en Riverside"
+      },
+      "on": false
+    }
+  }
+}

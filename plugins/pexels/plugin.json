@@ -62,6 +62,7 @@
           "billing": "https://www.pexels.com/api/",
           "pricing": "https://www.pexels.com/api/"
         },
+        "looks": true,
         "site": "pexels.com"
       }
     }

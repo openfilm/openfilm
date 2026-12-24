@@ -6,7 +6,7 @@
  * drag files into them. Paths are not shown: Reveal in Finder and Copy path are on the right-click menu.
  *
  * Click a file to see it: the viewer plays it and the inspector shows its facts (onSelectFile). Drag it to the
- * timeline to use it. Several are picked as in Finder (⌘-click, ⇧-click, a box dragged over empty space, ⌘A), to move
+ * timeline to use it. Several are picked as files are (⌘-click, ⇧-click, a box dragged over empty space, ⌘A), to move
  * them (dragged onto a folder, or Move to) or delete them together. Any kind of file can be imported; Studio previews
  * and plays only pictures, videos, sounds and pages. Moving or renaming a file also repoints the timeline's clips (the server does it in the same
  * step), so nothing goes missing.
@@ -62,6 +62,7 @@ import {
   X,
 } from 'lucide-react';
 import { useT } from '@/i18n';
+import { BIN_DAYS } from '@/lib/library-binned';
 import { saveToEntry, type OwnFolder } from '@/lib/library-places';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { FileViewControl } from './FileViewControl';
@@ -261,7 +262,7 @@ export interface MediaPoolProps {
     transfer?: (paths: string[], into: string, mode: 'copy' | 'link') => Promise<string[]>;
     flat?: boolean;
     /** a place that only gathers what is elsewhere (the Library's 最近添加, 星标…): nothing is made or dropped in it, so
-        no menu on its blank and no files taken from the computer (as Finder's 最近使用, Explorer's 主页) */
+        no menu on its blank and no files taken from the computer */
     gathered?: boolean;
     /** another project's media, shown from this one (its id): a file dragged out says so, and is copied in as it lands */
     fromProject?: string;
@@ -1568,6 +1569,7 @@ export function MediaPool({
           if (confirm.targets.every(target => browser?.isLinkEntry?.(target.path))) return t('resourceCenter.removeLinkHint');
           const many = confirm.targets.length > 1;
           const hits = usedSrcs.filter((src) => confirm.targets.some((x) => srcHitsAsset(src, x.path) || src.startsWith(`${x.path}/`))).length;
+          if (inSaved) return t(many ? 'libraryPage.goToBin' : 'libraryPage.goesToBin').replace('{n}', String(BIN_DAYS));
           if (!hits) return t(many ? 'media.deleteManyConfirm' : 'assets.deleteConfirm');
           if (many) return t(hits === 1 ? 'media.deleteManyAlsoClip' : 'media.deleteManyAlsoClips').replace('{n}', String(hits));
           return t(hits === 1 ? 'assets.deleteAlsoClip' : 'assets.deleteAlsoClips').replace('{n}', String(hits));

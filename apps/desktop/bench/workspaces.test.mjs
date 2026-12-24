@@ -8,7 +8,7 @@ import { createServer } from 'node:net';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { readSessions, saveSessions, saveTurn } from '../src/chat-store.mjs';
-import { launch, prepare, quit, waitForCdp } from './app.mjs';
+import { inStudio, launch, prepare, quit, waitForCdp } from './app.mjs';
 
 async function until(read, ms = 30_000) {
   const end = Date.now()+ms;
@@ -187,15 +187,13 @@ async function checkNavigation(page, chat, output) {
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(await sidebar.isVisible(), false, 'the preview does not reopen under the stationary pointer');
 
-  // Search now opens a palette over the workspace.
-  await openSidebar(page);
-  await sidebar.locator('[data-navigation-search]').click();
+  // ⌘K opens the search, a palette over the workspace.
+  await page.keyboard.press('ControlOrMeta+k');
   const search = page.locator('[data-search-palette]').getByRole('combobox');
   await search.fill('Work');
   await page.getByRole('option').filter({ hasText: 'Workspace' }).first().waitFor();
   await search.press('Escape');
   await search.waitFor({ state: 'hidden' });
-  await closeSidebar(page);
   await trigger.press('ArrowDown');
   await navigator.waitFor();
   await page.keyboard.press('Escape');
@@ -433,6 +431,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     const context = browser.contexts()[0];
     await context.addInitScript(() => localStorage.setItem('openfilm.language', 'en'));
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home', 'run.json'), 'utf8')));
+    await inStudio(context, run.origin);
     const register = async root => {
       const response = await fetch(`${run.origin}/api/projects`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
@@ -533,7 +532,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     assert.equal(await pinned.locator(roughCut).isVisible(), true);
     if (await secondRow.getAttribute('aria-expanded') === 'true') await secondRow.click();
     assert.ok((await pinned.boundingBox()).y < (await firstRow.boundingBox()).y);
-    assert.equal(await sidebar.locator('[data-navigation-session="old-take"]').count(), 0);
+    await sidebar.locator('[data-navigation-session="old-take"]').waitFor({ state: 'detached' });
 
     /* a project's conversations, dragged into another order, keep it after a reload */
     if (await firstRow.getAttribute('aria-expanded') === 'false') await firstRow.click();
@@ -624,6 +623,7 @@ test('Remove project hides only the sidebar row until the project is reopened, w
     const context = browser.contexts()[0];
     await context.addInitScript(() => localStorage.setItem('openfilm.language', 'en'));
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    await inStudio(context, run.origin);
     const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
     const home = await pageAt('/');
     await home.locator('[data-project-browser]').waitFor();
@@ -678,6 +678,7 @@ test('deleting the current project in Projects shows the remaining films without
     const context = browser.contexts()[0];
     await context.addInitScript(() => localStorage.setItem('openfilm.language', 'en'));
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    await inStudio(context, run.origin);
     const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
     const home = await pageAt('/');
     // Home has already read the empty library. It must refresh when the deleted tab gives way to it.
@@ -744,6 +745,7 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
     await waitForCdp(app.cdp);
     browser=await chromium.connectOverCDP(app.cdp);
     const run=await until(async()=>JSON.parse(await readFile(join(dir,'home','run.json'),'utf8')),60_000);
+    await inStudio(browser.contexts()[0], run.origin);
     // Start in English on every host. Keep the explicit switch to Chinese on the last reload.
     await browser.contexts()[0].addInitScript(origin => {
       if (window === window.top && location.origin === origin && !localStorage.getItem('openfilm.language')) {

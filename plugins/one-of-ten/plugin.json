@@ -1,0 +1,221 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "one-of-ten",
+  "description": "Ideas from 1of10: the agent finds the YouTube videos that did far better than their channel usually does, then drafts titles, ideas and thumbnails.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/one-of-ten",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 155,
+      "icon": "plug",
+      "title": {
+        "en": "1of10",
+        "zh-CN": "1of10",
+        "ja": "1of10",
+        "ko": "1of10",
+        "es": "1of10"
+      },
+      "summary": {
+        "en": "Ideas from 1of10: the agent finds the YouTube videos that did far better than their channel usually does, then drafts titles, ideas and thumbnails.",
+        "zh-CN": "用 1of10 找选题：智能体找出 YouTube 上比自家平时火得多的视频，再给你写标题、选题和封面。",
+        "ja": "1of10 でネタ探し：そのチャンネルの普段よりずっと伸びた YouTube 動画を見つけ、タイトルや企画、サムネイルの案を作ります。",
+        "ko": "1of10으로 아이디어 찾기: 그 채널의 평소보다 훨씬 잘된 YouTube 영상을 찾고, 제목과 기획, 섬네일 초안을 만듭니다.",
+        "es": "Ideas con 1of10: el agente encuentra los vídeos de YouTube que rindieron mucho más de lo normal en su canal y propone títulos, ideas y miniaturas."
+      },
+      "details": {
+        "en": "When to use it: you are choosing what to make next for YouTube. It needs a 1of10 Pro or Ultra plan. Research is free; titles, ideas and thumbnails spend your credits.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Which small channels in my niche had a video take off lately?\". The agent asks you before it spends credits or changes anything in 1of10.",
+        "zh-CN": "什么时候用：你在想 YouTube 下一条做什么。要有 1of10 的 Pro 或 Ultra 套餐。查资料不花点数，写标题、想选题、做封面才花。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「我这个领域最近有哪些小频道的视频突然爆了？」。花点数或改动 1of10 里的东西前，智能体会先问你。",
+        "ja": "使うとき：YouTube の次の企画を考えるとき。1of10 の Pro か Ultra プランが必要です。調べるだけなら無料で、タイトル・企画・サムネイルの作成にはクレジットを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「私の分野で最近急に伸びた小さなチャンネルの動画は？」。クレジットを使う前や 1of10 の中を変える前には確認されます。",
+        "ko": "언제: YouTube에 다음으로 뭘 만들지 고를 때. 1of10의 Pro나 Ultra 요금제가 필요합니다. 조사는 무료이고, 제목, 기획, 섬네일을 만들 때는 크레딧이 듭니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 분야에서 최근 갑자기 뜬 작은 채널의 영상은 뭐야?\". 크레딧을 쓰거나 1of10의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: estás decidiendo qué hacer después en YouTube. Hace falta un plan Pro o Ultra de 1of10. Investigar es gratis; los títulos, las ideas y las miniaturas gastan créditos.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué canales pequeños de mi tema han tenido un vídeo que despegó hace poco?». El agente te pregunta antes de gastar créditos o cambiar algo en 1of10."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "我这个领域最近有哪些小频道的视频突然爆了？",
+            "does": "列出视频、超出平时多少倍，说说为什么。"
+          },
+          {
+            "say": "照这几条爆款，给我的新片想五个标题",
+            "does": "先说要花多少点数，再写标题。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Which small channels in my niche had a video take off lately?",
+            "does": "Lists the videos and how far above normal they went, and says why."
+          },
+          {
+            "say": "Write five titles for my new video from these hits",
+            "does": "Says what it costs, then writes them."
+          }
+        ],
+        "ja": [
+          {
+            "say": "私の分野で最近急に伸びた小さなチャンネルの動画は？",
+            "does": "動画と普段の何倍かを並べ、理由も説明します。"
+          },
+          {
+            "say": "このヒット動画を参考に、新作のタイトルを 5 つ考えて",
+            "does": "必要なクレジットを伝えてから書きます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 분야에서 최근 갑자기 뜬 작은 채널의 영상은 뭐야?",
+            "does": "영상과 평소의 몇 배인지를 보여 주고 이유를 설명합니다."
+          },
+          {
+            "say": "이 인기 영상들을 참고해 새 영상 제목을 다섯 개 지어 줘",
+            "does": "드는 크레딧을 알려 준 뒤 씁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Qué canales pequeños de mi tema han tenido un vídeo que despegó hace poco?",
+            "does": "Lista los vídeos y cuánto superaron lo normal, y explica por qué."
+          },
+          {
+            "say": "Escribe cinco títulos para mi nuevo vídeo a partir de estos éxitos",
+            "does": "Te dice cuánto cuesta y luego los escribe."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "gauge",
+              "title": "爆款",
+              "text": "比平时高出好几倍的视频。"
+            },
+            {
+              "icon": "search",
+              "title": "同行频道",
+              "text": "找相近的，盯着看。"
+            },
+            {
+              "icon": "pen",
+              "title": "标题和选题",
+              "text": "照着有效的来写。"
+            },
+            {
+              "icon": "image",
+              "title": "封面",
+              "text": "按你的风格出图。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "gauge",
+              "title": "Outliers",
+              "text": "Videos far above normal."
+            },
+            {
+              "icon": "search",
+              "title": "Channels like yours",
+              "text": "Find them and follow them."
+            },
+            {
+              "icon": "pen",
+              "title": "Titles and ideas",
+              "text": "Modeled on what works."
+            },
+            {
+              "icon": "image",
+              "title": "Thumbnails",
+              "text": "Drafted in your style."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "gauge",
+              "title": "急に伸びた動画",
+              "text": "普段の何倍も見られたもの。"
+            },
+            {
+              "icon": "search",
+              "title": "似たチャンネル",
+              "text": "見つけて追いかける。"
+            },
+            {
+              "icon": "pen",
+              "title": "タイトルと企画",
+              "text": "うまくいった例をもとに。"
+            },
+            {
+              "icon": "image",
+              "title": "サムネイル",
+              "text": "自分の作風で案を。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "gauge",
+              "title": "튀는 영상",
+              "text": "평소의 몇 배로 본 영상."
+            },
+            {
+              "icon": "search",
+              "title": "비슷한 채널",
+              "text": "찾아서 지켜보기."
+            },
+            {
+              "icon": "pen",
+              "title": "제목과 기획",
+              "text": "잘된 예를 본떠서."
+            },
+            {
+              "icon": "image",
+              "title": "섬네일",
+              "text": "내 스타일로 초안을."
+            }
+          ],
+          "es": [
+            {
+              "icon": "gauge",
+              "title": "Vídeos atípicos",
+              "text": "Muy por encima de lo normal."
+            },
+            {
+              "icon": "search",
+              "title": "Canales parecidos",
+              "text": "Encuéntralos y síguelos."
+            },
+            {
+              "icon": "pen",
+              "title": "Títulos e ideas",
+              "text": "Según lo que funciona."
+            },
+            {
+              "icon": "image",
+              "title": "Miniaturas",
+              "text": "Bocetos en tu estilo."
+            }
+          ]
+        }
+      },
+      "about": "finds YouTube videos that did far better than their channel's usual, tracks channels, and drafts titles, ideas and thumbnails with the person's 1of10 credits (1of10's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "YouTube creators choosing what to make",
+        "zh-CN": "在想选题的 YouTube 创作者",
+        "ja": "次の企画を考える YouTube クリエイター",
+        "ko": "무엇을 만들지 고민하는 YouTube 크리에이터",
+        "es": "Creadores de YouTube que buscan tema"
+      },
+      "signIn": {
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

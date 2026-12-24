@@ -1,9 +1,9 @@
 /**
- * A video clip's color in the inspector's Adjust, laid out as an editing app's adjust panel is, four pages of it:
+ * A video clip's color in the inspector, a page for each way of changing it:
  *
- *   Basic    one click (Auto adjust), a filter of the library with its strength, and the sliders in three groups:
- *            color (temperature, tint, saturation, vibrance), light (exposure, contrast, highlights, shadows, whites,
- *            blacks, brilliance) and effects (fade)
+ *   Filter   the library's filters, each drawn on the clip's own picture, with how strong the one worn is; and a LUT
+ *   Basic    the sliders in three groups: color (temperature, tint, saturation, vibrance), light (exposure, contrast,
+ *            highlights, shadows, whites, blacks, brilliance) and effects (fade)
  *   HSL      a color at a time, eight of them: its hue, saturation and lightness
  *   Curves   the tone curve, of all three channels or of one
  *   Wheels   shadows, midtones, highlights and the whole picture, each pushed toward a color
@@ -12,29 +12,28 @@
  * chain; so the film plays and exports them at the footage's own depth, the color workbench shows the same grade with
  * the rest of a colorist's tools, and an agent's change shows here at once. Dragging shows the grade on the picture as
  * it goes; letting go writes it, one step of the undo. Several clips picked: each slider moves each clip's own from
- * where it is.
+ * where it is. What is for the whole page is at its foot: put back as it was, and on every clip of the film.
  */
 import * as React from 'react';
-import { CopyCheck, Minus, RotateCcw, Upload } from 'lucide-react';
-import { useLanguage, useLibraryIndex, type useT } from 'openfilm/studio/react';
-import { nameOf } from 'openfilm/studio';
+import { Ban, CopyCheck, Plus, RotateCcw, X } from 'lucide-react';
+import { useLanguage, useLibraryAdded, useLibraryIndex, type useT } from 'openfilm/studio/react';
+import { PLAIN, inLibrary, libraryUrl, nameOf, setAdded, type LibraryItem } from 'openfilm/studio';
+import { filterNamed, packToAdd } from '@openfilm/film/page';
 import {
-  ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, clipFilter, clipLut, colorPaths, copyWrite, filterWrite, isFilter, layerWrite, lutName, lutWrite, ownPath, readLut,
+  ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, clipFilter, clipLut, colorPaths, copyWrite, filterWrite, layerWrite, lutName, lutWrite, ownPath, readLut,
   type Adjust, type AdjustKey, type ColorClip, type ColorWrite,
 } from '../lib/clip-color';
 import { STANDARD, readColorTexts, useColorFiles, type ColorHost } from '../lib/color-files';
 import { MIXED } from '../lib/mixed';
-import { inspectorTabForSection } from '../lib/inspector-sections';
+import { inspectorPlace, type InspectorPage } from '../lib/inspector-sections';
 import { InspectorWorkspaceContext } from './InspectorWorkspace';
 import { HSL_COLORS, PLAIN_CURVE, RGB_CURVES, ZONES, ZONE_LIMIT, curvesOf, hslOf, wheelsOf, withAdjust, withCurves, withHsl, withWheels, type HslBand, type HslColor, type Points, type RgbCurve, type Wheel, type Zone, elementsOf, newCtf, setOp } from 'openfilm/color';
 import { CurveEditor } from '../adjust/CurveEditor';
 import { ColorWheel } from '../adjust/Wheels';
 import { overallOf, overallWheel } from '../adjust/overall';
-import { Section, SectionAction, Segmented, SelectField, SliderField, SubLabel, type FieldApply } from './inspector-fields';
+import { FieldRow, Note, Section, SectionAction, Segmented, SliderField, Tile, Tiles, fieldStyles, type FieldApply } from './inspector-fields';
 
 type T = ReturnType<typeof useT>;
-type Page = 'basic' | 'hsl' | 'curves' | 'wheels';
-const PAGES: readonly Page[] = ['basic', 'hsl', 'curves', 'wheels'];
 
 /** How each slider's number reads: stops for exposure, the rest as they are. */
 const UNIT: Partial<Record<AdjustKey, string>> = { exposure: ' EV' };
@@ -55,8 +54,8 @@ const CHANNEL: Record<RgbCurve, string> = { master: '#e8e8e8', red: '#ff6b5e', g
 const PLAIN_WHEEL: Wheel = { r: 1, g: 1, b: 1, m: 1 };
 /** The operation Auto adjust writes: the color plugin's balance (its command writes the same one). */
 const AUTO_OP = 'balance';
-/** The filter menu's first choice: none. */
-const NO_FILTER = 'none';
+/** How long the pointer rests on a filter before the picture wears it, and how long after it leaves it is taken off (ms). */
+const TRY_AFTER = 90;
 const MAX_LUT_BYTES = 96 << 20;
 
 const kept = (key: string, fallback: string): string => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
@@ -85,20 +84,17 @@ type ColorProps = { clips: readonly ColorClip[]; host: ColorHost; t: T };
 
 export function ClipColorSection(props: ColorProps) {
   const workspace = React.useContext(InspectorWorkspaceContext);
-  const active = !workspace || workspace.active === inspectorTabForSection('adjust');
+  const active = !workspace || workspace.active === inspectorPlace('adjust').tab;
   /* Register the tab immediately, but wait for it to open before requesting each clip's
      grade. Keep the fields mounted across tab changes for the same selection. */
   const selection = JSON.stringify([props.host.projectId, ...props.clips.map((c) => c.id)]);
   const [opened, setOpened] = React.useState<string | null>(null);
   React.useEffect(() => { if (active) setOpened(selection); }, [active, selection]);
-  return (
-    <Section id="adjust" title={props.t('plugin.cut.inspector.adjust')} bare>
-      {active || opened === selection ? <ColorFields {...props} /> : null}
-    </Section>
-  );
+  if (active || opened === selection) return <ColorFields {...props} page={workspace?.page ?? 'basic'} />;
+  return <>{(['filter', 'adjust', 'hsl', 'curves', 'wheels'] as const).map((id) => <Section key={id} id={id} title={props.t('plugin.cut.inspector.adjust')} bare>{null}</Section>)}</>;
 }
 
-function ColorFields({ clips, host, t }: ColorProps) {
+function ColorFields({ clips, host, t, page }: ColorProps & { page: InspectorPage }) {
   const lang = useLanguage();
   const index = useLibraryIndex();
   const paths = React.useMemo(() => clips.flatMap(colorPaths), [clips]);
@@ -109,8 +105,6 @@ function ColorFields({ clips, host, t }: ColorProps) {
   const [said, setSaid] = React.useState<string | null>(null);
   const [importingLut, setImportingLut] = React.useState(false);
   const lutInput = React.useRef<HTMLInputElement>(null);
-  const [page, setPageState] = React.useState<Page>(() => { const p = kept('openfilm.inspector.colorPage', 'basic') as Page; return PAGES.includes(p) ? p : 'basic'; });
-  const setPage = (p: string) => { setPageState(p as Page); keep('openfilm.inspector.colorPage', p); };
   React.useEffect(() => { setSaid(null); setWhy(null); }, [ids.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const common = <V,>(fn: (c: ColorClip) => V): V | typeof MIXED => {
@@ -148,15 +142,28 @@ function ColorFields({ clips, host, t }: ColorProps) {
     );
   };
 
-  /* ── basic: the library's filter, when they all wear the same one ── */
+  /* ── filter: the library's, when they all wear the same one ── */
   const filters = React.useMemo(() => (index?.items ?? []).filter((i) => i.grade), [index]);
   const worn = common((c) => { const f = clipFilter(c); return f ? { slug: f.slug, amount: f.amount } : null; });
-  const item = worn && worn !== MIXED ? filters.find((i) => isFilter(worn.slug, i.id)) : undefined;
+  const item = worn && worn !== MIXED ? filterNamed(worn.slug, filters) ?? undefined : undefined;
   const amount = worn && worn !== MIXED ? worn.amount : 1;
+  /* those of the packs in the library, and the one worn whatever pack it is of */
+  const added = useLibraryAdded();
+  const offered = filters.filter((i) => inLibrary(i, added) || i === item);
+  const morePack = offered.length ? null : packToAdd(filters, (i) => inLibrary(i, added));
+  const picture = host.picture?.(clips.map((c) => c.id)) ?? null;
   const filterOf = (id: string, k: number) => {
     const f = filters.find((i) => i.id === id);
     return filterWrite(clips, text, f?.grade ? { id: f.id, title: nameOf(f.name, 'en'), grade: f.grade } : null, k, STANDARD);
   };
+  /* the one pointed at is worn on the picture, a moment after the pointer came to rest on it */
+  const trying = React.useRef<number | undefined>(undefined);
+  const tryOn = (id: string | null) => {
+    window.clearTimeout(trying.current);
+    trying.current = window.setTimeout(() => { if (id == null) revert(); else show(filterOf(id, amount || 1)); }, TRY_AFTER);
+  };
+  React.useEffect(() => () => window.clearTimeout(trying.current), []);
+  const wear = (id: string) => { window.clearTimeout(trying.current); void write(filterOf(id, amount || 1)); };
   const strength = (apply: FieldApply) => filterOf(item?.id ?? '', Math.max(0, Math.min(100, Math.round(apply(amount * 100)))) / 100);
 
   const appliedLut = common(clipLut);
@@ -200,14 +207,9 @@ function ColorFields({ clips, host, t }: ColorProps) {
 
   /* what puts the page shown back as it was, when there is anything to */
   const reset: ColorWrite | null = !ready ? null
-    : page === 'basic' ? (values.some((v) => ADJUST_KEYS.some((k) => v[k])) || auto !== false || worn
-      ? (() => {
-        const w = onOwn((old, clip) => setOp(withAdjust(old, Object.fromEntries(ADJUST_KEYS.map((k) => [k, 0])), idOf(clip)), AUTO_OP, null));
-        if (!worn) return w;
-        /* and the filter off: the styles as the sliders' change leaves them, then without it */
-        const off = filterWrite(clips.map((c) => ({ id: c.id, style: w.styles.find((s) => s.id === c.id)?.style ?? undefined })), text, null, 1, STANDARD);
-        return { files: [...w.files, ...off.files.filter((f) => !w.files.some((x) => x.path === f.path))], styles: off.styles };
-      })() : null)
+    : page === 'filter' ? (worn ? filterOf('', 1) : null)
+    : page === 'basic' ? (values.some((v) => ADJUST_KEYS.some((k) => v[k])) || auto !== false
+      ? onOwn((old, clip) => setOp(withAdjust(old, Object.fromEntries(ADJUST_KEYS.map((k) => [k, 0])), idOf(clip)), AUTO_OP, null)) : null)
     : page === 'hsl' ? (bands === null || bands === MIXED || !same(bands, hslPlain) ? onOwn((old, clip) => without(old, 'hsl', clip)) : null)
     : page === 'curves' ? (clips.some((c) => RGB_CURVES.some((k) => !same(curvesOf(own(c))[k], PLAIN_CURVE[k]))) ? onOwn((old, clip) => withCurves(old, Object.fromEntries(RGB_CURVES.map((k) => [k, PLAIN_CURVE[k]])), idOf(clip))) : null)
     : (clips.some((c) => ZONES.some((z) => !same(wheelsOf(own(c))[z], PLAIN_WHEEL))) || values.some((v) => v.temperature || v.tint || v.exposure)
@@ -223,68 +225,59 @@ function ColorFields({ clips, host, t }: ColorProps) {
     if (ok) setSaid(t('plugin.cut.inspector.colorApplied').replace('{n}', String(others.length)));
   };
 
+  const lutNow = appliedLut === MIXED ? t('plugin.cut.inspector.lutMixed') : appliedLut ? lutName(appliedLut) : null;
+
   return (
     <>
-      <div className="flex items-center gap-1.5">
-        <div className="min-w-0 flex-1">
-          <Segmented label={t('plugin.cut.inspector.adjust')} value={page} onChange={setPage} options={PAGES.map((p) => ({ value: p, label: t(`plugin.cut.inspector.colorPages.${p}`) }))} />
+      <Section id="filter" title={t('plugin.cut.inspector.filter')} bare>
+        <SliderField label={t('plugin.cut.inspector.filterAmount')} value={worn === MIXED ? MIXED : item ? Math.round(amount * 100) : undefined} min={0} max={100} neutral={100} unit="%" disabled={!ready || !item}
+          onPreview={(_, apply) => show(strength(apply))} onCommit={(_, apply) => { void write(strength(apply)); }} onRevert={revert} />
+        <FieldRow label="LUT" {...(appliedLut ? {
+          aux: <SectionAction label={t('plugin.cut.inspector.lutRemove')} disabled={importingLut} onClick={() => { void write(lutWrite(clips, null)); }}><X size={13} /></SectionAction>,
+        } : {})}>
+          <button type="button" aria-label={t('plugin.cut.inspector.lutImport')} title={lutNow ?? undefined} disabled={importingLut} onClick={() => lutInput.current?.click()} className={fieldStyles.swap}>
+            <span className={lutNow ? '' : fieldStyles.none}>{lutNow ?? t('plugin.cut.inspector.filterNone')}</span>
+            <em>{t(importingLut ? 'plugin.cut.inspector.lutImporting' : 'plugin.cut.inspector.lutPick')}</em>
+          </button>
+          <input ref={lutInput} type="file" accept=".cube" hidden onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (file) void importLut(file);
+          }} />
+        </FieldRow>
+        {page === 'filter' && why ? <Note bad>{why}</Note> : null}
+        <div className={fieldStyles.gallery} onMouseLeave={() => tryOn(null)}>
+          <Tiles cols={3} ratio={1.5} label={t('plugin.cut.inspector.filter')}>
+            <Tile label={t('plugin.cut.inspector.filterNone')} on={!worn} onPick={() => { if (worn) wear(''); }} onHover={(over) => { if (over) tryOn(worn ? '' : null); }} data-filter=""><Ban size={18} strokeWidth={1.4} /></Tile>
+            {offered.map((f) => (
+              <FilterTile key={f.id} item={f} picture={picture} name={nameOf(f.name, lang)} on={f === item} onPick={() => wear(f.id)} onTry={() => tryOn(f.id)} />
+            ))}
+          </Tiles>
         </div>
-        <SectionAction label={t('plugin.cut.inspector.colorResetPage')} disabled={!reset} onClick={() => { if (reset) void write(reset); }}><RotateCcw size={11} /></SectionAction>
-      </div>
+        {morePack ? (
+          <button type="button" data-add-filters="" onClick={() => setAdded(morePack, true)} className={fieldStyles.button}>
+            <Plus size={14} aria-hidden />{t('plugin.cut.inspector.filterAdd')}
+          </button>
+        ) : null}
+      </Section>
 
-      {page === 'basic' ? (
-        <>
-          <SubLabel aside={worn ? (
-            <SectionAction label={t('plugin.cut.inspector.filterRemove')} onClick={() => { void write(filterOf('', 1)); }}><Minus size={12} /></SectionAction>
-          ) : null}>{t('plugin.cut.inspector.filter')}</SubLabel>
-          <SelectField label={t('plugin.cut.inspector.filter')} value={worn === MIXED ? MIXED : item?.id ?? NO_FILTER}
-            options={[{ value: NO_FILTER, label: t('plugin.cut.inspector.filterNone') }, ...filters.map((f) => ({ value: f.id, label: nameOf(f.name, lang) }))]}
-            onPreview={(id) => show(filterOf(id, amount))} onRevert={revert} onCommit={(id) => { void write(filterOf(id, amount)); }} />
-          {item ? (
-            <SliderField label={t('plugin.cut.inspector.filterAmount')} value={Math.round(amount * 100)} min={0} max={100} neutral={0} unit="%" disabled={!ready}
-              onPreview={(_, apply) => show(strength(apply))} onCommit={(_, apply) => { void write(strength(apply)); }} onRevert={revert} />
-          ) : null}
+      {GROUPS.map((g, i) => (
+        <Section key={g.id} id={i ? `adjust-${g.id}` : 'adjust'} title={t(`plugin.cut.inspector.colorGroups.${g.id}`)}>
+          {g.keys.map(slider)}
+        </Section>
+      ))}
 
-          <div className="flex items-center gap-1.5 border-t border-[var(--border)] pt-1.5">
-            <span className="shrink-0 text-[10.5px] text-[var(--text-muted)]">LUT</span>
-            <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text)]" title={typeof appliedLut === 'string' ? lutName(appliedLut) : undefined}>
-              {appliedLut === MIXED ? t('plugin.cut.inspector.lutMixed') : appliedLut && lutName(appliedLut)}
-            </span>
-            {appliedLut && <SectionAction label={t('plugin.cut.inspector.lutRemove')} disabled={importingLut} onClick={() => { void write(lutWrite(clips, null)); }}><Minus size={12} /></SectionAction>}
-            <button type="button" disabled={importingLut} onClick={() => lutInput.current?.click()}
-              className="flex h-[26px] shrink-0 items-center gap-1 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
-              <Upload size={12} aria-hidden />{t(importingLut ? 'plugin.cut.inspector.lutImporting' : 'plugin.cut.inspector.lutImport')}
-            </button>
-            <input ref={lutInput} type="file" accept=".cube" hidden onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = '';
-              if (file) void importLut(file);
-            }} />
-          </div>
-
-          {GROUPS.map((g) => (
-            <div key={g.id} className="flex flex-col gap-2 border-t border-[var(--border)] pt-1.5">
-              <SubLabel>{t(`plugin.cut.inspector.colorGroups.${g.id}`)}</SubLabel>
-              {g.keys.map(slider)}
-            </div>
-          ))}
-        </>
-      ) : null}
-
-      {page === 'hsl' ? (
-        bands === null ? (
-          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.hslCustom')}</p>
-        ) : (
+      <Section id="hsl" title={t('plugin.cut.inspector.colorPages.hsl')} bare>
+        {page !== 'hsl' ? null : bands === null ? <Note>{t('plugin.cut.inspector.hslCustom')}</Note> : (
           <>
-            <div role="radiogroup" aria-label={t('plugin.cut.inspector.colorPages.hsl')} className="flex items-center justify-between py-1">
+            <div role="radiogroup" aria-label={t('plugin.cut.inspector.colorPages.hsl')} className={fieldStyles.dots}>
               {HSL_COLORS.map((c) => {
                 const b = bands === MIXED ? null : bands[c];
-                const changed = bands === MIXED || Boolean(b && (b.hue || b.saturation || b.lightness));
+                const changed = Boolean(b && (b.hue || b.saturation || b.lightness));
                 return (
-                  <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={t(`plugin.cut.inspector.hslColors.${c}`)} title={t(`plugin.cut.inspector.hslColors.${c}`)} onClick={() => setColor(c)}
-                    className={`relative flex h-7 w-7 items-center justify-center rounded-full transition ${color === c ? 'ring-[1.5px] ring-[var(--text)]' : 'ring-1 ring-transparent hover:ring-[var(--border-strong,var(--border))]'}`}>
-                    <span className="h-[18px] w-[18px] rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.25)]" style={{ background: HSL_DOT[c] }} />
-                    {changed && b ? <span className="absolute -bottom-1 h-1 w-1 rounded-full bg-[var(--accent)]" /> : null}
+                  <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={t(`plugin.cut.inspector.hslColors.${c}`)} title={t(`plugin.cut.inspector.hslColors.${c}`)} onClick={() => setColor(c)}>
+                    <span style={{ background: HSL_DOT[c] }} />
+                    {changed ? <i /> : null}
                   </button>
                 );
               })}
@@ -295,50 +288,69 @@ function ColorFields({ clips, host, t }: ColorProps) {
                 onPreview={(_, apply) => show(hslAt(k, apply))} onCommit={(_, apply) => { void write(hslAt(k, apply)); }} onRevert={revert} />
             ))}
           </>
-        )
-      ) : null}
+        )}
+      </Section>
 
-      {page === 'curves' ? (
-        <>
-          <Segmented label={t('plugin.cut.inspector.colorPages.curves')} value={channel} small onChange={setChannel}
-            options={RGB_CURVES.map((k) => ({ value: k, label: <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: CHANNEL[k] }} />{t(`plugin.cut.inspector.curveKeys.${k}`)}</span> }))} />
-          <CurveEditor key={`${first.id}-${channel}`} kind={channel} points={curves[channel]} histogram={null}
-            onPreview={(p) => show(curveAt(channel, p))} onCommit={(p) => { void write(curveAt(channel, p)); }} />
-          <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.curveHint')}</p>
-        </>
-      ) : null}
-
-      {page === 'wheels' ? (
-        <Wide>
-          {(w) => {
-            const size = Math.round(Math.max(96, Math.min(150, (w - 20) / 2)));
-            return (
-              <div className="grid grid-cols-2 justify-items-center gap-x-5 gap-y-4 py-1">
-                {ZONES.map((z) => (
-                  <ColorWheel key={`${first.id}-${z}`} wheel={wheels[z]} label={t(`plugin.cut.inspector.wheelKeys.${z}`)} size={size} limit={ZONE_LIMIT[z]}
-                    onPreview={(wh) => show(wheelAt(z, wh))} onCommit={(wh) => { void write(wheelAt(z, wh)); }} onReset={() => { void write(wheelAt(z, PLAIN_WHEEL)); }} />
-                ))}
-                <ColorWheel key={`${first.id}-overall`} wheel={overall} label={t('plugin.cut.inspector.wheelKeys.overall')} size={size}
-                  readout={(wh) => { const e = overallOf(wh).exposure; return `${e > 0 ? '+' : ''}${e.toFixed(2)} EV`; }}
-                  onPreview={(wh) => show(overallAt(wh))} onCommit={(wh) => { void write(overallAt(wh)); }}
-                  onReset={() => { void write(adjustWrite(clips, text, () => ({ temperature: 0, tint: 0, exposure: 0 }), STANDARD)); }} />
-              </div>
-            );
-          }}
-        </Wide>
-      ) : null}
-
-      {why ? <p className="text-[10.5px] leading-[15px] text-[var(--warn)]">{why}</p> : null}
-      {said ? <p role="status" className="text-[10.5px] leading-[15px] text-[var(--text-muted)]">{said}</p> : null}
-
-      <div className="mt-1 flex flex-col gap-1.5 border-t border-[var(--border)] pt-2">
-        {clips.length === 1 && others.length ? (
-          <button type="button" onClick={() => { void applyAll(); }} title={t('plugin.cut.inspector.colorApplyAllTip')}
-            className="flex h-[26px] w-full items-center justify-center gap-1.5 rounded-[5px] bg-[var(--bg-field)] text-[11px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]">
-            <CopyCheck size={12} />{t('plugin.cut.inspector.colorApplyAll')}
-          </button>
+      <Section id="curves" title={t('plugin.cut.inspector.colorPages.curves')} bare>
+        {page === 'curves' ? (
+          <>
+            <Segmented label={t('plugin.cut.inspector.colorPages.curves')} value={channel} onChange={setChannel}
+              options={RGB_CURVES.map((k) => ({ value: k, label: <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: CHANNEL[k] }} />{t(`plugin.cut.inspector.curveKeys.${k}`)}</span> }))} />
+            <div title={t('plugin.cut.inspector.curveHint')}>
+              <CurveEditor key={`${first.id}-${channel}`} kind={channel} points={curves[channel]} histogram={null}
+                onPreview={(p) => show(curveAt(channel, p))} onCommit={(p) => { void write(curveAt(channel, p)); }} />
+            </div>
+          </>
         ) : null}
-      </div>
+      </Section>
+
+      <Section id="wheels" title={t('plugin.cut.inspector.colorPages.wheels')} bare>
+        {page === 'wheels' ? (
+          <Wide>
+            {(w) => {
+              const size = Math.round(Math.max(96, Math.min(150, (w - 20) / 2)));
+              return (
+                <div className="grid grid-cols-2 justify-items-center gap-x-5 gap-y-4 py-1">
+                  {ZONES.map((z) => (
+                    <ColorWheel key={`${first.id}-${z}`} wheel={wheels[z]} label={t(`plugin.cut.inspector.wheelKeys.${z}`)} size={size} limit={ZONE_LIMIT[z]}
+                      onPreview={(wh) => show(wheelAt(z, wh))} onCommit={(wh) => { void write(wheelAt(z, wh)); }} onReset={() => { void write(wheelAt(z, PLAIN_WHEEL)); }} />
+                  ))}
+                  <ColorWheel key={`${first.id}-overall`} wheel={overall} label={t('plugin.cut.inspector.wheelKeys.overall')} size={size}
+                    readout={(wh) => { const e = overallOf(wh).exposure; return `${e > 0 ? '+' : ''}${e.toFixed(2)} EV`; }}
+                    onPreview={(wh) => show(overallAt(wh))} onCommit={(wh) => { void write(overallAt(wh)); }}
+                    onReset={() => { void write(adjustWrite(clips, text, () => ({ temperature: 0, tint: 0, exposure: 0 }), STANDARD)); }} />
+                </div>
+              );
+            }}
+          </Wide>
+        ) : null}
+      </Section>
+
+      <Section id="color-all" title={t('plugin.cut.inspector.colorApplyAll')} bare>
+        {why && page !== 'filter' ? <Note bad>{why}</Note> : null}
+        {said ? <Note role="status">{said}</Note> : null}
+        <div className={fieldStyles.pair}>
+          <button type="button" disabled={!reset} onClick={() => { if (reset) void write(reset); }} className={fieldStyles.button}>
+            <RotateCcw size={13} aria-hidden /><span>{t('plugin.cut.inspector.colorResetPage')}</span>
+          </button>
+          {others.length ? (
+            <button type="button" onClick={() => { void applyAll(); }} title={t('plugin.cut.inspector.colorApplyAllTip')} className={fieldStyles.button}>
+              <CopyCheck size={14} aria-hidden /><span>{t('plugin.cut.inspector.colorApplyAll')}</span>
+            </button>
+          ) : null}
+        </div>
+      </Section>
     </>
+  );
+}
+
+/** One filter, on the clip's own picture (without one, on the filter's sample). */
+function FilterTile({ item, picture, name, on, onPick, onTry }: { item: LibraryItem; picture: string | null; name: string; on: boolean; onPick: () => void; onTry: () => void }) {
+  const [lost, setLost] = React.useState(false);
+  const src = picture && !lost ? picture : item.sample ? libraryUrl(item.sample) : PLAIN;
+  return (
+    <Tile label={name} on={on} onPick={onPick} onHover={(over) => { if (over) onTry(); }} data-filter={item.id}>
+      <img src={src} alt="" draggable={false} loading="lazy" decoding="async" onError={() => setLost(true)} style={{ filter: item.filter }} />
+    </Tile>
   );
 }

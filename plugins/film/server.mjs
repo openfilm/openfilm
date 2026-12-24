@@ -63,9 +63,9 @@ import {
   patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, studioWrote, writePartFilm,
 } from './lib/film-core.mjs';
 import {
-  CoverFilmError, ExportError, FILM_PAGE, clearMainCover, FILM_PAGES, PageFactsError, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
+  CoverFilmError, ExportError, FILM_PAGE, beginTemplateFilm, clearMainCover, FILM_PAGES, PageFactsError, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
   compoundSound, createExports, currentRender, draftApps, exportCapabilities, exportedVideos, filmFirstFrame, filmPoster, filmShareable, filmStageOf, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
-  pageFrame, prepareFilmPlayback, projectSizes, putRender, renderClash, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
+  pageFrame, prepareFilmPlayback, probe, projectSizes, putRender, renderClash, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, healCover, drawCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, mainCoverPicture, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
@@ -113,13 +113,17 @@ export async function played(root) {
 /**
  * A project made new (plugin-hooks.mjs `created`): it starts in the subtitle look this person used last (the page
  * remembers it), written before its first version, so the project, its exports and Studio agree. An opened project
- * keeps its own, or the default (#286).
- * @param {string} root @param {{ subtitleStyle?: unknown }} asked
+ * keeps its own, or the default (#286). One begun from a template of the library (`begun`) starts with its film made of
+ * it, the person's pictures in its places (template-film.mjs), and answers what an agent is told of it (`made`).
+ * @param {string} root @param {{ subtitleStyle?: unknown, begun?: import('./server/template-film.mjs').Begun }} asked
  */
 export async function created(root, asked) {
   if (asked?.subtitleStyle && typeof asked.subtitleStyle === 'object') {
     await writeSubtitleStyle(root, asked.subtitleStyle).catch(() => { /* the film still opens, in the default look */ });
   }
+  if (!Array.isArray(asked?.begun?.clips)) return undefined;
+  const made = await beginTemplateFilm(root, asked.begun, { facts: (path) => probe(root, path) });
+  return made ? { made } : undefined;
 }
 
 /**

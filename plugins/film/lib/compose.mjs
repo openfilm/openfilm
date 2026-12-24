@@ -3,7 +3,7 @@
  * A film composed by ffmpeg where it is what an editor composes, its pages drawn by the browser only when they change.
  *
  * A browser draws every frame of a film and each is taken as a picture: right for pages, which only a browser draws,
- * and many times slower than it need be for footage and stills, which an editor (CapCut, Premiere) composes on the
+ * and many times slower than it need be for footage and stills, which an editor composes on the
  * graphics chip. A film of phone clips under a title and subtitles is mostly footage: drawn in a browser at 4K it came
  * to 3 to 6 frames a second; composed here it is about 60 with the chip's encoder. So each frame's pictures are looked
  * at, the top one down. Footage and stills are composed here when their clip is what an editor does with one: placed
@@ -772,6 +772,16 @@ const pagesAt = async (/** @type {{ times: number[], limit: number, prior?: numb
         else if (d.getAnimations?.().some((a) => a.effect?.getComputedTiming().progress != null)) moving = true;
         if (moving) break;
         parts.push(c.id, c.el.getAttribute('style') ?? '', d.documentElement.outerHTML);
+        /* the clip's own animation (Cut's In, Out or Loop, keyframes of its own) moves its frame, which neither its
+           markup nor its style attribute shows: the clock it is held at is part of the picture, so a way in or out is
+           drawn frame by frame and only the pose it rests in is shared (a sticker coming in was drawn once, at its
+           first frame, and stood there unmoved, or not there at all, for as long as it was on) */
+        for (const animation of c.el.getAnimations()) {
+          const timing = animation.effect?.getComputedTiming();
+          if (!timing || animation.playState !== 'paused') { moving = true; break; }
+          parts.push(`${timing.currentIteration}:${timing.progress}`);
+        }
+        if (moving) break;
       }
       if (!moving) for (const el of document.querySelectorAll('[data-film-captions]')) {
         parts.push(el.outerHTML);
