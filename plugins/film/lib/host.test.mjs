@@ -727,10 +727,20 @@ test('a browser launch opened says how it draws: its backend, chip, raster and v
     const switches = drawingOf(browser);
     assert.ok(switches.includes('--enable-gpu-rasterization') || switches.includes('--disable-gpu-rasterization'), switches.join(' '));
     if (process.platform === 'darwin') assert.ok(switches.includes('--use-angle=metal') && switches.includes('--force_high_performance_gpu'), switches.join(' '));
+    if (process.platform === 'win32') assert.ok(switches.includes('--disable-dawn-features=use_dxc'), switches.join(' '));
     assert.ok(switches.every((s) => !s.startsWith('--openfilm-browser=')), 'not its marker');
     assert.deepEqual(drawingOf(/** @type {any} */ ({})), [], 'none for a browser it did not open');
   } finally {
     await browser.close();
+  }
+});
+
+if (process.platform === 'win32') test('Windows headless respects explicit Dawn compiler switches without overriding or duplicating them', { timeout: 60_000 }, async () => {
+  for (const flag of ['--enable-dawn-features=use_dxc', '--disable-dawn-features=use_dxc']) {
+    const browser = await launch({ args: [flag] });
+    try {
+      assert.deepEqual(drawingOf(browser).filter(s => s.includes('dawn-features=')), [flag]);
+    } finally { await browser.close(); }
   }
 });
 

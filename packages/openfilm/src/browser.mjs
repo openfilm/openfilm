@@ -68,7 +68,13 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
      `getContext('2d', { willReadFrequently: true })`, the same pixels as the switch gives */
   const featuresOf = (/** @type {string} */ a) => (a.startsWith('--enable-features=') ? a.slice('--enable-features='.length).split(',').filter(Boolean) : []);
   const features = [...(process.env.PLAYWRIGHT_LEGACY_SCREENSHOT ? [] : ['CDPScreenshotNewSurface']), ...extra.flatMap(featuresOf)];
+  // Playwright's Windows headless shell lacks dxcompiler.dll. Dawn still
+  // reports an adapter but requestDevice() fails. Use the same compiler as
+  // the Windows compositor, leaving a caller's Dawn configuration intact.
+  const useFxc = process.platform === 'win32' && !headed && !channel &&
+    !extra.some(arg => /^--(?:enable|disable)-dawn-features=/.test(arg));
   const args = ['--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars',
+    ...(useFxc ? ['--disable-dawn-features=use_dxc'] : []),
     ...engineArgs(process.platform, { features }), ...extra.filter((a) => !featuresOf(a).length)];
   const open = async (/** @type {string[]} */ angle) => {
     const switches = [...args, ...angle];
@@ -104,7 +110,7 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
 /** The switches each browser launch opened was given that decide how it draws, by browser. @type {WeakMap<import('playwright-core').Browser, string[]>} */
 const DRAWING = new WeakMap();
 /** Its backend, its chip, where its pages are rastered, where its videos are decoded, Skia's renderer */
-const DRAWING_SWITCH = /^--(use-angle=.+|force_high_performance_gpu|disable-accelerated-video-decode|(enable|disable)-gpu-rasterization|disable-skia-graphite)$/;
+const DRAWING_SWITCH = /^--(use-angle=.+|force_high_performance_gpu|disable-accelerated-video-decode|(enable|disable)-gpu-rasterization|disable-skia-graphite|(?:enable|disable)-dawn-features=use_dxc)$/;
 /**
  * How `browser` draws, as its switches say (an export's log says it): its backend, its chip, where its pages are
  * rastered and its videos decoded. None for a browser launch did not open.
