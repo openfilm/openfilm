@@ -100,15 +100,17 @@ function receivePictures() {
     if (!ready || pending || !Array.isArray(tracks) || !tracks.length || tracks.length > 6 ||
         !validScene(scene, stream, tracks.length))
       return post('failed', { id });
+    // Global MP4 ordinals. The host verifies and remaps each page
+    // before sending smaller local ordinals to the decoder.
     const batch = [], left = new Set(), drag = !!scene && stream === undefined;
     const maxRefs = drag ? 7 : stream && !scene ? 1 : 2;
     for (const track of tracks) {
       const { of, identity, index, refs = [] } = track ?? {};
       if (typeof of !== 'string' || of.length > 4096 || typeof identity !== 'string' ||
-          identity.length !== 64 || !Number.isInteger(index) || index < 0 || index >= 4096 ||
+          identity.length !== 64 || !Number.isInteger(index) || index < 0 || index >= 65536 ||
           !Array.isArray(refs) || refs.length > maxRefs || new Set(refs).size !== refs.length) return post('failed', { id });
       for (const ref of refs) {
-        if (!Number.isInteger(ref) || ref < 0 || ref >= 4096 || ref === index) return post('failed', { id });
+        if (!Number.isInteger(ref) || ref < 0 || ref >= 65536 || ref === index) return post('failed', { id });
       }
       if ((scene || stream) && batch.length && refs.length !== batch[0].refs.length) return post('failed', { id });
       if (!scene || !batch.length) {
