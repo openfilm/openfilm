@@ -107,11 +107,31 @@ async function stateBeyond(repo, target) {
  * @param {Version} target @returns {(path: string) => boolean}
  */
 function clashing(target) {
-  const plain = (/** @type {string} */ path) => path.normalize('NFC').toLowerCase();
+  const plain = lowered;
   const above = (/** @type {string} */ path) => { const parts = path.split('/'); return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('/')); };
   const files = new Set(), folders = new Set();
   for (const path of target.keys()) { const name = plain(path); files.add(name); for (const dir of above(name)) folders.add(dir); }
   return (path) => { const name = plain(path); return files.has(name) || folders.has(name) || above(name).some((dir) => files.has(dir)); };
+}
+
+const lowered = (/** @type {string} */ path) => path.normalize('NFC').toLowerCase();
+
+/**
+ * `todo` with the files of `target` that are in the folder only as one that goes, its name another by the case of its
+ * letters alone (a disk that takes both for one says it is there): they have to be written once that one is gone.
+ * @param {Repo} repo @param {Version} target @param {Set<string>} goes @param {import('./history-store.mjs').Todo[]} todo
+ */
+async function underOtherCase(repo, target, goes, todo) {
+  const going = new Map([...goes].map((path) => [lowered(path), path])), there = new Set(todo.map((t) => t.rel));
+  const out = [...todo];
+  for (const [rel, entry] of target) {
+    const other = going.get(lowered(rel));
+    /* footage kept elsewhere is linked, not written */
+    if (entry.place || !other || other === rel || there.has(rel)) continue;
+    const [a, b] = [await repo.hashes.stat(rel), await repo.hashes.stat(other)];
+    if (a && b && a.ino === b.ino && a.dev === b.dev) out.push({ rel, entry });
+  }
+  return out;
 }
 
 /** What was set aside and not needed after all, or that something stopped: back under its name. @param {string} root @param {Iterable<[string, string]>} aside */
@@ -191,8 +211,9 @@ export async function bringBack(repo, { from, to, holds, head, exact = false, re
   const target = await readVersion(repo, to);
   const was = await heldIn(repo, from);
   const brought = await readBrought(repo.gitDir);
-  const todo = await toWrite(repo, target);
-  const { goes, brings } = await leaving(repo, { target, was, holds, todo, brought });
+  const missing = await toWrite(repo, target);
+  const { goes, brings } = await leaving(repo, { target, was, holds, todo: missing, brought });
+  const todo = await underOtherCase(repo, target, goes, missing);
   const only = await lookBefore(repo, todo, { was, goes });
   const doing = { v: 1, from, to, head, tries: 0, stays: staying(was, target, goes), brings: Object.fromEntries(brings) };
   await writeRecord(repo.gitDir, RESTORING, doing);
@@ -225,7 +246,7 @@ async function asItWas(repo, { from, to, todo, brought }) {
   const doing = { v: 1, from: [to, ...from], to: from[0], head: null, tries: 0, stays: staying(was, own, goes), brings: Object.fromEntries(brought) };
   await writeRecord(repo.gitDir, RESTORING, doing).catch(() => {});
   await writeBrought(repo.gitDir, brought).catch(() => {});
-  const only = await lookBefore(repo, await toWrite(repo, own), { was, goes, damagedToo: true });
+  const only = await lookBefore(repo, await underOtherCase(repo, own, goes, await toWrite(repo, own)), { was, goes, damagedToo: true });
   const { failed } = await replace(repo, own, was, goes, only, { note: (aside) => writeRecord(repo.gitDir, RESTORING, { ...doing, aside }) });
   if (!failed.length) await dropRecord(repo.gitDir, RESTORING);
 }
@@ -257,7 +278,8 @@ export async function finishRestore(repo, progress) {
   };
   for (const [path, entry] of target) if (!(await sameAs(repo, path, entry)) && await stillAsWas(path)) left.set(path, entry);
   for (const path of was.keys()) if (!target.has(path) && !stays.has(path) && await stillAsWas(path)) goes.add(path);
-  const todo = await toWrite(repo, left);
+  const todo = await underOtherCase(repo, target, goes, await toWrite(repo, left));
+  for (const { rel, entry } of todo) left.set(rel, entry);
   /** @type {Map<string, string>} */
   let only;
   try { only = await lookBefore(repo, todo, { was, goes, damagedToo: true }); }
