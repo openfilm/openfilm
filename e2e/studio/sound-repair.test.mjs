@@ -58,6 +58,11 @@ test('audition a noisy take, adjust, compare, apply and restore without overwrit
         .screenshot({ path: join(shots, 'repair-' + name + '-' + theme + '.png') });
     };
     await panel.locator('[data-repair-preview]').waitFor();
+    const recording = panel.locator('[data-repair-source]');
+    await recording.click();
+    await page.getByRole('option', { selected: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('listbox').waitFor({ state: 'hidden' });
     await shot('empty');
     await panel.locator('[data-repair-preview]').click();
     const slider = panel.locator('.sm-monitor input');

@@ -254,7 +254,6 @@
 .av-audio-drop[data-drag=true], .av-audio-drop:hover { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
 .av-audio-drop > * { pointer-events: none; }
 .av-controls .av-track { width: 100%; background: var(--bg-field); color: var(--text); border-radius: 8px; padding: 10px; }
-.av-track option { background: var(--bg-raised); }
 .av-controls audio[controls] { width: 100%; height: 36px; }
 .av-controls .av-models, .av-actions { border-top: 1px solid var(--border); }
 .av-controls summary { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }

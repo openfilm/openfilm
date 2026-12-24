@@ -10,10 +10,10 @@
   line-height:1.5;
 }
 .sm-panel fieldset {min-inline-size:0;margin:0;padding:0;border:0}
-.sm-panel :is(button,input,select) {font:inherit;color:inherit}
-.sm-panel :is(select,button):not(:disabled) {cursor:pointer}
-.sm-panel :is(button,input,select):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-.sm-panel :is(button,select):disabled {opacity:.52;cursor:default}
+.sm-panel :is(button,input) {font:inherit;color:inherit}
+.sm-panel button:not(:disabled) {cursor:pointer}
+.sm-panel :is(button,input):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.sm-panel button:disabled {opacity:.52;cursor:default}
 .sm-panel button {display:flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;transition:background .15s,color .15s,box-shadow .15s}
 .sm-panel svg:not(.sm-ribbon,.sm-monitor svg,.sr-art) {width:15px;height:15px;flex-shrink:0;stroke-width:1.8}
 .sm-panel p {margin:0;color:var(--text-muted);font-size:11.5px;line-height:1.6;overflow-wrap:anywhere}
@@ -25,9 +25,7 @@
 .sm-panel .sm-header {min-height:24px;flex-wrap:wrap;margin-bottom:10px}
 .sm-panel .sm-local,.sm-heading>span {font-size:11px;color:var(--text-muted)}
 .sm-panel .sm-local svg {width:13px;height:13px}
-.sm-panel select {appearance:none;border:none;border-radius:6px;background:var(--bg-field);padding:5px 22px 5px 8px;font-size:11.5px;max-width:100%;text-overflow:ellipsis;transition:background .12s}
-.sm-panel option {background:var(--bg-raised);color:var(--text)}
-.sm-panel select.sm-scope {appearance:auto;padding:4px 5px;max-width:55%}
+.sm-panel .sm-scope {max-width:55%;min-width:0}
 .sm-panel .sm-cover {margin:8px 0 12px}
 .sm-panel .sm-ribbon {display:block;overflow:visible;width:100%;max-height:86px;fill:none;stroke-width:.85;mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
 .sm-panel .sm-ribbon[data-busy=true] {animation:sm-listen 1.4s ease-in-out infinite alternate}
@@ -96,11 +94,10 @@
 .sm-panel .sm-info>* {font-weight:400;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sm-panel .sm-info small {font-size:10.5px;color:var(--text-muted)}
 .sm-panel [data-muted=true] .sm-mark {color:var(--text-faint)}
-.sm-panel .sm-role {position:relative;max-width:45%;min-width:0}
-.sm-panel .sm-role svg {position:absolute;width:12px;height:12px;right:6px;top:50%;transform:translateY(-50%);pointer-events:none}
+.sm-panel .sm-role {max-width:45%;min-width:0}
 .sm-panel .sm-more {width:100%;margin-top:6px}
 .sm-panel :is(.sm-clip-name,.sm-fold,.sm-ab button):hover {color:var(--accent)}
-.sm-panel :is(.sm-more,.sm-reset,.sm-jump,.sm-close,select):hover {background:var(--bg-pressed)}
+.sm-panel :is(.sm-more,.sm-reset,.sm-jump,.sm-close,[aria-haspopup="listbox"]):hover {background:var(--bg-pressed)}
 @container(max-width:285px) {
   .sm-panel .sm-jump span {display:none}
 }

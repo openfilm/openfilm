@@ -5,7 +5,7 @@ import {
   type MediaQuote, type ModelPick, type ProjectState,
 } from 'openfilm/studio';
 import { useLanguage, useLibraryVoices, useMediaQuote, useProviders, useT } from 'openfilm/studio/react';
-import { ModelTag } from 'openfilm/studio/ui';
+import { MenuSelect, ModelTag } from 'openfilm/studio/ui';
 import { choices, voiceChoices } from './lib/choices';
 import { avatarName, fitsDuration, readingSeconds, speechRequest, videoRequest } from './lib/generation';
 import { localVoices, pairedVoice, presenters, presetVoiceId, scriptLanguage, type Presenter } from './lib/presenters';
@@ -243,11 +243,10 @@ export function Editor({ state, active }: { state: ProjectState; active: boolean
                     const file = e.dataTransfer.files[0];
                     if (file && !busy) importFile(file, 'audio');
                   }}><Upload size={21} />{w('dropAudio')}</button>
-                <select className="av-track" data-avatar-track="" value={track?.path ?? ''} disabled={busy}
-                  aria-label={w('selectAudio')} onChange={e => { setSource(e.target.value); setError(''); }}>
-                  <option value="">{w('selectAudio')}</option>
-                  {recordings.map(f => <option key={f.path} value={f.path}>{f.name}</option>)}
-                </select>
+                <MenuSelect className="av-track" data-avatar-track="" value={track?.path ?? ''} disabled={busy}
+                  size="md" label={w('selectAudio')} onPick={path => { setSource(path); setError(''); }}
+                  groups={[{ choices: [{ value: '', label: w('selectAudio') },
+                    ...recordings.map(f => ({ value: f.path, label: f.name, sub: f.path }))] }]} />
               </> : <>
                 <div className="av-script">
                   <textarea ref={scriptInput} data-avatar-script="" value={script} disabled={busy} aria-label={w('script')} placeholder={w('placeholder')}

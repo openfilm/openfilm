@@ -3,6 +3,7 @@ import { AudioLines, Check, ChevronDown, CircleAlert, Disc3, Headphones, LockKey
   Play, Radio, RotateCcw, ScanLine, SlidersHorizontal, VolumeX, WandSparkles, Waves, X } from 'lucide-react';
 import { pluginApi, type ProjectFile } from 'openfilm/studio';
 import { usePageInFront, useProject, useT } from 'openfilm/studio/react';
+import { MenuSelect } from 'openfilm/studio/ui';
 import type { CutState, cut, CutChange } from 'openfilm/workbench/cut';
 import { defaults, inRange, mixOf, roles, rowsOf, type Analysis, type Range, type Readings,
   type Role, type Row, type Settings } from './lib/mix';
@@ -88,13 +89,11 @@ function RoleRow({ c, w, change, skip, delta, seek }: {
         <small>{stamp(c.startMs)}{note ? '  ·  ' + note : delta != null ? '  ·  ' + (delta > 0 ? '+' : '') + delta.toFixed(1) + ' dB' : ''}</small>
       </span>
     </button>
-    <label className="sm-role">
-      <select aria-label={w('choose').replace('{clip}', c.title || c.src)} data-sound-role={c.id}
-        value={c.role} disabled={c.locked || c.muted} onChange={e => change(e.target.value as Role)}>
-        {roles.map(r => <option value={r} key={r}>{w(r)}</option>)}
-      </select>
-      <ChevronDown aria-hidden />
-    </label>
+    <div className="sm-role">
+      <MenuSelect label={w('choose').replace('{clip}', c.title || c.src)} data-sound-role={c.id}
+        value={c.role} disabled={c.locked || c.muted} onPick={role => change(role as Role)} menuWidth="content"
+        groups={[{ choices: roles.map(value => ({ value, label: w(value) })) }]} />
+    </div>
   </div>;
 }
 
@@ -205,10 +204,11 @@ function MixPanel({ editor, plugin, now, shown }: Props & { shown: boolean }) {
   }}>
     <fieldset disabled={working}>
       <div className="sm-header"><h3><Mic />{w('title')}</h3>
-        {now.clips.length ? <select className="sm-scope" aria-label={w('selectionHint')} data-sound-scope=""
-          value={selection ? 'selection' : 'all'} onChange={e => { select(e.target.value === 'selection'); setMessage(''); }}>
-          <option value="all">{w('all')}</option><option value="selection">{w('selection')}</option>
-        </select> : <span className="sm-local"><Radio />{w('local')}</span>}
+        {now.clips.length ? <div className="sm-scope">
+          <MenuSelect label={w('selectionHint')} data-sound-scope="" menuWidth="content" disabled={working}
+            value={selection ? 'selection' : 'all'} onPick={value => { select(value === 'selection'); setMessage(''); }}
+            groups={[{ choices: [{ value: 'all', label: w('all') }, { value: 'selection', label: w('selection') }] }]} />
+        </div> : <span className="sm-local"><Radio />{w('local')}</span>}
       </div>
       {selection && <p>{w('selectionHint')}</p>}
       {ready ? <>

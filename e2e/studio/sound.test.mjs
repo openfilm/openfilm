@@ -114,7 +114,8 @@ test('Sound in Cut: audition a mix across the film, apply once and undo once', {
     await tab.waitFor({ state: 'visible' });
     await tab.click();
     assert.equal((await state()).selected, 1);
-    await page.locator('[data-sound-scope]').selectOption('selection');
+    await page.locator('[data-sound-scope]').click();
+    await page.getByRole('option', { name: '选中时段', exact: true }).click();
     await analyze.click();
     await after.waitFor();
     await page.locator('.sm-close').click();
@@ -138,15 +139,19 @@ test('Sound in Cut: audition a mix across the film, apply once and undo once', {
     const role = page.locator('[data-sound-role="camera"]');
     const choose = page.getByRole('button', { name: '按对白处理' });
     await choose.waitFor();
-    assert.equal(await role.inputValue(), 'mixed');
+    assert.equal(await role.innerText(), '混合原声');
+    await role.click();
+    await page.getByRole('option', { name: '混合原声', selected: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('listbox').waitFor({ state: 'hidden' });
     assert.equal(await after.count(), 0, 'there is no comparison until the sound changes');
     await shot('sound-camera');
     await choose.click();
     await after.waitFor();
-    assert.equal(await role.inputValue(), 'voice');
+    assert.equal(await role.innerText(), '对白');
     assert.ok(await page.locator('[data-sound-apply]').isEnabled());
     await page.locator('.sm-close').click();
-    assert.equal(await role.inputValue(), 'mixed');
+    assert.equal(await role.innerText(), '混合原声');
     assert.equal(await readFile(cameraFile, 'utf8'), source);
     assert.deepEqual(errors, []);
   } finally {

@@ -4,6 +4,7 @@ import { Check, ChevronDown, CircleAlert, House, Leaf, LoaderCircle, Mic, Radio,
 import { audioRepairOf, type AudioRepair } from '@openfilm/film/page';
 import { pluginApi } from 'openfilm/studio';
 import { usePageInFront, useProject, useT } from 'openfilm/studio/react';
+import { MenuSelect } from 'openfilm/studio/ui';
 import type { CutAudioClip, cut, CutState } from 'openfilm/workbench/cut';
 import { Audition } from './lib/audition';
 import { passage, profiles, sourceWindow, unpack, type Preview, type RepairSettings, type Sample, type Channel } from './lib/repair';
@@ -43,13 +44,10 @@ export function RepairPanel({ editor, plugin, now, setSaving }: Props) {
   }}>
     <div className="sm-header"><h3><Mic />{w('chooseSound')}</h3><span className="sm-local"><Radio />{w('localRepair')}</span></div>
     {chosen ? <>
-      <label className="sr-source">
-        <select value={chosen.id} onChange={e => choose(e.target.value)} disabled={rendering} data-repair-source=""
-          title={chosen.src} aria-label={w('chooseSound')}>
-          {available.map(c => <option value={c.id} key={c.id}>{c.title || c.src}  ·  {stamp(c.startMs)}</option>)}
-        </select>
-        <ChevronDown aria-hidden />
-      </label>
+      <MenuSelect value={chosen.id} onPick={choose} disabled={rendering} data-repair-source=""
+        title={chosen.src} label={w('chooseSound')} size="md"
+        groups={[{ choices: available.map(c => ({ value: c.id, label: c.title || c.src, makes: stamp(c.startMs) })) }]}
+        detail={stamp(chosen.startMs)} />
       <ClipRepair key={JSON.stringify([chosen.id, chosen.src, chosen.stream, chosen.inMs, chosen.endMs - chosen.startMs, chosen.speed, repair?.src])}
         {...{ editor, plugin, now, setSaving: save, chosen, repair, missing, visible, w }} />
     </> : <div className="sm-cover"><RepairArt busy={false} /><p>{w(now.audio.length ? 'repairBlocked' : 'empty')}</p></div>}
