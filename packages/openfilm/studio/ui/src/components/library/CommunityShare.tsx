@@ -294,6 +294,7 @@ export function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) =
 /** The kinds of film the Community's examples are sorted by (lib/film-kinds). */
 export { FILM_KINDS } from '@/lib/film-kinds';
 export const FILM_PROBLEM: Record<string, string> = {
+  'playback-long': 'shareFilmProblem_playback_long', 'playback-large': 'shareFilmProblem_playback_large',
   'remix-outside': 'shareFilmProblem_remix_outside', 'video-unavailable': 'shareFilmProblem_video_unavailable',
   'no-film': 'shareFilmProblem_no_film', 'no-length': 'shareFilmProblem_no_length', 'too-big': 'shareFilmProblem_too_big', 'render-long': 'shareFilmProblem_render_long', 'too-many': 'shareFilmProblem_too_many', secret: 'shareFilmProblem_secret', poster: 'shareFilmProblem_poster',
   'left-empty': 'shareFilmProblem_left_empty', 'left-name': 'shareFilmProblem_left_name', 'left-too-big': 'shareFilmProblem_left_too_big',

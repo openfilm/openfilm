@@ -421,14 +421,18 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   }, [projectId, film, chosenKey, filmShare, playbackOnly]);
   /* what the Community plays cut from its render as soon as that is made and current, while the rest is written (as a
      video site begins its upload while the details are filled in): Publish then has nothing to cut */
+  const limits = film?.limits;
+  const renderBytes = render?.bytes ?? 0;
+  // A shared project encodes a smaller copy. Only a video-only submission would reuse streams from the large original.
+  const shrunk = !playbackOnly && renderBytes > (limits?.renderBytes ?? Infinity);
   const prepared = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!render || render.stale || making || sameVideo || !filmShare?.prepare || !projectId) return;
+    if (!render || render.stale || making || sameVideo || shrunk || !filmShare?.prepare || !projectId) return;
     const made = `${render.name}@${render.at}`;
     if (prepared.current === made) return;
     prepared.current = made;
     void filmShare.prepare(projectId).catch(() => {});
-  }, [render, making, sameVideo, filmShare, projectId]);
+  }, [render, making, sameVideo, shrunk, filmShare, projectId]);
   const duration = film?.duration ?? (keeps ? listing?.duration ?? null : null);
   /* the video the Community plays of a film edited whose video is kept: streamed, else its render's address */
   const listedVideo = keeps ? listing?.playback?.master ?? listing?.video ?? null : null;
@@ -487,12 +491,13 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
      smaller: never over for it) */
   const parts: FilmPart[] = chosenIds;
   const chosenTotal = film ? film.parts.filter((p) => parts.includes(p.id)).reduce((n, p) => ({ files: n.files + p.files, bytes: n.bytes + p.bytes }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
-  const renderBytes = render?.bytes ?? 0;
   const total = { files: chosenTotal.files, bytes: Math.max(0, chosenTotal.bytes - renderBytes) };
-  const limits = film?.limits as (FilmShareable['limits'] & { renderBytes?: number }) | undefined;
-  const over = Boolean(film) && (total.bytes > (limits?.bytes ?? Infinity) || total.files > (limits?.files ?? Infinity));
-  /* a render larger than the Community takes: sent made smaller, said so beside it (#679) */
-  const shrunk = !playbackOnly && renderBytes > (limits?.renderBytes ?? Infinity);
+  const limitNote = limits && total.bytes > limits.bytes
+    ? t('filmPublish.checkOver').replace('{size}', Math.ceil(total.bytes / 1024 ** 2).toLocaleString(language) + ' MiB').replace('{max}', limits.bytes / 1024 ** 2 + ' MiB')
+    : limits && total.files > limits.files
+      ? t('filmPublish.checkCount').replace('{n}', total.files.toLocaleString(language)).replace('{max}', limits.files.toLocaleString(language))
+      : '';
+  const over = Boolean(limitNote);
   /* more going than may go: 更多, where what goes is chosen, opened to say so */
   React.useEffect(() => { if (over) setMoreOpen(true); }, [over]);
   const labelOf = (id: FilmPart) => {
@@ -542,8 +547,9 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
         : { id: 'film', state: 'todo', text: t('filmPublish.checkFilmPick'), go: onPick })
     : !film ? (filmError ? { id: 'film', state: 'problem', text: filmError } : { id: 'film', state: 'wait', text: t('filmPublish.checkFilmReading') })
       : playbackOnly ? { id: 'film', state: 'ok', text: t('filmPublish.onlyVideo') }
-      : film.problem ? { id: 'film', state: 'problem', text: said(film.problem, film.file ?? '', film.file ?? '', film.detail), go: () => form.current?.querySelector('[data-film-problem]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
-        : over ? { id: 'film', state: 'problem', text: t('filmPublish.checkOver').replace('{size}', sizeOf(total.bytes, language)).replace('{max}', sizeOf(limits?.bytes ?? 0, language)), go: goTo('parts', true) }
+      : film.problem && !(over && (film.problem === 'too-big' || film.problem === 'too-many'))
+        ? { id: 'film', state: 'problem', text: said(film.problem, film.file ?? '', film.file ?? '', film.detail), go: () => form.current?.querySelector('[data-film-problem]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+        : over ? { id: 'film', state: 'problem', text: limitNote, go: goTo('parts', true) }
           : { id: 'film', state: 'ok', text: t('filmPublish.checkFilmOk') },
     /* whether it opens for one who makes it their own (a file it needs not there is the film's problem, above): looked
        at as the page opened, while the person writes; publishing need not wait for it, the share does */

@@ -25,6 +25,12 @@ type Inline = Styled | { type: 'link'; href: string; content: Styled[] | Styled 
 /** A medium of an article, as its document and its Markdown name it. */
 export const MEDIA_PATH = /^pictures\/([a-f0-9]{64})\.(jpg|png|webp|gif|mp4|webm|mov|mp3|m4a|wav|ogg)$/;
 export const VIDEO_EXT = /\.(mp4|webm|mov)$/i;
+
+/** Article attachments have a separate limit from films (community-share.mjs MEDIA_MAX). */
+export const ARTICLE_VIDEO_BYTES = 200 * 1024 ** 2;
+export function oversizedArticleVideo(file: Pick<File, 'name' | 'size' | 'type'>): boolean {
+  return (file.type.startsWith('video/') || VIDEO_EXT.test(file.name)) && file.size > ARTICLE_VIDEO_BYTES;
+}
 export const AUDIO_EXT = /\.(mp3|m4a|wav|ogg)$/i;
 /* the props a block names a medium by */
 const MEDIA_PROPS = ['url', 'before', 'after'] as const;

@@ -648,6 +648,8 @@ export async function startFilmEdit(raw, { fetch: get = fetch } = {}) {
   return { job: id };
 }
 
+const unexpectedUpload = () => new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+
 /**
  * What is written of a listed film sent as its next version, its files, render and what it is played from kept as
  * listed (`POST films/:name/edit`), with its poster when one is given (sent if the service has it not): the work of a
@@ -662,12 +664,14 @@ async function sendWords(job, { key, name, words, picture, send, signal }) {
   job.submission = made.submission;
   /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */
   const uploads = Array.isArray(made.uploads) ? made.uploads : [];
+  /* A metadata edit can transfer just one new poster. Check the whole answer before sending it. */
+  if (uploads.length > 1 || (Array.isArray(made.multipart) && made.multipart.length)) throw unexpectedUpload();
   job.state = 'uploading';
   delete job.doing;
   job.total = uploads.length && picture ? picture.length : 0;
   for (const to of uploads) {
     goOn(signal);
-    if (!picture || !poster || to.sha256 !== poster.sha256) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+    if (!picture || !poster || to.sha256 !== poster.sha256) throw unexpectedUpload();
     await put(to, { bytes: picture }, send, (n) => { job.sent += n; });
   }
   goOn(signal);
@@ -911,21 +915,34 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     const uploads = Array.isArray(made.uploads) ? made.uploads : [];
     /** @type {{ sha256: string, uploadId: string, partBytes: number, parts: { n: number, url: string, headers: Record<string, string> }[] }[]} */
     const multipart = Array.isArray(made.multipart) ? made.multipart : [];
+    /* Resolve every requested file before the first PUT. Only files on disk can go in parts. */
+    const pending = uploads.map((to) => {
+      const file = local.get(to.sha256);
+      if (!file) throw unexpectedUpload();
+      return { to, file };
+    });
+    const split = multipart.map((large) => {
+      const file = local.get(large.sha256);
+      if (!file?.abs) throw unexpectedUpload();
+      return { large, file };
+    });
     job.state = 'uploading';
     delete job.doing;
-    job.total = [...uploads, ...multipart].reduce((n, u) => n + (local.get(u.sha256)?.bytes ?? 0), 0);
-    const pending = [...uploads];
-    await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => {
-      for (let to = pending.shift(); to; to = pending.shift()) {
-        const file = local.get(to.sha256);
-        if (!file) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+    job.total = [...pending, ...split].reduce((n, { file }) => n + file.bytes, 0);
+    /* Small stream segments spend much of a PUT waiting for the reply. Give them three
+       additional slots while keeping larger transfers and multipart uploads at three. */
+    const small = pending.filter(({ file }) => file.bytes <= MIB);
+    const other = pending.filter(({ file }) => file.bytes > MIB);
+    await Promise.all(Array.from({ length: Math.min(6, pending.length) }, async (_, slot) => {
+      const next = () => (slot < 3 ? other.shift() : undefined) ?? small.shift();
+      for (let entry = next(); entry; entry = next()) {
+        goOn(signal);
+        const { to, file } = entry;
         await put(to, file.data ? { bytes: file.data } : { abs: file.abs }, send, (n) => { job.sent += n; });
       }
     }));
     /* large files in parts: a part that breaks off is sent again alone, then the whole said done */
-    for (const large of multipart) {
-      const file = local.get(large.sha256);
-      if (!file?.abs) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+    for (const { large, file } of split) {
       const abs = file.abs;
       /** @type {{ n: number, etag: string }[]} */
       const done = [];

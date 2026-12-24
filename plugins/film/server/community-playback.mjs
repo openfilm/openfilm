@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, relative, resolve, sep } from 'node:path';
+import { HttpError } from 'openfilm/kernel/server/http';
 
 /** The sizes a film comes in, by height, and the most bits each one's picture takes (kb/s; sound is 128 kb/s in each). */
 export const PLAYBACK_LADDER = [
@@ -127,7 +128,8 @@ export function playbackRates({ height, seconds, kbps = 0, sound = true }) {
     if (enough && (f >= 0.25 || rungs.length === 1)) return fitted;
     if (rungs.length === 1) {
       const most = Math.floor(((PLAYBACK_MAX_BYTES - BESIDE_BYTES) * 8 * FILL) / 1000 / (LEAST_KBPS + (sound ? AUDIO_KBPS : 0)) / 3600 * 10) / 10;
-      throw new Error(`This film is too long to be played in the Community: what it is played from is at most ${PLAYBACK_MAX_BYTES / MIB} MiB, about ${most} hours of it.`);
+      throw new HttpError(422, `This film is too long to be played in the Community: what it is played from is at most ${PLAYBACK_MAX_BYTES / MIB} MiB, about ${most} hours of it.`,
+        { code: 'playback-long', detail: String(most) });
     }
     /* the largest left out: the others, each its share of more, still play where a connection is slow */
     rungs = rungs.slice(1);
@@ -283,7 +285,8 @@ async function makePlayback(dir, render, onProgress) {
   const files = await filesIn(dir);
   if (!files.some((f) => f.path === 'master.m3u8') || !(await playbackWhole(dir))) throw new Error('The film could not be cut for streaming.');
   const bytes = files.reduce((sum, f) => sum + f.bytes, 0);
-  if (bytes > PLAYBACK_MAX_BYTES) throw new Error(`What the film is played from came to ${Math.round(bytes / MIB)} MiB; the Community takes at most ${PLAYBACK_MAX_BYTES / MIB} MiB.`);
+  if (bytes > PLAYBACK_MAX_BYTES) throw new HttpError(422, `What the film is played from came to ${Math.ceil(bytes / MIB)} MiB; the Community takes at most ${PLAYBACK_MAX_BYTES / MIB} MiB.`,
+    { code: 'playback-large', detail: `${Math.ceil(bytes / MIB)} MiB` });
   await writeFile(madeFile, `${JSON.stringify(made, null, 2)}\n`);
   onProgress(1);
   return { ...made, dir, files };

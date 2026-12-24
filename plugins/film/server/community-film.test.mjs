@@ -391,6 +391,50 @@ test('sharing a film: only the parts chosen go, each file by its path, size and 
   assert.ok(!(await filmParts(root)).parts.edit.some((f) => f.name === '.openfilm/community.json'));
 });
 
+test('six film files can upload together, at most three over one MiB', async (t) => {
+  const mib = 1024 ** 2;
+  const more = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`assets/large-${i}.mov`, Buffer.alloc(mib + 1, i)]));
+  const { root } = project(t, { more });
+  const cloud = sharing();
+  let active = 0, peak = 0, large = 0, peakLarge = 0;
+  const send = async (url, init) => {
+    if (init.method !== 'PUT') return cloud.get(url, init);
+    const big = Number(init.headers['content-length']) > mib;
+    peak = Math.max(peak, ++active);
+    if (big) peakLarge = Math.max(peakLarge, ++large);
+    try { return await cloud.get(url, init); }
+    finally { active--; if (big) large--; }
+  };
+  const ended = await done((await startFilmShare(root, request({ parts: ['edit', 'media'] }), { ...how(), fetch: send })).job);
+  assert.equal(ended.state, 'done', ended.error);
+  assert.deepEqual([peak, peakLarge], [6, 3]);
+  assert.equal(ended.sent, ended.total);
+  for (const file of Object.values(more)) assert.ok(cloud.puts.get(sha(file)).equals(file));
+});
+
+test('an unauthorized whole or multipart file stops all uploads, including a valid first poster', async (t) => {
+  const { root, files } = project(t);
+  const poster = { sha256: sha(JPEG), url: 'https://storage.test/poster', headers: {} };
+  const outside = { sha256: sha(files['assets/unused.mov']), url: 'https://storage.test/unused', headers: {} };
+  for (const plan of [
+    { uploads: [poster, outside] },
+    { uploads: [poster], multipart: [outside] },
+    { uploads: [poster], multipart: [poster] },
+  ]) {
+    for (const edit of [false, true]) {
+      const route = edit ? 'POST /v1/community/films/rain-night/edit' : 'POST /v1/community/films';
+      const cloud = service({ [route]: { submission: submission('uploading'), ...plan } });
+      const sent = edit
+        ? await startFilmEdit(request({ poster: JPEG.toString('base64') }), { fetch: cloud.get })
+        : await startFilmShare(root, request(), { ...how(), fetch: cloud.get });
+      const job = await done(sent.job);
+      assert.deepEqual([job.state, job.code, job.sent], ['failed', 'failed', 0]);
+      assert.equal(cloud.puts.size, 0);
+      assert.deepEqual(cloud.calls.map((call) => call.what), [route]);
+    }
+  }
+});
+
 test('a film shared again whose files are byte for byte what the Community lists: its words alone go, with its poster; nothing is rendered or uploaded but a new poster', async (t) => {
   const { root } = project(t);
   const seen = {};
@@ -780,7 +824,10 @@ test('video only publishes playback and poster without the edit, even when the s
     assert.equal(unsupported.puts.size, 0);
   }
   for (const source of [files['film.html'], files['assets/clip.mp4'], readFileSync(file)]) {
-    const extra = service({ [route]: { submission: submission('uploading'), uploads: [{ sha256: sha(source), url: 'https://storage.test/private', headers: {} }] } });
+    const extra = service({ [route]: { submission: submission('uploading'), uploads: [
+      { sha256: sha(JPEG), url: 'https://storage.test/poster', headers: {} },
+      { sha256: sha(source), url: 'https://storage.test/private', headers: {} },
+    ] } });
     assert.equal((await video(extra.get)).state, 'failed');
     assert.equal(extra.puts.size, 0);
   }
