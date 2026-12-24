@@ -18,22 +18,37 @@ export const CHUNK_SECONDS = 10;
 /** A graceful Studio shutdown can keep verified chunks for a resubmission to the same output. */
 export const STUDIO_SHUTDOWN = 'studio-shutdown';
 
-/** Verify independent files in small batches. Keep stream comparisons and
- * progress in timeline order, and drain the batch on failure before cleanup
- * can try to remove files still held open by ffprobe on Windows.
+/** Drain each batch before cleanup can remove files held by ffprobe. A page
+ * can begin using external media or lose its color transform during a check.
+ * Ask before opening each file and again after all the asynchronous work,
+ * before any stream hash or progress is committed to this render.
  * @template T, R
  * @param {T[]} chunks @param {number} lanes
- * @param {(chunk:T) => Promise<R>} check */
-export async function* checkedParts(chunks, lanes, check) {
+ * @param {(chunk:T) => Promise<R>} check
+ * @param {{ready?: (chunk:T) => boolean, signal?:AbortSignal}} [options] */
+export async function checkedParts(chunks, lanes, check, { ready, signal } = {}) {
   if (!Number.isInteger(lanes) || lanes < 1) throw new RangeError('Invalid verification concurrency');
-  for (let i = 0; i < chunks.length; i += lanes) {
-    const batch = chunks.slice(i, i + lanes);
+  const verified = [];
+  for (let i = 0; i < chunks.length;) {
+    signal?.throwIfAborted();
+    const batch = [];
+    while (i < chunks.length && batch.length < lanes) {
+      const chunk = chunks[i++];
+      if (!ready || ready(chunk)) batch.push(chunk);
+    }
+    if (!batch.length) break;
     const results = await Promise.allSettled(batch.map(async chunk => check(chunk)));
+    signal?.throwIfAborted();
     for (const [index, result] of results.entries()) {
-      if (result.status === 'rejected') throw result.reason;
-      yield { chunk: batch[index], result: result.value };
+      const chunk = batch[index];
+      if (result.status === 'rejected') {
+        if (ready && !ready(chunk)) continue;
+        throw result.reason;
+      }
+      verified.push({ chunk, result: result.value });
     }
   }
+  return ready ? verified.filter(({ chunk }) => ready(chunk)) : verified;
 }
 
 /** A film is cut in at least this many chunks (none shorter than a second), so the browsers sharing a short one each

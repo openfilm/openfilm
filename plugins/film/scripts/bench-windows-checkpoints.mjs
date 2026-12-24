@@ -16,7 +16,7 @@ try {
   for (const lanes of [1, 3, 3, 1, 1, 3]) {
     const start = performance.now();
     let filesChecked = 0;
-    for await (const { chunk, result } of checkedParts(files, lanes, file => framesIn(file))) {
+    for (const { chunk, result } of await checkedParts(files, lanes, file => framesIn(file))) {
       assert.equal(chunk, files[filesChecked++]);
       assert.equal(result, 90);
     }

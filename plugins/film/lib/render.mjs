@@ -1106,9 +1106,9 @@ async function renderPass(args, opts, requestSurface) {
   // An isolated edit has a private staging directory. Keep its temporary
   // pictures beside their destination even when the project is on a NAS.
   const stagedLayer = draftLayer && opts.draftStaging === true;
+  const canReuse = () => !site.usedExternal() && !pageColorFailed;
   const store = chunkStore(stagedLayer ? dirname(out) : outDir(dir, 'render'), opts.resumeAs ?? out, extname(out), {
-    ephemeral: stagedLayer,
-    canReuse: () => !site.usedExternal() && !pageColorFailed,
+    ephemeral: stagedLayer, canReuse,
   });
   const discard = () => { if (opts.signal?.reason !== STUDIO_SHUTDOWN || site.usedExternal()) store.discard(); };
   if (opts.signal?.aborted) discard();
@@ -1284,7 +1284,10 @@ async function renderPass(args, opts, requestSurface) {
   /* cancelled (`signal`): stop now, not once every browser has drawn the frame it is on; the finally closes them */
   const cancelled = opts.signal?.aborted ? Promise.reject(new Error('cancelled'))
     : new Promise((_, fail) => opts.signal?.addEventListener('abort', () => fail(new Error('cancelled')), { once: true }));
-  cancelled.catch(() => {});
+  // A probe owns a file until its child exits. Interrupt it on either kind
+  // of cancellation, but never race the probe itself against these promises.
+  const checks = new AbortController();
+  cancelled.catch(reason => checks.abort(reason));
   /** @type {import('playwright-core').Browser[]} */
   const browsers = [];
   let acceptingBrowsers = true;
@@ -1297,7 +1300,7 @@ async function renderPass(args, opts, requestSurface) {
   /** @type {(e: Error) => void} */
   let crash = () => {};
   const crashed = new Promise((_, fail) => { crash = fail; });
-  crashed.catch(() => {});
+  crashed.catch(reason => checks.abort(reason));
   /** @type {Map<import('playwright-core').Browser, () => void>} */
   const unwatch = new Map();
   const watch = (/** @type {import('playwright-core').Browser} */ b) => {
@@ -1448,19 +1451,31 @@ async function renderPass(args, opts, requestSurface) {
         const { cores, available } = budget();
         return Math.max(1, Math.min(sourceBudget([store.folder]).limit, Math.floor(cores / 2), Math.floor(available / 2 ** 30)));
       };
-      const saved = chunks.filter(store.done);
       const valid = new Set();
       // Mac checkpoints already validate each finalized file's identity in store.done.
-      const check = async c => process.platform === 'darwin' ||
-        await unlessCancelled(framesIn(store.file(c), opts.signal)) === c.b - c.a;
-      for await (const { chunk: c, result } of checkedParts(saved, saved.length > 1 ? lanes() : 1, check)) {
-        if (!result) continue;
+      const saved = await checkedParts(chunks, chunks.length > 1 ? lanes() : 1, async c => {
+        const file = store.file(c), count = c.b - c.a, signal = checks.signal;
+        if (process.platform !== 'darwin' && await framesIn(file, signal) !== count) return false;
+        if (!canReuse()) return false;
         if (cudaComposite || main10) {
-          try { acceptStream(await checkedCompositeHash(store.file(c), { size, rate, count: c.b - c.a, signal: opts.signal, hlg })); }
+          try { return await checkedCompositeHash(file, { size, rate, count, signal, hlg }); }
           catch (cause) { throw new CompositeError('unverified CUDA checkpoint', { cause }); }
         } else if (surface) {
-          try { acceptStream(await checkedSurfaceHash(store.file(c), { size, rate, count: c.b - c.a, signal: opts.signal })); }
+          try { return await checkedSurfaceHash(file, { size, rate, count, signal }); }
           catch { throw new SurfaceError('unverified AVC checkpoint'); }
+        }
+        return true;
+      }, { ready: store.done, signal: checks.signal });
+      checks.signal.throwIfAborted();
+      for (const { chunk: c, result } of saved) {
+        if (!canReuse()) break;
+        if (!result) continue;
+        if (typeof result === 'string') {
+          try { acceptStream(result); }
+          catch (cause) {
+            if (cudaComposite || main10) throw new CompositeError('unverified CUDA checkpoint', { cause });
+            throw cause;
+          }
         }
         valid.add(c);
         opts.onChunkRoute?.({ from: c.a, to: c.b, route: 'checkpoint', reason: 'completed-chunk', state: 'reused', at: Date.now() });
@@ -1525,9 +1540,11 @@ async function renderPass(args, opts, requestSurface) {
         // it across independently encoded shots, including resumed chunks.
         if (parts.length > 1) {
           try {
-            for await (const { result } of checkedParts(chunks, lanes(), c => checkedSurfaceHash(store.file(c),
-              { size, rate, count: c.b - c.a, signal: opts.signal }))) acceptStream(result);
+            const hashes = await checkedParts(chunks, lanes(), c => checkedSurfaceHash(store.file(c),
+              { size, rate, count: c.b - c.a, signal: checks.signal }), { signal: checks.signal });
+            for (const { result } of hashes) acceptStream(result);
           } catch (error) {
+            checks.signal.throwIfAborted();
             opts.signal?.throwIfAborted();
             throw new GradeDeliveryError('grade stream mismatch', { cause: error });
           }

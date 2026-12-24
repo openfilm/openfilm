@@ -566,7 +566,9 @@ export function straightGraph(plan, { size, rate, ground, decoding = [], picture
 
 /** How many pictures a file holds. @param {string} file @param {AbortSignal} [signal] @returns {Promise<number>} */
 export function framesIn(file, signal) {
-  return new Promise((done, fail) => {
+  let closed = Promise.resolve();
+  /** @type {Promise<number>} */
+  const count = new Promise((done, fail) => {
     if (signal?.aborted) { fail(new Error('cancelled')); return; }
     const proc = execFile('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
       { windowsHide: true }, (error, stdout) => {
@@ -574,9 +576,13 @@ export function framesIn(file, signal) {
         if (signal?.aborted) fail(new Error('cancelled'));
         else done(error ? -1 : parseInt(String(stdout), 10));
       });
+    // An execFile error can precede close. On cancellation the caller must
+    // not release a checkpoint directory with a live child still using it.
+    if (signal && proc.pid) closed = new Promise(resolve => proc.once('close', () => resolve()));
     const stop = () => kill(proc);
     signal?.addEventListener('abort', stop, { once: true });
   });
+  return count.finally(() => closed);
 }
 
 /**
