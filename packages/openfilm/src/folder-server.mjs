@@ -17,7 +17,10 @@
  *                                             its timeline, a page with the host's script put in); else it is sent as it is
  *   missed(asked)                             is told of a file asked for and not there, or refused (a link out of it)
  * `headers` go on every answer. The handler returns false for an address that is not the folder's: its caller answers
- * that (403). With `parallelMedia`, Windows path checks in flight answer their own 403.
+ * that (403). With `parallelMedia`, Windows path checks in flight answer their own 403. With `everyPicture`, a page's
+ * <video> is sent what its player needs to show every picture of its file (open-gop.mjs), which takes it longer around a
+ * key frame: for a page drawn one picture at a time, not one a person drags through. A script that reads the file always
+ * has it as it is.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, statSync } from 'node:fs';
@@ -25,6 +28,7 @@ import { basename, extname, join, normalize, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { readableFile, readableMedia, referenceSource } from './media-links.mjs';
 import { macHeic } from './media-kind.mjs';
+import { asPlayed, readPlayed } from './open-gop.mjs';
 
 /** What a folder's files are sent as, by their extension (anything else is bytes). @type {Record<string, string>} */
 export const TYPES = {
@@ -49,6 +53,7 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  *   headers?: Record<string, string>,
  *   parallelMedia?: boolean,
  *   pageIdentity?: boolean,
+ *   everyPicture?: boolean,
  *   own?: (asked: OwnAsked) => boolean,
  *   prepare?: (asked: string, query: URLSearchParams | undefined, source: string, response: Res) => Promise<void> | undefined,
  *   swap?: (asked: string, query: URLSearchParams | undefined, source: string, referer: string | undefined) => string | null | undefined,
@@ -62,7 +67,7 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  * @param {string} root @param {FolderServing} [options]
  * @returns {(req: Req, res: Res, path: string, query?: URLSearchParams) => boolean}
  */
-export function folderServer(root, { headers: extraHeaders = {}, parallelMedia = false, pageIdentity = false, own, prepare, swap, page, missed } = {}) {
+export function folderServer(root, { headers: extraHeaders = {}, parallelMedia = false, pageIdentity = false, everyPicture = false, own, prepare, swap, page, missed } = {}) {
   root = resolve(root);
   const prefix = root.endsWith(sep) ? root : root + sep;
   /** @param {Req} req @param {Res} res @param {string} path @param {URLSearchParams} [query] @param {boolean} [prepared] */
@@ -145,25 +150,39 @@ export function folderServer(root, { headers: extraHeaders = {}, parallelMedia =
     if (req.method === 'HEAD') { res.writeHead(200, headers).end(); return true; }
     /* a page as its host serves it (with what it puts in), else as it is */
     if (type.startsWith('text/html') && page?.({ file, asked, rel, query, req, res, headers })) return true;
-    /* A cancelled preview is normal: pipeline closes its file; its callback deliberately ignores the error. */
-    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
-    if (range && (range[1] || range[2])) {
-      /* `bytes=-500` is the last 500 bytes. An open end (`bytes=X-`) is at most the next 2 MiB: one response must
-         not hold a connection for the rest of a long file. A browser keeps six HTTP/1.1 connections to a host, and
-         a frame's duration lookup waits behind them until one is free. A paused video stops reading once it has
-         buffered enough and leaves the rest of its piece unread: pieces of 8 MiB still held all six with more than
-         six videos awake; pieces of 2 MiB are read to their end. */
-      const start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
-      const end = range[1] && !range[2] ? Math.min(start + 2 * 1024 * 1024 - 1, stat.size - 1)
-        : range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
-      if (start > end || start >= stat.size) { res.writeHead(416, { ...headers, 'content-range': `bytes */${stat.size}` }).end(); return true; }
-      res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${stat.size}`, 'content-length': end - start + 1 });
-      pipeline(createReadStream(file, { start, end }), res, () => {});
-      return true;
-    }
-    res.writeHead(200, { ...headers, 'content-length': stat.size });
-    pipeline(createReadStream(file), res, () => {});
+    /* the browser says who asks: a page's player, not a script that reads bytes where the file has them */
+    if (everyPicture && req.headers['sec-fetch-dest'] === 'video' && (type === TYPES['.mp4'] || type === TYPES['.mov'])) {
+      asPlayed(file, stat).then((played) => { if (!res.destroyed) sendBytes(req, res, headers, file, stat.size, played); })
+        .catch(() => res.destroy());
+    } else sendBytes(req, res, headers, file, stat.size);
     return true;
   }
   return serveFile;
+}
+
+/**
+ * A file's bytes, those the request asks for.
+ * @param {Req} req @param {Res} res @param {Record<string, string>} headers @param {string} file @param {number} length
+ * @param {import('./open-gop.mjs').Played | null} [played] what is sent in the file's place
+ */
+function sendBytes(req, res, headers, file, length, played = null) {
+  const size = played?.size ?? length;
+  /* A cancelled preview is normal: pipeline closes its file; its callback deliberately ignores the error. */
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+  if (range && (range[1] || range[2])) {
+    /* `bytes=-500` is the last 500 bytes. An open end (`bytes=X-`) is at most the next 2 MiB: one response must
+       not hold a connection for the rest of a long file. A browser keeps six HTTP/1.1 connections to a host, and
+       a frame's duration lookup waits behind them until one is free. A paused video stops reading once it has
+       buffered enough and leaves the rest of its piece unread: pieces of 8 MiB still held all six with more than
+       six videos awake; pieces of 2 MiB are read to their end. */
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && !range[2] ? Math.min(start + 2 * 1024 * 1024 - 1, size - 1)
+      : range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start > end || start >= size) { res.writeHead(416, { ...headers, 'content-range': `bytes */${size}` }).end(); return; }
+    res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
+    pipeline(played ? readPlayed(file, played, start, end) : createReadStream(file, { start, end }), res, () => {});
+    return;
+  }
+  res.writeHead(200, { ...headers, 'content-length': size });
+  pipeline(played ? readPlayed(file, played, 0, size - 1) : createReadStream(file), res, () => {});
 }

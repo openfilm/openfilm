@@ -39,7 +39,7 @@ export type FilmRef = (
   | { kind: 'time'; time: number }
   | { kind: 'range'; start: number; end: number; clipIds: string[] }
   | { kind: 'track'; track: number; label: string; clipIds: string[] }
-  | { kind: 'subtitle'; start: number; end: number; text: string; lang?: string | null; index?: number; words?: Array<{ text: string; start: number; end: number }> }
+  | { kind: 'subtitle'; start: number; end: number; text: string; lang?: string | null; index?: number; track?: number; words?: Array<{ text: string; start: number; end: number }> }
 ) & { image?: ReferenceImage };
 
 /** The workbench the film's things are shown in, whose they are as references: the edit's (Cut's). */
@@ -92,20 +92,30 @@ export function filmCommandOfRef(ref: FilmRef): FilmCommand {
   }
 }
 
+/** Chat uses the URL as the pill id. Lines on one track can have identical start and end times. */
+function subtitleLocation(ref: Extract<FilmRef, { kind: 'subtitle' }>): string {
+  if (ref.track == null) return '';
+  return `track=${ref.track}` + (ref.index == null ? '' : `&line=${ref.index}`);
+}
+
 /** Where it is, as a link to the film; null for a track (no place on the film). A subtitle line is its span. */
 function linkOf(ref: FilmRef): string | null {
   switch (ref.kind) {
     case 'track': return null;
     case 'layer': return ref.box && typeof ref.time === 'number' ? filmLinkOfCommand({ type: 'show-box', time: ref.time, box: ref.box })
       : ref.clipId ? filmLinkOfCommand({ type: 'select-clip', id: ref.clipId, seek: true }) : null;
-    case 'subtitle': return filmLinkOfCommand({ type: 'show-range', start: ref.start, end: ref.end });
+    case 'subtitle': {
+      const span = filmLinkOfCommand({ type: 'show-range', start: ref.start, end: ref.end });
+      const location = subtitleLocation(ref);
+      return span && location ? `${span}&${location}` : span;
+    }
     default: return filmLinkOfCommand(filmCommandOfRef(ref));
   }
 }
 
 /**
  * Its id: one pill for one thing. A clip, a region, a moment and a range by their link; a layer by its clip and its
- * place in the page (several layers share their clip's link); a subtitle line by its span and language (a range of
+ * place in the page (several layers share their clip's link); a subtitle by span, track, line and language (a range of
  * the same span is another thing); a track by its number.
  */
 function idOf(ref: FilmRef, link: string | null): string {
@@ -115,7 +125,10 @@ function idOf(ref: FilmRef, link: string | null): string {
     case 'layer': return `edit:layer:${ref.clipId}:${ref.loc ?? ref.label}`;
     /* a region by its moment to the millisecond and its box to the pixel: drawn again a hair apart, it is the same */
     case 'region': return `edit:region:${ref.time.toFixed(3)}:${[ref.box.x, ref.box.y, ref.box.w, ref.box.h].map(Math.round).join(',')}`;
-    case 'subtitle': return `edit:subtitle:${ref.start}-${ref.end}${ref.lang ? `:${ref.lang}` : ''}`;
+    case 'subtitle': {
+      const location = subtitleLocation(ref);
+      return `edit:subtitle:${ref.start}-${ref.end}${location ? ':' + location : ''}${ref.lang ? `:${ref.lang}` : ''}`;
+    }
     case 'track': return `edit:track:${ref.track}`;
     default: return link ? referenceId(link) : `edit:${ref.kind}`;
   }
@@ -181,6 +194,7 @@ function cardOf(ref: FilmRef): ReferenceCard {
     case 'subtitle':
       row('words', ref.text ? `“${ref.text}”` : null);
       row('span', `${ref.start.toFixed(2)}–${ref.end.toFixed(2)} s`);
+      row('track', ref.track);
       row('language', ref.lang);
       row('line', ref.index);
       break;
@@ -224,6 +238,7 @@ export function filmFactsOf(ref: FilmRef, stage?: { w: number; h: number } | nul
     ].filter(Boolean).join(' · ');
     case 'subtitle': return [
       `subtitle ${ref.start.toFixed(3)}–${ref.end.toFixed(3)} s ${quote(ref.text, 300)}${ref.lang ? ` (${ref.lang})` : ''}`,
+      typeof ref.track === 'number' ? `track ${ref.track}` : null,
       typeof ref.index === 'number' ? `line ${ref.index}` : null,
     ].filter(Boolean).join(' · ');
   }

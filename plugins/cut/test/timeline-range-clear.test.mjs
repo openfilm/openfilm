@@ -304,6 +304,18 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     await scroll.evaluate((element) => element.scrollTo(0, 0));
     const secondClip = await scroll.locator('[data-block-id]').nth(1).boundingBox();
     for (const y of [panView.y + 8, panView.y - 8]) {
+      /* #814: a sideways drag that drifts over the clips still pans, even on release. */
+      await page.mouse.move(panX, y);
+      await page.mouse.down();
+      await page.mouse.move(panX - 20, y);
+      await page.mouse.move(panX - 40, secondClip.y + 10);
+      assert.equal(await scroll.evaluate((el) => el.scrollLeft), 40, 'panning continues over the tracks');
+      await page.mouse.up();
+      assert.equal(await scroll.evaluate((el) => el.scrollLeft), 40, 'release keeps the new position');
+      assert.equal(await page.evaluate(() => window.lastSelection.refs.some((ref) => ref.kind === 'clip')), false);
+
+      /* Starting downwards from the same spot still draws a marquee. */
+      await scroll.evaluate((el) => { el.scrollLeft = 0; });
       await page.mouse.move(panX, y);
       await page.mouse.down();
       await page.mouse.move(panX, secondClip.y + 10, { steps: 8 });

@@ -13,7 +13,7 @@
  * box. A page that sets no size of its own is laid out at the canvas's: it is given the old canvas as its `size`, so
  * it is scaled as a video is rather than laid out again in the new shape.
  */
-import { customFilmFrame, filmSrcKind, FRAME_RATIO_LIMIT, frameRatioOf, pictureRect, type FilmBox, type FilmFrameId, type FilmSrcKind } from '@openfilm/film/page';
+import { customFilmFrame, FILM_FRAME_IDS, filmSrcKind, FRAME_RATIO_LIMIT, frameRatioOf, pictureRect, type FilmBox, type FilmFrameId, type FilmSrcKind } from '@openfilm/film/page';
 
 type Size = { w: number; h: number };
 
@@ -119,26 +119,49 @@ export function fitToCanvas(clips: readonly CanvasClip[], from: Size, to: Size):
 export const shaped = (stage: Size, ratio: number) => Math.abs(stage.w - stage.h * ratio) <= 2;
 
 /**
- * The film's first picture's own size, which "Original" fits the canvas to: the earliest clip on the film with a
- * picture whose size the preview knows (`spans`). A page that sets no size of its own is passed over: it is laid out at
- * the canvas's size, so it has no shape of its own, and a film of such pages would always read as "Original".
+ * The film's first picture's own size, which "Fit (original)" fits the canvas to: the earliest clip on the film with a
+ * picture whose size the preview knows (`spans`). A page that sets no size of its own is laid out at the canvas's, so it
+ * is passed over for a picture that has one. A film of such pages alone was made for its canvas: the `stage` it has, or
+ * once that is another, the one its pages kept as their `size` (a line of words keeps its box's, far smaller).
  */
 export function firstPictureSize(
-  clips: readonly { id: string; src: string; at?: number | null; sound?: unknown }[],
+  clips: readonly { id: string; src: string; at?: number | null; sound?: unknown; size?: Size | null }[],
   spans: readonly { id: string; w?: number; h?: number; reflows?: true }[],
+  stage: Size | null = null,
 ): Size | null {
   const sized = new Map(spans.filter((span) => span.w && span.h && !span.reflows).map((span) => [span.id, { w: span.w!, h: span.h! }]));
-  const first = clips
-    .filter((clip) => !clip.sound && filmSrcKind(clip.src) !== 'sound' && sized.has(clip.id))
-    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))[0];
-  return first ? sized.get(first.id) ?? null : null;
+  const pictures = clips.filter((clip) => !clip.sound && filmSrcKind(clip.src) !== 'sound');
+  const first = pictures.filter((clip) => sized.has(clip.id)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))[0];
+  if (first) return sized.get(first.id) ?? null;
+  const reflows = new Set(spans.filter((span) => span.reflows).map((span) => span.id));
+  const pages = pictures.filter((clip) => reflows.has(clip.id));
+  if (pages.some((clip) => !clip.size)) return stage;
+  return pages.map((clip) => clip.size!).filter((size) => Math.min(size.w, size.h) >= 480).sort((a, b) => b.w * b.h - a.w * a.h)[0] ?? null;
 }
 
 /**
- * The canvas's "Original" shape: the first picture's own (`original`), when there is one and it is between 1:10 and
- * 10:1; and whether the stage has it now.
+ * The canvas's "Fit (original)" shape: the first picture's own (`original`), by its name when it is within 1% of one
+ * (1920 × 1088 is 16:9), 16:9 while there is none; null when it is past 1:10 or 10:1. And whether the stage has it now.
  */
 export function originalShape(stage: Size, original: Size | null): { frame: FilmFrameId | null; current: boolean } {
-  const frame = original ? customFilmFrame(original.w, original.h) : null;
-  return { frame, current: Boolean(frame && original && shaped(stage, original.w / original.h)) };
+  const ratio = original ? original.w / original.h : 16 / 9;
+  const named = FILM_FRAME_IDS.find((id) => id !== 'native' && Math.abs(ratio / frameRatioOf(id)! - 1) < 0.01);
+  const frame = named ?? (original ? customFilmFrame(original.w, original.h) : null);
+  return { frame, current: Boolean(frame && shaped(stage, frameRatioOf(frame)!)) };
+}
+
+/**
+ * What a person picked for a project's canvas while Studio is open, by the project's id: a shape or a size by its name,
+ * which its footage may have too (16:9 picked is not "Fit (original)"). Nothing picked: it fits its footage.
+ */
+export const canvasPicked = new Map<string, { shape?: string; size?: string }>();
+
+/**
+ * The canvas of a film that fits its footage, as its first picture (`own` in size) is put on it: that picture's shape,
+ * the short side kept. Null: it stays as it is, which it does when another shape was picked, or written in the film.
+ */
+export function canvasOfFirst(stage: Size, own: Size, picked?: string): Size | null {
+  if (picked ? picked !== 'original' : !shaped(stage, 16 / 9)) return null;
+  const { frame, current } = originalShape(stage, own);
+  return frame && !current ? canvasFor(stage, frame) : null;
 }

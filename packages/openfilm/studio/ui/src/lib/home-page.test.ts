@@ -1,16 +1,31 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { LOOK, FIRST, groundOf, lightness, parseHome, partsOf, placed, thingsFor } from './home-page.ts';
+import { FIRST, HOME, LOOK, addressOf, groundOf, lightness, parseHome, partsOf, placed, thingsFor } from './home-page.ts';
 import { SCENES } from './scene-cards.ts';
 
 test('a home nothing is kept of is as it comes, and so is what of it cannot be read', () => {
-  assert.deepEqual(parseHome(null), { things: null, look: LOOK });
-  assert.deepEqual(parseHome('{ broken'), { things: null, look: LOOK });
-  assert.deepEqual(parseHome('[]'), { things: null, look: LOOK });
+  for (const raw of [null, '{ broken', '[]']) assert.deepEqual(parseHome(raw), HOME);
   const read = parseHome(JSON.stringify({ things: ['scene:add-captions', 'nonsense', 4, 'scene:add-captions', 'skill:a/b'], look: { wall: 'moon', colour: 'red', blur: 900, icon: 3, names: 'yes', top: 'clock', layout: 'cards', shelf: false } }));
   assert.deepEqual(read.things, ['scene:add-captions', 'skill:a/b']);
   assert.deepEqual(read.look, { ...LOOK, blur: 40, icon: 52, top: 'clock', layout: 'cards', shelf: false });
+});
+
+test('of what is not known everywhere enough is kept to draw it and to use it', () => {
+  const ref = { id: 'library:music/sunny', owner: 'library', kind: 'music', label: 'Sunny', facts: 'music "Sunny"' };
+  const read = parseHome(JSON.stringify({
+    things: ['asset:music/sunny.m4a', 'folder:/Users/me/Trip to the sea', 'words:1', 'moon:1'],
+    keeps: { 'asset:music/sunny.m4a': { name: 'Sunny', sort: 'music', ref }, 'folder:/Users/me/Trip to the sea': { name: 'Trip', to: '/Users/me/Trip to the sea', ref: { id: 4 } }, 'words:1': { name: ' ' }, 'moon:1': { name: 'Moon' } },
+  }));
+  assert.deepEqual(read.things, ['asset:music/sunny.m4a', 'folder:/Users/me/Trip to the sea', 'words:1']);
+  assert.deepEqual(read.keeps, { 'asset:music/sunny.m4a': { name: 'Sunny', sort: 'music', ref }, 'folder:/Users/me/Trip to the sea': { name: 'Trip', to: '/Users/me/Trip to the sea' } });
+});
+
+test('an address is opened as it was meant', () => {
+  assert.equal(addressOf('douyin.com'), 'https://douyin.com/');
+  assert.equal(addressOf(' https://www.youtube.com/watch?v=1 '), 'https://www.youtube.com/watch?v=1');
+  assert.equal(addressOf('localhost:3000/a'), 'https://localhost:3000/a');
+  for (const none of ['', 'hello', 'two words.com', 'javascript:alert(1)', 'file:///etc/hosts']) assert.equal(addressOf(none), '', none);
 });
 
 test('its words are in weights that look as they are named in Chinese too', () => {

@@ -35,7 +35,7 @@ while (true) {
 console.log('720p proxies', proxies.size, 'ready in', Math.round(performance.now() - start), 'ms');
 console.log('Canvas', doc.stage.w, doc.stage.h, 'tracks', doc.tracks.length, 'proxy bytes',
   [...proxies.values()].reduce((n, file) => n + statSync(file).size, 0));
-const site = await serve(root, { swap: (file) => proxies.get(file) });
+const site = await serve(root, { swap: (file) => proxies.get(file), everyPicture: false });
 let browser;
 try {
   browser = await launch();

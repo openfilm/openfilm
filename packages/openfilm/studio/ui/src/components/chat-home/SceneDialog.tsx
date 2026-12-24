@@ -3,11 +3,9 @@
  * there is to give it (lib/scenes), over one button that does the next thing: it picks the file the card cannot go
  * without while there is none, then makes the film. What the page holds already is in it where it fits. Nothing has to
  * be chosen, each choice having one of its own; what is chosen is said in the first message of the film's conversation.
- *
- * An idea (`card.idea`) is a card for whoever has nothing in mind, its words written already, and a way to another.
  */
 import * as React from 'react';
-import { CircleAlert, Loader2, PenLine, ShieldCheck, Shuffle } from 'lucide-react';
+import { CircleAlert, Loader2, PenLine, ShieldCheck } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { TAKES, hold, letGo, placed, type Given, type HeldFile } from '@/lib/held-files';
 import { studioHost } from '@/lib/host';
@@ -24,8 +22,8 @@ import { SceneStage, useDrawn } from './SceneStage';
 import { useBegin } from './use-begin';
 import styles from './Dialog.module.css';
 
-/** A card to open: in one of its looks, as an idea, or with a link pasted for it already. */
-export interface OpenCard { scene: Scene; look?: string | undefined; idea?: boolean; pasted?: string }
+/** A card to open: in one of its looks, or with a link pasted for it already. */
+export interface OpenCard { scene: Scene; look?: string | undefined; pasted?: string }
 
 interface Told {
   card: OpenCard;
@@ -33,14 +31,13 @@ interface Told {
   held: readonly HeldFile[];
   /** its film is begun, with these files */
   onBegun: (files: readonly HeldFile[]) => void;
-  onAnother: () => void;
 }
 
 const TITLE = 'scene-dialog-title';
 const isFile = (ask: Blank): ask is FileBlank => ask in TAKES;
 
 /** What is in the dialog; a new one for another card. `take`: where files dropped on the dialog go. */
-function Inside({ card: { scene, look, idea = false, pasted: link = '' }, held, onBegun, onAnother, take }: Told & { take: React.RefObject<(files: File[]) => void> }) {
+function Inside({ card: { scene, look, pasted: link = '' }, held, onBegun, take }: Told & { take: React.RefObject<(files: File[]) => void> }) {
   const t = useT();
   const language = useLanguage();
   const said = useFilesSaid();
@@ -57,7 +54,7 @@ function Inside({ card: { scene, look, idea = false, pasted: link = '' }, held, 
   React.useEffect(() => { for (const id of [made, tune]) if (id) void prepareLibraryItem(id); }, [made, tune]);
 
   const [given, setGiven] = React.useState<Given>(() => placed(asks, {}, held));
-  const [line, setLine] = React.useState(idea ? example : '');
+  const [line, setLine] = React.useState('');
   const [pasted, setPasted] = React.useState(link);
   /* more to say about it; null: not asked for */
   const [note, setNote] = React.useState<string | null>(null);
@@ -143,7 +140,7 @@ function Inside({ card: { scene, look, idea = false, pasted: link = '' }, held, 
       <form className={styles.form} data-busy={busy || undefined} onSubmit={(event) => { event.preventDefault(); if (!busy) next(); }} data-scene-dialog={scene.id}>
         <div className={styles.scroll}>
           <header>
-            {idea ? <span className={styles.forYou}><Shuffle size={14} strokeWidth={2.1} aria-hidden />{t('chatHome.ideaFor')}<button type="button" disabled={busy} onClick={onAnother} data-scene-another="">{t('chatHome.another')}</button></span> : <KindMark kind={kind} named />}
+            <KindMark kind={kind} named />
             <h2 id={TITLE}>{title}</h2>
             <p>{gist || t('chatHome.templateGist')}</p>
           </header>

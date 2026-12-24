@@ -5,7 +5,7 @@ import { launch, serve } from '../lib/host.mjs';
 
 const [, , project, preview] = process.argv;
 if (!project || (preview && !/^[\w.-]+\.mp4$/i.test(preview))) throw new Error('Expected project directory and optional preview MP4 name');
-const site = await serve(resolve(project));
+const site = await serve(resolve(project), { everyPicture: false });
 let browser;
 try {
   browser = await launch();

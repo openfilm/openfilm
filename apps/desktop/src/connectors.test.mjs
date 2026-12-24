@@ -59,9 +59,9 @@ async function service(o = {}) {
          document's (openfilm.dev's, read here as its redirects), with a redirect it names, port and all */
       const id = url.searchParams.get('client_id') ?? '';
       const client = id.startsWith('https://') ? (id === CLIENT_DOCUMENT ? { redirect_uris: documentRedirects() } : null) : clients.get(id);
-      const redirect = url.searchParams.get('redirect_uri');
+      const redirect = client?.redirect_uris.find((uri) => uri === url.searchParams.get('redirect_uri'));
       seen.authorized.push({ client: id, redirect, scope: url.searchParams.get('scope') });
-      assert.ok(client?.redirect_uris.includes(redirect), 'the redirect it registered');
+      assert.ok(redirect, 'one it registered');
       assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
       if (o.stay === 'ungiven' && url.searchParams.get('scope')?.includes('offline_access')) {
         res.writeHead(302, { location: `${redirect}?error=invalid_scope&state=${url.searchParams.get('state')}` }).end();

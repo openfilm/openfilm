@@ -99,7 +99,7 @@ if (cases.includes("release") && !effects)
   throw Error("Release requires --desktop --native with GPU effects enabled");
 if (cases.includes("shots") && cases.length !== 1)
   throw Error("Run screenshots separately from timed tests");
-const site = await serve(root);
+const site = await serve(root, { everyPicture: false });
 let browser;
 try {
   const timeline = await (

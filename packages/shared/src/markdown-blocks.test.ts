@@ -22,6 +22,42 @@ test('ordinary links are unchanged, and other schemes are still not allowed', ()
   assert.equal(safeMarkdownHref('data:text/html,hi'), null);
 });
 
+test('a code fence of four backticks keeps the ``` lines inside it', () => {
+  const reply = [
+    '````markdown',
+    '# Setup',
+    '',
+    '```sh',
+    'pnpm install',
+    '```',
+    '',
+    'Then open Studio.',
+    '````',
+    'Save it as README.md.',
+  ].join('\n');
+  const expected = [
+    { kind: 'code', language: 'markdown', text: '# Setup\n\n```sh\npnpm install\n```\n\nThen open Studio.' },
+    { kind: 'paragraph', text: 'Save it as README.md.' },
+  ];
+  assert.deepEqual(scanMarkdownBlocks(reply.split('\n')).map((b) => b.block), expected);
+
+  let stream = rescanMarkdown(null, '');
+  for (let i = 1; i <= reply.length; i += 1) stream = rescanMarkdown(stream, reply.slice(0, i));
+  assert.deepEqual(stream.blocks.map((b) => b.block), expected);
+});
+
+test('a closing fence can be longer but cannot have other text after the backticks', () => {
+  const lines = ['````md', '````js', 'inside', '````` more', '```', '  `````  \t', 'outside'];
+  const blocks = [
+    { kind: 'code', language: 'md', text: lines.slice(1, 5).join('\n') },
+    { kind: 'paragraph', text: 'outside' },
+  ];
+  assert.deepEqual(scanMarkdownBlocks(lines).map(b => b.block), blocks);
+  let stream = rescanMarkdown(null, '');
+  for (const char of lines.join('\n')) stream = rescanMarkdown(stream, stream.text + char);
+  assert.deepEqual(stream.blocks.map(b => b.block), blocks);
+});
+
 test('tables keep empty top-left headers and rows starting with empty, dash, or colon cells', () => {
   const matrix = [
     '|   | 1080p | 4K |',

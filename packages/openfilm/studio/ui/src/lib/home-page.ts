@@ -1,22 +1,34 @@
 /**
  * Chat's home as each person makes it (components/chat-home): which things stand on it, in what order, and how it
- * looks. A thing is a skill, OpenFilm's own (lib/scene-cards) or a published one, or a connector, named by what it is and its
- * id (`scene:add-captions`, `skill:openfilm/video-remake`, `plugin:canva`). Until a person changes them they are the
- * ones for their language. Kept in this browser; what can be decided without a page is here, and home-page.test.ts
+ * looks. A thing is named by what it is and its id: a skill, OpenFilm's own (`scene:add-captions`, lib/scene-cards) or a
+ * published one (`skill:openfilm/video-remake`), a connector or an editor (`plugin:canva`), and whatever else one comes
+ * back to: a film to make one like, something of the library, a voice, a character, a folder, a project, an address, words
+ * one says often. Of the first three the app knows everything wherever it is; of the others what it takes to draw and to
+ * use one is kept beside it (`Keep`), so that the home asks for none of their lists. Until a person changes them they are
+ * the ones for their language. Kept in this browser; what can be decided without a page is here, and home-page.test.ts
  * runs it.
  */
 import type { Language } from '../i18n/index.ts';
+import type { Reference } from './references.ts';
 import { kept } from './sidebar-state.ts';
 
-export type ThingKind = 'scene' | 'skill' | 'plugin';
+/** Those kept with what it takes to use them. */
+export const KEPT_KINDS = ['film', 'asset', 'voice', 'role', 'folder', 'project', 'link', 'words'] as const;
+export type KeptKind = (typeof KEPT_KINDS)[number];
+export type ThingKind = 'scene' | 'skill' | 'plugin' | KeptKind;
 export type ThingId = `${ThingKind}:${string}`;
-const THING = /^(?:scene|skill|plugin):[\w./@-]{1,160}$/;
+const THING = /^(?:(?:scene|skill|plugin):[\w./@-]{1,160}|(?:film|asset|voice|role|folder|project|link|words):[^\p{Cc}]{1,600})$/u;
 export const isThing = (id: unknown): id is ThingId => typeof id === 'string' && THING.test(id);
 /** A thing's kind and its own id. */
 export const partsOf = (id: ThingId): { kind: ThingKind; id: string } => {
   const at = id.indexOf(':');
   return { kind: id.slice(0, at) as ThingKind, id: id.slice(at + 1) };
 };
+
+/** What is kept of one: its name, a line about it, its picture, what sort of its kind it is (`music`, `sticker`), what it is
+ *  for (a folder's or a link's address, the words), and what the conversation is told of it. */
+export interface Keep { name: string; gist?: string; pic?: string; sort?: string; to?: string; ref?: Reference }
+export type Keeps = Readonly<Partial<Record<ThingId, Keep>>>;
 
 /** The pictures the app brings. */
 export const PICTURES = ['hills', 'sea', 'forest', 'road'] as const;
@@ -59,8 +71,11 @@ export const LOOK: HomeLook = { wall: 'season', colour: COLOURS[1], blur: 0, lay
 export interface HomePage {
   /** null: as it comes, for the language */
   things: readonly ThingId[] | null;
+  /** of those that need it */
+  keeps: Keeps;
   look: HomeLook;
 }
+export const HOME: HomePage = { things: null, keeps: {}, look: LOOK };
 
 /* the skill that makes one like a video there is: first of everything, everywhere */
 export const FIRST: ThingId = 'scene:follow-video';
@@ -79,13 +94,26 @@ const within = ({ min, max }: { min: number; max: number }, value: unknown, or: 
 const flag = (value: unknown, or: boolean) => (typeof value === 'boolean' ? value : or);
 export const isColour = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
+const text = (value: unknown, most: number): string => (typeof value === 'string' ? value.slice(0, most) : '');
+/* what is kept of one, as storage holds it; none: it cannot be drawn */
+function keepOf(value: unknown): Keep | null {
+  if (!value || typeof value !== 'object') return null;
+  const { name, gist, pic, sort, to, ref } = value as Record<string, unknown>;
+  if (!text(name, 200).trim()) return null;
+  const said = Object.entries({ gist: text(gist, 400), pic: text(pic, 2000), sort: text(sort, 40), to: text(to, 4000) }).filter(([, words]) => words);
+  const told = ref && typeof ref === 'object' && typeof (ref as Reference).id === 'string' && typeof (ref as Reference).label === 'string' && typeof (ref as Reference).facts === 'string' ? { ref: ref as Reference } : {};
+  return { name: text(name, 200), ...Object.fromEntries(said), ...told };
+}
+
 /** What storage holds, each part of it that cannot be read as it comes. */
 export function parseHome(raw: string | null): HomePage {
-  let read: { things?: unknown; look?: Record<string, unknown> } = {};
+  let read: { things?: unknown; keeps?: unknown; look?: Record<string, unknown> } = {};
   try { const value: unknown = raw ? JSON.parse(raw) : null; if (value && typeof value === 'object') read = value; } catch { /* as it comes */ }
   const look = read.look && typeof read.look === 'object' ? read.look : {};
+  const keeps = Object.fromEntries(Object.entries(read.keeps && typeof read.keeps === 'object' ? read.keeps : {}).flatMap(([id, value]) => { const keep = isThing(id) ? keepOf(value) : null; return keep ? [[id, keep]] : []; }));
   return {
     things: Array.isArray(read.things) ? [...new Set(read.things.filter(isThing))] : null,
+    keeps,
     look: {
       wall: among(WALLS, look.wall, LOOK.wall),
       colour: isColour(look.colour) ? look.colour.toLowerCase() : LOOK.colour,
@@ -100,6 +128,16 @@ export function parseHome(raw: string | null): HomePage {
 }
 
 export const homePage = kept<HomePage>('openfilm.chat-home', parseHome, (page) => JSON.stringify(page));
+
+/** An address as it is written to be opened: one with no protocol is the web's; '' for what is none. */
+export function addressOf(written: string): string {
+  const said = written.trim();
+  if (!said || /\s/.test(said)) return '';
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(said) && !/^[\w.-]+:\d+(?:\/|$)/.test(said) ? said : `https://${said}`);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && /^(?:localhost|[^.]+(?:\.[^.]+)+)$/.test(url.hostname) ? url.href : '';
+  } catch { return ''; }
+}
 
 /** `id` standing in place `at` (0 is the first), whether it stood among them before or not: the others make room. */
 export function placed(things: readonly ThingId[], id: ThingId, at: number): readonly ThingId[] {

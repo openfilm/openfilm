@@ -372,7 +372,7 @@
   "draft": {
     "title": "草稿参数",
     "name": "草稿名称",
-    "fit": "适应素材",
+    "fit": "适应（原始）",
     "custom": "自定义",
     "customAsk": "自定义…",
     "resolution": "分辨率",

@@ -25,7 +25,6 @@ export async function openSkill(skill: LibrarySkill, things: readonly Thing[]): 
 /** Have the agent learn something one does often: said for the person, who finishes and sends it. */
 export const teach = (desk: Pick<Desk, 'chat' | 'projectId'>): void => tellAgent(desk, lookup('libraryPage.sayTeach'), true);
 
-const nothing = () => {};
 export function SkillDialog() {
   const open = skillCell.use();
   const desk = useDesk();
@@ -38,6 +37,6 @@ export function SkillDialog() {
     const next = at < 0 ? undefined : among[at + by];
     return next ? () => skillCell.set({ ...open, skill: next }) : undefined;
   };
-  return <SceneDialog card={{ scene: skill.scene, look: skill.look }} held={open.held} from={from} onClose={() => skillCell.set(null)} onPrevious={beside(-1)} onNext={beside(1)} onAnother={nothing}
+  return <SceneDialog card={{ scene: skill.scene, look: skill.look }} held={open.held} from={from} onClose={() => skillCell.set(null)} onPrevious={beside(-1)} onNext={beside(1)}
     onBegun={() => { skillCell.set(null); clearPicked(); }} />;
 }

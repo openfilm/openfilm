@@ -118,7 +118,7 @@ export interface NamedSkill { name: string; description: string; title?: string 
 export interface FirstMessage { text: string; skills?: NamedSkill[]; refs?: Reference[]; paths?: string[] }
 
 /** What is written in the app's composer (`composer`): as a conversation is sent it, and its words alone. */
-export interface HostDraft { text: string; words: string; skills: NamedSkill[] }
+export interface HostDraft { text: string; words: string; skills: NamedSkill[]; refs?: Reference[] | undefined }
 export interface HostComposerProps {
   /** what it says as it is first drawn, and each time that changes */
   draft: HostDraft;

@@ -1,7 +1,7 @@
 /**
- * Something of Chat's home held by the pointer: one of its icons, or one on the list of what there is to add
- * (HomeAdding). It is carried anywhere on the page. Over the icons they make room for it, and let go there it stands
- * there; let go on the place to write it is taken into use. Escape lets it go where it was.
+ * One of the icons of Chat's home held by the pointer. It is carried anywhere on the page. Over the icons they make room
+ * for it, and let go there it stands there; let go on the place to write it is taken into use. Escape lets it go where it
+ * was.
  */
 import * as React from 'react';
 import { placed, type ThingId } from '@/lib/home-page';
@@ -33,7 +33,7 @@ export function useHolding({ ids, onPlace, onUse }: { ids: readonly ThingId[]; o
   latest.current = { ids, onPlace, onUse };
 
   const hold = React.useCallback((event: React.PointerEvent<HTMLElement>, thing: Thing) => {
-    if (event.button !== 0 || (event.target as Element).closest('[data-take-off]')) return;
+    if (event.button !== 0 || (event.target as Element).closest('[data-more]')) return;
     const from = { x: event.clientX, y: event.clientY }, face = (event.currentTarget.querySelector('[data-face]') ?? event.currentTarget).getBoundingClientRect();
     const grip = { x: (from.x - face.left) / face.width, y: (from.y - face.top) / face.height };
     const began = latest.current.ids;

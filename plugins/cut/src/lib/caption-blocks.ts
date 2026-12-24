@@ -44,7 +44,7 @@ export function withCueBlocks(tracks: readonly TimelineTrack[], vttOf: (src: str
   return tracks.map((row) => {
     if (!row.captions) return row;
     const src = row.captions.src;
-    const blocks = (vttOf(src)?.cues ?? []).map((c): TimelineBlock => {
+    const blocks = (vttOf(src)?.cues ?? []).map((c, i): TimelineBlock => {
       const words = cuePlain(c.text).replace(/\s+/g, ' ').trim();
       const id = cueClipId(src, c.id);
       return {
@@ -52,7 +52,7 @@ export function withCueBlocks(tracks: readonly TimelineTrack[], vttOf: (src: str
         id, clipId: id, loc: id, title: words, words, kind: 'caption', startMs: ms(c.start), endMs: ms(c.end),
         /* moved by its start, trimmed by its end, any length: as a still is */
         anchor: { move: 'at', resize: 'end', still: true, parentStartMs: 0 },
-        cue: { src, id: c.id }, ...(row.hidden ? { off: true as const } : {}),
+        cue: { src, id: c.id, index: i + 1, track: row.docIndex }, ...(row.hidden ? { off: true as const } : {}),
       };
     });
     return { ...row, text: true, blocks };

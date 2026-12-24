@@ -402,12 +402,15 @@ export function svgFile(svg) {
       out += opened;
       continue;
     }
-    if (name === 'style') { out += `<style>${tag.inside.replace(/@import[^;]*;?|url\(\s*['"]?(?!#)[^)]*\)|<[^>]*>/gi, '').replace(/currentcolor/gi, '#111111')}</style>`; continue; }
+    if (name === 'style') { out += `<style>${styleKept(tag.inside)}</style>`; continue; }
     if (name === 'title') continue;
     out += `<${WORDS[name] ?? name}${kept.length ? ` ${kept.join(' ')}` : ''}${/\/>$/.test(tag.whole) ? '/' : ''}>`;
   }
   return opened && shapes ? out : null;
 }
+/* a logo's styles, out of the wrapper some programs write them in: nothing of them is fetched, and no `<` is left, whole
+   tag or not, for a reader to take as one */
+const styleKept = (/** @type {string} */ css) => css.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/@import[^;]*;?|url\((?!\s*['"]?#)[^)]*\)/gi, '').replace(/</g, '').replace(/currentcolor/gi, '#111111');
 const escaped = (/** @type {string} */ s) => s.replace(/[&<>"]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;'));
 /* the names an SVG file has in capitals too, which a page does not mind */
 const WORDS = /** @type {Readonly<Record<string, string>>} */ (Object.fromEntries(['viewBox', 'preserveAspectRatio', 'linearGradient', 'radialGradient', 'clipPath', 'gradientUnits', 'gradientTransform', 'patternUnits', 'patternTransform', 'maskUnits', 'maskContentUnits',

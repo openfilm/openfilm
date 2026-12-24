@@ -98,6 +98,8 @@ export interface FilmShareable {
   problem?: FilmProblem; file?: string; detail?: string;
 }
 export interface FilmRequest {
+  /** Only the finished playback and poster. In this mode parts must be empty. */
+  videoOnly?: true;
   language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string;
   /** its chapters as the person left them (none: an empty list); what to find it by; what is spoken in it (`none`: no words) */
   chapters?: { title: string; from: number; to: number }[]; tags?: string[]; spoken?: string;
@@ -112,7 +114,7 @@ export interface FilmRequest {
  * A listed film changed in what is written of it alone, with no project (the film library's `community/edit`): its
  * files, its render and what it is played from stay as listed, its poster too unless `poster` gives a new one.
  */
-export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender'>;
+export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender' | 'videoOnly'>;
 /**
  * How far a share is (Studio's community-share.mjs ShareJob): preparing (`doing`: making a film's render, `rendering`
  * 0 to 1; reading its files, `read` of `files`; cutting a film's render for streaming, `encoding` 0 to 1; asking the

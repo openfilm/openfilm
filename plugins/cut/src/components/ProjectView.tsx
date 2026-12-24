@@ -16,8 +16,8 @@ import {
 } from 'openfilm/studio/react';
 import { cut, laneHeight, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmTransition, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan, reverseTrimSource } from '@openfilm/film/page';
-import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmTransition, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan, reverseTrimSource } from '@openfilm/film/page';
+import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
 import { frameQueue, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
 import { CAPTION_DEFAULTS, captionPresetOf, JUMP_FRAMES, loopBack, playStart, shuttleRate, textWords, useSavedLooks, varsOf, WORDS_AT, type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@openfilm/film/page';
@@ -78,7 +78,7 @@ import { stillHasSmallCopy, useStillThumbs } from '../lib/still-thumbs';
 import { stripCell, stripHas, stripShots, useThumbStrips } from '../lib/thumb-strips';
 import { versionOf } from '../lib/thumb-versions';
 import { droppedOverrides, overridesSetBy, overrideTarget, undoneFields, type DroppedEdits, type PersonEdit } from '../lib/dropped-overrides';
-import { canvasFor, firstPictureSize, fitToCanvas } from '../lib/canvas-fit';
+import { canvasFor, canvasOfFirst, canvasPicked, firstPictureSize, fitToCanvas } from '../lib/canvas-fit';
 import { positionOf } from '../lib/stage-crop';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '../lib/chat-marks';
 import { filmChat } from '../lib/film-chat';
@@ -2083,8 +2083,16 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (!failed) pickNewClip(before);
     return failed;
   }, [projectId, edit, pickNewClip]);
+  /* the first picture put on a film that fits its footage (the draft panel's Ratio) gives the canvas its shape, in the
+     same edit; null: the canvas stays as it is */
+  const canvasFrom = React.useCallback((files: readonly ResourceDragItem[]): { w: number; h: number } | null => {
+    if (filmRef.current?.tracks.some((track) => track.clips.some((clip) => !clip.sound && filmSrcKind(clip.src) !== 'sound'))) return null;
+    const first = files.find((file) => (file.kind === 'video' || file.kind === 'image') && !file.path.startsWith('saved/'));
+    return first?.w && first.h ? canvasOfFirst(stageRef.current, { w: first.w, h: first.h }, canvasPicked.get(projectId)?.shape) : null;
+  }, [projectId]);
   const dropAsset = React.useCallback(async (file: ResourceDragItem, target: AssetDropTarget, atMs: number): Promise<string | null> => {
-    const plan = assetDropInsert(file, timelineTracks, target, atMs, stageRef.current);
+    const canvas = file.saved || file.fromProject ? null : canvasFrom([file]);
+    const plan = assetDropInsert(file, timelineTracks, target, atMs, canvas ?? stageRef.current);
     if ('error' in plan) return plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip');
     /* a file of another project's media: copied into this one's assets first, then put where it was dropped as one of
        this project's files goes */
@@ -2145,6 +2153,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (pending) setPendingDrops((all) => [...all, pending]);
     try {
       const failed = await edit([
+        ...(canvas ? [{ op: 'stage' as const, ...canvas }] : []),
         { op: 'insert', clip: plan.element as never, at: plan.at, ...(plan.track != null ? { track: plan.track } : {}) },
         ...roomFor([{ track: plan.track, atSec: plan.at, durMs: assetRunMs([file]) }], target.edit),
       ], 'plugin.cut.history.stepDrop');
@@ -2153,7 +2162,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     } finally {
       if (pending) setPendingDrops((all) => all.filter((d) => d.id !== pending.id));
     }
-  }, [timelineTracks, edit, roomFor, t, projectId, editModel, language, pickNewClip, insertTemplate, insertWhole, sayOtherSounds]);
+  }, [timelineTracks, edit, canvasFrom, roomFor, t, projectId, editModel, language, pickNewClip, insertTemplate, insertWhole, sayOtherSounds]);
   const dropAssetRef = React.useRef(dropAsset);
   dropAssetRef.current = dropAsset;
   /* several media-pane files dropped together: one run on one track, written (and undone) as one step */
@@ -2179,9 +2188,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const addMedia = React.useCallback(async (file: WorkspaceResource, how: { mode?: EditMode; range?: SourceRange | null; atPlayhead?: boolean; follow?: boolean } = {}) => {
     const target = timelineCommands.current?.target() ?? null;
     const at = how.atPlayhead || target != null ? snapToFrame(timeRef.current) : 'end';
-    const plan = placeMedia(editModel(), { file, range: how.range ?? null, target, at, ...(how.mode ? { mode: how.mode } : {}), ...switchesOf(readTimelinePrefs()), stage: stageRef.current });
+    const canvas = canvasFrom([file]);
+    const plan = placeMedia(editModel(), { file, range: how.range ?? null, target, at, ...(how.mode ? { mode: how.mode } : {}), ...switchesOf(readTimelinePrefs()), stage: canvas ?? stageRef.current });
     if ('error' in plan) { toast.show(plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip')); return false; }
-    const failed = await edit(plan.ops, 'plugin.cut.history.stepDrop');
+    const failed = await edit([...(canvas ? [{ op: 'stage' as const, ...canvas }] : []), ...plan.ops], 'plugin.cut.history.stepDrop');
     if (failed) { toast.show(failed); return false; }
     sayOtherSounds([file]);
     if (how.follow) {
@@ -2191,7 +2201,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       else seekWhenLonger.current = end;
     }
     return true;
-  }, [editModel, edit, pause, seek, t, toast, sayOtherSounds]);
+  }, [editModel, edit, canvasFrom, pause, seek, t, toast, sayOtherSounds]);
   /*
    * A part of a file of the project's put after what is on the timeline, asked by a page over the film (the Library's):
    * nothing is said here, who asked says it. Answers how it is taken off again: the step undone while it is the last
@@ -3565,16 +3575,6 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     return layerRef(el, { projectId: refSource.current.projectId, ms: timeRef.current, box, stage: stageRef.current });
   };
   const layerPicked = (el: StageElement | null): el is StageElement => Boolean(el && el.kind !== 'clip' && !el.isMgOuter);
-  /* the caption cues picked (on their track's row, or on the picture): each a reference as a subtitle line is */
-  const captionPick = useCaptionSelection();
-  const pickedCaptionRefs = (): FilmRef[] => {
-    const sel = captionSelectionNow();
-    const vtt = sel ? captionTrackNow(projectId, sel.src) : null;
-    if (!sel || !vtt) return [];
-    return vtt.cues.flatMap((c, i) => (sel.ids.has(c.id)
-      ? [subtitleRef(projectId, { startMs: Math.round(c.start * 1000), durMs: Math.round((c.end - c.start) * 1000), text: cuePlain(c.text).trim() }, { index: i + 1 })]
-      : []));
-  };
   /** A thing in hand on the picture as a reference: a whole clip as its block is, a layer where it is drawn. */
   const refOfStagePick = (pick: StagePick): FilmRef | null => {
     const el = pick.element;
@@ -3585,12 +3585,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     return layerRef(el, { projectId: refSource.current.projectId, ms: timeRef.current, box: pick.box, stage: stageRef.current });
   };
   /**
-   * What ⌘L references: the caption cues picked, else the layer picked in the picture (each of several), else each
-   * clip selected and the range, else the moment.
+   * What ⌘L references: a selection with captions, else the layer picked in the picture (each of several),
+   * else each clip selected and the range, else the moment.
    */
   const selectedRefs = (): FilmRef[] => {
-    const lines = pickedCaptionRefs();
-    if (lines.length) return lines;
+    if (selectedBlocks.some((b) => b.cue)) return selectedBlocks.map(refOfBlock);
     const el = stageElementRef.current;
     if (layerPicked(el)) return [refOfLayer(el)];
     const layers = stageControl.current?.picked() ?? [];
@@ -3604,14 +3603,13 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   React.useEffect(() => {
     if (!hostSelection || !inFront) return undefined;
     const timer = setTimeout(() => {
-      const refs: FilmRef[] = selectedClips.map(refOfBlock);
+      const refs = selectedBlocks.map(refOfBlock);
       if (layerPicked(stageElement)) refs.push(refOfLayer(stageElement));
-      refs.push(...pickedCaptionRefs());
       hostSelection(projectId, { time: Math.round(timeMs) / 1000, refs, range: markedRange ? { start: Math.round(markedRange.startMs) / 1000, end: Math.round(markedRange.endMs) / 1000 } : null });
     }, 80);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hostSelection, projectId, timeMs, selectedClips, stageElement, markedRange, captionPick, inFront]);
+  }, [hostSelection, projectId, timeMs, selectedBlocks, stageElement, markedRange, inFront]);
   /* a box the app shows on the picture (show-box), flashed there */
   const [flashBox, setFlashBox] = React.useState<{ box: StageBox; seq: number } | null>(null);
   /* what the app's chat points at (lib/chat-marks): the pill hovered there, the references of the message being written */
@@ -4256,8 +4254,13 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     }] : [];
     return menuGroups(menuGroups(menuGroups(refer, add), tools.headMenuExtra(track)), remove);
   }, [t, tools.headMenuExtra, edit, toast, newCaptionTrack]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* clips dragged out of the timeline onto the app's chat */
-  const referBlocks = React.useCallback((blocks: TimelineBlock[]) => { for (const b of blocks) refChat.refer?.(refOfBlock(b)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /* The drag hands us the block under the pointer first. Keep subtitle lines in timeline order even when
+     dragging a selection by its last line, as the menu and shortcut do. */
+  const referBlocks = React.useCallback((blocks: TimelineBlock[]) => {
+    const picked = blocks.length > 1 && blocks.some((b) => b.cue) ? new Set(blocks.map((b) => b.id)) : null;
+    const ordered = picked ? blocksRef.current.filter((b) => picked.has(b.id)) : blocks;
+    for (const b of ordered) refChat.refer?.(refOfBlock(b));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const markedRangeRef = React.useCallback((range: FilmRange) => rangeRef(projectId, range, blocksRef.current), [projectId]);
   /* the ruler points at time for the chat: a ⌘-click, that moment; a ⌘-drag, that span */
   const referRuler = React.useCallback((what: { atMs: number } | { range: FilmRange }) => {
@@ -4709,7 +4712,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
    */
   const importAndPlace = React.useCallback(async (
     files: File[],
-    where: (items: ResourceDragItem[]) => { inserts: AssetRunInsert[] } | { error: 'not-clip' | 'locked' },
+    where: (items: ResourceDragItem[], stage: { w: number; h: number } | null) => { inserts: AssetRunInsert[] } | { error: 'not-clip' | 'locked' },
     mode?: EditMode,
   ): Promise<string | null> => {
     let items: ResourceDragItem[];
@@ -4718,19 +4721,21 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     } catch (e) {
       return e instanceof Error && e.message ? e.message : t('plugin.cut.assets.uploadFailed');
     }
-    const plan = where(items);
+    const canvas = canvasFrom(items);
+    const plan = where(items, canvas ?? stageRef.current);
     if ('error' in plan) return plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip');
     const first = plan.inserts[0];
     const last = plan.inserts.at(-1);
     /* the run is one span on its track: from the first's start to the last's end */
     const room = first && last ? roomFor([{ track: first.track, atSec: first.at, durMs: Math.round((last.at - first.at) * 1000) + last.durMs }], mode) : [];
     const failed = await edit([
+      ...(canvas ? [{ op: 'stage' as const, ...canvas }] : []),
       ...plan.inserts.map((i): Op => ({ op: 'insert', clip: i.element as never, at: i.at, ...(i.track != null ? { track: i.track } : {}) })),
       ...room,
     ], 'plugin.cut.history.stepDrop');
     if (!failed) sayOtherSounds(items);
     return failed;
-  }, [onImport, resourceOf, edit, roomFor, t, sayOtherSounds]);
+  }, [onImport, resourceOf, edit, canvasFrom, roomFor, t, sayOtherSounds]);
   /* on the timeline: where they were dropped, as a drag from the media pane lands */
   const dropFiles = React.useCallback(async (
     all: File[], hit: AssetLaneHit | null, atMs: number, mode?: EditMode, target?: AssetDropTarget | { replace: TimelineBlock },
@@ -4741,7 +4746,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       const [path] = await onImport(files, 'assets', () => {});
       return path ? replaceDroppedAsset(target.replace, await resourceOf(path), atMs) : null;
     }
-    return importAndPlace(files, (items) => assetRunInsert(items, tracksRef.current, hit, atMs, mode, stageRef.current, target), mode);
+    return importAndPlace(files, (items, stage) => assetRunInsert(items, tracksRef.current, hit, atMs, mode, stage, target), mode);
   }, [importAndPlace, onImport, replaceDroppedAsset, resourceOf, takeSubtitleFiles]);
   /* a sound recorded with the timeline's record button: where the playhead was as recording began, on a sound track
      with room there */
@@ -4807,12 +4812,12 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const atMs = snapToFrame(timeRef.current);
     const files = takeSubtitleFiles(all, atMs);
     if (!files.length) return Promise.resolve(null);
-    return importAndPlace(files, (items) => {
+    return importAndPlace(files, (items, stage) => {
       const sounds = items.filter((f) => f.kind === 'audio');
       const pictures = items.filter((f) => f.kind !== 'audio');
       const tracks = tracksRef.current;
       const heard = sounds.length ? assetRunInsert(sounds, tracks, soundLaneHit(tracks, atMs, assetRunMs(sounds)), atMs) : { inserts: [] };
-      const seen = pictures.length ? assetRunInsert(pictures, tracks, { lane: -1, band: 'body' }, atMs, undefined, stageRef.current) : { inserts: [] };
+      const seen = pictures.length ? assetRunInsert(pictures, tracks, { lane: -1, band: 'body' }, atMs, undefined, stage) : { inserts: [] };
       /* the sounds first: the pictures' new track goes in at the top and moves every track under it down one */
       const inserts = [...('inserts' in heard ? heard.inserts : []), ...('inserts' in seen ? seen.inserts : [])];
       if (inserts.length) return { inserts };
@@ -4893,7 +4898,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      factor into the new canvas, centered, in the same edit (one undo). Laying the film out again for the new canvas
      is the agent's (the inspector gives the words) */
   /* "Fit (original)": the shape of the film's first picture (canvas-fit's firstPictureSize) */
-  const originalSize = React.useMemo(() => firstPictureSize((film.film?.tracks ?? []).flatMap((track) => track.clips), spans), [spans, film.film]);
+  const originalSize = React.useMemo(() => firstPictureSize((film.film?.tracks ?? []).flatMap((track) => track.clips), spans, stage), [spans, film.film, stage]);
   /** The edit that makes the canvas `size`, the film fitted into it (see canvas-fit). */
   const canvasOps = React.useCallback((size: { w: number; h: number }): Op[] => {
     const own = new Map(spans.map((span) => [span.id, span.w && span.h ? { w: span.w, h: span.h } : null]));
@@ -5318,8 +5323,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const trackBadges = React.useMemo(() => filmTrackBadges(film.film?.tracks ?? []), [film.film?.tracks]);
   const projectPath = loaded?.project.path;
   const draftProject = React.useMemo<DraftProject | null>(() => (projectPath ? {
-    name: title, path: projectPath, rename: renameProject, reveal: () => reveal(''),
-  } : null), [title, projectPath, renameProject, reveal]);
+    id: projectId, name: title, path: projectPath, rename: renameProject, reveal: () => reveal(''),
+  } : null), [projectId, title, projectPath, renameProject, reveal]);
   /* ── the film's covers (lib/covers, plugins/film/server/covers.mjs): the tile at the head of the main track opens the cover
      design, a large window over the edit (components/cover/CoverDesigner); the film stays as it is under it ── */
   const [coverList, setCoverList] = React.useState<CoverList | null>(null);
@@ -5973,6 +5978,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                                 onSelectElement={selectStageElement}
                                 onEditClip={editClipsFromStage}
                                 linkedLocs={selectedLocs}
+                                linkedCaptions={selectedBlocks.length !== selectedClips.length}
                                 onSelectClips={selectStageClips}
                                 selectRequest={stageSelectRequest}
                                 clipPreviewRef={clipPreviewRef}

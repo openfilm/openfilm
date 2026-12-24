@@ -78,6 +78,29 @@ test('the film’s values are changed where they stand', { timeout: 120_000, ski
 
     /* the canvas and the rate */
     const stage = async () => { const s = (await film()).stage; return [s.w, s.h]; };
+    /* the footage's own first, one's own next, then the shapes and sizes by name */
+    for (const [name, third] of [['Ratio', '16:9'], ['Resolution', /^720P/]]) {
+      await value(name).getByText(/^Fit \(original\)|^1080P/).waitFor();
+      await value(name).getByRole('button', { name, exact: true }).click();
+      const offered = await page.getByRole('option').allTextContents();
+      assert.match(offered[0], /^Fit \(original\)/);
+      assert.equal(offered[1], 'Custom');
+      assert.match(offered[2], new RegExp(third));
+      await page.keyboard.press('Escape');
+    }
+    await pick('Ratio', /^Custom/);
+    const sides = value('Ratio').getByRole('textbox');
+    await sides.nth(0).fill('5');
+    await sides.nth(1).click();
+    await sides.nth(1).fill('4');
+    assert.deepEqual(await stage(), [1920, 1080], 'not turned halfway');
+    await page.keyboard.press('Enter');
+    await until(stage, [1350, 1080], 'a shape of its own');
+    assert.deepEqual(await sides.evaluateAll((all) => all.map((input) => input.value)), ['5', '4']);
+    await pick('Ratio', /^Fit/);
+    await until(stage, [1920, 1080], 'the footage’s shape again');
+    await pick('Resolution', /^Fit/);
+    await until(stage, [320, 180], 'the footage’s own size');
     await pick('Resolution', /^4K/);
     await until(stage, [3840, 2160], 'a bigger canvas of the same shape');
     await pick('Ratio', /9:16/);

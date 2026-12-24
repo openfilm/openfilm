@@ -2,8 +2,8 @@
  * The place to say it, at the top of Chat's home: a sentence, with photos and videos dropped, pasted or picked into it.
  * Enter makes it. It is the app's own composer (lib/host.ts `composer`), with the buttons, the agents and the skills a
  * project's conversation has; what it holds is shown over the words. Files with no word about them are sent too: the
- * plainest film to make of them is asked for. What is made may be picked already (`use`): it says what to write and what it
- * needs, has what is to choose for it among the buttons, and is sent as it is.
+ * plainest film to make of them is asked for. What is made may be picked already (`use`): what is picked stands over the
+ * words with what it needs, says what to write, and is sent as it is.
  */
 import * as React from 'react';
 import { useT } from '@/i18n';
@@ -20,7 +20,7 @@ export function Composer({ draft, onDraft, files, onFiles, onFolder, onRemove, b
   slim: boolean;
   onSend: (draft: HostDraft) => void;
   control: React.RefObject<{ focus: () => void; say: (words: string) => void } | null>;
-  use?: { placeholder: string; need: React.ReactNode; tools: React.ReactNode } | undefined;
+  use?: { placeholder: string; chips: React.ReactNode } | undefined;
 }) {
   const t = useT();
   const said = useFilesSaid();
@@ -37,9 +37,9 @@ export function Composer({ draft, onDraft, files, onFiles, onFolder, onRemove, b
   if (!Field) return null;
   return (
     <Field draft={draft} onDraft={onDraft} placeholder={use?.placeholder ?? t(held ? 'chatHome.placeholderHeld' : 'chatHome.placeholder')} label={t('chatHome.title')} sendLabel={t('chatHome.send')} busy={busy} wordless={held || Boolean(use)} slim={slim && !held && !use}
-      tools={use?.tools}
       onFiles={onFiles} onFolder={onFolder} onSend={send} control={control}>
-      {held || use?.need ? <div className={styles.thumbs}>{files.map((file) => <HeldThumb key={file.key} file={file} onRemove={() => onRemove(file)} />)}{use?.need}</div> : null}
+      {use ? <div className={styles.chips} data-home-chips="">{use.chips}</div> : null}
+      {held ? <div className={styles.thumbs}>{files.map((file) => <HeldThumb key={file.key} file={file} onRemove={() => onRemove(file)} />)}</div> : null}
     </Field>
   );
 }

@@ -54,6 +54,11 @@ test('a drawn logo is a file of its own, with nothing in it that runs or is fetc
   assert.match(file, /<text x="1">A &amp; B<\/text><\/svg>$/);
   assert.equal(svgFile('<svg viewBox="0 0 9 9"><use href="#logo"/></svg>'), null, 'made of another part of the page');
   assert.match(svgFile('<svg viewBox="0 0 9 9"><defs><path id="p" d="M0 0"/></defs><use xlink:href="#p"/></svg>') ?? '', /<use href="#p"\/>/);
+  /* a tag begun in a style and never ended is none in the file; a style in a wrapper keeps its colors, and one that names a part of the logo keeps the name */
+  const styled = (/** @type {string} */ css) => /<style>(.*)<\/style>/s.exec(svgFile(`<svg viewBox="0 0 9 9"><style>${css}</style><path class="a" d="M0 0"/></svg>`) ?? '')?.[1];
+  assert.equal(styled('.a{fill:red}<script href="//x/y.js" '), '.a{fill:red}script href="//x/y.js" ');
+  assert.equal(styled('<![CDATA[.a{fill:#f00}.b>g{fill:currentColor}]]>'), '.a{fill:#f00}.b>g{fill:#111111}');
+  assert.equal(styled('.a{fill:url("#g");mask:url( #m );background:url( "https://x/y" )}'), '.a{fill:url("#g");mask:url( #m );background:}');
   assert.equal(svgFile('<svg viewBox="0 0 9 9"></svg>'), null);
   assert.equal(svgFile('<svg><path d="M0 0"/></svg>'), null, 'no size to it');
   assert.equal(pictureKind(Buffer.from('<?xml version="1.0"?>\n<!-- x --><svg viewBox="0 0 1 1"/>')), '.svg');

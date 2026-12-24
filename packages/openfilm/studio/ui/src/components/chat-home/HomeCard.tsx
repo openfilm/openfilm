@@ -1,23 +1,20 @@
 /**
- * The card one's home is changed on: it floats at the page's corner, with how it looks on one side of it (HomeLooks) and
- * what there is to put on it on the other (HomeAdding), and the home behind it as it comes out with every change. Nothing
- * has to be saved: a press anywhere else, or Escape, puts the card away.
+ * The card on which one chooses how one's home looks (HomeLooks): it floats at the page's corner, under the brush, and
+ * the home behind it is as it comes out with every change. Nothing has to be saved: a press anywhere else, or Escape,
+ * puts the card away. What stands on the home is not its business: that is added on a panel of its own (AddPanel).
  */
 import * as React from 'react';
 import { useT } from '@/i18n';
 import styles from './Home.module.css';
 
-export type Part = 'looks' | 'adding';
-const PARTS: readonly Part[] = ['looks', 'adding'];
-/* what is pressed while it is open and leaves it so: an icon held to be moved, and what opens over the page */
-const APART = '[data-thing], [data-home-add], .of-menu, [role="dialog"], [role="status"]';
+/* what opens over the page from it and is pressed while it is open, and leaves it so */
+const APART = '.of-menu, [role="dialog"], [role="status"]';
 /* back on its button, which has just been used: what it is for is not told again, as it is of one the keys come to (Tooltip) */
 const QUIETLY: FocusOptions & { focusVisible: boolean } = { preventScroll: true, focusVisible: false };
 
-export function HomeCard({ open, part, onPart, trigger, onClose, children }: {
+export function HomeCard({ open, trigger, onClose, children }: {
   /** put away, it is seen folding back into its button */
   open: boolean;
-  part: Part; onPart: (part: Part) => void;
   /** the button it opens from, whose own press closes it */
   trigger: React.RefObject<HTMLElement | null>;
   onClose: () => void;
@@ -41,17 +38,12 @@ export function HomeCard({ open, part, onPart, trigger, onClose, children }: {
     return () => { window.removeEventListener('pointerdown', onPress, true); window.removeEventListener('keydown', onKey, true); };
   }, [open, trigger]);
   React.useEffect(() => {
-    if (open) (part === 'adding' ? card.current?.querySelector('input') : card.current)?.focus({ preventScroll: true });
+    if (open) card.current?.focus({ preventScroll: true });
     else if (card.current?.contains(document.activeElement)) trigger.current?.focus(QUIETLY);
-  }, [open, part, trigger]);
+  }, [open, trigger]);
   return (
-    <div ref={card} role="region" aria-label={t('homePage.edit')} tabIndex={-1} className={styles.card} inert={!open} data-leaving={!open || undefined} data-home-look={part}>
-      <header>
-        <div role="tablist" aria-label={t('homePage.edit')}>
-          {PARTS.map((id) => <button key={id} type="button" role="tab" aria-selected={part === id} onClick={() => onPart(id)} data-part={id}>{t(`homePage.part_${id}`)}</button>)}
-        </div>
-        <button type="button" onClick={onClose} data-home-done="">{t('homePage.done')}</button>
-      </header>
+    <div ref={card} role="region" aria-label={t('homePage.edit')} tabIndex={-1} className={styles.card} inert={!open} data-leaving={!open || undefined} data-home-look="">
+      <header><h2>{t('homePage.edit')}</h2><button type="button" onClick={onClose} data-home-done="">{t('homePage.done')}</button></header>
       {children}
     </div>
   );

@@ -160,10 +160,12 @@ test('the clip under the pointer, and it alone, has a fade dot just inside each 
     assert.equal(await sound.locator('[data-volume-line]').count(), 1);
     assert.equal(await video.locator('[data-fade-handle], [data-volume-line]').count(), 0);
 
-    /* a box drawn round the clips, from empty space to empty space: all selected, none with dots or a line */
+    /* a box drawn round the clips, from empty space to empty space: all selected, none with dots or a line. Downwards
+       first: a drag that starts sideways above the first track pans the timeline instead */
     const lastBox = await page.locator('[data-block-id]').last().boundingBox();
     await page.mouse.move(pageBox.x + pageBox.width + 40, pageBox.y - 6);
     await page.mouse.down();
+    await page.mouse.move(pageBox.x + pageBox.width + 40, pageBox.y + 6, { steps: 3 });
     await page.mouse.move(pageBox.x + 20, soundBox.y + 10, { steps: 6 });
     await page.mouse.move(pageBox.x - 20, Math.max(soundBox.y + soundBox.height, lastBox.y + lastBox.height) + 8, { steps: 6 });
     await page.mouse.up();

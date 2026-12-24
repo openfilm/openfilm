@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  clock,
   linkIntoPart, linkOutOfPart, plainReference, readReference, referenceId, referenceIntoPart, referenceLinkOk, referenceOutOfPart, sameReference,
 } from './references.ts';
 
@@ -82,4 +83,8 @@ test('a part of the project shown (a timeline, a compound clip\'s film): its lin
   assert.equal(referenceIntoPart(voice, within), voice);
   const named = { ...clip, id: 'edit:clip:c3' };
   assert.equal(referenceOutOfPart(named, within).id, 'edit:clip:c3', 'an id that is not its link stays');
+});
+
+test('a time just under a minute is the next minute, never 0:60.0', () => {
+  assert.deepEqual([59.94, 59.96, 119.97, 3599.99].map(clock), ['0:59.9', '1:00.0', '2:00.0', '60:00.0']);
 });

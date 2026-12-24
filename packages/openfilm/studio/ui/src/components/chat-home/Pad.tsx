@@ -1,16 +1,15 @@
 /**
- * The icons of Chat's home (lib/home-page `things`), as a phone's stand on its screen: pressed, one is taken into use;
- * dragged, it stands where it is let go, the others making room (holding.ts); a right press has what else can be done
- * with it. While the home is being changed (`editing`) each has a minus to take it off, and a press does nothing but
- * hold it. The arrows go from one to the next, and with Alt they move it. A full row is as wide as the place to write,
- * and the last fills from its left, so that one more moves none of the others; a single row stands in the middle.
+ * The icons of Chat's home (lib/home-page `things`), as a phone's stand on its screen: pressed, one goes into what is
+ * being written, and has a tick while it is there; pressed again it is out of it. Dragged, it stands where it is let go,
+ * the others making room (holding.ts); a right press, or the dots at its corner, have what else can be done with it. The
+ * arrows go from one to the next, and with Alt they move it. A full row is as wide as the place to write, and the last
+ * fills from its left, so that one more moves none of the others; a single row stands in the middle.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Brush, Compass, Minus, Plus } from 'lucide-react';
+import { ArrowUpRight, Brush, Check, Compass, Ellipsis, Minus, Plus } from 'lucide-react';
 import { useT } from '@/i18n';
 import { placed, type HomeLook, type Layout, type ThingId } from '@/lib/home-page';
-import { openPlugins } from '@/lib/plugins-window';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { Tooltip } from '../Tooltip';
 import type { Holding } from './holding';
@@ -20,24 +19,24 @@ import styles from './Home.module.css';
 const EASE = 'cubic-bezier(.2, 0, 0, 1)';
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Its page in the Community, for one that has one. */
-export const pageOf = (thing: Thing): (() => void) | undefined => (thing.kind === 'skill' ? () => openPlugins({ line: 'skills', page: thing.skill.uid })
-  : thing.kind === 'plugin' ? () => openPlugins({ line: 'plugins', page: thing.plugin.id }) : undefined);
-
 /* how many stand side by side at most, and the room each needs beside its icon */
 const MOST: Readonly<Record<Layout, number>> = { icons: 7, close: 10, cards: 3 };
 const ROOM: Readonly<Record<Layout, number>> = { icons: 28, close: 24, cards: 190 };
 
-export function Pad({ ids, of, look: { layout, icon, names }, column, editing, waiting, holding: { held, hold, landed, dragged }, onUse, onRemove, onMove, onAdd, onEdit, onUp }: {
-  ids: readonly ThingId[]; of: (id: ThingId) => Thing | undefined; look: HomeLook;
+export function Pad({ ids, using, of, look: { layout, icon, names }, column, waiting, holding: { held, hold, landed, dragged }, onUse, viewOf, onRemove, onMove, onAdd, onEdit, onUp }: {
+  ids: readonly ThingId[];
+  /** those in what is being written */
+  using: ReadonlySet<ThingId>;
+  of: (id: ThingId) => Thing | undefined; look: HomeLook;
   /** the place to write: a full row is as wide */
   column: React.RefObject<HTMLElement | null>;
-  editing: boolean;
   /** what the Community has is still being read: one not known keeps its place */
   waiting: boolean;
   holding: Holding;
-  /** `from`: its icon, as it is pressed */
-  onUse: (thing: Thing, from: DOMRect | undefined) => void; onRemove: (thing: Thing) => void; onMove: (order: readonly ThingId[]) => void; onAdd: () => void; onEdit: () => void;
+  onUse: (thing: Thing) => void;
+  /** what shows what it is, where something does */
+  viewOf: (thing: Thing) => (() => void) | undefined;
+  onRemove: (thing: Thing) => void; onMove: (order: readonly ThingId[]) => void; onAdd: () => void; onEdit: () => void;
   /** up from the first row */
   onUp: () => void;
 }) {
@@ -108,7 +107,7 @@ export function Pad({ ids, of, look: { layout, icon, names }, column, editing, w
   };
 
   const items = (thing: Thing | null): ContextMenuEntry[] => {
-    const page = thing ? pageOf(thing) : undefined;
+    const page = thing ? viewOf(thing) : undefined;
     return [
       ...(thing && page ? [{ id: 'page', label: t('homePage.about'), icon: <Compass size={15} />, onSelect: page }] : []),
       ...(thing ? [{ id: 'off', label: t('homePage.takeOff'), icon: <Minus size={15} />, onSelect: () => onRemove(thing) }, { id: 'line', separator: true as const }] : []),
@@ -117,24 +116,27 @@ export function Pad({ ids, of, look: { layout, icon, names }, column, editing, w
     ];
   };
   const openMenu = (event: React.MouseEvent, thing: Thing | null) => { event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY, thing }); };
+  /* one that leaves the page says so: an address opens in the browser */
+  const leaves = (thing: Thing) => thing.kind === 'link';
 
   return (
-    <div ref={pad} className={styles.pad} data-layout={layout} data-names={names || undefined} data-editing={editing || undefined} data-dragging={held ? '' : undefined} data-side={side}
+    <div ref={pad} className={styles.pad} data-layout={layout} data-names={names || undefined} data-dragging={held ? '' : undefined} data-side={side}
       style={{ '--size': `${side}px`, '--most': most, '--across': across } as React.CSSProperties} data-home-pad="">
       {order.map((id, i) => {
-        const thing = of(id);
+        const thing = of(id), on = using.has(id);
         return (
-          <div key={id} className={styles.tile} data-thing={id} data-held={held?.thing.id === id ? '' : undefined} style={{ '--i': i } as React.CSSProperties}
+          <div key={id} className={styles.tile} data-thing={id} data-on={on || undefined} data-held={held?.thing.id === id ? '' : undefined} style={{ '--i': i } as React.CSSProperties}
             {...(thing ? { onPointerDown: (event: React.PointerEvent<HTMLElement>) => hold(event, thing), onContextMenu: (event: React.MouseEvent) => openMenu(event, thing) } : {})}>
-            <Tooltip label={!thing || layout === 'cards' || names || held || editing ? undefined : thing.name} side="bottom">
-              <button type="button" className={styles.open} aria-label={thing?.name ?? ''} disabled={!thing} draggable={false} data-open="" onKeyDown={(event) => onKey(event, id)}
-                onClick={(event) => { if (thing && !dragged.current && !editing) onUse(thing, event.currentTarget.querySelector('[data-face]')?.getBoundingClientRect()); }}>
+            <Tooltip label={!thing || layout === 'cards' || names || held ? undefined : thing.name} side="bottom">
+              <button type="button" className={styles.open} aria-label={thing?.name ?? ''} aria-pressed={on || undefined} disabled={!thing} draggable={false} data-open="" onKeyDown={(event) => onKey(event, id)}
+                onClick={() => { if (thing && !dragged.current) onUse(thing); }}>
                 <span className={styles.face} data-face="">{thing ? <ThingIcon thing={thing} size={side} /> : <span className={styles.waiting} style={{ width: side, height: side }} />}</span>
-                <b>{thing?.name}</b>
+                {on ? <i className={styles.tick} aria-hidden><Check size={12} strokeWidth={3.4} /></i> : null}
+                <b>{thing?.name}{thing && leaves(thing) ? <ArrowUpRight size={12} strokeWidth={2} aria-hidden /> : null}</b>
                 {layout === 'cards' ? <small>{thing?.gist}</small> : null}
               </button>
             </Tooltip>
-            {editing && thing ? <button type="button" className={styles.takeOff} aria-label={t('homePage.takeOffOne').replace('{name}', thing.name)} onClick={() => onRemove(thing)} data-take-off=""><Minus size={13} strokeWidth={3} aria-hidden /></button> : null}
+            {thing && !held ? <button type="button" className={styles.dots} tabIndex={-1} aria-label={t('homePage.more').replace('{name}', thing.name)} aria-haspopup="menu" onClick={(event) => { event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left, y: box.bottom + 5, thing }); }} data-more=""><Ellipsis size={14} strokeWidth={2.4} aria-hidden /></button> : null}
           </div>
         );
       })}

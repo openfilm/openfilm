@@ -2,12 +2,17 @@
  * The icon of one of OpenFilm's own skills on Chat's home (lib/scene-cards): a mark cut out of white, solid and in two
  * layers, on a plain colour. It is fixed, the same in light and dark. One whose skill brings an icon of its own has that
  * instead (things.tsx ThingIcon). A skill of the Community that brings no picture for its icon names a mark
- * (openfilm.schema.json `icon`): it has that mark, drawn the same way (NamedIcon).
+ * (openfilm.schema.json `icon`): it has that mark, drawn the same way (NamedIcon); so has what stands on the home with no
+ * picture of its own, a folder, a voice, words one says often (KindIcon).
  *
  * A mark is drawn 48 by 48 with these: `a` what is white, `b` what stands behind it, half as bright, `o` what is cut out
  * (the colour under it shows), `s` a white line, `t` a line behind, `c` a line cut out.
  */
 import * as React from 'react';
+import type { KeptKind } from '@/lib/home-page';
+import { AppIcon } from '../AppIcon';
+import { SocialLogo } from '../SocialLogo';
+import { siteAt } from './sites';
 import styles from './Home.module.css';
 
 const MARKS = {
@@ -68,6 +73,8 @@ const MARKS = {
   flower: '<g class="a"><circle cx="24" cy="15.2" r="5.6"/><circle cx="32.4" cy="21.3" r="5.6"/><circle cx="29.2" cy="31.1" r="5.6"/><circle cx="18.8" cy="31.1" r="5.6"/><circle cx="15.6" cy="21.3" r="5.6"/><circle cx="24" cy="24" r="6"/></g><circle class="o" cx="24" cy="24" r="4"/>',
   lyrics: '<path class="s" d="M16 29.4V13.6l4.6 2.2" stroke-width="3"/><circle class="a" cx="13" cy="29.8" r="4"/><path class="t" d="M27 15.8h10.4M24.6 34h9" stroke-width="4.2"/><path class="s" d="M24.6 24.9h12.8" stroke-width="4.6"/>',
   beat: '<path class="t" d="M11.6 21v6M36.4 21v6" stroke-width="4.2"/><path class="s" d="M17.8 15.6v16.8M24 11v26M30.2 17.6v12.8" stroke-width="4.2"/>',
+  folder: '<path class="b" d="M10.4 24V16.2a4.2 4.2 0 0 1 4.2-4.2h4.9c1.2 0 2.3.5 3.1 1.3l2 2h8.8a4.2 4.2 0 0 1 4.2 4.2V24z"/><rect class="o" x="6.8" y="18" width="34.4" height="22" rx="6.4"/><rect class="a" x="9" y="20.2" width="30" height="16.6" rx="4.6"/>',
+  quote: '<path class="a" d="M10.4 16.4a5.4 5.4 0 0 1 5.4-5.4h16.4a5.4 5.4 0 0 1 5.4 5.4v10.2a5.4 5.4 0 0 1-5.4 5.4h-7.4l-7 6v-6h-2a5.4 5.4 0 0 1-5.4-5.4z"/><path class="c" d="M17.2 18.4h13.6M17.2 24.8h8.2" stroke-width="2.6"/>',
 } as const;
 type Mark = keyof typeof MARKS;
 
@@ -94,6 +101,12 @@ const NAMED: Readonly<Record<string, readonly [Mark, string]>> = {
 };
 export const isNamed = (name: string | undefined): name is string => name !== undefined && Object.hasOwn(NAMED, name);
 
+/* what has no picture of its own, by what it is; a thing of the library or a character, by what sort of one */
+const KINDS: Readonly<Record<string, readonly [Mark, string]>> = {
+  film: ['film', INK], project: ['film', SLATE], music: ['music', PINK], sound: ['beat', ORANGE], sticker: ['face', AMBER], voice: ['voice', GREEN],
+  person: ['people', INDIGO], object: ['shapes', INDIGO], place: ['house', INDIGO], folder: ['folder', SKY], link: ['globe', BLUE], words: ['quote', VIOLET],
+};
+
 /** The colour a skill of OpenFilm's own goes by, for what stands in its cover's place (ThingCover). */
 export const tintOf = (id: string): string => { const [, colour] = of(id); return colour === WHITE || colour === INK ? '#7f8aa0' : colour; };
 
@@ -101,10 +114,49 @@ export const SceneIcon = ({ id, size }: { id: string; size: number }) => <Drawn 
 /** `name`: one a skill may name (isNamed). */
 export const NamedIcon = ({ name, size }: { name: string; size: number }) => <Drawn icon={NAMED[name] ?? ['film', INK]} id={name} size={size} />;
 
-function Drawn({ icon: [mark, colour], id, size }: { icon: readonly [Mark, string]; id: string; size: number }) {
+/* the colour of one of many that bring none, a site, a voice: always the same one */
+const COLOURS = [BLUE, TEAL, VIOLET, ORANGE, PINK, GREEN, INDIGO, SLATE] as const;
+const numberOf = (id: string): number => [...id].reduce((sum, c) => (Math.imul(sum, 31) + c.charCodeAt(0)) >>> 0, 7);
+const colourOf = (id: string): string => COLOURS[numberOf(id) % COLOURS.length]!;
+
+/** What is heard, as it would be seen: five bars, as high as its id has it, so that no two beside each other are the same. */
+function waveOf(id: string): string {
+  const n = numberOf(id), high = [0, 1, 2, 3, 4].map((i) => 7 + ((n >>> (i * 5)) % 8) * 2.4 + (i === 2 ? 5 : 0));
+  return high.map((h, i) => `<path class="${i % 4 ? 's' : 't'}" d="M${11.6 + i * 6.2} ${24 - h / 2}v${h}" stroke-width="3.9"/>`).join('');
+}
+const HEARD: ReadonlySet<string> = new Set(['voice', 'sound']);
+
+/** `of`: which one it is, for a kind of which there are many. */
+export function KindIcon({ kind, sort, of: id = '', size }: { kind: KeptKind; sort?: string | undefined; of?: string; size: number }) {
+  const what = sort && KINDS[sort] ? sort : kind;
+  return <Drawn icon={KINDS[what] ?? ['film', INK]} id={what} size={size} {...(HEARD.has(what) && id ? { drawn: waveOf(id), colour: colourOf(id) } : {})} />;
+}
+
+/**
+ * One people look for ideas on has its mark here (sites.ts). Another has its own icon, as it gives it to a phone's home
+ * screen, else the small one of its tab on a plain tile, else the letter its name begins with. It is asked of the site
+ * itself and of nobody else.
+ */
+export function LinkIcon({ address, name, size }: { address: string; name: string; size: number }) {
+  const [small, setSmall] = React.useState<'coming' | 'here' | 'none'>('coming');
+  const { origin, hostname } = React.useMemo(() => { try { return new URL(address); } catch { return { origin: '', hostname: address }; } }, [address]);
+  const letter = <span className={styles.ours} aria-hidden style={{ width: size, height: size, '--ground': colourOf(hostname) } as React.CSSProperties}><b style={{ fontSize: size * 0.46 }}>{[...name][0]?.toLocaleUpperCase()}</b></span>;
+  const known = siteAt(hostname);
+  if (known) return <span className={styles.ours} aria-hidden data-site={known.logo} style={{ width: size, height: size, '--ground': known.colour } as React.CSSProperties}><u><SocialLogo platform={known.logo} size={Math.round(size * 0.52)} /></u></span>;
+  if (!origin) return letter;
+  return (
+    <AppIcon src={`${origin}/apple-touch-icon.png`} kind="skill" size={size} instead={small === 'none' ? letter : (
+      <span className={styles.ours} aria-hidden data-white="" style={{ width: size, height: size, '--ground': WHITE } as React.CSSProperties}>
+        <img src={`${origin}/favicon.ico`} alt="" draggable={false} style={{ width: '56%', height: '56%', objectFit: 'contain', visibility: small === 'here' ? undefined : 'hidden' }} onLoad={({ currentTarget }) => setSmall(currentTarget.naturalWidth > 1 ? 'here' : 'none')} onError={() => setSmall('none')} />
+      </span>
+    )} />
+  );
+}
+
+function Drawn({ icon: [mark, usual], id, size, drawn, colour = usual }: { icon: readonly [Mark, string]; id: string; size: number; drawn?: string; colour?: string }) {
   return (
     <span className={styles.ours} aria-hidden data-scene-icon={id} data-white={colour === WHITE || undefined} style={{ width: size, height: size, '--ground': colour } as React.CSSProperties}>
-      <svg viewBox="0 0 48 48" dangerouslySetInnerHTML={{ __html: MARKS[mark] }} />
+      <svg viewBox="0 0 48 48" dangerouslySetInnerHTML={{ __html: drawn ?? MARKS[mark] }} />
     </span>
   );
 }

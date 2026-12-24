@@ -68,9 +68,6 @@
 .form header h2 { margin: 9px 0 0; padding-right: 26px; font-size: 26px; line-height: 34px; font-weight: 700; letter-spacing: -.022em; text-wrap: balance; overflow-wrap: anywhere; }
 .form header p { margin: 5px 0 0; color: var(--text-muted); font-size: 14.5px; line-height: 22px; text-wrap: pretty; }
 .form header p[data-about] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: 10px; }
-.forYou { display: inline-flex; align-items: center; gap: 7px; color: var(--accent); font-size: 12.5px; line-height: 18px; font-weight: 600; }
-.forYou > button { height: 26px; margin-left: 4px; padding: 0 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; transition: background .12s ease; }
-.forYou > button:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 
 .field { margin-top: 20px; }
 /* what the film is made of has the room the others leave, empty and full */
@@ -205,7 +202,7 @@
 .steps > li > i { display: grid; flex: none; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: var(--bg-field); color: var(--text); font-size: 11.5px; font-style: normal; font-weight: 600; }
 .none { position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; color: rgb(255 255 255 / .5); translate: -50% -50%; }
 
-:is(.close, .beside, .play, .drop, .more, .one > button, .add, .addNote, .or, .example, .make, .second, .fileRow > button, .paste > button, .forYou > button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.close, .beside, .play, .drop, .more, .one > button, .add, .addNote, .or, .example, .make, .second, .fileRow > button, .paste > button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :is(.beside, .play):focus-visible { outline-color: #fff; }
 
 /* no room for the two beside each other: the stage over what there is to give, and they scroll together */

@@ -16,7 +16,22 @@ import { clearKept, pointerClock, cuePreviews, previewStats, needsPlayerCue, rol
    that is gone never does, so a dropped load says nothing */
 const own = new URL(location.href);
 own.searchParams.set('film-host', '0');
-const readOwn = () => fetch(own, { cache: 'no-store' }).then((r) => r.text());
+async function reloadChangedFilm() {
+  const again = new URL(location.href);
+  const n = Number(again.searchParams.get('film-again')) || 0;
+  if (n < 3) {
+    again.searchParams.set('film-again', String(n + 1));
+    location.replace(again.href);
+    await new Promise(() => {});
+  }
+  throw new Error('film.html changed while it was read, again and again: the page and the file hold other clips');
+}
+const readOwn = () => fetch(own, { cache: 'no-store' }).then((r) => {
+  /* A relink can land between loading the preview and reading its source. The 409 body is the host's
+     revision-stale notification page. Load that page in the frame instead of parsing it as film.html. */
+  if (r.status === 409 && window.filmHost?.studioPreview && own.searchParams.has('film-rev')) return reloadChangedFilm();
+  return r.text();
+});
 const ownText = window.filmHost?.frozenTimeline ?? await readOwn().catch(() => new Promise((done) => setTimeout(done, 500)).then(readOwn));
 const read = readFilmFile(ownText);
 /* what the tracks and the stage are not (the styles, the fonts): changed, the film is loaded again, not changed in
@@ -50,14 +65,7 @@ const elements = sections.map((s) => { s.style.display = 'contents'; return [...
    file as read since hold other clips. It is loaded again, as it is now, a few times at most; still apart, they are
    said to be */
 if (doc.tracks.length !== elements.length || doc.tracks.some((tr, ti) => tr.clips.length !== elements[ti].length)) {
-  const again = new URL(location.href);
-  const n = Number(again.searchParams.get('film-again')) || 0;
-  if (n < 3) {
-    again.searchParams.set('film-again', String(n + 1));
-    location.replace(again.href);
-    await new Promise(() => {});
-  }
-  throw new Error('film.html changed while it was read, again and again: the page and the file hold other clips');
+  await reloadChangedFilm();
 }
 const url = (src) => new URL(srcHref(src), location.href);
 /* an editor's preview (`?film-missing=skip`) plays on past a clip whose file is not there: the clip keeps its time,

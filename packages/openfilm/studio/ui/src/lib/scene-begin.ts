@@ -22,6 +22,7 @@ export interface Begin {
   /** what the person says, the conversation's first message, and the skills named in it */
   text: string;
   skills?: NamedSkill[] | undefined;
+  refs?: Reference[] | undefined;
   files: readonly HeldFile[];
   /** the template its film is made from, the music under it when the template has none, and whether it is tall or wide
       (none: as most of the pictures are) */
@@ -41,7 +42,7 @@ function templateReference({ item, title }: NonNullable<Begin['template']>, made
 }
 
 /** Make the project and open its conversation. Throws (an ApiError with a `code`) when there is nothing to show. */
-export async function beginFilm({ name, text, skills, files, template }: Begin): Promise<void> {
+export async function beginFilm({ name, text, skills, files, refs: inline, template }: Begin): Promise<void> {
   const open = studioHost?.conversations?.open;
   if (!open) throw new Error('This window has no conversations.');
   const media = files.filter((f) => f.kind !== 'file');
@@ -57,6 +58,7 @@ export async function beginFilm({ name, text, skills, files, template }: Begin):
   const inPlaces = template ? media.filter((f) => f.kind !== 'audio').slice(0, placesOf(template.item)) : [];
   const pointed = media.filter((f) => !inPlaces.includes(f));
   const refs = [
+    ...(inline ?? []),
     ...pointed.flatMap((f) => { const path = landed.get(f); return path ? [referenceOf({ kind: 'file', path, fileKind: f.kind })] : []; }),
     ...(template ? [templateReference(template, said)] : []),
   ];

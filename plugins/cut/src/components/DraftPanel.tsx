@@ -7,8 +7,8 @@ import * as React from 'react';
 import { FolderOpen } from 'lucide-react';
 import { useProxyPrefs } from 'openfilm/studio/react';
 import { MenuSelect } from 'openfilm/studio/ui';
-import { filmFrameOf, filmFrameRatio, formatTimecode, FRAME_RATES, type FilmFrameId, type MotionBlur } from '@openfilm/film/page';
-import { CANVAS_SIDE, canvasSide, originalShape, shaped } from '../lib/canvas-fit';
+import { customFilmFrame, filmFrameOf, filmFrameRatio, formatTimecode, FRAME_RATES, stageRatioName, type FilmFrameId, type MotionBlur } from '@openfilm/film/page';
+import { canvasPicked, CANVAS_SIDE, canvasSide, originalShape, shaped } from '../lib/canvas-fit';
 import { CANVAS_RATIOS, canvasRatioLabel } from './FramePicker';
 import { NumField } from './inspector-fields';
 import skin from './InspectorWorkspace.module.css';
@@ -30,6 +30,7 @@ export interface FilmSpeed {
 
 /** The project the film is kept in. */
 export interface DraftProject {
+  id: string;
   name: string;
   path: string;
   /** Under another name; false when it could not be (said by then). */
@@ -60,7 +61,7 @@ export function DraftPanel({
   draft?: Size | null;
   onCanvas?: (next: FilmFrameId, size?: Size) => void;
   onCanvasPreview?: (size: Size | null) => void;
-  /** The first picture's own size: the canvas's "Fit footage". */
+  /** The first picture's own size: the canvas's "Fit (original)"; null: the film has no picture yet. */
   original: Size | null;
   rate: { fps: number; fromFootage: boolean; onChange: (fps: number) => void } | null;
   speed: FilmSpeed | null;
@@ -73,21 +74,32 @@ export function DraftPanel({
   const preset = CANVAS_RATIOS.find((r) => shaped(stage, filmFrameRatio(r.id, stage)));
   const { frame: fit, current: isFit } = originalShape(stage, original);
   const tier = TIERS.find((x) => x.side === Math.min(stage.w, stage.h));
+  /* the canvas in its shape, as sharp as the first picture */
+  const own = sized(stage.w / stage.h, original ? Math.min(original.w, original.h) : 1080);
+  /* what was picked by its name says that name, though the footage has the same */
+  const picked = canvasPicked.get(project?.id ?? '') ?? {};
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  const pick = (what: { shape?: string; size?: string }) => { if (project) canvasPicked.set(project.id, { ...picked, ...what }); redraw(); };
+  const [freeShape, setFreeShape] = React.useState(false);
   const [freeSize, setFreeSize] = React.useState(false);
   const [freeSpeed, setFreeSpeed] = React.useState(false);
   const [proxies, setProxies] = useProxyPrefs();
   const put = (size: Size) => { if (size.w !== kept.w || size.h !== kept.h) onCanvas?.(filmFrameOf(size), size); else onCanvasPreview?.(null); };
 
-  const fitted = fit ? pair(say('fit'), CANVAS_RATIOS.find((r) => original && shaped(original, filmFrameRatio(r.id, original)))?.id ?? '') : '';
+  const shape = freeShape ? 'custom' : isFit && !(preset && picked.shape === preset.id) ? 'original' : preset?.id ?? 'custom';
+  const named = (group: 'wide' | 'tall') => CANVAS_RATIOS.filter((r) => r.group === group)
+    .map((r) => ({ value: r.id, label: canvasRatioLabel(t, r), mark: <Shape ratio={filmFrameRatio(r.id, stage)} /> }));
   const shapes: Groups = [
-    { choices: [...(fit ? [{ value: 'original', label: fitted.trim() }] : []), ...(preset || isFit ? [] : [{ value: 'custom', label: say('custom') }])] },
-    { choices: CANVAS_RATIOS.filter((r) => r.group === 'wide').map((r) => ({ value: r.id, label: canvasRatioLabel(t, r) })) },
-    { choices: CANVAS_RATIOS.filter((r) => r.group === 'tall').map((r) => ({ value: r.id, label: canvasRatioLabel(t, r) })) },
-  ].filter((g) => g.choices.length);
-  const custom = freeSize || !tier;
+    { choices: [{ value: 'original', label: say('fit'), shown: pair(say('fit'), stageRatioName(stage)), disabled: !fit }, { value: 'custom', label: say('custom') }] },
+    { choices: named('wide') },
+    { choices: named('tall') },
+  ];
+  const isOwn = stage.w === own.w && stage.h === own.h;
+  const size = freeSize ? 'custom' : isOwn && !(tier && picked.size === String(tier.side)) ? 'original' : tier ? String(tier.side) : 'custom';
+  const makes = (s: Size) => `${s.w} × ${s.h}`;
   const sizes: Groups = [
-    { choices: TIERS.map((x) => { const s = sized(stage.w / stage.h, x.side); return { value: String(x.side), label: x.label, makes: `${s.w} × ${s.h}`, shown: pair(x.label, `${s.w} × ${s.h}`) }; }) },
-    { choices: [{ value: 'custom', label: say(custom ? 'custom' : 'customAsk') }] },
+    { choices: [{ value: 'original', label: say('fit'), makes: makes(own), shown: pair(say('fit'), makes(own)) }, { value: 'custom', label: say('custom') }] },
+    { choices: TIERS.map((x) => { const s = sized(stage.w / stage.h, x.side); return { value: String(x.side), label: x.label, makes: makes(s), shown: pair(x.label, makes(s)) }; }) },
   ];
   const near = speed ? SPEEDS.find((s) => Math.abs(s - speed.now) < 0.005) : undefined;
   const paces: Groups = speed ? [
@@ -106,16 +118,27 @@ export function DraftPanel({
           {project ? <Row name={say('name')}><NameField label={say('name')} name={project.name} onRename={project.rename} /></Row> : null}
           <Row name={t('plugin.cut.inspector.stageRatio')}>
             {onCanvas ? (
-              <Choice label={t('plugin.cut.inspector.stageRatio')} value={isFit ? 'original' : preset?.id ?? 'custom'} groups={shapes}
-                onPick={(id) => { if (id === 'original') { if (fit) onCanvas(fit); } else if (id !== 'custom') onCanvas(id as FilmFrameId); }} />
-            ) : <p>{preset?.id ?? say('custom')}</p>}
+              <Choice label={t('plugin.cut.inspector.stageRatio')} value={shape} groups={shapes}
+                onPick={(id) => {
+                  setFreeShape(id === 'custom');
+                  if (id === 'custom') return;
+                  pick({ shape: id });
+                  if (id !== 'original') onCanvas(id as FilmFrameId); else if (fit) onCanvas(fit);
+                }} />
+            ) : <p>{stageRatioName(stage)}</p>}
+            {onCanvas && shape === 'custom' ? <OwnShape t={t} stage={kept} onPick={(id) => { pick({ shape: 'custom' }); onCanvas(id); }} /> : null}
           </Row>
           <Row name={say('resolution')}>
             {onCanvas ? (
-              <Choice label={say('resolution')} value={custom ? 'custom' : String(tier.side)} groups={sizes}
-                onPick={(v) => { setFreeSize(v === 'custom'); if (v !== 'custom') put(sized(stage.w / stage.h, Number(v))); }} />
-            ) : <p>{tier ? pair(tier.label, `${stage.w} × ${stage.h}`) : `${stage.w} × ${stage.h}`}</p>}
-            {onCanvas && custom ? (
+              <Choice label={say('resolution')} value={size} groups={sizes}
+                onPick={(v) => {
+                  setFreeSize(v === 'custom');
+                  if (v === 'custom') return;
+                  pick({ size: v });
+                  put(v === 'original' ? own : sized(stage.w / stage.h, Number(v)));
+                }} />
+            ) : <p>{tier ? pair(tier.label, makes(stage)) : makes(stage)}</p>}
+            {onCanvas && size === 'custom' ? (
               /* dragged, the canvas changes on the picture as the mark moves; kept when it is let go */
               <div className={styles.pair}>
                 <NumField label={t('plugin.cut.inspector.width')} prefix="W" value={stage.w} step={8} min={CANVAS_SIDE.min} max={CANVAS_SIDE.max}
@@ -171,6 +194,38 @@ function Row({ name, hint, children }: { name: string; hint?: string; children: 
 
 function Choice(props: { label: string; value: string; groups: Groups; onPick: (value: string) => void; disabled?: boolean }) {
   return <MenuSelect {...props} menuWidth="content" className={styles.pick} />;
+}
+
+/** A ratio's shape, drawn small. */
+function Shape({ ratio }: { ratio: number }) {
+  return <i className={styles.shape} style={ratio >= 1 ? { width: 18, height: Math.max(6, 18 / ratio) } : { width: Math.max(6, 18 * ratio), height: 18 }} />;
+}
+
+/**
+ * A shape of one's own, typed as width and height (5 and 4), from 1:10 to 10:1: in use once both are typed (the pair is
+ * left, or Enter), so the canvas does not turn halfway. What was typed is said as typed while the canvas has that shape.
+ */
+function OwnShape({ t, stage, onPick }: { t: T; stage: Size; onPick: (id: FilmFrameId) => void }) {
+  const [typed, setTyped] = React.useState<Size | null>(null);
+  const held = React.useRef<Size | null>(null);
+  const box = React.useRef<HTMLDivElement | null>(null);
+  const [w = 16, h = 9] = stageRatioName(stage).split(':').map(Number);
+  const now = typed && (held.current || shaped(stage, typed.w / typed.h)) ? typed : { w, h };
+  const settle = () => window.setTimeout(() => {
+    const next = held.current;
+    if (!next || box.current?.contains(document.activeElement)) return;
+    held.current = null;
+    const id = customFilmFrame(next.w, next.h);
+    if (id) onPick(id); else setTyped(null);
+  });
+  const type = (next: Size) => { held.current = next; setTyped(next); settle(); };
+  return (
+    <div ref={box} className={`${styles.pair} ${styles.ratio}`} title={t('plugin.cut.viewer.frameCustomRange')} onBlur={settle}>
+      <NumField label={t('plugin.cut.viewer.frameCustomW')} prefix="W" value={now.w} min={0.1} max={9999} onCommit={(n) => type({ ...now, w: n })} />
+      <i aria-hidden>:</i>
+      <NumField label={t('plugin.cut.viewer.frameCustomH')} prefix="H" value={now.h} min={0.1} max={9999} onCommit={(n) => type({ ...now, h: n })} />
+    </div>
+  );
 }
 
 /** The project's name, typed where it stands: Enter or leaving it keeps it, Esc puts it back. */

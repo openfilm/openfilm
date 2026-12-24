@@ -372,7 +372,7 @@
   "draft": {
     "title": "Datos del proyecto",
     "name": "Nombre",
-    "fit": "Ajustado",
+    "fit": "Ajustar al original",
     "custom": "Personalizado",
     "customAsk": "Personalizar…",
     "resolution": "Resolución",

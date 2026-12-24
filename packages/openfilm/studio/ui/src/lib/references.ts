@@ -207,9 +207,9 @@ export function sameReference(a: Pick<Reference, 'id'>, b: Pick<Reference, 'id'>
 
 /** A time as a pill shows it: m:ss.s. */
 export function clock(t: number): string {
-  const m = Math.floor(t / 60);
-  const s = Math.round((t - m * 60) * 10) / 10;
-  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+  /* rounded to tenths before it is split, so 59.96 is 1:00.0 */
+  const tenths = Math.round(t * 10);
+  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
 }
 
 /**

@@ -258,4 +258,9 @@ test('a search\'s words, without what a search engine reads as a sign of its own
   assert.equal(plainWords('castle: "snow" -ruin (night) site:x.org/a*'), 'castle snow ruin night site x.org a');
   assert.equal(plainWords("Marie Curie's well-known 1903 portrait."), "Marie Curie's well-known 1903 portrait");
   assert.equal(plainWords('故宫 雪景，2024'), '故宫 雪景 2024');
+  assert.equal(plainWords(" -- 'rock-n'-roll' ...  the dogs’ '90s \n"), "rock-n'-roll the dogs’ 90s");
+  /* a long run of signs is read once, not from each of them again */
+  const began = Date.now();
+  assert.equal(plainWords(`a${"'".repeat(200_000)}b ${"-".repeat(200_000)}`), `a${"'".repeat(200_000)}b`);
+  assert.ok(Date.now() - began < 2000);
 });

@@ -54,20 +54,21 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
 
     /* one more icon on it, and pressed it is what the next film is */
     await page.locator('[data-home-add]').click();
+    await page.locator('[data-kind="skills"]').click();
     await page.locator('[data-add="scene:birthday-wishes"]').click();
     await page.keyboard.press('Escape');
-    await page.locator('[data-thing="scene:birthday-wishes"] button').click();
+    await page.locator('[data-thing="scene:birthday-wishes"] [data-open]').click();
 
-    /* it is seen over the page; Escape puts it away, and one is where it was opened again */
+    /* it is seen over the page, from its chip; Escape puts it away */
     const card = page.locator('[data-scene-dialog="birthday-wishes"]');
-    await page.locator('[data-home-preview]').click();
+    const see = async () => { await page.locator('[data-home-using="scene:birthday-wishes"] [data-chip]').click(); await page.locator('.of-menu button').filter({ hasText: 'About' }).click(); };
+    await see();
     await card.waitFor();
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'detached' });
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-home-preview')), '');
 
     /* a photo, a line, a look, and its one button makes the film */
-    await page.locator('[data-home-preview]').click();
+    await see();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), card.locator('[data-scene-pick="pictures"]').first().click()]);
     await chooser.setFiles(photo);
     await card.locator('[data-held-file="photo.png"]').waitFor();

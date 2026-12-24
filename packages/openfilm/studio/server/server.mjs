@@ -72,7 +72,7 @@ import { createMediaIndexer, mediaSummary } from './media-index.mjs';
 import { carryMade, madeView } from './media-made.mjs';
 import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart } from '../../src/plugins.mjs';
 import { createReconnector, missingMedia, reconnect } from './media-reconnect.mjs';
-import { AUTO, appParts, autoClean, autoCleanOn, cacheBudget, clearAppCache, clearProjectCache, keepWithin, lastAutoClean, roomShort, setAutoClean, storage, storageHint, sweepProjectCopies } from './storage.mjs';
+import { AUTO, appParts, autoClean, autoCleanOn, cacheBudget, checkRoom, clearAppCache, clearProjectCache, lastAutoClean, setAutoClean, storage, storageHint, sweepProjectCopies } from './storage.mjs';
 import { chooseSaved, chooseStorage, replaceSaved } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
 import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, prepareSaveFile, takeSaved } from './saved.mjs';
@@ -290,11 +290,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     sweepCopies.unref();
   };
   if (indexMedia) sweepCopiesIn(5 * 60_000);
-  /* a disk with projects on it short of room (storage.mjs roomShort, a cheap look every few minutes): the caches give
-     it back at once, the least lately used first (keepWithin), rather than at the next clean hours later; an export of
-     a long film can fill a disk in an hour */
+  /* between them, every few minutes: the caches of a day's work kept within their budget while a project is open, and a
+     disk short of room given it back (storage.mjs checkRoom), rather than at the next clean hours later */
   const watchRoom = indexMedia ? setInterval(() => {
-    if (autoCleanOn()) void roomShort().then((short) => (short ? keepWithin({ busy }) : 0)).catch(() => {});
+    void checkRoom({ working: watchers.roots().length > 0, busy }).catch(() => {});
   }, 10 * 60_000) : null;
   watchRoom?.unref();
   /* the routes OpenFilm's own plugins bring (plugin-servers.mjs), each told to the pages of a project as it says */

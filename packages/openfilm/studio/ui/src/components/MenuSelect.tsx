@@ -12,10 +12,10 @@ import { Popover } from './Popover';
 
 /**
  * `sub`: a second line under the name (what it is for); `makes`: what it comes to, quiet at the row's end (1080P …
- * 1920 × 1080); `shown`: what the closed field says of it, when that is not its name; `disabled`: shown, not to be picked
- * (this computer can't).
+ * 1920 × 1080); `mark`: the same drawn (a ratio's shape); `shown`: what the closed field says of it, when that is not
+ * its name; `disabled`: shown, not to be picked (this computer can't).
  */
-export type MenuChoice = { value: string; label: string; sub?: string; makes?: string; shown?: string; disabled?: boolean };
+export type MenuChoice = { value: string; label: string; sub?: string; makes?: string; mark?: React.ReactNode; shown?: string; disabled?: boolean };
 export type MenuGroup = { label?: string; choices: MenuChoice[] };
 
 export function MenuSelect({
@@ -199,7 +199,8 @@ export function MenuSelect({
                   ) : <span className="min-w-0 flex-1 truncate">{choice.label}</span>}
                   {choice.makes ? <span className="of-menu-hint tabular-nums">{choice.makes}</span> : null}
                   {/* the mark's room kept, so what the choices come to is one column */}
-                  {choice.makes && !chosen ? <span aria-hidden className="w-4 shrink-0" /> : null}
+                  {choice.mark ? <span aria-hidden className="of-menu-hint flex w-9 justify-center">{choice.mark}</span> : null}
+                  {(choice.makes || choice.mark) && !chosen ? <span aria-hidden className="w-4 shrink-0" /> : null}
                   {chosen ? <Check aria-hidden /> : null}
                 </button>
               );

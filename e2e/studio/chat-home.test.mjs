@@ -1,9 +1,9 @@
 /**
- * Chat's home (studio/ui components/chat-home) as one's own page: its icons put on, taken off and moved, and how it looks
- * changed, on a card that a press anywhere else puts away, all of it there again the next time. An icon pressed has the
- * page to itself, asks for what it cannot go without, has a few things to say to it a press away, and is said in the
- * film's first message. A skill of OpenFilm's own can be seen first in a dialog; a template is laid out there in the
- * shape picked.
+ * Chat's home (studio/ui components/chat-home) as one's own page: its icons put on, from a panel of all there is, taken
+ * off and moved, and how it looks changed on a card, all of it there again the next time. Icons pressed go into what is
+ * being written, as many as one likes, ask for what they cannot go without, and are said in the film's first message.
+ * What the page recommends is of any kind, and a press shows it. A skill of OpenFilm's own can be seen first in a dialog;
+ * a template is laid out there in the shape picked.
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,6 +71,14 @@ const write = async (page, words) => {
   await page.evaluate((said) => window.testComposer.onDraft({ text: said, words: said, skills: [] }), words);
   await page.waitForFunction((said) => window.testComposer.draft.words === said, words);
 };
+/* put on the home from its panel, which is then put away */
+const add = async (page, kind, id) => {
+  await page.locator('[data-home-add]').click();
+  await page.locator(`[data-kind="${kind}"]`).click();
+  await page.locator(`[data-add="${id}"]`).click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-home-adding]').waitFor({ state: 'detached' });
+};
 const send = (page) => page.evaluate(() => window.testComposer.onSend(window.testComposer.draft));
 const middleOf = async (one) => { const box = await one.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
 /* held, and brought there */
@@ -83,25 +91,50 @@ const drop = (page, names) => page.evaluate(([photo, names]) => {
   for (const type of ['dragover', 'drop']) to.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
 }, [PHOTO, names]);
 
-test('an icon pressed has the page to itself, and is put away by its cross, Escape or Backspace', async (t) => {
-  const { page, errors } = await home(t);
+test('icons pressed go into what is written, as many as one likes, and out of it by their cross, a second press or Backspace', async (t) => {
+  const { page, errors } = await home(t, '2026-10-14');
   assert.equal((await icons(page))[0], 'scene:follow-video', 'making one like a video is the first');
-  const inUse = page.locator('[data-home-using="scene:product-ad"]');
-  const plain = await page.evaluate(() => window.testComposer.placeholder);
-  for (const away of [
-    () => inUse.locator('[data-put-away]').click(),
-    () => page.locator('[data-home-preview]').press('Escape'),
-    () => page.keyboard.press('Escape'),
-    () => page.locator('[data-scene-choice]').first().press('Backspace'),
-  ]) {
-    await icon(page, 'scene:product-ad').click();
-    await inUse.waitFor();
-    assert.equal(await page.locator('[inert] [data-home-pad]').count(), 1, 'what stood under the place to write is out of the way');
-    assert.notEqual(await page.evaluate(() => window.testComposer.placeholder), plain, 'what to write is said');
-    await away();
-    await inUse.waitFor({ state: 'detached' });
-  }
-  assert.equal(await page.locator('[inert] [data-home-pad]').count(), 0);
+  const inUse = (id) => page.locator(`[data-home-using="${id}"]`), plain = await page.evaluate(() => window.testComposer.placeholder);
+  const places = () => page.locator('[data-home-pad] [data-face]').evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
+  const before = await places();
+  for (const id of ['scene:product-ad', 'scene:add-captions']) { await icon(page, id).click(); await inUse(id).waitFor(); }
+  assert.equal(await page.locator('[data-home-chips] [data-home-using]').count(), 2, 'one more does not take the place of the first');
+  assert.equal(await icon(page, 'scene:product-ad').getAttribute('aria-pressed'), 'true');
+  assert.notEqual(await page.evaluate(() => window.testComposer.placeholder), plain, 'what to write is said');
+  assert.deepEqual(await places(), before, 'the icons stay where they are, for the next to be pressed');
+  await icon(page, 'scene:product-ad').click();
+  await inUse('scene:product-ad').waitFor({ state: 'detached' });
+  await inUse('scene:add-captions').locator('[data-put-away]').click();
+  await inUse('scene:add-captions').waitFor({ state: 'detached' });
+  await icon(page, 'scene:product-ad').click();
+  await inUse('scene:product-ad').locator('[data-chip]').press('Backspace');
+  await inUse('scene:product-ad').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('[data-home-pad] [aria-pressed="true"]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('several are said in one message, each with what it is for and what was chosen for it', async (t) => {
+  const { page, errors, first } = await home(t);
+  await add(page, 'links', 'link:https://www.youtube.com/');
+  for (const id of ['scene:product-ad', 'scene:add-captions']) await icon(page, id).click();
+  /* both ask for a file of their own: a photo, a video */
+  assert.equal(await page.locator('[data-home-file]').count(), 2);
+  await write(page, 'Made for rain');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), send(page)]);
+  assert.equal(await begun(page), 0, 'nothing is begun without them');
+  await chooser.setFiles([{ name: 'shoe.png', mimeType: 'image/png', buffer: Buffer.from(PHOTO, 'base64') }]);
+  await page.locator('[data-held-file="shoe.png"]').first().waitFor();
+  const [other] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-home-file]').click()]);
+  await other.setFiles([{ name: 'walk.mp4', mimeType: 'video/mp4', buffer: Buffer.from(PHOTO, 'base64') }]);
+  await page.locator('[data-home-file]').waitFor({ state: 'detached' });
+  const names = await page.locator('[data-home-using] [data-chip] b').allInnerTexts();
+  await send(page);
+  const { text, refs } = await first();
+  assert.equal(names.length, 2);
+  for (const name of names) assert.ok(text.includes(name), `${text} (${name})`);
+  assert.match(text, /Made for rain/);
+  assert.equal(refs.length, 2);
+  await page.waitForFunction(() => !document.querySelector('[data-home-using]') && !window.testComposer.draft.text);
   assert.deepEqual(errors, []);
 });
 
@@ -115,11 +148,11 @@ test('under the place to write are a few things to say to the one picked, and on
   const one = tray.locator('[data-try]').nth(1), words = await one.innerText();
   await one.click();
   assert.equal(await page.evaluate(() => window.testSaid), words);
-  /* another has its own */
-  await page.locator('[data-put-away]').click();
+  /* another has its own: the one picked last is told of */
   await icon(page, 'scene:clean-talk').click();
   assert.notEqual(await tray.locator('[data-try]').nth(1).innerText(), words);
-  await page.locator('[data-put-away]').click();
+  await icon(page, 'scene:clean-talk').click();
+  await icon(page, 'scene:add-captions').click();
   await tray.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
 });
@@ -136,8 +169,8 @@ test('the arrows go from one icon to the next, a row as wide as the place to wri
   const before = await places();
   await page.locator('[data-home-add]').click();
   await page.locator('[data-add][aria-pressed="false"]').first().click();
-  await page.locator('[data-home-done]').click();
-  await page.locator('[data-home-look]').waitFor({ state: 'detached' });
+  await page.locator('[data-adding-close]').click();
+  await page.locator('[data-home-adding]').waitFor({ state: 'detached' });
   assert.deepEqual((await places()).slice(0, before.length), before);
   await page.locator('[data-home-pad] [data-thing]').last().click({ button: 'right' });
   await page.locator('.of-menu button').filter({ hasText: 'Remove from home' }).click();
@@ -164,11 +197,13 @@ test('what one cannot go without is asked for before anything is begun, and what
   assert.equal(await begun(page), 0);
   await chooser.setFiles({ name: 'shoe.png', mimeType: 'image/png', buffer: Buffer.from(PHOTO, 'base64') });
   await need.waitFor({ state: 'detached' });
-  const choice = page.locator('[data-scene-choice]').first(), before = await choice.innerText();
-  await choice.click();
-  const other = page.locator('.of-menu button').filter({ hasNotText: before.trim() }).first(), picked = (await other.innerText()).trim();
+  /* what there is to choose is in its chip */
+  const chip = page.locator('[data-home-using="scene:product-ad"] [data-chip]'), before = await chip.innerText();
+  await chip.click();
+  await page.locator('.of-menu button').first().hover();
+  const other = page.locator('.of-menu').last().locator('button').nth(1), picked = (await other.innerText()).trim();
   await other.click();
-  assert.notEqual(await choice.innerText(), before);
+  assert.notEqual(await chip.innerText(), before);
   await send(page);
   const { text, refs } = await first();
   assert.match(text, /Made for rain/);
@@ -194,23 +229,25 @@ test('a video link goes with what is written round it, and one pasted alone brin
   assert.deepEqual(errors, []);
 });
 
-test('icons are added on the card, which looks through everything, taken off, and there again the next time', async (t) => {
+test('icons are added on a panel of their own, which looks through everything, taken off, and there again the next time', async (t) => {
   const { page, errors } = await home(t);
   const before = await icons(page);
   await page.locator('[data-home-add]').click();
-  const card = page.locator('[data-home-look="adding"]');
-  await card.waitFor();
+  const panel = page.locator('[data-home-adding]');
+  await panel.waitFor();
+  assert.equal(await page.locator('[data-home-look]').count(), 0, 'how the page looks is changed elsewhere');
   /* searched, it is found whichever kind is open */
-  await card.locator('[data-tab="connectors"]').click();
-  await card.locator('input').fill('birthday');
-  const birthday = card.locator('[data-add="scene:birthday-wishes"]');
+  await panel.locator('[data-kind="connectors"]').click();
+  await panel.locator('header input').fill('birthday');
+  const birthday = panel.locator('[data-add="scene:birthday-wishes"]');
   await birthday.click();
   assert.equal(await birthday.getAttribute('aria-pressed'), 'true');
-  await card.locator('input').fill('');
-  await card.locator('[data-tab="templates"]').click();
-  await card.locator('[data-add="scene:template-trip"]').click();
+  await panel.locator('header input').fill('');
+  await panel.locator('[data-kind="templates"]').click();
+  await panel.locator('[data-add="scene:template-trip"]').click();
   await page.keyboard.press('Escape');
-  await card.waitFor({ state: 'detached' });
+  await panel.waitFor({ state: 'detached' });
+  assert.equal(await focused(page, 'data-home-add'), '', 'back where it was opened from');
   const added = [...before, 'scene:birthday-wishes', 'scene:template-trip'];
   assert.deepEqual(await icons(page), added);
   /* taken off by its menu, and back by Undo */
@@ -222,13 +259,52 @@ test('icons are added on the card, which looks through everything, taken off, an
   await page.reload();
   await page.locator('[data-home-pad] [data-thing="scene:template-trip"]').waitFor();
   assert.deepEqual(await icons(page), added, 'as it was left');
-  /* one carried over from the list stands where it is let go */
+  /* pressed again on the panel it is taken off, and a press outside puts the panel away */
   await page.locator('[data-home-add]').click();
-  const from = await middleOf(card.locator('[data-add="scene:explain-why"]')), to = await middleOf(page.locator(`[data-thing="${added[1]}"] [data-face]`));
-  await carry(page, from, to);
-  await page.mouse.up();
-  assert.deepEqual(await icons(page), [added[0], 'scene:explain-why', ...added.slice(1)]);
-  assert.equal(await card.count(), 1, 'the card stays for the next');
+  await panel.locator('[data-kind="templates"]').click();
+  await panel.locator('[data-add="scene:template-trip"]').click();
+  await page.mouse.click(6, 450);
+  await panel.waitFor({ state: 'detached' });
+  assert.deepEqual(await icons(page), added.slice(0, -1));
+  assert.deepEqual(errors, []);
+});
+
+test('an address, words one says often and a voice stand on the home as anything does, and each does what it is for', async (t) => {
+  const { page, errors, first } = await home(t);
+  await page.evaluate(() => { window.testWent = []; window.open = (to) => { window.testWent.push(to); return null; }; });
+  await page.locator('[data-home-add]').click();
+  const panel = page.locator('[data-home-adding]'), form = panel.locator('form');
+  await panel.locator('[data-kind="links"]').click();
+  await form.locator('input').first().fill('not an address');
+  await form.locator('button').click();
+  await form.getByRole('alert').waitFor();
+  await form.locator('input').first().fill('example.com/ideas');
+  await form.locator('input').nth(1).fill('Ideas');
+  await form.locator('button').click();
+  await panel.locator('[data-kind="words"]').click();
+  await form.locator('input').first().fill('Vertical, and never over a minute');
+  await form.locator('button').click();
+  await panel.locator('[data-kind="voices"]').click();
+  const voice = panel.locator('[data-add^="voice:"]').first();
+  await voice.waitFor();
+  const said = await voice.locator('b').innerText();
+  await voice.click();
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.locator('[data-home-pad] [data-thing^="voice:"]').waitFor();
+  await page.evaluate(() => { window.testWent = []; window.open = (to) => { window.testWent.push(to); return null; }; window.testComposer.control.current = { say: (words) => { window.testSaid = words; }, focus: () => {} }; });
+  const [link, words, one] = (await icons(page)).slice(-3);
+  await icon(page, link).click();
+  assert.deepEqual(await page.evaluate(() => window.testWent), ['https://example.com/ideas']);
+  await icon(page, words).click();
+  assert.equal(await page.evaluate(() => window.testSaid), 'Vertical, and never over a minute');
+  assert.equal(await page.locator('[data-home-using]').count(), 0, 'neither is part of the message');
+  await icon(page, one).click();
+  await page.locator(`[data-home-using="${one}"]`).waitFor();
+  await write(page, 'A walk by the sea');
+  await send(page);
+  const { text } = await first();
+  assert.ok(text.includes(said) && text.includes('A walk by the sea'), text);
   assert.deepEqual(errors, []);
 });
 
@@ -289,16 +365,11 @@ test('how it looks is changed on a card over the page, which a press anywhere el
   assert.equal(await page.locator('[data-home-pad]').getAttribute('data-layout'), 'cards');
   await card.getByRole('radio', { name: 'Time', exact: true }).click();
   await page.locator('[data-home-clock]').waitFor();
-  /* a press on an icon does nothing meanwhile, and one taken off leaves the card where it is; blank ground puts it away */
+  /* blank ground puts it away */
   const all = await icons(page);
-  await icon(page, all[1]).click();
-  assert.equal(await page.locator('[data-home-using]').count(), 0);
-  await page.locator('[data-take-off]').first().click();
-  assert.deepEqual(await icons(page), all.slice(1));
-  assert.equal(await card.count(), 1);
+  assert.equal(await card.locator('[data-add]').count(), 0, 'what stands on the page is no part of how it looks');
   await page.mouse.click(300, 60);
   await card.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('[data-take-off]').count(), 0);
   for (const close of [() => page.keyboard.press('Escape'), () => brush.click(), () => card.getByRole('button', { name: 'Done' }).click()]) {
     await brush.click();
     await card.waitFor();
@@ -363,10 +434,7 @@ test('files dropped on the page bring what can be made of them, and go in with i
   const hints = page.locator('[data-home-hints] [data-hint]');
   await hints.first().waitFor();
   assert.ok((await hints.count()) <= 4);
-  await page.locator('[data-home-add]').click();
-  await page.locator('[data-tab="templates"]').click();
-  await page.locator('[data-add="scene:template-trip"]').click();
-  await page.keyboard.press('Escape');
+  await add(page, 'templates', 'scene:template-trip');
   await icon(page, 'scene:template-trip').click();
   /* a template is laid out in its own dialog, in the shape picked */
   const card = page.locator('[data-scene-dialog="template-trip"]');
@@ -391,21 +459,19 @@ test('files dropped on the page bring what can be made of them, and go in with i
 
 test('a skill of ours is seen first in its dialog, which says what is missing and has an example a press away', async (t) => {
   const { page, errors, first } = await home(t);
-  await page.locator('[data-home-add]').click();
-  await page.locator('[data-add="scene:explain-why"]').click();
-  await page.keyboard.press('Escape');
+  await add(page, 'skills', 'scene:explain-why');
   await icon(page, 'scene:explain-why').click();
-  await page.locator('[data-home-preview]').click();
+  const look = async () => { await page.locator('[data-home-using="scene:explain-why"] [data-chip]').click(); await page.locator('.of-menu button').filter({ hasText: 'About' }).click(); };
+  await look();
   const card = page.locator('[data-scene-dialog="explain-why"]');
   await card.waitFor();
   await page.keyboard.press('Escape');
   await card.waitFor({ state: 'detached' });
-  assert.equal(await focused(page, 'data-home-preview'), '', 'back where it was opened from');
   /* without a word there is nothing to make a film of, here or there */
   await send(page);
   await page.locator('[data-home-wrong]').waitFor();
   assert.equal(await begun(page), 0);
-  await page.locator('[data-home-preview]').click();
+  await look();
   await card.locator('[data-scene-make]').click();
   await card.getByRole('alert').waitFor();
   assert.equal(await focused(page, 'data-scene-line'), '', 'the caret is where it goes');
@@ -449,17 +515,24 @@ test('a connector is connected before it is used, and is said by its name', asyn
   assert.deepEqual(errors, []);
 });
 
-test('under the icons are the popular ones, and the latest projects once there are any', async (t) => {
+test('under the icons are things of every kind, which a press shows, and the latest projects once there are any', async (t) => {
   const { page, errors } = await home(t);
-  const popular = await page.locator('[data-popular]').evaluateAll((all) => all.map((cover) => cover.getAttribute('data-popular')));
+  const shown = () => page.locator('[data-popular]').evaluateAll((all) => all.map((cover) => cover.getAttribute('data-popular')));
+  const popular = await shown();
   assert.equal(popular[0], 'scene:follow-video');
-  assert.equal(popular.length, 12);
-  const before = await icons(page);
-  assert.deepEqual(popular.filter((id) => before.includes(id)), ['scene:follow-video'], 'what stands on the home is not shown twice');
-  /* one of them is put on the home from there */
-  await page.locator(`[data-put-on="${popular[1]}"]`).press('Enter');
-  assert.deepEqual(await icons(page), [...before, popular[1]]);
-  assert.equal(await page.locator(`[data-popular="${popular[1]}"]`).count(), 0);
+  assert.ok(new Set(popular.map((id) => id.split(':')[0])).size > 1, `${popular}`);
+  /* a press shows what one is, and puts nothing into what is written */
+  await page.locator('[data-popular="scene:follow-video"]').click();
+  await page.locator('[data-scene-dialog="follow-video"]').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-scene-dialog]').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('[data-home-using]').count(), 0);
+  /* one of them is put on the home from there, and has a tick then */
+  const before = await icons(page), next = popular.find((id) => !before.includes(id));
+  await page.locator(`[data-put-on="${next}"]`).press('Enter');
+  assert.deepEqual(await icons(page), [...before, next]);
+  assert.deepEqual(await shown(), popular, 'and stays where it is');
+  assert.ok(await page.locator(`[data-put-on="${next}"]`).isDisabled());
   const made = await fetch(`${studio.origin}/api/projects`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': studio.key }, body: JSON.stringify({ name: 'By the sea' }) });
   const { project } = await made.json();
   await page.reload();
@@ -467,8 +540,8 @@ test('under the icons are the popular ones, and the latest projects once there a
   await page.locator(`[data-latest="${project.id}"]`).waitFor();
   /* a project with nothing in it is a press away too */
   await page.locator('[data-home-blank]').click();
-  const [shown] = await (await page.waitForFunction(() => window.testShown)).jsonValue();
-  assert.notEqual(shown, project.id);
+  const [opened] = await (await page.waitForFunction(() => window.testShown)).jsonValue();
+  assert.notEqual(opened, project.id);
   assert.deepEqual(errors, []);
 });
 
@@ -481,14 +554,14 @@ test('a skill of the Community has the icon it brings, else the mark it names; w
   });
   await page.reload();
   await page.locator('[data-home-add]').click();
-  const card = page.locator('[data-home-look="adding"]'), of = (id) => card.locator(`[data-add="${id}"]`);
-  await card.locator('input').fill('ana/');
+  const card = page.locator('[data-home-adding]'), of = (id) => card.locator(`[data-add="${id}"]`);
+  await card.locator('header input').fill('ana/');
   await of('skill:ana/marked').locator('[data-scene-icon="music"]').waitFor();
   assert.equal(await of('skill:ana/pictured').locator('[data-scene-icon]').count(), 0);
   /* what one does is said without how, by which it is found all the same */
-  await card.locator('input').fill('before the drop');
+  await card.locator('header input').fill('before the drop');
   assert.match(await of('skill:ana/marked').innerText(), /Cut to the beat$/);
-  await card.locator('input').fill('Seedream');
+  await card.locator('header input').fill('Seedream');
   assert.match(await of('plugin:jimeng').innerText(), /Make pictures and clips in Jimeng$/);
   assert.deepEqual(errors, []);
 });
@@ -506,7 +579,8 @@ test('a photo from an iPhone is seen as it is, drawn from the picture Studio mak
   const drawn = (where) => page.waitForFunction((at) => [...document.querySelectorAll(at)].some((img) => img.src.startsWith('blob:') && img.naturalWidth > 0), where);
   /* where it was given, and in what it will make */
   await drawn('[data-chat-home-composer] [data-held-file="family.heic"] img');
-  await page.locator('[data-home-preview]').click();
+  await page.locator('[data-home-using="scene:photo-alive"] [data-chip]').click();
+  await page.locator('.of-menu button').filter({ hasText: 'About' }).click();
   await drawn('[data-scene-dialog="photo-alive"] [data-held-file="family.heic"] img');
   await drawn('[data-scene-stage] img');
   assert.deepEqual(errors, []);

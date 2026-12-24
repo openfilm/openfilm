@@ -634,7 +634,14 @@ export function madePicture(/** @type {{ path: string, bytes: Uint8Array, prompt
 
 /** A search's words with nothing a search engine reads as a sign of its own (`site:`, quotes, brackets, a leading `-`). */
 export const plainWords = (/** @type {string} */ prompt) =>
-  prompt.replace(/[^\p{L}\p{M}\p{N}.'’-]+/gu, ' ').replace(/(^|\s)[-.']+|[-.']+(?=\s|$)/g, '$1').replace(/\s+/g, ' ').trim();
+  prompt.replace(/[^\p{L}\p{M}\p{N}.'’-]+/gu, ' ').split(' ').map(bareWord).filter(Boolean).join(' ');
+/* a word without the signs at its ends, each looked at once however many there are */
+function bareWord(/** @type {string} */ word) {
+  let from = 0, to = word.length;
+  while (from < to && "-.'".includes(word[from])) from += 1;
+  while (from < to && "-.'".includes(word[to - 1])) to -= 1;
+  return word.slice(from, to);
+}
 
 /**
  * Pictures found on the web, downloaded and landed as `assets/image/<out>.<ext>`, `<out>_2.<ext>`, ...: as many as were

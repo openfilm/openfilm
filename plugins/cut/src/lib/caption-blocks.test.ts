@@ -20,8 +20,8 @@ test('a caption track\'s cues are blocks of its row, known by their file and id'
   const rows = withCueBlocks([{ lane: 'doc-0', role: 'mg', index: 1, name: null, kind: 'visual', docIndex: 0, captions: { src: A }, blocks: [] }] as TimelineTrack[], vttOf);
   assert.equal(rows[0]!.text, true);
   assert.deepEqual(rows[0]!.blocks.map((b) => [b.clipId, b.title, b.startMs, b.endMs, b.cue]), [
-    [id(A, 'c1'), 'One', 1000, 2000, { src: A, id: 'c1' }],
-    [id(A, 'c2'), 'Two words', 2000, 3000, { src: A, id: 'c2' }],
+    [id(A, 'c1'), 'One', 1000, 2000, { src: A, id: 'c1', index: 1, track: 0 }],
+    [id(A, 'c2'), 'Two words', 2000, 3000, { src: A, id: 'c2', index: 2, track: 0 }],
   ]);
   assert.deepEqual(cueOf(id(A, 'c2')), { src: A, id: 'c2' });
   assert.equal(cueOf('v'), null);
