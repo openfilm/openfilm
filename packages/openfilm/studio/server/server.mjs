@@ -2069,6 +2069,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
            with the parent, so check them all before releasing any idle sessions or moving the folder. */
         /** @type {{ id: string, path: string }[]} */
         const moving = [];
+        let restore = () => {};
         const renamed = await renameProject(project.id, String(name ?? ''), {
           release: async (path, parts) => {
             moving.push({ id: project.id, path }, ...parts);
@@ -2078,8 +2079,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
               if (busy) throw new HttpError(409, `${busy.error} in this project: wait for it to finish or stop it first, then rename the project.`, { code: busy.code });
             }
             await Promise.all(moving.map(item => release?.(item.path)));
+            if (process.platform === 'win32') restore = watchers.pause(parts.map(item => item.path));
           },
-        });
+        }).catch(error => { restore(); throw error; });
         const watched = new Set(watchers.roots());
         const moved = moving.map(({ id, path: from }) => ({ id, from, path: join(renamed.path, relative(moving[0].path, from)) }));
         /* Rebind all open pages before waiting on a plugin. */
