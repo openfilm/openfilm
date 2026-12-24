@@ -268,6 +268,8 @@ export async function callService(root, service, args, signal) {
 
 /** Write a stream under the project's assets/ (a hidden name until it is whole); resolves with its size. */
 async function land(/** @type {string} */ root, /** @type {string} */ rel, /** @type {Readable} */ from, /** @type {AbortSignal | undefined} */ signal = undefined) {
+  /* cut before it is written: the write fails with it then, and not all of Studio */
+  from.on('error', () => {});
   const abs = inside(root, rel);
   await mkdir(dirname(abs), { recursive: true });
   const part = join(dirname(abs), `.${basename(abs)}.${process.pid}.part`);

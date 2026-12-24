@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -105,6 +105,9 @@ test('an import is streamed under a free name, and a failed one leaves nothing',
   assert.equal(readFileSync(join(root, landed), 'utf8'), 'new bytes');
   const failing = new Readable({ read() { this.destroy(new Error('cancelled')); } });
   await assert.rejects(importFile(root, 'assets/broken.mp4', failing), /cancelled/);
+  /* one that can not be read, known before the import reads it: an error nothing listened to would end the process */
+  for (let i = 0; i < 10; i += 1) await assert.rejects(importFile(root, 'assets/broken.mp4', createReadStream(join(root, 'assets/not-there.mp4'))), /ENOENT/);
+  await new Promise((done) => setTimeout(done, 50));
   assert.deepEqual((await listFiles(root)).files.map((f) => f.path), ['assets/clip 2.mp4', 'assets/clip.mp4']);
 });
 

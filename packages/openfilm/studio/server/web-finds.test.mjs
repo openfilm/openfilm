@@ -37,6 +37,7 @@ const site = {
   '/closed': { type: 'text/html', body: 'no', status: 403 },
 };
 const server = createServer((req, res) => {
+  if (req.url === '/cut.mp4') { res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': 900_000 }); res.write(film.subarray(0, 40_000)); setTimeout(() => res.destroy(), 0); return; }
   asked.push({ url: req.url ?? '', ...(req.headers.referer ? { referer: req.headers.referer } : {}) });
   if (req.url === '/short') { res.writeHead(302, { location: '/walk' }); res.end(); return; }
   const file = site[req.url ?? ''];
@@ -119,6 +120,13 @@ test('what is no picture is not kept, and nothing half got is left behind', asyn
   await assert.rejects(takeFromWeb(lib, REFS, { kind: 'picture', url: `${web}/empty`, name: 'x' }, now()), /not a picture/);
   await assert.rejects(takeFromWeb(lib, REFS, { kind: 'file', url: `${web}/walk`, name: 'x' }, now()), /no file/);
   assert.deepEqual((await readdir(join(lib, REFS))).filter((name) => name.startsWith('.') && name.endsWith('.importing')), []);
+});
+
+test('a file whose site breaks off as it begins is refused, and Studio goes on', async () => {
+  for (let i = 0; i < 5; i += 1) await assert.rejects(takeFromWeb(lib, '', { kind: 'file', url: `${web}/cut.mp4`, name: 'cut' }, now()));
+  /* an error nothing listened to would come now, and end the process */
+  await new Promise((done) => setTimeout(done, 100));
+  assert.deepEqual((await readdir(lib)).filter((name) => name.includes('cut') || name.endsWith('.importing')), []);
 });
 
 test('a picture the app got itself is kept the same way', async () => {

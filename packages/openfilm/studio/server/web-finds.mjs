@@ -212,7 +212,10 @@ export async function takeFromWeb(lib, into, { kind, url, or, name, page, site =
     const { type, res, url: at } = await askPublic(url, { signal, accept: '*/*', ...(page ? { page } : {}) });
     const is = fileAt(at, type, res);
     if (!is || Number(res.headers.get('content-length')) > FILE_MAX) { await res.body?.cancel(); throw new HttpError(502, 'There is no file to keep there.'); }
-    landed = await importLibraryFile(lib, join(into, extname(called) ? called : `${called}${extname(is.name)}`), Readable.fromWeb(/** @type {any} */ (res.body)));
+    const body = Readable.fromWeb(/** @type {any} */ (res.body));
+    /* cut before anything reads it: the import fails with it then, and not all of Studio */
+    body.on('error', () => {});
+    landed = await importLibraryFile(lib, join(into, extname(called) ? called : `${called}${extname(is.name)}`), body);
   } else {
     const got = bytes ? { bytes, end: endOf(bytes), at: url } : await pictureAt({ url, ...(or ? { or } : {}), ...(page ? { page } : {}) }, signal);
     if (!got.end) throw new HttpError(502, 'it is not a picture.');
