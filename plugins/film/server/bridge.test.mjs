@@ -366,6 +366,37 @@ test('a load shown over the one it replaces says when it is on screen: two refre
   assert.deepEqual(page.said.filter((m) => m.type === 'painted').map((m) => m.type), ['painted']);
 });
 
+test('a cued preview starts rolling at the audio start, even if the first refresh is much earlier', async () => {
+  const page = filmPage();
+  await page.settle();
+  const at = page.clock() + 100;
+  page.send({ type: 'play', t: 2, at, rate: 1, fps: 30 });
+  for (const ms of [16, 32, 32, 19]) await page.refresh(ms);
+  assert.equal(page.drawn.length, 0, 'a play draw would start the video before the sound');
+  await page.refresh(1);
+  assert.equal(page.drawn.length, 1);
+  assert.equal(page.drawn[0].t, 2);
+  assert.equal(page.drawn[0].play.now, 2);
+  page.drawn[0].done();
+  await page.settle();
+  await page.refresh(34);
+  assert.ok(page.drawn[1].t > 2);
+  page.drawn[1].done();
+});
+
+test('a paused seek cancels a preview that is waiting for audio', async () => {
+  const page = filmPage();
+  await page.settle();
+  page.send({ type: 'play', t: 2, at: page.clock() + 100, rate: 1, fps: 30 });
+  await page.refresh(20);
+  page.send({ type: 'seek', t: 7, seq: 1 });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => [d.t, d.play]), [[7, null]]);
+  page.drawn[0].done();
+  await page.refresh(120);
+  assert.equal(page.drawn.length, 1);
+});
+
 test('playing, the film draws its own frames from the line it was given, each frame of its rate once, a refresh ahead', async () => {
   const page = filmPage();
   await page.settle();

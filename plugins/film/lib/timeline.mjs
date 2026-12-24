@@ -1012,7 +1012,12 @@ function finishRolling(c, edge, want, pace) {
   disarmTrim(c);
   c.trimTimer=setTimeout(()=>{
     c.trimTimer=0;
-    if (!v.paused && !v.seeking) v.pause();
+    if (!v.paused && !v.seeking) {
+      v.pause();
+      // The timer can land on a later picture than the last playback draw.
+      const held = heldAt(v);
+      if (held != null && held > want && held < edge) c.lastWant = held;
+    }
   },delay);
   c.lastWant=want;
   return true;
@@ -1080,10 +1085,13 @@ function playClip(c, t, play) {
     c.steer = c.off = 0;
     let frame = cutFrame(c, t);
     if (forward) {
-      // Sample the rolling picture only at handoff. Hold it until the film
-      // catches up, without reusing a late frame callback after a loop.
-      const shown = rolling ? Math.max(c.presented ?? -Infinity, heldAt(v) ?? -Infinity) : c.lastWant;
-      if (shown != null && frame < shown && shown - frame <= ROLL_STEER) {
+      // The decoder may be a couple of frames ahead when we stop it. Keep
+      // that picture through the trim guard until the timeline catches up.
+      // A late presentation callback alone is less reliable after a loop.
+      const held = rolling ? heldAt(v) : c.lastWant;
+      const shown = held ?? (rolling && !v.seeking ? c.presented : null);
+      const lead = held == null ? ROLL_STEER : Math.max(ROLL_STEER, Math.min(ROLL_SEEK, CUT_GUARD * pace));
+      if (shown != null && frame < shown && shown - frame <= lead + SAME_TIME) {
         frame = Math.max(frame, Math.min(shown, edge - SEEK_IN - SAME_TIME));
       }
     }

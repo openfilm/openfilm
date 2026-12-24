@@ -341,6 +341,10 @@
     if (!line || !up) return;
     requestFrame();
     const now = clock();
+    // The still frame is already cued. Even a draw at the same t starts the
+    // video decoder, which would then advance alone during the audio lead.
+    // A new clock line during continuous playback must not stall a running video.
+    if (!lastTick && now < line.at) return;
     const gap = lastTick ? now - lastTick : 0;
     lastTick = now;
     if (gap > 2 && gap < 60) refresh += (Math.min(gap, refresh * 2) - refresh) * 0.1;
