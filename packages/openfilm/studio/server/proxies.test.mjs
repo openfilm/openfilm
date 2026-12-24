@@ -4,13 +4,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cudaProxyGraph, deferOptionalProxies, ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, proxyVideoOptions, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
+import { cudaProxyGraph, deferOptionalProxies, dragProxy, proxyScan, scrubWindow, ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, proxyVideoOptions, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
 import { proxyQueue } from './proxy-queue.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
-test('short low-delay GOPs are confined to interactive NVENC proxies', () => {
+test('short low-delay GOPs are confined to small interactive proxies', () => {
   const size = { w: 720, h: 1280 };
   const options = proxyVideoOptions('h264_nvenc', size, 29.97, 15);
   assert.equal(options[options.indexOf('-g') + 1], '6');
@@ -419,4 +419,96 @@ test('renameWithRetry retries transient Windows file locks, fails fast on other 
     },
   }), /cancelled/);
   assert.equal(abortAttempts, 1, 'stops retrying once aborted');
+});
+
+test('VideoToolbox makes small interactive proxies without reordering, leaving larger copies unchanged', () => {
+  const small = proxyVideoOptions('h264_videotoolbox', { w: 720, h: 1280 }, 30, 15);
+  assert.equal(small[small.indexOf('-g') + 1], '6');
+  assert.equal(small[small.indexOf('-bf') + 1], '0');
+  assert.ok(!small.includes('-refs'));
+  assert.ok(!proxyVideoOptions('h264_videotoolbox', { w: 1080, h: 1920 }, 30, 15).includes('-bf'));
+});
+
+test('drag windows group neighbouring samples, include preroll and never extend past the source', () => {
+  for (const t of [-1, NaN, Infinity, 30]) assert.equal(scrubWindow(t, 30), null);
+  assert.equal(scrubWindow(0, 29), null);
+  assert.deepEqual(scrubWindow(0, 30), { from: 0, to: 6, parts: [[0, 7]] });
+  assert.deepEqual(scrubWindow(14, 30), { from: 11, to: 17, parts: [[10, 18]] });
+  assert.deepEqual(scrubWindow(15.9, 30), scrubWindow(14, 30));
+  assert.deepEqual(scrubWindow(29.9, 30), { from: 27, to: 30, parts: [[26, 30]] });
+});
+
+test('drag proxies go before full optional jobs, after required copies and only when playback is idle', async () => {
+  const { add, drain, control, runs } = proxyFixture();
+  add('whole');
+  add('playhead', { window: true });
+  add('required', { needed: true });
+  control.mode = 'held';
+  drain();
+  assert.deepEqual(runs.map(r => r.name), ['required']);
+  runs[0].resolve(); await nextTurn();
+  assert.equal(runs.length, 1);
+  control.mode = 'on'; drain();
+  assert.equal(runs[1].name, 'playhead');
+  runs[1].reject(new Error('no preroll')); await nextTurn();
+  assert.equal(runs[2].name, 'whole');
+  runs[2].resolve(); await nextTurn();
+});
+
+test('only a dedicated drag load can read a playhead window, scoped to the source and resolution',
+  { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'of-windows-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const path = 'assets/camera.mp4';
+    mkdirSync(join(root, 'assets'));
+    execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','color=s=2048x1080:r=4:d=32','-c:v','libx264','-preset','ultrafast','-g','8',join(root,path)]);
+    const scan = proxyScan(root, [path], { on: true, height: 540 }, new Map([[path, null]]));
+    const focus = [['outside.mp4', 9], [path, 14]];
+    const first = await scan([], true, focus);
+    assert.deepEqual(first.windows, []);
+    assert.equal(first.states[path].state, 'waiting');
+    for (let i = 0; i < 600; i++) {
+      const { states } = await scan([], true, focus);
+      if (states[path].state === 'ready') break;
+      assert.notEqual(states[path].state, 'failed');
+      await new Promise(r => setTimeout(r, 50));
+    }
+    const copy = dragProxy(root, path, 540, 11, 17);
+    assert.ok(copy && existsSync(copy));
+    assert.notEqual(copy, readyProxy(root, path, 540));
+    assert.ok(readyProxy(root, path, 540));
+    assert.equal(partsProxy(root, path, 540, 12, 15), null);
+    assert.equal(dragProxy(root, path, 720, 11, 17), null);
+    assert.equal(dragProxy(root, path, 540, 12, 17), null);
+    assert.equal(dragProxy(root, path, 540, -1, 6), null);
+    assert.equal(dragProxy(root, path, 540, 0, Infinity), null);
+    rmSync(join(root, path));
+    assert.equal(dragProxy(root, path, 540, 11, 17), null);
+  });
+
+test('a medium-length camera trim skips the full transcode only with verified preroll', {
+  skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000,
+}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'of-window-clock-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'assets'));
+  for (const sparse of [false, true]) {
+    const rel = 'assets/' + (sparse ? 'sparse' : 'regular') + '.mp4';
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=2048x1080:r=4:d=32',
+      ...(sparse ? ['-vf', 'select=lt(t\\,7)+gte(t\\,21)', '-fps_mode', 'passthrough'] : []),
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '8', join(root, rel)]);
+    const scan = proxyScan(root, [rel], { on: true, height: 540 }, new Map([[rel, [[14, 15]]]]));
+    let status;
+    for (let i = 0; i < 600; i++) {
+      const { states, windows } = await scan([], true, [[rel, 14]]);
+      assert.deepEqual(windows, []);
+      status = states[rel].state;
+      if (status === 'ready' || status === 'failed') break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(status, 'ready');
+    assert.equal(Boolean(readyProxy(root, rel, 540)), sparse);
+    assert.equal(Boolean(partsProxy(root, rel, 540, 14, 15)), !sparse);
+    assert.equal(dragProxy(root, rel, 540, 11, 17), null);
+  }
 });

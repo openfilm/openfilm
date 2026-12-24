@@ -238,7 +238,8 @@ export function indexPreview(c, signal) {
         style = document.head.appendChild(document.createElement("style"));
         style.textContent =
           "video[data-film-stream-source]{visibility:hidden!important}" +
-          "@media (dynamic-range:high){video[data-film-hlg]{dynamic-range-limit:no-limit}}";
+          // Mac uses the same SDR presentation as the ordinary player and export.
+          (window.filmHost?.macScrub ? "" : "@media (dynamic-range:high){video[data-film-hlg]{dynamic-range-limit:no-limit}}");
       }
       c.el.setAttribute("data-film-hlg", "");
       lane.index = index;

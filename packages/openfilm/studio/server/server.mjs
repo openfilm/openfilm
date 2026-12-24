@@ -2296,12 +2296,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        of the folder is being checked. Polling a scan never walks the project or reopens its videos. */
     if (rest === 'proxies' && req.method === 'POST') {
       const { proxies } = readPrefs();
-      const { undecoded, follow } = /** @type {{ undecoded?: unknown, follow?: unknown }} */ (await readJson(req));
+      const { undecoded, follow, focus } = /** @type {{ undecoded?: unknown, follow?: unknown, focus?: unknown }} */ (await readJson(req));
       const told = Array.isArray(undecoded) ? undecoded.filter((rel) => typeof rel === 'string') : [];
       const token = typeof follow === 'string' ? follow : '';
       const scan = proxyScans.get(token);
       if (scan && scan.root === project.path && scan.on === proxies.on && scan.height === proxies.height) {
-        return json(res, 200, { ...proxies, follow: token, ...await scan.next(told) });
+        return json(res, 200, { ...proxies, follow: token, ...await scan.next(told, true, focus) });
       }
       /* Most used first, in timeline order for ties, then the rest of the bin. A long video gets a proxy of
          just the stretches played (null for all). */
@@ -2323,7 +2323,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const id = randomBytes(16).toString('hex');
       proxyScans.set(id, { root: project.path, ...proxies, next });
       if (proxyScans.size > 32) proxyScans.delete(proxyScans.keys().next().value ?? '');
-      return json(res, 200, { ...proxies, follow: id, ...await next(told) });
+      return json(res, 200, { ...proxies, follow: id, ...await next(told, true, focus) });
     }
     if (rest === 'playback' && (req.method === 'GET' || req.method === 'POST')) {
       return sendPlayback(req, res, project.path, url.searchParams.get('path') ?? '', url);

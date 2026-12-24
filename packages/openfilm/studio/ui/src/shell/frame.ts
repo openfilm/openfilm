@@ -135,6 +135,9 @@ export interface Wiring {
   reloadPicture?: (reason?: 'proxy') => void;
   /** The files the film's clips play (each clip's `src`), optionally only those at the playhead. */
   srcsInUse?: (atPlayhead?: boolean) => readonly string[];
+  /** Source seconds, for short drag proxies that can be used before whole files finish. */
+  proxyFocus?: () => [string, number][];
+  proxyWindows?: (list: { path: string; from: number; to: number }[]) => void;
   /** Stop what plays: the canvas is about to be shown over the workbench. */
   pause?: () => void;
   /**

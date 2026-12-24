@@ -261,7 +261,7 @@ function copySpans(parts, seconds) {
  * would hold a different picture there. Check the lead-in of each disjoint part and the short tail writeParts
  * keeps. Asking once for these packet timestamps leaves the rest of the recording unread.
  * @param {string} file @param {[number, number][]} parts @param {number} seconds @param {AbortSignal} [signal] */
-async function hasSparseAnchors(file, parts, seconds, signal) {
+export async function hasSparseAnchors(file, parts, seconds, signal) {
   const windows = parts.map(([a]) => [a, a === 0 ? 0 : a + PART_MARGIN_S - 0.001]);
   windows.push([seconds - 0.3, seconds]);
   try {

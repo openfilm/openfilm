@@ -36,7 +36,7 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
 import { colorTagsOf, cudaScale, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from '../../src/encoders.mjs';
 import { developRaw } from '../../src/macos-camera.mjs';
-import { cameraCarryFilter, cameraProxyClock, decodedAnywhere, partsOf, prepareParts } from '../../src/seekable.mjs';
+import { cameraCarryFilter, cameraProxyClock, decodedAnywhere, hasSparseAnchors, partsOf, prepareParts } from '../../src/seekable.mjs';
 import { keyGap, probe, probedBefore } from './derived.mjs';
 import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';
@@ -57,10 +57,11 @@ const GOP_S = 0.5;
 export function proxyVideoOptions(encoder, size, fps, gop) {
   // Bound the work between a seek and the first usable frame. Pay for more I frames
   // only on small editing proxies. Exports and full-size compatibility copies keep their own settings.
-  const interactive = encoder === 'h264_nvenc' && Math.min(size.w, size.h) <= 720 && fps >= 15 && fps <= 60;
+  const interactive = (encoder === 'h264_nvenc' || encoder === 'h264_videotoolbox') && Math.min(size.w, size.h) <= 720 && fps >= 15 && fps <= 60;
   const bits = Math.max(2e6, size.w * size.h * fps * 0.1);
   const options = hardwareOptions(encoder, bits, { gop: interactive ? Math.round(fps * 0.2) : gop });
-  return interactive ? [...options, '-bf', '0', '-refs', '1'] : options;
+  if (!interactive) return options;
+  return encoder === 'h264_videotoolbox' ? [...options, '-bf', '0'] : [...options, '-bf', '0', '-refs', '1'];
 }
 /** A video longer than this gets a proxy of the parts the film plays of it (when they come to no more than this), not
     of all of it. */
@@ -152,6 +153,7 @@ function proxyFile(/** @type {string} */ root, /** @type {string} */ rel, /** @t
       sensor = ' sensor sRGB 2 ' + [s.dev, s.ino, s.ctimeNs, s.mtimeNs].join('/');
     }
   }
+  // Existing Mac copies still work. Pick the lower latency encoder settings on the next cache miss.
   const scrub = process.platform !== 'darwin' && height <= 720 ? ' short GOP 1' : '';
   const name = createHash('sha1').update(`${VERSION}\0${info.dev}:${info.ino}\0${info.size}\0${Math.round(info.mtimeMs)}\0${height}${sensor}${scrub}${process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod|mov|avi|mkv)$/i.test(abs) ? ' camera geometry and clock' : ''}${legacyMpegTarget(abs) ? ' 601 gamut 1' : ''}`).digest('hex').slice(0, 20);
   return { abs, base: join(proxiesDir(root), name), note: sourceNote(abs, info), dev: info.dev };
@@ -203,10 +205,27 @@ export function partsProxy(root, rel, height, from, to) {
   } catch { return null; }
 }
 
+// Ordinary loads must never select a silent, provisional window, even for a
+// clip whose trim happens to fit. Derive its key again from the current source.
+const windowName = (/** @type {string} */ base, /** @type {number} */ from, /** @type {number} */ to) =>
+  base + '-w' + createHash('sha1').update(JSON.stringify([from, to])).digest('hex').slice(0, 8) + '.mp4';
+
+/** @param {string} root @param {string} rel @param {number} height @param {number} from @param {number} to */
+export function dragProxy(root, rel, height, from, to) {
+  if (!(Number.isFinite(from) && from >= 0 && to > from && to - from <= 6)) return null;
+  try {
+    const { base } = proxyFile(root, rel, height);
+    const file = windowName(base, from, to);
+    if (!existsSync(file)) return null;
+    markUsed(file);
+    return file;
+  } catch { return null; }
+}
+
 const KEPT = {
-  copy: /^[0-9a-f]{20}(?:-p[0-9a-f]{8})?\.(?:mp4|webm)$/,
+  copy: /^[0-9a-f]{20}(?:-[pw][0-9a-f]{8})?\.(?:mp4|webm)$/,
   /* a proxy while it is written (make, makeParts) */
-  part: /^[0-9a-f]{20}(?:-p[0-9a-f]{8})?\.(?:mp4|webm)\.part\.(?:mp4|webm)$/,
+  part: /^[0-9a-f]{20}(?:-[pw][0-9a-f]{8})?\.(?:mp4|webm)\.part\.(?:mp4|webm)$/,
   /* made by an older way of making proxies, or of a file that is there and no longer the one it was made from (gone,
      it may only be on a disk that is not plugged in: not told from a file removed); one of some parts is for the film
      as it was, and goes once a day passes unused */
@@ -346,6 +365,22 @@ export async function playChecks(root, rels) {
   return checks;
 }
 
+/** A short, silent proxy for dragging while the ordinary copy is still queued. Place it
+ * on a stable source-time grid so adjacent polls share work. Keep a second of preroll
+ * and postroll for open GOPs. Only advertise the inner interval, never the padded edges.
+ * @param {number} at @param {number} seconds */
+export function scrubWindow(at, seconds) {
+  if (!Number.isFinite(at) || !Number.isFinite(seconds) || seconds < 30 || at < 0 || at >= seconds) return null;
+  const from = Math.max(0, Math.floor(at / 4) * 4 - 1);
+  const to = Math.min(seconds, from + 6);
+  const parts = partsOf([[from, to]], seconds);
+  return parts && { from, to, parts };
+}
+
+/** @typedef {{ path: string, from: number, to: number }} WindowHint */
+/** @typedef {{ hint: WindowHint, job: ProxyJob }} WindowTicket */
+/** @typedef {Map<string, (at: number) => WindowTicket | null>} WindowBuilders */
+
 /** Snapshot just the public fields. A scan keeps references to the actual jobs, even after they leave the queue. */
 function snapshot(/** @type {Record<string, ProxyState>} */ jobs) {
   /** @type {Record<string, ProxyState>} */
@@ -368,25 +403,65 @@ export function proxyScan(root, videos, { height, on }, played) {
   const reported = new Set();
   /** @type {Record<string, ProxyState>} */
   const watching = Object.create(null);
+  /** @type {WindowBuilders} */
+  const builders = new Map();
+  const checked = new Set();
+  /** @type {Map<string, WindowTicket[]>} */
+  const tickets = new Map();
   let index = 0;
-  return async (/** @type {string[]} */ undecoded, incremental = true) => {
+  return async (/** @type {string[]} */ undecoded, incremental = true, /** @type {unknown} */ focus = []) => {
+    // Hints can only reprioritize media already selected by the project's timeline.
+    /** @type {Map<string, number>} */
+    const active = new Map();
+    if (on && incremental && Array.isArray(focus)) {
+      for (const pair of focus.slice(0, 6)) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        const [path, at] = pair;
+        if (allowed.has(path) && played.has(path) && Number.isFinite(at) && at >= 0) active.set(path, at);
+      }
+    }
+    // The front editor's wiring can arrive after its first scan. Start at the
+    // timeline's first trims in that case, never on unrelated bin footage.
+    if (on && incremental && index === 0 && focus === null) {
+      for (const [rel, spans] of played) {
+        if (allowed.has(rel)) active.set(rel, spans?.[0]?.[0] ?? 0);
+        if (active.size >= 6) break;
+      }
+    }
     /** @type {PlayChecks} */
     const checks = Object.create(null);
     const urgent = undecoded.filter((path) => allowed.has(path) && !reported.has(path));
     for (const path of urgent) reported.add(path);
     const batch = new Set(urgent);
+    for (const path of active.keys()) if (!checked.has(path) && !reported.has(path)) batch.add(path);
     /* The timeline comes first. During playback keep checking its compatibility, but leave unused files alone. */
     while (index < videos.length && (!incremental || batch.size < 12)) {
       const path = videos[index];
       if (incremental && viewers.size && !played.has(path)) break;
       index++;
-      if (!reported.has(path)) batch.add(path);
+      if (!reported.has(path) && !checked.has(path)) batch.add(path);
     }
     if (batch.size || lighten !== on) {
       lighten = on;
-      Object.assign(watching, await queueProxies(root, [...batch], height, on, urgent, played, checks));
+      Object.assign(watching, await queueProxies(root, [...batch], height, on, urgent, played, checks, builders));
+      for (const rel of batch) checked.add(rel);
     }
-    return { states: snapshot(watching), checks, more: index < videos.length, playing: viewers.size > 0 };
+    // Bound speculative work per scan. A second focus may arrive while other cameras are being prepared.
+    if (!viewers.size && !exportsActive) for (const [path, at] of active) {
+      const current = watching[path];
+      if (!current || current.needed || current.state !== 'waiting') continue;
+      const previous = tickets.get(path) ?? [];
+      if (previous.length >= 2 || previous.some(({ hint }) => at >= hint.from && at < hint.to)) continue;
+      const ticket = builders.get(path)?.(at);
+      if (ticket) tickets.set(path, [...previous, ticket]);
+    }
+    drain();
+    const windows = [];
+    for (const [path, list] of tickets) {
+      if (watching[path]?.needed || watching[path]?.state === 'ready') { tickets.delete(path); builders.delete(path); continue; }
+      for (const { job, hint } of list) if (job.state === 'ready') windows.push(hint);
+    }
+    return { states: snapshot(watching), checks, more: index < videos.length, playing: viewers.size > 0, windows };
   };
 }
 
@@ -411,8 +486,8 @@ export async function ensurePlayback(/** @type {string} */ root, /** @type {stri
   return states[rel] ?? { state: 'failed', needed: true };
 }
 
-/** @param {string} root @param {string[]} rels @param {number} height @param {boolean} on @param {string[]} told @param {Map<string, [number, number][] | null>} [played] @param {PlayChecks} [checks] */
-async function queueProxies(root, rels, height, on, told, played, checks) {
+/** @param {string} root @param {string[]} rels @param {number} height @param {boolean} on @param {string[]} told @param {Map<string, [number, number][] | null>} [played] @param {PlayChecks} [checks] @param {WindowBuilders} [builders] */
+async function queueProxies(root, rels, height, on, told, played, checks, builders) {
   /** @type {Record<string, ProxyState>} */
   const states = Object.create(null);
   let addedCandidate = false;
@@ -435,8 +510,18 @@ async function queueProxies(root, rels, height, on, told, played, checks) {
     const seconds = Number(facts.duration) > 0 ? Number(facts.duration) : 0;
     /* a long video the film plays parts of, which the editor's browser decodes as it is: a proxy of those parts (a clip
        past them plays its file, partsProxy) */
-    const wanted = !needed && !alpha && !(process.platform === 'darwin' && facts.codec === 'prores_raw') && seconds > LONG_S && played?.get(rel) ? partsOf(/** @type {[number, number][]} */ (played.get(rel)), seconds) : null;
-    const parts = wanted && wanted.reduce((n, [a, b]) => n + b - a, 0) <= LONG_S ? wanted : null;
+    const used = played?.get(rel);
+    const camera = ['h264', 'hevc'].includes(String(facts.codec)) && /\.(mov|mp4|m4v)$/i.test(rel);
+    const wanted = !needed && !alpha && !(process.platform === 'darwin' && facts.codec === 'prores_raw') &&
+      (seconds > LONG_S || (camera && seconds >= 30)) && used ? partsOf(used, seconds) : null;
+    const length = wanted?.reduce((n, [a, b]) => n + b - a, 0) ?? 0;
+    // For a minute-long source used for just a few seconds, finish that one
+    // sparse copy instead of first writing a window and then the whole clip.
+    // A sparse VFR recording can hold an earlier picture through our whole
+    // preroll. Keep the ordinary proxy in that case.
+    const parts = wanted && length <= LONG_S && (seconds > LONG_S ||
+      (length <= seconds / 2 && wanted.length <= 3 &&
+        (existsSync(partsName(base, wanted) + '.mp4') || await hasSparseAnchors(abs, wanted, seconds)))) ? wanted : null;
     const target = parts ? `${partsName(base, parts)}.mp4` : out;
     const said = parts ? { ...note, parts } : note;
     if (parts) {
@@ -470,8 +555,45 @@ async function queueProxies(root, rels, height, on, told, played, checks) {
     }
     if (needed) job.needed = true;
     states[rel] = job;
+    // A sparse proxy holds frame timestamps, not the audio. Use it only for a muted
+    // Studio drag. Never substitute it for a required compatibility copy or a raw development.
+    if (builders && played?.has(rel) && !needed && !alpha && camera &&
+        Number(facts.width) * Number(facts.height) > 1920 * 1080 &&
+        (parts ? length : seconds) >= 30) {
+      const size = proxySize(Number(facts.width), Number(facts.height), height);
+      const fps = Number(facts.fps) > 0 ? Number(facts.fps) : 30;
+      const codec = String(facts.codec);
+      builders.set(rel, at => {
+        // Avoid speculative reads outside the edited spans, including stale focus hints.
+        if (used && !used.some(([a,b]) => a <= at && at < b)) return null;
+        const span = scrubWindow(at, seconds);
+        if (!span) return null;
+        const { from, to, parts } = span;
+        const hint = { path: rel, from, to };
+        const key = windowName(base, from, to);
+        if (existsSync(key)) {
+          markUsed(key, { ...note, parts });
+          return { hint, job: { state: 'ready' } };
+        }
+        const queued = jobs.get(key);
+        if (queued) return { hint, job: queued };
+        /** @type {ProxyJob} */
+        const window = { state: 'waiting', window: true, make: async signal => {
+          // A replaced file will be queued with a new cache key by the next scan.
+          const valid = () => proxyFile(root, rel, height, codec).base === base;
+          if (!valid() || undecoded.has(abs) || existsSync(out)) throw new Error('Preview source changed');
+          if (!await hasSparseAnchors(abs, parts, seconds, signal)) throw new Error('No frame in proxy preroll');
+          await partsProxyOf(abs, key, size, fps, seconds, codec, parts, () => {}, signal);
+          if (!valid()) { rmSync(key, { force: true }); throw new Error('Preview source changed'); }
+          markUsed(key, { ...note, parts });
+        } };
+        jobs.set(key, window);
+        return { hint, job: window };
+      });
+    }
   }
-  drain();
+  // A scan schedules its windows before draining the batch.
+  if (!builders) drain();
   // Never hold up the first file for storage detection. Warm only for bins
   // where two ordinary clips could actually share the encoder.
   if (addedCandidate && jobs.size > 1 && roomForTwo() && [...jobs.values()].filter(job => job.source && !job.needed && job.make).length > 1)

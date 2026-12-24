@@ -5752,6 +5752,18 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const shellTopBar = React.useMemo(() => ({ tools: topBarTools, menu: null, about: topBarAbout }), [topBarTools, topBarAbout]);
   usePublishWiring('cut', React.useMemo(() => ({
     reloadPicture,
+    proxyWindows: (list) => preview.current?.proxyWindows?.(list),
+    proxyFocus: () => {
+      const t = player.current.time() * 1000;
+      const focus: [string, number][] = [];
+      for (const b of blocksRef.current) {
+        if (b.kind !== 'video' || !b.src || b.off || t < b.startMs || t >= b.endMs) continue;
+        const elapsed = b.reverse ? Math.max(0, b.endMs - t - 1) : t - b.startMs;
+        focus.push([b.src, ((b.inMs ?? 0) + elapsed * (b.speed ?? 1)) / 1000]);
+        if (focus.length === 6) break;
+      }
+      return focus;
+    },
     srcsInUse: (atPlayhead = false) => {
       const t = player.current.time() * 1000;
       return blocksRef.current.flatMap((b) => b.src && (!atPlayhead || (b.startMs <= t && t < b.endMs)) ? [b.src] : []);

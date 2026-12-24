@@ -3,7 +3,7 @@
 /** @typedef {{ extra:boolean, cuda:(active:boolean)=>void }} ProxyRun */
 /** @typedef {ProxyState & {
  * make?:(signal:AbortSignal, run:ProxyRun)=>Promise<void>, stop?:AbortController,
- * source?:{file:string,dev:number,cache:string,timeline:boolean}, cuda?:boolean
+ * window?:boolean, source?:{file:string,dev:number,cache:string,timeline:boolean}, cuda?:boolean
  * }} ProxyJob */
 
 /** Why a proxy failed, in a line: ffmpeg's last words but its closing "Conversion failed!". */
@@ -50,6 +50,8 @@ export function proxyQueue(policy, canShare) {
         job.reason = reasonOf(error);
       }
     } finally {
+      // A stale provisional window must not block a later edit from retrying it.
+      if (job.window && job.state === 'failed' && jobs.get(out) === job) jobs.delete(out);
       if (job.state !== 'waiting') delete job.make;
       delete job.stop;
       delete job.cuda;
@@ -71,7 +73,8 @@ export function proxyQueue(policy, canShare) {
       if (!keep) job.stop?.abort();
       if (mode === 'held') keep = false;
     }
-    const next = urgent ?? (mode === 'on' ? waiting[0] : undefined);
+    // A small playhead window is useful before the remaining minutes of any one camera.
+    const next = urgent ?? (mode === 'on' ? waiting.find(([, job]) => job.window) ?? waiting[0] : undefined);
     if (!next || writing.size >= 2 || writing.has(next[0])) return;
     const [out, job] = next;
     if (first && (job.needed || first.needed || first.stop?.signal.aborted || !first.cuda ||
