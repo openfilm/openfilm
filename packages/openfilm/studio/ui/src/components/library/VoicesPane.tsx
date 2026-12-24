@@ -77,6 +77,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
     ? [...(library?.voices ?? []), ...mine.voices].filter((v) => favorites.includes(voiceKey(v)))
     : (library?.voices ?? []).filter((v) => !group || v.provider === group)), [library, group, favorites, mine.voices]);
   const accessOf = (v: LibraryVoice) => isPrivateVoice(v) ? privateVoiceAccess(v) : access[v.provider];
+  const serviceOf = (v: LibraryVoice) => isPrivateVoice(v) ? mine.services.find((s) => s.id === v.provider) : byId.get(v.provider);
   const q = query.trim().toLowerCase();
   const pairs = shown.some((v) => v.pair);
   const voices = React.useMemo(() => shown.filter((v) => (!language || languageOf(v) === language) && (gender === 'pair' ? v.pair : !v.pair && (!gender || v.gender === gender))
@@ -104,12 +105,13 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
     if (src) player.toggle({ id: voiceKey(v), voice: v }, src);
   };
   const use = (v: LibraryVoice) => {
-    const service = byId.get(v.provider);
+    const service = serviceOf(v);
     if (!service) return;
     /* not connected yet: where to connect it */
-    if (!accessOf(v)) { if (!isPrivateVoice(v) || !v.available) onServices(); return; }
+    const route = accessOf(v);
+    if (!route) { if (!isPrivateVoice(v) || !v.available) onServices(); return; }
     const refer = chat.refer;
-    if (refer) refer(voiceRef(v, service, accessOf(v)));
+    if (refer) refer(voiceRef(v, service, route));
     else void navigator.clipboard?.writeText(v.id);
   };
   const onKey = (e: React.KeyboardEvent) => {
@@ -172,7 +174,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
           const here = v.sample ? hereOf(v.sample) : 'here';
           return (
             <VoiceRow
-              key={key} voice={v} service={byId.get(v.provider)} access={accessOf(v)} showService={group === '' || group === STARRED || group === MY_VOICES}
+              key={key} voice={v} service={serviceOf(v)} access={accessOf(v)} showService={group === '' || group === STARRED || group === MY_VOICES}
               picked={picked === key} sounding={sounding === key} kept={favorites.includes(key)} languageName={languageName}
               here={isPrivateVoice(v) ? 'here' : loading ? 'fetching' : player.item?.id === key && player.error != null ? 'failed' : here}
               onPlay={() => play(v)} onUse={() => use(v)} onServices={onServices}
@@ -193,7 +195,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
         onClose={() => setChoosing(false)} onPick={(pair) => { setChoosing(false); player.pause(); setSpeaking(pair); }} /> : null}
       <MiniPlayer target={previewBar} player={player} name={player.item?.voice.name ?? ''} />
       {speaking && speak && accessOf(speaking) ? (
-        <SpeakDialog voice={speaking} service={byId.get(speaking.provider)?.name ?? speaking.provider} onClose={() => { setSpeaking(null); void mine.reload(); }}
+        <SpeakDialog voice={speaking} service={serviceOf(speaking)?.name ?? speaking.provider} onClose={() => { setSpeaking(null); void mine.reload(); }}
           onSpeak={(text) => speak(speaking, accessOf(speaking)!, text)} />
       ) : null}
       {dialog ? <CloneVoiceDialog services={mine.services} projectId={projectId} onClose={() => { setDialog(false); void mine.reload(); }} onSaved={(v, useNow) => { setDialog(false); setLanguage(''); setGender(''); onMyVoices(); onPick(voiceKey(v)); if (useNow && speak) setSpeaking(v); }} /> : null}
