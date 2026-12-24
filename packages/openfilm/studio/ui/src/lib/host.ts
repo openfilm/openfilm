@@ -36,8 +36,9 @@ export interface HostTab { id: string; projectId: string; title: string; active:
 export interface HostConversationList {
   current: string | null;
   /** `archived`: put away (the project's Archived page shows it); `state`: an agent working in it, or one waiting on the
-      person's answer (a question, a permission); `unread`: answered since it was last read */
-  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
+      person's answer (a question, a permission); `unread`: answered since it was last read.
+      A session with `hasDraft` has unsent text. If `draftOnly`, it has no history to edit or move yet. */
+  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; hasDraft?: boolean; draftOnly?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
 }
 export interface HostProjectConversations extends HostConversationList { projectId: string }
 /**
@@ -79,6 +80,12 @@ export interface HostConnector {
   local?: true; version?: string; running?: boolean; download?: string;
   /** connected by what the person puts in (a key the service gives), not a sign-in in the browser: what it asks for */
   key?: true; asks?: HostConnectorAsk[];
+  /** asks for no sign-in: connected without one (before it is, as its plugin says) */
+  open?: true;
+  /** an app's own server on this computer, answering while the app is open (Figma's) */
+  here?: true;
+  /** with `error`, what kind it is: the service would not let OpenFilm sign in, or the app here does not answer */
+  turnedAway?: true; away?: true;
 }
 
 /** One value a connector asks the person for (openfilm/user-config): its words in each language, where to get it. */
@@ -88,7 +95,7 @@ export interface HostConnectorAsk {
 
 /** What connecting a connector came to: a key it needs (`needsKey`, with what it asks) is asked of the person on its page. */
 export type HostConnectResult = { ok: true }
-  | { ok: false; error: string; cancelled?: boolean; download?: string; refused?: true; needsKey?: true; title?: string; asks?: HostConnectorAsk[] };
+  | { ok: false; error: string; cancelled?: boolean; download?: string; refused?: true; turnedAway?: true; away?: true; needsKey?: true; title?: string; asks?: HostConnectorAsk[] };
 
 /**
  * One the desktop app read before adding it to the person's own (apps/desktop/src/skills-ipc.mjs), from an address or
@@ -101,16 +108,59 @@ export type HostSkillLook =
 /** Kept: each one now the person's own, by its uid. */
 export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: string }> } | { ok: false; error: string };
 
+/** A skill named in a message: one not installed is in no list, so its words come with it. */
+export interface NamedSkill { name: string; description: string; title?: string }
+
+/**
+ * A new conversation's first message: what it says, the skills named in it (the pills of its text), the things it points
+ * at, and the files and folders of this computer it brings, each by its path (these after its words, as pills).
+ */
+export interface FirstMessage { text: string; skills?: NamedSkill[]; refs?: Reference[]; paths?: string[] }
+
+/** What is written in the app's composer (`composer`): as a conversation is sent it, and its words alone. */
+export interface HostDraft { text: string; words: string; skills: NamedSkill[]; refs?: Reference[] | undefined }
+export interface HostComposerProps {
+  /** what it says as it is first drawn, and each time that changes */
+  draft: HostDraft;
+  onDraft: (draft: HostDraft) => void;
+  placeholder: string;
+  /** its name, and its send button's */
+  label: string;
+  sendLabel: string;
+  /** what was written is being sent */
+  busy: boolean;
+  /** it holds what can be sent with no words (`children`) */
+  wordless?: boolean;
+  /** it is one line high while what it says is, its buttons at both ends of that line */
+  slim?: boolean;
+  /** beside the add button: what is to choose for what it is written for */
+  tools?: React.ReactNode;
+  onFiles: (files: File[]) => void;
+  onFolder: (path: string) => void;
+  onSend: () => void;
+  /** put the caret in it; say words in place of what it says */
+  control?: React.Ref<{ focus: () => void; say: (words: string) => void }>;
+  /** over the words, in the same card: what is held for the message */
+  children?: React.ReactNode;
+}
+
+/** The desktop app's connection when downloading skills and projects from GitHub or GitLab. */
+export type RepositoryProxy = { mode: 'system' | 'direct' } | { mode: 'manual'; url: string };
+
 export interface StudioHost {
   /** the version of this interface the app speaks */
   version: 1;
+  /** its page may ask its own Studio for as many things at a time as it likes, where a browser keeps six connections
+      to one place (apps/desktop/src/main.mjs `ignore-connections-limit`; lib/media-queue goes by it) */
+  manyConnections?: true;
   /** The desktop chat supplies its current title control and the projects' conversations. */
   conversations?: {
     get: () => HostProjectConversations | null;
     subscribe: (listener: () => void) => () => void;
     list: (projectId: string) => Promise<HostConversationList>;
     listMany?: (projectIds: string[]) => Promise<Record<string, HostConversationList>>;
-    open: (projectId: string, sessionId: string | null) => Promise<unknown>;
+    /** show a conversation of a project in its tab (null: a new one, `first` its first message, sent as it opens) */
+    open: (projectId: string, sessionId: string | null, first?: FirstMessage) => Promise<unknown>;
     /** change a conversation of any project (false: it could not be, as one archived or deleted while it works) */
     edit?: (projectId: string, sessionId: string, edit: HostConversationEdit) => Promise<boolean>;
     setTitleSlot: (element: HTMLElement | null) => void;
@@ -171,6 +221,11 @@ export interface StudioHost {
    * when it is not on screen.
    */
   serve?: (studio: StudioReferences) => void;
+  /**
+   * The app's composer, where a film is begun with a sentence before there is a project (components/chat-home): its
+   * buttons and its menus are those of a project's conversation.
+   */
+  composer?: React.ComponentType<HostComposerProps>;
   /**
    * The desktop composer's model picker and the options to use for the next canvas writing request; and `menu`, the
    * chat's agents and their models read for a menu Studio draws (Settings › Services › Translation): `read` for a
@@ -289,6 +344,7 @@ export interface StudioHost {
     setShown: (id: HostAgentId, shown: boolean) => Promise<unknown>;
     saveOpenFilmModels?: (config: { order: string[]; hidden: string[] }) => Promise<{ ok: boolean; error?: string }>;
     locate?: (id: HostAgentId, words?: { title?: string; button?: string; kind?: 'file' | 'folder' }) => Promise<{ ok: boolean; error?: string; path?: string; version?: string; code?: 'not-a-program' | 'did-not-start' | 'app' | 'not-cursor-agent' | 'not-doubao-cli' | string }>;
+    stopInstallCheck?: (id: HostAgentId) => Promise<unknown>;
     install?: (id: HostAgentId) => Promise<{ ok: boolean; error?: string }>;
     useAutomatic?: (id: HostAgentId) => Promise<unknown>;
     diagnose?: (id: HostAgentId) => Promise<HostAgentDiagnosis | null>;
@@ -353,6 +409,13 @@ export interface StudioHost {
     set: (next: Partial<HostDeveloper>) => Promise<unknown>;
     onChange: (listener: (prefs: HostDeveloper) => void) => () => void;
   };
+  /** The desktop owns validation and persistence. Testing a proposed address leaves the current setting alone. */
+  repositoryProxy?: {
+    get(): Promise<RepositoryProxy>;
+    set(value: RepositoryProxy): Promise<RepositoryProxy | null>;
+    test(value: RepositoryProxy): Promise<'ok' | 'invalid' | 'failed'>;
+    onChange(listener: (value: RepositoryProxy) => void): () => void;
+  };
   /**
    * The app's notifications, for Settings → Advanced: the system's notification of a chat's turn done, stopped by an
    * error, or waiting for an answer, while the window is not in front (off until enabled).
@@ -389,6 +452,7 @@ export interface StudioHost {
     removeFromSidebar: (projectId: string) => void;
     /** a project's tab: shown, opened when it is not */
     open: (projectId: string) => void;
+    openWithoutPreview?: (projectId: string) => void;
     move: (id: string, index: number) => void;
     report: (state: { title?: string; exporting?: number | null; exportStage?: string | null; generating?: boolean; gone?: boolean; toProjects?: boolean }) => void;
     /** projects this page deleted or took off the list: their tabs close together, none of them to be opened again */
@@ -508,6 +572,7 @@ export interface HostAgent {
   app?: string | null;
   installer?: string | null;
   /** Its installer is running in a terminal window: it is looked for again until it is there. */
+  installIssue?: 'timeout' | 'failed' | 'closed' | 'notFound';
   installing?: boolean;
   /** The program used (the person's own agents), and the one the person chose for it, if they did. */
   path?: string | null;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { stagePreview } from "./hevc-preview-stage.mjs";
+import { motionClock } from "./hevc-preview-motion.mjs";
 
 const pts = (i) => Math.round((i * 1e6) / 30);
 const packetFor = (index, t) =>
@@ -142,6 +143,7 @@ function returningCut(t) {
       s.loaded = Promise.resolve();
     },
     activate() {},
+    deactivate() {},
     disposeTrack() {},
     verify(l, packet) {
       verified.push([l, packet.pts]);
@@ -255,8 +257,12 @@ test("history eviction and detach close each retained lease exactly once", async
   assert.ok(frames.every((f) => f.closed));
 });
 
-async function delivery(t, { lastCheck, sparse = false } = {}) {
+async function delivery(t, { lastCheck, sparse = false, run = 0, onPartWrite } = {}) {
   const members = cut(t);
+  for (const { c } of members) {
+    c.span = { from: 0 };
+    c.at = 0;
+  }
   if (sparse) {
     // Packet 11 is a legal seek on its own but exceeds the extra input
     // budget of the burst at packet 10. The first reference skips over it.
@@ -267,8 +273,9 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
     writes = [],
     verified = [];
   const delayed = Promise.withResolvers();
-  let tail;
+  let tail, hint;
   const stage = stagePreview({
+    pointerClock: run ? { current: () => hint } : undefined,
     packetFor,
     textures: {
       canCompose: () => !tail || tail.done || tail.signal.aborted,
@@ -281,7 +288,7 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
           },
         }));
         submitted.push(frames);
-        if (submitted.length !== 2) return [...frames];
+        if (submitted.length !== 2 || !onTarget) return [...frames];
         // The target has moved to the writer. The rest may race an abort.
         tail = {
           signal,
@@ -300,6 +307,7 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
       s.loaded = Promise.resolve();
     },
     activate() {},
+    deactivate() {},
     disposeTrack() {},
     verify(lane, packet) {
       verified.push([lane, packet.pts]);
@@ -307,6 +315,7 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
     },
     async present(s, frame) {
       writes.push(frame);
+      if (onPartWrite && writes.length === 2) onPartWrite(stage, tail, frame);
       s.shown = frame.timestamp;
       frame.close();
       return true;
@@ -325,6 +334,7 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
     );
   }
   assert.equal(await seek(pts(1)), true);
+  if (run) hint = { age: 0, step: 1 / 30, time: pts(2) / 1e6, run, steady: true };
   assert.equal(await Promise.race([seek(pts(sparse ? 10 : 2)), turn()]), true);
   const [target, ...refs] = submitted[1];
   assert.ok(
@@ -333,17 +343,52 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
   assert.equal(writes.at(-1), target);
   assert.equal(target.closes, 1);
   assert.ok(refs.every((f) => !f.closes));
-  assert.equal(stage.active.bank.size, 0);
-  assert.equal(tail.signal.aborted, false);
+  if (tail) {
+    assert.equal(stage.active.bank.size, 0);
+    assert.equal(tail.signal.aborted, !!onPartWrite);
+  }
   t.after(async () => {
     stage.detach();
-    tail.finish();
+    tail?.finish();
     await turn();
     for (const f of submitted.flat())
       assert.equal(f.closes, 1, "frame " + f.timestamp);
   });
   return { stage, seek, members, writes, verified, submitted, refs, tail };
 }
+
+test("a turn during the PART write cancels only the unfinished predictions", async t => {
+  const { stage, tail, refs } = await delivery(t, {
+    onPartWrite(stage, tail, target) {
+      stage.reverse(pts(1) / 1e6, -1);
+      assert.equal(tail.signal.aborted, true);
+      assert.equal(target.closes, 0);
+    },
+  });
+  assert.equal(stage.active.shown, pts(2));
+  assert.equal(stage.stats.sceneDirectionCancels, 1);
+  assert.ok(!stage.active.tail);
+  tail.finish();
+  await turn();
+  assert.ok(refs.every(f => f.closes === 1));
+});
+
+test("a short steady run through a turn keeps one GPU fence", async (t) => {
+  const { stage, tail, refs } = await delivery(t, { run: 11 });
+  assert.equal(tail, undefined);
+  assert.equal(stage.stats.sceneEarlyTargets, 0);
+  assert.equal(stage.active.bank.size, refs.length);
+});
+
+test("a steady forward gesture displays its exact picture before the predicted tail", async (t) => {
+  const { stage, tail, refs } = await delivery(t, { run: 12 });
+  assert.equal(stage.active.shown, pts(2));
+  assert.equal(stage.stats.sceneEarlyTargets, 1);
+  tail.finish();
+  await turn();
+  assert.equal(stage.active.bank.size, refs.length);
+  assert.equal(stage.active.shown, pts(2));
+});
 
 test("returning to A rewrites it after B was submitted but its display acknowledgement was cancelled", async (t) => {
   const members = cut(t);
@@ -364,6 +409,7 @@ test("returning to A rewrites it after B was submitted but its display acknowled
       s.loaded = Promise.resolve();
     },
     activate() {},
+    deactivate() {},
     disposeTrack() {},
     async present(s, frame) {
       try {
@@ -567,9 +613,9 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
     writes = [],
     verified = [];
   const display = Promise.withResolvers();
-  let live;
-  const point = (stamp) => {
-    live = { time: stamp / 1e6, steady: true, step: 0.05, age: 1 };
+  let live, refuseNext = false;
+  const point = (stamp, turning = false) => {
+    live = { time: stamp / 1e6, steady: !turning, step: 0.05, age: 1, turning };
   };
   const stage = stagePreview({
     packetFor,
@@ -615,6 +661,11 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
           },
         };
         submitted.push(batch);
+        if (refuseNext) {
+          refuseNext = false;
+          batch.refuse();
+          return ready.promise;
+        }
         if (
           submitted.length !== 2 &&
           submitted.length !== 3 &&
@@ -629,6 +680,7 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
       s.loaded = Promise.resolve();
     },
     activate() {},
+    deactivate() {},
     disposeTrack() {},
     verify(lane, packet) {
       verified.push([lane, packet.pts]);
@@ -688,6 +740,7 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
     current,
     display,
     point,
+    refuseNext() { refuseNext = true; },
     seek,
     queued,
     submitted,
@@ -1279,3 +1332,170 @@ for (const cancel of [false, true]) {
     }
   );
 }
+
+test("a live turn cancels an unclaimed queue before presentation completes", async (t) => {
+  const { stage, current, display, queued } = await queuedDelivery(t);
+  queued.part();
+  stage.reverse(pts(11) / 1e6, -1);
+  assert.equal(queued.signal.aborted, false, "pointer still covers the target");
+  stage.reverse(pts(2) / 1e6, -1);
+  assert.equal(queued.signal.aborted, true);
+  assert.equal(stage.stats.sceneDirectionCancels, 1);
+  assert.equal(stage.active.next, null);
+  queued.finish();
+  display.resolve();
+  assert.ok(await current);
+  assert.equal(stage.active.shown, pts(3));
+});
+
+test("a turn never revokes a queued picture claimed by an exact draw", async (t) => {
+  const { stage, current, display, queued, seek } = await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  const follow = stage.reverse(pts(11) / 1e6, -1);
+  const next = seek(queued.frames[0].timestamp, undefined, false);
+  await turn();
+  assert.equal(follow(pts(2) / 1e6), false);
+  stage.reverse(pts(2) / 1e6, -1);
+  assert.equal(queued.signal.aborted, false);
+  queued.finish();
+  assert.ok(await next);
+});
+
+test("crossing an old queue on the second reverse input cancels it before the writer returns", async t => {
+  const { stage, current, display, queued, point, submitted, seek } = await queuedDelivery(t);
+  let now = 0;
+  const clock = motionClock(() => now, stage.reverse);
+  for (const n of [9, 12, 11]) {
+    clock.sample(pts(n) / 1e6);
+    now += 12;
+  }
+  assert.equal(queued.signal.aborted, false);
+  clock.sample(pts(2) / 1e6);
+  assert.equal(queued.signal.aborted, true);
+  assert.equal(stage.stats.sceneDirectionCancels, 1);
+  queued.finish();
+  display.resolve();
+  assert.ok(await current);
+  point(pts(18), true);
+  assert.ok(await seek(pts(18)));
+  assert.deepEqual(submitted.at(-1).frames.map(f => f.timestamp), [pts(18)]);
+  assert.equal(stage.stats.sceneTurnLimited, 1);
+});
+
+for (const edit of [false, true]) {
+  test(
+    "a newer motion can claim its pending exact slot, edit=" + edit,
+    async (t) => {
+      const {
+        stage,
+        members,
+        current,
+        display,
+        queued,
+        seek,
+        verified,
+        writes,
+        submitted,
+        point,
+      } = await queuedDelivery(t);
+      display.resolve();
+      assert.ok(await current);
+      const stop = new AbortController();
+      const old = seek(queued.frames[0].timestamp, stop.signal);
+      await turn();
+      const goal = queued.frames[1];
+      stage.reserveRelease(releaseTargets(members, goal.timestamp), 0, true);
+      stop.abort();
+      assert.equal(await old, false);
+      assert.equal(queued.signal.aborted, false);
+      assert.equal(stage.stats.sceneRetargeted, 1);
+      assert.equal(stage.stats.sceneReleaseAdopted, 0);
+      if (edit) members[1].c.el.style.opacity = "0.5";
+      point(goal.timestamp);
+      const newer = seek(goal.timestamp);
+      await turn();
+      assert.equal(queued.signal.aborted, edit);
+      queued.finish();
+      assert.ok(await newer);
+      assert.equal(writes.at(-1).timestamp, goal.timestamp);
+      assert.equal(stage.stats.sceneRetargetHits, edit ? 0 : 1);
+      assert.equal(submitted.length, edit ? 4 : 3);
+      if (!edit) {
+        assert.equal(writes.at(-1), goal);
+        assert.deepEqual(
+          verified.slice(-6),
+          members.map((l) => [l, goal.timestamp])
+        );
+      }
+    }
+  );
+}
+
+test("pool pressure drains speculative leases before resuming bounded predictions", async (t) => {
+  const { stage, current, display, queued, seek, point, submitted } =
+    await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  point(pts(11));
+  queued.refuse();
+  assert.ok(await seek(pts(11)));
+  assert.equal(stage.active.burstLimit, 4);
+  for (const n of [5, 9]) {
+    point(pts(n));
+    assert.ok(await seek(pts(n)));
+    assert.deepEqual(
+      submitted.at(-1).frames.map((f) => f.timestamp),
+      [pts(n)]
+    );
+    assert.equal(stage.active.bank.size, 0);
+    assert.ok(!stage.active.next);
+  }
+  assert.equal(stage.stats.scenePressureLimited, 2);
+  point(pts(12));
+  assert.ok(await seek(pts(12)));
+  assert.ok(submitted.at(-1).frames.length > 1);
+  assert.ok(submitted.at(-1).frames.length <= 4);
+  assert.equal(stage.active.burstLimit, 5);
+});
+
+test("repeated pressure extends the exact-only interval without blocking a release", async t => {
+  const { stage, current, display, queued, point, seek, submitted, refuseNext } = await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  queued.refuse();
+  for (const n of [11, 5, 9]) {
+    point(pts(n));
+    assert.ok(await seek(pts(n)));
+  }
+  point(pts(12));
+  refuseNext();
+  assert.ok(await seek(pts(12)));
+  assert.equal(stage.stats.scenePressureRetries, 2);
+  assert.equal(stage.active.recovery, 4);
+  for (const n of [15, 17, 4, 8]) {
+    point(pts(n));
+    assert.ok(await seek(pts(n), undefined, n === 8 ? false : () => true));
+    assert.deepEqual(submitted.at(-1).frames.map(f => f.timestamp), [pts(n)]);
+    assert.equal(stage.active.shown, pts(n));
+  }
+  assert.equal(stage.active.recovery, 0);
+});
+
+for (const claimed of [false, true])
+  test(
+    "a turn only retires unclaimed tail textures, claimed=" + claimed,
+    async (t) => {
+      const { stage, members, refs, seek, tail } = await delivery(t);
+      for (const lane of members)
+        Object.assign(lane.c, { at: 0, span: { from: 0 } });
+      const waiting = claimed && seek(refs[0].timestamp);
+      stage.reverse(pts(1) / 1e6, -1);
+      assert.equal(tail.signal.aborted, !claimed);
+      tail.finish();
+      if (waiting) assert.ok(await waiting);
+      await turn();
+      assert.equal(stage.stats.sceneDirectionCancels, Number(!claimed));
+      if (!claimed) assert.ok(refs.every((f) => f.closes === 1));
+    }
+  );

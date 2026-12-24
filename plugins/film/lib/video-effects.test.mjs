@@ -103,11 +103,16 @@ test('exact frames and key sliders reuse only the matching picture, even across 
       };
       const a = await clip('a'), b = await clip('b');
       const sent = [];
-      let lose = false;
+      let lose = false, delay = false;
       const post = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function(message, ...rest) {
         sent.push(message.frame ? 'pixels' : 'controls');
         if (lose && !message.frame) { lose = false; message.texture = 'evicted'; }
+        if (delay) {
+          delay = false;
+          setTimeout(() => post.call(this, message, ...rest), 240);
+          return;
+        }
         return post.call(this, message, ...rest);
       };
       const draw = async (c, time, lut) => {
@@ -137,6 +142,8 @@ test('exact frames and key sliders reuse only the matching picture, even across 
       const reload = await draw(a, 1.2);
       const grade = color => gradeForEffects(a, { key:'same', size:2, data:new Float32Array(Array(8).fill(color).flat()) });
       const red = grade([1,0,0]);
+      // Simulate a cold worker taking longer than the still-refinement debounce.
+      delay = true;
       const live = await draw(a, 1.2, red);
       a.el.style.setProperty('--of-cutout-color', '#00ff00');
       const edit = await draw(a, 1.2, red);

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wistia",
+  "description": "Your Wistia videos for the agent: it uploads finished films, finds a moment in the transcripts, cuts clips and reads how people watched.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wistia",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 151,
+      "icon": "plug",
+      "title": {
+        "en": "Wistia",
+        "zh-CN": "Wistia",
+        "ja": "Wistia",
+        "ko": "Wistia",
+        "es": "Wistia"
+      },
+      "summary": {
+        "en": "Your Wistia videos for the agent: it uploads finished films, finds a moment in the transcripts, cuts clips and reads how people watched.",
+        "zh-CN": "让智能体用你的 Wistia：上传做好的片子，在文字稿里找片段、剪出来，再看观众看到了哪。",
+        "ja": "Wistia の動画をエージェントに：完成した作品をアップロードし、文字起こしから場面を探して切り出し、どう見られたかも読みます。",
+        "ko": "에이전트가 내 Wistia를 사용: 완성한 영상을 올리고, 대본에서 장면을 찾아 잘라 내고, 사람들이 어떻게 봤는지도 읽습니다.",
+        "es": "Tus vídeos de Wistia para el agente: sube los terminados, encuentra un momento en las transcripciones, saca clips y lee cómo se vieron."
+      },
+      "details": {
+        "en": "When to use it: your team hosts its videos on Wistia. Every plan can connect; some work, such as dubbing and captions, uses your plan's credits.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Upload this film to our product folder in Wistia\". The agent asks you before it changes anything in Wistia, and before it orders captions made by people, which can charge your card.",
+        "zh-CN": "什么时候用：你们团队的视频放在 Wistia 上。每种方案都能连；配音、字幕等一些操作用你套餐里的点数。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子传到 Wistia 的产品视频文件夹」。智能体改动 Wistia 里的东西前会先问你；人工字幕可能会扣你的信用卡，下单前也会先问。",
+        "ja": "使うとき：チームの動画を Wistia に置いているとき。どのプランでもつながり、吹き替えや字幕など一部の作業はプランのクレジットを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この作品を Wistia の製品フォルダーにアップロードして」。Wistia の中を変える前には確認されます。人が作る字幕はカードに請求されることがあり、注文の前にも確認されます。",
+        "ko": "언제: 팀의 영상을 Wistia에 두고 있을 때. 모든 요금제에서 연결되고, 더빙이나 자막 같은 일부 작업에는 요금제의 크레딧이 듭니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 Wistia의 제품 폴더에 올려 줘\". Wistia의 내용을 바꾸기 전에는 먼저 묻습니다. 사람이 만드는 자막은 카드로 결제될 수 있어, 주문하기 전에도 먼저 묻습니다.",
+        "es": "Cuándo: tu equipo aloja sus vídeos en Wistia. Todos los planes pueden conectarse; algunas tareas, como el doblaje y los subtítulos, gastan los créditos de tu plan.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Sube este vídeo a nuestra carpeta de producto en Wistia». El agente te pregunta antes de cambiar algo en Wistia y antes de encargar subtítulos hechos por personas, que pueden cobrarse en tu tarjeta."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条片子传到 Wistia 的产品视频文件夹",
+            "does": "上传文件，把链接给你。"
+          },
+          {
+            "say": "上个月的发布会视频，大家都看到哪里就走了？",
+            "does": "读观看数据，告诉你在哪里流失。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Upload this film to our product folder in Wistia",
+            "does": "Uploads the file and gives you its link."
+          },
+          {
+            "say": "Where did people stop watching last month's launch video?",
+            "does": "Reads the viewing data and tells you where they left."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この作品を Wistia の製品フォルダーにアップロードして",
+            "does": "ファイルをアップロードし、リンクを渡します。"
+          },
+          {
+            "say": "先月の発表動画、みんなどこで見るのをやめた？",
+            "does": "視聴データを読み、離れた場面を伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 Wistia의 제품 폴더에 올려 줘",
+            "does": "파일을 올리고 링크를 줍니다."
+          },
+          {
+            "say": "지난달 출시 영상, 사람들이 어디서 그만 봤어?",
+            "does": "시청 데이터를 읽고 어디서 떠났는지 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Sube este vídeo a nuestra carpeta de producto en Wistia",
+            "does": "Sube el archivo y te da el enlace."
+          },
+          {
+            "say": "¿En qué momento dejaron de ver el vídeo de lanzamiento del mes pasado?",
+            "does": "Lee los datos de visionado y te dice dónde se fueron."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "upload",
+              "title": "上传",
+              "text": "做好就放上去。"
+            },
+            {
+              "icon": "search",
+              "title": "找一句话",
+              "text": "在文字稿里搜。"
+            },
+            {
+              "icon": "scissors",
+              "title": "剪片段",
+              "text": "从长视频里截一段。"
+            },
+            {
+              "icon": "gauge",
+              "title": "观看数据",
+              "text": "看到哪、在哪离开。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "upload",
+              "title": "Uploads",
+              "text": "Films go up when done."
+            },
+            {
+              "icon": "search",
+              "title": "Find a line",
+              "text": "Search the transcripts."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clips",
+              "text": "Cut from a longer video."
+            },
+            {
+              "icon": "gauge",
+              "title": "Viewing data",
+              "text": "Where people stay or leave."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "upload",
+              "title": "アップロード",
+              "text": "できたらすぐ載せる。"
+            },
+            {
+              "icon": "search",
+              "title": "言葉を探す",
+              "text": "文字起こしを検索。"
+            },
+            {
+              "icon": "scissors",
+              "title": "切り出し",
+              "text": "長い動画から一部を。"
+            },
+            {
+              "icon": "gauge",
+              "title": "視聴データ",
+              "text": "どこまで見られたか。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "upload",
+              "title": "업로드",
+              "text": "완성되면 바로 올리기."
+            },
+            {
+              "icon": "search",
+              "title": "한 문장 찾기",
+              "text": "대본에서 검색."
+            },
+            {
+              "icon": "scissors",
+              "title": "클립",
+              "text": "긴 영상에서 잘라 내기."
+            },
+            {
+              "icon": "gauge",
+              "title": "시청 데이터",
+              "text": "어디까지 봤는지."
+            }
+          ],
+          "es": [
+            {
+              "icon": "upload",
+              "title": "Subidas",
+              "text": "Los vídeos, al terminarlos."
+            },
+            {
+              "icon": "search",
+              "title": "Encontrar una frase",
+              "text": "Busca en las transcripciones."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clips",
+              "text": "Sacados de un vídeo largo."
+            },
+            {
+              "icon": "gauge",
+              "title": "Datos de visionado",
+              "text": "Dónde se quedan o se van."
+            }
+          ]
+        }
+      },
+      "about": "uploads videos to the person's Wistia, searches transcripts, cuts clips, manages folders and captions, and reads viewing stats (Wistia's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Marketing teams who host videos on Wistia",
+        "zh-CN": "把视频放在 Wistia 上的市场团队",
+        "ja": "Wistia で動画を公開するマーケティングチーム",
+        "ko": "Wistia에 영상을 올리는 마케팅 팀",
+        "es": "Equipos de marketing que alojan sus vídeos en Wistia"
+      },
+      "on": false
+    }
+  }
+}

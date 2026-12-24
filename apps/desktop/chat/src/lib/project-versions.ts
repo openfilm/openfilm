@@ -1,6 +1,7 @@
 import type { Turn, LibraryVideo, PromptDisplay, TurnAttachment } from '@openfilm/shared';
 import { readFileChanges, type FileChange, type TurnFileChanges } from './file-changes.ts';
 import { readBalance, type Balance, type TurnBalance } from './balance.ts';
+import { readChatQuotes, type ChatQuoteItem, type TurnChatQuotes } from './chat-quotes.ts';
 
 /**
  * A project's conversation: each of its turns, in time order.
@@ -52,6 +53,8 @@ export interface ProjectVersionEntry {
   changesUndone?: boolean;
   /** 'background': the agent started it by itself, a background task of its own having come back (no message) */
   origin?: 'background';
+  /** Assistant reply quotes and comments attached to this user message (lib/chat-quotes). */
+  chatQuotes?: ChatQuoteItem[];
 }
 
 /** Longest believable turn: anything longer most likely means a later write touched updatedAt. */
@@ -89,6 +92,21 @@ function statusOf(asset: Turn, hasFilm: boolean): ProjectVersionEntry['status'] 
   return hasFilm ? 'ready' : 'failed';
 }
 
+/** A saved message can predate the current pill format. Without its references, show the expanded prompt
+ * and the attachment row, just as for a message that had no display copy. */
+function readableDisplay(display: Turn['promptDisplay']): display is PromptDisplay {
+  return typeof display?.text === 'string' && Array.isArray(display.references)
+    && display.references.every(pill => typeof pill?.id === 'string' && typeof pill.kind === 'string'
+      && typeof pill.label === 'string' && (pill.detail == null || typeof pill.detail === 'string'));
+}
+
+function readableAttachments(files: Turn['attachments']): TurnAttachment[] {
+  if (!Array.isArray(files)) return [];
+  const usable = (file: TurnAttachment) => typeof file?.name === 'string' && (file.kind === 'document' || file.kind === 'image')
+    && (file.thumb == null || typeof file.thumb === 'string');
+  return files.every(usable) ? files : files.filter(usable);
+}
+
 export function deriveProjectTurns(
   turns: Turn[],
   videos: LibraryVideo[],
@@ -102,18 +120,20 @@ export function deriveProjectTurns(
     const film = videos.find((item) => item.turnId === asset.id);
     if (film) filmCount += 1;
     const fileChanges = readFileChanges((asset as Turn & TurnFileChanges).fileChanges);
+    const chatQuotes = readChatQuotes((asset as Turn & TurnChatQuotes).chatQuotes);
     return {
       assetId: asset.id,
       label: film ? `v${filmCount}` : '',
       title: asset.prompt,
       prompt: asset.prompt,
-      ...(asset.promptDisplay ? { promptDisplay: asset.promptDisplay } : {}),
-      attachments: asset.attachments ?? [],
+      ...(readableDisplay(asset.promptDisplay) ? { promptDisplay: asset.promptDisplay } : {}),
+      attachments: readableAttachments(asset.attachments),
       ...(film?.result.posterUrl ? { posterUrl: film.result.posterUrl } : {}),
       status: statusOf(asset, Boolean(film)),
       current: asset.id === selectedId,
       ...frameOf(asset),
       ...(fileChanges ? { fileChanges } : {}),
+      ...(chatQuotes ? { chatQuotes } : {}),
       ...((asset as Turn & { undoable?: unknown }).undoable === true ? { undoable: true } : {}),
       ...((asset as Turn & { changesUndone?: unknown }).changesUndone === true ? { changesUndone: true } : {}),
       ...((asset as Turn & { origin?: unknown }).origin === 'background' ? { origin: 'background' as const } : {}),

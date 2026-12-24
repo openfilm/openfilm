@@ -14,7 +14,7 @@ import { _electron as electron } from 'playwright-core';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
 import { BROWSER_WORDS } from '../src/i18n/browser.mjs';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, inStudio, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
 if (!process.argv.includes('--no-build')) buildShell();
@@ -70,6 +70,7 @@ const clients = [];
 try {
   await until('the window', () => app.context().pages().find((p) => p.url().startsWith('http://127.0.0.1:')));
   const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
+  await inStudio(app.context(), run.origin);
   const studioApi = (path, body) => fetch(`${run.origin}${path}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, ...(body ? { body: JSON.stringify(body) } : {}) });
   assert.equal((await studioApi('/api/open', { path: join(dir, 'projects', 'film-a'), fallback: 0 })).status, 200);
   const { projects } = await (await studioApi('/api/projects')).json();

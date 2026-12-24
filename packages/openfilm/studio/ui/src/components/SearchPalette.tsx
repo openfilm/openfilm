@@ -1,5 +1,5 @@
 /**
- * The desktop window's search (the sidebar's Search, ⌘K): a window in the middle of the page over everything, with the
+ * The desktop window's search (⌘K): a window in the middle of the page over everything, with the
  * person's projects, their conversations and what can be done (a new chat, a new project, the sidebar's pages) in one
  * list. Typed words narrow it; its kinds (all, projects, chats, actions) are pills under the field, ← → between them
  * while nothing is typed; ↑ ↓ pick a line, Enter opens it, Esc closes.
@@ -97,8 +97,10 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
     .flatMap(([id, list]) => list.sessions.filter(session => needle || !session.archived).map(session => {
       const title = session.title || t('desktopNavigation.newChat');
       const where = t('searchPalette.inProject').replace('{name}', nameOf(id));
+      const draft = session.hasDraft ? t('desktopNavigation.draft') : '';
+      const note = [draft, session.archived && t('desktopNavigation.archived'), where].filter(Boolean).join(' · ');
       return { key: `chat:${id}:${session.id}`, kind: 'chats' as const, icon: <MessageSquare size={16} strokeWidth={1.7} />, label: title,
-        note: session.archived ? `${t('desktopNavigation.archived')} · ${where}` : where, run: () => close(() => onOpenChat(id, session.id)), match: [title, nameOf(id)] };
+        note, run: () => close(() => onOpenChat(id, session.id)), match: [title, nameOf(id), draft] };
     }))
     .filter(line => matches(...line.match));
   const projectLines: Line[] = projects.filter(p => matches(p.name, p.path)).map(p => ({

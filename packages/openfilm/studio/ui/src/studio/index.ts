@@ -442,7 +442,7 @@ export { historyMoved } from '@/lib/project-history';
 export { savedSources } from '@/lib/saved';
 export { presetsPack } from '@/lib/own-packs';
 export { revealInLibrary } from '@/lib/library-reveal';
-export { saveToEntry } from '@/lib/library-places';
+export { saveToEntry, useLibraryPlaces } from '@/lib/library-places';
 export const pickFolder = api.pickFolder;
 /**
  * The project's frame as the shell lays it out (`Frame`), and what a workbench tells it (`Wiring`, published with

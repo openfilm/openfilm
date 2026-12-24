@@ -1,0 +1,15 @@
+/* A place asked for by its name (FolderJump): one line, and what answers under it. */
+.veil { position: fixed; z-index: 10070; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 14vh 24px 24px; background: rgba(0, 0, 0, .28); animation: veil .12s ease-out; }
+@keyframes veil { from { opacity: 0; } }
+.box { display: flex; flex-direction: column; overflow: hidden; width: min(480px, 100%); max-height: min(440px, 66vh); border-radius: 12px; background: var(--menu-bg); box-shadow: 0 0 0 1px var(--frame-line), 0 24px 64px rgba(0, 0, 0, .4); color: var(--text); font-size: 13px; line-height: 20px; }
+.box > input { flex: none; height: 48px; padding: 0 16px; background: none; color: var(--text); font-size: 15px; text-overflow: ellipsis; outline: none; }
+.box > input::placeholder { color: var(--text-faint); opacity: 1; }
+.box > div { overflow-y: auto; padding: 4px 8px 8px; border-top: 1px solid var(--frame-line); }
+.row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 6px; cursor: default; }
+.row[aria-selected='true'] { background: var(--menu-hover, var(--bg-hover)); }
+.mark { display: grid; flex: none; place-items: center; width: 18px; height: 18px; color: var(--text-muted); }
+.row b { flex: 0 1 auto; overflow: hidden; min-width: 0; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.under { flex: 0 1000 auto; overflow: hidden; min-width: 0; color: var(--text-faint); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.row small { flex: none; margin-left: auto; color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.box p { margin: 0; padding: 12px 8px; color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) { .veil { animation: none; } }

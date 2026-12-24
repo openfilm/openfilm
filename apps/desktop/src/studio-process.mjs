@@ -27,6 +27,7 @@
  * keys are sealed in providers.json with the vault (the `openfilm` package's keys.mjs).
  */
 import { spawn } from 'node:child_process';
+import { configureRepositoryProxy } from './repository-proxy.mjs';
 import { watchShellInstallation } from './installed-shell.mjs';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -35,7 +36,7 @@ import { startStudio, vaultSealer } from 'openfilm/server';
 import { desktopAccount } from 'openfilm/desktop-account';
 import { beginHeadlessInstallation, launch } from 'openfilm/browser';
 import { recordProblem } from 'openfilm/problems';
-import { ffmpegInstallation, ffmpegOnPath } from './ffmpeg-runtime.mjs';
+import { ffmpegInstallation, ffmpegOnPath, probeFfmpeg } from './ffmpeg-runtime.mjs';
 import { nodeProgram } from 'openfilm/node-program';
 import { watchExportActivity } from './keep-awake.mjs';
 
@@ -75,6 +76,7 @@ const hearing = new Map();
 /** the folders being let go of before a rename, by id */
 const releasing = new Map();
 parent.on('message', ({ data }) => {
+  if (data?.type === 'repository-proxy') configureRepositoryProxy(data.value);
   if (data?.type === 'ffmpeg:setup') installation.finish(data.error);
   if (data?.type === 'quit') void stop();
   if (data?.type === 'working' && Array.isArray(data.folders)) working = data.folders.filter((f) => typeof f === 'string');
@@ -136,7 +138,8 @@ const RELEASE_WAIT_MS = 5000;
 const finish = process.platform === 'darwin' || process.platform === 'win32' ? beginHeadlessInstallation() : null;
 const port = Number(process.env.OPENFILM_STUDIO_PORT);
 try {
-  const { key, vault, preparingFfmpeg } = await secrets;
+  const { key, vault, preparingFfmpeg, repositoryProxy } = await secrets;
+  if (repositoryProxy) configureRepositoryProxy(repositoryProxy);
   studio = await startStudio({
     ...(key && vault ? { key, keepKey: true, sealer: vaultSealer(Buffer.from(vault, 'hex')) } : {}),
     port: Number.isInteger(port) ? port : 0,
@@ -163,10 +166,11 @@ try {
   process.exit(1);
 }
 
-send({ type: 'ffmpeg', found: ffmpegOnPath(process.env.PATH) });
+const found = await probeFfmpeg(process.env.PATH);
+if (!stopping) send({ type: 'ffmpeg', found });
 
 /* Studio draws pages' pictures in Playwright's headless browser: download it once, the first time (about 100 MB) */
-try {
+if (!stopping) try {
   const browser = await launch();
   finish?.(null);
   // The verified launch already released the exports.

@@ -46,13 +46,13 @@ test('Volcengine\'s Ark and its Doubao Speech are one service to the person: one
 
 test('a menu lists models by service: the connected first, then every other, those that come with OpenFilm first; a place shows its pick or the default', async () => {
   const { menuGroupsOf, shownPickOf } = await import('./models.ts');
-  const p = (id: string, name: string, source: 'file' | null, models: { id: string; name: string }[]) => ({ id, name, verbs: ['tts'], models: { tts: models }, source });
+  const p = (id: string, name: string, source: 'file' | null, models: { id: string; name: string; legacy?: boolean }[]) => ({ id, name, verbs: ['tts'], models: { tts: models }, source });
   const state = {
     providers: [
       p('openfilm', 'OpenFilm', 'file', [{ id: 'elevenlabs/eleven_v4', name: 'ElevenLabs Eleven v4' }]),
       p('elevenlabs', 'ElevenLabs', null, [{ id: 'eleven_v4', name: 'Eleven v4' }]),
       p('cartesia', 'Cartesia', null, [{ id: 'sonic-3.6', name: 'Sonic 3.6' }]),
-      p('inworld', 'Inworld', 'file', [{ id: 'inworld-tts-2', name: 'TTS-2' }]),
+      p('inworld', 'Inworld', 'file', [{ id: 'inworld-tts-2', name: 'TTS-2' }, { id: 'inworld-tts-1', name: 'TTS-1', legacy: true }]),
     ],
     defaults: { tts: { key: 'elevenlabs/eleven_v4', via: 'openfilm', model: 'elevenlabs/eleven_v4', chosen: true } },
   } as unknown as ProvidersState;
@@ -61,4 +61,7 @@ test('a menu lists models by service: the connected first, then every other, tho
   assert.deepEqual(groups.waiting.map((g) => g.id), ['elevenlabs', 'cartesia'], 'not connected: what comes with OpenFilm, then the others (none is only in the Community)');
   assert.deepEqual(shownPickOf(state, 'tts', null), { via: 'openfilm', model: 'elevenlabs/eleven_v4', name: 'ElevenLabs Eleven v4', service: 'OpenFilm' });
   assert.deepEqual(shownPickOf(state, 'tts', { via: 'inworld' }), { via: 'inworld', model: 'inworld-tts-2', name: 'TTS-2', service: 'Inworld' }, 'a service named alone: its first model');
+  /* a model a newer one took the place of: in no menu, and shown where it was picked */
+  assert.deepEqual(groups.connected[1]!.models.map((m) => m.id), ['inworld-tts-2']);
+  assert.equal(shownPickOf(state, 'tts', { via: 'inworld', model: 'inworld-tts-1' })?.name, 'TTS-1');
 });

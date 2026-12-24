@@ -15,6 +15,12 @@
         "video": "動画を置き換え"
       },
       "reveal": "素材に表示",
+      "saveLibrary": "ライブラリに保存",
+      "saveLibraryAdded": "ライブラリに保存しました（{place}）",
+      "saveLibraryEmpty": "ライブラリに保存先のフォルダーがありません。先にライブラリでフォルダーを作成してください",
+      "saveLibraryFailed": "ライブラリに保存できませんでした：{error}",
+      "saveLibraryLoading": "ライブラリのフォルダーを読み込み中…",
+      "saveLibraryUnreadable": "ライブラリのフォルダーを読み込めませんでした。しばらくしてから再試行してください",
       "split": "グリッド分割",
       "splitAuto": "グリッドを自動検出",
       "splitAutoAbout": "画像の中の区切り線に沿って切る",
@@ -712,7 +718,9 @@
       "fromBoard": "キャンバスから参照",
       "mentionAdd": "参考を追加",
       "mentionPictures": "画像",
-      "mentionTitle": "「@」で素材を参照",
+      "mentionTitle": "キャンバスの画像を名前で検索",
+      "renamePicture": "画像の名前を変更",
+      "pictureLimit": "現在のモデルまたはモードでは、これ以上画像を追加できません。",
       "models": {
         "connect": "接続",
         "mine": "あなたのサービス",
@@ -942,7 +950,7 @@
         "place": "場所"
       },
       "manage": "主体ライブラリを管理",
-      "mention": "主体を @",
+      "mention": "@ 画像または被写体",
       "noMatch": "その名前の主体はありません",
       "title": "主体"
     },

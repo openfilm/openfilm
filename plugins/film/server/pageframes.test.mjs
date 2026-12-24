@@ -449,6 +449,33 @@ test('a film whose footage no browser decodes (ProRes) has its picture on its ca
   assert.ok(Math.abs(r - 0x20) < 20 && Math.abs(g - 0x60) < 20 && Math.abs(b - 0xc0) < 20, `the footage's colour: ${r},${g},${b}`);
 });
 
+test('project cards only prepare compatibility copies for the opening, even across projects', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async () => {
+  const source = join(scratch, 'late.mov');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=96x64:rate=10:d=1',
+    '-c:v', 'prores_ks', '-profile:v', '3', source]);
+  const projects = await Promise.all(Array.from({ length: 3 }, async (_, i) => {
+    const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Card ' + i) } })).json();
+    writeFileSync(join(project.path, 'late.mov'), readFileSync(source));
+    writeFileSync(join(project.path, 'card.html'), '<body style="background:green"><script>window.film={duration:4,frame(){}}</script>');
+    writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+      { id: 'cover', src: 'card.html', time: [0, 4] }, { id: 'late', src: 'late.mov', at: 4, time: [0, 1] },
+    ] }] }));
+    return project;
+  }));
+  const copies = (p) => {
+    const dir = join(p.path, '.openfilm', 'cache', 'seek');
+    return existsSync(dir) ? readdirSync(dir).filter(name => /\.(mp4|webm)$/.test(name)) : [];
+  };
+  await Promise.all(projects.map(p => firstPosterOf(p.id)));
+  for (const p of projects) assert.deepEqual(copies(p), [], 'a card must not transcode later footage');
+  const frame = await api(`/api/projects/${projects[0].id}/media?what=frame&path=film.html&ms=4400&w=480`);
+  assert.equal(frame.status, 200);
+  const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { input: Buffer.from(await frame.arrayBuffer()) });
+  assert.ok(rgb[0] > 190 && rgb[1] < 80, 'the requested late frame uses the playable copy');
+  assert.equal(copies(projects[0]).length, 1);
+  assert.equal(copies(projects[1]).length, 0);
+});
+
 test('a nested film with an offline timed soundtrack still draws previews without relaxing the sound check', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Offline sound') } })).json();
   const folder = join(project.path, 'parts', 'intro');

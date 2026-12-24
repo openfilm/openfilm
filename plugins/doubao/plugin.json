@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "doubao",
-  "description": "ByteDance's Doubao Speech on Volcano Engine: transcription, TTS 2.0 and voice cloning. Use a Speech API key; each product needs access in the service console.",
+  "description": "ByteDance's Doubao Speech on Volcano Engine: transcription, voice-over with TTS 3.0, dialogues of two voices and voice cloning. Use a Speech API key; each product needs access in the service console.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -20,11 +20,11 @@
         "es": "Doubao"
       },
       "summary": {
-        "en": "ByteDance's Doubao Speech on Volcano Engine: transcription, TTS 2.0 and voice cloning. Use a Speech API key; each product needs access in the service console.",
-        "zh-CN": "火山引擎上的豆包语音：语音识别、语音合成 2.0 和声音复刻。使用 Speech API Key，并在服务控制台开通对应产品。",
-        "ja": "Volcano Engine 上の ByteDance の Doubao 音声モデル：正確な書き起こし。中国語で特に強みがあります。",
-        "ko": "Volcano Engine의 ByteDance Doubao 음성 모델: 정확한 받아쓰기, 특히 중국어에 강합니다.",
-        "es": "Los modelos de voz Doubao de ByteDance en Volcano Engine: transcripción precisa, sobre todo en chino."
+        "en": "ByteDance's Doubao Speech on Volcano Engine: transcription, voice-over with TTS 3.0, dialogues of two voices and voice cloning. Use a Speech API key; each product needs access in the service console.",
+        "zh-CN": "火山引擎上的豆包语音：语音识别、语音合成 3.0、双人对话和声音复刻。使用 Speech API Key，并在服务控制台开通对应产品。",
+        "ja": "Volcano Engine 上の ByteDance の Doubao 音声：書き起こし、TTS 3.0 のナレーション、2 人の対話、声のクローン。Speech の API キーを使い、サービスコンソールで各機能を有効にします。",
+        "ko": "Volcano Engine의 ByteDance Doubao 음성: 받아쓰기, TTS 3.0 내레이션, 두 목소리의 대화, 음성 복제. Speech API 키를 사용하며, 서비스 콘솔에서 각 기능을 활성화해야 합니다.",
+        "es": "Doubao Speech de ByteDance en Volcano Engine: transcripción, locución con TTS 3.0, diálogos a dos voces y clonación de voz. Usa una clave de API de Speech; cada producto se activa en la consola del servicio."
       },
       "about": "Doubao, with the person's own key",
       "on": false,
@@ -33,15 +33,18 @@
         "verbs": [
           "voice",
           "tts",
-          "sfx",
-          "music",
           "asr"
         ],
         "models": {
           "tts": [
             {
+              "id": "seed-tts-3.0",
+              "name": "Doubao TTS 3.0"
+            },
+            {
               "id": "seed-tts-2.0",
-              "name": "Doubao TTS 2.0"
+              "name": "Doubao TTS 2.0",
+              "legacy": true
             },
             {
               "id": "seed-podcast",
@@ -58,30 +61,19 @@
               "id": "volc.seedasr.auc",
               "name": "Doubao ASR 2.0"
             }
-          ],
-          "sfx": [
-            {
-              "id": "seed-audio-1.0",
-              "name": "Seed-Audio 1.0"
-            }
-          ],
-          "music": [
-            {
-              "id": "seed-audio-1.0",
-              "name": "Seed-Audio 1.0"
-            }
           ]
         },
         "key": {
           "env": "DOUBAO_SPEECH_API_KEY",
           "hosts": [
-            "openspeech.bytedance.com"
+            "openspeech.bytedance.com",
+            "voice.cn-beijing.volces.com"
           ],
           "urls": [
             "OPENFILM_DOUBAO_URL",
             "OPENFILM_DOUBAO_ASR_URL",
-            "OPENFILM_DOUBAO_AUDIO_URL",
             "OPENFILM_DOUBAO_TTS_URL",
+            "OPENFILM_DOUBAO_VOICE_URL",
             "OPENFILM_DOUBAO_PODCAST_URL"
           ]
         },
@@ -149,7 +141,8 @@
         ],
         "samples": [
           "https://lf3-static.bytednsdoc.com/obj/eden-cn/lm_hz_ihsph/ljhwZthlaukjlkulzlp/portal/bigtts/",
-          "https://sf-bpcms.bytepluscdn.com/obj/byteplus-public-aiso/cloud-universal-doc/"
+          "https://sf-bpcms.bytepluscdn.com/obj/byteplus-public-aiso/cloud-universal-doc/",
+          "https://portal.volccdn.com/obj/volcfe/cloud-universal-doc/"
         ],
         "site": "volcengine.com",
         "group": "volcengine"

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "eddie-ai",
+  "description": "Rough cuts with Eddie AI: the agent logs hours of footage and builds a story, with B-roll, captions and music.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/eddie-ai",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 56,
+      "icon": "plug",
+      "title": {
+        "en": "Eddie AI",
+        "zh-CN": "Eddie AI",
+        "ja": "Eddie AI",
+        "ko": "Eddie AI",
+        "es": "Eddie AI"
+      },
+      "summary": {
+        "en": "Rough cuts with Eddie AI: the agent logs hours of footage and builds a story, with B-roll, captions and music.",
+        "zh-CN": "用 Eddie AI 出粗剪：智能体给几个小时的素材做场记，搭出故事，配上 B-roll、字幕和音乐。",
+        "ja": "Eddie AI で粗編集：何時間もの素材をログ付けしてストーリーを組み、B ロール・字幕・音楽を入れます。",
+        "ko": "Eddie AI로 러프 컷: 몇 시간 분량의 촬영본을 로깅해 이야기를 짜고 B롤·자막·음악을 넣습니다.",
+        "es": "Premontajes con Eddie AI: el agente registra horas de material y arma una historia, con planos recurso, subtítulos y música."
+      },
+      "details": {
+        "en": "When to use it: you have hours of interviews or multicam footage to turn into a story.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a 3-minute rough cut about our launch from these interviews\". The agent asks you before it changes anything in Eddie AI.",
+        "zh-CN": "什么时候用：你有几个小时的采访或多机位素材，要剪成一个故事。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用这些采访剪一个 3 分钟、讲发布会的粗剪」。智能体改动 Eddie AI 里的东西前会先问你。",
+        "ja": "使うとき：何時間ものインタビューやマルチカム素材をストーリーにしたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このインタビュー群から、ローンチについての 3 分の粗編集を作って」。Eddie AI の中を変える前には確認されます。",
+        "ko": "언제: 몇 시간 분량의 인터뷰나 멀티캠 촬영본을 이야기로 만들 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 인터뷰들로 출시에 관한 3분짜리 러프 컷을 만들어 줘\". Eddie AI의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes horas de entrevistas o material multicámara para convertir en una historia.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un premontaje de 3 minutos sobre nuestro lanzamiento con estas entrevistas». El agente te pregunta antes de cambiar algo en Eddie AI."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用这些采访剪一个 3 分钟、讲发布会的粗剪",
+            "does": "让 Eddie 给素材做场记，围绕故事搭出粗剪。"
+          },
+          {
+            "say": "给 Eddie 里的粗剪加上 B-roll 和字幕",
+            "does": "在说话的地方铺上 B-roll，再加字幕。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a 3-minute rough cut about our launch from these interviews",
+            "does": "Has Eddie log the footage and build a rough cut around the story."
+          },
+          {
+            "say": "Add B-roll and captions to the rough cut in Eddie",
+            "does": "Lays B-roll over the talking and adds captions."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このインタビュー群から、ローンチについての 3 分の粗編集を作って",
+            "does": "Eddie で素材をログ付けし、ストーリーに沿って粗編集を組みます。"
+          },
+          {
+            "say": "Eddie の粗編集に B ロールと字幕を入れて",
+            "does": "話している部分に B ロールを重ね、字幕を入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 인터뷰들로 출시에 관한 3분짜리 러프 컷을 만들어 줘",
+            "does": "Eddie로 촬영본을 로깅하고 이야기에 맞춰 러프 컷을 짭니다."
+          },
+          {
+            "say": "Eddie의 러프 컷에 B롤과 자막을 넣어 줘",
+            "does": "말하는 부분에 B롤을 깔고 자막을 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un premontaje de 3 minutos sobre nuestro lanzamiento con estas entrevistas",
+            "does": "Hace que Eddie registre el material y arme un premontaje en torno a la historia."
+          },
+          {
+            "say": "Añade planos recurso y subtítulos al premontaje de Eddie",
+            "does": "Pone planos recurso sobre las partes habladas y añade subtítulos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "场记",
+              "text": "A-roll、B-roll 都记好。"
+            },
+            {
+              "icon": "film",
+              "title": "粗剪",
+              "text": "几小时素材搭出故事。"
+            },
+            {
+              "icon": "layers",
+              "title": "B-roll",
+              "text": "说话时铺上画面。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "说的话上屏。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Logging",
+              "text": "A-roll and B-roll, logged."
+            },
+            {
+              "icon": "film",
+              "title": "Rough cut",
+              "text": "A story from hours of footage."
+            },
+            {
+              "icon": "layers",
+              "title": "B-roll",
+              "text": "Cutaways over the talking."
+            },
+            {
+              "icon": "captions",
+              "title": "Captions",
+              "text": "The words on screen."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "ログ付け",
+              "text": "A ロールも B ロールも整理。"
+            },
+            {
+              "icon": "film",
+              "title": "粗編集",
+              "text": "何時間もの素材からストーリーを。"
+            },
+            {
+              "icon": "layers",
+              "title": "B ロール",
+              "text": "話の上に差し込みカット。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "言葉を画面に。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "로깅",
+              "text": "A롤과 B롤을 정리."
+            },
+            {
+              "icon": "film",
+              "title": "러프 컷",
+              "text": "몇 시간 촬영본으로 이야기를."
+            },
+            {
+              "icon": "layers",
+              "title": "B롤",
+              "text": "말 위에 인서트 컷."
+            },
+            {
+              "icon": "captions",
+              "title": "자막",
+              "text": "말을 화면에."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Registro",
+              "text": "Planos principales y recursos, anotados."
+            },
+            {
+              "icon": "film",
+              "title": "Premontaje",
+              "text": "Una historia con horas de material."
+            },
+            {
+              "icon": "layers",
+              "title": "Recursos",
+              "text": "Planos sobre las partes habladas."
+            },
+            {
+              "icon": "captions",
+              "title": "Subtítulos",
+              "text": "Las palabras en pantalla."
+            }
+          ]
+        }
+      },
+      "about": "logs footage and builds and changes edits in the person's Eddie AI projects: rough cuts, B-roll, captions, music (Eddie AI's own MCP server)",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Editors and documentary makers with lots of footage",
+        "zh-CN": "素材很多的剪辑师和纪录片作者",
+        "ja": "素材の多い編集者とドキュメンタリー制作者",
+        "ko": "촬영본이 많은 편집자와 다큐멘터리 제작자",
+        "es": "Montadores y documentalistas con mucho material"
+      },
+      "on": false
+    }
+  }
+}

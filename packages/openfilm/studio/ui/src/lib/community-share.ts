@@ -20,6 +20,8 @@ export interface CommunityProfile {
   pronouns?: string; headline?: string; location?: string; links?: string[]; followers?: number; following?: number;
   /** the background at the top of their page, one OpenFilm draws, by name (lib/profile-backgrounds; none: the one their name picks) */
   banner?: string;
+  /** the names they had before, the newest first: what they shared under one is still listed under it (lib/community-profiles namesOf) */
+  formerNames?: string[];
 }
 /** Someone in a list of followers or of those followed: who they are in a line; whether the person follows them; the person themselves. */
 export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
@@ -59,7 +61,7 @@ export interface Submission {
  * files only they show), each chosen or not.
  */
 export type FilmPart = string;
-export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big' | 'unreadable' | 'render-name' | 'remix-missing' | 'remix-page';
+export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big' | 'unreadable' | 'render-name' | 'remix-missing' | 'remix-outside' | 'remix-page';
 export type { WebLibrary } from './web-libraries';
 type Held = { files: number; bytes: number };
 /** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
@@ -96,6 +98,8 @@ export interface FilmShareable {
   problem?: FilmProblem; file?: string; detail?: string;
 }
 export interface FilmRequest {
+  /** Only the finished playback and poster. In this mode parts must be empty. */
+  videoOnly?: true;
   language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string;
   /** its chapters as the person left them (none: an empty list); what to find it by; what is spoken in it (`none`: no words) */
   chapters?: { title: string; from: number; to: number }[]; tags?: string[]; spoken?: string;
@@ -110,7 +114,7 @@ export interface FilmRequest {
  * A listed film changed in what is written of it alone, with no project (the film library's `community/edit`): its
  * files, its render and what it is played from stay as listed, its poster too unless `poster` gives a new one.
  */
-export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender'>;
+export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender' | 'videoOnly'>;
 /**
  * How far a share is (Studio's community-share.mjs ShareJob): preparing (`doing`: making a film's render, `rendering`
  * 0 to 1; reading its files, `read` of `files`; cutting a film's render for streaming, `encoding` 0 to 1; asking the

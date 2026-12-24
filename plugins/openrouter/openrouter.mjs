@@ -33,14 +33,12 @@ const MODELS = {
     m('bytedance/seedance-2.0-fast', 'Seedance 2.0 Fast'),
     m('bytedance/seedance-2.0-mini', 'Seedance 2.0 Mini'),
     m('bytedance/seedance-2.0', 'Seedance 2.0'),
-    m('bytedance/seedance-2.5', 'Seedance 2.5'),
+    m('bytedance/seedance-2.6', 'Seedance 2.6'),
     m('alibaba/wan-3.0', 'Wan 3.0'),
     m('alibaba/happywan', 'HappyWan'),
     m('minimax/hailuo-3', 'MiniMax Hailuo 3'),
     m('minimax/hailuo-3-max', 'MiniMax Hailuo 3 Max'),
     m('heygen/heygen-video-1', 'HeyGen Video'),
-    m('kwaivgi/kling-v3.0-std', 'Kling 3.0 Standard'),
-    m('kwaivgi/kling-v3.0-pro', 'Kling 3.0 Pro'),
     m('google/gemini-omni-1.2-flash', 'Gemini Omni 1.2 Flash'),
     m('meta/muse-video-2', 'Muse Video 2'),
     m('tbc/mischief-1', 'TBC mischief 1'),
@@ -82,7 +80,8 @@ const VIDEO = {
   'bytedance/seedance-2.0-mini': { name: 'Seedance', seconds: [4, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'], ...SEEDANCE_20_REFERENCES, sizes: ['480p', '720p'] },
   'bytedance/seedance-2.0-fast': { name: 'Seedance', seconds: [4, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'], ...SEEDANCE_20_REFERENCES, sizes: ['480p', '720p'] },
   'bytedance/seedance-2.0': { name: 'Seedance', seconds: [4, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'], ...SEEDANCE_20_REFERENCES, sizes: ['480p', '720p', '1080p', '4K'] },
-  'bytedance/seedance-2.5': { name: 'Seedance', seconds: [4, 30], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 30, voice: 10, clip: 'reference', clips: 10, sizes: ['480p', '720p'] },
+  /* no 480p: 720p and up (its 4K is left out, as Volcengine's own Seedance offers it) */
+  'bytedance/seedance-2.6': { name: 'Seedance', seconds: [4, 30], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 30, voice: 10, clip: 'reference', clips: 10, sizes: ['720p', '1080p'] },
   'alibaba/wan-3.0': { name: 'Wan', seconds: [2, 30], ratios: ['16:9', '4:3', '1:1', '3:4', '9:16'], ...WAN_30_REFERENCES, sizes: ['480p', '720p', '1080p'] },
   /* text, a first frame, a last frame or both, or up to 50 pictures, 10 clips and 10 recordings to follow: each clip
      2 to 45 s, 45 s of them in all (Alibaba's HappyWan API reference) */
@@ -95,8 +94,6 @@ const VIDEO = {
     frames: 'first', refs: 9, referenceInputSeconds: 15,
     clip: 'reference', clips: 3, voice: 3, voiceNeedsVisual: true, sizes: ['480p', '768p', '1080p', '2K'], resolution: '768p', audio: false,
   },
-  'kwaivgi/kling-v3.0-std': { name: 'Kling', seconds: [3, 15], ratios: ['16:9', '9:16', '1:1'], refs: 0, sizes: ['720p'] },
-  'kwaivgi/kling-v3.0-pro': { name: 'Kling', seconds: [3, 15], ratios: ['16:9', '9:16', '1:1'], refs: 0, sizes: ['720p'] },
   'google/gemini-omni-1.2-flash': { name: 'Gemini Omni', seconds: [3, 15], framed: 10, ratios: ['16:9', '9:16'], refs: 6, clip: 'edit', inline: true, sizes: ['360p', '720p', '1080p', '4K'] },
   /* with sound, always: from a prompt and up to 20 pictures (a first frame among them: it takes no frames), 5 clips to
      edit, restyle or follow the camera of (each 4 s at least, 30 s in all) and 5 recordings (Meta's Muse Video docs) */
@@ -175,7 +172,7 @@ const definition = {
   async run(verb, args, ctx) {
     if (verb === 'image') return picture(args, ctx);
     if (verb === 'video' && text(args.audio)) {
-      throw new Error('--audio: a clip whose lips follow a recording word for word is fal\'s (OmniHuman, Kling Avatar): use fal for it. Here a person speaks the words written in the prompt in quotes, with its own sound, and --voice gives a recording of whose voice it is.');
+      throw new Error('--audio: a clip whose lips follow a recording word for word is fal\'s (OmniHuman, Kling Avatar), with your own fal key. Here a person speaks the words written in the prompt in quotes, with its own sound, and --voice gives a recording of whose voice it is.');
     }
     if (verb === 'video') return video(args, ctx);
     throw new Error(`${NAME} does not do ${verb}.`);

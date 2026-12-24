@@ -81,13 +81,27 @@ export interface ModelConnectionFailure {
   partial: boolean;
 }
 
-export type LocalAgentFailure = { ok: false; error: string; balance?: Balance; modelConnection?: ModelConnectionFailure };
+export interface LocalStall {
+  phase: 'stopping' | 'stopped';
+  /** ACP step that did not answer (session/prompt), for the on-demand detail. */
+  step: string;
+  waitedMs: number;
+  timeoutMs: number;
+  agentLabel?: string;
+  /** Project-relative path from the shell, after it records the timeout. */
+  log?: string;
+  /** The person forced the session closed during the grace period. */
+  manualStopped?: boolean;
+}
+
+export type LocalAgentFailure = { ok: false; error: string; code?: string; balance?: Balance; modelConnection?: ModelConnectionFailure; stall?: LocalStall; sessionClosed?: boolean };
 
 /** session/update as is (ACP's SessionUpdate); the UI picks what to draw by `sessionUpdate`. */
 export type LocalAgentEvent =
   | { key: string; kind: 'update'; update: { sessionUpdate: string } & Record<string, unknown> }
   | { key: string; kind: 'permission'; requestId: string; params: { toolCall?: { title?: string }; options: Array<{ optionId: string; name: string; kind: string }> } }
   | { key: string; kind: 'question'; requestId: string; message: string; toolCallId: string | null; questions: LocalAgentQuestion[] }
+  | { key: string; kind: 'stalled'; step: string; waitedMs: number; timeoutMs: number; agentLabel?: string }
   | { key: string; kind: 'exit'; code: number | null; stderr: string }
   /* the turn settled — also said on the channel, for a page that was reloaded while it ran */
   | ({ key: string; kind: 'done'; turnId: string; sessionClosed?: boolean }
@@ -143,7 +157,7 @@ export interface LocalAgentQuestion {
 }
 
 /** An answer: the option picked, or the text written. */
-export type LocalAgentAnswer = { label: string } | { text: string };
+export type LocalAgentAnswer = { label: string; index?: number } | { text: string };
 
 export interface DesktopBridge {
   /** The shell's version, to spot an old shell when debugging. */

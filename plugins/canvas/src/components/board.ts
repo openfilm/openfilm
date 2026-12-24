@@ -6,7 +6,8 @@
 import React from 'react';
 import type { Edge, Node } from '@xyflow/react';
 import type { RedrawStart } from './redraw';
-import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '../lib/canvas';
+import type { PictureSource } from '../lib/picture-mentions';
+import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, wireSources, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '../lib/canvas';
 import type { CatalogModel, MediaSources, Pays, ProjectFile as WorkspaceResource, ProvidersState, Way } from 'openfilm/studio';
 import { keyOf, makerName, madeWithOf, modelsOf, resolvePick, wayOf } from 'openfilm/studio';
 import { pendingCanvasMedia } from '../lib/canvas-media-recovery';
@@ -22,7 +23,7 @@ export type FileData = { path: string; title?: string; by?: CanvasNode['by']; up
 /** `versions`: its earlier words, the ones its agent's writing took the place of (oldest first) */
 export type NoteData = { text: string; title?: string; color?: GroupColor; versions?: string[]; by?: CanvasNode['by'] };
 export type FrameData = { label: string; color: GroupColor };
-export type MakeData = Pick<CanvasNode, 'prompt' | 'via' | 'model' | 'opts' | 'preset' | 'versions' | 'path' | 'made' | 'by' | 'title'> & { make: MakeKind };
+export type MakeData = Pick<CanvasNode, 'prompt' | 'pictureRefs' | 'via' | 'model' | 'opts' | 'preset' | 'versions' | 'path' | 'made' | 'by' | 'title'> & { make: MakeKind };
 export type CutData = { by?: CanvasNode['by'] };
 export type FileNode = Node<FileData, 'file'>;
 export type NoteNode = Node<NoteData, 'note'>;
@@ -124,6 +125,30 @@ export function boxOf(node: BoardNode, byId: ReadonlyMap<string, BoardNode>): { 
  * A group is held by its title bar. The board handles marquee selection of whole groups separately from their cards.
  */
 export const GROUP_HELD = { selectable: false, dragHandle: '.cv-group-head' } as const;
+
+/** Dropping a card's centre inside or outside a frame changes membership without moving it on screen.
+ * Moving a whole frame never reassigns its children or makes its downstream target an input to itself. */
+export function regroupCards(list: BoardNode[], moved: readonly BoardNode[], edges: readonly Edge[]): BoardNode[] {
+  const frames = list.filter((n) => n.type === 'frame').sort((a, b) => (b.zIndex ?? -1) - (a.zIndex ?? -1));
+  if (!frames.length) return list;
+  const byId = new Map(list.map((n) => [n.id, n]));
+  const ids = new Set(moved.map((n) => n.id));
+  const changed = list.map((node) => {
+    if (node.type === 'frame' || !ids.has(node.id) || (node.parentId && ids.has(node.parentId))) return node;
+    const box = boxOf(node, byId);
+    const parent = frames.find((frame) => {
+      const { x, y, w, h } = boxOf(frame, byId);
+      const dx = box.x + box.w / 2 - x, dy = box.y + box.h / 2 - y;
+      return dx >= 0 && dy >= 0 && dx <= w && dy <= h && !edges.some((e) => e.source === frame.id && e.target === node.id);
+    });
+    if (parent?.id === node.parentId) return node;
+    const { parentId: _old, ...rest } = node;
+    return { ...rest, ...(parent ? { parentId: parent.id } : {}),
+      position: { x: box.x - (parent?.position.x ?? 0), y: box.y - (parent?.position.y ?? 0) } } as BoardNode;
+  });
+  // React Flow requires parents to precede their children.
+  return [...changed.filter((n) => n.type === 'frame'), ...changed.filter((n) => n.type !== 'frame')];
+}
 
 /** the room in a group round what is in it, and at its top under its name */
 const GROUP_ROOM = 32;
@@ -390,14 +415,11 @@ export interface InputView { edge: string; from: string; text?: string; path?: s
 
 /** What is wired into `id`, in its wires' order (then as they were drawn), with the wire each comes by. */
 export function inputViews(nodes: readonly BoardNode[], edges: readonly Edge[], id: string, mediaOf: MediaOf): InputView[] {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const rank = (e: Edge) => (typeof e.data?.order === 'number' ? e.data.order : Infinity);
-  return edges.map((e, i) => ({ e, i })).filter(({ e }) => e.target === id).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i).flatMap(({ e }): InputView[] => {
-    const n = byId.get(e.source);
-    if (!n) return [];
-    if (n.type === 'note') return [{ edge: e.id, from: n.id, text: n.data.text.trim() }];
-    if (n.type === 'file') { const media = mediaOf(n.data.path); return [{ edge: e.id, from: n.id, path: n.data.path, ...(media ? { media } : {}) }]; }
-    if (n.type === 'make') return [{ edge: e.id, from: n.id, ...(n.data.path ? { path: n.data.path, media: MAKE_MEDIA[n.data.make] } : {}) }];
+  return wireSources(fromFlow(nodes, edges), id).flatMap(({ edge, node: n }): InputView[] => {
+    const via = { edge: edge.id, from: n.id };
+    if (n.text != null) return [{ ...via, text: n.text.trim() }];
+    if (n.make) return [{ ...via, ...(n.path ? { path: n.path, media: MAKE_MEDIA[n.make] } : {}) }];
+    if (n.path) { const media = mediaOf(n.path); return [{ ...via, path: n.path, ...(media ? { media } : {}) }]; }
     return [];
   });
 }
@@ -472,6 +494,8 @@ export interface Board {
   inputs: (id: string) => InputView[];
   /** a node's name as its name row shows it ("Picture 1", "Picture 1_Expand") */
   nameOf: (id: string) => string;
+  /** Image cards in this board with a usable current file, excluding the card being edited. */
+  picturesOnBoard: (id: string) => PictureSource[];
   /** what goes into a node put in this order (its wires, by id): the first is the first reference */
   reorderInputs: (id: string, edges: readonly string[]) => void;
   unwire: (edge: string) => void;

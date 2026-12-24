@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "feishu",
+  "description": "Docs and chats in Feishu: the agent reads your scripts and briefs, writes documents and finds what was said in your groups.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/feishu",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 67,
+      "icon": "plug",
+      "title": {
+        "en": "Feishu",
+        "zh-CN": "飞书",
+        "ja": "Feishu",
+        "ko": "Feishu",
+        "es": "Feishu"
+      },
+      "summary": {
+        "en": "Docs and chats in Feishu: the agent reads your scripts and briefs, writes documents and finds what was said in your groups.",
+        "zh-CN": "飞书文档和群聊：智能体读你的脚本和需求，写文档，在群里找大家说过的话。",
+        "ja": "Feishu のドキュメントとチャット：台本や依頼を読み、ドキュメントを書き、グループでの発言を探します。",
+        "ko": "Feishu의 문서와 채팅: 대본과 브리프를 읽고 문서를 쓰고 그룹에서 오간 말을 찾습니다.",
+        "es": "Documentos y chats en Feishu: el agente lee tus guiones e instrucciones, escribe documentos y encuentra lo que se dijo en tus grupos."
+      },
+      "details": {
+        "en": "When to use it: your team works in Feishu docs and chats.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a film from the launch script in our Feishu docs\". The agent asks you before it changes anything in Feishu.",
+        "zh-CN": "什么时候用：你的团队在飞书里写文档、聊工作。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把飞书里那份新品发布的脚本拿来做成片子」。智能体改动飞书里的东西前会先问你。",
+        "ja": "使うとき：チームが Feishu のドキュメントとチャットで仕事をしているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Feishu にある新製品発表の台本から映像を作って」。Feishu の中を変える前には確認されます。",
+        "ko": "언제: 팀이 Feishu 문서와 채팅으로 일할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Feishu에 있는 신제품 발표 대본으로 영상을 만들어 줘\". Feishu의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu equipo trabaja con documentos y chats de Feishu.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una película con el guion del lanzamiento que está en Feishu». El agente te pregunta antes de cambiar algo en Feishu."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把飞书里那份新品发布的脚本拿来做成片子",
+            "does": "找到文档，读脚本，照着开始做片。"
+          },
+          {
+            "say": "在项目群里找客户对第二版的意见，列成修改清单",
+            "does": "搜群消息，把意见整理成修改清单。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a film from the launch script in our Feishu docs",
+            "does": "Finds the document, reads the script and starts the film from it."
+          },
+          {
+            "say": "Find the client's feedback on version two in the project group and list the changes",
+            "does": "Searches the group's messages and writes the feedback as an edit list."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Feishu にある新製品発表の台本から映像を作って",
+            "does": "ドキュメントを見つけて台本を読み、それをもとに作り始めます。"
+          },
+          {
+            "say": "プロジェクトのグループで第 2 版へのクライアントの意見を探して、修正リストにして",
+            "does": "グループのメッセージを検索し、意見を修正リストにまとめます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Feishu에 있는 신제품 발표 대본으로 영상을 만들어 줘",
+            "does": "문서를 찾아 대본을 읽고 그대로 만들기 시작합니다."
+          },
+          {
+            "say": "프로젝트 그룹에서 2차본에 대한 고객 의견을 찾아 수정 목록으로 정리해 줘",
+            "does": "그룹 메시지를 검색해 의견을 수정 목록으로 씁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz una película con el guion del lanzamiento que está en Feishu",
+            "does": "Encuentra el documento, lee el guion y empieza la película con él."
+          },
+          {
+            "say": "Busca en el grupo del proyecto los comentarios del cliente sobre la versión dos y haz la lista de cambios",
+            "does": "Busca en los mensajes del grupo y escribe los comentarios como lista de cambios."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "文档",
+              "text": "读文档，也写文档。"
+            },
+            {
+              "icon": "search",
+              "title": "搜索",
+              "text": "找文档和人。"
+            },
+            {
+              "icon": "message",
+              "title": "群聊",
+              "text": "读群里说过的话。"
+            },
+            {
+              "icon": "list",
+              "title": "评论",
+              "text": "读评论，也加评论。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Documents",
+              "text": "Reads and writes docs."
+            },
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "Finds docs and people."
+            },
+            {
+              "icon": "message",
+              "title": "Chats",
+              "text": "Reads what groups said."
+            },
+            {
+              "icon": "list",
+              "title": "Comments",
+              "text": "Reads and adds comments."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "ドキュメント",
+              "text": "読んで、書く。"
+            },
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "ドキュメントと人を探す。"
+            },
+            {
+              "icon": "message",
+              "title": "チャット",
+              "text": "グループの発言を読む。"
+            },
+            {
+              "icon": "list",
+              "title": "コメント",
+              "text": "読んで、追加する。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "문서",
+              "text": "읽고 씁니다."
+            },
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "문서와 사람 찾기."
+            },
+            {
+              "icon": "message",
+              "title": "채팅",
+              "text": "그룹에서 한 말을 읽습니다."
+            },
+            {
+              "icon": "list",
+              "title": "댓글",
+              "text": "읽고 남깁니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Documentos",
+              "text": "Lee y escribe documentos."
+            },
+            {
+              "icon": "search",
+              "title": "Busca",
+              "text": "Documentos y personas."
+            },
+            {
+              "icon": "message",
+              "title": "Chats",
+              "text": "Lee lo dicho en los grupos."
+            },
+            {
+              "icon": "list",
+              "title": "Comentarios",
+              "text": "Los lee y añade."
+            }
+          ]
+        }
+      },
+      "about": "searches, reads, writes and comments on the person's Feishu documents, and reads (never sends) their group messages (Feishu's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who work in Feishu",
+        "zh-CN": "在飞书里办公的团队",
+        "ja": "Feishu で仕事をするチーム",
+        "ko": "Feishu로 일하는 팀",
+        "es": "Equipos que trabajan en Feishu"
+      },
+      "on": false
+    }
+  }
+}

@@ -6,7 +6,7 @@
  * brings, named by that `plugin`:
  *
  * - `cut.inspector.add({ plugin, id, title, when, Section })`: a tab of the inspector while clips are in hand (a
- *   grading plugin's Color);
+ *   grading plugin's Color), or with `scope: 'film'`, even without a selection;
  * - `cut.lanes.add({ plugin, id, height, when, Head, Body })`: rows under the track of the one clip in hand, their
  *   heads under the track's head and their bodies along the clip (a motion plugin's keyframes);
  * - a view of Cut (its manifest's `view: "cut"`) lays out blocks of its own beside Cut's (`cut:viewer`,
@@ -25,7 +25,7 @@
  */
 import * as React from 'react';
 import { isName, isUid } from 'openfilm/studio';
-import { type FilmValue } from '@openfilm/film/page';
+import type { FilmValue } from '@openfilm/film/page';
 
 /** A clip in hand, as a plugin sees it. */
 export interface CutClip {
@@ -39,15 +39,35 @@ export interface CutClip {
   endMs: number;
 }
 
+/** A sound on the timeline, including a video's own. Muted clips stay in the list so the user can see why they are silent. */
+export interface CutAudioClip extends CutClip {
+  kind: 'video' | 'sound';
+  title: string;
+  role: 'voice' | 'music' | 'sfx' | 'footage';
+  /** Lower edge of the source range in milliseconds, source seconds per film second and direction. */
+  inMs: number;
+  speed: number;
+  reverse: boolean;
+  /** From 1, as film.html counts sounds in a file. */
+  stream: number;
+  /** Linear gain before the clip's volume keys and fades. */
+  volume: number;
+  muted: boolean;
+  locked: boolean;
+}
+
 /** What Cut has now, for a plugin to read. The same object until something in it changes. */
 export interface CutState {
   projectId: string;
   /** The clips in hand, in the timeline's order. */
   clips: readonly CutClip[];
+  /** All placed audio and video sounds in this timeline, independent of the selection. */
+  audio: readonly CutAudioClip[];
   /** The film as it reads now (film.html's value), read only; null while it does not read. */
   film: FilmValue | null;
   /** The playhead, ms. */
   timeMs: number;
+  playing: boolean;
   /** The film's frame rate: a keyframe moved or set lands on its frames. */
   fps: number;
 }
@@ -88,9 +108,17 @@ interface Added { plugin: string; id: string }
 /** A tab of the inspector a plugin adds: shown while clips are in hand that it is for (`when`). */
 export interface InspectorSection extends Added {
   title: CutWords;
+  /** The whole film: offered alongside the first category even without a selection. Mounted only while shown. */
+  scope?: 'film';
   /** Whether it is for the clips in hand (without: any). */
   when?: (clips: readonly CutClip[]) => boolean;
   Section: React.ComponentType<{ cut: CutState }>;
+}
+
+/** Clip tabs require a selection, while a film tab's predicate also sees the empty selection. */
+export function showSection(section: InspectorSection, clips: readonly CutClip[]): boolean {
+  if (!clips.length && section.scope !== 'film') return false;
+  try { return section.when ? section.when(clips) : true; } catch { return false; }
 }
 
 /** Rows a plugin adds under the track of the one clip in hand. */
@@ -149,6 +177,9 @@ const component = (v: unknown) => typeof v === 'function' || (typeof v === 'obje
 let current: CutState | null = null;
 const changed = listeners();
 let editing: ((changes: readonly CutChange[], files?: readonly CutFile[]) => Promise<string | null>) | null = null;
+let previewingAudio: ((changes: readonly CutChange[] | null) => void) | null = null;
+let playing: ((ms?: number) => void) | null = null;
+let pausing: (() => void) | null = null;
 let seeking: ((ms: number) => void) | null = null;
 let previewing: ((clip: string, draft: CutDraft | null) => void) | null = null;
 
@@ -180,6 +211,13 @@ export const cut = {
     if (typeof clip !== 'string' || (draft !== null && (typeof draft?.style !== 'string' || filesWrong(draft.files)))) return;
     previewing?.(clip, draft);
   },
+  /** Audition a set of clip volume, volumeKeys and voiceClean changes. Replaces the previous draft. Null restores the film. */
+  previewAudio: (changes: readonly CutChange[] | null): void => {
+    if (changes === null || Array.isArray(changes)) previewingAudio?.(changes);
+  },
+  /** Play the current timeline from the playhead or a specified film millisecond. */
+  play: (ms?: number): void => { if (ms === undefined || Number.isFinite(ms)) playing?.(ms); },
+  pause: (): void => { pausing?.(); },
   /** Move the playhead, ms. */
   seek: (ms: number): void => { seeking?.(ms); },
   inspector: registry<InspectorSection>((s) => (!component(s.Section) ? 'its Section is no component' : !s.title ? 'it has no title' : null)),
@@ -203,11 +241,18 @@ export function publishCut(state: CutState | null, does: {
   edit: (changes: readonly CutChange[], files?: readonly CutFile[]) => Promise<string | null>;
   seek: (ms: number) => void;
   preview?: (clip: string, draft: CutDraft | null) => void;
+  previewAudio?: (changes: readonly CutChange[] | null) => void;
+  play?: (ms?: number) => void;
+  pause?: () => void;
 } | null): void {
   editing = does?.edit ?? null;
   seeking = does?.seek ?? null;
   previewing = does?.preview ?? null;
+  previewingAudio = does?.previewAudio ?? null;
+  playing = does?.play ?? null;
+  pausing = does?.pause ?? null;
   const same = state && current && state.projectId === current.projectId && state.film === current.film && state.timeMs === current.timeMs && state.fps === current.fps
+    && state.playing === current.playing && state.audio === current.audio
     && state.clips.length === current.clips.length && state.clips.every((c, i) => {
       const was = current!.clips[i]!;
       return c.id === was.id && c.kind === was.kind && c.src === was.src && c.startMs === was.startMs && c.endMs === was.endMs;

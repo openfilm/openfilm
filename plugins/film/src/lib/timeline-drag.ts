@@ -24,6 +24,8 @@ export function dragLifted(mode: DragMode, dx: number, dy: number): boolean {
 
 /** Snap reach, in screen pixels (converted to ms with the current zoom). */
 export const SNAP_THRESHOLD_PX = 8;
+/** Moving or dropping a whole clip has more reach than trimming an edge or aiming the playhead. */
+export const MOVE_SNAP_PX = 12;
 
 /** The shortest a clip can be. A zero-length clip cannot be seen, and usually means a negative number got written. */
 export const MIN_BLOCK_MS = 100;
@@ -39,9 +41,10 @@ export function snapMs(
   ms: number,
   targets: readonly SnapTarget[],
   pxPerMs: number,
+  reachPx = SNAP_THRESHOLD_PX,
 ): { ms: number; target: SnapTarget | null } {
   if (!(pxPerMs > 0)) return { ms, target: null };
-  const withinMs = SNAP_THRESHOLD_PX / pxPerMs;
+  const withinMs = reachPx / pxPerMs;
   let best: SnapTarget | null = null;
   let bestDist = Infinity;
   for (const t of targets) {
@@ -72,16 +75,18 @@ export function dragCompanions(id: string, selected: readonly string[]): string[
 /** A text clip on the timeline: a caption's cue, or a text of the library (its words shown on its block). */
 export const isTextBlock = (b: Pick<TimelineBlock, 'kind' | 'words'>): boolean => b.kind === 'caption' || b.words != null;
 
-/**
- * The selected text clips a text clip's edge takes along (#674): each trimmed at the same edge by the same amount,
- * keeping where they are to each other. None when the clip held is not text or not in the selection; the selection's
- * clips that are not text stay as they are.
- */
-export function textTrimCompanions(id: string, selected: readonly string[], blocks: readonly TimelineBlock[]): TimelineBlock[] {
+/** Resize selected media together. Keep text and captions separate so a music trim cannot move subtitles. */
+export function trimCompanions(id: string, selected: readonly string[], blocks: readonly TimelineBlock[]): TimelineBlock[] {
   const held = blocks.find((b) => b.id === id);
-  if (!held || !isTextBlock(held)) return [];
+  if (!held || !selected.includes(id)) return [];
   const others = new Set(dragCompanions(id, selected));
-  return blocks.filter((b) => others.has(b.id) && isTextBlock(b));
+  const text = isTextBlock(held);
+  return blocks.filter((b) => others.has(b.id) && isTextBlock(b) === text);
+}
+
+/** Existing callers that trim only captions and library text. */
+export function textTrimCompanions(id: string, selected: readonly string[], blocks: readonly TimelineBlock[]): TimelineBlock[] {
+  return trimCompanions(id, selected, blocks).filter(isTextBlock);
 }
 
 /**
@@ -227,8 +232,8 @@ export function applyDrag(
   if (mode === 'move') {
     const rawStart = block.startMs + deltaMs;
     const rawEnd = block.endMs + deltaMs;
-    const head = snapMs(rawStart, targets, pxPerMs);
-    const tail = snapMs(rawEnd, targets, pxPerMs);
+    const head = snapMs(rawStart, targets, pxPerMs, MOVE_SNAP_PX);
+    const tail = snapMs(rawEnd, targets, pxPerMs, MOVE_SNAP_PX);
     const headDist = head.target ? Math.abs(rawStart - head.ms) : Infinity;
     const tailDist = tail.target ? Math.abs(rawEnd - tail.ms) : Infinity;
     let shift = snapToFrame(rawStart) - block.startMs;

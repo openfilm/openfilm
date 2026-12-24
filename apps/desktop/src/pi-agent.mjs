@@ -29,7 +29,7 @@
  *
  * Pi encodes each picture once, as it enters (attached, read, or a tool's), at most the model's limit (pi-config.mjs
  * PICTURE_LIMIT, Pi's own setting for a model). Pictures then stay unchanged until a request reaches its size/count
- * limit, then a batch of the oldest is left out with room for more (Claude Code's strategy, pi-config.mjs). Pi's custom
+ * limit, then a batch of the oldest is left out with room for more (pi-config.mjs fitImages). Pi's custom
  * session entries remember the omissions, including across restoration and compaction. A service refusing a request
  * as too large (HTTP 413, a proxy's page included) is tried again once with half of those pictures, as Pi tries a
  * busy one; that half stays the conversation's limit. A request with no pictures in it is not tried again: its own
@@ -250,8 +250,7 @@ async function open(client, cwd, resumeId) {
       } },
       /* What the person changed in the project since the agent last had it (Studio's note: their edits, those that stood
          over a write of its, what Studio wrote by itself), in the result of the step it came after, so the model has it
-         before its next step: as Claude Code puts a note of a file changed on disk since it was read in its next request
-         (its edited_text_file), which tells it to take the change as it is. Told only once it is in a result: a step
+         before its next step and takes the change as it is. Told only once it is in a result: a step
          that printed it cut (an `openfilm` command's output through tail or grep) once left an agent working against
          the person's edits for fifteen requests. Asking costs a local request a step, and nothing in the context while
          nobody changes anything. */

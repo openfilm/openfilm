@@ -9,13 +9,14 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, sharedTexture, shell } from 'electron';
+import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, sharedTexture, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfilm/problems';
 import { engineFeatures, engineSwitches } from 'openfilm/engine';
+import { libraryDefault } from 'openfilm/kernel/locations';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 import { childEnvironment, lastPathSource, loginShellEnvironment, regQuery } from './environment.mjs';
@@ -28,29 +29,34 @@ import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, wri
 import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer } from './page-presentation.mjs';
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
-import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
+import { PAGE_FAILURE_WORDS, RECOVERY_WORDS } from './i18n/page-failure.mjs';
+import { watchRenderer } from './renderer-recovery.mjs';
 import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
 import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
+import { firstMessageOf } from './first-message.mjs';
 import { navigationSessions } from './session-navigation.mjs';
+import { configureRepositoryProxy, repositoryProxy, testRepositoryProxy } from './repository-proxy.mjs';
+import { createChatDrafts } from './chat-drafts.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
 import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
+import { createDoubaoSignIn } from './doubao-sign-in.mjs';
 import { createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createAgentCatalogs } from './agent-catalogs.mjs';
 import { createAgentUpdates } from './agent-updates.mjs';
-import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent } from './agents.mjs';
+import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent, stopTree } from './agents.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
 import { stepAside } from './update-launch.mjs';
-import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath } from './ffmpeg-runtime.mjs';
+import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath, probeFfmpeg } from './ffmpeg-runtime.mjs';
 import { PATH_SEP } from './environment.mjs';
 import { firstWindowsApps } from './windows-apps.mjs';
 import { createTabs, projectGone } from './tabs.mjs';
@@ -93,6 +99,11 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 /* Some Windows networks/drivers fail Chromium's HTTP/3 requests in the main process. Use TCP for downloads
    and update checks as well as the window's requests, before any network session is created. */
 app.commandLine.appendSwitch('disable-quic');
+/* Chromium keeps six connections to one place, for all the windows and tabs of the app together. Everything the app
+   shows is asked of its own Studio, and what Studio must ask the outside for first (the Community, the account, what
+   the services offer) holds its connection until the outside answers: with a cloud slow to answer, a few of those kept
+   the pictures of this computer waiting for seconds. Studio on this computer takes as many as are asked for. */
+app.commandLine.appendSwitch('ignore-connections-limit', '127.0.0.1');
 
 /* each flavour its own name, data folder and single-instance lock (flavor.mjs) */
 app.setName(PRODUCT_NAME);
@@ -184,6 +195,11 @@ const activeView = () => views.get(pagePresentation?.currentId() ?? tabs?.active
    and Windows showed a black window until the app was restarted (#676). The agents' turns go on in this process. */
 /** When each page's renderer was last restarted. @type {WeakMap<WebContentsView, number>} */
 const restartedAt = new WeakMap();
+const recoveries = new WeakMap();
+// A background tab can outlive its discarded renderer. Closing the tab ends its recovery session.
+const pausedPreviews = new WeakSet();
+const previewOwner = (contents) => tabs?.get(tabOf(contents)) ?? contents;
+const recovering = (v) => recoveries.get(v)?.blocked() ?? false;
 /** A page in front not responding is restarted after this, and again only once this has gone by. */
 const HUNG_MS = 10_000, RESTART_AGAIN_MS = 5 * 60_000;
 /** The page's renderer ended, and its page loaded anew in another (render-process-gone does). `asked`: by the person,
@@ -191,7 +207,7 @@ const HUNG_MS = 10_000, RESTART_AGAIN_MS = 5 * 60_000;
  * whether it was. @param {WebContentsView} v @param {{ why: string, asked?: boolean, say?: (line: string) => void }} options */
 function restartPage(v, { why, asked = false, say = timedLog }) {
   const contents = v.webContents;
-  if (contents.isDestroyed()) return false;
+  if (contents.isDestroyed() || recovering(v)) return false;
   const since = Date.now() - (restartedAt.get(v) ?? -Infinity);
   if (!asked && since < RESTART_AGAIN_MS) {
     say(`page: ${why}; left as it is, its renderer restarted ${Math.round(since / 1000)} s ago\n`);
@@ -200,6 +216,7 @@ function restartPage(v, { why, asked = false, say = timedLog }) {
   restartedAt.set(v, Date.now());
   unresponsivePages.delete(v);
   say(`page: ${why}; its renderer restarted\n`);
+  recoveries.get(v)?.expectRestart();
   contents.forcefullyCrashRenderer();
   return true;
 }
@@ -208,7 +225,7 @@ function reloadPage(v) {
   if (!v || v.webContents.isDestroyed()) return;
   if (unresponsivePages.has(v)) { restartPage(v, { why: 'reloaded by hand while not responding', asked: true }); return; }
   timedLog('page: reloaded by hand\n');
-  v.webContents.reload();
+  recoveries.get(v)?.retry();
 }
 /** Ctrl+Shift+R (Cmd on a Mac) is Reload's, taken before the page has it: on Windows a menu has only the keys its page
  * leaves, and one that hangs leaves none. @param {WebContentsView} v */
@@ -231,15 +248,18 @@ function watchHang(v, shown) {
       if (unresponsivePages.has(v) && !v.webContents.isDestroyed() && shown()) restartPage(v, { why: `not responding ${HUNG_MS / 1000} s on` });
     }, HUNG_MS));
   });
-  v.webContents.on('responsive', () => {
+  const clear = () => {
     unresponsivePages.delete(v);
     clearTimeout(hung.get(v));
     hung.delete(v);
-  });
+  };
+  v.webContents.on('responsive', clear);
+  v.webContents.on('render-process-gone', clear);
+  v.webContents.once('destroyed', clear);
 }
 /** something every page is told (the theme, an update, the agents…), the editors' own windows' too */
 const broadcast = (channel, value) => {
-  for (const v of [...views.values(), ...[...benchPages.values()].map((b) => b.view)]) if (!v.webContents.isDestroyed()) v.webContents.send(channel, value);
+  for (const v of [...views.values(), ...[...benchPages.values()].map((b) => b.view)]) if (!v.webContents.isDestroyed() && !v.webContents.isCrashed()) v.webContents.send(channel, value);
 };
 /** the tab whose page this is, or null */
 const tabOf = (contents) => { for (const [id, v] of views) if (v.webContents === contents) return id; return null; };
@@ -346,10 +366,11 @@ const mainPageInFront = (id) => Boolean(win) && !win.isDestroyed() && win.isVisi
 const checkMainPage = (v, id, say) => {
   // A Windows view can keep its previous surface even when the renderer is answering, its picture checked or not (#676):
   // it is given a new one each time it is raised or changes its conversation, and again when it shows nothing.
+  if (recovering(v)) return;
   if (windows) resurface(v);
   return keepPaintedOnce(v.webContents, {
     readySelector: '#root > *',
-    visible: () => mainPageInFront(id) && views.get(id) === v,
+    visible: () => !recovering(v) && mainPageInFront(id) && views.get(id) === v,
     log: say,
     ...(windows ? { redraw: () => resurface(v) } : {}),
     restart: () => restartPage(v, { why: 'still no frame, and no answer', say }),
@@ -365,9 +386,9 @@ const pictureChecks = createPictureChecks({
       return;
     }
     const bench = [...benchPages.values()].find((b) => b.window === w);
-    if (!bench || bench.view.webContents.isDestroyed()) return;
+    if (!bench || bench.view.webContents.isDestroyed() || recovering(bench.view)) return;
     void keepPaintedOnce(bench.view.webContents, {
-      visible: () => !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused(),
+      visible: () => !recovering(bench.view) && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused(),
       log: said,
       ...(windows ? { redraw: () => resurface(bench.view) } : {}),
       restart: () => restartPage(bench.view, { why: 'still no frame, and no answer', say: said }),
@@ -423,6 +444,52 @@ function guard(contents, allowed) {
 /** IPC only from a tab's page or an editor's own window's (workbench-windows.mjs), its own main frame. */
 const fromPage = (event) => (tabOf(event.sender) != null || benchOf(event.sender) != null) && event.senderFrame === event.sender.mainFrame;
 
+function watchPage(v, detached = false) {
+  const contents = v.webContents;
+  recoveries.set(v, watchRenderer(contents, {
+    quitting: () => quitting,
+    onExit({ reason, exitCode }) {
+      const what = `${detached ? "Editor window's page" : 'Page'} renderer exited (${reason}, ${exitCode})`;
+      timedLog(what + '\n');
+      studioProblem('page renderer', what, String(exitCode));
+    },
+    onPause(oom) {
+      timedLog('page: automatic reloads paused\n');
+      void offerRecovery(v, oom).catch(error => timedLog(`page: recovery failed (${error.message})\n`));
+    },
+  }));
+}
+
+/** The failed page cannot draw a dialog. Keep other tabs usable and leave the agent running. */
+async function offerRecovery(v, oom) {
+  const contents = v.webContents;
+  const page = pageOf(contents);
+  if (!page?.window || page.window.isDestroyed()) return;
+  if (page.tab && page.tab !== pagePresentation?.currentId()) {
+    // A tab opening for the first time goes through reportPageFailure. Drop a hidden one quietly.
+    dropView(page.tab);
+    return;
+  }
+  const language = appLanguage(state.language, app.getPreferredSystemLanguages());
+  const words = RECOVERY_WORDS[language] ?? RECOVERY_WORDS.en;
+  const [, , retry, dismiss] = PAGE_FAILURE_WORDS[language] ?? PAGE_FAILURE_WORDS.en;
+  const safe = page.projectId && (!page.bench || page.bench.workbench === 'cut');
+  const leave = page.bench ? words.close : page.projectId ? words.projects : dismiss;
+  const buttons = safe ? [words.safe, retry, leave] : [retry, leave];
+  const { response } = await dialog.showMessageBox(page.window, {
+    type: 'warning', title: PRODUCT_NAME, message: oom ? words.oom : words.repeated,
+    detail: words.detail, buttons, defaultId: 0, cancelId: buttons.length - 1,
+  });
+  if (quitting || contents.isDestroyed() || !recovering(v) || page.window.isDestroyed()) return;
+  if (response < 0 || response === buttons.length - 1) {
+    if (page.bench) page.window.close();
+    else if (page.projectId && await showPage(HOME)) dropView(page.tab);
+    return;
+  }
+  if (safe && response === 0) pausedPreviews.add(previewOwner(contents));
+  recoveries.get(v).retry();
+}
+
 /** A page for a tab: Studio's editor at its project (or its launcher), on Studio's origin. */
 function makeView(tabId) {
   const v = new WebContentsView({
@@ -445,19 +512,11 @@ function makeView(tabId) {
   const { width, height } = contentDimensions();
   v.setBounds({ x: 0, y: 0, width, height });
   guard(v.webContents, (url) => Boolean(studio) && url.startsWith(`${studio.origin}/`));
-  /* what went wrong with the page, for the log (logs/studio.log) */
-  v.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
-    if (reason === 'clean-exit' || quitting) return;
-    const what = `Page renderer exited (${reason}, ${exitCode})`;
-    log(`${new Date().toISOString()} ${what}\n`);
-    studioProblem('page renderer', what, String(exitCode));
-  });
+  watchPage(v);
   v.webContents.on('did-fail-load', (_event, code, description, url, mainFrame) => { if (mainFrame && code !== -3 && pagePresentation?.wantedId() === tabId) timedLog(`page: ${description} (${code}) loading ${url.replace(/key=[^&]+/, 'key=…')}\n`); });
   /* not responding while it is the one shown, restarted (restartPage); Reload's keys work all the same */
   watchHang(v, () => views.get(pagePresentation?.currentId() ?? '') === v);
   takeReloadKeys(v);
-  /* the page gone (a crash): it comes back where it was; the agents' turns go on in this process meanwhile */
-  v.webContents.on('render-process-gone', (_event, details) => { if (details.reason !== 'clean-exit' && !quitting) setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500); });
   return v;
 }
 
@@ -544,7 +603,7 @@ function presentation() {
       tabs?.activate(id === HOME ? null : id);
       tellTabs();
       /* the pages now behind it are told: one waiting to be covered (its projects window opening another tab) is done */
-      for (const page of views.values()) if (page !== v && !page.webContents.isDestroyed()) page.webContents.send('desktop:tabs:covered');
+      for (const page of views.values()) if (page !== v && !page.webContents.isDestroyed() && !page.webContents.isCrashed()) page.webContents.send('desktop:tabs:covered');
       /* the page raised lies over everything: its project's browser goes back above it, the others' out of sight */
       placeBrowser(true);
     },
@@ -569,13 +628,16 @@ function reportPageFailure(error, id, retained) {
   const controller = new AbortController();
   pageFailureDialog = controller;
   const retry = id === HOME && !retained;
+  const project = id !== HOME && tabs?.get(id)?.projectId;
   const language = appLanguage(state.language, app.getPreferredSystemLanguages());
   const [message, detail, tryAgain, dismiss] = PAGE_FAILURE_WORDS[language] ?? PAGE_FAILURE_WORDS.en;
   // A window-owned sheet lets the main process continue preparing the fallback.
   void dialog.showMessageBox(win, {
     type: 'warning', title: PRODUCT_NAME, message, detail, signal: controller.signal,
-    buttons: retry ? [tryAgain, dismiss] : [dismiss], cancelId: retry ? 1 : 0,
+    buttons: project ? [(RECOVERY_WORDS[language] ?? RECOVERY_WORDS.en).safe, dismiss] : retry ? [tryAgain, dismiss] : [dismiss],
+    cancelId: project || retry ? 1 : 0,
   }).then(({ response }) => {
+    if (project && response === 0 && !quitting && tabs?.get(id)) newTab(project, true);
     if (retry && response === 0 && !quitting && pagePresentation?.wantedId() === HOME && pagePresentation.currentId() !== HOME) void showPage(HOME);
   }).catch(error => timedLog(`page: could not show recovery dialog (${error.message})\n`)).finally(() => {
     if (pageFailureDialog === controller) pageFailureDialog = null;
@@ -591,6 +653,10 @@ function warmHome() {
 /** A ready page replaces the old frame; a cold page is prepared before it covers it. */
 function showPage(id) {
   if (!win || !studio) return Promise.resolve(false);
+  // A crash during a cached page's resume can leave it marked as loaded. Once it is
+  // neither current nor pending, discard the dead view before attempting another open.
+  const cached = views.get(id);
+  if (cached && !cached.webContents.isDestroyed() && cached.webContents.isCrashed()) dropView(id);
   return presentation().show(id).then((shown) => { if (shown && id !== HOME) warmHome(); return shown; });
 }
 
@@ -603,9 +669,20 @@ function showTab(id) {
 }
 
 /** A project's tab (in front if it is open already). */
-function newTab(projectId) {
+function newTab(projectId, withoutPreview = false) {
   if (!tabs || typeof projectId !== 'string' || !projectId) return;
-  showTab(tabs.open({ projectId }).id);
+  const tab = tabs.open({ projectId });
+  if (withoutPreview) {
+    // A cold document reads the flag in desktop:hello. Pause a live editor in place to keep edits.
+    pausedPreviews.add(tab);
+    for (const contents of pagesOfProject(projectId)) {
+      const bench = benchOf(contents);
+      if (bench && bench.workbench !== 'cut') continue;
+      if (bench) pausedPreviews.add(contents);
+      if (!contents.isCrashed()) contents.send('desktop:pause-preview');
+    }
+  }
+  showTab(tab.id);
 }
 
 /** Let a tab's page go: closed, or behind too long (the tab stays). */
@@ -756,13 +833,7 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
   watchHang(v, () => !w.isDestroyed() && w.isVisible() && !w.isMinimized());
   takeReloadKeys(v);
   guard(v.webContents, (url) => Boolean(studio) && url.startsWith(`${studio.origin}/`));
-  v.webContents.on('render-process-gone', (_event, details) => {
-    if (details.reason === 'clean-exit' || quitting) return;
-    const what = `Editor window's page renderer exited (${details.reason}, ${details.exitCode})`;
-    log(`${new Date().toISOString()} ${what}\n`);
-    studioProblem('page renderer', what, String(details.exitCode));
-    setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500);
-  });
+  watchPage(v, true);
   /* back from the Dock, its page is checked for a picture; one to be checked is, as it comes to the front */
   w.on('restore', () => pictureChecks.suspect([w], 'window restored'));
   w.on('focus', () => pictureChecks.focused(w));
@@ -1170,13 +1241,14 @@ function answerStudio(message, reply) {
 
 /** Studio's own key and the vault of the person's service keys, opened from the keychain once (studio-secrets.mjs) */
 let secrets;
+let downloadProxy = readPreferences(DATA).repositoryProxy ?? { mode: 'system' };
 
 async function runStudio(env, ffmpegSetup) {
   if (quitting) return;
   if (secrets === undefined) secrets = studioSecrets({ dataDir: DATA, available: safeStorage.isEncryptionAvailable(), seal, unseal, log });
   let startedAt;
   const next = await startWindowStudio({
-    secrets, ffmpegSetup,
+    secrets, ffmpegSetup, repositoryProxy: downloadProxy,
     onAsk: answerStudio,
     /* a project renamed: the chat's agents between turns in its folder stop (their next turn resumes them) */
     onRelease: (folder) => localAgents?.release(folder),
@@ -1218,14 +1290,14 @@ async function runStudio(env, ffmpegSetup) {
     const page = b.view.webContents;
     if (page.isDestroyed()) continue;
     const at = page.getURL();
-    void page.loadURL(pageAddress(null, at.startsWith('http') ? new URL(at).pathname : `/projects/${encodeURIComponent(b.projectId)}`)).catch(() => {});
+    recoveries.get(b.view).studioMoved(pageAddress(null, at.startsWith('http') ? new URL(at).pathname : `/projects/${encodeURIComponent(b.projectId)}`));
   }
   for (const [id, v] of views) {
     const page = v.webContents;
     if (page.isDestroyed()) continue;
     const at = page.getURL();
     /* A tab may close or navigate during recovery. Each remaining tab still gets the new Studio address. */
-    void page.loadURL(pageAddress(tabs.get(id), at.startsWith('http') ? new URL(at).pathname : null)).catch(() => {});
+    recoveries.get(v).studioMoved(pageAddress(tabs.get(id), at.startsWith('http') ? new URL(at).pathname : null));
   }
 }
 
@@ -1307,12 +1379,14 @@ async function start() {
      is up (they find it the moment it lands); the browser, Studio downloads the first time (studio-process.mjs) */
   const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : null;
   const ownFfmpeg = runtime && ffmpegIn(join(runtime, 'ffmpeg')) ? join(runtime, 'ffmpeg') : null;
-  const needFfmpeg = !ownFfmpeg && !ffmpegOnPath(env.PATH) && ffmpegDownloadable();
+  const needFfmpeg = !ownFfmpeg && ffmpegDownloadable() && !(await probeFfmpeg(env.PATH));
+  if (quitting) return;
   const ffmpegHere = ownFfmpeg ?? (needFfmpeg ? ffmpegDir(DATA) : null);
   if (ffmpegHere) env.PATH = [ffmpegHere, env.PATH].join(PATH_SEP);
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
   Object.assign(env, browsers);
 
+  configureRepositoryProxy(downloadProxy, env);
   const display = screen.getPrimaryDisplay().workArea;
   const width = Math.min(1480, display.width);
   const height = Math.min(920, display.height);
@@ -1441,9 +1515,12 @@ async function start() {
   });
   /* the page is up and takes the link that opened the app, if one did (deep-links.mjs) */
   ipcMain.handle('desktop:take-link', (event) => (fromPage(event) ? links.take() : null));
+  ipcMain.on('desktop:preview-resumed', (event) => {
+    if (fromPage(event)) pausedPreviews.delete(previewOwner(event.sender));
+  });
   ipcMain.handle('desktop:hello', (event) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
-    return { flavor: FLAVOR, version: app.getVersion(), ffmpeg: ffmpegFound, update: updates?.snapshot() ?? null, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean((benchOf(event.sender)?.window ?? win)?.isFullScreen()) };
+    return { previewPaused: pausedPreviews.has(previewOwner(event.sender)), flavor: FLAVOR, version: app.getVersion(), ffmpeg: ffmpegFound, update: updates?.snapshot() ?? null, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean((benchOf(event.sender)?.window ?? win)?.isFullScreen()) };
   });
   /* the chat's column as the person left it (the page sizes it; the window keeps it for next time) */
   ipcMain.on('desktop:layout', (event, next) => {
@@ -1475,6 +1552,37 @@ async function start() {
   const tabHandle = (channel, fn) => ipcMain.handle(channel, (event, opts) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
     return fn(tabOf(event.sender), opts ?? {});
+  });
+  tabHandle('desktop:repository-proxy:get', () => downloadProxy);
+  tabHandle('desktop:repository-proxy:test', (_self, value) => testRepositoryProxy(value, env));
+  tabHandle('desktop:repository-proxy:set', (_self, value) => {
+    const next = repositoryProxy(value);
+    if (!next) return null;
+    writePreferences(DATA, { repositoryProxy: next });
+    downloadProxy = next;
+    configureRepositoryProxy(next, env);
+    if (studio?.child.pid != null) studio.child.postMessage({ type: 'repository-proxy', value: next });
+    broadcast('desktop:repository-proxy:changed', next);
+    return next;
+  });
+  // Unsent messages stay on this computer, outside the project's history and agent logs.
+  const chatDrafts = createChatDrafts(join(DATA, 'chat-drafts'), {
+    seal, unseal,
+    onError: (code, projectId) => {
+      timedLog(`chat drafts: ${code}\n`);
+      if (projectId) for (const page of pagesOfProject(projectId)) page.send('desktop:chat:draft-error', projectId);
+    },
+  });
+  app.on('will-quit', () => chatDrafts.flush());
+  const ownsDrafts = (self, id) => Boolean(self && id && tabs?.get(self)?.projectId === id);
+  tabHandle('desktop:chat:drafts', (self, { projectId }) => {
+    if (!ownsDrafts(self, projectId)) throw new Error('Project unavailable.');
+    return chatDrafts.read(projectId);
+  });
+  tabHandle('desktop:chat:draft', (self, { projectId, sessionId, data, current }) => {
+    if (!ownsDrafts(self, projectId)) return false;
+    if (current && !chatDrafts.select(projectId, sessionId)) return false;
+    return data === undefined || chatDrafts.write(projectId, sessionId, data);
   });
   const navigationProject = async projectId => {
     const { projects } = await studioApi(ALL_PROJECTS);
@@ -1516,13 +1624,26 @@ async function start() {
     /* a list that cannot be read now (chat-store.mjs readList) shows none here; it is not written, and read next time */
     let kept = { sessions: [], last: null };
     try { kept = readSessions(project.path); } catch (e) { log(`desktop:conversations:list: ${e.message}\n`); }
-    return navigationSessions(kept.sessions, kept.last);
+    const pending = chatDrafts.list(project.id);
+    return navigationSessions(kept.sessions, pending.last ?? kept.last, {}, pending.ids);
   };
   tabHandle('desktop:conversations:list', async (_self, { projectId }) => listConversations(await navigationProject(projectId)));
   tabHandle('desktop:conversations:list-many', async (_self, { projectIds }) => {
     if (!Array.isArray(projectIds) || !projectIds.length) return {};
     const requested = new Set(projectIds);
+    const open = tabs;
     const { projects } = await studioApi(ALL_PROJECTS);
+    // A missing chat result alone says nothing about the folder. Check the full registration list twice
+    // before retiring an idle background tab, without holding up the other projects' conversations.
+    if (open && open === tabs) void open.forgetGoneSidebarTabs(requested, projects, async () => {
+      await new Promise(done => setTimeout(done, GONE_TOGETHER_MS));
+      return (await studioApi(ALL_PROJECTS)).projects;
+    }, tab => {
+      // Live pages have their own gone check. Leave detached windows and web sessions alone, too.
+      if (open !== tabs || views.has(tab.id) || benches.list().some(w => w.projectId === tab.projectId)) return true;
+      const web = browser?.state(tab.projectId);
+      return Boolean(web?.tabs.length || web?.downloads.length);
+    }).then(changed => { if (changed && open === tabs) tellTabs(); }, () => {});
     return Object.fromEntries(projects.filter(project => requested.has(project.id) && !project.missing)
       .map(project => [project.id, listConversations(project)]));
   });
@@ -1553,6 +1674,7 @@ async function start() {
       const norm = (/** @type {string} */ p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
       if ((localAgents?.working() ?? []).some(folder => norm(folder) === norm(project.path))) return false;
       const done = await deleteConversation(project.path, sessionId, path => shell.trashItem(path));
+      chatDrafts.write(project.id, sessionId, null);
       if (!done.ok) log(`desktop:conversations:edit: not taken by the trash: ${done.failed.join(', ')}\n`);
       toldChats(project.id);
       return true;
@@ -1571,11 +1693,12 @@ async function start() {
     toldChats(project.id);
     return true;
   });
-  /* `message`: a new conversation's first message (one begun where no project was open: the chat at home), told to the
-     project's page with the conversation, whose chat sends it as it opens */
+  /* `message`: a new conversation's first message (one begun where its project was not yet: the chat at home, Chat's
+     home), told to the project's page with the conversation, whose chat sends it as it opens */
   tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message }) => {
     if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
-    const first = sessionId === null && typeof message === 'string' && message.trim() ? { message: message.slice(0, 100_000) } : {};
+    const said = sessionId === null ? firstMessageOf(message) : null;
+    const first = said ? { message: said } : {};
     const project = await navigationProject(projectId);
     const target = tabs.open({ projectId: project.id, title: project.name });
     /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for
@@ -1585,6 +1708,7 @@ async function start() {
     const up = Boolean(page && !page.isDestroyed() && !page.isLoading() && page.getURL().includes(`/projects/${project.id}`));
     if (up) page.send('desktop:conversations:select', { projectId, sessionId, ...first });
     else if (sessionId) {
+      chatDrafts.select(project.id, sessionId);
       try {
         const kept = readSessions(project.path);
         if (kept.sessions.some(session => session.id === sessionId) && kept.last !== sessionId) saveSessions(project.path, { ...kept, last: sessionId });
@@ -1609,7 +1733,7 @@ async function start() {
     return true;
   });
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [], offSidebar: tabs?.offSidebar() ?? [] }));
-  tabHandle('desktop:tabs:new', (_self, { projectId }) => { newTab(projectId); return { ok: true }; });
+  tabHandle('desktop:tabs:new', (_self, { projectId, withoutPreview }) => { newTab(projectId, withoutPreview === true); return { ok: true }; });
   tabHandle('desktop:tabs:show', (_self, { id }) => { showTab(String(id)); return { ok: true }; });
   tabHandle('desktop:tabs:close', (self, { id }) => { void closeTab(typeof id === 'string' ? id : self); return { ok: true }; });
   tabHandle('desktop:tabs:remove-from-sidebar', (_self, { projectId }) => {
@@ -1763,20 +1887,23 @@ async function start() {
   /* the person's own skills: Skills/ beside this app's projects (~/Movies/OpenFilm/Skills), as its `openfilm` finds them */
   /* which official skills are installed and which skills are off: the prefs.json every OpenFilm here shares (openfilm/skills usableSkills) */
   const prefsHome = env.OPENFILM_SHARED_HOME || env.OPENFILM_HOME;
-  const mySkills = process.env.OPENFILM_SKILLS || (env.OPENFILM_LIBRARY ? join(dirname(env.OPENFILM_LIBRARY), 'Skills') : (await import('openfilm/skills')).mySkillsDir());
+  /* Same default as mySkillsDir(). Computing the folder needs no plugin manifests. */
+  const mySkills = process.env.OPENFILM_SKILLS || join(dirname(env.OPENFILM_LIBRARY || libraryDefault()), 'Skills');
   /* every connector there is (openfilm/connectors: a plugin with an mcp.json, OpenFilm's, the Community's or the
      person's own), by its first remote server */
-  const connectorList = await import('openfilm/connectors');
+  /* Reading the catalogue loads every bundled plugin. Wait for a request from the page or an agent. */
+  let catalogue;
+  const connectorList = () => catalogue ??= import('openfilm/connectors');
   /* read again at most every two seconds (each agent's request asks), and at once for an id not among them (one just
      installed or added) */
   let connectorDefs = { at: 0, list: /** @type {import('./connectors.mjs').ConnectorDef[]} */ ([]) };
   const connectors = createConnectors({
     dataDir: DATA, seal, unseal, log: (line) => log(`${line}\n`),
     openExternal: (url) => openWeb(url),
-    defs: ({ fresh = false } = {}) => {
+    defs: async ({ fresh = false } = {}) => {
+      const { listConnectors } = await connectorList();
       if (fresh || Date.now() - connectorDefs.at > 2_000) {
-        connectorDefs = { at: Date.now(), list: connectorList.listConnectors({ home: prefsHome, mine: mySkills })
-          .map(({ id, title, url, headers, asks, local }) => ({ id, title, ...(local ? { local } : { url, ...(headers ? { headers } : {}), ...(asks ? { asks } : {}) }) })) };
+        connectorDefs = { at: Date.now(), list: listConnectors({ home: prefsHome, mine: mySkills }) };
       }
       return connectorDefs.list;
     },
@@ -1811,8 +1938,12 @@ async function start() {
   });
   app.on('will-quit', () => { void connectors.close(); });
   /* the agents' way to their project's tabs (browser-door.mjs): while the Browser plugin is on, as its workbench is */
-  const plugins = await import('openfilm/plugins');
-  const browserOn = () => { try { return plugins.pluginStates(prefsHome).some((p) => p.id === 'browser' && p.on); } catch { return false; } };
+  const browserOn = async () => {
+    try {
+      const { pluginStates } = await import('openfilm/plugins');
+      return pluginStates(prefsHome).some((p) => p.id === 'browser' && p.on);
+    } catch { return false; }
+  };
   const door = createBrowserDoor({
     browser,
     driverOf,
@@ -1821,7 +1952,7 @@ async function start() {
       const page = views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
       if (page && !page.isDestroyed()) page.send('desktop:browser:show', { projectId });
     },
-    may: () => (browserOn() ? null : 'The browser is not on in OpenFilm: the person gets the Browser plugin, or turns it on, from its page in the Community (Community › Plugins). Ask them to, if you need it.'),
+    may: async () => (await browserOn() ? null : 'The browser is not on in OpenFilm: the person gets the Browser plugin, or turns it on, from its page in the Community (Community › Plugins). Ask them to, if you need it.'),
     askToSend: (ask) => browser?.askToSend(ask) ?? Promise.resolve(false),
     log: (line) => log(`${line}\n`),
   });
@@ -1847,8 +1978,12 @@ async function start() {
       return given;
     } });
   }
+  const doubaoSignIn = createDoubaoSignIn({
+    BrowserWindow, nativeImage, stopTree, language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+  });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
+    openSignIn: (id) => openAgentSignIn(id, { doubaoSignIn }),
     log,
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
@@ -1888,8 +2023,9 @@ async function start() {
     }, browserDoorFor },
   });
   /* the connectors: signed in here once, reached by every agent at their doors (connectors.mjs) */
-  registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log, add: (given) => {
-    const added = connectorList.addConnector(given, { mine: mySkills });
+  registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log, add: async (given) => {
+    const { addConnector } = await connectorList();
+    const added = addConnector(given, { mine: mySkills });
     void connectors.states().then((states) => broadcast('desktop:connectors', states));
     return added;
   } });
@@ -1934,7 +2070,7 @@ async function start() {
     updateState: (id) => agentUpdates?.state(id),
     localAgents: listAgents,
     localAgent,
-    openSignIn: (id) => openAgentSignIn(id, { track: true }),
+    openSignIn: (id) => openAgentSignIn(id, { track: true, doubaoSignIn }),
     /* Switch account: its own sign-out, with no window, before its sign-in */
     signOut: signOutAgent,
     /* an agent's official installer, in a terminal window, once the person agreed to it in Settings → Agents */
@@ -1979,6 +2115,7 @@ async function start() {
   agentHandle('desktop:agents:usage', ({ id, fresh }) => agentUsage(String(id), { fresh: fresh === true }));
   agentHandle('desktop:agents:locate', ({ id, words }) => roster.locate(String(id), words));
   agentHandle('desktop:agents:automatic', ({ id }) => roster.useAutomatic(String(id)));
+  agentHandle('desktop:agents:stop-install-check', ({ id }) => { roster.stopInstallCheck(String(id)); return { ok: true }; });
   agentHandle('desktop:agents:install', ({ id }) => roster.install(String(id)));
   agentHandle('desktop:agents:diagnose', ({ id }) => roster.diagnose(String(id)));
   agentHandle('desktop:agents:update-check', async ({ id }) => {

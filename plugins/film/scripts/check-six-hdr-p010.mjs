@@ -1,4 +1,5 @@
 // node plugins/film/scripts/check-six-hdr-p010.mjs PROJECT NEW.json
+// Run it from the repository's root: the Rust helper is the kernel's.
 // The ignored Rust test uses the actual IPC parser, HEVC decoder and P010
 // surface copy. Test pipes carry one camera at a time. Never persist pixel
 // data, source filenames, video hashes or per-frame digests in the report.
@@ -8,19 +9,13 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { hevcPreviewIndex } from "../lib/hevc-preview-index.mjs";
 
 const [dir, out] = process.argv.slice(2);
 if (dir !== "--pipe") {
   if (!dir || !out || process.platform !== "win32")
     throw Error("Expected a six-camera project and a new report on Windows");
-  const manifest = fileURLToPath(
-    new URL(
-      "../../../packages/openfilm/rust/preview/Cargo.toml",
-      import.meta.url
-    )
-  );
+  const manifest = resolve("packages/openfilm/rust/preview/Cargo.toml");
   execFileSync(
     "cargo",
     [
@@ -53,7 +48,7 @@ if (dir !== "--pipe") {
 
 const root = process.env.OPENFILM_SIX_HDR_PROJECT;
 const results = process.env.OPENFILM_P010_RESULTS;
-if (!root || !results) throw Error("Missing test environment");
+if (!root) throw Error("Missing OPENFILM_SIX_HDR_PROJECT");
 const { tracks } = JSON.parse(readFileSync(join(root, "six-hdr.json"), "utf8"));
 assert.equal(tracks.length, 6);
 assert.equal(new Set(tracks.map((t) => t.digest)).size, 6);
@@ -178,7 +173,9 @@ for (const { src, digest } of tracks) {
       " native seeks"
   );
 }
-writeFileSync(
+// cargo test --include-ignored also runs the verifier directly. In that
+// case compare all 180 frames but leave no report in the working tree.
+if (results) writeFileSync(
   results,
   JSON.stringify(
     {

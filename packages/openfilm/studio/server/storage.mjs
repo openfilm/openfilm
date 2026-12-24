@@ -25,6 +25,7 @@
 import { lstat, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { basename, join, relative, isAbsolute, resolve } from 'node:path';
 import { USED } from '../../src/cache-sweep.mjs';
+import { taken, walkRoom } from '../../src/folder-room.mjs';
 import { libraryRoot, savedRoot, setSharedPref, sharedHome, sharedPref, studioHomeDir } from '../../src/locations.mjs';
 import { sweepSeek } from '../../src/seekable.mjs';
 import { mySkillsDir } from '../../src/skills.mjs';
@@ -57,31 +58,10 @@ async function cacheHomes() {
   return homes.some((path) => resolve(path) === resolve(saved)) ? homes : [...homes, saved];
 }
 
-/** What a file takes on disk: its size, or its blocks when they are a whole block or more fewer (a file with a hole in
-    it, which the disk keeps unwritten: a copy of some parts of a long video, src/seekable.mjs asBigAs). Windows gives
-    the blocks rounded down: a small file kept in the disk's own index (700 bytes) shows one block of 512, and has no
-    hole. A file with none here (kept in iCloud alone) counts its size: it comes back to the disk once it is opened.
-    @param {import('node:fs').Stats} info */
-const taken = (info) => (info.blocks > 0 && (info.blocks + 1) * 512 <= info.size ? info.blocks * 512 : info.size);
-
-/** The bytes under `dir`, links not followed, given to `count` with each file's path below `dir` as its folders. */
-async function walk(/** @type {string} */ dir, /** @type {string[]} */ below, /** @type {(below: string[], bytes: number) => void} */ count) {
-  let entries;
-  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
-  for (const entry of entries) {
-    const at = join(dir, entry.name);
-    if (entry.isDirectory()) await walk(at, [...below, entry.name], count);
-    else {
-      const info = await lstat(at).catch(() => null);
-      if (info) count(below, taken(info));
-    }
-  }
-}
-
 /** What a project takes on disk. @param {string} root @returns {Promise<Usage>} */
 export async function projectUsage(root) {
   const usage = { total: 0, media: 0, cache: 0, clearable: 0, history: 0, talk: 0 };
-  await walk(root, [], (below, bytes) => {
+  const count = (/** @type {string[]} */ below, /** @type {number} */ bytes) => {
     usage.total += bytes;
     if (below[0] === 'assets') usage.media += bytes;
     if (below[0] !== TOOL_DIR) return;
@@ -90,7 +70,12 @@ export async function projectUsage(root) {
       if (CLEARABLE.has(below[2] ?? '')) usage.clearable += bytes;
     } else if (below[1] === 'history') usage.history += bytes;
     else if (below[1] === 'chat' || below[1] === 'logs') usage.talk += bytes;
-  });
+  };
+  /* the work first: a link to it that a conversation keeps to undo a turn takes no room of its own */
+  /** @type {Set<string>} */
+  const seen = new Set();
+  await walkRoom(root, count, { seen, skip: TOOL_DIR });
+  await walkRoom(join(root, TOOL_DIR), count, { below: [TOOL_DIR], seen });
   return usage;
 }
 
@@ -138,7 +123,7 @@ export async function sweepProjectCopies(options) {
 /** The bytes a folder takes, links not followed (0: not there). @param {string} dir */
 async function folderSize(dir) {
   let bytes = 0;
-  await walk(dir, [], (_, n) => { bytes += n; });
+  await walkRoom(dir, (_, n) => { bytes += n; });
   return bytes;
 }
 
@@ -459,6 +444,24 @@ export async function roomShort({ roomOf = diskRoom } = {}) {
     if (room.free < room.keep) return true;
   }
   return false;
+}
+
+/** @type {Promise<number> | null} */
+let checking = null;
+
+/**
+ * The look between two cleans (autoClean, hours apart): a day's work on a long film can make many times the budget, and
+ * an export fill a disk in an hour. With a project open in Studio (`working`), whose cache may be growing, the caches
+ * are kept within their budget and the disks' room at once (keepWithin). With none, only the disks are looked at, which
+ * is cheap, and the caches when one is short. One look at a time: counting files on a slow disk may outlast the wait for
+ * the next. → bytes freed.
+ * @param {{ working?: boolean, busy?: (path: string) => boolean | Promise<boolean>, roomOf?: (path: string) => Promise<{ free: number, keep: number }> }} [o]
+ */
+export function checkRoom({ working = false, busy, roomOf = diskRoom } = {}) {
+  if (!autoCleanOn()) return Promise.resolve(0);
+  checking ??= (async () => (working || await roomShort({ roomOf }) ? keepWithin({ busy, roomOf }) : 0))()
+    .finally(() => { checking = null; });
+  return checking;
 }
 
 /**

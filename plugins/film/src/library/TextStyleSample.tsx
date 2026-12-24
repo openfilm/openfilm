@@ -40,14 +40,46 @@ const wordsEm = (words: string, spacing: number) => [...words].reduce((n, c) => 
 /* a motion played under the pointer again and again: in, a while shown, out */
 const ROUND = 2.2;
 
+/* the text component's own motions, read from its page once, for the cards that stand still: named `of-words-…`, their
+   moves larger and their blurs smaller, so that a card this small shows which it is */
+let motionsIn = false;
+function putMotionsIn(page: string): void {
+  if (motionsIn || typeof document === 'undefined') return;
+  motionsIn = true;
+  void fetch(page).then((r) => (r.ok ? r.text() : ''), () => '').then((html) => {
+    if (!html) { motionsIn = false; return; }
+    const style = document.createElement('style');
+    style.textContent = (html.match(/@keyframes\s+[\w-]+\s*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g) ?? []).join('\n')
+      .replace(/@keyframes\s+/g, '@keyframes of-words-')
+      .replace(/(translate[XY]\(-?)([\d.]+)em/g, (_, move: string, n: string) => `${move}${(Number(n) * 2.6).toFixed(2)}em`)
+      .replace(/(rotate\(-?)([\d.]+)deg/g, (_, turn: string, n: string) => `${turn}${Number(n) * 3}deg`)
+      .replace(/blur\(([\d.]+)px\)/g, (_, n: string) => `blur(${(Number(n) * 0.28).toFixed(1)}px)`);
+    document.head.append(style);
+  });
+}
+/* where in each of them a card stands: on its way in, at a loop's widest, on its way out */
+const POSES = [['--in', 0.45], ['--loop', 0.25], ['--out', 0.55]] as const;
+function poseOf(moving: Record<string, string>): { 'data-posed': string; style: React.CSSProperties } | null {
+  for (const [key, at] of POSES) {
+    const name = moving[key];
+    if (name && name !== 'none') return { 'data-posed': '', style: { '--posed': '1s', animation: `of-words-${name} 1s linear ${-at}s both paused` } as React.CSSProperties };
+  }
+  return null;
+}
+
 /**
  * A text style (`vars`: its variables, none for the page's own) on a dark card, the words filling it; a motion
- * (`moving`: its variables) played on them by the text component itself while `playing`. Fills its parent.
+ * (`moving`: its variables) played on them by the text component itself while `playing`, and standing in the middle of it
+ * otherwise where asked (`posed`). Fills its parent.
+ * On a picture (`on`) it is seen as captions are: along its foot, as large as they are read there.
  */
-export function TextStyleSample({ vars, lang, moving, playing, words = sampleWords(lang) }: {
+export function TextStyleSample({ vars, lang, moving, playing, posed = false, words = sampleWords(lang), on }: {
   vars?: Record<string, string> | undefined; lang: Language; moving?: Record<string, string> | undefined; playing?: boolean;
+  posed?: boolean;
   /** what it says (the style's sample words by default) */
   words?: string;
+  /** the picture it is read on (none: the dark card) */
+  on?: string | undefined;
 }) {
   putFontsIn();
   const v = { ...TEXT_DEFAULTS, ...vars };
@@ -57,7 +89,10 @@ export function TextStyleSample({ vars, lang, moving, playing, words = sampleWor
   const wide = wordsEm(words, em(v['--spacing'])) + pad.x + 0.3;
   const tall = 1.15 + pad.y + 0.25;
   const fill = v['--fill'] && v['--fill'] !== 'none' ? v['--fill'] : undefined;
-  const component = moving && playing ? builtInItem(`${BUILT_IN}/${TEXT_COMPONENT}`) : null;
+  const own = moving && (playing || posed) ? builtInItem(`${BUILT_IN}/${TEXT_COMPONENT}`) : null;
+  const component = playing ? own : null;
+  if (posed && own) putMotionsIn(pageUrl(own));
+  const { style: pose, ...stands } = (posed && moving && poseOf(moving)) || { style: undefined };
   /* the motion's page shown once its font is in and its motion started again (the drawn words stay under it till
      then, so nothing goes blank), and played from its start again each round in the same page */
   const page = React.useRef<HTMLIFrameElement>(null);
@@ -79,13 +114,14 @@ export function TextStyleSample({ vars, lang, moving, playing, words = sampleWor
     ? `${pageUrl(component)}?vars=${encodeURIComponent(JSON.stringify({ ...vars, ...moving, '--clip-length': `${ROUND}s` }))}&words=${encodeURIComponent(words)}`
     : null;
   return (
-    <span aria-hidden className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden [container-type:size]"
-      style={{ background: CARD }}>
+    <span aria-hidden className={`pointer-events-none absolute inset-0 grid justify-items-center overflow-hidden [container-type:size] ${on ? 'items-end' : 'items-center'}`}
+      style={{ background: CARD, ...(on ? { paddingBottom: '7%' } : {}) }}>
+      {on ? <img src={on} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" /> : null}
       {src ? <iframe ref={page} title="" src={src} tabIndex={-1} onLoad={ready} className="absolute inset-0 z-[1] h-full w-full border-0"
         style={{ colorScheme: 'normal', background: CARD, opacity: shown ? 1 : 0 }} /> : null}
-      <span style={{
-        fontSize: `min(${(78 / tall).toFixed(2)}cqh, ${(88 / wide).toFixed(2)}cqw)`, lineHeight: 1,
-        background: v['--box'], padding: v['--box-pad'], borderRadius: v['--box-radius'],
+      <span {...stands} style={{
+        position: 'relative', fontSize: `min(${(on ? 12.5 : 78 / tall).toFixed(2)}cqh, ${(88 / wide).toFixed(2)}cqw)`, lineHeight: 1,
+        background: v['--box'], padding: v['--box-pad'], borderRadius: v['--box-radius'], ...pose,
       }}>
         <span style={{
           display: 'inline-block', whiteSpace: 'pre', lineHeight: 1.15,

@@ -28,7 +28,7 @@ test('Filetrans keeps the API key on DashScope, uploads privately, and reads the
       res.end(JSON.stringify({ output: { task_id: task } }));
     } else if (req.url === '/api/v1/tasks/' + task) {
       res.end(JSON.stringify({ output: { task_status: 'SUCCEEDED',
-        result: { transcription_url: 'http://' + result + '/output.json?Signature=fixture' } } }));
+        results: [{ subtask_status: 'SUCCEEDED', transcription_url: 'http://' + result + '/output.json?Signature=fixture' }] } }));
     } else {
       res.end(JSON.stringify({ properties: { original_duration_in_milliseconds: 4000 }, transcripts: [{text: 'Timed speech.',
         sentences: [{ words: [{ text: 'Timed', begin_time: 100, end_time: 700 },
@@ -53,7 +53,7 @@ test('Filetrans keeps the API key on DashScope, uploads privately, and reads the
 
   const checkpoints = [];
   const ctx = {
-    key: workspace + ':test-token', model: 'qwen3-asr-flash-filetrans', root: '',
+    key: workspace + ':test-token', model: 'qwen-audio-3.1-asr-flash-filetrans', root: '',
     read: async () => new Uint8Array([1, 2, 3]), signal: AbortSignal.timeout(10000), say() {},
     checkpoint: async job => checkpoints.push(job),
   };
@@ -65,8 +65,10 @@ test('Filetrans keeps the API key on DashScope, uploads privately, and reads the
   assert.match(seen[1].data, /name="x-oss-object-acl"\r\n\r\nprivate/);
   assert.equal(seen[2].headers['x-dashscope-ossresourceresolve'], 'enable');
   const submitted = JSON.parse(seen[2].data);
-  assert.match(submitted.input.file_url, /^oss:\/\/dashscope-instant\/example\/openfilm-/);
-  assert.equal(submitted.parameters.enable_words, true);
+  assert.equal(submitted.model, 'qwen-audio-3.1-asr-flash-filetrans');
+  assert.equal(submitted.input.file_urls.length, 1);
+  assert.match(submitted.input.file_urls[0], /^oss:\/\/dashscope-instant\/example\/openfilm-/);
+  assert.deepEqual(submitted.parameters, {});
   assert.equal(seen.at(-1).headers.authorization, undefined);
 
   const before = seen.length;

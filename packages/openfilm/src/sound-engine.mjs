@@ -1,6 +1,6 @@
 /**
  * The film's sound engine: what is done to the sound of the film once it is mixed (the bus: the delivery gain, then
- * the limiter), and to a clip's sound before it is mixed (its chain, empty today), as plain functions over blocks of
+ * the limiter), and to a clip's sound before it is mixed (its chain), as plain functions over blocks of
  * samples. It is pure JavaScript, with nothing of a browser's or of Node's, so the very same code runs in the preview
  * (an AudioWorklet, plugins/film/src/player/sound-worklet.ts), in the export (src/sound-render.mjs: in Node, between
  * ffmpeg decoding the mix and ffmpeg encoding it) and in tests. Given the same samples it gives the same samples, bit
@@ -221,6 +221,19 @@ export class Bus {
 }
 
 /**
+ * Prime a fresh limiter before the audio clock starts. Processing a second of loud samples on the
+ * real-time thread itself can take several render quanta. Only the last 512 frames of state need to
+ * cross to the worklet. Both input arrays are scratch buffers and may be overwritten.
+ * @param {Float32Array} left @param {Float32Array} right @param {number} gainDb @param {number} rate
+ */
+export function limiterHistory(left, right, gainDb, rate) {
+  const bus = new Bus({ gainDb, rate });
+  bus.process(left, right, left, right);
+  const { l, r, peak, need, n, filterThrough, low, held, gain } = bus.limiter;
+  return { l, r, peak, need, n, filterThrough, low, held, gain };
+}
+
+/**
  * A processor a clip's sound can go through: made for one clip with its step's settings and the rate, then given the
  * clip's sound block after block from where the clip starts. It may be given the same arrays in and out, and has no
  * latency (what comes out of a frame is that frame's).
@@ -234,20 +247,48 @@ const KEY = Symbol.for('openfilm.sound.processors');
 const processors = /** @type {Record<symbol, Map<string, (step: Step, rate: number) => Processor>>} */ (/** @type {unknown} */ (globalThis))[KEY] ??= new Map();
 
 /**
- * Makes a processor known by `name`, for clips' chains. Internal for now, for the sound plugin: none is defined here.
+ * Makes a processor known by `name`, for clips' chains.
  * In the preview a processor is defined in the AudioWorklet's scope (a module added to the audio context that calls
- * this), in the export in Node's; how a clip names its chain in film.html is the plugin's to decide.
+ * this), in the export in Node's. Built-in processors stay available even when the editing plugin is off.
  * @param {string} name @param {(step: Step, rate: number) => Processor} make
  */
 export function defineProcessor(name, make) {
   processors.set(name, make);
 }
 
+/** Speech cleanup. A gentle high pass removes rumble, and a linked soft expander lowers the room between
+ * phrases. The dry path protects consonants and the stereo image. No lookahead, no allocation per block. */
+defineProcessor('voice-clean', ({ amount }, rate) => {
+  const wet = typeof amount === 'number' && Number.isFinite(amount) ? Math.min(1, Math.max(0, amount)) : 0;
+  const k = Math.tan(Math.PI * 75 / rate);
+  const b = 1 / (1 + Math.SQRT2 * k + k * k);
+  const a1 = 2 * (k * k - 1) * b, a2 = (1 - Math.SQRT2 * k + k * k) * b;
+  const attack = 1 - Math.exp(-1 / (rate * .0015)), release = 1 - Math.exp(-1 / (rate * .060));
+  const smooth = 1 - Math.exp(-1 / (rate * .003));
+  let l1 = 0, l2 = 0, r1 = 0, r2 = 0, env = 0, level = 1;
+  return {
+    process(left, right, outL, outR) {
+      for (let i = 0; i < left.length; i++) {
+        const x = left[i], y = right[i], l = b * x + l1, r = b * y + r1;
+        l1 = -2 * b * x - a1 * l + l2; l2 = b * x - a2 * l;
+        r1 = -2 * b * y - a1 * r + r2; r2 = b * y - a2 * r;
+        const peak = Math.max(Math.abs(l), Math.abs(r));
+        env += (peak - env) * (peak > env ? attack : release);
+        // Continuous knee from roughly -54 to -35 dBFS. The room is softened, never hard muted.
+        const t = Math.max(0, Math.min(1, (env - .002) / .016));
+        level += (.20 + .80 * t * t * (3 - 2 * t) - level) * smooth;
+        outL[i] = x + wet * (level * l - x);
+        outR[i] = y + wet * (level * r - y);
+      }
+    },
+  };
+});
+
 /**
  * A clip's chain: the processors its sound goes through, in order, after its speed and before its volume and fades
  * (its own level, like a fader after the inserts), in the preview (plugins/film/src/player/player.ts, a worklet node per
- * clip) and in the export (plugins/film/lib/shared.mjs mix, in Node) alike. Null for none, the clip mixed as it is; no clip has one
- * today. A step whose processor is not defined is an error.
+ * clip) and in the export (plugins/film/lib/shared.mjs mix, in Node) alike. Null for none, the clip mixed as it is.
+ * A step whose processor is not defined is an error.
  * @param {readonly Step[] | undefined} steps @param {number} [rate] @returns {Processor | null}
  */
 export function clipChain(steps, rate = RATE) {

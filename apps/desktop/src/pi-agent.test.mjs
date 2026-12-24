@@ -549,7 +549,7 @@ test('the own agent writes a whole file only as it last read it: never over a ch
     await session.start();
     await session.prompt([{ type: 'text', text: 'Change the page' }], { turnId: 'local-stale-test' });
     const toolText = (n) => JSON.stringify(svc.bodies[n].messages.at(-1));
-    /* told before it meets the rule: Pi's write, one of it, in Claude Code's words for it */
+    /* told before it meets the rule: Pi's write, one of it, its description saying it */
     const tools = svc.bodies[0].tools.map((t) => t.function ?? t);
     assert.equal(tools.filter((t) => t.name === 'write').length, 1);
     assert.match(tools.find((t) => t.name === 'write').description, /one you have already read with read\. Overwriting an existing file you have not read with read \(cat or other shell output does not count\)/);

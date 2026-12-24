@@ -1,13 +1,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { startStudio } from 'openfilm/server';
-import { filmHtml } from '../lib/film-doc.mjs';
+import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { filmParts } from './community-film.mjs';
-import { loadMoments } from './pageframes.mjs';
-import { LOADS_FILE, remixProblem } from './remix-check.mjs';
+import { loadMoments, outOfFolder } from './pageframes.mjs';
+import { LOADS_FILE, localSource, remixProblem } from './remix-check.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -28,6 +28,12 @@ test('a page is drawn to learn what it loads at its first moment, every 2 s thro
 test('what stops a film being shared, as one who makes it their own would meet it: a file it asks for that is not there, else a page that does not open', () => {
   const none = { files: [], missing: [], failed: [], network: [], partial: [] };
   assert.equal(remixProblem(none), null);
+  /* what it reaches out of its folder: shared, the folder alone goes */
+  assert.deepEqual(remixProblem({ ...none, missing: [{ page: 'film.html', file: '../../assets/a.wav', outside: true }, { page: 'scene.html', file: 'art/gone.png' }] }), {
+    code: 'remix-outside', item: '../../assets/a.wav', detail: 'film.html',
+    message: 'The film asks for ../../assets/a.wav, which is out of the film\'s folder. Copy it into the folder and use the copy, or take it out of the film, then share it.',
+  });
+  assert.match(remixProblem({ ...none, missing: [{ page: 'scene.html', file: '../../art/a.png', outside: true }] }).message, /^scene\.html asks for \.\.\/\.\.\/art\/a\.png, which is out of/);
   assert.deepEqual(remixProblem({ ...none, missing: [{ page: 'scene.html', file: 'art/gone.png' }] }), {
     code: 'remix-missing', item: 'art/gone.png', detail: 'scene.html',
     message: 'scene.html asks for art/gone.png, which is not in the project. Put it back, or take it out of the film, then share it.',
@@ -36,6 +42,23 @@ test('what stops a film being shared, as one who makes it their own would meet i
   assert.deepEqual(remixProblem({ ...none, failed: [{ page: 'scene.html', error: 'it threw' }] }), {
     code: 'remix-page', item: 'scene.html', detail: 'it threw', message: 'scene.html could not be opened as the film plays it: it threw',
   });
+});
+
+test('a clip leads out of the film\'s folder when its path climbs above it or is another computer\'s; a file in it, or another site, does not', () => {
+  for (const src of ['../../assets/a.wav', '../a.png', '..', '/../a.png', 'shots/../../a.png', 'a\\..\\b', 'C:\\a.png', 'file:///a.png']) assert.deepEqual(localSource(src), { file: src, outside: true }, src);
+  for (const [src, file] of [['assets/a.wav', 'assets/a.wav'], ['./a.png', 'a.png'], ['shots/../a.png', 'a.png'], ['/assets/a.wav', 'assets/a.wav']]) assert.deepEqual(localSource(src), { file }, src);
+  for (const src of ['', 'https://example.com/a.mp4', '//cdn.example/a.js', 'data:image/png;base64,AA']) assert.equal(localSource(src), null, src);
+});
+
+test('an address of the pages\' server out of the film\'s folder, as a path from it; one in it, another site\'s, or Studio\'s own is none', () => {
+  const folder = new URL('http://127.0.0.1:9/p/tok/timelines/Intro%20Two/');
+  assert.equal(outOfFolder('http://127.0.0.1:9/p/tok/assets/a%20b.png', folder), '../../assets/a b.png');
+  assert.equal(outOfFolder('http://127.0.0.1:9/p/tok/timelines/Other/scene.html?x=1', folder), '../Other/scene.html');
+  assert.equal(outOfFolder('http://127.0.0.1:9/p/tok/timelines/Intro%20Two/art/a.png', folder), null);
+  assert.equal(outOfFolder('http://127.0.0.1:9/p/tok/__film/overrides.mjs', folder), null);
+  assert.equal(outOfFolder('http://127.0.0.1:9/p/tok/timelines/x/__film/host.js', folder), null);
+  assert.equal(outOfFolder('https://cdn.example/three.js', folder), null);
+  assert.equal(outOfFolder('not an address', folder), null);
 });
 
 /* ── a film's pages opened as one who makes it their own would open them ─────────── */
@@ -49,7 +72,10 @@ before(async () => {
   mkdirSync(process.env.OPENFILM_TRASH_DIR);
   studio = await startStudio({ port: 0, openBrowser: () => {} });
 });
-after(() => studio.close());
+after(async () => {
+  await studio.close();
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+});
 
 const api = (path, { method = 'GET', body } = {}) => fetch(`${studio.origin}${path}`, {
   method,
@@ -106,4 +132,75 @@ test('a picture a page asks for that is not in the project stops the film being 
   await api(`/api/plugins/film/projects/${encodeURIComponent(project.id)}/community`);
   const again = await checked(project);
   assert.equal(again.problem, undefined);
+});
+
+test('a film that plays a file out of its folder is not shared, naming it as written', async () => {
+  const project = await projectOf('Climbs', { 'scene.html': scene(['a', 'a']), 'art/a.png': PNG });
+  const at = join(project.path, 'film.html');
+  writeFileSync(at, filmHtml({ tracks: [{ clips: [{ id: 'p', src: 'scene.html', at: 0, time: [0, 4] }] }, { clips: [{ id: 'm', src: '../../assets/a.wav', at: 0, time: [0, 1] }] }] }));
+  const read = await checked(project);
+  assert.deepEqual([read.problem, read.file, read.detail], ['remix-outside', '../../assets/a.wav', 'film.html']);
+});
+
+test('a timeline opened as a project, whose page draws a picture of the project around it, is not shared: that picture would not go', async () => {
+  const outer = await projectOf('Around', { 'scene.html': scene(['a', 'a']), 'art/a.png': PNG });
+  const part = join(outer.path, 'timelines', 'Copy');
+  mkdirSync(part, { recursive: true });
+  writeFileSync(join(part, 'film.html'), filmHtml({ tracks: [{ clips: [{ id: 'p', src: 'scene.html', at: 0, time: [0, 4] }] }] }));
+  /* its page names the picture from the timeline's folder, as Studio serves it inside the project around it: there,
+     so it draws here */
+  writeFileSync(join(part, 'scene.html'), `<!doctype html><body style="margin:0"><img id="i" style="width:100%"><script>
+  window.film = { duration: 4, frame() { document.getElementById('i').src = ['..', '..', 'art', 'a.png'].join('/'); } };
+</script></body>`);
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: part } })).json();
+  assert.equal(project.path, part);
+  const read = await checked(project);
+  assert.deepEqual([read.problem, read.file, read.detail], ['remix-outside', '../../art/a.png', 'scene.html']);
+});
+
+test('Publish can repair even the only clip, without opening an outside path or changing clip timing (#816)', async () => {
+  const from = '../../宋体-山水有弧度.html';
+  const project = await projectOf('Collect', { 'film.html': filmHtml({ tracks: [{ clips: [
+    { id: 'one', src: from, at: 0, time: [0, 1] }, { id: 'two', src: from, at: 1, time: [2, 3] },
+  ] }] }) });
+  const film = () => readFilmFile(readFileSync(join(project.path, 'film.html'), 'utf8')).value;
+  const before = film();
+  const read = await checked(project);
+  assert.deepEqual([read.problem, read.file, read.detail], ['remix-outside', from, 'film.html']);
+  assert.deepEqual(JSON.parse(readFileSync(join(project.path, LOADS_FILE), 'utf8')).deps, ['film.html']);
+  const change = (to) => api('/api/plugins/film/projects/' + project.id + '/community/repair', { method: 'POST', body: { from, to } });
+  for (const to of ['../bad.html', 'film.html', 'absent.html', '.openfilm/secret.html', 'assets/image.png']) {
+    assert.equal((await change(to)).status, 400, to);
+  }
+  if (process.platform !== 'win32') {
+    const outside = join(scratch, 'outside.html');
+    writeFileSync(outside, 'not in project');
+    symlinkSync(outside, join(project.path, 'link.html'));
+    assert.equal((await change('link.html')).status, 400);
+  }
+  assert.deepEqual(film(), before);
+  const to = 'assets/collected/宋体-山水有弧度.html';
+  mkdirSync(dirname(join(project.path, to)), { recursive: true });
+  writeFileSync(join(project.path, to), '<body style="background:#345"><script>window.film={duration:4,frame(){}}</script>');
+  assert.deepEqual(await (await change(to)).json(), { moved: 2 });
+  for (const c of before.tracks[0].clips) c.src = to;
+  assert.deepEqual(film(), before);
+  assert.equal((await change(to)).status, 409);
+  assert.equal((await checked(project)).problem, undefined);
+});
+
+test('a missing source can be relinked, but an original restored during selection is kept (#816)', async () => {
+  const project = await projectOf('Relocate', { 'alt.png': PNG, 'film.html': filmHtml({ tracks: [
+    { clips: [{ id: 'a', src: 'lost.png', at: 0, time: [0, 2] }] },
+  ] }) });
+  const read = await checked(project);
+  assert.deepEqual([read.problem, read.file], ['remix-missing', 'lost.png']);
+  const change = () => api('/api/plugins/film/projects/' + project.id + '/community/repair', { method: 'POST', body: { from: read.file, to: 'alt.png' } });
+  writeFileSync(join(project.path, 'lost.png'), PNG);
+  assert.equal((await change()).status, 409);
+  unlinkSync(join(project.path, 'lost.png'));
+  assert.equal((await change()).status, 200);
+  assert.equal((await checked(project)).problem, undefined);
+  unlinkSync(join(project.path, 'alt.png'));
+  assert.equal((await checked(project)).file, 'alt.png', 'a successful preflight cannot hide a later deletion');
 });

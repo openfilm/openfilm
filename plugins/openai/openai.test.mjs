@@ -132,23 +132,6 @@ test('an SVG: made from the prompt alone, written by a text model, the cost of b
   await assert.rejects(openai.run('image', { prompt: 'x', format: 'svg', ref: ['a.png'] }, ctx({ 'a.png': png(8, 8) })), /from the prompt alone/);
 });
 
-test('transcription: whisper-1 with word timestamps; too big a file is refused before it is sent', async () => {
-  reply = () => [200, { text: 'Hi there', language: 'english', duration: 1.25, words: [{ word: 'Hi', start: 0, end: 0.2 }, { word: 'there', start: 0.25, end: 0.6 }] }];
-  const mp3 = new Uint8Array(Buffer.concat([Buffer.from('ID3'), Buffer.alloc(100)]));
-  const result = await openai.run('asr', { src: 'assets/audio/talk.m4a' }, ctx({ 'assets/audio/talk.m4a': mp3 }));
-  const sent = await form(seen.at(-1));
-  assert.equal(seen.at(-1).url.pathname, '/v1/audio/transcriptions');
-  assert.equal(sent.get('model'), 'whisper-1');
-  assert.equal(sent.get('response_format'), 'verbose_json');
-  assert.deepEqual(sent.getAll('timestamp_granularities[]'), ['word']);
-  assert.equal(sent.get('file').name, 'talk.mp3');
-  assert.deepEqual(result.index, [{ src: 'assets/audio/talk.m4a', dur: 1.25, text: 'Hi there', transcribed: true,
-    words: [{ token: 'Hi', start: 0, end: 0.2 }, { token: 'there', start: 0.25, end: 0.6 }] }]);
-  const before = seen.length;
-  await assert.rejects(openai.run('asr', { src: 'big.wav' }, ctx({ 'big.wav': new Uint8Array(26 * 1024 * 1024) })), /up to 25 MB/);
-  assert.equal(seen.length, before);
-});
-
 test('translation: one request with a strict JSON schema, one line back per line', async () => {
   const answer = (lines) => [200, { output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ lines }) }] }] }];
   reply = () => answer(['Hola.', 'Adiós.']);

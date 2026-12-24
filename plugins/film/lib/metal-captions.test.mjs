@@ -205,12 +205,15 @@ test('H.264 over Metal captures a timed caption only at changes and keeps the br
   const result = await render([dir], { ...options, out: join(dir, 'gpu.mp4') });
   assert.equal(result.composed, 8);
   assert.equal(result.drawing?.overlayCaptures, 3, result.lines.join('\n'));
+  const prefix = await render([dir], { ...options, out: join(dir, 'prefix.mp4'), ranges: [[0, .375], [.375, .75]] });
+  assert.equal(prefix.drawing?.metalFrames, 6, 'adjacent spans from zero retain the source clock');
+  const reordered = await render([dir], { ...options, out: join(dir, 'reordered.mp4'), ranges: [[.375, .75], [0, .375]] });
+  assert.equal(reordered.drawing?.metalFrames, undefined, 'remapped spans keep their selected clock');
   const reference = await render([dir], { ...options, straight: false, out: join(dir, 'browser.mp4') });
   const colors = path => {
     const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', 'crop=120:42:100:135', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
     const stride = 120 * 42 * 3;
-    assert.equal(rgb.length, 8 * stride);
-    return Array.from({ length: 8 }, (_, f) => {
+    return Array.from({ length: rgb.length / stride }, (_, f) => {
       let red = 0, green = 0, black = 0;
       for (let i = f * stride; i < (f + 1) * stride; i += 3) {
         if (rgb[i] - rgb[i + 1] > 100) red++;
@@ -221,6 +224,8 @@ test('H.264 over Metal captures a timed caption only at changes and keeps the br
     });
   };
   assert.deepEqual(colors(result.out), ['empty', 'future', 'future', 'future', 'now', 'past', 'past', 'empty']);
+  assert.deepEqual(colors(prefix.out), ['empty', 'future', 'future', 'future', 'now', 'past']);
+  assert.deepEqual(colors(reordered.out), ['future', 'now', 'past', 'empty', 'future', 'future']);
   assert.deepEqual(colors(result.out), colors(reference.out));
 });
 

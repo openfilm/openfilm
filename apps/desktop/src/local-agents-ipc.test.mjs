@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readLog } from './chat-store.mjs';
+import { createProject, listProjects, openProject } from 'openfilm/kernel/server/projects';
+import { logFile, readLog } from './chat-store.mjs';
+import { AgentSession } from './agents.mjs';
 import { agentProblem, registerLocalAgentIpc, sentError, toolTouches, turnModel } from './local-agents-ipc.mjs';
 
 test("a start that fails is written in the log of the turn it was for, with why", async () => {
@@ -40,6 +42,73 @@ test('an agent that failed, as its problem is kept: its name, why, the step, the
     area: 'agent', agent: 'Codex', agentId: 'codex', what: 'Internal error', step: 'session/new', project: '/p/Film', program: '/x/codex', ownLogs: '/h/.codex',
   });
   assert.equal(agentProblem({ agent: 'byok', cwd: '/p' }, 'start', 'no models').agent, 'Own key');
+});
+
+test('concurrent desktop checks stay in separate project caches outside library discovery (#785)', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-agent-scratch-'));
+  const previous = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_SAVED'].map(key => [key, process.env[key]]);
+  t.after(() => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  for (const [key] of previous) process.env[key] = join(dir, key);
+  const handlers = new Map();
+  const ipc = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, { trusted: () => true });
+  t.after(() => ipc.closeAll());
+  const event = { sender: { once() {}, isDestroyed: () => false, send() {} } };
+  t.mock.method(AgentSession.prototype, 'start', async function () { return { scratch: this.opts.env.OPENFILM_SCRATCH }; });
+  t.mock.method(AgentSession.prototype, 'close', () => {});
+  const check = async (cwd, name) => {
+    const { key, info } = await handlers.get('desktop:local-agents:start')(event, { agent: 'codex', cwd, meta: { sessionId: '../untrusted' } });
+    assert.equal(info.scratch, join(cwd, '.openfilm', 'cache', 'look', 'checks', key));
+    assert.equal(existsSync(info.scratch), false, 'no scratch files needed for an ordinary conversation');
+    const copy = join(info.scratch, name);
+    mkdirSync(copy, { recursive: true });
+    writeFileSync(join(copy, 'film.html'), '<html></html>');
+    return copy;
+  };
+  const a = await createProject('Film A'), b = await createProject('Film B');
+  const checks = await Promise.all([check(a.path, '_openfilm_diag_nocap'), check(b.path, 'openfilm_diag_nocap'), check(a.path, '_openfilm_diag_nocap')]);
+  assert.equal(new Set(checks).size, 3);
+  const listed = async () => (await listProjects({ listedOnly: true })).map(p => p.name).sort();
+  assert.deepEqual(await listed(), ['Film A', 'Film B']);
+  for (const copy of checks) assert.equal(existsSync(join(copy, '.openfilm', 'id')), false);
+  // A matching name never hides a real project, whether discovered or opened explicitly.
+  const real = join(process.env.OPENFILM_LIBRARY, '_openfilm_diag_nocap');
+  mkdirSync(real);
+  writeFileSync(join(real, 'film.html'), '<html></html>');
+  await openProject(join(dir, 'openfilm_diag_nocap'));
+  assert.deepEqual(await listed(), ['Film A', 'Film B', '_openfilm_diag_nocap', 'openfilm_diag_nocap']);
+});
+
+test('a confirmed stall closes its session and names the same turn log in chat and diagnostics', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'openfilm-stall-'));
+  const meta = { turnId: 'local:stalled' };
+  const stall = { step: 'session/prompt', waitedMs: 301000, timeoutMs: 300000, agentLabel: 'Codex' };
+  t.mock.method(AgentSession.prototype, 'start', async () => ({}));
+  t.mock.method(AgentSession.prototype, 'prompt', async function () {
+    this.opts.onStall(stall);
+    throw Object.assign(new Error('timed out'), { code: 'agent-stalled', stall });
+  });
+  const close = t.mock.method(AgentSession.prototype, 'close', () => {});
+  const handlers = new Map(), events = [];
+  const ipc = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
+    trusted: () => true, env: { OPENFILM_HOME: cwd },
+  });
+  t.after(() => ipc.closeAll());
+  const event = { sender: { once() {}, isDestroyed: () => false, send: (_, e) => events.push(e) } };
+  const { key } = await handlers.get('desktop:local-agents:start')(event, { agent: 'codex', cwd, meta });
+  const result = await handlers.get('desktop:local-agents:prompt')(event, { key, meta, text: 'hello' });
+  assert.equal(result.code, 'agent-stalled');
+  assert.equal(result.sessionClosed, true);
+  assert.equal(close.mock.callCount(), 1);
+  assert.deepEqual(events.map(e => e.kind), ['stalled', 'done']);
+  assert.equal(events[1].stall.phase, 'stopped');
+  assert.equal(join(cwd, result.stall.log), logFile(cwd, meta.turnId));
+  assert.equal(result.stall.log, join('.openfilm', 'logs', 'local-stalled.jsonl'));
 });
 
 test('the error as the agent sent it, under any rewording on the way; none when it sent none', () => {

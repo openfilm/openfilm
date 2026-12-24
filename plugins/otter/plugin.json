@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "otter",
+  "description": "Your Otter.ai conversations for the agent: it searches them and reads the transcripts with who said what.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/otter",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 161,
+      "icon": "plug",
+      "title": {
+        "en": "Otter.ai",
+        "zh-CN": "Otter.ai",
+        "ja": "Otter.ai",
+        "ko": "Otter.ai",
+        "es": "Otter.ai"
+      },
+      "summary": {
+        "en": "Your Otter.ai conversations for the agent: it searches them and reads the transcripts with who said what.",
+        "zh-CN": "让智能体用你的 Otter.ai 记录：搜索对话，读标明说话人的文字稿。",
+        "ja": "Otter.ai の会話をエージェントに：会話を検索し、誰の発言か分かる文字起こしを読みます。",
+        "ko": "에이전트가 내 Otter.ai 대화를 사용: 대화를 검색하고, 누가 말했는지 표시된 대본을 읽습니다.",
+        "es": "Tus conversaciones de Otter.ai para el agente: las busca y lee las transcripciones con quién dijo qué."
+      },
+      "details": {
+        "en": "When to use it: your interviews, classes or calls are written down in Otter.ai. Every plan can connect, the free one too.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Outline a five-minute video from last week's lecture\". It only reads your conversations and changes nothing in Otter.ai.",
+        "zh-CN": "什么时候用：你的采访、课程或会议都记在 Otter.ai。每种套餐都能连，免费版也行。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「从上周的讲座记录里理出一条五分钟视频的大纲」。它只读你的对话记录，不改 Otter.ai 里的任何东西。",
+        "ja": "使うとき：インタビューや授業、通話を Otter.ai で文字にしているとき。無料プランも含め、どのプランでもつながります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「先週の講義から 5 分の動画の構成を作って」。会話を読むだけで、Otter.ai の中は何も変えません。",
+        "ko": "언제: 인터뷰, 수업, 통화를 Otter.ai로 받아쓰고 있을 때. 무료를 포함해 모든 요금제에서 연결됩니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"지난주 강의로 5분짜리 영상 개요를 짜 줘\". 대화를 읽기만 하고 Otter.ai의 내용은 바꾸지 않습니다.",
+        "es": "Cuándo: tus entrevistas, clases o llamadas están escritas en Otter.ai. Todos los planes pueden conectarse, también el gratuito.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz el esquema de un vídeo de cinco minutos con la clase de la semana pasada». Solo lee tus conversaciones y no cambia nada en Otter.ai."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "从上周的讲座记录里理出一条五分钟视频的大纲",
+            "does": "读文字稿，按重点列出大纲。"
+          },
+          {
+            "say": "哪次采访里提到过预算？",
+            "does": "搜所有记录，把相关的原话找出来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Outline a five-minute video from last week's lecture",
+            "does": "Reads the transcript and lays out the main points."
+          },
+          {
+            "say": "In which interview did we talk about the budget?",
+            "does": "Searches your conversations and finds the words."
+          }
+        ],
+        "ja": [
+          {
+            "say": "先週の講義から 5 分の動画の構成を作って",
+            "does": "文字起こしを読み、要点を順に並べます。"
+          },
+          {
+            "say": "予算の話が出たのはどのインタビュー？",
+            "does": "会話を検索し、その発言を見つけます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "지난주 강의로 5분짜리 영상 개요를 짜 줘",
+            "does": "대본을 읽고 핵심을 순서대로 정리합니다."
+          },
+          {
+            "say": "예산 얘기가 나온 인터뷰가 어느 거였지?",
+            "does": "대화를 검색해 그 말을 찾아냅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz el esquema de un vídeo de cinco minutos con la clase de la semana pasada",
+            "does": "Lee la transcripción y ordena los puntos principales."
+          },
+          {
+            "say": "¿En qué entrevista hablamos del presupuesto?",
+            "does": "Busca en tus conversaciones y encuentra la frase."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜对话",
+              "text": "按说过的话来找。"
+            },
+            {
+              "icon": "message",
+              "title": "谁说的",
+              "text": "说话人都标好。"
+            },
+            {
+              "icon": "pen",
+              "title": "变成稿子",
+              "text": "从记录里写大纲和脚本。"
+            },
+            {
+              "icon": "list",
+              "title": "免费也能用",
+              "text": "每种套餐都能连。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "By what was said."
+            },
+            {
+              "icon": "message",
+              "title": "Who said it",
+              "text": "Speakers are marked."
+            },
+            {
+              "icon": "pen",
+              "title": "Into a script",
+              "text": "Outlines from your notes."
+            },
+            {
+              "icon": "list",
+              "title": "Free too",
+              "text": "Every plan can connect."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "話した言葉から。"
+            },
+            {
+              "icon": "message",
+              "title": "誰の発言か",
+              "text": "話者付き。"
+            },
+            {
+              "icon": "pen",
+              "title": "台本に",
+              "text": "記録から構成や台本へ。"
+            },
+            {
+              "icon": "list",
+              "title": "無料でも",
+              "text": "どのプランでもつながる。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "나눈 말로."
+            },
+            {
+              "icon": "message",
+              "title": "누가 말했는지",
+              "text": "화자가 표시됩니다."
+            },
+            {
+              "icon": "pen",
+              "title": "대본으로",
+              "text": "기록에서 개요와 대본을."
+            },
+            {
+              "icon": "list",
+              "title": "무료도 가능",
+              "text": "모든 요금제에서 연결."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Búsqueda",
+              "text": "Por lo que se dijo."
+            },
+            {
+              "icon": "message",
+              "title": "Quién lo dijo",
+              "text": "Con cada hablante."
+            },
+            {
+              "icon": "pen",
+              "title": "Un guion",
+              "text": "Esquemas a partir de tus notas."
+            },
+            {
+              "icon": "list",
+              "title": "También gratis",
+              "text": "Vale cualquier plan."
+            }
+          ]
+        }
+      },
+      "about": "searches the person's Otter.ai conversations and reads their transcripts with speakers; changes nothing (Otter.ai's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "People who keep interviews, classes and calls in Otter.ai",
+        "zh-CN": "用 Otter.ai 记采访、课程和会议的人",
+        "ja": "取材・授業・通話を Otter.ai に残す人",
+        "ko": "인터뷰, 수업, 통화를 Otter.ai에 남기는 사람",
+        "es": "Quienes guardan entrevistas, clases y llamadas en Otter.ai"
+      },
+      "on": false
+    }
+  }
+}

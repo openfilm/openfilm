@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "magnific",
+  "description": "Magnific, formerly Freepik: the agent searches its stock library, makes images, clips and sound, and upscales pictures, on your credits.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/magnific",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 125,
+      "icon": "plug",
+      "title": {
+        "en": "Magnific",
+        "zh-CN": "Magnific",
+        "ja": "Magnific",
+        "ko": "Magnific",
+        "es": "Magnific"
+      },
+      "summary": {
+        "en": "Magnific, formerly Freepik: the agent searches its stock library, makes images, clips and sound, and upscales pictures, on your credits.",
+        "zh-CN": "用 Magnific（原 Freepik）：智能体在它的图库里找素材，也能生成图片、视频和声音，把图放大变清晰，花你自己的积分。",
+        "ja": "Magnific（旧 Freepik）：ストック素材を探し、画像・動画・音声を作り、画像を高解像度にします。使うのはあなたのクレジットです。",
+        "ko": "Magnific(옛 Freepik): 스톡 자료를 찾고, 이미지·영상·소리를 만들고, 이미지를 더 선명하게 키웁니다. 내 크레딧을 씁니다.",
+        "es": "Magnific, antes Freepik: el agente busca en su banco de imágenes, crea imágenes, clips y sonido, y amplía fotos con más detalle, con tus créditos."
+      },
+      "details": {
+        "en": "When to use it: you have a Magnific or Freepik plan and want its stock and its models for your film.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Upscale this old photo four times for the opening, and keep it sharp\". Generating uses your Magnific credits, and the agent can work out how many first; it asks you before it makes or changes anything.",
+        "zh-CN": "什么时候用：你有 Magnific 或 Freepik 的会员，想用它的素材和模型做片子。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这张老照片放大到 4 倍，要清晰，做片头用」。生成会用你的 Magnific 积分，智能体能先算出要多少；生成或改动东西前会先问你。",
+        "ja": "使うとき：Magnific か Freepik のプランがあり、その素材とモデルを作品に使いたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この古い写真を 4 倍に、くっきり拡大して冒頭に使って」。生成にはあなたの Magnific のクレジットを使い、必要な数を先に計算できます。生成や変更の前には確認されます。",
+        "ko": "언제: Magnific이나 Freepik 요금제가 있고 그 자료와 모델을 영상에 쓰고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 옛날 사진을 4배로 선명하게 키워 인트로에 써 줘\". 생성에는 내 Magnific 크레딧이 쓰이며, 얼마나 드는지 먼저 계산할 수 있습니다. 만들거나 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes un plan de Magnific o Freepik y quieres usar su banco y sus modelos en tu vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Amplía esta foto antigua cuatro veces, nítida, para la apertura». Generar gasta tus créditos de Magnific, y el agente puede calcular antes cuántos; te pregunta antes de crear o cambiar algo."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这张老照片放大到 4 倍，要清晰，做片头用",
+            "does": "先算出要花多少积分，你同意后再放大，放进片子。"
+          },
+          {
+            "say": "在 Magnific 里找一组扁平风的职场插画",
+            "does": "在素材库里搜，给你看几组风格一致的来挑。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Upscale this old photo four times for the opening, and keep it sharp",
+            "does": "Works out the credits first, upscales once you agree, and puts it in the film."
+          },
+          {
+            "say": "Find a set of flat office illustrations in Magnific",
+            "does": "Searches the stock library and shows a few sets in one style."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この古い写真を 4 倍に、くっきり拡大して冒頭に使って",
+            "does": "必要なクレジットを先に計算し、了承後に拡大して作品に入れます。"
+          },
+          {
+            "say": "Magnific でフラットなオフィスのイラストを一式探して",
+            "does": "ストックを検索し、同じ作風のものをいくつか見せます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 옛날 사진을 4배로 선명하게 키워 인트로에 써 줘",
+            "does": "드는 크레딧을 먼저 계산하고, 동의하면 키워서 영상에 넣습니다."
+          },
+          {
+            "say": "Magnific에서 플랫 스타일 사무실 일러스트를 한 세트 찾아 줘",
+            "does": "스톡에서 검색해 같은 스타일로 몇 세트 보여 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Amplía esta foto antigua cuatro veces, nítida, para la apertura",
+            "does": "Calcula antes los créditos, la amplía cuando aceptas y la pone en el vídeo."
+          },
+          {
+            "say": "Busca en Magnific un conjunto de ilustraciones planas de oficina",
+            "does": "Busca en el banco y te muestra varios conjuntos del mismo estilo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "素材库",
+              "text": "Freepik 的图片、矢量图和视频。"
+            },
+            {
+              "icon": "video",
+              "title": "生成视频",
+              "text": "一段最长 30 秒。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "放大变清晰",
+              "text": "2 到 16 倍，补上细节。"
+            },
+            {
+              "icon": "gauge",
+              "title": "先算价钱",
+              "text": "开始前就知道花多少积分。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Stock",
+              "text": "Freepik's photos, vectors and videos."
+            },
+            {
+              "icon": "video",
+              "title": "Clips",
+              "text": "Up to 30 seconds each."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Upscale",
+              "text": "2 to 16 times, with real detail."
+            },
+            {
+              "icon": "gauge",
+              "title": "Cost first",
+              "text": "Know the credits before it starts."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "ストック素材",
+              "text": "Freepik の写真・ベクター・動画。"
+            },
+            {
+              "icon": "video",
+              "title": "動画生成",
+              "text": "1 本最長 30 秒。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "高解像度化",
+              "text": "2〜16 倍、細部まで。"
+            },
+            {
+              "icon": "gauge",
+              "title": "先に見積もり",
+              "text": "始める前にクレジットが分かる。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "스톡 자료",
+              "text": "Freepik의 사진, 벡터, 영상."
+            },
+            {
+              "icon": "video",
+              "title": "영상 생성",
+              "text": "하나에 최대 30초."
+            },
+            {
+              "icon": "sparkles",
+              "title": "선명하게 확대",
+              "text": "2배에서 16배까지."
+            },
+            {
+              "icon": "gauge",
+              "title": "비용 먼저",
+              "text": "시작 전에 크레딧 확인."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Banco de imágenes",
+              "text": "Fotos, vectores y vídeos de Freepik."
+            },
+            {
+              "icon": "video",
+              "title": "Clips",
+              "text": "De hasta 30 segundos."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Ampliar",
+              "text": "De 2 a 16 veces, con detalle."
+            },
+            {
+              "icon": "gauge",
+              "title": "Antes, el coste",
+              "text": "Sabrás los créditos antes de empezar."
+            }
+          ]
+        }
+      },
+      "about": "searches Magnific's (Freepik's) stock, makes images, clips and audio, and upscales pictures on the person's credits; simulate_cost says what a call costs (Magnific's own MCP server)",
+      "category": "material",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators with a Magnific or Freepik plan",
+        "zh-CN": "有 Magnific 或 Freepik 会员的创作者",
+        "ja": "Magnific や Freepik を使うクリエイター",
+        "ko": "Magnific이나 Freepik을 쓰는 크리에이터",
+        "es": "Creadores con un plan de Magnific o Freepik"
+      },
+      "on": false
+    }
+  }
+}

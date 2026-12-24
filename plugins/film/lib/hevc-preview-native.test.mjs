@@ -134,6 +134,74 @@ test("a capacity refusal leaves the receiver ready for the single exact target",
   assert.equal(receiver.stats.composedFailures, 1);
 });
 
+test("a refused composition is asked for again later, twice as late each time, beside a working P010 stream", async (t) => {
+  const { receiver, emit, sent } = fixture(t);
+  emit({ type: "ready", gpuEffects: true });
+  const compose = () =>
+    receiver.compose([], [], [0], new AbortController().signal);
+  for (const wait of [5000, 10000, 20000]) {
+    const drawn = compose();
+    emit({ type: "failed", id: sent.at(-1).id });
+    assert.equal(await drawn, null);
+    assert.equal(receiver.canCompose(), false);
+    assert.equal(compose(), null);
+    assert.equal(receiver.available(), true, "plain groups go on meanwhile");
+    t.mock.timers.tick(wait - 1);
+    assert.equal(receiver.canCompose(), false);
+    t.mock.timers.tick(1);
+    assert.equal(receiver.canCompose(), true);
+  }
+  // The P010 stream fails and recovers on a clock of its own.
+  const lanes = tracks().map(([lane]) => lane);
+  const stream = () =>
+    receiver.compose([], [], [0], new AbortController().signal, 7, lanes);
+  const rolled = stream();
+  emit({ type: "failed", id: sent.at(-1).id });
+  assert.equal(await rolled, null);
+  assert.equal(stream(), null);
+  assert.equal(receiver.canCompose(), true);
+  t.mock.timers.tick(5000);
+  assert.ok(stream() instanceof Promise);
+  assert.equal(receiver.stats.composedFailures, 3);
+  assert.equal(receiver.stats.planarFailures, 1);
+});
+
+test("silence rests a path longer than a refusal, and a wrong picture closes it for good", async (t) => {
+  const { receiver, emit, sent, deliver } = fixture(t);
+  emit({ type: "ready", gpuEffects: true });
+  const compose = () =>
+    receiver.compose([], [], [0], new AbortController().signal);
+  const silent = compose();
+  t.mock.timers.tick(950);
+  assert.equal(await silent, null);
+  t.mock.timers.tick(29999);
+  assert.equal(receiver.canCompose(), false);
+  t.mock.timers.tick(1);
+  assert.equal(receiver.canCompose(), true);
+  const wrong = compose();
+  const frame = deliver({ id: sent.at(-1).id, type: "picture", composite: true, lane: 0, slot: 0, timestamp: 42 });
+  assert.equal(await wrong, null);
+  assert.equal(frame.closed, 1);
+  t.mock.timers.tick(3600000);
+  assert.equal(receiver.canCompose(), false);
+});
+
+test("a refused group of cameras draws elsewhere, then the decoder is asked again", async (t) => {
+  const { receiver, emit, begin } = fixture(t);
+  emit({ type: "ready", gpuEffects: true });
+  const first = begin();
+  emit({ type: "failed", id: first.id });
+  assert.equal(await first.done, false);
+  unpublished(first.batch);
+  assert.equal(receiver.available(), false);
+  assert.equal(receiver.canCompose(), false);
+  assert.equal(receiver.decode(tracks(), 0.001, new AbortController().signal), false);
+  t.mock.timers.tick(5000);
+  assert.equal(receiver.available(), true);
+  assert.equal(receiver.canCompose(), true);
+  assert.ok(begin().done instanceof Promise);
+});
+
 function unpublished(batch) {
   for (const [lane] of batch) {
     assert.ok(!lane.native && !lane.pending);
@@ -196,6 +264,7 @@ test("a superseded cold drag releases its turn without waiting for indexes or de
         videoWidth: 2160,
         videoHeight: 3840,
         requestVideoFrameCallback() {},
+        addEventListener() {},
         removeAttribute() {},
       },
     };

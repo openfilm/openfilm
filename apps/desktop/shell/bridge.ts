@@ -17,7 +17,7 @@ import { typedAddress } from '../src/browser-policy.mjs';
 import { macInset, windowsInset } from '../src/titlebar.mjs';
 import { windowRect } from '../src/page-zoom.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
-import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, FirstMessage, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -25,7 +25,9 @@ type Theme = 'light' | 'dark';
 
 interface Native {
   platform: string;
-  hello(): Promise<{ flavor: string; version: string; ffmpeg: unknown; update: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
+  onPausePreview(listener: () => void): Stop;
+  previewResumed(): void;
+  hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; ffmpeg: unknown; update: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
   pathForFile(file: File): string;
   revealPath(path: string): Promise<void>;
   pickFolder(options?: { title?: string; button?: string; at?: string }): Promise<string | null>;
@@ -39,14 +41,15 @@ interface Native {
   /* the window's tabs (src/tabs.mjs) */
   conversations: Required<Pick<NonNullable<StudioHost['conversations']>, 'list' | 'listMany'>> & {
     /* `message`: a new conversation's first message, sent by its chat as it opens */
-    open(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
+    open(projectId: string, sessionId: string | null, message?: FirstMessage): Promise<unknown>;
     switching(): void;
-    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string}>): Stop;
+    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: FirstMessage}>): Stop;
     edit(projectId: string, sessionId: string, edit: HostConversationEdit): Promise<boolean>;
     onEdit(listener: Listener<{projectId: string; sessionId: string; edit: HostConversationEdit}>): Stop;
     publish(projectId: string, list: HostConversationList | null): void;
     onChanged(listener: Listener<{projectId: string}>): Stop;
   };
+  repositoryProxy: StudioHost['repositoryProxy'];
   tabs: NonNullable<StudioHost['tabs']>;
   localAgents: Record<string, unknown>;
   chat: Record<string, (...args: never[]) => Promise<unknown>>;
@@ -217,15 +220,15 @@ const conversationList = signal<HostProjectConversations | null>(null);
 const titleSlot = signal<HTMLElement | null>(null);
 const managerSlot = signal<ConversationManagerSlot | null>(null);
 /* a conversation asked for (with a new one's first message) before the project's chat listens, given to it once it does */
-let pendingConversation: { projectId: string; sessionId: string | null; message?: string } | null = null;
-let conversationAction: { projectId: string; select: (id: string | null, message?: string) => void } | null = null;
+let pendingConversation: { projectId: string; sessionId: string | null; message?: FirstMessage } | null = null;
+let conversationAction: { projectId: string; select: (id: string | null, message?: FirstMessage) => void } | null = null;
 /* the chat of the project shown changes its own conversations (the sidebar asks it; another window's sidebar too) */
 let conversationEditor: { projectId: string; edit: (id: string, edit: HostConversationEdit) => boolean } | null = null;
 native.conversations.onEdit(request => {
   if (request.projectId === chatProjectId() && conversationEditor?.projectId === request.projectId) conversationEditor.edit(request.sessionId, request.edit);
 });
 
-function selectConversation(request: {projectId: string; sessionId: string | null; message?: string}) {
+function selectConversation(request: {projectId: string; sessionId: string | null; message?: FirstMessage}) {
   if (request.projectId !== chatProjectId()) return;
   setChatOpen(true);
   if (assets.open && layout.libraryDock === 'chat') setAssetsOpen(false);
@@ -253,8 +256,10 @@ let projectReady: Promise<void> = Promise.resolve();
 let projectRequest = 0;
 const projectId = () => /^\/projects\/([\w-]+)/.exec(location.pathname)?.[1] ?? null;
 function projectChanged(next: Project, request?: number) {
-  if (next.id !== projectId()) return;
   const current = project.get();
+  /* A renamed parent moves the open timeline too. Update the chat's root before handling the
+     timeline's new path, so the page keeps the parent's conversations. */
+  if (next.id !== projectId() && !(within && next.id === current?.id)) return;
   /* Studio says so of the project its page shows (each time that page's events connect, on a rename): a part of the
      chat's project (a timeline, its own project in one of its folders) leaves the chat the project's, as follow() does.
      Taken, it made the timeline the chat's project: its own conversations, and no tabs for the chat to read. */
@@ -529,6 +534,7 @@ const macRoom = () => (fullScreen.get() ? 0 : macInset(zoom.get()));
 
 export const host: StudioHost = {
   version: 1,
+  manyConnections: true,
   name: 'OpenFilm',
   projectChanged,
   conversations: {
@@ -539,9 +545,9 @@ export const host: StudioHost = {
       return current?.projectId === id ? current : native.conversations.list(id);
     },
     listMany: native.conversations.listMany,
-    open: async (id, sessionId) => {
-      if (id !== chatProjectId()) return native.conversations.open(id, sessionId);
-      selectConversation({ projectId: id, sessionId });
+    open: async (id, sessionId, message) => {
+      if (id !== chatProjectId()) return native.conversations.open(id, sessionId, message);
+      selectConversation({ projectId: id, sessionId, ...(message ? { message } : {}) });
       return true;
     },
     edit: async (id, sessionId, change) => {
@@ -631,6 +637,7 @@ export const host: StudioHost = {
     },
     onChange: (listener) => { panelListeners.add(listener); listener(panelState()); return () => { panelListeners.delete(listener); }; },
   },
+  repositoryProxy: native.repositoryProxy,
   agents: native.agents,
   connectors: native.connectors,
   asks: { show: (list, answer) => { answerAsk = answer; asks.set(list); } },
@@ -733,7 +740,14 @@ if (native.windows) {
 (window as unknown as { openfilmHost: StudioHost }).openfilmHost = host;
 
 /* the layout the app kept: the panel starts as it was, before Studio first reads it */
-const ready = hello.then((h) => {
+const pausePreview = () => {
+  document.documentElement.setAttribute('data-openfilm-preview-paused', '');
+  window.dispatchEvent(new CustomEvent('openfilm:preview-paused'));
+};
+native.onPausePreview(pausePreview);
+window.addEventListener('openfilm:preview-resumed', () => native.previewResumed());
+export const ready = hello.then((h) => {
+  if (h.previewPaused) pausePreview();
   layout.open = h.chatOpen;
   layout.width = h.chatWidth;
   layout.min = h.chatMin;
@@ -757,6 +771,7 @@ const ready = hello.then((h) => {
     connect: native.agents.connect,
     onChange: native.agents.onChange,
     refreshModels: native.agents.refreshModels,
+    copyReport: native.agents.copyReport,
   },
   localAgents: native.localAgents,
   openSettings: (section: string) => command?.({ type: 'settings', section: section === 'providers' ? 'providers' : 'agents' }),
@@ -782,7 +797,7 @@ const ready = hello.then((h) => {
     conversationEditor = editor;
     return () => { if (conversationEditor === editor) conversationEditor = null; };
   },
-  onSelectConversation: (projectId: string, select: (id: string | null, message?: string) => void) => {
+  onSelectConversation: (projectId: string, select: (id: string | null, message?: FirstMessage) => void) => {
     const action = { projectId, select };
     conversationAction = action;
     if (pendingConversation?.projectId === projectId) {
@@ -797,7 +812,7 @@ const ready = hello.then((h) => {
   showWorkbench: (projectId: string, id: string) => command?.({ type: 'show-workbench', projectId, workbench: id }),
   setEditorHidden: (projectId: string, hidden: boolean) => command?.({ type: 'set-editor-hidden', projectId, hidden }),
   /* a conversation of a project shown in its tab; a new one's first message sent by its chat (the chat at home) */
-  openConversation: (projectId: string, sessionId: string | null, message?: string) => native.conversations.open(projectId, sessionId, message),
+  openConversation: (projectId: string, sessionId: string | null, message?: FirstMessage) => native.conversations.open(projectId, sessionId, message),
   onChatOpen: chatOpenSignal.on,
   onStudioBrowser: native.onStudioBrowser,
   /* Studio failing to start leaves no page to tell: the app shows that itself (src/main.mjs) */

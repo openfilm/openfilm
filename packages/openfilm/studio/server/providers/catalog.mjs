@@ -50,6 +50,9 @@ function plainName(/** @type {string} */ name, /** @type {Provider | undefined} 
   return lead && name.toLowerCase().startsWith(lead.toLowerCase()) && name.length > lead.length ? name.slice(lead.length) : name;
 }
 
+/** Whether a service takes no key at all: it runs on this computer, or is open to everyone (its key would go to no host). */
+export const takesNoKey = (/** @type {Provider} */ provider) => Boolean(provider.ready || (provider.keyless && !provider.key?.hosts.length));
+
 /** How `provider` is paid now: the person's credits, nobody (this computer, or no key needed), or their own key. */
 function paysOf(/** @type {Provider} */ provider, /** @type {ProviderSettings} */ settings) {
   if (provider.id === CREDITS) return 'credits';

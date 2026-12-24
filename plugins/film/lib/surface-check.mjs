@@ -1,5 +1,6 @@
 // @ts-check
 import { execFile } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 
 // Keep both tools bounded. Their command lines and stderr can include a
 // private output path, so only report the failed step to the fallback.
@@ -7,7 +8,9 @@ import { execFile } from 'node:child_process';
  * @param {Buffer[]} [pictures] @returns {Promise<string>} */
 function run(tool, args, signal, pictures = []) {
   signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
+  let closed = Promise.resolve();
+  /** @type {Promise<string>} */
+  const result = new Promise((resolve, reject) => {
     const child = execFile(tool, ['-v', 'error', ...args], {
       windowsHide: true, signal, killSignal: 'SIGKILL', timeout: 15_000,
       maxBuffer: tool === 'ffprobe' ? 8 * 1024 ** 2 : 128 * 1024, encoding: 'utf8',
@@ -16,11 +19,14 @@ function run(tool, args, signal, pictures = []) {
       else if (error || err.trim()) reject(new Error('Surface verification failed in ' + tool));
       else resolve(out);
     });
+    // execFile reports AbortError before a Windows child releases the file.
+    if (signal && child.pid) closed = new Promise(done => child.once('close', () => done()));
     // An early tool exit also closes the input pipe.
     child.stdin?.on('error', () => {});
     for (const png of pictures) child.stdin?.write(png);
     child.stdin?.end();
   });
+  return result.finally(() => closed);
 }
 
 /** @typedef {{size:{w:number,h:number}, rate:{num:number,den:number}, count:number, signal?:AbortSignal, hlg?:boolean}} Surface */
@@ -44,7 +50,7 @@ export async function checkedCompositeHash(file, options) {
 export async function checkHlgDelivery(file, {size:{w,h}, rate:{num,den}, count, signal}) {
   const fields = 'stream=codec_name,codec_tag_string,profile,pix_fmt,width,height,color_range,color_space,' +
     'color_primaries,color_transfer,nb_frames,time_base,duration_ts';
-  const {streams} = JSON.parse(await run('ffprobe',['-select_streams','v','-show_entries',fields,'-of','json','-i',file],signal));
+  const {streams} = parseFfprobeJson(await run('ffprobe',['-select_streams','v','-show_entries',fields,'-of','json','-i',file],signal));
   const s = streams?.[0];
   if (streams?.length !== 1 || s.codec_name !== 'hevc' || s.codec_tag_string !== 'hvc1' ||
       s.profile !== 'Main 10' || s.pix_fmt !== 'yuv420p10le' || s.width !== w || s.height !== h ||
@@ -66,7 +72,7 @@ async function checkPackets(file, { size: { w, h }, rate: { num, den }, count, s
   }
   const fields = 'stream=codec_name,profile,width,height,pix_fmt,has_b_frames,color_range,color_space,color_transfer,color_primaries,' +
     'time_base,nb_frames,duration_ts,extradata_hash:packet=pts,dts,duration,size,flags';
-  const { streams, packets } = JSON.parse(await run('ffprobe', ['-show_entries', fields,
+  const { streams, packets } = parseFfprobeJson(await run('ffprobe', ['-show_entries', fields,
     '-show_data_hash', 'sha256', '-of', 'json=compact=1', '-i', file], signal));
   const s = streams?.[0];
   if (streams?.length !== 1 || s.codec_name !== (hlg?'hevc':'h264') || s.profile !== (hlg?'Main 10':'High') || s.pix_fmt !== (hlg?'yuv420p10le':'yuv420p') ||

@@ -6,7 +6,7 @@
  * drag files into them. Paths are not shown: Reveal in Finder and Copy path are on the right-click menu.
  *
  * Click a file to see it: the viewer plays it and the inspector shows its facts (onSelectFile). Drag it to the
- * timeline to use it. Several are picked as in Finder (⌘-click, ⇧-click, a box dragged over empty space, ⌘A), to move
+ * timeline to use it. Several are picked as files are (⌘-click, ⇧-click, a box dragged over empty space, ⌘A), to move
  * them (dragged onto a folder, or Move to) or delete them together. Any kind of file can be imported; Studio previews
  * and plays only pictures, videos, sounds and pages. Moving or renaming a file also repoints the timeline's clips (the server does it in the same
  * step), so nothing goes missing.
@@ -62,10 +62,11 @@ import {
   X,
 } from 'lucide-react';
 import { useT } from '@/i18n';
+import { BIN_DAYS } from '@/lib/library-binned';
 import { saveToEntry, type OwnFolder } from '@/lib/library-places';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { FileViewControl } from './FileViewControl';
-import { clearResourceDrag, dragLocalMedia, dragPicture, isDragSource, setResourceDragData } from '@/lib/resource-drag';
+import { clearResourceDrag, dragLocalMedia, dragPicture, isDragSource, setResourceDragData, type ResourceDragItem } from '@/lib/resource-drag';
 import { carryLocalMedia } from '@/lib/local-media';
 import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
 import { referenceOf } from '@/lib/own-references';
@@ -261,7 +262,7 @@ export interface MediaPoolProps {
     transfer?: (paths: string[], into: string, mode: 'copy' | 'link') => Promise<string[]>;
     flat?: boolean;
     /** a place that only gathers what is elsewhere (the Library's 最近添加, 星标…): nothing is made or dropped in it, so
-        no menu on its blank and no files taken from the computer (as Finder's 最近使用, Explorer's 主页) */
+        no menu on its blank and no files taken from the computer */
     gathered?: boolean;
     /** another project's media, shown from this one (its id): a file dragged out says so, and is copied in as it lands */
     fromProject?: string;
@@ -1520,6 +1521,7 @@ export function MediaPool({
                 copyDrag={Boolean(browser?.transfer && dragKeys(item.file.path).some(entryProtected))}
                 fromProject={browser?.fromProject}
                 moving={() => dragKeys(item.file.path)}
+                dragFiles={() => inSaved || browser?.fromProject ? [] : dragKeys(item.file.path).flatMap(key => { const entry = itemByKey.get(key); return entry?.type === 'file' ? [entry.file] : []; })}
                 onPress={(e) => press(item, e)}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
                 typeText={browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
@@ -1567,6 +1569,7 @@ export function MediaPool({
           if (confirm.targets.every(target => browser?.isLinkEntry?.(target.path))) return t('resourceCenter.removeLinkHint');
           const many = confirm.targets.length > 1;
           const hits = usedSrcs.filter((src) => confirm.targets.some((x) => srcHitsAsset(src, x.path) || src.startsWith(`${x.path}/`))).length;
+          if (inSaved) return t(many ? 'libraryPage.goToBin' : 'libraryPage.goesToBin').replace('{n}', String(BIN_DAYS));
           if (!hits) return t(many ? 'media.deleteManyConfirm' : 'assets.deleteConfirm');
           if (many) return t(hits === 1 ? 'media.deleteManyAlsoClip' : 'media.deleteManyAlsoClips').replace('{n}', String(hits));
           return t(hits === 1 ? 'assets.deleteAlsoClip' : 'assets.deleteAlsoClips').replace('{n}', String(hits));
@@ -1732,6 +1735,8 @@ function FileTile(p: {
   carryReferences: (data: DataTransfer, keys: readonly string[]) => void;
   /** What a drag of it moves into a folder: it, or every one picked with it. */
   moving: () => readonly string[];
+  /** Plain project files a multi-drag carries to the timeline (empty when not one multi-drop handles). */
+  dragFiles: () => ResourceDragItem[];
   onOpen?: (() => void) | undefined;
   onPress: (e?: React.MouseEvent) => void; onMenu: (e: React.MouseEvent) => void; onRename: (name: string) => void; onCancelRename: () => void;
   /** A link to media kept elsewhere: what to say of it (where it is kept, or that it cannot be reached). */
@@ -1778,7 +1783,7 @@ function FileTile(p: {
       /* a drag picks nothing: picking opens the inspector, and the pane laid out again under the pointer (or hidden for
          room) would lose the drag */
       onDragStart={(e) => {
-        setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.fromProject ? { ...p.file, fromProject: p.fromProject } : p.file);
+        setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.fromProject ? { ...p.file, fromProject: p.fromProject } : p.file, p.dragFiles());
         dragPicture(e);
         const keys = p.moving();
         p.carryReferences(e.dataTransfer, keys);

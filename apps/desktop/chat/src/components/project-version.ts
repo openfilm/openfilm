@@ -1,6 +1,7 @@
 import type { PromptDisplay, TurnAttachment } from '@openfilm/shared';
 import type { FileChange } from '@/lib/file-changes';
 import type { Balance } from '@/lib/balance';
+import type { ChatQuoteItem } from '@/lib/chat-quotes';
 
 /**
  * One turn of the conversation as the chat draws it: what the person said, what they brought, who answered, how
@@ -39,4 +40,6 @@ export interface ProjectVersion {
   changesUndone?: boolean;
   /** 'background': the agent started it by itself, a background task of its own having come back (no message) */
   origin?: 'background';
+  /** Assistant reply quotes and comments attached to this user message. */
+  chatQuotes?: ChatQuoteItem[];
 }

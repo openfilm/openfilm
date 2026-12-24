@@ -2,11 +2,15 @@
  * The film's things as references (film-references.ts): what the agent is told of each, its pill, its card, its link
  * and its id are what the app's chat made of them itself when Studio made them (lib/own-references then).
  */
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { addPluginWords, lookup } from 'openfilm/studio';
 import { FILM_OWNER, filmCommandOfRef, filmFactsOf, filmReference, filmRefOf, filmSelection, type FilmRef } from './film-references.ts';
+import { filmCommandOf } from './film-links.ts';
+
+// These card snapshots use English regardless of the OS language.
+beforeEach(t => { if (typeof navigator !== 'undefined') t.mock.getter(navigator, 'languages', () => ['en']); });
 
 /* the film library's words, as its page module brings them */
 const i18n = new URL('../../i18n/', import.meta.url);
@@ -71,6 +75,17 @@ test('a subtitle line, or words picked in it: its span, words, language and numb
   assert.equal(filmReference(words).facts, 'subtitle 12.700–13.700 s "敏捷的棕色" (zh)');
   assert.equal(filmReference({ kind: 'subtitle', start: 12.4, end: 15.1, text: 'a line far longer than any pill has room for, said slowly' }).label, 'a line far longer than any pill has roo…');
   assert.notEqual(filmReference(words).id, filmReference(line).id);
+  const original = filmReference({ ...line, track: 0 });
+  const translated = filmReference({ ...line, track: 1 });
+  assert.notEqual(original.id, translated.id);
+  assert.notEqual(original.link, translated.link);
+  assert.equal(original.link, 'film.html#t=12.4,15.1&track=0&line=7');
+  const simultaneous = filmReference({ ...line, track: 0, index: 8 });
+  assert.notEqual(original.id, simultaneous.id);
+  assert.notEqual(original.link, simultaneous.link);
+  assert.equal(filmReference({ ...line, track: 0, index: undefined }).link, 'film.html#t=12.4,15.1&track=0');
+  assert.deepEqual(filmCommandOf(original.link!.split('#')[1]!), { type: 'show-range', start: 12.4, end: 15.1 });
+  assert.deepEqual(filmCommandOfRef(filmRefOf(original)!), { type: 'show-subtitle', start: 12.4, end: 15.1 });
   assert.notEqual(filmReference(line).id, filmReference({ kind: 'range', start: 12.4, end: 15.1, clipIds: [] }).id);
   assert.deepEqual(filmReference(words).card!.rows, [['Words', '“敏捷的棕色”'], ['Span', '12.70–13.70 s'], ['Language', 'zh']]);
 });

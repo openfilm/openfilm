@@ -71,6 +71,23 @@ test('Windows bounds both footage and CSS windows by the NV12 transfer budget', 
   }
 });
 
+test('long scripted runs share the regular render budget without joining across a native shot', () => {
+  const fps = 30, last = 33096;
+  const chunks = metalChunks([
+    { ...page, b: 32607, blocked: true },
+    { ...video, a: 32607, b: 32718 },
+    { ...page, a: 32718, b: last, moving: true },
+    { ...video, a: 33000, b: last, blocked: true, file: 'tail.mov' },
+  ], 0, last, fps);
+  assert.equal(chunks.length, 112);
+  assert.deepEqual(spans(chunks.slice(-4)), [[32400,32607,'browser'], [32607,32718,'metal'],
+    [32718,33018,'browser'], [33018,33096,'browser']]);
+  for (const c of chunks.slice(-2)) assert.deepEqual([...c.files], ['tail.mov']);
+  assert.equal(chunks.filter(c => c.mode === 'browser').reduce((n,c) => n + c.b - c.a, 0), 32985);
+  const mostlyVideo = metalChunks([{ ...video, b: last }, { ...page, blocked: true, b: 300 }], 0, last, fps);
+  assert.equal(mostlyVideo.filter(c => c.mode === 'browser').length, 5, 'keep a short effect parallel');
+});
+
 const mac = process.platform === 'darwin' && process.arch === 'arm64'
   && spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('xcrun', ['-f', 'swiftc']).status === 0;
 test('a long movie routes one unsupported effect through the browser and resumes Metal on the very next frame',

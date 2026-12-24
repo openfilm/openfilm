@@ -13,21 +13,28 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Blocks, Bookmark, Clapperboard, Import, LibraryBig, MessagesSquare, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { KindIcon } from './feature-kinds';
+import { PageLoadFailure } from './PageLoadFailure';
+import { lazyPage } from '@/lib/lazy-page';
 import { CategoryIcon } from './library/icons';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
 import { useSidePageHost } from '@/lib/side-page';
 import { sideHistory } from '@/lib/side-history';
-import { closePlugins, openPlugins, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
+import { closePlugins, EXAMPLE_PAGE, openPlugins, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
 import { CATEGORIES } from '@/lib/plugin-profile';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } from './LargeDialog';
-import { PluginsPane, QuickSearch } from './library/PluginsPane';
 import { CommunityFrame, StoreTools, usePublishItems, type CommunityMenuItem } from './CommunityFrame';
-import { orderedHomeSections } from '@/lib/community-featured';
+import { homeKinds, type HomeMain, type HomeMore } from '@/lib/community-featured';
 import { useCommunityIndexEra, watchCommunity } from '@/lib/community-live';
 import { seenFeatured, sourcesApi } from '@/lib/project-sources';
+
+/* Keep the window's command and history listeners live, even before the first visit to the Community. */
+const PluginsPane = lazyPage(() => import('./library/PluginsPane').then((m) => m.PluginsPane),
+  (_, retry) => <PageLoadFailure retry={retry} />);
+const QuickSearch = lazyPage(() => import('./library/PluginsPane').then((m) => m.QuickSearch),
+  (_, retry) => <PageLoadFailure retry={retry} />);
 
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
@@ -43,7 +50,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
   const account = useCurrentAccount();
   /* the desktop window draws it as a page right of its sidebar (lib/side-page), else it is a window of its own */
   const host = useSidePageHost();
-  /* the order the first page shows its shelves in, as published in Admin: the chips over them follow it */
+  /* the order of the first page's kinds, as published in Admin: the chips over its shelves follow it */
   const [homeOrder, setHomeOrder] = React.useState<readonly string[] | undefined>(() => seenFeatured()?.homeOrder);
   React.useEffect(() => {
     if (!open) return undefined;
@@ -108,9 +115,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     setStoreQuery(value);
     if (value.trim() && ((storePlace === 'skills' && sub) || line.startsWith('kind:'))) showPluginsLine(storePlace as PluginsLine);
   };
-  const pane = <PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle} onWorkTitle={setWorkTitle}
+  const pane = <React.Suspense fallback={null}><PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle} onWorkTitle={setWorkTitle}
     searchResults={results} {...(storeWord ? { storeSearch: { value: storeQuery, onChange: onStoreSearch, placeholder: t(storeWord) } } : {})}
-    {...(onWorkbenchOn ? { onWorkbenchOn } : {})} onShowWorkbench={onShowWorkbench} />;
+    {...(onWorkbenchOn ? { onWorkbenchOn } : {})} onShowWorkbench={onShowWorkbench} /></React.Suspense>;
   const onSearch = (value: string) => { setQuery(value); setMenuOpen(Boolean(value.trim())); if (!value.trim()) setCommitted(''); };
   /* everything that matches, on a page of its own */
   const commit = () => {
@@ -129,7 +136,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
 
   /* in the desktop sidebar's page: the Community's own frame (components/CommunityFrame): the way in a bar at the top;
      the places as chips with the Community's search and Publish at their right, in the order the first page shows its shelves (as published in
-     Admin; else the films, the posts, the plugins, the skills, the assets, the makers, the model leaderboard). What the person bookmarked or liked is no place here: it is on their own profile (个人主页 › 收藏 / 点赞),
+     Admin; else the films, the skills, the assets, the plugins, the posts, the makers, the model leaderboard). What the person bookmarked or liked is no place here: it is on their own profile (个人主页 › 收藏 / 点赞),
      as other social sites keep it */
   if (host) {
     /* a post being written is in the Posts (their chip lit, their crumb over it) */
@@ -167,18 +174,19 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     /* a place picked: the search, if any, is put away (the place is shown whole) */
     const leaveSearch = () => { setQuery(''); setCommitted(''); setMenuOpen(false); };
     const chip = (id: PluginsLine, icon: React.ReactNode, menu?: CommunityMenuItem[]) => ({ id, label: names[id] ?? id, icon, on: !page && !committed && shown === id, onPick: () => { leaveSearch(); showPluginsLine(id); }, ...(menu ? { menu } : {}) });
-    /* each shelf of the first page, the chip of its place */
-    const places: Record<string, ReturnType<typeof chip>> = {
+    /* each kind of the first page, the chip of its place */
+    const places: Record<HomeMain | HomeMore, ReturnType<typeof chip>> = {
       films: chip('examples', <Clapperboard {...mark} />), posts: chip('tutorials', <MessagesSquare {...mark} />),
       plugins: chip('plugins', <Blocks {...mark} />), skills: chip('skills', <KindIcon kind="skills" size={mark.size} />),
       /* 素材 opens its page, its kinds the tabs over it, as 插件 and 技能 (River: no menu under it) */
       assets: chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />), creators: chip('creators', <Users {...mark} />), benchmark: chip('benchmark', <Trophy {...mark} />),
     };
+    const order = homeKinds(homeOrder);
     /* the Community's search and Publish: at the right of the first page's places, and over what a search found */
-    const homeTools = (
-      <StoreTools search={{ value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } }}
-        publish={{ label: t('communityHome.publishShort'), items: publishItems }} />
-    );
+    const homeTools = {
+      search: { value: query, onChange: onSearch, placeholder: t('desktopNavigation.communitySearch'), inputRef: search, onKeyDown: searchKeys, onFocus: () => { if (query.trim()) setMenuOpen(true); } },
+      publish: { label: t('communityHome.publishShort'), items: publishItems },
+    };
     return createPortal(
       <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
@@ -197,8 +205,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
               ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : []),
             ]}
           tools={homeTools}
-          chips={orderedHomeSections(Object.keys(places), homeOrder).flatMap((id) => (places[id] ? [places[id]] : []))}
-          trailing={committed && !page && own === null ? homeTools : line === 'mine' || line === 'sources' ? (
+          chips={[...order.main, ...order.more].map((kind) => places[kind])}
+          trailing={committed && !page && own === null ? <StoreTools {...homeTools} /> : line === 'mine' || line === 'sources' ? (
             <button type="button" className="flex h-9 items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-3.5 text-[13px] text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]" aria-haspopup="menu" data-community-add
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right, y: r.bottom + 6, items: addItems() }); }}>
               <Plus size={14} strokeWidth={2} aria-hidden />{t('communityHome.add')}
@@ -207,13 +215,14 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
           {pane}
         </CommunityFrame>
         {/* what is typed, found as it is typed, under the field */}
-        {menuOpen && query.trim() ? <QuickSearch anchor={searchAnchor} results={results} projectId={projectId} onSeeAll={commit}
-          onClose={(picked) => { setMenuOpen(false); if (picked) leaveSearch(); }} /> : null}
+        {menuOpen && query.trim() ? <React.Suspense fallback={null}><QuickSearch anchor={searchAnchor} results={results} projectId={projectId} onSeeAll={commit}
+          onClose={(picked) => { setMenuOpen(false); if (picked) leaveSearch(); }} /></React.Suspense> : null}
         {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} /> : null}
       </LargeDialog>, host);
   }
   const community = (
-    <LargeDialog label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins} focusFirst={search}
+    <LargeDialog label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
+      {...(page?.startsWith(EXAMPLE_PAGE) ? {} : { focusFirst: search })}
       onEscape={() => { if (!page) return false; showPluginsPage(null); return true; }}
       side={(
         <>
@@ -226,10 +235,10 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
           <LargeDialogGroup title={t('assetDrawer.pluginsWindow')}>
             {place('featured', <Sparkles {...ICON} />, t('assetDrawer.place_featured'))}
             {place('examples', <Clapperboard {...ICON} />, t('communityHome.films'))}
-            {place('tutorials', <MessagesSquare {...ICON} />, t('communityHome.tutorials'))}
-            {place('plugins', <Blocks {...ICON} />, t('assetDrawer.tab_plugins'))}
             {place('skills', <KindIcon kind="skills" />, t('assetDrawer.tab_skills'))}
             {place('assets', <LibraryBig {...ICON} />, t('assetDrawer.tab_assets'), line === 'assets' || line.startsWith('kind:'))}
+            {place('plugins', <Blocks {...ICON} />, t('assetDrawer.tab_plugins'))}
+            {place('tutorials', <MessagesSquare {...ICON} />, t('communityHome.tutorials'))}
             {place('creators', <Users {...ICON} />, t('communityHome.creators'))}
             {place('benchmark', <Trophy {...ICON} />, t('communityHome.benchmark'))}
           </LargeDialogGroup>

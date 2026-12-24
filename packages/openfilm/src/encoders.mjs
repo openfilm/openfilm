@@ -6,6 +6,7 @@
  * A caller uses the processor's own encoder when the chip has none, and when the chip's fails partway (`broken`).
  */
 import { execFile, spawn } from 'node:child_process';
+import { parseFfprobeJson } from './ffprobe-json.mjs';
 import { readdirSync } from 'node:fs';
 
 /** @typedef {'h264' | 'hevc' | 'av1' | 'prores'} ChipCodec */
@@ -692,7 +693,7 @@ export function colorTagsOf(file, includeCodec = false) {
   return new Promise((done) => {
     execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', `stream=color_primaries,color_transfer,color_space,color_range${includeCodec ? ',codec_name' : ''}`, '-of', 'json', file],
       { windowsHide: true }, (error, stdout) => {
-        try { done(error ? {} : JSON.parse(String(stdout)).streams?.[0] ?? {}); } catch { done({}); }
+        try { done(error ? {} : parseFfprobeJson(String(stdout)).streams?.[0] ?? {}); } catch { done({}); }
       });
   });
 }

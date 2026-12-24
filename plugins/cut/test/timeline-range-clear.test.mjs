@@ -49,6 +49,18 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     const scroll = page.locator('[data-timeline] .tl-scroll');
 
     const range = page.locator('[data-timeline-range]');
+    for (const time of [0, 2]) {
+      await page.evaluate((time) => window.studioCommand({ type: 'seek', time }), time);
+      await page.waitForFunction((time) => window.lastSelection?.moment?.data.time === time, time);
+      await page.keyboard.press('i');
+      await range.waitFor({ state: 'visible' });
+      await page.waitForFunction((time) => window.lastSelection?.range?.data.start === time, time);
+      await page.keyboard.press('o');
+      await range.waitFor({ state: 'detached' });
+      await page.waitForFunction((time) => window.lastSelection?.range === null && window.lastSelection.moment.data.time === time, time);
+      await page.getByText('Timeline range cleared', { exact: true }).first().waitFor();
+    }
+    await page.evaluate(() => window.studioCommand({ type: 'seek', time: 0 }));
     await page.keyboard.press('i');
     await range.waitFor({ state: 'visible' });
     const ruler = page.locator('[data-timeline] [role="slider"]').first();
@@ -73,6 +85,16 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
       await page.evaluate((time) => window.studioCommand({ type: 'seek', time }), time);
       await page.waitForFunction((time) => window.lastSelection?.moment?.data.time === time, time);
     };
+    const tools = page.locator('[data-timeline] [data-mode-picker] button');
+    await seek(0);
+    await tools.first().click();
+    await tools.nth(1).click();
+    await page.getByRole('button', { name: /Select all to the right/ }).click();
+    await page.waitForFunction(() => window.lastSelection?.refs.some((ref) => ref.kind === 'clip'));
+    assert.equal(await tools.nth(1).getAttribute('aria-label'), 'Select', 'the selection is ready to drag');
+    await tools.nth(1).click();
+    await page.getByRole('button', { name: /Select all to the left/ }).click();
+    await page.waitForFunction(() => !window.lastSelection?.refs.some((ref) => ref.kind === 'clip'));
     await seek(2);
     assert.equal(await page.getByRole('button', { name: 'Time range', exact: true }).count(), 0);
     const clip = await block.boundingBox();
@@ -223,7 +245,6 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     await scroll.evaluate((element) => element.scrollTo(0, 0));
     /* the mode tool and its menu's chevron, found by what they are: the project's timelines' `+` comes first on the
        toolbar */
-    const tools = page.locator('[data-timeline] [data-mode-picker] button');
     await tools.nth(1).click();
     const modeMenu = page.locator('[data-popover-panel]').filter({ hasText: 'Split' });
     await modeMenu.waitFor();
@@ -283,6 +304,18 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     await scroll.evaluate((element) => element.scrollTo(0, 0));
     const secondClip = await scroll.locator('[data-block-id]').nth(1).boundingBox();
     for (const y of [panView.y + 8, panView.y - 8]) {
+      /* #814: a sideways drag that drifts over the clips still pans, even on release. */
+      await page.mouse.move(panX, y);
+      await page.mouse.down();
+      await page.mouse.move(panX - 20, y);
+      await page.mouse.move(panX - 40, secondClip.y + 10);
+      assert.equal(await scroll.evaluate((el) => el.scrollLeft), 40, 'panning continues over the tracks');
+      await page.mouse.up();
+      assert.equal(await scroll.evaluate((el) => el.scrollLeft), 40, 'release keeps the new position');
+      assert.equal(await page.evaluate(() => window.lastSelection.refs.some((ref) => ref.kind === 'clip')), false);
+
+      /* Starting downwards from the same spot still draws a marquee. */
+      await scroll.evaluate((el) => { el.scrollLeft = 0; });
       await page.mouse.move(panX, y);
       await page.mouse.down();
       await page.mouse.move(panX, secondClip.y + 10, { steps: 8 });
@@ -300,6 +333,12 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
         return el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: left + width / 2, ...delta }));
       }, delta);
     };
+    const duration = await ruler.getAttribute('aria-valuemax');
+    await wheel(scroll, { deltaX: 1_000_000 });
+    const gap = await scroll.evaluate(el => el.getBoundingClientRect().right - Math.max(
+      ...Array.from(el.querySelectorAll('[data-block-id]'), b => b.getBoundingClientRect().right)));
+    assert.ok(gap > panView.width * 0.18 && gap < panView.width * 0.27, `drop space after the last clip: ${gap}px`);
+    assert.equal(await ruler.getAttribute('aria-valuemax'), duration);
     for (const target of [ruler, marker, scroll]) {
       assert.equal(await wheel(target, { shiftKey: true, deltaY: 80 }), false);
       assert.deepEqual(await scrollAt(), [80, 0], 'Shift pans on the ruler, marker strip and tracks, including with a legacy Alt preference');

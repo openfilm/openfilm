@@ -39,6 +39,7 @@
 // A copy is kept for as long as it is used: each says when it was last used and what it is a copy of, and the ones no
 // one used for a month, or whose file or LUTs changed since, are swept away (sweepSeek, cache-sweep.mjs).
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { parseFfprobeJson } from './ffprobe-json.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
@@ -194,7 +195,7 @@ export async function keyFrameGap(file, signal) {
 export async function slowSeeking(file, { long = false, signal } = {}) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json'], signal));
+    info = parseFfprobeJson(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json'], signal));
   } catch { signal?.throwIfAborted(); return null; }
   const stream = info.streams?.[0];
   const seconds = Number(info.format?.duration);
@@ -260,7 +261,7 @@ function copySpans(parts, seconds) {
  * would hold a different picture there. Check the lead-in of each disjoint part and the short tail writeParts
  * keeps. Asking once for these packet timestamps leaves the rest of the recording unread.
  * @param {string} file @param {[number, number][]} parts @param {number} seconds @param {AbortSignal} [signal] */
-async function hasSparseAnchors(file, parts, seconds, signal) {
+export async function hasSparseAnchors(file, parts, seconds, signal) {
   const windows = parts.map(([a]) => [a, a === 0 ? 0 : a + PART_MARGIN_S - 0.001]);
   windows.push([seconds - 0.3, seconds]);
   try {
@@ -287,7 +288,7 @@ export async function copyNeed(file, { plays, slow = true, played = null, signal
   let info;
   try {
     const camera = legacyCamera(file);
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries', `stream=codec_name,width,height,avg_frame_rate,r_frame_rate,start_time,duration,nb_frames,field_order,color_space,color_primaries,color_transfer,${ALPHA_ENTRIES}:${CROP_ENTRIES}:format=start_time,duration` + (camera ? ':frame=best_effort_timestamp_time' : ''), '-of', 'json'], signal));
+    info = parseFfprobeJson(await probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries', `stream=codec_name,width,height,avg_frame_rate,r_frame_rate,start_time,duration,nb_frames,field_order,color_space,color_primaries,color_transfer,${ALPHA_ENTRIES}:${CROP_ENTRIES}:format=start_time,duration` + (camera ? ':frame=best_effort_timestamp_time' : ''), '-of', 'json'], signal));
   } catch { signal?.throwIfAborted(); return null; }
   const stream = info.streams?.[0];
   if (!stream) return null;
@@ -376,7 +377,7 @@ export async function cameraProxyClock(/** @type {string} */ file, /** @type {Ab
   try {
     const info = await probe(file, ['-select_streams', 'v:0', '-read_intervals', '%+#64', '-show_entries',
       'stream=codec_name,start_time:format=start_time:frame=best_effort_timestamp_time', '-of', 'json'], signal);
-    return cameraTiming(JSON.parse(info));
+    return cameraTiming(parseFfprobeJson(info));
   } catch { signal.throwIfAborted(); return null; }
 }
 
@@ -591,19 +592,10 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       /* with an alpha to keep: VP9, which every Chromium decodes with its alpha; else H.264 */
       const named = need.parts && ofParts ? ofParts : base;
       const out = need.alpha ? `${base}.webm` : fine ? `${named}${FINE}` : `${named}.mp4`;
-      /* one copy of a file at a time in this process (pages drawn at once may share a source): a render asking for one
-         being made waits for it, and makes it itself when the render making it was cancelled */
-      const shared = () => {
-        let job = making.get(out);
-        if (!job) {
-          job = makeCopy(file, out, need, signal, fine && !need.alpha).finally(() => making.delete(out));
-          making.set(out, job);
-        }
-        return job;
-      };
+      /* A new reader arriving while the previous writer closes retries after cleanup. */
       let waiting = making.has(out);
       const finish = startMediaCopy(need.why === 'slow' ? 'seekable' : 'compatibility', !!need.parts);
-      const wait = () => waiting && signal && process.platform === 'win32' ? waitSharedCopy(shared(), signal) : shared();
+      const wait = () => sharePlaybackCopy(out, stop => makeCopy(file, out, need, stop, fine && !need.alpha), signal);
       let result = await wait();
       if (result === 'cancelled' && !signal?.aborted) {
         waiting = making.has(out);
@@ -642,8 +634,37 @@ const FINE = '-fine.mp4';
     was made for, never by the preview. @param {string} copy */
 export const partialCopy = (copy) => /-p[0-9a-f]{8}(?:-fine)?(?:-srgb)?\.mp4$/.test(copy);
 
-/** @type {Map<string, Promise<'made' | 'failed' | 'cancelled' | 'disk-full'>>} the copies being made in this process, by their path */
+/** @typedef {'made' | 'failed' | 'cancelled' | 'disk-full'} CopyResult */
+/** @type {Map<string, {done: Promise<CopyResult>, stop: AbortController, readers: number}>} */
 const making = new Map();
+
+/** No single render owns a shared writer. A cancelled reader may leave immediately
+ * while another still needs it. The last one waits for the writer to close and clean up.
+ * @param {string} out @param {(stop:AbortSignal) => Promise<CopyResult>} write
+ * @param {AbortSignal} [signal] @returns {Promise<CopyResult>} */
+async function sharePlaybackCopy(out, write, signal) {
+  if (signal?.aborted) return 'cancelled';
+  let current = making.get(out);
+  if (!current) {
+    const stop = new AbortController();
+    const done = write(stop.signal).finally(() => making.delete(out));
+    current = { done, stop, readers: 0 };
+    making.set(out, current);
+  }
+  const job = current;
+  job.readers++;
+  if (!signal) return job.done;
+  const left = Promise.withResolvers();
+  const cancel = () => {
+    if (--job.readers === 0) job.stop.abort(signal.reason);
+    else left.resolve('cancelled');
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const result = await Promise.race([job.done, left.promise]);
+    return signal.aborted ? 'cancelled' : result;
+  } finally { signal.removeEventListener('abort', cancel); }
+}
 
 /** Leave another render's copy running when only this waiter was cancelled.
  * The owner still waits for complete shutdown before it drops its part file.
@@ -672,7 +693,7 @@ export async function playbackColorTags(file, signal) {
     const text = await probe(file, ['-select_streams', 'v:0', '-show_entries',
       'stream=color_primaries,color_transfer,color_space,color_range', '-of', 'json'], signal ?? AbortSignal.timeout(20_000));
     signal?.throwIfAborted();
-    return JSON.parse(text).streams?.[0] ?? {};
+    return parseFfprobeJson(text).streams?.[0] ?? {};
   } catch { signal?.throwIfAborted(); return {}; }
 }
 
@@ -828,7 +849,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     if (cause.code === 'ENOSPC' || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(cause.message)) return 'disk-full';
     return 'failed';
   }
-  return putInPlace(part, out);
+  return putInPlace(part, out, signal);
 }
 
 /**
@@ -836,13 +857,15 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
  * (Windows, while a browser reads it) leaves that copy, the same picture. A file a virus scanner or the indexer holds
  * for a moment refuses to move on Windows (EPERM, EACCES, EBUSY): tried again for a few seconds before the copy counts
  * as not made.
- * @param {string} part @param {string} out @returns {Promise<'made' | 'failed'>}
+ * @param {string} part @param {string} out @param {AbortSignal} [signal] @returns {Promise<'made' | 'failed' | 'cancelled'>}
  */
-async function putInPlace(part, out) {
+async function putInPlace(part, out, signal) {
   /* a part that cannot be removed (Windows, a moment after its encoder ends) stays in the cache folder */
   const drop = () => { try { rmSync(part, { force: true }); } catch { /* left */ } };
   try {
-    await renameWithRetry(part, out, undefined, {
+    // On Windows ffmpeg may finish successfully before taskkill reaches it.
+    // Recheck cancellation also between retries of an indexer-locked rename.
+    await renameWithRetry(part, out, signal, {
       rename: (from, to) => {
         try { renameSync(from, to); } catch (e) { if (existsSync(to)) { drop(); return; } throw e; }
       },
@@ -850,7 +873,7 @@ async function putInPlace(part, out) {
     return 'made';
   } catch {
     drop();
-    return 'failed';
+    return signal?.aborted ? 'cancelled' : 'failed';
   }
 }
 
@@ -864,7 +887,7 @@ async function cameraKeyStart(file, from, origin, signal) {
   for (let window = 4; ; window *= 2) {
     const earliest = Math.max(0, from - window);
     const interval = `${earliest ? origin + earliest : ''}%${origin + from + 1}`;
-    const info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-read_intervals', interval,
+    const info = parseFfprobeJson(await probe(file, ['-select_streams', 'v:0', '-read_intervals', interval,
       '-show_entries', 'packet=pts_time,dts_time,flags', '-of', 'json'], signal));
     const key = info.packets?.findLast((/** @type {{ flags?: string, pts_time?: string, dts_time?: string }} */ packet) =>
       packet.flags?.includes('K') && Number(packet.pts_time) <= origin + from && Number.isFinite(Number(packet.dts_time)));
@@ -1109,7 +1132,7 @@ function gradeNote({ file, luts }) {
 async function gradeNeed(file, signal) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,color_space,color_transfer,color_range,color_primaries,codec_name,field_order,duration,${ALPHA_ENTRIES}:stream_side_data=side_data_type`, '-of', 'json'], signal));
+    info = parseFfprobeJson(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,color_space,color_transfer,color_range,color_primaries,codec_name,field_order,duration,${ALPHA_ENTRIES}:stream_side_data=side_data_type`, '-of', 'json'], signal));
   } catch { return null; }
   const stream = info.streams?.[0];
   const w = Number(stream?.width), h = Number(stream?.height);
@@ -1880,7 +1903,7 @@ function streamOf(file, signal) {
     `stream=codec_name,profile,codec_tag_string,is_avc,has_b_frames,nb_frames,width,height,start_time,duration,field_order,sample_aspect_ratio,color_range,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES},rotate:${CROP_ENTRIES}:format=duration,start_time${camera ? ':frame=best_effort_timestamp_time' : ''}`, '-of', 'json'], signal)
     .then((out) => {
       try {
-        const info = JSON.parse(out);
+        const info = parseFfprobeJson(out);
         return info.streams?.[0] ? { ...info.streams[0], seconds: Number(info.format?.duration), containerStart: Number(info.format?.start_time), firstDisplay: Number(info.frames?.[0]?.best_effort_timestamp_time) } : null;
       } catch { return null; }
     }, () => { signal?.throwIfAborted(); return null; }) };
@@ -2061,7 +2084,7 @@ export async function cameraCaptureFrames(file, copy, fps, count, signal) {
     if (!reorderedCameraFields(file, source) || source?.width !== 1440 || source.height !== 1080
       || source.sample_aspect_ratio !== '4:3' || !(Math.abs(source.firstDisplay - source.containerStart) <= 1e-6)
       || !(source.seconds > 0 && source.seconds <= 60)) return null;
-    const data = JSON.parse(await probe(copy, ['-select_streams', 'v:0', '-show_packets', '-show_entries',
+    const data = parseFfprobeJson(await probe(copy, ['-select_streams', 'v:0', '-show_packets', '-show_entries',
       'stream=codec_name,width,height,field_order,sample_aspect_ratio,time_base:packet=pts,duration', '-of', 'json'], bounded));
     const stream = data.streams?.[0];
     if (stream?.codec_name !== 'h264' || stream.width !== 1440 || stream.height !== 1080

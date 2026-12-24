@@ -13,7 +13,7 @@ import { Archive, ArchiveRestore, ChevronRight, MessageSquare, Trash2 } from 'lu
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostConversationList } from '@/lib/host';
-import { ago } from './library/CommunitySocial';
+import { ago } from '@/lib/relative-time';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SidePageBar, SidePageFrame, SidePageHead, SidePageSearch, SidePageToolbar } from './SidePage';
 import { Tooltip } from './Tooltip';
@@ -78,7 +78,7 @@ export function ArchivedChats({ projectId, onLeave }: { projectId: string; onLea
     }
   };
 
-  const all = chats?.sessions ?? [];
+  const all = chats?.sessions.filter(session => !session.draftOnly) ?? [];
   const counts = { chats: all.filter(s => !s.archived).length, archived: all.filter(s => s.archived).length };
   const needle = query.trim().toLocaleLowerCase();
   const titleOf = (s: (typeof all)[number]) => s.title || t('desktopNavigation.newChat');

@@ -12,6 +12,7 @@ test('both Mac releases build the Swift sources for the requested architecture',
       'openfilm-camera': ['macos-camera.swift'],
       ...(arch === 'arm64' ? { 'openfilm-grade': ['metal-grade.swift', 'metal-grade-shader.swift'] } : {}),
       'openfilm-metal': ['metal-render.swift', 'metal-reader.swift'],
+      'openfilm-see': ['macos-see.swift'],
     };
     assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(expected));
     for (const tool of tools) {
@@ -34,6 +35,7 @@ test('an installed Mac app resolves its runtime without reading Swift sources or
     assert.equal(await metalExecutable(), join(runtime, 'openfilm-metal'));
     assert.equal(await macExecutable('openfilm-camera'), join(runtime, 'openfilm-camera'));
     assert.equal(await macExecutable('openfilm-grade'), join(runtime, 'openfilm-grade'));
+    assert.equal(await macExecutable('openfilm-see'), join(runtime, 'openfilm-see'));
   } finally {
     if (before == null) delete process.env.OPENFILM_INSTALL_DIR;
     else process.env.OPENFILM_INSTALL_DIR = before;

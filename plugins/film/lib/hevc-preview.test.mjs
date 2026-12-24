@@ -29,10 +29,12 @@ test(
       packed = 0,
       rangeOnly = false,
       tails = 0,
+      checks = 0,
       missedTails = 0,
       skipped = 0;
     const origin = await listen(async (req, res) => {
       const { pathname, searchParams } = new URL(req.url, "http://local");
+      if (req.method === "HEAD") checks++;
       if (pathname.endsWith("/hevc-packets")) {
         requested++;
         const tail = Number(searchParams.get("skip")) > 0;
@@ -214,9 +216,11 @@ test(
       release.stamps,
       Array(6).fill([1133333, "hlg", "bt2020", 90])
     );
-    // The second and third seeks share a GOP. Force the last request
-    // through the ordinary media range after its compact route misses.
-    const previous = tails;
+    // The second and third seeks share a GOP. They read only what is new
+    // in it, or check the original of a picture that is already decoded.
+    // Force the last request through the ordinary media range after its
+    // compact route misses.
+    const previous = tails + checks;
     const move = (t) =>
       frame.evaluate(async (t) => {
         const editor = window.__filmEditor;
@@ -242,7 +246,7 @@ test(
       }, t);
     assert.ok(await move(0.34));
     assert.ok(await move(0.49));
-    assert.ok(tails >= previous + 6);
+    assert.ok(tails + checks >= previous + 6);
     rangeOnly = true;
     assert.ok(await move(0.61));
     assert.ok(missedTails >= 6);

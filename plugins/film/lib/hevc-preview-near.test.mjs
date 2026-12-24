@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nearFrames, nextAccess } from "./hevc-preview-near.mjs";
+import {
+  displayPosition,
+  nearFrames,
+  nextAccess,
+} from "./hevc-preview-near.mjs";
 
 const pts = (i) => Math.round((i * 1e6) / 30);
 const yes = () => true;
@@ -131,4 +135,31 @@ test("the next RAP must be self-contained and at most 120 packets away", () => {
   assert.equal(nextAccess(packets, 0, 119), false);
   packets[119].seek = [118];
   assert.equal(nextAccess(packets, 0, 119), false);
+});
+
+test("display lookup preserves reordered PTS and stays logarithmic late in a long edit", () => {
+  const index = camera();
+  assert.equal(displayPosition(index, -1), -1);
+  for (let i = 0; i < index.order.length; i++) {
+    assert.equal(displayPosition(index, pts(i)), i);
+    assert.equal(displayPosition(index, pts(i) + 1), i);
+  }
+  const length = 1 << 20;
+  let visits = 0;
+  const order = new Proxy(
+    { length },
+    {
+      get(obj, key) {
+        if (key === "length") return obj.length;
+        visits++;
+        return Number(key);
+      },
+    }
+  );
+  const packets = new Proxy({}, { get: (_, key) => ({ pts: pts(+key) }) });
+  assert.equal(
+    displayPosition({ order, packets }, pts(length - 2)),
+    length - 2
+  );
+  assert.ok(visits <= 21);
 });

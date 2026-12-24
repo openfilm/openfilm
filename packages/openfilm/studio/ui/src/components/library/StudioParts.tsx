@@ -1,8 +1,8 @@
 /**
  * The creator studio's own parts, the same on each of its pages (CreatorStudio: the dashboard and Comments; MyWorks: a
  * work's page): a card with its name and the way to all of it, a strip of numbers (a studio's key metrics), a line for
- * nothing yet, what people said on some works read at once, and the threads of comments, as YouTube Studio's Comments
- * lists them: who said it, when, what; Reply, the replies folded under it, Delete (one's own) or Report; the work it is
+ * nothing yet, what people said on some works read at once, and the threads of comments:
+ * who said it, when, what; Reply, the replies folded under it, Delete (one's own) or Report; the work it is
  * on at the right.
  */
 import React from 'react';

@@ -87,7 +87,7 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
 
   const video = page.locator('[data-block-kind="video"]').first();
   await video.click({ position: { x: 20, y: 10 } });
-  await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Adjust', exact: true }).click();
+  await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Color', exact: true }).click();
   const importLut = async (name, data) => {
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Import LUT…', exact: true }).click();

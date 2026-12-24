@@ -285,21 +285,21 @@ export function fcpxmlDocument(timelines, opts = {}) {
     const fontSize = 48 * Math.min(width, height) / height;
     // FCPXML stores twice the Blur value shown in FCP’s text inspector.
     const shadowBlurRadius = decimal(fontSize * 0.22 * 2);
-    for (const { cue, end } of filmSubtitleSequence(subtitleCues)) {
-      const span = frameSpan(cue.startMs / 1000, end / 1000, rate);
+    for (const { startMs, durMs, cues: together } of filmSubtitleSequence(subtitleCues)) {
+      const span = frameSpan(startMs / 1000, (startMs + durMs) / 1000, rate);
       if (span.end <= span.start) continue;
       const { parent, offset } = connectionAt(primary, span.start);
       if (titleCount === 0) titleEffect.push(`    <effect id="subtitle-title" name="Basic Title" uid="${BASIC_TITLE}"/>`);
       const styleId = `subtitle-style-${++titleCount}`;
       const attrs = [
-        'ref="subtitle-title"', `name="${attribute(cue.text)}"`, `lane="${Math.max(1, timeline.video.length)}"`,
+        'ref="subtitle-title"', `name="${attribute(together.map((c) => c.text).join('\n'))}"`, `lane="${Math.max(1, timeline.video.length)}"`,
         `offset="${time(offset)}"`, 'start="0s"', `duration="${time(span.end - span.start)}"`, 'role="titles.OpenFilm Subtitles"',
       ];
       // Ordinary titles stay with the picture layers; native captions use FCP's separate caption area.
       // A negative strokeWidth keeps both the face and outline.
       parent.children.push(
         `              <title ${attrs.join(' ')}>`,
-        `                <text><text-style ref="${styleId}">${xmlEscape(filmSubtitleText(cue))}</text-style></text>`,
+        `                <text><text-style ref="${styleId}">${xmlEscape(together.map(filmSubtitleText).join('\n'))}</text-style></text>`,
         `                <text-style-def id="${styleId}">`,
         `                  <text-style font="Helvetica" fontSize="${decimal(fontSize)}" fontColor="1 1 1 1"`
           + ' strokeColor="0 0 0 1" strokeWidth="-2" shadowColor="0 0 0 0.72"'

@@ -4,7 +4,8 @@
  * to choose; one with none is transcribed only when ticked, here or on its clip on the timeline (ProjectView lights
  * the clips the captions are made of while this page is open). What is made: the captions in the words said (on the
  * track of speech when there is one, made again there), a translation of them into a language on a track of its own,
- * or both. The captions of speech also make themselves and follow the cuts until changed by hand; this page says so.
+ * or both. The captions of speech also make themselves and follow the cuts, changed by hand or not (then keeping those
+ * changes); this page says so.
  * A caption's look is the inspector's (components/CaptionInspector), on the track or the captions picked.
  */
 import React from 'react';
@@ -37,7 +38,7 @@ export interface CaptionsActions {
   making: boolean;
   /** Why the speech with no transcript could not be transcribed; `connect`: no service can transcribe. */
   problem: { text: string; connect: boolean } | null;
-  /** The track of the captions of speech (its badge, V3), and whether they follow the cuts by themselves (not changed by hand). */
+  /** The track of the captions of speech (its badge, V3), and whether they are still as Studio made them (not changed by hand). */
   speechTrack: string | null;
   speechAuto: boolean;
   /** The picked caption track, else the first unlocked one (a caption typed in goes there); null: none. */

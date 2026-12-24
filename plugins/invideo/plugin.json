@@ -1,0 +1,221 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "invideo",
+  "description": "Make videos in invideo: the agent uploads your footage, generates shots, builds the timeline and exports it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/invideo",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 146,
+      "icon": "plug",
+      "title": {
+        "en": "invideo",
+        "zh-CN": "invideo",
+        "ja": "invideo",
+        "ko": "invideo",
+        "es": "invideo"
+      },
+      "summary": {
+        "en": "Make videos in invideo: the agent uploads your footage, generates shots, builds the timeline and exports it.",
+        "zh-CN": "在 invideo 里做视频：智能体上传素材、生成镜头、排好时间线，再导出来。",
+        "ja": "invideo で動画づくり：素材をアップロードし、カットを生成し、タイムラインを組んで書き出します。",
+        "ko": "invideo에서 영상 만들기: 소재를 올리고 장면을 생성해 타임라인을 짠 뒤 내보냅니다.",
+        "es": "Haz vídeos en invideo: el agente sube tu material, genera planos, monta la línea de tiempo y la exporta."
+      },
+      "details": {
+        "en": "When to use it: you make videos in invideo, or want to use the models in it. Generating uses your plan's credits; editing and exporting do not.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add three b-roll shots to this travel film in invideo\". Outside the EEA and the UK, invideo may train AI on your content until you turn that off in its privacy settings. The agent asks you before it spends credits or changes anything there.",
+        "zh-CN": "什么时候用：你用 invideo 做视频，或者想用它里面的模型。生成画面花你套餐里的点数，剪辑和导出不花。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 invideo 里给这条旅行片子补三个空镜」。在欧洲经济区和英国以外，invideo 默认可以用你的内容训练 AI，在它的隐私设置里能关掉。花点数或改动里面的东西前，智能体会先问你。",
+        "ja": "使うとき：invideo で動画を作っている、またはその中のモデルを使いたいとき。生成にはプランのクレジットが必要で、編集と書き出しには不要です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この旅行動画に invideo で差し込みカットを 3 つ足して」。EEA と英国以外では、プライバシー設定でオフにするまで、内容が AI の学習に使われることがあります。クレジットを使う前や中を変える前には確認されます。",
+        "ko": "언제: invideo로 영상을 만들거나 그 안의 모델을 쓰고 싶을 때. 생성에는 요금제의 크레딧이 들고, 편집과 내보내기에는 들지 않습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 여행 영상에 invideo로 인서트 컷 세 개를 넣어 줘\". 유럽경제지역과 영국 밖에서는 개인정보 설정에서 끄기 전까지 내용이 AI 학습에 쓰일 수 있습니다. 크레딧을 쓰거나 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: haces vídeos en invideo o quieres usar sus modelos. Generar gasta los créditos de tu plan; editar y exportar, no.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade tres planos de recurso a este vídeo de viaje en invideo». Fuera del EEE y del Reino Unido, invideo puede entrenar IA con tu contenido hasta que lo desactives en su configuración de privacidad. El agente te pregunta antes de gastar créditos o cambiar algo allí."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 invideo 里给这条旅行片子补三个空镜",
+            "does": "先告诉你要花多少点数，你同意后生成，放进时间线。"
+          },
+          {
+            "say": "把我 invideo 里的项目导出成 Premiere 工程",
+            "does": "导出工程文件，给你下载地址。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Add three b-roll shots to this travel film in invideo",
+            "does": "Tells you what it costs, generates them once you agree and puts them on the timeline."
+          },
+          {
+            "say": "Export my invideo project for Premiere",
+            "does": "Exports the project file and gives you its address."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この旅行動画に invideo で差し込みカットを 3 つ足して",
+            "does": "必要なクレジットを伝え、了承後に生成してタイムラインに置きます。"
+          },
+          {
+            "say": "invideo のプロジェクトを Premiere 用に書き出して",
+            "does": "プロジェクトファイルを書き出し、ダウンロード先を渡します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 여행 영상에 invideo로 인서트 컷 세 개를 넣어 줘",
+            "does": "드는 크레딧을 알려 주고, 동의하면 만들어 타임라인에 넣습니다."
+          },
+          {
+            "say": "내 invideo 프로젝트를 Premiere용으로 내보내 줘",
+            "does": "프로젝트 파일을 내보내고 내려받을 주소를 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Añade tres planos de recurso a este vídeo de viaje en invideo",
+            "does": "Te dice cuánto cuesta, los genera cuando aceptas y los pone en la línea de tiempo."
+          },
+          {
+            "say": "Exporta mi proyecto de invideo para Premiere",
+            "does": "Exporta el archivo del proyecto y te da su enlace."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "sparkles",
+              "title": "生成镜头",
+              "text": "先说要花多少点数。"
+            },
+            {
+              "icon": "layers",
+              "title": "时间线",
+              "text": "画面和声音一起排。"
+            },
+            {
+              "icon": "upload",
+              "title": "你的素材",
+              "text": "从电脑上传。"
+            },
+            {
+              "icon": "open",
+              "title": "导出",
+              "text": "视频，或 Premiere、Resolve 工程。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "sparkles",
+              "title": "Generated shots",
+              "text": "You hear the price first."
+            },
+            {
+              "icon": "layers",
+              "title": "A timeline",
+              "text": "Picture and sound together."
+            },
+            {
+              "icon": "upload",
+              "title": "Your footage",
+              "text": "Uploaded from here."
+            },
+            {
+              "icon": "open",
+              "title": "Export",
+              "text": "A video, or a Premiere or Resolve project."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "sparkles",
+              "title": "カットを生成",
+              "text": "先に必要なクレジットを。"
+            },
+            {
+              "icon": "layers",
+              "title": "タイムライン",
+              "text": "映像と音をまとめて。"
+            },
+            {
+              "icon": "upload",
+              "title": "自分の素材",
+              "text": "ここからアップロード。"
+            },
+            {
+              "icon": "open",
+              "title": "書き出し",
+              "text": "動画、または Premiere・Resolve 用。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "sparkles",
+              "title": "장면 생성",
+              "text": "드는 크레딧부터 알려 줍니다."
+            },
+            {
+              "icon": "layers",
+              "title": "타임라인",
+              "text": "화면과 소리를 함께."
+            },
+            {
+              "icon": "upload",
+              "title": "내 소재",
+              "text": "여기서 바로 올립니다."
+            },
+            {
+              "icon": "open",
+              "title": "내보내기",
+              "text": "영상, 또는 Premiere·Resolve 프로젝트."
+            }
+          ],
+          "es": [
+            {
+              "icon": "sparkles",
+              "title": "Planos generados",
+              "text": "Antes te dice el precio."
+            },
+            {
+              "icon": "layers",
+              "title": "Línea de tiempo",
+              "text": "Imagen y sonido juntos."
+            },
+            {
+              "icon": "upload",
+              "title": "Tu material",
+              "text": "Se sube desde aquí."
+            },
+            {
+              "icon": "open",
+              "title": "Exportar",
+              "text": "Un vídeo, o un proyecto de Premiere o Resolve."
+            }
+          ]
+        }
+      },
+      "about": "makes and edits videos in the person's invideo: uploads, generates shots, edits the timeline, exports a video or a Premiere, Final Cut or Resolve project (invideo's own MCP server)",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People who make videos in invideo",
+        "zh-CN": "用 invideo 做视频的人",
+        "ja": "invideo で動画を作る人",
+        "ko": "invideo로 영상을 만드는 사람",
+        "es": "Quienes hacen vídeos en invideo"
+      },
+      "signIn": {
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

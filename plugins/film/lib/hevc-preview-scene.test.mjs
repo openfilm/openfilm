@@ -96,6 +96,7 @@ function scene() {
     label,
     body: doc.body,
     styles: batch.map(([l]) => l.c.el.css),
+    element,
   };
 }
 
@@ -215,6 +216,46 @@ test("a single unsupported edit, animation or intervening layer rejects the comp
   assert.equal(scenePlan(batch), null);
 });
 
+test("captions lie over the one surface, and neither their file nor a sound has a say in it", () => {
+  const { batch, label, element } = scene();
+  const section = label.parentElement;
+  const unplaced = { position: "static", zIndex: "auto" };
+  element("audio", section, unplaced);
+  element("track", section, unplaced);
+  assert.ok(scenePlan(batch));
+  const words = element("div", section, { position: "absolute", zIndex: "9" });
+  assert.ok(scenePlan(batch));
+  // Beneath a camera they would be lost under it.
+  words.css.zIndex = "2";
+  assert.equal(scenePlan(batch), null);
+});
+
+test("the other shots of a track stay out of the stack until the draw that brings one on", () => {
+  const { batch, element } = scene();
+  const track = batch[0][0].c.el.parentElement;
+  const shot = (localName, css) =>
+    element(localName, track, { position: "absolute", zIndex: "2", ...css });
+  // Each is one that a cut has left or not reached, beneath the cameras.
+  const next = shot("video", { visibility: "hidden" });
+  shot("iframe", { visibility: "hidden" });
+  shot("img", { visibility: "visible", display: "none" });
+  assert.ok(scenePlan(batch));
+  assert.ok(scenePlan(batch, new Set()));
+  // The picture is composed before the timeline shows what comes on with
+  // it. A shot beneath the cameras would be lost under the one surface.
+  assert.equal(scenePlan(batch, new Set([next])), null);
+  next.css.zIndex = "9";
+  assert.ok(scenePlan(batch, new Set([next])));
+  // One in sight always has a say, and so has a hidden box: a child of it
+  // can be visible all the same.
+  next.css = { position: "absolute", zIndex: "2", visibility: "visible" };
+  assert.equal(scenePlan(batch), null);
+  next.css.visibility = "hidden";
+  assert.ok(scenePlan(batch));
+  shot("div", { visibility: "hidden" });
+  assert.equal(scenePlan(batch), null);
+});
+
 test("an unpublished composite sink releases its pending frame even if loadstart never fires", async (t) => {
   const { stagePreview } = await import("./hevc-preview-stage.mjs");
   const { batch } = scene();
@@ -269,4 +310,75 @@ test("an unpublished composite sink releases its pending frame even if loadstart
   assert.equal(released, 1);
   assert.equal(disposed, 1);
   assert.equal(engine.active, undefined);
+});
+
+test("structural reuse checks live styles, active clips and synchronous edits", () => {
+  const { batch, body, element, label } = scene();
+  const view = body.ownerDocument.defaultView;
+  let notify;
+  const pending = [];
+  view.MutationObserver = class {
+    constructor(callback) {
+      notify = callback;
+    }
+    observe(el, options) {
+      assert.equal(el, body);
+      assert.ok(options.childList && options.subtree);
+    }
+    takeRecords() {
+      return pending.splice(0);
+    }
+  };
+  const section = label.parentElement;
+  const next = element("video", section, {
+    visibility: "hidden",
+    zIndex: "1",
+    position: "absolute",
+  });
+  let reads = 0;
+  view.getComputedStyle = (el) => {
+    if (el === next) reads++;
+    return el.css;
+  };
+  assert.ok(scenePlan(batch));
+  assert.equal(scenePlan(batch, new Set([next])), null);
+  next.css.visibility = "visible";
+  assert.equal(scenePlan(batch), null);
+  next.css.visibility = "hidden";
+  section.css.display = "block";
+  assert.equal(scenePlan(batch), null);
+  section.css.display = "contents";
+  pending.push({ target: label }); // e.g. nested caption text
+  assert.ok(scenePlan(batch));
+  assert.equal(reads, 1);
+  element("div", section, { zIndex: "2", position: "absolute" });
+  pending.push({ target: section });
+  assert.equal(scenePlan(batch), null);
+  section.children.pop();
+  notify([{ target: section }]);
+  assert.ok(scenePlan(batch));
+  const extra = element("video", body, { visibility: "visible" });
+  let composite = true;
+  extra.hasAttribute = () => composite;
+  pending.push({ target: body });
+  assert.ok(scenePlan(batch));
+  composite = false;
+  assert.equal(scenePlan(batch), null);
+});
+
+test("an atomic switch rejects even a higher active camera missing from the batch", () => {
+  const { batch, element } = scene();
+  const track = batch[0][0].c.el.parentElement;
+  const extra = element("video", track, {
+    visibility: "hidden",
+    zIndex: "99",
+    position: "absolute",
+  });
+  const on = new Set(batch.map(([lane]) => lane.c.el));
+  assert.ok(scenePlan(batch, on, true));
+  on.add(extra);
+  assert.ok(scenePlan(batch, on));
+  assert.equal(scenePlan(batch, on, true), null);
+  on.clear();
+  assert.equal(scenePlan(batch, on, true), null);
 });

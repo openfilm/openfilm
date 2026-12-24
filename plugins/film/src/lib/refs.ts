@@ -59,6 +59,10 @@ function inPointMs(block: TimelineBlock): number {
 }
 
 export function clipRef(block: TimelineBlock, at: ClipFrameSource): FilmRef {
+  /* The cue's stand-in clip exists only on the timeline. Refer to the subtitle on its own track instead. */
+  if (block.cue) return subtitleRef(at.projectId, {
+    startMs: block.startMs, durMs: block.endMs - block.startMs, text: block.words ?? block.title,
+  }, { index: block.cue.index, track: block.cue.track });
   const loc = block.loc ?? null;
   const track = loc ? parseFilmDocLoc(loc)?.track : undefined;
   const image = clipFrameUrl(block, at);
@@ -112,12 +116,17 @@ export function orderedRange(a: number, b: number): FilmRange | null {
 
 /**
  * I and O, as editors have them: I puts the range's start at `ms` (its end stays when it is later, else the film's
- * end), O its end (its start stays when it is earlier, else the film's start).
+ * end), O its end (its start stays when it is earlier, else the film's start). Marking the opposite endpoint
+ * at the same time clears both. As with orderedRange, less than a millisecond is an empty selection.
  */
 export function markRange(range: FilmRange | null, which: 'in' | 'out', ms: number, totalMs: number): FilmRange | null {
   const at = Math.max(0, Math.min(totalMs, ms));
-  if (which === 'in') return orderedRange(at, range && range.endMs > at ? Math.min(totalMs, range.endMs) : totalMs);
-  return orderedRange(range && range.startMs < at ? range.startMs : 0, at);
+  if (range && Math.abs(at - (which === 'in' ? Math.min(totalMs, range.endMs) : range.startMs)) < 1) return null;
+  const next = which === 'in'
+    ? orderedRange(at, range && range.endMs > at ? Math.min(totalMs, range.endMs) : totalMs)
+    : orderedRange(range && range.startMs < at ? range.startMs : 0, at);
+  // A lone out at zero or in at the end cannot start a new range.
+  return next ?? range;
 }
 
 /** The range's label on the timeline: `00:12:18 – 00:17:06 · 4.6 s`, then the key that references it. */
@@ -182,7 +191,7 @@ export function trackRef(tracks: readonly TimelineTrack[], docIndex: number): Fi
 export function subtitleRef(
   _projectId: string,
   cue: Pick<SubtitleCue, 'startMs' | 'durMs' | 'text' | 'words'>,
-  at: { index?: number; lang?: string | null; text?: string; pick?: { from: number; to: number } | null } = {},
+  at: { index?: number; track?: number; lang?: string | null; text?: string; pick?: { from: number; to: number } | null } = {},
 ): FilmRef {
   const text = at.text ?? cue.text;
   const timed = at.lang ? null : cueWordSpans(text, cue.words);
@@ -210,6 +219,7 @@ export function subtitleRef(
     kind: 'subtitle', start: sec(startMs), end: sec(endMs), text: said.replace(/\s+/g, ' ').trim(),
     ...(at.lang ? { lang: at.lang } : {}),
     ...(at.index != null ? { index: at.index } : {}),
+    ...(at.track != null ? { track: at.track } : {}),
     ...(words?.length ? { words: words.map((w) => ({ text: w.text, start: sec(w.startMs), end: sec(w.startMs + w.durMs) })) } : {}),
   };
 }

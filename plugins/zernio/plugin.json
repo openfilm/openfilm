@@ -1,0 +1,228 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "zernio",
+  "description": "Publish with Zernio: the agent uploads your film, posts or schedules it on TikTok, YouTube, Instagram and more, and reads the numbers after.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/zernio",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 138,
+      "icon": "plug",
+      "title": {
+        "en": "Zernio",
+        "zh-CN": "Zernio",
+        "ja": "Zernio",
+        "ko": "Zernio",
+        "es": "Zernio"
+      },
+      "summary": {
+        "en": "Publish with Zernio: the agent uploads your film, posts or schedules it on TikTok, YouTube, Instagram and more, and reads the numbers after.",
+        "zh-CN": "用 Zernio 发布：智能体把片子传上去，发到或排到 TikTok、YouTube、Instagram 等平台，之后再看数据。",
+        "ja": "Zernio で公開：作品をアップロードし、TikTok・YouTube・Instagram などに投稿や予約をして、その後の数字も読みます。",
+        "ko": "Zernio로 올리기: 영상을 업로드해 TikTok, YouTube, Instagram 등에 게시하거나 예약하고, 이후 수치도 읽습니다.",
+        "es": "Publica con Zernio: el agente sube tu vídeo, lo publica o programa en TikTok, YouTube, Instagram y más, y luego lee los datos."
+      },
+      "details": {
+        "en": "When to use it: you want finished films to go out from the chat. Link your social accounts in Zernio first; the first two are free.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Schedule this film for 8 tomorrow evening on TikTok and YouTube Shorts\". It asks only for your posts, accounts, numbers and comments, not ads or payments. Before each post the agent shows you what goes where, and asks.",
+        "zh-CN": "什么时候用：你想在对话里直接把做好的片子发出去。先在 Zernio 里绑好你的社媒账号，前两个免费。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子排到明天晚上 8 点，发 TikTok 和 YouTube Shorts」。只要发布、账号、数据和评论的权限，不碰广告和付款。每次发布前，智能体都会把发什么、发到哪给你看，再问你。",
+        "ja": "使うとき：できた作品をチャットからそのまま公開したいとき。先に Zernio で SNS アカウントを連携してください。最初の 2 つは無料です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この作品を明日の夜 8 時に TikTok と YouTube ショートへ予約して」。求める権限は投稿・アカウント・数字・コメントだけで、広告や支払いは含みません。投稿の前には毎回、内容と投稿先を見せて確認します。",
+        "ko": "언제: 완성한 영상을 대화에서 바로 올리고 싶을 때. 먼저 Zernio에서 소셜 계정을 연결하세요. 처음 두 개는 무료입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 내일 저녁 8시에 TikTok과 YouTube Shorts에 예약해 줘\". 게시물, 계정, 수치, 댓글 권한만 요청하며 광고나 결제는 포함하지 않습니다. 올리기 전에는 매번 무엇을 어디에 올리는지 보여 주고 묻습니다.",
+        "es": "Cuándo: quieres publicar los vídeos terminados desde el chat. Vincula antes tus cuentas en Zernio; las dos primeras son gratis.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Programa este vídeo para mañana a las 8 de la tarde en TikTok y YouTube Shorts». Solo pide permiso para tus publicaciones, cuentas, datos y comentarios, no para anuncios ni pagos. Antes de publicar, el agente te enseña qué va y adónde, y te pregunta."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条片子排到明天晚上 8 点，发 TikTok 和 YouTube Shorts",
+            "does": "写好标题和简介给你看，你点头后上传、排好。"
+          },
+          {
+            "say": "上周发的三条片子，哪条看的人最多？",
+            "does": "读各平台的数据，做个对比。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Schedule this film for 8 tomorrow evening on TikTok and YouTube Shorts",
+            "does": "Writes the title and text, shows you, and uploads and schedules it once you agree."
+          },
+          {
+            "say": "Which of last week's three films was watched most?",
+            "does": "Reads the numbers from each platform and compares them."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この作品を明日の夜 8 時に TikTok と YouTube ショートへ予約して",
+            "does": "タイトルと説明を書いて見せ、了承後にアップロードして予約します。"
+          },
+          {
+            "say": "先週の 3 本で一番見られたのはどれ？",
+            "does": "各サービスの数字を読んで比べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 내일 저녁 8시에 TikTok과 YouTube Shorts에 예약해 줘",
+            "does": "제목과 설명을 써서 보여 주고, 동의하면 업로드해 예약합니다."
+          },
+          {
+            "say": "지난주에 올린 세 편 중 뭐가 제일 많이 봤어?",
+            "does": "플랫폼별 수치를 읽어 비교합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Programa este vídeo para mañana a las 8 de la tarde en TikTok y YouTube Shorts",
+            "does": "Escribe el título y el texto, te los enseña y, cuando aceptas, lo sube y lo programa."
+          },
+          {
+            "say": "¿Cuál de los tres vídeos de la semana pasada se vio más?",
+            "does": "Lee los datos de cada red y los compara."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "send",
+              "title": "一次发几个平台",
+              "text": "每个平台的文案分开写。"
+            },
+            {
+              "icon": "list",
+              "title": "定时发布",
+              "text": "排好时间自动发。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "读评论、回评论。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数据",
+              "text": "看看哪条受欢迎。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "send",
+              "title": "Several at once",
+              "text": "With words for each platform."
+            },
+            {
+              "icon": "list",
+              "title": "Scheduling",
+              "text": "It goes out on time."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Read them and reply."
+            },
+            {
+              "icon": "gauge",
+              "title": "Numbers",
+              "text": "See what people liked."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "send",
+              "title": "まとめて投稿",
+              "text": "サービスごとに文面を。"
+            },
+            {
+              "icon": "list",
+              "title": "予約投稿",
+              "text": "決めた時間に公開。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "読んで返信。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数字",
+              "text": "反応の良い作品が分かる。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "send",
+              "title": "한 번에 여러 곳",
+              "text": "플랫폼마다 문구를 따로."
+            },
+            {
+              "icon": "list",
+              "title": "예약 게시",
+              "text": "정한 시간에 올라갑니다."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "읽고 답글 달기."
+            },
+            {
+              "icon": "gauge",
+              "title": "수치",
+              "text": "반응 좋은 영상 확인."
+            }
+          ],
+          "es": [
+            {
+              "icon": "send",
+              "title": "Varias redes a la vez",
+              "text": "Con un texto para cada una."
+            },
+            {
+              "icon": "list",
+              "title": "Programar",
+              "text": "Sale a su hora."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Léelos y responde."
+            },
+            {
+              "icon": "gauge",
+              "title": "Datos",
+              "text": "Mira qué gustó más."
+            }
+          ]
+        }
+      },
+      "about": "uploads, posts and schedules films on the social accounts the person linked in Zernio, and reads comments and analytics (Zernio's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who post to several platforms",
+        "zh-CN": "在好几个平台发片的创作者",
+        "ja": "複数のサービスに投稿するクリエイター",
+        "ko": "여러 플랫폼에 올리는 크리에이터",
+        "es": "Creadores que publican en varias redes"
+      },
+      "signIn": {
+        "scopes": [
+          "posts:read",
+          "posts:write",
+          "accounts:read",
+          "analytics:read",
+          "messaging:read",
+          "messaging:write"
+        ]
+      },
+      "on": false
+    }
+  }
+}

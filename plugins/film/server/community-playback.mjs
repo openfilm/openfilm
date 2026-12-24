@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * What a shared film is played from in the Community, made from its render on the computer sharing it (as YouTube cuts
- * an upload, but here, so it costs the Community nothing): the render cut for streaming (HLS: `master.m3u8` names the
+ * What a shared film is played from in the Community, made from its render on the computer sharing it
+ * (here, so it costs the Community nothing): the render cut for streaming (HLS: `master.m3u8` names the
  * sizes it comes in, each size its own playlist, an init piece and 4-second pieces in fMP4, their key frames every 2
  * seconds in every size, so a player moves between sizes at any piece), a few seconds with no sound for its card
  * (`preview.mp4`), and its frames in one picture for the bar's pointer (`frames.jpg`, every `step` seconds). A size is
@@ -16,6 +16,7 @@
  * file").
  */
 import { spawn } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -79,7 +80,7 @@ function run(program, args, { onLine, cwd } = {}) {
 /** What a render is: its picture's size and frame rate, its length, whether it has sound. @param {string} file */
 export async function probe(file) {
   const out = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file]);
-  const info = /** @type {{ streams?: Array<Record<string, any>>, format?: { duration?: string } }} */ (JSON.parse(String(out)));
+  const info = /** @type {{ streams?: Array<Record<string, any>>, format?: { duration?: string } }} */ (parseFfprobeJson(String(out)));
   const video = info.streams?.find((s) => s.codec_type === 'video');
   if (!video) throw new Error('The render has no picture.');
   const [n, d] = String(video.avg_frame_rate || video.r_frame_rate || '30/1').split('/').map(Number);

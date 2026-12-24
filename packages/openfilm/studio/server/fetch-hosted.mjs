@@ -199,6 +199,10 @@ async function fetchListed(get, file, to, signal, onBytes) {
   if (bytes !== file.bytes || hash.digest('hex') !== file.sha256) throw new FetchError('A file of the film is not what the Community lists. It was not opened.', 502, 'failed');
 }
 
+/** A listed film at most, fetched whole: its files (4 GiB in the Community) and its render (4 GiB) when the film plays
+ * it, with room to spare. */
+const FILM_MOST = (4096 + 4096 + 76) * 1024 * 1024;
+
 /**
  * Fetch a listed film into `library`, as a folder of its own named after its title. Resolves to that folder; a film
  * that cannot be had whole leaves nothing behind. `only`: just the files whose paths it takes (a film's page reads its
@@ -207,7 +211,7 @@ async function fetchListed(get, file, to, signal, onBytes) {
  * @param {{ library: string, onProgress?: (p: { phase: 'lookup' | 'download', percent: number | null, bytes: number, total: number | null }) => void,
  *   signal?: AbortSignal, maxBytes?: number, fetch?: typeof fetch, only?: (file: { path: string, bytes: number }) => boolean }} options
  */
-export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = 1100 * 1024 * 1024, fetch: get = serviceFetch, only }) {
+export async function fetchHostedProject(film, { library, onProgress = () => {}, signal, maxBytes = FILM_MOST, fetch: get = serviceFetch, only }) {
   try { requireOutsideInstallation(library); }
   catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
   const stopped = () => { if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled'); };

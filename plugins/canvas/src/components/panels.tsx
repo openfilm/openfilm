@@ -24,6 +24,8 @@ import { CLIP_TOOLS, clipModels, type ClipToolKey } from '../lib/canvas-clip';
 import { MENU } from './menu-style';
 import { isPick, keepLastModel, lastModel, useBoard, type MakeData } from './board';
 import { useDraft } from './words';
+import { pictureRefs } from '../../picture-refs.mjs';
+import { canAddPicture, matchesPicture, pictureMentions } from '../lib/picture-mentions';
 import { DocSheet } from './doc';
 import { MoveClip, coverOf, stylePicture, useSubjects } from './libraries';
 import { GROUP, cameraLook } from './camera';
@@ -947,12 +949,14 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const library = useLibraryVoices();
   const language = useLanguage();
   const voices = data.make === 'tts' ? voicesOf(library, serviceOf(picked ?? fallback)) : [];
-  const voice = data.make === 'tts' ? (data.opts?.voice ? voices.find((v) => v.id === data.opts?.voice) ?? null : defaultVoice(voices, language)) : null;
+  const voice = data.make === 'tts' ? (data.opts?.voice ? [...voices, ...(library?.legacy ?? [])].find((v) => v.id === data.opts?.voice) ?? null : defaultVoice(voices, language)) : null;
   const run = board.run(id);
   const error = board.error(id);
   const unused = board.unused.get(id) ?? 0;
   const set = (patch: Partial<MakeData>) => { board.willChange(); board.setData(id, patch); };
-  const prompt = useDraft(data.prompt ?? '', (text) => board.setData(id, { prompt: text }));
+  const prompt = useDraft(data.prompt ?? '', (text) => board.setData(id, {
+    prompt: text, pictureRefs: pictureRefs(text, data.pictureRefs),
+  }));
   const setOpts = (patch: Partial<NonNullable<MakeData['opts']>>) => set({ opts: { ...data.opts, ...patch } });
   const ratios = data.make === 'image' || data.make === 'video' ? model?.ratios ?? (data.make === 'image' ? IMAGE_RATIOS : VIDEO_RATIOS) : null;
   const pictureCount = inputs.filter((i) => i.media === 'image').length;
@@ -1031,46 +1035,80 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
     </div>
   );
   const presetMenu = <PresetPicker picked={preset?.id} hasPicture={hasPicture} onPick={usePreset} />;
-  /* @ a subject: the list opens on an @ typed at a word's start, narrowed by what follows it */
+  /* @ can follow a word in Chinese. Keep ordinary email addresses out of the picker. */
   const takesSubjects = data.make === 'image' || data.make === 'video';
   const q = mention?.query.toLowerCase() ?? '';
   const matches = (subjectList ?? []).filter((c) => !q || `${c.name} ${c.about ?? ''}`.toLowerCase().includes(q)).slice(0, 8);
   const findMention = (box: HTMLTextAreaElement) => {
     const before = box.value.slice(0, box.selectionStart ?? box.value.length);
-    const found = /(^|\s)@([^\s@]{0,24})$/.exec(before);
-    setMention(found ? { at: before.length - found[2]!.length - 1, query: found[2]!, index: 0, ...(mention?.view ? { view: mention.view } : {}) } : null);
+    const found = /(?:^|[^a-zA-Z0-9_.%+@＠-])[@＠]([^@＠\r\n]{0,120})$/.exec(before);
+    if (!found) { setMention(null); return; }
+    const query = found[1]!;
+    // An internal space can be part of a card name. A space after a complete mention ends it.
+    if (/\s/.test(query) && !board.picturesOnBoard(id).some(p => matchesPicture(p, query))) {
+      setMention(null);
+      return;
+    }
+    setMention({ at: before.length - query.length - 1, query, index: 0, ...(mention?.view ? { view: mention.view } : {}) });
   };
+  // Place the caret when React commits the selection. A later animation frame
+  // could move it back into a second mention the person has already started.
+  const mentionCaret = React.useRef<number | null>(null);
+  React.useLayoutEffect(() => {
+    const caret = mentionCaret.current;
+    if (caret === null) return;
+    mentionCaret.current = null;
+    area.current?.focus();
+    area.current?.setSelectionRange(caret, caret);
+  }, [mention]);
   /* a name put in for the @ being typed */
-  const putName = (name: string) => {
+  const putName = (name: string, from?: string) => {
     const box = area.current;
     if (!box || !mention) return;
     const end = mention.at + 1 + mention.query.length;
-    prompt.set(`${box.value.slice(0, mention.at)}@${name} ${box.value.slice(end)}`);
-    const caret = mention.at + name.length + 2;
+    const next = `${box.value.slice(0, mention.at)}@${name} ${box.value.slice(end)}`;
+    prompt.set(next);
+    if (from) board.setData(id, { pictureRefs: pictureRefs(next, [...(data.pictureRefs ?? []), { name, from }]) });
+    mentionCaret.current = mention.at + name.length + 2;
     setMention(null);
-    requestAnimationFrame(() => { box.focus(); box.setSelectionRange(caret, caret); });
   };
   const pickSubject = (c: CanvasCharacter) => { putName(c.name); board.useSubject(id, c); };
-  /* what @ offers: what is in it already (a picture, a clip, a sound wired in), then more to bring: a subject, a picture */
-  type Offer = { key: string; label: string; thumb?: string; icon?: React.ReactNode; note?: string; more?: boolean; run: () => void };
+  /* The board's own names and current versions. A group member already feeding this card
+     counts as connected too. Picking it again should only add its name to the prompt. */
+  const room = canAddPicture(data.make, data.opts, model, pictureCount, inputs.some(i => i.media === 'video'), inputs.some(i => i.media === 'audio'));
+  const pictures = shown && mention && takesSubjects && !mention.view
+    ? pictureMentions(board.picturesOnBoard(id), new Set(inputs.map(i => i.from)), q, data.pictureRefs) : [];
+  const mentionList = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    mentionList.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+  }, [mention?.index, mention?.query, mention?.view]);
+  type Offer = { key: string; label: string; thumb?: string; icon?: React.ReactNode; note?: string; more?: boolean; connected?: boolean; run: () => void };
   const offers: Offer[] = mention?.view === 'subjects'
     ? matches.map((c) => ({ key: c.id, label: c.name, thumb: coverOf(c) ?? undefined, note: t(`plugin.canvas.canvas.subjects.kinds.${c.kind}`), run: () => pickSubject(c) }))
     : mention?.view === 'pictures'
-      ? assetRows.filter((r) => !q || r.label.toLowerCase().includes(q)).slice(0, 30).map((r) => ({ key: r.key, label: r.label, icon: r.icon, run: () => {
+      ? assetRows.filter((r) => (room || board.fileOf(r.value)?.kind !== 'image') && (!q || r.label.toLowerCase().includes(q))).slice(0, 30).map((r) => ({ key: r.key, label: r.label, icon: r.icon, run: () => {
         board.wireIn(id, { path: r.value });
         putName(r.label.replace(/\.[^.]+$/, ''));
       } }))
       : [
-        ...inputs.filter((i) => i.path).map((i) => ({ key: i.edge, name: board.nameOf(i.from), file: board.fileOf(i.path!) }))
+        ...inputs.filter((i) => i.path && i.media !== 'image').map((i) => ({ key: i.edge + ':' + i.from, name: board.nameOf(i.from), file: board.fileOf(i.path!) }))
           .filter((x) => x.name && (!q || x.name.toLowerCase().includes(q)))
           .map((x) => ({ key: x.key, label: x.name, thumb: thumb(x.file), run: () => putName(x.name) })),
+        ...pictures.filter(p => room || p.connected).map(p => ({
+          key: 'board:' + p.id, label: p.name, connected: p.connected, thumb: thumb(board.fileOf(p.path)),
+          note: p.note,
+          run: () => {
+            if (!p.connected) board.wireIn(id, { node: p.id });
+            putName(p.mention, p.id);
+          },
+        })),
         { key: '+subjects', label: t('plugin.canvas.canvas.subjects.title'), icon: <UserRound size={16} />, more: true, run: () => setMention(mention ? { ...mention, view: 'subjects', index: 0 } : null) },
         { key: '+pictures', label: t('plugin.canvas.canvas.panel.mentionPictures'), icon: <ImageIcon size={16} />, more: true, run: () => setMention(mention ? { ...mention, view: 'pictures', index: 0 } : null) },
       ];
   /* an input dropped on another: put before it, the order of what goes in as the references are numbered */
   const dropOn = (target: string) => {
     if (!dragging || dragging === target) return;
-    const order = inputs.map((i) => i.edge).filter((e) => e !== dragging);
+    const order = [...new Set(inputs.map((i) => i.edge))].filter((e) => e !== dragging);
     order.splice(order.indexOf(target), 0, dragging);
     board.reorderInputs(id, order);
     setDragging(null);
@@ -1143,7 +1181,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               const file = input?.path ? board.fileOf(input.path) : null;
               const src = thumb(file);
               return input ? (
-                <span key={input.edge} {...dragProps(input.edge)}><Tile label={`${t(`plugin.canvas.canvas.slots.${slot.label}`)} · ${file?.name ?? input.path ?? ''}`} onOpen={input.path ? () => board.view(input.path!) : undefined}
+                <span key={input.edge + ':' + input.from} {...dragProps(input.edge)}><Tile label={`${t(`plugin.canvas.canvas.slots.${slot.label}`)} · ${file?.name ?? input.path ?? ''}`} onOpen={input.path ? () => board.view(input.path!) : undefined}
                   onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
                   {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center bg-[var(--cv-chip)] text-[var(--cv-label)]"><Images size={17} /></span>}
                   <span className="absolute inset-x-0 bottom-0 bg-black/60 py-px text-center text-[10px] font-medium text-white">{t(`plugin.canvas.canvas.slots.${slot.label}`)}</span>
@@ -1160,12 +1198,12 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 </Popover>
               );
             })}
-            {inputs.filter((input) => !slots.some((s) => s.input?.edge === input.edge)).map((input) => {
+            {inputs.filter((input) => !slots.some((s) => s.input === input)).map((input) => {
               const file = input.path ? board.fileOf(input.path) : null;
               const src = thumb(file);
               const name = input.text != null ? (input.text || t('plugin.canvas.canvas.kinds.note')).slice(0, 80) : file?.name ?? input.path ?? '';
               return (
-                <span key={input.edge} {...dragProps(input.edge)}><Tile label={input.text != null ? `${t('plugin.canvas.canvas.write.locate')} · ${name}` : `${t('plugin.canvas.canvas.write.preview')} · ${name}`}
+                <span key={input.edge + ':' + input.from} {...dragProps(input.edge)}><Tile label={input.text != null ? `${t('plugin.canvas.canvas.write.locate')} · ${name}` : `${t('plugin.canvas.canvas.write.preview')} · ${name}`}
                   onOpen={input.text != null ? (board.locate ? () => board.locate?.(input.from) : undefined) : input.path ? () => board.view(input.path!) : undefined}
                   onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
                   {src ? <img src={src} alt="" className="h-full w-full object-cover" />
@@ -1224,12 +1262,14 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               if (event.key === 'Escape') event.currentTarget.blur();
               else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); board.make(id); }
             }}
-            onBlur={() => window.setTimeout(() => setMention(null), 150)}
+            onBlur={() => window.setTimeout(() => {
+              if (document.activeElement !== area.current) setMention(null);
+            }, 150)}
             placeholder={preset ? t('plugin.canvas.canvas.presets.hint') : t(`plugin.canvas.canvas.panel.placeholder.${data.make}`)}
             className={PROMPT}
           />
           {mention && takesSubjects ? (
-            /* what @ names: what is in it already, then a subject or a picture to bring in */
+            /* Pick from the board directly, or browse the subject library and project assets. */
             <div className={`${MENU} absolute bottom-full left-0 z-30 mb-1 w-[320px]`} onMouseDown={(event) => event.preventDefault()}>
               <div className="of-menu-header gap-1">
                 {mention.view ? (
@@ -1237,19 +1277,23 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 ) : null}
                 {mention.view === 'subjects' ? t('plugin.canvas.canvas.subjects.title') : mention.view === 'pictures' ? t('plugin.canvas.canvas.panel.mentionPictures') : t('plugin.canvas.canvas.panel.mentionTitle')}
               </div>
-              <div className="max-h-[300px] overflow-y-auto">
+              {!room && !mention.view && pictures.some(p => !p.connected) ? (
+                <div className="px-2 pb-1 text-xs text-[var(--menu-muted)]">{t('plugin.canvas.canvas.panel.pictureLimit')}</div>
+              ) : null}
+              <div ref={mentionList} className="nowheel max-h-[300px] overflow-y-auto">
                 {offers.map((o, i) => (
                   <React.Fragment key={o.key}>
                     {!mention.view && o.key === '+subjects' ? (
                       <>{i > 0 ? <div aria-hidden className="of-menu-sep" /> : null}<div className="of-menu-header">{t('plugin.canvas.canvas.panel.mentionAdd')}</div></>
                     ) : null}
                     {/* a line as the menu's, as tall as the 32 px picture of what it names */}
-                    <button type="button" onMouseEnter={() => setMention({ ...mention, index: i })} onClick={o.run}
+                    <button type="button" onMouseMove={() => { if (mention.index !== i) setMention({ ...mention, index: i }); }} onClick={o.run}
                       data-active={i === mention.index ? '' : undefined} className="of-menu-item py-1">
-                      {o.thumb ? <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[8px] bg-[var(--cv-chip)]"><img src={o.thumb} alt="" className="h-full w-full object-cover" /></span>
+                      {o.thumb ? <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[8px] bg-[var(--cv-chip)]"><img loading="lazy" src={o.thumb} alt="" className="h-full w-full object-cover" /></span>
                         : <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px]">{o.icon}</span>}
                       <span className="min-w-0 flex-1 truncate">{o.label}</span>
-                      {o.note ? <span className="of-menu-hint">{o.note}</span> : null}
+                      {o.note ? <span className="of-menu-hint max-w-[116px] truncate" title={o.note}>{o.note}</span> : null}
+                      {o.connected ? <Check aria-hidden size={14} /> : null}
                       {o.more ? <ChevronRight aria-hidden /> : null}
                     </button>
                   </React.Fragment>
@@ -1292,7 +1336,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               <button type="button" onClick={board.openSettings} className={`${PICK} whitespace-nowrap text-amber-500 hover:text-amber-400`}>{t('plugin.canvas.canvas.panel.connect')}</button>
             </Tooltip>
           )}
-          {data.make === 'tts' && every.length ? (
+          {data.make === 'tts' && !model?.workflowAudio && every.length ? (
             <Popover open={open === 'voice'} onOpenChange={(v) => setOpen(v ? 'voice' : null)} placement="top"
               trigger={(
                 <button type="button" className={PICK} onClick={() => setOpen(open === 'voice' ? null : 'voice')}>
@@ -1522,7 +1566,7 @@ export function NotePanel({ id }: { id: string }) {
         <div className="flex min-h-12 flex-wrap items-center gap-2 pr-9">
           {/* a note wired in: its kind's mark; pressed, the note found on the board */}
           {texts.map((input) => (
-            <Tile key={input.edge} label={`${t('plugin.canvas.canvas.write.locate')} · ${(input.text || t('plugin.canvas.canvas.kinds.note')).slice(0, 80)}`} onOpen={board.locate ? () => board.locate?.(input.from) : undefined}
+            <Tile key={input.edge + ':' + input.from} label={`${t('plugin.canvas.canvas.write.locate')} · ${(input.text || t('plugin.canvas.canvas.kinds.note')).slice(0, 80)}`} onOpen={board.locate ? () => board.locate?.(input.from) : undefined}
               onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
               <span className="flex h-full w-full items-center justify-center bg-[var(--cv-chip)] text-[var(--cv-ink)]"><TypeIcon size={20} strokeWidth={1.75} /></span>
             </Tile>

@@ -1125,7 +1125,7 @@
     if (!box || !hooks()) return null;
     const nw = oneLineWidth(box);
     const room = 2 * (0.23 * f.font + 0.04 * nw);
-    const w = f.hug ? Math.max(1, Math.min(f.maxW, 8192, Math.round(nw + room))) : f.w0;
+    const w = f.hug ? Math.max(1, Math.min(f.maxW, 16384, Math.round(nw + room))) : f.w0;
     const show = (h) => {
       /* grown from its side as it is aligned: a line aligned left keeps its left edge, right its right, else its middle */
       const grow = f.align === 'left' || f.align === 'start' ? 0 : f.align === 'right' || f.align === 'end' ? 1 : 0.5;
@@ -1135,7 +1135,7 @@
     };
     let h = f.h ?? f.h0;
     show(h);
-    const tall = Math.min(8192, Math.round(box.offsetHeight + 2 * 0.23 * f.font));
+    const tall = Math.min(16384, Math.round(box.offsetHeight + 2 * 0.23 * f.font));
     if (Math.abs(tall - h) >= 2) { h = tall; show(h); }
     f.h = h;
     return { w, h };

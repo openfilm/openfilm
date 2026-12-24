@@ -1,0 +1,226 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "asana",
+  "description": "Your Asana for the agent, through Asana's own command line: reads the brief, the comments and the attachments of a task, puts the finished film on it and writes a comment.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/asana",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 188,
+      "icon": "workflow",
+      "title": {
+        "en": "Asana",
+        "zh-CN": "Asana",
+        "ja": "Asana",
+        "ko": "Asana",
+        "es": "Asana"
+      },
+      "summary": {
+        "en": "Your Asana for the agent: reads the brief, the comments and the attachments of a task, puts the finished film on it and writes a comment.",
+        "zh-CN": "让智能体用你的 Asana：看任务里的要求、评论和附件，把成片传到任务上，写评论。",
+        "ja": "あなたの Asana をエージェントが使います：タスクの要件・コメント・添付ファイルを読み、完成した動画をタスクに付け、コメントを書きます。",
+        "ko": "에이전트가 내 Asana를 씁니다: 작업의 요청 사항, 댓글, 첨부 파일을 읽고, 완성한 영상을 작업에 올리고, 댓글을 남깁니다.",
+        "es": "Tu Asana para el agente: lee el encargo, los comentarios y los adjuntos de una tarea, sube la película terminada y escribe un comentario."
+      },
+      "details": {
+        "en": "When to use it: the brief for your film is a task in Asana, or the finished film belongs on one.\nHow: it uses Asana's own command line on this computer, which needs Node 22 or later. The first time, the agent offers to install it and shows you how to make a personal access token in Asana and keep it on this computer; never paste it in the chat. After that, just ask, for example \"Read this Asana task and tell me what the film needs\". It asks you before each comment, and before it creates, changes or deletes a task. A file on a task can be up to 100 MB.\nTurned off: the agent no longer uses your Asana. The token stays where you saved it; delete it in Asana to end its access.",
+        "zh-CN": "什么时候用：片子的要求写在 Asana 的任务里，或者成片要交到任务上。\n怎么用：它用的是 Asana 官方的命令行，装在这台电脑上，需要 Node 22 或更新的版本。第一次用，智能体会问你要不要装，再教你在 Asana 里建一个个人访问令牌，存在这台电脑上；不要把令牌贴进对话。之后直接说就行，比如「看看这个 Asana 任务，告诉我片子要做成什么样」。写评论，以及新建、修改、删除任务之前，都会先问你。任务上的文件最大 100 MB。\n关掉后：智能体不再用你的 Asana。令牌还存在原处，想彻底断开，就在 Asana 里把它删掉。",
+        "ja": "使うとき：作品の要件が Asana のタスクに書いてあるとき、または完成した動画をタスクに付けるとき。\n使い方：Asana 公式のコマンドラインをこのコンピュータで使います（Node 22 以降が必要）。初回はエージェントがインストールしてよいか尋ね、Asana で個人アクセストークンを作ってこのコンピュータに保存する方法を案内します。トークンはチャットに貼らないでください。あとは頼むだけです。例：「この Asana のタスクを読んで、どんな動画が必要か教えて」。コメントを書く前、タスクを作る・変える・消す前には、必ず確認します。タスクに付けられるファイルは 100 MB までです。\nオフにすると：エージェントはあなたの Asana を使いません。トークンは保存した場所に残るので、アクセスを終えるには Asana で削除してください。",
+        "ko": "언제: 작품에 대한 요청이 Asana 작업에 적혀 있거나, 완성한 영상을 작업에 올려야 할 때.\n사용법: 이 컴퓨터에서 Asana 공식 명령줄을 쓰며, Node 22 이상이 필요합니다. 처음에는 에이전트가 설치해도 되는지 묻고, Asana에서 개인 액세스 토큰을 만들어 이 컴퓨터에 보관하는 방법을 알려 줍니다. 토큰은 대화에 붙여넣지 마세요. 그다음에는 바로 말하면 됩니다. 예: \"이 Asana 작업을 읽고 어떤 영상이 필요한지 알려 줘\". 댓글을 쓰거나 작업을 만들고, 바꾸고, 지우기 전에는 항상 묻습니다. 작업에 올리는 파일은 최대 100MB입니다.\n끄면: 에이전트가 내 Asana를 쓰지 않습니다. 토큰은 보관한 곳에 남아 있으니, 접근을 끝내려면 Asana에서 삭제하세요.",
+        "es": "Cuándo: el encargo de tu película es una tarea de Asana, o la película terminada va en una.\nCómo: usa la línea de comandos oficial de Asana en este ordenador, con Node 22 o posterior. La primera vez el agente te pregunta si la instala y te enseña a crear un token de acceso personal en Asana y a guardarlo en este ordenador; no lo pegues en el chat. Después, pídelo sin más, por ejemplo «Lee esta tarea de Asana y dime qué necesita la película». Te pregunta antes de cada comentario y antes de crear, cambiar o borrar una tarea. Un archivo en una tarea puede tener hasta 100 MB.\nSi se desactiva: el agente deja de usar tu Asana. El token sigue donde lo guardaste; bórralo en Asana para quitar el acceso."
+      },
+      "needs": {
+        "en": "Node 22 or later, and Asana's own command line (asana-cli), which the agent helps you install",
+        "zh-CN": "Node 22 或更新的版本，和 Asana 官方的命令行 asana-cli，第一次用时智能体帮你装",
+        "ja": "Node 22 以降と、Asana 公式のコマンドライン asana-cli（初回にエージェントがインストールを手伝います）",
+        "ko": "Node 22 이상과 Asana 공식 명령줄 asana-cli(처음 쓸 때 에이전트가 설치를 도와줍니다)",
+        "es": "Node 22 o posterior y la línea de comandos oficial de Asana (asana-cli); el agente te ayuda a instalarla"
+      },
+      "commandLine": "asana-cli",
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "看看这个 Asana 任务，告诉我片子要做成什么样",
+            "does": "读任务、评论和附件，把要求和交片时间整理给你。"
+          },
+          {
+            "say": "把成片传到那个任务上，跟大家说可以看了",
+            "does": "把片子传到任务上，评论先给你看，你同意了再发。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Read this Asana task and tell me what the film needs",
+            "does": "Reads the task, its comments and attachments, and sums up what is asked for and when it is due."
+          },
+          {
+            "say": "Put the finished film on that task and tell the team it is ready",
+            "does": "Uploads the film to the task, shows you the comment, and posts it once you agree."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この Asana のタスクを読んで、どんな動画が必要か教えて",
+            "does": "タスクとコメント、添付を読み、要件と期限をまとめます。"
+          },
+          {
+            "say": "完成した動画をそのタスクに付けて、チームに知らせて",
+            "does": "動画をタスクに付け、コメントの文面を見せて、OK なら投稿します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 Asana 작업을 읽고 어떤 영상이 필요한지 알려 줘",
+            "does": "작업, 댓글, 첨부 파일을 읽고 요청 사항과 마감일을 정리해 줍니다."
+          },
+          {
+            "say": "완성한 영상을 그 작업에 올리고 팀에 알려 줘",
+            "does": "영상을 작업에 올리고, 댓글을 먼저 보여 준 뒤 승인하면 남깁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Lee esta tarea de Asana y dime qué necesita la película",
+            "does": "Lee la tarea, los comentarios y los adjuntos, y resume lo que se pide y para cuándo."
+          },
+          {
+            "say": "Sube la película terminada a esa tarea y avisa al equipo",
+            "does": "La sube a la tarea, te enseña el comentario y lo publica cuando aceptas."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "看懂要求",
+              "text": "任务、评论、附件一起看。"
+            },
+            {
+              "icon": "folder",
+              "title": "取附件",
+              "text": "下载到项目里直接用。"
+            },
+            {
+              "icon": "upload",
+              "title": "交成片",
+              "text": "传到对应的任务上，最大 100 MB。"
+            },
+            {
+              "icon": "message",
+              "title": "先问再写",
+              "text": "评论和改动都等你点头。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Reads the brief",
+              "text": "The task, its comments and its files."
+            },
+            {
+              "icon": "folder",
+              "title": "Fetches attachments",
+              "text": "Downloaded into the project."
+            },
+            {
+              "icon": "upload",
+              "title": "Hands in the film",
+              "text": "On the task it was made for, up to 100 MB."
+            },
+            {
+              "icon": "message",
+              "title": "Asks before writing",
+              "text": "Comments and changes wait for your yes."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "要件を読む",
+              "text": "タスクもコメントも添付も。"
+            },
+            {
+              "icon": "folder",
+              "title": "添付を取り込む",
+              "text": "プロジェクトにダウンロードします。"
+            },
+            {
+              "icon": "upload",
+              "title": "動画を納める",
+              "text": "該当のタスクへ、100 MB まで。"
+            },
+            {
+              "icon": "message",
+              "title": "書く前に確認",
+              "text": "コメントも変更も、あなたの OK を待ちます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "요청 읽기",
+              "text": "작업, 댓글, 첨부 파일까지."
+            },
+            {
+              "icon": "folder",
+              "title": "첨부 파일 받기",
+              "text": "프로젝트로 내려받습니다."
+            },
+            {
+              "icon": "upload",
+              "title": "영상 제출",
+              "text": "해당 작업에, 최대 100MB."
+            },
+            {
+              "icon": "message",
+              "title": "쓰기 전에 확인",
+              "text": "댓글과 변경은 승인을 기다립니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Lee el encargo",
+              "text": "La tarea, los comentarios y los archivos."
+            },
+            {
+              "icon": "folder",
+              "title": "Trae los adjuntos",
+              "text": "Descargados en el proyecto."
+            },
+            {
+              "icon": "upload",
+              "title": "Entrega la película",
+              "text": "En su tarea, hasta 100 MB."
+            },
+            {
+              "icon": "message",
+              "title": "Pregunta antes de escribir",
+              "text": "Los comentarios y los cambios esperan tu sí."
+            }
+          ]
+        }
+      },
+      "about": "teaches the agent Asana's own command line (asana-cli): reads tasks, comments and attachments, puts finished films on tasks; asks before it writes, changes or deletes",
+      "category": "tool",
+      "difficulty": 3,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who hand out video work in Asana",
+        "zh-CN": "用 Asana 派活、交片的团队",
+        "ja": "Asana で動画の仕事を回すチーム",
+        "ko": "Asana로 영상 작업을 나누는 팀",
+        "es": "Equipos que reparten el trabajo de vídeo en Asana"
+      },
+      "on": false
+    }
+  }
+}

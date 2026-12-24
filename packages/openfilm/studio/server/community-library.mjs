@@ -33,10 +33,14 @@ const MAX_FILE = 8 * 1024 * 1024;
 const MAX_MEDIA = 50 * 1024 * 1024;
 const MEDIA_EXT = { video: ['mp4', 'mov', 'webm'], image: ['jpg', 'jpeg', 'png', 'webp'], audio: ['m4a', 'mp3', 'wav'] };
 const REFRESH = 60_000;
+/* nothing has ever come to this computer (a first start on a network that does not answer): asked for again sooner */
+const REFRESH_NONE = 5000;
 /** A catalog with nothing of it come for this long: given up on (what was read before stays). */
 const TIMEOUT = 8000;
 /** A file or a shard with nothing of it come for this long: given up on. */
 const STALL_MS = 20_000;
+/** The catalog's parts read at a time (they come over one HTTP/2 connection: service-fetch.mjs). */
+const SHARDS_AT_ONCE = 24;
 /** How long where the library's host sent a file on to is asked directly (its redirect's own max-age). */
 const MOVED_MS = 60 * 60_000;
 const HEX = /^[a-f0-9]{64}$/;
@@ -454,6 +458,8 @@ function decodePack(entry, shardOf, result, seen, ids) {
 }
 
 export const communityCatalog = () => catalog;
+/** Whether a catalog has come to this computer, now or before. */
+export const communityHere = () => catalog.files.size > 0;
 /** The catalog as read from its JSON (for the tests). */
 export const decodeForTest = decode;
 export const decodeV2ForTest = decodeV2;
@@ -522,23 +528,30 @@ async function readV2Live() {
   const json = JSON.parse(bytes.toString('utf8'));
   /** @type {Map<string, any>} */
   const shards = new Map();
+  /** @type {{ sha256: string, bytes: number }[]} */
   const wanted = (Array.isArray(json?.packs) ? json.packs : []).map((/** @type {any} */ p) => p?.shard).filter((/** @type {any} */ s) => isObject(s) && HEX.test(s.sha256));
-  for (let i = 0; i < wanted.length; i += 8) {
-    // eslint-disable-next-line no-await-in-loop
-    await Promise.all(wanted.slice(i, i + 8).map(async (/** @type {{ sha256: string, bytes: number }} */ s) => {
+  /* side by side on the one connection, not in waves that each wait for their slowest: a new computer reads them all
+     before it can show anything of the library (35 of them, 10 MB: 6 to 10 s in waves of eight, 1.3 to 3 s so). The
+     reading is given up on when nothing comes for any of them; one that is not whole ends it once the others are kept,
+     so the next reading has less to fetch */
+  const queue = [...wanted];
+  const reading = stalling(STALL_MS);
+  const one = async () => {
+    for (let s = queue.shift(); s; s = queue.shift()) {
       const here = shardHere(s.sha256, s.bytes);
-      if (here) { shards.set(s.sha256, here); return; }
-      const stall = stalling(STALL_MS);
-      let data;
-      try {
-        const got = await libraryFetch(`${endpointV2()}/shards/${s.sha256}.json`, { signal: stall.signal });
-        data = await bounded(got, Math.min(s.bytes, MAX_SHARD), stall.poke);
-      } finally { stall.stop(); }
+      if (here) { shards.set(s.sha256, here); continue; }
+      // eslint-disable-next-line no-await-in-loop
+      const got = await libraryFetch(`${endpointV2()}/shards/${s.sha256}.json`, { signal: reading.signal });
+      // eslint-disable-next-line no-await-in-loop
+      const data = await bounded(got, Math.min(s.bytes, MAX_SHARD), reading.poke);
       if (data.length !== s.bytes || sha256(data) !== s.sha256) throw new Error('Community shard checksum mismatch');
       if (cacheRoot()) keep(join(v2Dir(cacheRoot()), 'shards', `${s.sha256}.json`), data);
       shards.set(s.sha256, JSON.parse(data.toString('utf8')));
-    }));
-  }
+    }
+  };
+  const ended = await Promise.allSettled(Array.from({ length: Math.min(SHARDS_AT_ONCE, wanted.length) }, one));
+  reading.stop();
+  for (const end of ended) if (end.status === 'rejected') throw end.reason;
   catalog = decodeV2(json, (sha) => shards.get(sha) ?? null, goneFrom(json, true));
   last = digest;
   if (cacheRoot()) keep(join(v2Dir(cacheRoot()), 'catalog.json'), bytes);
@@ -590,14 +603,14 @@ function readV1Kept() {
 }
 
 /**
- * The catalog read again, at most once a minute: v2 from the Community; without it there, the v2 this computer has
+ * The catalog read again, at most once a minute (sooner while there is none at all): v2 from the Community; without it there, the v2 this computer has
  * (kept, or come with OpenFilm); without that, v1. A failed refresh leaves the previously verified catalog as it is.
  */
 export function refreshCommunity() {
   if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL) return Promise.resolve();
   /* read again behind a kept one (the first reading): nobody waits for the network for what is here already */
   if (refreshing) return keptFirst ? Promise.resolve() : refreshing;
-  if (Date.now() - checked < REFRESH) return Promise.resolve();
+  if (Date.now() - checked < (communityHere() ? REFRESH : REFRESH_NONE)) return Promise.resolve();
   /* nothing read yet: what this computer kept from the last time, at once (the network read behind it); so the packs
      are there from the start and never gone while a slow network answers or does not */
   const first = !catalog.files.size && !checked && (readV2Kept() || readV1Kept());
@@ -617,11 +630,11 @@ export function refreshCommunity() {
 export const communityRead = () => refreshing ?? Promise.resolve();
 
 /**
- * The catalog for a file asked for now (a picture, a sound): what was read before, read again behind it, so a slow or
- * absent network never holds up a picture already here (a minute after the last reading every request would wait for
- * the next one); waited for only when nothing was read yet.
+ * The catalog for what is asked for now (a picture, a sound, the library as a page opens): what was read before, read
+ * again behind it, so a slow or absent network never holds up what is already here (a minute after the last reading
+ * every request would wait for the next one); waited for only when nothing was read yet.
  */
-function catalogNow() {
+export function catalogNow() {
   const reading = refreshCommunity();
   return catalog.files.size || checked ? Promise.resolve() : reading;
 }

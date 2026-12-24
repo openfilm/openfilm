@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/jianying/skills/jianying",
+  "order": 8,
+  "icon": "scissors",
+  "title": {
+    "en": "Jianying",
+    "zh-CN": "剪映",
+    "ja": "剪映",
+    "ko": "Jianying",
+    "es": "Jianying"
+  },
+  "summary": {
+    "en": "How the agent works with Jianying: tasks for Jianying's own agent, its questions brought to you, exports into the film.",
+    "zh-CN": "智能体怎么用剪映：把任务交给剪映的智能体，把它的问题带给你，导出的视频放进片子。",
+    "ja": "エージェントが剪映を使う方法：剪映のエージェントにタスクを渡し、質問をあなたに伝え、書き出した動画を作品に入れます。",
+    "ko": "에이전트가 Jianying을 쓰는 법: Jianying 에이전트에 작업을 맡기고, 그 질문을 전하고, 내보낸 영상을 작품에 넣습니다.",
+    "es": "Cómo trabaja el agente con Jianying: tareas para su propio agente, sus preguntas para ti y exportaciones a la película."
+  },
+  "details": {
+    "en": "When it is used: before the agent gives Jianying a task, exports a video from it, or looks through your projects there.\nWhat it teaches: passing on your request word for word, following the task, asking you what Jianying asks, and bringing its video into the film.\nTurned off: the agent does not use Jianying.",
+    "zh-CN": "什么时候用：智能体给剪映交任务、从剪映导出视频、查看你的草稿之前会读它。\n它教什么：把你的要求原样转给剪映；跟进任务进度；剪映问的事来问你；把导出的视频放进片子。\n关掉后：智能体不用剪映。",
+    "ja": "使う場面：エージェントが剪映にタスクを渡す・動画を書き出す・プロジェクトを見る前に読みます。\n教えること：依頼をそのまま伝えること、進み具合の確認、剪映からの質問をあなたに尋ねること、動画を作品に入れること。\nオフにすると：エージェントは剪映を使いません。",
+    "ko": "언제 쓰나요: 에이전트가 Jianying에 작업을 맡기거나, 영상을 내보내거나, 프로젝트를 살펴보기 전에 읽습니다.\n무엇을 알려 주나요: 요청을 그대로 전하기, 진행 확인, Jianying이 묻는 것을 물어보기, 내보낸 영상을 작품에 넣기.\n끄면: 에이전트가 Jianying을 쓰지 않습니다.",
+    "es": "Cuándo se usa: antes de que el agente dé una tarea a Jianying, exporte un vídeo desde él o mire tus proyectos.\nQué enseña: pasar tu petición palabra por palabra, seguir la tarea, preguntarte lo que pregunta Jianying y traer su vídeo a la película.\nSi se desactiva: el agente no usa Jianying."
+  }
+}

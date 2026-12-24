@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { wav } from 'openfilm/service';
 import dashscope, { speechWindows } from './dashscope.mjs';
 
-test('Qwen Audio is offered for music and sound effects and downloads the generated WAV without the key', async (t) => {
+test('Qwen Audio is offered for sound effects, not music (its docs never offer music), and downloads the generated WAV without the key', async (t) => {
   const manifest = JSON.parse(await readFile(new URL('./plugin.json', import.meta.url), 'utf8'));
   const model = 'qwen-audio-3.1-tts-next';
   const bytes = wav(new Uint8Array(48_000));
@@ -32,25 +32,25 @@ test('Qwen Audio is offered for music and sound effects and downloads the genera
     assert.equal(headers.has('authorization'), false);
     return new Response(unfinished, { headers: { 'content-type': 'audio/wav' } });
   });
-  for (const [verb, prompt] of [['music', 'Instrumental piano.'], ['sfx', 'A knock on a wooden door.']]) {
-    const advertised = manifest.extensions['dev.openfilm'].service;
-    assert.ok(advertised.verbs.includes(verb));
-    assert.ok(advertised.models[verb].some(option => option.id === model));
-    const result = await dashscope.run(verb, { prompt, out: 'track', sec: 4 }, {
-      key: 'example.cn-beijing.maas.aliyuncs.com:test-token', model, signal: AbortSignal.timeout(5000),
-    });
-    assert.deepEqual(sent.at(-1), { model, input: { text_prompt: `${prompt}\n\nAim for a total length of 4 seconds.`, format: 'wav' } });
-    assert.equal(result.files[0].path, `assets/audio/${verb}/track.wav`);
-    assert.deepEqual(Buffer.from(result.files[0].bytes), Buffer.from(bytes));
-    assert.equal(result.index[0].dur, 1);
-  }
+  const advertised = manifest.extensions['dev.openfilm'].service;
+  assert.deepEqual(advertised.verbs, ['asr', 'sfx']);
+  assert.equal(advertised.models.music, undefined);
+  assert.ok(advertised.models.sfx.some(option => option.id === model));
+  const ctx = { key: 'example.cn-beijing.maas.aliyuncs.com:test-token', model, signal: AbortSignal.timeout(5000) };
+  const prompt = 'A knock on a wooden door.';
+  const result = await dashscope.run('sfx', { prompt, out: 'track', sec: 4 }, ctx);
+  assert.deepEqual(sent, [{ model, input: { text_prompt: `${prompt}\n\nAim for a total length of 4 seconds.`, format: 'wav' } }]);
+  assert.equal(result.files[0].path, 'assets/audio/sfx/track.wav');
+  assert.deepEqual(Buffer.from(result.files[0].bytes), Buffer.from(bytes));
+  assert.equal(result.index[0].dur, 1);
+  await assert.rejects(dashscope.run('music', { prompt: 'Instrumental piano.', out: 'bed' }, ctx), /Alibaba does not do music/);
+  assert.equal(sent.length, 1, 'music is refused before anything is sent');
 });
 
-test('Qwen Audio music is 3 to 120 seconds, as the manifest offers it; a sound effect any length up to 120', async (t) => {
+test('a Qwen Audio sound effect is any length up to 120 seconds', async (t) => {
   const posted = t.mock.method(globalThis, 'fetch', async () => { throw new Error('no network in this test'); });
   const ctx = { key: 'test-token', model: 'qwen-audio-3.1-tts-next', signal: AbortSignal.timeout(5000) };
-  await assert.rejects(dashscope.run('music', { prompt: 'Piano.', out: 'bed', sec: 2 }, ctx), /3 to 120 seconds of music/);
-  await assert.rejects(dashscope.run('music', { prompt: 'Piano.', out: 'bed', sec: 121 }, ctx), /3 to 120 seconds of music/);
+  await assert.rejects(dashscope.run('sfx', { prompt: 'A knock.', out: 'knock', sec: 0 }, ctx), /up to 120 seconds of sound effects/);
   await assert.rejects(dashscope.run('sfx', { prompt: 'A knock.', out: 'knock', sec: 121 }, ctx), /up to 120 seconds of sound effects/);
   /* a one-second effect is asked for: it fails only on the way out (this test's network), not for its length */
   await assert.rejects(dashscope.run('sfx', { prompt: 'A knock.', out: 'knock', sec: 1 }, ctx), (e) => !/seconds of/.test(e.message));
@@ -71,11 +71,11 @@ test('Qwen Audio resumes a download without submitting a second generation', asy
     if (++downloads === 1) return new Response('Temporary download error', { status: 503 });
     return new Response(wav(new Uint8Array(48_000)));
   });
-  const args = { out: 'bed', prompt: 'Soft piano.' };
+  const args = { out: 'rain', prompt: 'Soft rain on a window.' };
   const ctx = { key: 'test-token', signal: AbortSignal.timeout(5000), checkpoint: async value => { job = value; } };
-  await assert.rejects(dashscope.run('music', args, ctx), /could not download/);
+  await assert.rejects(dashscope.run('sfx', args, ctx), /could not download/);
   assert.ok(job);
-  const result = await dashscope.run('music', args, { ...ctx, resume: job });
+  const result = await dashscope.run('sfx', args, { ...ctx, resume: job });
   assert.equal(result.receipt.dur, 1);
   assert.equal(submissions, 1);
 });
@@ -149,7 +149,7 @@ test('DashScope rejects a lookalike host before loading speech or sending the ke
 test('DashScope offers the tested timestamp models with the synchronous 3.1 model first', () => {
   assert.deepEqual(dashscope.models.asr.map(model => model.id), [
     'qwen-audio-3.1-asr-flash', 'qwen-audio-3.0-asr-flash',
-    'qwen-audio-3.1-asr-flash-filetrans', 'qwen-audio-3.0-asr-flash-filetrans', 'qwen3-asr-flash-filetrans',
+    'qwen-audio-3.1-asr-flash-filetrans', 'qwen-audio-3.0-asr-flash-filetrans',
   ]);
 });
 

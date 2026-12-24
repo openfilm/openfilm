@@ -3,7 +3,7 @@
  * A film composed by ffmpeg where it is what an editor composes, its pages drawn by the browser only when they change.
  *
  * A browser draws every frame of a film and each is taken as a picture: right for pages, which only a browser draws,
- * and many times slower than it need be for footage and stills, which an editor (CapCut, Premiere) composes on the
+ * and many times slower than it need be for footage and stills, which an editor composes on the
  * graphics chip. A film of phone clips under a title and subtitles is mostly footage: drawn in a browser at 4K it came
  * to 3 to 6 frames a second; composed here it is about 60 with the chip's encoder. So each frame's pictures are looked
  * at, the top one down. Footage and stills are composed here when their clip is what an editor does with one: placed
@@ -22,6 +22,7 @@
  * browser. The parts composed here join the parts a browser draws, encoded the same way (render.mjs).
  */
 import { pageRead } from './page-read.mjs';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { macHeic } from 'openfilm/kernel/media-kind';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -34,7 +35,7 @@ import { neutralDisplay, nv12Fit, residentDelivery } from './windows-resident.mj
 /** @typedef {import('./windows-filters.mjs').WindowsFilterMode} WindowsFilterMode */
 /** @typedef {import('./windows-filters.mjs').Turn} Turn */
 import { watchPagePlanning } from './host.mjs';
-import { footageFrames, footageTick, framesIn, num } from './direct.mjs';
+import { amdDecoder, footageFrames, footageTick, framesIn, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { acquireNvencSlot, FRAMES_709, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
@@ -64,7 +65,7 @@ export async function warmMain10(file, signal) {
  * @typedef {{ fps: number, num: number, den: number }} Rate a frame rate as rate.mjs has it
  * @typedef {import('./browser-color.mjs').Kind} Kind
  * @typedef {{ kind: 'pct' | 'px', v: number }} Offset one of object-position's two
- * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, end: number,
+ * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, clockAt?: number, end: number,
  *   file: string | null, from: number, speed: number, box: { x: number, y: number, w: number, h: number }, own: { w: number, h: number },
  *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null,
  *   cudaSource?: boolean, cudaResident?: boolean,
@@ -149,7 +150,7 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
         });
       }
     }
-    layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.at, end: span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
+    layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.pictureAt ?? span?.at, clockAt: span?.at, end: span?.pictureEnd ?? span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
       rect: [r.x, r.y, r.width, r.height], fit: css.objectFit, position: css.objectPosition, filter: css.filter, why, moves });
     el.style.visibility = was;
   });
@@ -249,6 +250,14 @@ export function nv12Footage(stream, own) {
     && uprightRaster({ ...stream, sample_aspect_ratio: stream.sample_aspect_ratio ?? '1:1' }, own);
 }
 
+/** UHD footage already has its own calibrated surface path.
+ * @param {Layer} layer @param {string} encoder @param {NodeJS.Platform} [platform] */
+export function amfCamera(layer, encoder, platform = process.platform) {
+  return platform === 'win32' && encoder === 'h264_amf' && layer.kind === 'video' &&
+    !!layer.regularAVC && !!layer.pixelSizeVerified && !layer.nv12 && !layer.motion &&
+    layer.look?.kind.codec === 'h264' && layer.own.w % 2 === 0 && layer.own.h % 2 === 0;
+}
+
 /** Replace autorotation only for square, unmirrored UHD Main10 rasters.
  * The matrix and decoded size must agree with the browser's display axes.
  * @param {Record<string, any> | null} stream @param {{ w: number, h: number }} own
@@ -309,7 +318,7 @@ function probed(file, still, signal) {
     { windowsHide: true, timeout: 20_000, signal }, (error, stdout) => {
       if (error) { done(undefined); return; }
       try {
-        const { streams, frames, format } = JSON.parse(String(stdout));
+        const { streams, frames, format } = parseFfprobeJson(String(stdout));
         if (!Array.isArray(streams)) { done(undefined); return; }
         if (!streams.length) { done(null); return; }
         const stream = streams[0];
@@ -370,7 +379,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     if (range && (f.end <= range[0] || f.at > range[1])) return null;
     const row = rows.get(f.id);
     /** @type {Layer} */
-    const layer = { id: f.id, kind: f.kind, track: f.track, order: f.order, at: f.at, end: f.end, file: null, from: 0, speed: 1,
+    const layer = { id: f.id, kind: f.kind, track: f.track, order: f.order, at: f.at, clockAt: f.clockAt, end: f.end, file: null, from: 0, speed: 1,
       box: { x: f.rect[0], y: f.rect[1], w: f.rect[2], h: f.rect[3] }, own: { w: f.w, h: f.h }, fit: f.fit, position: positionOf(f.position),
       filter: lookFilter(f.filter), why: [...f.why], look: null };
     if (f.kind === 'page') return { f, row, layer };
@@ -579,7 +588,7 @@ const MOTION_READS = 9000;
  */
 async function motionOf(film, l, active, row, rate, duration) {
   const fps = rate.fps, step = 1000 / fps;
-  const local = (/** @type {number} */ g) => (secondOf(g, fps, duration) - l.at) * 1000;
+  const local = (/** @type {number} */ g) => Math.max(0, secondOf(g, fps, duration) - (l.clockAt ?? l.at)) * 1000;
   const moving = (/** @type {number} */ g) => active.some(([a, b]) => local(g) >= a - step && (b == null || local(g) <= b + step));
   /** @type {{ from: number, to: number, still: boolean }[]} */
   const stretches = [];
@@ -612,7 +621,7 @@ async function motionOf(film, l, active, row, rate, duration) {
     if (before && before[1] === s.from && v.every((n, k) => Math.abs(n - before[2 + k]) < 1e-4)) before[1] = s.to;
     else runs.push([s.from, s.to, ...v]);
   });
-  const length = l.end - l.at;
+  const length = l.end - (l.clockAt ?? l.at);
   const fade = fittedFade(clipFade(row), length);
   const B = { x: box[0], y: box[1], w: box[2], h: box[3] };
   const whole = (/** @type {number[]} */ r) => Math.abs(r[6] - 1) < 1e-4 && Math.abs(r[4] - B.w) < 1e-3 && Math.abs(r[5] - B.h) < 1e-3;
@@ -629,7 +638,7 @@ export function motionAt(l, g, fps) {
   let lo = 0, hi = m.runs.length - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (m.runs[mid][0] <= g) lo = mid; else hi = mid - 1; }
   const r = m.runs[lo];
-  const gain = m.fade ? fadeGain(secondOf(g, fps, m.duration) - l.at, m.length, m.fade) : 1;
+  const gain = m.fade ? fadeGain(Math.max(0, secondOf(g, fps, m.duration) - (l.clockAt ?? l.at)), m.length, m.fade) : 1;
   return { x: r[2], y: r[3], w: r[4], h: r[5], o: Math.max(0, Math.min(1, r[6] * gain)) };
 }
 
@@ -771,6 +780,16 @@ const pagesAt = async (/** @type {{ times: number[], limit: number, prior?: numb
         else if (d.getAnimations?.().some((a) => a.effect?.getComputedTiming().progress != null)) moving = true;
         if (moving) break;
         parts.push(c.id, c.el.getAttribute('style') ?? '', d.documentElement.outerHTML);
+        /* the clip's own animation (Cut's In, Out or Loop, keyframes of its own) moves its frame, which neither its
+           markup nor its style attribute shows: the clock it is held at is part of the picture, so a way in or out is
+           drawn frame by frame and only the pose it rests in is shared (a sticker coming in was drawn once, at its
+           first frame, and stood there unmoved, or not there at all, for as long as it was on) */
+        for (const animation of c.el.getAnimations()) {
+          const timing = animation.effect?.getComputedTiming();
+          if (!timing || animation.playState !== 'paused') { moving = true; break; }
+          parts.push(`${timing.currentIteration}:${timing.progress}`);
+        }
+        if (moving) break;
       }
       if (!moving) for (const el of document.querySelectorAll('[data-film-captions]')) {
         parts.push(el.outerHTML);
@@ -1082,7 +1101,7 @@ export function composePlan(film, states, f0, a, b, fps, duration) {
       const piece = pieces.get(l);
       if (piece && piece.first + piece.frames === f - a) { piece.frames++; continue; }
       if (piece) throw new Error(`clip "${l.id}" comes on twice in a part`);
-      pieces.set(l, { layer: l, first: f - a, frames: 1, want: l.from + (t - l.at) * l.speed, frame: f });
+      pieces.set(l, { layer: l, first: f - a, frames: 1, want: l.from + Math.max(0, t - (l.clockAt ?? l.at)) * l.speed, frame: f });
     }
     const state = states[f - f0];
     if (lit && lit.state !== state) close(f);
@@ -1575,7 +1594,7 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
-  /** @type {{ decoding: string[], surfaces: boolean, cudaFit?: WindowsFilterMode, resident?: NonNullable<ReturnType<typeof residentGraph>> }[]} */
+  /** @type {{ decoding: string[], surfaces: boolean, surfacePlan?: Plan, cudaFit?: WindowsFilterMode, resident?: NonNullable<ReturnType<typeof residentGraph>> }[]} */
   const attempts = chip.length ? [{ decoding: chip, surfaces: false }, { decoding: [], surfaces: false }] : [{ decoding: [], surfaces: false }];
   if (deviceSurfaces(plan, chip)) {
     attempts.unshift({ decoding: chip, surfaces: true });
@@ -1592,11 +1611,18 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
     const resident = residentGraph(plan, size, scale, rate, chip);
     if (resident) attempts.unshift({ decoding: chip, surfaces: true, resident });
   }
+  // A single upright AVC shot with a calibrated look still needs the CPU
+  // colour transform. Decode beside AMF and keep the seek lead on that adapter.
+  if (chip[1] === 'cuda' && plan.pieces.length === 1 && amfCamera(plan.pieces[0].layer, format.video[1])) {
+    const piece = plan.pieces[0];
+    const surfacePlan = { ...plan, pieces: [{ ...piece, layer: { ...piece.layer, nv12: true } }] };
+    attempts.unshift({ decoding: [...amdDecoder], surfaces: true, surfacePlan });
+  }
   let stalledFit = false;
-  for (const { decoding, surfaces, cudaFit, resident } of attempts) {
+  for (const { decoding, surfaces, surfacePlan, cudaFit, resident } of attempts) {
     if (stalledFit && surfaces && !cudaFit) continue;
     const { inputs, graph, surfaceFrames, cudaTurns, cudaScales } = resident ??
-      composeGraph(plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
+      composeGraph(surfacePlan ?? plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
     const pix = resident ? 'setsar=1,' + FRAMES_709 : format.pix;
     if (cudaFit && !cudaTurns && !cudaScales) continue; // The ordinary surface graph follows.
     let cached = null;
@@ -1744,7 +1770,7 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
         if (!neutral.has(cube)) neutral.set(cube, neutralDisplay(readFileSync(join(looksDir(), cube), 'utf8')));
         if (neutral.get(cube)) {
           const s = statSync(l.file);
-          revision = [nv12Fit(l.p010Turn, size, native), l.file, s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, l.at, l.end, l.from, l.speed, fps, f0, f1];
+          revision = [nv12Fit(l.p010Turn, size, native), l.file, s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, l.at, l.clockAt ?? l.at, l.end, l.from, l.speed, fps, f0, f1];
         }
       } catch { /* the normal 4:4:4 path still checks the actual film */ }
     }

@@ -144,7 +144,8 @@
 .workRow small { display: block; overflow: hidden; color: var(--text-faint); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the makers' tabs, then their small pages */
-.makerTabs { margin-top: 32px; margin-bottom: 18px; }
+/* the creators' bar (library/StoreBar): its own 12 above and below in this room */
+.makerTabs { margin-top: 20px; margin-bottom: 6px; }
 .makers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; }
 .maker { position: relative; display: flex; min-width: 0; flex-direction: column; overflow: hidden; padding: 0 16px 16px; border-radius: 14px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: box-shadow .15s ease, transform .2s ease; }
 .maker:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent); transform: translateY(-2px); }

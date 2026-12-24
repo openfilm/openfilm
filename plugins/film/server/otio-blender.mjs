@@ -1,5 +1,6 @@
 // @ts-check
 import { execFile } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -155,7 +156,7 @@ async function movieClock(path, frames, signal) {
     const { stdout } = await probeFile('ffprobe', ['-v', 'error', '-select_streams', 'v',
       '-show_entries', 'stream=codec_name,field_order,time_base,start_pts:packet=pts,duration', '-of', 'json', path],
       { windowsHide: true, maxBuffer: 128 * 1024, timeout: 1500, signal });
-    const { streams, packets } = JSON.parse(stdout);
+    const { streams, packets } = parseFfprobeJson(stdout);
     if (streams?.length !== 1 || packets?.length !== frames) return;
     const [v] = streams;
     if (!['h264', 'prores'].includes(v.codec_name) || v.field_order !== 'progressive' || v.start_pts !== 0) return;

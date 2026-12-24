@@ -21,7 +21,7 @@
  *
  * Pure: the timeline draws a plan's `placed` while the hand is still on a clip, and sends its `ops` on release.
  */
-import { clipVolumeKeys } from '../../lib/film-doc.mjs';
+import { audioRepairOf, clipAudio, clipFade, clipVolumeKeys } from '../../lib/film-doc.mjs';
 import type { Clip, Op, PropEdit, PropValue } from './records.ts';
 import type { TimelineTrack } from './timeline-layout';
 import { MIN_BLOCK_MS, newTrackSide } from './timeline-drag.ts';
@@ -1528,8 +1528,8 @@ export function planDetachAudio(model: EditModel, videos: readonly Clip[], more:
  * A video file's other sounds (a recording with the microphone and the computer's sound apart: the video's own is the
  * file's first) each put in as a clip of its own, in one edit: the same file's sound `#track=<n>` at the video's
  * seconds and speed, on a sound track with room for it, linked to the video (`data-link`) so they move, trim, split
- * and delete together, as Premiere and Resolve put each of a clip's streams on an audio track of its own. `streams`:
- * which of its sounds each video has no clip of (lib/clip-streams missingStreams); none, it is left as it is.
+ * and delete together. `streams`: which of its sounds each video has no clip of (lib/clip-streams missingStreams);
+ * none, it is left as it is.
  */
 export function planAddStreams(model: EditModel, videos: readonly Clip[], streams: (video: Clip) => readonly number[]): Op[] {
   return planSounds(model, videos, streams, false);
@@ -1552,6 +1552,14 @@ function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video
     edits.push({ clip: video.id, prop: 'link', value: link });
     for (const stream of streams) {
       const track = soundTrackFor(tracks, placed, from.index);
+      const volume = stream === 1 ? clipVolumeKeys(video) : null;
+      const voiceClean = stream === 1 ? clipAudio(video).chain?.[0]?.amount : undefined;
+      const audioRepair = stream === 1 ? audioRepairOf(video) : null;
+      const fade = stream === 1 ? clipFade(video) : null;
+      const attrs: Record<string, string> = { 'data-link': link };
+      for (const key of ['data-sound-role', 'data-sound-mix']) {
+        if (stream === 1 && video.attrs?.[key]) attrs[key] = video.attrs[key];
+      }
       inserts.push({
         op: 'insert',
         clip: {
@@ -1561,15 +1569,19 @@ function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video
           ...(video.at != null ? { at: video.at } : {}),
           ...(video.time ? { time: video.time } : {}),
           ...(video.speed != null ? { speed: video.speed } : {}),
+          ...(video.reverse ? { reverse: true } : {}),
           /* the video's own sound keeps its level, and its volume over its time; another of its file's is heard at its own */
           ...(stream <= 1 && video.volume != null && video.volume !== 0 ? { volume: video.volume } : {}),
-          ...(stream <= 1 && clipVolumeKeys(video) ? { overrides: [{ volume: clipVolumeKeys(video) }] } : {}),
-          attrs: { 'data-link': link },
+          ...(volume || voiceClean || audioRepair || fade ? { overrides: [{
+            ...(volume ? { volume } : {}), ...(voiceClean ? { voiceClean } : {}),
+            ...(audioRepair ? { audioRepair } : {}), ...(fade ? { fade } : {}),
+          }] } : {}),
+          attrs,
         },
         track,
       });
       /* the sound as the next one sees it: on its track, or on a track opened for it (those after it one further down) */
-      const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, reverse: false, link };
+      const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, link };
       if (typeof track === 'number') tracks.find((t) => t.index === track)!.clips.push(sound);
       else {
         tracks = tracks.map((t) => (t.index >= track.insert ? { ...t, index: t.index + 1 } : t));

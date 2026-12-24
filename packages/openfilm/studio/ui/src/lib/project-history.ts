@@ -170,7 +170,7 @@ export function shownVersions(versions: readonly Version[], showAuto: boolean, h
 }
 
 /**
- * The graph, as VS Code's Source Control draws it: a row per version (newest first), each in a lane (`col`), with the
+ * The graph: a row per version (newest first), each in a lane (`col`), with the
  * lanes that run through the row above and below it. `up`: lanes coming in from the row above (each with the lane it
  * ends in at this row's dot: its own, or this row's when it reaches this version); `down`: lanes going on to the row
  * below (each from this row's dot when it leaves for a parent of this version, else straight on).

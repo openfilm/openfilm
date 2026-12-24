@@ -44,9 +44,10 @@ const RETRY_MS = 30_000;
 /**
  * What it makes each kind of media with, its default first, as the service last said (changed in place). `clones`: a
  * voice-over model that also speaks in the voice of a recording the run brings (`--voice-sample`), or only so ('only');
- * `dialogue`: one that speaks two voices taking turns.
+ * `dialogue`: one that speaks two voices taking turns; `legacy`: one its own service says a newer took the place of (the
+ * service still offers it, for the apps that came before the newer).
  */
-const MODELS = /** @type {Partial<Record<Verb, { id: string, name: string, spec?: import('./contract.mjs').ModelSpec, clones?: 'also' | 'only', dialogue?: boolean }[]>>} */ ({});
+const MODELS = /** @type {Partial<Record<Verb, { id: string, name: string, spec?: import('./contract.mjs').ModelSpec, clones?: 'also' | 'only', dialogue?: boolean, legacy?: boolean }[]>>} */ ({});
 /**
  * The services it runs models of, whose own models say what each makes where the service says nothing of it: OpenFilm's
  * own, as their plugins' manifests declare them (index.mjs).
@@ -74,6 +75,11 @@ function specOf(/** @type {Verb} */ kind, /** @type {string} */ id) {
   }
   return provider?.modelSpec?.(kind, model) ?? provider?.models?.[kind]?.find((m) => m.id === model)?.spec;
 }
+/** Whether the service a model is run at says a newer one took its place (contract.mjs `legacy`). */
+function legacyAt(/** @type {Verb} */ kind, /** @type {string} */ id) {
+  const at = id.indexOf('/');
+  return runs.find((p) => p.id === id.slice(0, at))?.models?.[kind]?.find((m) => m.id === id.slice(at + 1))?.legacy === true;
+}
 /** The verbs of those kinds (changed in place). */
 const VERBS = /** @type {Verb[]} */ ([]);
 let askAfter = 0;
@@ -93,7 +99,7 @@ function take(/** @type {unknown} */ offer) {
       .map((m) => {
         const spec = m.spec === undefined ? specOf(kind, m.id)
           : m.spec && typeof m.spec === 'object' && !Array.isArray(m.spec) ? m.spec : undefined;
-        return { id: m.id, name: m.name, ...(spec ? { spec } : {}), ...(m.clones === 'also' || m.clones === 'only' ? { clones: m.clones } : {}), ...(m.dialogue === true ? { dialogue: true } : {}) };
+        return { id: m.id, name: m.name, ...(spec ? { spec } : {}), ...(m.clones === 'also' || m.clones === 'only' ? { clones: m.clones } : {}), ...(m.dialogue === true ? { dialogue: true } : {}), ...(legacyAt(kind, m.id) ? { legacy: true } : {}) };
       });
     if (!list.length) continue;
     MODELS[kind] = list;

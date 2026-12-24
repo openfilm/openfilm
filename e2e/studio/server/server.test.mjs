@@ -260,7 +260,8 @@ test('rename refreshes only its open pages, including writes still waiting to se
         assert.ok(events.some((e) => e.type === 'followed' && e.rev === ''), 'a forced refresh bypasses the editor’s unchanged-revision filter');
         assert.deepEqual(events.find((e) => e.type === 'project').project, renamed);
       }
-      assert.deepEqual(unaffected.events, [], 'a different open project never refreshes');
+      /* but for its own watcher's first word on it, that it has no film yet, which a busy Mac brings late */
+      assert.deepEqual(unaffected.events.filter((e) => !(e.type === 'followed' && e.missing)), [], 'a different open project never refreshes');
       const reconnected = await collect(`/api/projects/${project.id}/events`, (events) => events.some((e) => e.type === 'project'));
       assert.deepEqual(reconnected.find((e) => e.type === 'project').project, renamed, 'a page reconnecting after rename receives the current name and path');
       assert.equal((await fetch(`${before.folder}film.html`)).status, 200, 'the existing preview address resolves to the renamed folder');

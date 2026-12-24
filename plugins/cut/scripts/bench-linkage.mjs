@@ -12,7 +12,7 @@ const baseline = process.argv[3];
 if (baseline) {
   // Only substitute the planner. Keep the fixture, imports and runtime fixed.
   assert.match(baseline, /^[a-f0-9]{7,40}$/i);
-  const url = new URL('../../film/src/lib/timeline-edit.ts', import.meta.url).href;
+  const url = new URL('./lib/timeline-edit.ts', import.meta.resolve('@openfilm/film/page')).href;
   const source = execFileSync('git', ['show', baseline + ':plugins/film/src/lib/timeline-edit.ts'], { encoding: 'utf8' });
   registerHooks({
     load(id, context, next) {
@@ -20,7 +20,7 @@ if (baseline) {
     },
   });
 }
-const { planMove } = await import('../../film/src/lib/timeline-edit.ts');
+const { planMove } = await import('@openfilm/film/page');
 const clips = (prefix, at, dur) => Array.from({ length: count }, (_, i) => ({
   id: prefix + i, startMs: 1000 * i + at, endMs: 1000 * i + at + dur,
   speed: 1, inMs: 0, sourceMs: 10000,

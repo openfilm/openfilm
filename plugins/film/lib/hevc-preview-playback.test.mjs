@@ -4,6 +4,7 @@ import { setImmediate as turn } from "node:timers/promises";
 import {
   commonSamples,
   feedPackets,
+  seekPage,
   seekScheduler,
   playback,
   playbackPlan,
@@ -373,4 +374,71 @@ test("a group can hold a refresh until every due picture and previous write are 
   assert.equal(session.available(80000), true);
   session.close();
   for (const f of frames.slice(3)) session.output(f);
+});
+
+test("long seeks map one proved page back to source time and never prune an unproved trim", async (t) => {
+  const packets = Array.from({ length: 4200 }, (_, i) => ({
+    offset: 20 + 10 * i, size: 10, pts: i * 1000, key: !(i % 10), start: i - i % 10,
+  }));
+  const index = {
+    paged: true, identity: "revision", bytes: 43000, packets,
+    order: packets.map((_, i) => i), shared: packets.map(() => []),
+  };
+  const { signal } = new AbortController();
+  const lane = { path: new URL("http://localhost/index?of=one.mov"), signal, index,
+    src: "http://localhost/one.mov?of-load=1" };
+  let calls = 0, heads = 0, identity = index.identity;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options.method === "HEAD") {
+      assert.equal(url, lane.src);
+      assert.equal(options.cache, "no-store");
+      heads++;
+      return new Response(null, { headers: { "x-openfilm-media-id": identity } });
+    }
+    calls++;
+    const first = +url.searchParams.get("frame") - 1;
+    return Response.json({
+      identity, bytes: index.bytes, selective: true,
+      segment: { first, total: packets.length },
+      packets: [
+        { ...packets[first], seek: [0] },
+        { ...packets[first + 1], seek: [0, 1] },
+      ],
+      shared: [[], [0]],
+    });
+  });
+  await seekPage(lane, 4101, signal);
+  await seekPage(lane, 4100, signal);
+  assert.equal(calls, 1);
+  assert.deepEqual(lane.index.packets[4101].seek, [4100, 4101]);
+  assert.deepEqual(lane.index.shared[4101], [4100]);
+  const last = lane.index;
+  assert.equal(index.packets[4101].seek, undefined);
+  assert.deepEqual(playbackPlan(lane.index, 4100000, 4102000).visible, [4101000]);
+  assert.equal(playbackPlan(lane.index, 4100000, 4103000), null);
+  identity = "replaced";
+  await seekPage(lane, 11, signal);
+  assert.equal(lane.index.packets[11].seek, undefined);
+  identity = index.identity;
+  await seekPage(lane, 11, signal);
+  assert.equal(lane.index.packets[4101].seek, undefined);
+  assert.deepEqual(lane.index.packets[11].seek, [10, 11]);
+  const current = lane.index;
+  identity = "replaced";
+  await seekPage(lane, 4101, signal);
+  assert.equal(lane.index, current, "a changed load cannot revive a stale proof");
+  identity = index.identity;
+  await seekPage(lane, 4101, AbortSignal.abort());
+  assert.equal(lane.index, current);
+  await seekPage(lane, 4101, signal);
+  assert.equal(lane.index, last);
+  assert.equal(lane.index.packets[11].seek, undefined, "do not merge independent pages");
+  await seekPage(lane, 11, signal);
+  assert.equal(lane.index, current);
+  assert.equal(calls, 3);
+  assert.equal(heads, 3);
+  await seekPage(lane, 21, signal);
+  assert.equal(lane.previousPage, current);
+  await seekPage(lane, 4101, signal);
+  assert.equal(calls, 5, "the third page evicts the oldest");
 });

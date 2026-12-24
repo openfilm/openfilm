@@ -45,11 +45,12 @@
  *
  *   POST agent { folder, ops?, by?, board? } → { ok: true, canvas, added, board: { id, name? }, boards } or { ok: false, text }
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HttpError, TOOL_DIR, isProjectFolder, json, moveToTrash, readJson, writeAtomic } from 'openfilm/plugin-server';
 import { homeOf, named, namingOf, stepsNamed } from './home.mjs';
+import { pictureRefs } from './picture-refs.mjs';
 import { noteMade } from './made.mjs';
 
 export const CANVAS_FILE = `${TOOL_DIR}/canvas.json`;
@@ -182,6 +183,7 @@ function readMake(n) {
   const versions = (Array.isArray(n.versions) ? n.versions : []).filter(projectPath).slice(-VERSIONS_MAX);
   const fields = {
     prompt: typeof n.prompt === 'string' ? n.prompt : '',
+    pictureRefs: pictureRefs(n.prompt, n.pictureRefs),
     via: short(n.via), model: short(n.model), preset: short(n.preset),
     opts: Object.keys(opts).length ? opts : undefined,
     versions: versions.length ? versions : undefined,
@@ -191,13 +193,48 @@ function readMake(n) {
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
 }
 
+/** Fields an agent can set or clear on a making node. */
+const MAKE_OPT_FIELDS = ['ratio', 'sec', 'frames', 'quality', 'mode', 'size', 'transparent', 'format', 'gifFrames', 'frameMs', 'mask', 'markup', 'count', 'voice', 'style', 'effect', 'camera'];
+/** Refuse an agent's unknown or invalid opts field instead of letting parseCanvas drop it unseen. @param {unknown} value @param {string} step */
+function checkMakeOpts(value, step) {
+  const all = MAKE_OPT_FIELDS.join(', ');
+  if (!isRecord(value)) throw new CanvasOpError(`${step}: opts is an object; its fields are ${all}`);
+  const keys = Object.keys(value);
+  const odd = keys.filter((k) => !MAKE_OPT_FIELDS.includes(k));
+  if (odd.length) throw new CanvasOpError(`${step}: opts has no ${odd.join(', ')}; opts fields are ${all}`);
+  /** @param {unknown} v */
+  const short = (v) => typeof v === 'string' && v.length > 0 && v.length <= SHORT_MAX;
+  /** @param {string} k @param {unknown} v */
+  const ok = (k, v) => {
+    // readMake omits cleared fields and defaults (false flags, count 1) after the patch is merged.
+    if (v === null) return true;
+    switch (k) {
+      case 'sec': return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 600;
+      case 'frames':
+      case 'transparent': return typeof v === 'boolean';
+      case 'mode': return ['text', 'omni', 'first', 'firstLast', 'refs'].includes(/** @type {string} */ (v));
+      case 'format': return v === 'gif' || v === 'svg';
+      case 'gifFrames': return typeof v === 'number' && v >= 2 && v <= 16;
+      case 'frameMs': return typeof v === 'number' && v >= 20 && v <= 2000;
+      case 'mask':
+      case 'markup': return projectPath(v);
+      case 'count': return v === 1 || v === 2 || v === 4;
+      default: return short(v);
+    }
+  };
+  const bad = keys.filter((k) => !ok(k, value[k]));
+  if (bad.length) throw new CanvasOpError(`${step}: bad value for opts.${bad.join(', opts.')}; opts fields are ${all}`);
+}
+
 /** where a board is kept. @param {string} root @param {string} board */
 const boardFile = (root, board) => (board === MAIN_BOARD ? join(root, CANVAS_FILE) : join(root, BOARDS_DIR, `${board}.json`));
 /** @param {string} root @param {string} board */
 const isBoard = async (root, board) => board === MAIN_BOARD || (BOARD_ID.test(board) && Boolean((await stat(boardFile(root, board)).catch(() => null))?.isFile()));
 
-/** A board's revision: a hash of its file's text ('' when there is no file). @param {string | null} text */
-export const revOf = (text) => (text == null ? '' : createHash('sha256').update(text).digest('hex').slice(0, 16));
+/** Bind revisions to a board even when a copy has identical contents. Keep the first board's existing revisions.
+ * @param {string | null} text @param {string} [board] */
+export const revOf = (text, board = MAIN_BOARD) => (text == null ? '' : createHash('sha256')
+  .update(board === MAIN_BOARD ? '' : board + '\0').update(text).digest('hex').slice(0, 16));
 
 /** @param {string} root @param {string} [board] @returns {Promise<Canvas>} */
 export async function readCanvas(root, board = MAIN_BOARD) {
@@ -209,7 +246,7 @@ export async function readCanvasRev(root, board = MAIN_BOARD) {
   const text = await readFile(boardFile(root, board), 'utf8').catch(() => null);
   let canvas;
   try { canvas = parseCanvas(JSON.parse(text ?? '')); } catch { canvas = { nodes: [], edges: [] }; }
-  return { canvas, rev: revOf(text) };
+  return { canvas, rev: revOf(text, board) };
 }
 
 /* One write of a project's boards at a time: each reads a board (or two: the first deleted, the next made the first)
@@ -247,7 +284,7 @@ async function keepCanvas(root, canvas, board, part = '') {
   await writeAtomic(boardFile(root, board), text);
   /* what it was given to show, noted for its history (made.mjs) */
   await noteMade(root, /** @type {{ nodes: Array<Record<string, unknown>> }} */ (/** @type {unknown} */ (kept)), { part });
-  return { canvas: kept, rev: revOf(text) };
+  return { canvas: kept, rev: revOf(text, board) };
 }
 
 /**
@@ -559,6 +596,10 @@ export async function applyCanvasOps(canvas, ops, { by, exists }) {
         if (!(/** @type {{ versions?: string[] }} */ (n).versions ?? []).includes(change.path)) throw new CanvasOpError(`${step}: path names one of its versions; a new one is added with op version`);
       }
       if ('group' in n && change.name !== undefined) { change.group = change.name; delete change.name; }
+      if ('make' in n && 'opts' in change) {
+        checkMakeOpts(change.opts, step);
+        change.opts = { ...((/** @type {{ opts?: Record<string, unknown> }} */ (n).opts) ?? {}), ...change.opts };
+      }
       /* where it goes is said on the board, as for a new node: in a group, from the group's corner */
       const parent = n.parent ? byId().get(n.parent) : undefined;
       if (parent && Number.isFinite(change.x)) change.x -= parent.x;
@@ -638,16 +679,84 @@ function settle(nodes, added) {
 }
 
 /**
- * The plugin's `agent` route (its command, with Studio's key): `{ folder, ops?, by? }` → the board after the steps,
- * kept and shown at once (`changed`), or why not. Without steps: the board as it is. A folder that is a part of a
- * project (a timeline's, run there) works on the project's boards, its files named from there. `ready`: what is done
- * first in the project (its parts' boards brought in, adopt.mjs).
- * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {(root: string, board: string) => void} changed
- * @param {{ ready?: (root: string) => Promise<unknown> }} [o]
+ * The board as an agent reads it: a node in a group at its position on the board, as `add` and `set` take x, y. Kept as
+ * it is on disk (x, y from the group's corner); only what is answered to an agent is turned into board coordinates.
+ * @param {Canvas} canvas @returns {Canvas}
  */
-export async function agentCanvasRoute(req, res, changed, { ready } = {}) {
+function onBoard(canvas) {
+  const ids = new Map(canvas.nodes.map((n) => [n.id, n]));
+  return { ...canvas, nodes: canvas.nodes.map((n) => {
+    const parent = n.parent ? ids.get(n.parent) : undefined;
+    return parent ? { ...n, x: n.x + parent.x, y: n.y + parent.y } : n;
+  }) };
+}
+
+/** @typedef {{ board: string }} BoardPage */
+/** @type {Map<string, Map<string, BoardPage>>} Each visit gets a fresh registration, even on the same board. */
+const boardPages = new Map();
+
+/** Register (or leave with `leave`) a page on a board; leaves never create entries. @param {string} root @param {string} board @param {string} viewerId @param {boolean} [leave] */
+export function boardPageSeen(root, board, viewerId, leave = false) {
+  const b = String(board ?? '').slice(0, 80), id = String(viewerId ?? '').slice(0, 80);
+  if (!b || !id) return;
+  let pages = boardPages.get(root);
+  if (leave) { if (pages?.get(id)?.board === b) { pages.delete(id); if (!pages.size) boardPages.delete(root); } return; }
+  if (!pages) boardPages.set(root, (pages = new Map()));
+  pages.set(id, { board: b });
+}
+
+/** @type {Map<string, { root: string, board: string, pending: Map<string, BoardPage>, failed: string, done: () => void }>} */
+const flushWaits = new Map();
+
+/** A page's flush reply (also re-marks it open, so a slow-but-live page is never left unregistered after a timeout). */
+export function noteBoardFlushAck(root, token, board, viewerId, ok, text = '') {
+  const w = flushWaits.get(String(token ?? ''));
+  if (w && (w.root !== root || w.board !== board)) return false;
+  const id = String(viewerId ?? '');
+  if (!boardPages.get(root)?.has(id)) boardPageSeen(root, board, id);
+  if (!w || !w.pending.delete(id)) return false;
+  if (!ok && !w.failed) w.failed = String(text || 'the page could not save the board');
+  if (w.failed || !w.pending.size) w.done();
+  return true;
+}
+
+/** Ask open pages on `board` to save unsaved edits and wait for all acks (`{ ok: true }` at once if none); bounded by
+ * `timeoutMs`, timing-out viewers are pruned so the next write is not held by them. Call outside `exclusive`.
+ * @param {string} root @param {string} board @param {(folder: string, data: unknown) => void} emit @param {number} [timeoutMs] */
+export function requestBoardFlush(root, board, emit, timeoutMs = 2000) {
+  const pending = new Map([...(boardPages.get(root) ?? [])].filter(([, page]) => page.board === board));
+  if (!pending.size) return Promise.resolve({ ok: true });
+  return new Promise((resolve) => {
+    const token = randomUUID();
+    const w = { root, board, pending, failed: '', done: () => finish(!w.failed, w.failed) };
+    const finish = (ok, text, prune = false) => {
+      clearTimeout(timer);
+      flushWaits.delete(token);
+      if (prune) {
+        const pages = boardPages.get(root);
+        for (const [id, page] of pending) if (pages?.get(id) === page) pages.delete(id);
+        if (!pages?.size) boardPages.delete(root);
+      }
+      resolve(ok ? { ok: true } : { ok: false, text });
+    };
+    const timer = setTimeout(() => finish(false, 'an open canvas page did not finish saving in time; nothing was written, read the canvas again and retry', true), timeoutMs);
+    flushWaits.set(token, w);
+    for (const folder of new Set([root, ...viewersOf(root)])) emit(folder, { canvasFlush: { token, board } });
+  });
+}
+
+/**
+ * The plugin's `agent` route (its command, with Studio's key): `{ folder, ops?, base?, by?, board? }` → the board after the steps,
+ * kept and shown at once (`changed`), or why not. Without steps: the board and its `rev` as it is. With steps: `base`
+ * is the `rev` they were made on; a board changed since is refused (`stale: true`, nothing written). A folder that is
+ * a part of a project (a timeline's, run there) works on the project's boards, its files named from there. `ready`:
+ * what is done first in the project (its parts' boards brought in, adopt.mjs). `flush`: save open pages first.
+ * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {(root: string, board: string) => void} changed
+ * @param {{ ready?: (root: string) => Promise<unknown>, flush?: (root: string, board: string) => Promise<{ ok: boolean, text?: string }> }} [o]
+ */
+export async function agentCanvasRoute(req, res, changed, { ready, flush } = {}) {
   if (req.method !== 'POST') throw new HttpError(404, 'no such API');
-  const body = /** @type {{ folder?: unknown, ops?: unknown, by?: unknown, board?: unknown }} */ (await readJson(req));
+  const body = /** @type {{ folder?: unknown, ops?: unknown, base?: unknown, by?: unknown, board?: unknown, flush?: boolean }} */ (await readJson(req));
   const folder = resolve(String(body.folder ?? ''));
   /* a project, film or none (src/project-folder.mjs): a board needs no film */
   if (!isProjectFolder(folder)) return json(res, 200, { ok: false, code: 2, text: `${folder} is not a project; \`openfilm open\` makes one` });
@@ -656,20 +765,35 @@ export async function agentCanvasRoute(req, res, changed, { ready } = {}) {
   await ready?.(root);
   const by = readBy(body.by).by;
   try {
+    /* make open pages save debounced edits first (outside exclusive, since their PUT also takes exclusive) */
+    const target = (body.ops !== undefined || body.flush === true) && flush ? await exclusive(root, () => boardFor(root, by, body.board)) : undefined;
+    const f = target && flush && await flush(root, target);
+    if (f && !f.ok) return json(res, 200, { ok: false, code: 'flush-failed', text: f.text || 'the canvas is still saving; nothing was written, read again and retry' });
     /* read and written in one go, so steps sent at once by two agents, or with the person's board, each find the
        other's there */
     const done = await exclusive(root, async () => {
-      const board = await boardFor(root, by, body.board);
+      // The person can switch boards while saving. Write only to the board we asked to flush.
+      const board = target ?? await boardFor(root, by, body.board);
       const boards = await listBoards(root);
       const own = boards.find((b) => b.id === board);
-      const which = { id: board, ...(own?.name ? { name: own.name } : {}) };
-      const canvas = await readCanvas(root, board);
-      if (body.ops === undefined) return { canvas: named(canvas, naming.out), added: [], board: which, boards, wrote: false };
+      if (!own) throw new CanvasOpError('the canvas was removed while saving; read the canvas again');
+      const which = { id: board, ...(own.name ? { name: own.name } : {}) };
+      const { canvas, rev } = await readCanvasRev(root, board);
+      if (body.ops === undefined) return { canvas: named(onBoard(canvas), naming.out), rev, added: [], board: which, boards, wrote: false };
+      /* taken on the revision the agent read: a write since (the person's, or another agent's) is not blinded over */
+      if (typeof body.base !== 'string') throw new CanvasOpError('base: pass the rev `openfilm canvas` printed (the board you read, "" before its first write); without it steps could overwrite changes made since');
+      if (body.base !== rev) return { stale: true, base: body.base, rev, canvas: named(onBoard(canvas), naming.out), added: [], board: which, boards, wrote: false };
       const exists = async (/** @type {string} */ path) => Boolean((await stat(join(root, path)).catch(() => null))?.isFile());
       const after = await applyCanvasOps(canvas, stepsNamed(body.ops, naming.in), { by: body.by, exists });
       const kept = await keepCanvas(root, after.canvas, board, part);
-      return { canvas: named(kept.canvas, naming.out), added: after.added, board: which, boards, wrote: true };
+      return { canvas: named(onBoard(kept.canvas), naming.out), rev: kept.rev, added: after.added, board: which, boards, wrote: true };
     });
+    if ('stale' in done) {
+      return json(res, 200, {
+        ok: false, code: 'stale', stale: true, base: done.base, rev: done.rev, canvas: done.canvas, board: done.board, boards: done.boards,
+        text: `the board changed since rev ${done.base} (now rev ${done.rev}); nothing was written. Read it again (openfilm canvas) and take the steps on that board with its rev as base`,
+      });
+    }
     if (done.wrote) changed(root, done.board.id);
     const { wrote: _wrote, ...answer } = done;
     return json(res, 200, { ok: true, ...answer });

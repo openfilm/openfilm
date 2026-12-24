@@ -14,7 +14,7 @@ import { arch, homedir, platform, release, version as osVersion } from 'node:os'
 import { join } from 'node:path';
 import { freeSpace, libraryProjects, libraryRoot, studioHomeDir } from './locations.mjs';
 import { problemLines, problemsFile, redact } from './problems.mjs';
-import { folderSizeAsync } from './skills.mjs';
+import { walkRoom } from './folder-room.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const FROM_SOURCE = existsSync(new URL('../studio/ui/src', import.meta.url));
@@ -226,7 +226,13 @@ export async function doctor({ run = 'openfilm', env = process.env, studio = nul
      Read a project at a time, without holding Studio: Copy report and the diagnostics file call this from the server. */
   const films = libraryProjects(projects);
   let usage = 0;
-  for (const folder of films) usage += await folderSizeAsync(join(folder, '.openfilm'));
+  for (const folder of films) {
+    /* the work is met first: the links to its media a conversation keeps to undo a turn take no room of their own */
+    /** @type {Set<string>} */
+    const seen = new Set();
+    await walkRoom(folder, () => {}, { seen, skip: '.openfilm' });
+    await walkRoom(join(folder, '.openfilm'), (_, bytes) => { usage += bytes; }, { seen });
+  }
   checks.push({ label: 'Film files', text: `${size(usage)} in ${films.length} project${films.length === 1 ? '' : 's'}' .openfilm folders (cache, history and logs)` });
 
   if (network) {

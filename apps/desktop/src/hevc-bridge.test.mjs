@@ -8,7 +8,7 @@ const preload = readFileSync(new URL('./preload.cjs', import.meta.url), 'utf8');
 const studio = { origin: 'http://127.0.0.1:4000', pagesOrigin: 'http://localhost:4001', key: 'test' };
 const project = { projectId: 'test' };
 const identity = 'a'.repeat(64);
-const invalidRefs = [null, '3', [7], [-1], [4096], [1.5], [null], [1, 2, 3], [3, 3], Array(1)];
+const invalidRefs = [null, '3', [7], [-1], [65536], [1.5], [null], [1, 2, 3], [3, 3], Array(1)];
 const layer = lane => Object.assign(Array(64).fill(0), { 60: lane });
 const scene = [2, 0, 1].map(layer);
 const badOptions = [
@@ -86,7 +86,7 @@ test('a native request passes only bounded, same-project camera metadata and per
   for (const bad of [
     { of: '//example.com/camera.mov' }, { of: '/p/another/camera.mov' }, { of: track.of + '?cache=1' },
     { of: track.of.replace('camera', '%2e%2e/camera') }, { of: track.of.replace('camera', '%5ccamera') },
-    { of: track.of.replace('mov', 'txt') }, { index: -1 }, { index: 4096 }, { index: 0.5 }, { identity: 'wrong' },
+    { of: track.of.replace('mov', 'txt') }, { index: -1 }, { index: 65536 }, { index: 0.5 }, { identity: 'wrong' },
   ]) assert.equal(await send('decode', [{ ...track, ...bad }]), false);
   for (const tracks of [[], Array(7).fill(track), [null]]) assert.equal(await send('decode', tracks), false);
   for (const refs of invalidRefs) assert.equal(await send('decode', [{ ...track, refs }]), false);
@@ -126,11 +126,15 @@ test('retiring an idle decoder preserves the authorized session and cannot inter
   assert.deepEqual(sent.map(o => o.msg.type), ['probe', 'idle', 'decode', 'cancel']);
 });
 
-test('native failures release the session and report fallback without exposing the error', async t => {
-  const { send, counts } = desktop(t, () => { throw Error('private helper error'); });
+test('a native failure reports fallback without exposing the error, and the same session can be asked again', async t => {
+  let fails = 2;
+  const { send, counts } = desktop(t, async () => { if (fails-- > 0) throw Error('private helper error'); });
   assert.equal(await send('probe'), true);
   assert.equal(await send('decode'), false);
   assert.equal(await send('decode'), false);
+  assert.equal(await send('decode'), true);
+  assert.deepEqual(counts, { opened: 1, closed: 0 });
+  assert.equal(await send('close'), true);
   assert.equal(counts.closed, 1);
 });
 
@@ -490,4 +494,26 @@ test('early metadata is valid only for the active opted-in composite target', as
   }
   assert.equal(frames, 4);
   assert.equal(releases, 9);
+});
+
+test('the isolated preload and the project bridge preserve global HEVC ordinals only below 65536', async t => {
+  let checked;
+  const { send, track } = desktop(t, (_frame, _id, tracks) => { checked = tracks; });
+  const { post, sent, listeners, replies } = child();
+  t.after(() => listeners.get('pagehide')());
+  await post('gpu-probe');
+  assert.equal(await send('probe'), true);
+  for (const invalid of [{ index: 65536 }, { index: 0, refs: [65536] }]) {
+    const tracks = [{ ...track, ...invalid }];
+    await post('gpu-decode', { id: 1, tracks });
+    assert.equal(replies.at(-1).msg.type, 'failed');
+    assert.equal(await send('decode', tracks), false);
+  }
+  assert.equal(sent.length, 1);
+  const tracks = [{ ...track, index: 65535, refs: [4096, 65534] }];
+  await post('gpu-decode', { id: 2, tracks });
+  const message = structuredClone(sent.at(-1).msg);
+  assert.deepEqual(message.tracks, tracks);
+  assert.equal(await send('decode', message.tracks, message.id), true);
+  assert.deepEqual(checked, tracks);
 });

@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "または再生ヘッドに字幕を追加",
     "captionsAddOneOn": "または再生ヘッドで {track} に字幕を追加",
-    "captionsAutoOff": "{track} の字幕は手で編集され、自動では更新されません。下で作り直せます。",
+    "captionsAutoOff": "{track} の字幕は手で編集されています。編集はそのままに、カットに合わせて更新されます。下で作り直すと、編集は残らず音声から作り直されます。",
     "captionsAutoOn": "{track} に字幕が自動で作られました。カットに合わせて更新されます。",
     "captionsConnect": "サービスを接続",
     "captionsFile": "字幕を読み込む",

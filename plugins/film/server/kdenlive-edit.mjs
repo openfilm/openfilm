@@ -1,5 +1,6 @@
 // @ts-check
 import { basename } from 'node:path';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -63,7 +64,7 @@ export async function verifiedKdenliveMixFile(file, path, signal) {
     const args = ['-v', 'error', '-show_entries', fields, '-of', 'json'];
     if (file.video) args.push('-read_intervals', '%+#1204');
     const { stdout } = await probe('ffprobe', [...args, path], { signal, timeout: 1500, maxBuffer: 512 * 1024 });
-    const data = JSON.parse(stdout);
+    const data = parseFfprobeJson(stdout);
     const streams = data.streams ?? [];
     const media = streams.filter((/** @type {{codec_type:string,codec_tag_string:string}} */ s) =>
       file.video ? !(s.codec_type === 'data' && s.codec_tag_string === 'tmcd') : true);

@@ -1,5 +1,5 @@
 /**
- * The control bar laid over the bottom of the picture in full screen (YouTube's classic layout): bare buttons over a
+ * The control bar laid over the bottom of the picture in full screen: bare buttons over a
  * gradient — play, volume and time on the left; subtitles, settings and exit full screen on the right. The volume
  * slider slides out on hover; its clip box is padded 7px each side so the knob is whole at 0 and 100%.
  *
@@ -16,7 +16,7 @@ import {
 } from './transport';
 import { PLAYBACK_SPEEDS } from '../lib/playback-speed';
 
-/* YouTube-style icons, 24×24, currentColor (Screening's bar uses them too) */
+/* the bar's icons, 24×24, currentColor (Screening's bar uses them too) */
 export function Icon({ d, size = 24 }: { d: string; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden focusable="false" style={{ display: 'block' }}>
@@ -36,7 +36,7 @@ export const PATH_FULLSCREEN_EXIT = 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2
 /* the speed row's icon (material "speed") */
 const PATH_SPEED = 'M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z';
 
-/** The subtitles mark (YouTube's), also the timeline's subtitles toggle. */
+/** The subtitles mark, also the timeline's subtitles toggle. */
 export function CaptionsIcon({ size = 24 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden focusable="false" style={{ display: 'block' }}>
@@ -244,8 +244,8 @@ export function VolumeControl({
           onPointerUp={() => { draggingRef.current = false; }}
           onPointerCancel={() => { draggingRef.current = false; }}
         >
-          <div ref={trackRef} style={{ position: 'relative', width: VOL_TRACK_W, height: 3, borderRadius: 1.5, background: 'rgba(255,255,255,.3)', pointerEvents: 'none' }}>
-            <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${effective * 100}%`, borderRadius: 1.5, background: '#fff', pointerEvents: 'none' }} />
+          <div ref={trackRef} style={{ position: 'relative', width: VOL_TRACK_W, height: 3, borderRadius: 1.5, background: 'color-mix(in srgb, var(--player-control, #fff) 30%, transparent)', pointerEvents: 'none' }}>
+            <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${effective * 100}%`, borderRadius: 1.5, background: 'var(--player-control, #fff)', pointerEvents: 'none' }} />
             <div
               style={{
                 position: 'absolute',
@@ -256,7 +256,7 @@ export function VolumeControl({
                 marginLeft: -6,
                 marginTop: -6,
                 borderRadius: '50%',
-                background: '#fff',
+                background: 'var(--player-control, #fff)',
                 pointerEvents: 'none',
               }}
             />
@@ -268,7 +268,7 @@ export function VolumeControl({
 }
 
 /**
- * The settings panel: a root row (playback speed) that opens a list. As YouTube: icon left, current value and a chevron
+ * The settings panel: a root row (playback speed) that opens a list: icon left, current value and a chevron
  * right; the list starts with a "‹ title" row back to the root. Drawn as every popup menu is (globals.css .of-menu).
  */
 function SettingsMenu({

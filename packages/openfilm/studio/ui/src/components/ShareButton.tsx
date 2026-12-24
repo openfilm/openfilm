@@ -1,7 +1,7 @@
 /**
  * Sharing anything of the Community, the same everywhere (a post, a film, a plugin or a skill, a profile): a pill with
- * X's share mark (ShareIcon) and the word (in a post's row of marks, the mark alone: library/PostActs), opening a menu: copy its link, or post it where people are (X,
- * Facebook, Threads, LinkedIn). The link copied is said in a toast of its own.
+ * the share mark (ShareIcon) and the word (in a post's row of marks, the mark alone: library/PostActs), opening a menu:
+ * copy its link, or post it where people are (X, Facebook, Threads, LinkedIn). The link copied is said in a toast of its own.
  */
 import React from 'react';
 import { Link2 } from 'lucide-react';

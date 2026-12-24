@@ -100,15 +100,17 @@ function receivePictures() {
     if (!ready || pending || !Array.isArray(tracks) || !tracks.length || tracks.length > 6 ||
         !validScene(scene, stream, tracks.length))
       return post('failed', { id });
+    // Global MP4 ordinals. The host verifies and remaps each page
+    // before sending smaller local ordinals to the decoder.
     const batch = [], left = new Set(), drag = !!scene && stream === undefined;
     const maxRefs = drag ? 7 : stream && !scene ? 1 : 2;
     for (const track of tracks) {
       const { of, identity, index, refs = [] } = track ?? {};
       if (typeof of !== 'string' || of.length > 4096 || typeof identity !== 'string' ||
-          identity.length !== 64 || !Number.isInteger(index) || index < 0 || index >= 4096 ||
+          identity.length !== 64 || !Number.isInteger(index) || index < 0 || index >= 65536 ||
           !Array.isArray(refs) || refs.length > maxRefs || new Set(refs).size !== refs.length) return post('failed', { id });
       for (const ref of refs) {
-        if (!Number.isInteger(ref) || ref < 0 || ref >= 4096 || ref === index) return post('failed', { id });
+        if (!Number.isInteger(ref) || ref < 0 || ref >= 65536 || ref === index) return post('failed', { id });
       }
       if ((scene || stream) && batch.length && refs.length !== batch[0].refs.length) return post('failed', { id });
       if (!scene || !batch.length) {
@@ -192,6 +194,8 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   platform: process.platform,
   /* the app: its flavour and version, the layout it kept, ffmpeg and updates as they are */
   hello: () => ipcRenderer.invoke('desktop:hello'),
+  onPausePreview: on('desktop:pause-preview'),
+  previewResumed: () => ipcRenderer.send('desktop:preview-resumed'),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   revealPath: (path) => ipcRenderer.invoke('desktop:reveal', String(path)),
   /* a folder the person picks (Studio's "Open…" on its Projects list, the export's "Save to"): its path, or null */
@@ -224,6 +228,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     close: (id) => ipcRenderer.invoke('desktop:tabs:close', { id }),
     removeFromSidebar: (projectId) => ipcRenderer.invoke('desktop:tabs:remove-from-sidebar', { projectId }),
     open: (projectId) => ipcRenderer.invoke('desktop:tabs:new', { projectId }),
+    openWithoutPreview: (projectId) => ipcRenderer.invoke('desktop:tabs:new', { projectId, withoutPreview: true }),
     move: (id, index) => ipcRenderer.invoke('desktop:tabs:move', { id, index }),
     report: (state) => ipcRenderer.invoke('desktop:tabs:report', state ?? {}),
     gone: (projectIds) => ipcRenderer.invoke('desktop:tabs:gone', { projectIds }),
@@ -273,6 +278,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     refreshModels: (id, options) => ipcRenderer.invoke('desktop:agents:model-refresh', { id, ...options }),
     locate: (id, words) => ipcRenderer.invoke('desktop:agents:locate', { id, words }),
     useAutomatic: (id) => ipcRenderer.invoke('desktop:agents:automatic', { id }),
+    stopInstallCheck: (id) => ipcRenderer.invoke('desktop:agents:stop-install-check', { id }),
     install: (id) => ipcRenderer.invoke('desktop:agents:install', { id }),
     diagnose: (id) => ipcRenderer.invoke('desktop:agents:diagnose', { id }),
     checkUpdates: (id) => ipcRenderer.invoke('desktop:agents:update-check', { id }),
@@ -324,6 +330,9 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
 
   /* the chat's record of a project (chat-store.mjs): conversations, finished turns (.openfilm/chat), each turn's log (.openfilm/logs) */
   chat: {
+    loadDrafts: (projectId) => ipcRenderer.invoke('desktop:chat:drafts', { projectId }),
+    saveDraft: (projectId, sessionId, data, current) => ipcRenderer.invoke('desktop:chat:draft', { projectId, sessionId, data, current }),
+    onDraftError: on('desktop:chat:draft-error'),
     load: (project) => ipcRenderer.invoke('desktop:chat:load', { project }),
     saveSessions: (project, sessions, last) => ipcRenderer.invoke('desktop:chat:sessions', { project, sessions, last }),
     deleteSession: (project, sessionId) => ipcRenderer.invoke('desktop:chat:delete', { project, sessionId }),
@@ -351,6 +360,13 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     commit: (id, covers) => ipcRenderer.invoke('desktop:skills:commit', { id, covers }),
     discard: (id) => ipcRenderer.invoke('desktop:skills:discard', { id }),
     reveal: () => ipcRenderer.invoke('desktop:skills:reveal'),
+  },
+  /* The desktop-only proxy for importing projects and skills. */
+  repositoryProxy: {
+    get: () => ipcRenderer.invoke('desktop:repository-proxy:get'),
+    set: invoke('desktop:repository-proxy:set'),
+    test: invoke('desktop:repository-proxy:test'),
+    onChange: on('desktop:repository-proxy:changed'),
   },
   /* the app's own preferences (Settings → Developer) */
   prefs: {

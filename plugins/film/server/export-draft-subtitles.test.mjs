@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { createExports } from './exports.mjs';
-import { JIANYING_DRAFT_PATH } from './jianying.mjs';
+import { JIANYING_DRAFT_PATH, draftFile } from './jianying.mjs';
 
 // Exercise the real VTT reader as well as the draft writer. Background, shadow,
 // cue positioning and inline markup each used to trigger a full caption movie.
@@ -75,8 +75,8 @@ async function deliver(path, name, format, options) {
   const folder = dirname(done.out);
   assert.equal(await realpath(dirname(folder)), await realpath(join(scratch, format)));
   const read = async (file) => JSON.parse(await readFile(join(folder, file), 'utf8'));
-  const info = await read('draft_info.json');
-  assert.deepEqual(await read('draft_content.json'), info);
+  const info = await read(draftFile());
+  assert.deepEqual((await readdir(folder)).filter((n) => /^draft_(info|content)\.json$/.test(n)), [draftFile()], 'no copy for the app to leave behind');
   const files = await readdir(folder, { recursive: true });
   assert.deepEqual(files.filter((f) => /\.mov$/i.test(f)), []);
   assert.equal(done.framesTotal, 0, 'styled subtitles need no browser frames');

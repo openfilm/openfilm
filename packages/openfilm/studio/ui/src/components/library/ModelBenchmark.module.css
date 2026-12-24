@@ -1,5 +1,5 @@
 /* The model leaderboard (ModelBenchmark.tsx): its page as the Community's other places (FilmsPage), All's cards, a
-   board's picks and table, the agents alone, the notes; and the shelf of cards on the Community's first page. Quiet:
+   board's picks and table, the agents alone, the notes. Quiet:
    cards a step up from the page (--bg-raised) with a hairline, figures in tabular numerals, one accent for the best
    value; a maker is its mark or logo, never a colour of its own. */
 
@@ -120,7 +120,7 @@
 .pickFigures small { color: var(--text-faint); font-size: 11.5px; }
 .pickWhy { margin-top: auto; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--text) 6%, transparent); color: var(--text-muted); font-size: 12.5px; line-height: 1.55; }
 
-/* the first models side by side, as Arena draws them: a bar each up from a floor under them all, its score on top and
+/* the first models side by side: a bar each up from a floor under them all, its score on top and
    its 95% interval a whisker; an estimate hatched; the strongest light and the best value in the accent, the rest
    quiet. Below, each one's mark, name and setting */
 .chart { margin-top: 12px; padding: 16px 18px 10px; border: 1px solid var(--frame-line, var(--border)); border-radius: 14px; background: var(--bg-raised, var(--bg-panel)); }
@@ -155,7 +155,7 @@
 .col[data-pick='value']:hover { --bar: color-mix(in srgb, var(--accent) 82%, var(--text)); }
 .colPlot { position: relative; width: 100%; height: calc(var(--head) + var(--plot)); }
 .colBar { position: absolute; bottom: 0; left: 50%; width: min(58%, 56px); height: max(2px, calc(var(--plot) * var(--v))); border-radius: 4px 4px 0 0; background: var(--bar); transform: translateX(-50%); transition: background-color .12s ease; }
-/* an estimate's bar is hatched and outlined, as Arena draws one */
+/* an estimate's bar is hatched and outlined */
 .col[data-estimate] .colBar { background: repeating-linear-gradient(-45deg, var(--bar) 0 2px, transparent 2px 6px); box-shadow: inset 0 0 0 1.5px var(--bar); }
 .col[data-estimate] { --whisker: var(--text-muted); }
 .colWhisker { position: absolute; left: 50%; bottom: calc(var(--plot) * var(--lo)); width: 9px; height: calc(var(--plot) * (var(--hi) - var(--lo))); border-block: 1px solid var(--whisker); transform: translateX(-50%); }
@@ -197,10 +197,10 @@
 .meter { position: relative; display: block; height: 4px; max-width: 112px; border-radius: 2px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .meter i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--text) 34%, transparent); transition: background-color .12s ease; }
 .tRow:hover .meter i, .hRow:hover .meter i { background: color-mix(in srgb, var(--text) 55%, transparent); }
-/* its 95% interval: a whisker across the bar's end, as Arena's table draws it */
+/* its 95% interval: a whisker across the bar's end */
 .meter b { position: absolute; top: -2px; height: 8px; border-inline: 1px solid color-mix(in srgb, var(--text) 42%, transparent); }
 .meter b::after { content: ''; position: absolute; left: 0; right: 0; top: 3.5px; height: 1px; background: color-mix(in srgb, var(--text) 42%, transparent); }
-/* an estimate's bar is hatched, as Arena draws one */
+/* an estimate's bar is hatched */
 .meter[data-estimate] i, .tRow:hover .meter[data-estimate] i {
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--text) 45%, transparent) 0 2px, transparent 2px 4px);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
@@ -241,17 +241,3 @@
   .hHead, .hRow { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 10px; }
   .find { width: 100%; }
 }
-
-/* on the Community's first page: four boards' cards abreast */
-.shelf { margin-top: 40px; }
-.shelfLink { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; border-radius: 4px; color: var(--text); font-size: 17px; font-weight: 600; }
-.shelfLink svg { color: var(--text-muted); transition: transform .15s ease; }
-.shelfLink:hover svg { transform: translateX(2px); color: var(--text); }
-.shelfCards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-@container (max-width: 1000px) { .shelfCards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (max-width: 560px) { .shelfCards { grid-template-columns: minmax(0, 1fr); } }
-.shelfCards .card { padding: 14px 14px 10px; }
-.shelfCards .cardHead small { display: none; }
-.shelfCards .cardRows li { grid-template-columns: 14px minmax(0, 1fr) auto; height: 36px; }
-.shelfCards .cardPrice, .shelfCards .cardSource, .shelfCards .whoModel, .shelfCards .variant { display: none; }
-.shelfCards .cardFoot { padding-top: 9px; }

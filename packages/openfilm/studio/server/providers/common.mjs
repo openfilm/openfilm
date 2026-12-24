@@ -5,8 +5,12 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createWriteStream, readFileSync } from 'node:fs';
+import { copyFile, mkdtemp, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, extname, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 /** @typedef {import('./contract.mjs').RunContext} RunContext */
 
@@ -24,6 +28,14 @@ const unfenced = (/** @type {string} */ answer) => {
 /** A service's address: the public one, or `OPENFILM_<NAME>_URL` (a test server, a proxy). */
 export const serviceUrl = (/** @type {string} */ name, /** @type {string} */ fallback) =>
   withoutTrailing(process.env[`OPENFILM_${name}_URL`]?.trim() || fallback, '/');
+
+/** This OpenFilm's version, read when it is first asked for. @type {string | undefined} */
+let version;
+/** How OpenFilm names itself to a place open to everyone that asks it of each program: its name, its version, and where its makers are reached. */
+export const programHeaders = () => {
+  version ??= /** @type {string} */ (JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).version);
+  return { 'user-agent': `OpenFilm/${version} (https://openfilm.dev; https://github.com/openfilm/openfilm)` };
+};
 
 /** A service between two of its own processes (a release restarting it), or a gateway before it that lost it a moment. */
 const PASSING = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
@@ -45,13 +57,14 @@ const sender = (ctx) => ctx.door?.fetch ?? ((/** @type {string | URL} */ url, /*
  * `fetch` that answers only when the service said yes. Otherwise it throws a sentence naming the service and its
  * reason, with the key blanked out wherever the service echoed it. The request goes through the run's door
  * (`ctx.door`), which puts the key where it writes `{key}`. `patience`: said again (the same request) while the
- * service cannot be reached or is passing between processes, for up to that long; `keep`: answers handed back as
- * they are, for the caller to read (an asynchronous run's 404 or 409).
+ * service cannot be reached or is passing between processes, for up to that long (`ctx.patience`: no longer than this,
+ * when someone sits before the page and waits); `keep`: answers handed back as they are, for the caller to read (an
+ * asynchronous run's 404 or 409).
  * @param {string} service @param {string} url @param {RequestInit} init @param {RunContext} ctx
  * @param {{ patience?: number, keep?: number[], stopOnCommandFailure?: boolean, retryThrottle?: boolean }} [how]
  */
 export async function call(service, url, init, ctx, how = {}) {
-  const until = Date.now() + (how.patience ?? 0);
+  const until = Date.now() + Math.min(how.patience ?? 0, /** @type {{ patience?: number }} */ (ctx).patience ?? Infinity);
   const send = sender(ctx);
   let res;
   let retriedThrottle = false;
@@ -111,7 +124,8 @@ export async function failure(service, res, ctx) {
   /* the key blanked out by the door that holds it; with none (no key) there is nothing to blank out */
   const reason = (ctx.door ? ctx.door.hide(reasonOf(text)) : reasonOf(text)).slice(0, 500);
   if (PAID_PLAN.test(text)) return new Error(`${service} needs a paid plan for this (${res.status})${reason ? `: ${reason}` : ''}`);
-  if (res.status === 401 || res.status === 403) return new Error(`${service} did not accept your key (${res.status}). Check it in Studio: Settings (the OpenFilm logo at the top left) → Services.`);
+  /* one used without a key refuses something else than the key */
+  if ((res.status === 401 || res.status === 403) && !ctx.door?.keyless) return new Error(`${service} did not accept your key (${res.status}). Check it in Studio: Settings (the OpenFilm logo at the top left) → Services.`);
   if (res.status >= 500 && !reason) return new Error(`${service} is not answering right now (${res.status}). Try again in a moment.`);
   return new Error(`${service} answered ${res.status}${reason ? `: ${reason}` : ''}`);
 }
@@ -265,6 +279,27 @@ export const dataUri = async (/** @type {string} */ path, /** @type {RunContext}
 export async function download(/** @type {string} */ service, /** @type {string} */ url, /** @type {RunContext} */ ctx, /** @type {RequestInit} */ init = {}) {
   const res = await call(service, url, init, ctx);
   return { bytes: new Uint8Array(await res.arrayBuffer()), type: res.headers.get('content-type') };
+}
+
+/**
+ * Download a file to `file` on this computer as it comes, never held in memory: its media type, or null for one larger
+ * than `most` bytes, said to be so or found to be (what came of it is left for the caller to remove).
+ * @param {string} service @param {string} url @param {string} file @param {number} most @param {RunContext} ctx @param {RequestInit} [init]
+ * @returns {Promise<{ type: string | null } | null>}
+ */
+export async function downloadTo(service, url, file, most, ctx, init = {}) {
+  const res = await call(service, url, init, ctx);
+  if (Number(res.headers.get('content-length')) > most) { await res.body?.cancel(); return null; }
+  let size = 0;
+  const upTo = async function* (/** @type {AsyncIterable<Uint8Array>} */ source) {
+    for await (const chunk of source) {
+      size += chunk.length;
+      if (size > most) return;
+      yield chunk;
+    }
+  };
+  if (res.body) await pipeline(Readable.fromWeb(/** @type {import('node:stream/web').ReadableStream} */ (res.body)), upTo, createWriteStream(file), { signal: ctx.signal });
+  return size > most ? null : { type: res.headers.get('content-type') };
 }
 
 /**
@@ -590,13 +625,33 @@ export function madePicture(/** @type {{ path: string, bytes: Uint8Array, prompt
 }
 
 /**
+ * Something found on the web, to be downloaded: its file, its page, and whose it is (the credit a film gives it). In a
+ * place whose things each have a licence of their own (a public collection) also: `license`, where that licence is read
+ * (its name when it has no page), said with it and written with its credit in the project's CREDITS.md (credits.mjs);
+ * `note`, what else to know of this one, said when it lands.
+ * @typedef {{ url: string, page: string, credit: string, license?: string, note?: string }} Found
+ */
+
+/** A search's words with nothing a search engine reads as a sign of its own (`site:`, quotes, brackets, a leading `-`). */
+export const plainWords = (/** @type {string} */ prompt) =>
+  prompt.replace(/[^\p{L}\p{M}\p{N}.'’-]+/gu, ' ').split(' ').map(bareWord).filter(Boolean).join(' ');
+/* a word without the signs at its ends, each looked at once however many there are */
+function bareWord(/** @type {string} */ word) {
+  let from = 0, to = word.length;
+  while (from < to && "-.'".includes(word[from])) from += 1;
+  while (from < to && "-.'".includes(word[to - 1])) to -= 1;
+  return word.slice(from, to);
+}
+
+/**
  * Pictures found on the web, downloaded and landed as `assets/image/<out>.<ext>`, `<out>_2.<ext>`, ...: as many as were
- * asked, from the hits in order (one that cannot be downloaded is skipped). Each says who made it and its page, the
- * credit a film gives it. Throws a sentence when none landed.
- * @param {{ service: string, provider: string, args: Record<string, unknown>, hits: { url: string, page: string, credit: string }[], notes: string[] }} p
+ * asked, from the hits in order (one that cannot be downloaded is skipped), each with whose it is and its page. `init`:
+ * what a download is asked with (a header the place wants of everyone). Throws a sentence when none landed.
+ * @param {{ service: string, provider: string, args: Record<string, unknown>, hits: Found[], notes: string[], init?: RequestInit }} p
  * @param {RunContext} ctx
  */
-export async function foundPictures({ service, provider, args, hits, notes: said }, ctx) {
+export async function foundPictures({ service, provider, args, hits, notes: said, init }, ctx) {
+  const told = [...said];
   const prompt = needed(args, 'prompt');
   const asked = Math.round(number(args.n) ?? 1);
   /** @type {{ path: string, bytes: Uint8Array }[]} */
@@ -605,50 +660,79 @@ export async function foundPictures({ service, provider, args, hits, notes: said
   const images = [];
   for (const hit of hits) {
     if (files.length >= asked) break;
-    const got = await download(service, hit.url, ctx).catch((e) => { if (ctx.signal.aborted) throw e; return null; });
+    const got = await download(service, hit.url, ctx, init).catch((e) => { if (ctx.signal.aborted) throw e; return null; });
     if (!got) continue;
     const name = files.length ? `${text(args.out).replace(/\.[a-z0-9]{2,4}$/i, '')}_${files.length + 1}` : args.out;
     const path = landing('image', name, extOf(got.type, 'jpg'));
     const size = imageSize(got.bytes);
+    const license = hit.license ? { license: hit.license } : {};
+    if (hit.note) told.push(`${path}: ${hit.note}`);
     files.push({ path, bytes: got.bytes });
-    index.push({ src: path, kind: 'image', ...(size ? { w: size.w, h: size.h } : {}), from: { mode: 'search', prompt, provider, sourceUrl: hit.page, credit: hit.credit } });
-    images.push({ src: path, width: size?.w ?? null, height: size?.h ?? null, source: 'web', alpha: false, credit: hit.credit, page: hit.page });
+    index.push({ src: path, kind: 'image', ...(size ? { w: size.w, h: size.h } : {}), from: { mode: 'search', prompt, provider, sourceUrl: hit.page, credit: hit.credit, ...license } });
+    images.push({ src: path, width: size?.w ?? null, height: size?.h ?? null, source: 'web', alpha: false, credit: hit.credit, ...license, page: hit.page });
   }
   if (!files.length) throw new Error(`${service} found no pictures for "${prompt}". Try other words.`);
   return {
     files,
     index,
-    receipt: { provider, images, asked, landed: files.length, ...notes(said) },
+    receipt: { provider, images, asked, landed: files.length, ...notes(told) },
   };
 }
 
 /**
  * Clips found on the web, downloaded and landed as `assets/video/<out>.mp4`, `<out>_2.mp4`, ...: as many as were asked,
- * from the hits in order (one that cannot be downloaded is skipped), each with its length and size as the search said,
- * and who made it and its page: the credit a film gives it. Throws a sentence when none landed.
- * @param {{ service: string, provider: string, args: Record<string, unknown>, hits: { url: string, page: string, credit: string, dur: number | null, w: number | null, h: number | null }[], notes: string[] }} p
+ * from the hits in order (one that cannot be downloaded is skipped), each with its length and size as the search said
+ * (else as the file does, `ffprobe`), whose it is and its page; `init` as a picture's (foundPictures). `most`: for a
+ * place whose clips may be whole films, the bytes one may be: each is then written to this computer's temporary folder
+ * as it comes, never held in memory, and one that is larger is skipped. Throws a sentence when none landed.
+ * @param {{ service: string, provider: string, args: Record<string, unknown>, hits: (Found & { dur: number | null, w: number | null, h: number | null })[], notes: string[], init?: RequestInit, most?: number }} p
  * @param {RunContext} ctx
+ * @returns {Promise<import('./contract.mjs').RunResult>}
  */
-export async function foundClips({ service, provider, args, hits, notes: said }, ctx) {
+export async function foundClips({ service, provider, args, hits, notes: said, init, most }, ctx) {
+  const told = [...said];
   const prompt = needed(args, 'prompt');
   const asked = Math.round(number(args.n) ?? 1);
-  /** @type {{ path: string, bytes: Uint8Array }[]} */
+  /** @type {({ path: string, bytes: Uint8Array } | { path: string, commit: (target: string) => Promise<void> })[]} */
   const files = [];
   const index = [];
   const clips = [];
-  for (const hit of hits) {
-    if (files.length >= asked) break;
-    const got = await download(service, hit.url, ctx).catch((e) => { if (ctx.signal.aborted) throw e; return null; });
-    if (!got) continue;
-    const name = files.length ? `${text(args.out).replace(/\.[a-z0-9]{2,4}$/i, '')}_${files.length + 1}` : args.out;
-    const path = landing('video', name, extOf(got.type, 'mp4'));
-    files.push({ path, bytes: got.bytes });
-    const facts = { ...(hit.dur ? { dur: hit.dur } : {}), ...(hit.w && hit.h ? { w: hit.w, h: hit.h } : {}) };
-    index.push({ src: path, kind: 'video', ...facts, from: { mode: 'search', prompt, provider, sourceUrl: hit.page, credit: hit.credit } });
-    clips.push({ src: path, ...facts, source: 'web', credit: hit.credit, page: hit.page });
-  }
-  if (!files.length) throw new Error(`${service} found no clips for "${prompt}". Try other words.`);
-  return { files, index, receipt: { provider, clips, asked, landed: files.length, ...notes(said) } };
+  const kept = most ? await mkdtemp(join(tmpdir(), 'openfilm-found-')) : null;
+  const cleanup = async () => { if (kept) await rm(kept, { recursive: true, force: true }); };
+  try {
+    for (const [i, hit] of hits.entries()) {
+      if (files.length >= asked) break;
+      const file = kept ? join(kept, String(i)) : null;
+      const got = await (file && most ? downloadTo(service, hit.url, file, most, ctx, init) : download(service, hit.url, ctx, init))
+        .catch((e) => { if (ctx.signal.aborted) throw e; return null; });
+      if (!got) { if (file) await rm(file, { force: true }); continue; }
+      const name = files.length ? `${text(args.out).replace(/\.[a-z0-9]{2,4}$/i, '')}_${files.length + 1}` : args.out;
+      const path = landing('video', name, extOf(got.type, 'mp4'));
+      files.push(file ? { path, commit: (target) => rename(file, target).catch(() => copyFile(file, target)) } : { path, bytes: /** @type {{ bytes: Uint8Array }} */ (/** @type {unknown} */ (got)).bytes });
+      const its = file && !(hit.dur && hit.w && hit.h) ? { ...hit, ...await clipFacts(file) } : hit;
+      const facts = { ...(its.dur ? { dur: its.dur } : {}), ...(its.w && its.h ? { w: its.w, h: its.h } : {}) };
+      const license = hit.license ? { license: hit.license } : {};
+      if (hit.note) told.push(`${path}: ${hit.note}`);
+      index.push({ src: path, kind: 'video', ...facts, from: { mode: 'search', prompt, provider, sourceUrl: hit.page, credit: hit.credit, ...license } });
+      clips.push({ src: path, ...facts, source: 'web', credit: hit.credit, ...license, page: hit.page });
+    }
+    if (!files.length) throw new Error(`${service} found no clips for "${prompt}". Try other words.`);
+  } catch (e) { await cleanup(); throw e; }
+  return { files, index, receipt: { provider, clips, asked, landed: files.length, ...notes(told) }, ...(kept ? { cleanup } : {}) };
+}
+
+/** A clip's length and picture size as its file says them (ffprobe); nothing where it cannot be read. @param {string} file */
+function clipFacts(file) {
+  return new Promise((/** @type {(facts: { dur?: number, w?: number, h?: number }) => void} */ done) => {
+    execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', file], { timeout: 15_000, windowsHide: true }, (error, out) => {
+      try {
+        const said = JSON.parse(String(out));
+        const { width: w, height: h } = said.streams?.[0] ?? {};
+        const dur = round(Number(said.format?.duration));
+        done(error ? {} : { ...(dur > 0 ? { dur } : {}), ...(w > 0 && h > 0 ? { w, h } : {}) });
+      } catch { done({}); }
+    });
+  });
 }
 
 /** The receipt's `notes` (flags a service could not honor), only when there are some. */
@@ -801,7 +885,7 @@ export function translatedLines(/** @type {string} */ answer, /** @type {number}
  * scripts/library-voices.mjs): what a service that speaks in stock voices says of each (its language, its gender).
  * Where the services run without the library beside them (OpenFilm's own service ships them alone), none: the
  * person's Studio has the catalog.
- * @param {string} provider its id @returns {{ provider: string, id: string, name: string, language: string | null, gender: string | null, description: string | null }[]}
+ * @param {string} provider its id @returns {{ provider: string, id: string, name: string, language: string | null, gender: string | null, description: string | null, legacy?: true }[]}
  */
 export function libraryVoicesOf(provider) {
   try {

@@ -6,7 +6,7 @@
  * Pure: what a change writes (each clip's style, and the files) is worked out here from the clip's style and the texts
  * of its files; lib/color-files reads and writes them.
  */
-import { chainOf, IMPORTED_LUTS, isImportedLut, ownLayer, parseCube, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT, adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade, elementsOf, newCtf, setOp } from 'openfilm/color';
+import { chainOf, IMPORTED_LUTS, isImportedLut, ownLayer, parseCube, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT, adjustOf, filterCtf, filterOfUrl, filterUrl, withAdjust, type Adjust, type FilterGrade, elementsOf, newCtf, setOp } from 'openfilm/color';
 import { declared, withDeclarations, withGrade } from '@openfilm/film/page';
 
 export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } from 'openfilm/color';
@@ -74,9 +74,6 @@ export function lutWrite(clips: readonly ColorClip[], lut: { path: string; text:
   });
   return { files: lut ? [lut] : [], styles };
 }
-
-/** Whether a filter (by its slug) is the library item `id`. */
-export const isFilter = (slug: string, id: string): boolean => filterSlug(id) === slug;
 
 /** Files OpenFilm brings for ordinary video: written into the project when a chain names one it does not have. */
 function needed(chain: readonly string[], text: ColorText, standard: Readonly<Record<string, string>>): { path: string; text: string }[] {
@@ -166,7 +163,7 @@ export function detachWrite(clip: ColorClip, text: ColorText, layer: string, sta
 }
 
 /**
- * The grade of `from` copied onto `to` (as a copy in Figma is: each its own after): `from`'s own layer into theirs,
+ * The grade of `from` copied onto `to` (each its own after): `from`'s own layer into theirs,
  * and the layers it shares and its filter named by theirs too; each keeps its own input.
  */
 export function copyWrite(from: ColorClip, to: readonly ColorClip[], text: ColorText, standard: Readonly<Record<string, string>>): ColorWrite {

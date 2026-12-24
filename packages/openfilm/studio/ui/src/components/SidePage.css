@@ -121,8 +121,8 @@
 [data-side-page-frame] .\@container > :is(.cover-grid, .example-grid) { grid-template-columns: repeat(auto-fill, minmax(max(236px, calc((100% - 48px) / 4)), 1fr)); gap: 16px; }
 [data-side-page-frame] .example-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 
-/* The window's title bar line over the projects' and the library's pages: left empty, it drags the window (the
-   window's buttons and the sidebar's button are on it); the page's head starts under it, with room. */
+/* The window's title bar line over a page with no bar (Chat's home): left empty, it drags the window (the window's
+   buttons and the sidebar's button are on it). */
 .side-page-drag { position: absolute; inset: 0 0 auto; z-index: 1; height: 36px; pointer-events: none; -webkit-app-region: drag; app-region: drag; }
 
 /* A page's head: where one is as its title, a line under it, its main buttons at the right on the title's line */
@@ -383,7 +383,7 @@
 .library-kind-movable:hover .library-kind-grip, .library-kind-row[data-kind-held] .library-kind-grip { opacity: 1; }
 .library-kind-row[data-kind-only-sorting] .library-nav-item { color: var(--text-muted); font-style: italic; }
 
-/* 文件, laid out as Windows 11's File Explorer lays out a folder: its search in the bar at the top (the address's row);
+/* 文件, laid out as a file manager lays out a folder: its search in the bar at the top (the address's row);
    a command bar under it (what comes in, what is done to the files picked, the order, the view, the filters; the
    details pane's switch at its end); the files, the details pane beside them only when switched on; a status bar */
 .files-commandbar { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; height: 48px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--frame-line); overflow-x: auto; scrollbar-width: none; }

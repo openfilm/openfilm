@@ -18,12 +18,12 @@ let version = 0;
 const tell = () => { version += 1; for (const fn of listeners) fn(); };
 const keyOf = (projectId: string, src: string) => `${projectId}\0${src}`;
 
-let record: ((label: string, step: OutsideStep) => void) | null = null;
-let written: (() => void) | null = null;
-/** How an edit keeps its undo step (the editor's history), and who hears a file was written (the picture). */
-export function configureCaptionTracks(opts: { record: (label: string, step: OutsideStep) => void; written: () => void }): void {
-  record = opts.record;
-  written = opts.written;
+type CaptionEditor = { commit: (label: string, step: OutsideStep) => Promise<string | null>; written: () => void };
+const editors = new Map<string, CaptionEditor>();
+/** A response for one project must never enter the history or preview of a different editor. */
+export function configureCaptionTracks(projectId: string, editor: CaptionEditor): () => void {
+  editors.set(projectId, editor);
+  return () => { if (editors.get(projectId) === editor) editors.delete(projectId); };
 }
 
 const base = (projectId: string) => `/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks`;
@@ -62,23 +62,27 @@ async function put(projectId: string, src: string, text: string): Promise<string
   const entry = entries.get(keyOf(projectId, src));
   if (entry) { entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null; }
   tell();
-  written?.();
+  editors.get(projectId)?.written();
   return null;
 }
 
 /** A new version of a caption track's cues sent (one undo step, `label` naming it): null, or why it was not written. */
 export async function writeCaptionTrack(projectId: string, src: string, next: Vtt, label: string): Promise<string | null> {
-  const before = entries.get(keyOf(projectId, src))?.text ?? null;
+  const entry = entries.get(keyOf(projectId, src));
   const text = writeVtt(next);
-  if (text === before) return null;
-  const why = await put(projectId, src, text);
-  if (!why) {
-    record?.(label, {
-      undo: () => put(projectId, src, before ?? 'WEBVTT\n'),
-      redo: () => put(projectId, src, text),
-    });
-  }
-  return why;
+  if (text === entry?.text) return null;
+  const editor = editors.get(projectId);
+  if (!editor) return put(projectId, src, text);
+  // Take the snapshot when this write reaches the front of the queue. A previous color
+  // change may still be saving when the next one is picked.
+  let before: string | undefined;
+  return editor.commit(label, {
+    undo: () => put(projectId, src, before ?? 'WEBVTT\n'),
+    redo: () => {
+      before ??= entry?.text ?? 'WEBVTT\n';
+      return put(projectId, src, text);
+    },
+  });
 }
 
 /**

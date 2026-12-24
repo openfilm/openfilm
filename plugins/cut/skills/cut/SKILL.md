@@ -9,8 +9,8 @@ Cut is the editor the person sees beside the chat: the film's timeline, whose cl
 
 `openfilm cut add <file…>` puts files of the project into the film as they are: each a clip at the end of the track its kind goes on, one after the other (a video or a picture on the last picture track, a sound on the last sound track; a picture stays 4 s). It says each new clip as a link, `film.html#<id>`, with where it went.
 
-- Use it to append material whole: shots from the canvas, a file you fetched or made.
-- To place, trim, layer or time a clip, write film.html yourself.
+- Use it to append material: shots from the canvas, a file you fetched or made. Only a part of one is named by its seconds, `openfilm cut add clip.mp4#t=3,6.5`; after a picture they say how long it stays. `--end` puts a video or a picture after everything the main track shows, pages too, where the film goes on.
+- To place, layer or time a clip, or trim one that is there, write film.html yourself.
 - A web page is never added so: how long it plays is its own to say, so write its clip into film.html.
 
 `openfilm cut add --help` says what it takes.

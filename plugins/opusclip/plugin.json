@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "opusclip",
+  "description": "Shorts with OpusClip: the agent turns a long video into captioned clips, trims them and schedules the posts.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/opusclip",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 53,
+      "icon": "plug",
+      "title": {
+        "en": "OpusClip",
+        "zh-CN": "OpusClip",
+        "ja": "OpusClip",
+        "ko": "OpusClip",
+        "es": "OpusClip"
+      },
+      "summary": {
+        "en": "Shorts with OpusClip: the agent turns a long video into captioned clips, trims them and schedules the posts.",
+        "zh-CN": "用 OpusClip 做短视频：智能体把长视频剪成带字幕的短片，修好后排期发布。",
+        "ja": "OpusClip でショート動画：長い映像を字幕付きクリップにし、整えて投稿を予約します。",
+        "ko": "OpusClip으로 쇼츠: 긴 영상을 자막 달린 클립으로 만들고 다듬어 게시를 예약합니다.",
+        "es": "Shorts con OpusClip: el agente convierte un vídeo largo en clips con subtítulos, los ajusta y programa las publicaciones."
+      },
+      "details": {
+        "en": "When to use it: you make shorts from long videos with OpusClip. It works on their Pro, Max and Business plans.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this webinar into five vertical clips with captions\". The agent asks you before it changes anything in OpusClip.",
+        "zh-CN": "什么时候用：你用 OpusClip 把长视频做成短视频。需要它的 Pro、Max 或 Business 套餐。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这场网络研讨会剪成五条带字幕的竖屏短片」。智能体改动 OpusClip 里的东西前会先问你。",
+        "ja": "使うとき：長い映像から OpusClip でショート動画を作るとき。Pro・Max・Business プランで使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このウェビナーを字幕付きの縦型クリップ 5 本にして」。OpusClip の中を変える前には確認されます。",
+        "ko": "언제: OpusClip으로 긴 영상에서 쇼츠를 만들 때. Pro, Max, Business 요금제에서 쓸 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 웨비나를 자막 달린 세로 클립 다섯 개로 만들어 줘\". OpusClip의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: haces shorts de vídeos largos con OpusClip. Funciona con sus planes Pro, Max y Business.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte este webinar en cinco clips verticales con subtítulos». El agente te pregunta antes de cambiar algo en OpusClip."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这场网络研讨会剪成五条带字幕的竖屏短片",
+            "does": "交给 OpusClip，拿回五条带字幕的短片给你挑。"
+          },
+          {
+            "say": "把最好的那条排到周五发 TikTok 和 YouTube Shorts",
+            "does": "在你连好的账号上排好那条短片。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Turn this webinar into five vertical clips with captions",
+            "does": "Sends it to OpusClip and brings back five captioned clips for you to pick from."
+          },
+          {
+            "say": "Schedule the best clip for TikTok and YouTube Shorts on Friday",
+            "does": "Schedules that clip on your connected accounts."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このウェビナーを字幕付きの縦型クリップ 5 本にして",
+            "does": "OpusClip に送り、字幕付きクリップ 5 本を選べるように持ち帰ります。"
+          },
+          {
+            "say": "一番いいクリップを金曜に TikTok と YouTube ショートへ予約して",
+            "does": "つないであるアカウントにそのクリップを予約します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 웨비나를 자막 달린 세로 클립 다섯 개로 만들어 줘",
+            "does": "OpusClip에 보내 자막 달린 클립 다섯 개를 골라 볼 수 있게 가져옵니다."
+          },
+          {
+            "say": "제일 좋은 클립을 금요일에 TikTok과 YouTube Shorts로 예약해 줘",
+            "does": "연결된 계정에 그 클립을 예약합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Convierte este webinar en cinco clips verticales con subtítulos",
+            "does": "Lo envía a OpusClip y te trae cinco clips con subtítulos para elegir."
+          },
+          {
+            "say": "Programa el mejor clip en TikTok y YouTube Shorts para el viernes",
+            "does": "Programa ese clip en tus cuentas conectadas."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "scissors",
+              "title": "剪短片",
+              "text": "长视频变成短片。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "短片自带字幕。"
+            },
+            {
+              "icon": "audio",
+              "title": "配音",
+              "text": "换成别的语言。"
+            },
+            {
+              "icon": "send",
+              "title": "排期",
+              "text": "发到你的账号。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "scissors",
+              "title": "Clips",
+              "text": "Long videos become shorts."
+            },
+            {
+              "icon": "captions",
+              "title": "Captions",
+              "text": "Every clip comes captioned."
+            },
+            {
+              "icon": "audio",
+              "title": "Dubbing",
+              "text": "Clips in other languages."
+            },
+            {
+              "icon": "send",
+              "title": "Schedule",
+              "text": "Posts to your accounts."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "scissors",
+              "title": "クリップ",
+              "text": "長い映像をショートに。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "どのクリップにも字幕。"
+            },
+            {
+              "icon": "audio",
+              "title": "吹き替え",
+              "text": "別の言語のクリップに。"
+            },
+            {
+              "icon": "send",
+              "title": "予約",
+              "text": "アカウントへ投稿。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "scissors",
+              "title": "클립",
+              "text": "긴 영상을 쇼츠로."
+            },
+            {
+              "icon": "captions",
+              "title": "자막",
+              "text": "모든 클립에 자막."
+            },
+            {
+              "icon": "audio",
+              "title": "더빙",
+              "text": "다른 언어로 클립을."
+            },
+            {
+              "icon": "send",
+              "title": "예약",
+              "text": "내 계정에 게시."
+            }
+          ],
+          "es": [
+            {
+              "icon": "scissors",
+              "title": "Clips",
+              "text": "Vídeos largos hechos shorts."
+            },
+            {
+              "icon": "captions",
+              "title": "Subtítulos",
+              "text": "Cada clip, subtitulado."
+            },
+            {
+              "icon": "audio",
+              "title": "Doblaje",
+              "text": "Clips en otros idiomas."
+            },
+            {
+              "icon": "send",
+              "title": "Programa",
+              "text": "Publica en tus cuentas."
+            }
+          ]
+        }
+      },
+      "about": "turns the person's long videos into clips, edits and dubs them, and schedules posts in their OpusClip account; needs their Pro, Max or Business plan (OpusClip's own MCP server)",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make shorts from long videos",
+        "zh-CN": "把长视频做成短视频的创作者",
+        "ja": "長い映像からショートを作るクリエイター",
+        "ko": "긴 영상으로 쇼츠를 만드는 크리에이터",
+        "es": "Creadores que hacen shorts de vídeos largos"
+      },
+      "on": false
+    }
+  }
+}

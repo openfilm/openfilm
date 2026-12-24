@@ -183,11 +183,11 @@ export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[
         {about ? <p className={styles.about}>{about}</p> : null}
         <p className={styles.meta}>
           {film.owner ? <Maker owner={film.owner} /> : null}
-          {[kind, length, counts?.likes ? `♡ ${compactCount(counts.likes, language)}` : null, counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null]
+          {[kind, length, counts?.likes ? `♡ ${compactCount(counts.likes, language)}` : null, !film.videoOnly && counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null]
             .filter((w): w is string => Boolean(w)).map((w) => <span key={w}>{w}</span>)}
         </p>
         <span className={styles.acts}>
-          <button type="button" className={styles.remix} onClick={() => onRemix(film)} title={t('film.remixHow')} data-film-remix=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button>
+          {!film.videoOnly ? <button type="button" className={styles.remix} onClick={() => onRemix(film)} title={t('film.remixHow')} data-film-remix=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
           <button type="button" className={styles.watch} onClick={() => openExample(film.id)}><Play size={15} fill="currentColor" aria-hidden />{t('film.watch')}</button>
         </span>
       </div>

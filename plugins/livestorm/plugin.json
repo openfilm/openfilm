@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "livestorm",
+  "description": "Run webinars with Livestorm: the agent sets up events and sessions, registers people, and reads attendance, chat and questions.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/livestorm",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 90,
+      "icon": "plug",
+      "title": {
+        "en": "Livestorm",
+        "zh-CN": "Livestorm",
+        "ja": "Livestorm",
+        "ko": "Livestorm",
+        "es": "Livestorm"
+      },
+      "summary": {
+        "en": "Run webinars with Livestorm: the agent sets up events and sessions, registers people, and reads attendance, chat and questions.",
+        "zh-CN": "用 Livestorm 办网络研讨会：智能体建活动和场次、帮人报名，读出出席、聊天和提问。",
+        "ja": "Livestorm でウェビナー運営：イベントとセッションを作り、参加登録し、出席・チャット・質問を読み取ります。",
+        "ko": "Livestorm으로 웨비나 운영: 이벤트와 세션을 만들고 참가 등록을 하며, 출석, 채팅, 질문을 읽어 옵니다.",
+        "es": "Organiza webinars con Livestorm: el agente crea eventos y sesiones, inscribe a la gente y lee la asistencia, el chat y las preguntas."
+      },
+      "details": {
+        "en": "When to use it: you run webinars or live events on Livestorm as a workspace admin or owner.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Set up a webinar next Thursday at 6 pm to launch the film\". Livestorm's support turns on the workspace's API first. The agent asks you before it changes anything in Livestorm.",
+        "zh-CN": "什么时候用：你在 Livestorm 上办网络研讨会或直播活动，并且是工作区的管理员或所有者。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「下周四晚上 6 点办一场网络研讨会，发布这部片子」。要先请 Livestorm 客服为工作区开通 API。智能体改动 Livestorm 里的东西前会先问你。",
+        "ja": "使うとき：Livestorm でウェビナーやライブイベントを運営していて、ワークスペースの管理者かオーナーのとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「来週木曜の 18 時に、作品公開のウェビナーを設定して」。先に Livestorm のサポートにワークスペースの API を有効にしてもらいます。Livestorm の中を変える前には確認されます。",
+        "ko": "언제: Livestorm에서 웨비나나 라이브 이벤트를 운영하는 워크스페이스 관리자나 소유자일 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"다음 주 목요일 오후 6시에 영상 공개 웨비나를 잡아 줘\". 먼저 Livestorm 지원팀이 워크스페이스의 API를 켜 줘야 합니다. Livestorm의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: organizas webinars o eventos en directo en Livestorm como administrador o propietario del espacio de trabajo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Prepara un webinar el jueves que viene a las 18:00 para estrenar el vídeo». Primero, el soporte de Livestorm activa la API del espacio de trabajo. El agente te pregunta antes de cambiar algo en Livestorm."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "下周四晚上 6 点办一场网络研讨会，发布这部片子",
+            "does": "建好活动和场次，可以开始报名。"
+          },
+          {
+            "say": "昨天那场大家都问了什么",
+            "does": "读出提问和聊天，帮你归纳。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Set up a webinar next Thursday at 6 pm to launch the film",
+            "does": "Creates the event and its session, ready for registrations."
+          },
+          {
+            "say": "What did people ask during yesterday's session?",
+            "does": "Reads the questions and chat and sums them up."
+          }
+        ],
+        "ja": [
+          {
+            "say": "来週木曜の 18 時に、作品公開のウェビナーを設定して",
+            "does": "イベントとセッションを作り、登録を受け付けられるようにします。"
+          },
+          {
+            "say": "昨日のセッションではどんな質問が出た？",
+            "does": "質問とチャットを読み、まとめます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "다음 주 목요일 오후 6시에 영상 공개 웨비나를 잡아 줘",
+            "does": "이벤트와 세션을 만들어 등록을 받을 수 있게 합니다."
+          },
+          {
+            "say": "어제 세션에서 사람들이 뭘 물어봤어?",
+            "does": "질문과 채팅을 읽고 정리해 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Prepara un webinar el jueves que viene a las 18:00 para estrenar el vídeo",
+            "does": "Crea el evento y su sesión, listos para las inscripciones."
+          },
+          {
+            "say": "¿Qué preguntó la gente en la sesión de ayer?",
+            "does": "Lee las preguntas y el chat y los resume."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "活动和场次",
+              "text": "建、复制、改时间。"
+            },
+            {
+              "icon": "share",
+              "title": "报名",
+              "text": "一个个或批量报名。"
+            },
+            {
+              "icon": "gauge",
+              "title": "出席",
+              "text": "谁报了名、谁来了。"
+            },
+            {
+              "icon": "message",
+              "title": "聊天和提问",
+              "text": "会后一起读。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Events and sessions",
+              "text": "Create, copy, reschedule."
+            },
+            {
+              "icon": "share",
+              "title": "Registrations",
+              "text": "One by one or in bulk."
+            },
+            {
+              "icon": "gauge",
+              "title": "Attendance",
+              "text": "Who signed up, who came."
+            },
+            {
+              "icon": "message",
+              "title": "Chat and questions",
+              "text": "Read after the session."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "イベントとセッション",
+              "text": "作成、複製、日程変更。"
+            },
+            {
+              "icon": "share",
+              "title": "参加登録",
+              "text": "1 人ずつでも一括でも。"
+            },
+            {
+              "icon": "gauge",
+              "title": "出席",
+              "text": "誰が登録し、誰が来たか。"
+            },
+            {
+              "icon": "message",
+              "title": "チャットと質問",
+              "text": "終了後に読める。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "이벤트와 세션",
+              "text": "만들기, 복제, 일정 변경."
+            },
+            {
+              "icon": "share",
+              "title": "등록",
+              "text": "한 명씩 또는 한꺼번에."
+            },
+            {
+              "icon": "gauge",
+              "title": "출석",
+              "text": "누가 등록하고 누가 왔는지."
+            },
+            {
+              "icon": "message",
+              "title": "채팅과 질문",
+              "text": "끝난 뒤 읽기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Eventos y sesiones",
+              "text": "Crea, duplica, reprograma."
+            },
+            {
+              "icon": "share",
+              "title": "Inscripciones",
+              "text": "Una a una o en bloque."
+            },
+            {
+              "icon": "gauge",
+              "title": "Asistencia",
+              "text": "Quién se inscribió y quién vino."
+            },
+            {
+              "icon": "message",
+              "title": "Chat y preguntas",
+              "text": "Para leer después."
+            }
+          ]
+        }
+      },
+      "about": "sets up Livestorm webinars and sessions, registers people and reads attendance, chat and questions (Livestorm's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams that launch and teach through webinars",
+        "zh-CN": "用网络研讨会做发布和教学的团队",
+        "ja": "ウェビナーで発表や講座を行うチーム",
+        "ko": "웨비나로 출시하고 가르치는 팀",
+        "es": "Equipos que lanzan y enseñan con webinars"
+      },
+      "on": false
+    }
+  }
+}

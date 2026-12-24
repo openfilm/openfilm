@@ -66,7 +66,8 @@ test('the speed slider is set by a click as by a drag, one undo step each; its k
 
     await t.test('several clips: a click on the slider sets them all', async () => {
       await videos.first().click({ position: { x: 20, y: 10 } });
-      await page.getByText('2 clips', { exact: true }).waitFor();
+      await page.locator('[role="tab"][id$="-speed"]').click();
+      await page.locator('[data-speed-length]').filter({ hasText: /^2 clips/ }).waitFor();
       await press(5);
       await is({ shot: 5, sound: 5, alone: 1 }, 'clicked at 5×');
       /* between two stops, the speed there */
@@ -81,7 +82,7 @@ test('the speed slider is set by a click as by a drag, one undo step each; its k
 
     await t.test('one clip: a click on the slider sets it, a drag too', async () => {
       await videos.nth(1).click({ position: { x: 20, y: 10 } });
-      await page.getByText('2 clips', { exact: true }).waitFor({ state: 'detached' });
+      await page.locator('[data-speed-length]').filter({ hasText: /^2 clips/ }).waitFor({ state: 'detached' });
       await press(2);
       await is({ alone: 2, shot: 1 }, 'clicked at 2×');
       const from = await placeOf(2), to = await placeOf(10);

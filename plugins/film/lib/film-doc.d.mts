@@ -48,6 +48,10 @@ export type FilmOverride = {
   split?: { by: 'char' | 'word' | 'line'; animation: string; stagger: number; start?: number; order?: 'forward' | 'reverse' | 'center' | 'random' };
   /** The clip's own entry only: seconds its picture and sound ramp up from 0 at its start, and down to 0 at its end. */
   fade?: [number, number];
+  volume?: VolumePoint[];
+  voiceClean?: number;
+  /** Full-length file on the same source clock as the original recording. */
+  audioRepair?: AudioRepair;
 }
 
 /** A stretch of an override's words in a look of its own. */
@@ -152,6 +156,7 @@ export declare function readFilm(value: unknown): { doc: FilmDoc | null; problem
 /** A film.html: the value it says (`value`, clips named), checked (`doc`), or every problem, each with its line. */
 export declare function readFilmFile(text: string, sourceStarts?: Map<string, number>): { value: FilmDoc | null; doc: FilmDoc | null; problems: string[]; layout: unknown };
 /** The part of a film.html that is not its tracks: its head (stage, styles, fonts), as text. */
+export declare function rewriteFilmResources(text: string, url: (value: string) => string, css: (value: string) => string): string;
 export declare function filmHead(text: string): string;
 /** The film.html that says `value`, written over `before` (what did not change keeps its text). */
 export declare function filmHtml(value: { stage?: { w: number; h: number }; tracks: readonly unknown[] }, before?: string): string;
@@ -192,6 +197,11 @@ export declare function backwardsEase(ease: string | undefined): string | undefi
 export declare function clipVolumeKeys(clip: { overrides?: readonly unknown[] } | null | undefined): VolumePoint[] | null;
 export declare function levelAt(points: readonly (readonly [number, number, (string | undefined)?])[] | null | undefined, x: number): number;
 export declare function clipLevels(clip: { overrides?: readonly unknown[]; reverse?: boolean } | null | undefined, span: { from: number; to: number; speed: number }): VolumePoint[] | null;
+export declare function clipAudio(clip: { attrs?: Record<string, string>; overrides?: readonly unknown[] }): { role?: 'music' | 'voice' | 'sfx' | 'footage'; chain?: { name: 'voice-clean'; amount: number }[] };
+export type AudioRepair = { src: string; source: string; stream: number; settings?: Partial<Record<'denoise' | 'wind' | 'room' | 'declip', number>> };
+export declare function isAudioRepair(value: unknown): value is AudioRepair;
+export declare function audioRepairOf(clip: unknown): AudioRepair | null;
+export declare function mapClipSources<T extends { src: string }>(clip: T, move: (src: string) => string): T;
 
 export declare function pictureRect(kind: FilmClipKind | null, own: { w: number; h: number } | null | undefined, stage: { w: number; h: number }, box?: FilmBox | null): { x: number; y: number; w: number; h: number; r: number };
 /** A style attribute's declarations, in order: `[property, value]`, the property in lower case. */

@@ -41,7 +41,7 @@ test('default video audio stays at 0 dB; a muted video keeps its waveform and ca
     await until(async () => (await videos.locator('[data-audio-band="on"]').count()) === 4, 'all default video clips show their audio');
     for (let i = 0; i < 4; i++) {
       await videos.nth(i).click({ position: { x: 20, y: 10 } });
-      await page.getByRole('tab', { name: 'Audio', exact: true }).click();
+      await page.getByRole('tab', { name: 'Sound', exact: true }).click();
       assert.equal(await page.getByRole('textbox', { name: 'Volume', exact: true }).inputValue(), '0');
     }
     assert.ok((await film()).tracks[0].clips.every((c) => c.volume == null), 'selection never writes a mute or changes default volume');
@@ -56,8 +56,26 @@ test('default video audio stays at 0 dB; a muted video keeps its waveform and ca
 
     const video = videos.first();
     await video.click({ position: { x: 20, y: 10 } });
-    await page.getByRole('tab', { name: 'Audio', exact: true }).click();
+    await page.getByRole('tab', { name: 'Sound', exact: true }).click();
     const level = page.getByRole('textbox', { name: 'Volume', exact: true });
+    const gain = page.getByRole('slider', { name: 'Volume', exact: true });
+    const position = () => gain.evaluate(el => (Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min)));
+    assert.equal(await position(), 0.5, '0 dB is centered');
+    await gain.press('ArrowRight');
+    await until(async () => await level.inputValue() === '0.1', 'keyboard raises gain by 0.1 dB');
+    await gain.press('ArrowLeft');
+    await gain.press('ArrowLeft');
+    await until(async () => await level.inputValue() === '-0.1', 'keyboard reduces gain by 0.1 dB');
+    await gain.press('ArrowRight');
+    const track = await gain.boundingBox();
+    await gain.click({ position: { x: track.width * 0.75, y: track.height / 2 } });
+    await until(async () => (await film()).tracks[0].clips[0].volume > 2, 'boost saved');
+    assert.ok(Math.abs(Number(await level.inputValue()) - 7) < 1);
+    await level.fill('-30');
+    await level.press('Enter');
+    await until(async () => Math.abs(await position() - 0.25) < 0.01, 'halfway down is -30 dB');
+    await gain.dblclick();
+    await until(async () => await level.inputValue() === '0', 'double-click restores neutral');
     await level.fill('-60');
     await level.press('Enter');
     await until(async () => (await film()).tracks[0].clips[0].volume === 0, 'clip muted');
@@ -143,7 +161,7 @@ for (const factorySettings of [false, true]) test(`video volume remains original
       assert.ok(all.every((c) => (c.volume ?? 1) === 1), `${operation}: clip volumes ${JSON.stringify(all.map(c => [c.id,c.volume]))}`);
       assert.ok(state.tracks.every((t) => !t.muted), `${operation}: original sound stays on`);
       await videos.first().click({ position: { x: 20, y: 10 } });
-      await page.getByRole('tab', { name: 'Audio', exact: true }).click();
+      await page.getByRole('tab', { name: 'Sound', exact: true }).click();
       assert.equal(await page.getByRole('textbox', { name: 'Volume', exact: true }).inputValue(), '0', operation);
       checkpoints.push({ operation, clips: all.length, dB: 0 });
       console.log('0 dB verified:', operation, all.length);
@@ -247,7 +265,7 @@ for (const factorySettings of [false, true]) test(`video volume remains original
 
     await videos.first().click({ position: { x: 20, y: 10 } });
     await page.keyboard.press(`${mod}+a`);
-    await page.getByRole('tab', { name: 'Audio', exact: true }).click();
+    await page.getByRole('tab', { name: 'Sound', exact: true }).click();
     const level = page.getByRole('textbox', { name: 'Volume', exact: true });
     await level.fill('0');
     await level.press('Enter');

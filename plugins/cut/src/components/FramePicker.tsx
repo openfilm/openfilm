@@ -7,6 +7,9 @@ import { Check } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { customFilmFrame, type FilmFrameId } from '@openfilm/film/page';
 
+/** The same tall screen in the canvas picker and the video export dialog. */
+export const PHONE_FRAME = '9:19.5';
+
 /** The shapes a canvas is offered in: landscape, then portrait. */
 export const CANVAS_RATIOS: { group: 'wide' | 'tall'; id: FilmFrameId; phone?: true }[] = [
   { group: 'wide', id: '16:9' },
@@ -17,7 +20,7 @@ export const CANVAS_RATIOS: { group: 'wide' | 'tall'; id: FilmFrameId; phone?: t
   { group: 'wide', id: '1.85:1' },
   { group: 'tall', id: '9:16' },
   { group: 'tall', id: '3:4' },
-  { group: 'tall', id: '9:19.5', phone: true },
+  { group: 'tall', id: PHONE_FRAME, phone: true },
   { group: 'tall', id: '1:1' },
   { group: 'tall', id: '1:2' },
 ];
@@ -28,7 +31,7 @@ export function canvasRatioLabel(t: (key: string) => string, item: { id: FilmFra
 }
 
 /**
- * A ratio of the person's own, typed as width and height ("2.39" by "1", "5" by "4"), from 1:4 to 4:1: Enter or the
+ * A ratio of the person's own, typed as width and height ("2.39" by "1", "5" by "4"), from 1:10 to 10:1: Enter or the
  * check puts it in use. Starts from the frame in use.
  */
 export function CustomFrame({ value, disabled, onPick, className = '', chip = false }: {

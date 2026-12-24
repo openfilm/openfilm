@@ -101,10 +101,11 @@ export function zoomForPxPerMs(totalMs: number, width: number, pxPerMs: number):
   return clamp((pxPerMs * totalMs) / width, zoomMinOf(totalMs), zoomMaxOf(totalMs));
 }
 
-/** The time the canvas spans at this zoom: at least one view, so the ruler runs on past the end of the film. */
+/** Leave a quarter of the viewport after the last frame for the next drop. This space belongs to the ruler alone. */
 export function canvasTimeMs(totalMs: number, width: number, pxPerMs: number): number {
   if (!(pxPerMs > 0)) return Math.max(0, totalMs);
-  return Math.max(totalMs, width / pxPerMs);
+  const view = Math.max(0, width) / pxPerMs;
+  return Math.max(totalMs + view / 4, view);
 }
 
 /** The furthest the dragged clip (and those moving with it) reaches. 0 when nothing is being dragged. */
@@ -136,8 +137,7 @@ export function liveCanvasMs(args: {
 }
 
 /**
- * The thumb of the range bar under the timeline. Its width goes against the zoom: at 100% or less the film is all in
- * view, the thumb fills the bar and cannot move; above that it is bar / zoom, shortest at the highest zoom.
+ * The thumb covers the visible fraction of the scrollable canvas, including the space after the last clip.
  */
 export function filmZoomThumb(args: {
   zoom: number;
@@ -363,8 +363,8 @@ export interface TimelineBlock {
   generation?: 'running' | 'failed';
   /** The library's text (isLibraryText): the words it says, as its overrides set them; absent when they are its own. */
   words?: string;
-  /** A caption track's cue (lib/caption-blocks): its file and its id there. No clip of film.html, edited as one. */
-  cue?: { src: string; id: string };
+  /** A caption track's cue (lib/caption-blocks): its file, id, one-based line and film.html track. Edited as a clip. */
+  cue?: { src: string; id: string; index?: number; track?: number };
   /** Its title is the name the person gave it (ownName), shown over its words or the library's name for it. */
   named?: boolean;
   startMs: number;
@@ -544,6 +544,7 @@ export interface TimelineFilm {
     inMs?: number;
     speed?: number;
     rate?: number;
+    reverse?: boolean;
     gainDb?: number;
     duck?: boolean;
     off?: boolean;
@@ -838,8 +839,9 @@ function soundBlockOf(s: TimelineFilm['sounds'][number]): Block {
     ...(s.clipId ? { clipId: s.clipId } : {}),
     ...(s.off ? { off: true } : {}),
     ...speedOf(s.speed ?? s.rate),
+    ...(s.reverse ? { reverse: true } : {}),
     ...audioExtras(s),
-    ...trimRoom(s.durMs, s.sourceDurMs, s.inMs, s.speed ?? s.rate),
+    ...trimRoom(s.durMs, s.sourceDurMs, s.inMs, s.speed ?? s.rate, s.reverse),
     ...metaFields(s.meta),
   };
 }

@@ -1,6 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearResourceDrag, dragLocalMedia, localMediaOf, localMediaPaths, peekResourceDrag, readResourceDragData, setResourceDragData } from './resource-drag.ts';
+import { clearResourceDrag, dragLocalMedia, localMediaOf, localMediaPaths, peekResourceDrag, peekResourceDragItems, readResourceDragData, readResourceDragItems, RESOURCE_DRAG_ITEMS_TYPE, RESOURCE_DRAG_TYPE, setResourceDragData } from './resource-drag.ts';
+
+test('multi-drag carries every picked file while a single drag writes only the single payload', () => {
+  const values = new Map<string, string>();
+  const data = { setData: (k: string, v: string) => values.set(k, v), getData: (k: string) => values.get(k) ?? '' };
+  const a = { path: 'assets/a.mp4', name: 'a.mp4', kind: 'video' as const, durationMs: 2000 };
+  const b = { path: 'assets/b.mp4', name: 'b.mp4', kind: 'video' as const, durationMs: 3000 };
+  setResourceDragData(data, a);
+  assert.equal(values.has(RESOURCE_DRAG_ITEMS_TYPE), false);
+  assert.deepEqual([...values.keys()].sort(), [RESOURCE_DRAG_TYPE, 'text/plain'].sort());
+  assert.deepEqual(readResourceDragItems(data).map((f) => f.path), ['assets/a.mp4']);
+  assert.deepEqual(peekResourceDragItems().map((f) => f.path), ['assets/a.mp4']);
+
+  setResourceDragData(data, b, [a, b]);
+  assert.equal(readResourceDragData(data)!.path, b.path, 'single-item reader still sees the primary item');
+  assert.equal(peekResourceDrag()!.path, b.path);
+  assert.deepEqual(readResourceDragItems(data).map((f) => f.path), [b.path, a.path]);
+  assert.deepEqual(peekResourceDragItems().map((f) => f.path), [b.path, a.path]);
+
+  // untrusted array entries are filtered like the single payload
+  values.set(RESOURCE_DRAG_ITEMS_TYPE, JSON.stringify([{ path: 'assets/ok.png', kind: 'image' }, { path: '' }, null]));
+  assert.deepEqual(readResourceDragItems(data).map((f) => f.path), ['assets/ok.png']);
+  clearResourceDrag();
+  assert.deepEqual(peekResourceDragItems(), []);
+});
 
 test('a library drag keeps disk paths inside its window and resolves only safe relative paths', async () => {
   const values = new Map<string, string>();

@@ -183,3 +183,12 @@ test('Mac high AAC reserves 256 kb/s only at the upper end of the quality estima
   assert.equal(targetAudioBps('h264'), 192_000);
   assert.equal(targetEstimateBytes(4_000_000, 1000, targetAudioBps('h264')), 524_000);
 });
+
+test('a wall of screens is exported at its own size, lying or standing, as exports.mjs makes it (#723)', () => {
+  assert.deepEqual(exportFramedDims({ w: 10800, h: 1080 }, 'native', 'contain', 1080), { w: 10800, h: 1080 });
+  assert.deepEqual(exportFramedDims({ w: 10800, h: 1080 }, 'native', 'contain', 2160), { w: 10800, h: 1080 });
+  assert.deepEqual(exportFramedDims({ w: 1080, h: 10800 }, 'native', 'contain', 1080), { w: 1080, h: 10800 });
+  assert.deepEqual(exportFramedDims(stage, '8:1', 'contain', 1080), { w: 8640, h: 1080 });
+  /* a film no wider than 4096 is not made bigger past it: 21:9 at 4K stays 4096 wide */
+  assert.deepEqual(exportFramedDims({ w: 2520, h: 1080 }, 'native', 'contain', 2160), { w: 4096, h: 1756 });
+});

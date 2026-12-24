@@ -1,16 +1,17 @@
 /**
- * A work's long description on its page, its README.md, as GitHub shows a project's: read in the language shown when it
+ * A work's long description on its page, its README.md: read in the language shown when it
  * was written in it too (README.zh-CN.md), with a button for each language it was written in and one for its own; its
  * pictures and recordings are its own files. A first heading that only says its name is left out (the page says it).
  * A skill's page is told by it whole, as its repository's is; a plugin's shows it after what it does (SkillPage). It is
- * drawn as GitHub draws a README (library/GithubMarkdown: everything GitHub's Markdown and HTML can hold).
+ * drawn by library/GithubMarkdown (everything GitHub's Markdown and HTML can hold).
  */
 import React from 'react';
 import { useLanguage, useT } from '@/i18n';
 import { spokenName } from '@/lib/film-pages';
-import { GithubMarkdown } from './GithubMarkdown';
 import { DocSection } from './DocSections';
 import styles from './Readme.module.css';
+
+const GithubMarkdown = React.lazy(() => import('./GithubMarkdown').then((m) => ({ default: m.GithubMarkdown })));
 
 export type ReadmeRead = { readme: { path: string; text: string; language?: string } | null; languages?: string[] };
 
@@ -67,7 +68,7 @@ export function ReadmeSection({ id, title, heading, read, file, onShown }: {
         </p>
       ) : null}
       <div className={styles.readme} data-readme="">
-        <GithubMarkdown text={readme.text} file={picture} title={title} />
+        <React.Suspense fallback={null}><GithubMarkdown text={readme.text} file={picture} title={title} /></React.Suspense>
       </div>
     </>
   );

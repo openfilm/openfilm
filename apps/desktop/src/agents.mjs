@@ -37,13 +37,12 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, posix, win32 } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import * as acp from '@agentclientprotocol/sdk';
 import { PATH_SEP, childEnvironment, lastPathSource, loginShellEnvironment, loginShellVariables, shellSubset } from './environment.mjs';
 import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram, claudeUpdate, claudeVersion, codexAppCopies, codexVersion, desktopApp, detectAgentInstallation, executableFile, installCommand, laterVersion, notTheAgent, searchReport } from './agent-installation.mjs';
 import { logSwitches } from './agent-logs.mjs';
 import { afterFirstReading, firstWindowsApps, refreshWindowsApps } from './windows-apps.mjs';
 import { mergeConfig, sessionSkills, skillCatalogueFor } from './agent-skills.mjs';
-import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldStore } from './agent-context.mjs';
+import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldStore, whoIsKept, whoIsWorn } from './agent-context.mjs';
 import { nodeRuntime, onDisk } from './node-runtime.mjs';
 import { claudeEnvFile, openfilmCommand } from './openfilm-command.mjs';
 import { outOfBalance } from './pi-config.mjs';
@@ -51,6 +50,9 @@ import { AGENT_DEFINITIONS } from './agent-definitions.mjs';
 import { systemPrompt } from 'openfilm/system-prompt';
 
 const require = createRequire(import.meta.url);
+/* The agent catalogue is used before the window opens. Only an actual connection
+   needs the SDK and its schema validators. Load them before spawning a child. */
+const acpSdk = () => require('@agentclientprotocol/sdk');
 
 /**
  * Each agent: through an adapter the app carries (`adapter`, told where the person's program is by `env`), or the
@@ -149,7 +151,7 @@ export const AGENTS = Object.freeze({
      own, started as a background job the first time */
   hermes: { label: AGENT_DEFINITIONS.hermes.name, args: ['acp'], auth: ['status'], login: ['model'], approve: true },
   /* ByteDance's Doubao CLI (@bytedance/doubao-cli, 2.38 or later), on the person's Doubao account: signed in with a
-     code scanned in the Doubao app (`doubao login` shows it in Terminal, for a minute), `auth status` says in Chinese
+     code scanned in the Doubao app (`doubao login`, its PNG on Windows), `auth status` says in Chinese
      (readAgentStatus), `logout`. Its ACP server takes the mode for a new session only: one it loads keeps its own
      (`always ask`), which the chat sets back (AGENT_FORCED_PREFS `_permissions`), and the app answers what it asks.
      Its sessions are kept in the person's Doubao history, on their other devices too */
@@ -835,6 +837,7 @@ export async function agentSignInMethods(id) {
   const shell = agentShell(id, await loginShellVariables());
   const cli = await findAgentCli(id, { pathDirs: shell.PATH.split(PATH_SEP) });
   if (!cli) return [];
+  const acp = acpSdk();
   const launch = adapterLaunch(id, cli.path);
   const child = spawn(launch.cmd, launch.args, { ...OWN_GROUP, env: childEnvironment({ shell, extra: launch.env }), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   child.once('error', () => {});
@@ -867,7 +870,7 @@ const SIGN_IN_DIR = () => join(tmpdir(), 'openfilm-sign-in');
  * signed in the way its adapter offers (`acpSignIn`, that way's id) runs the adapter with that way's arguments, as ACP
  * has a client do it. `track` adds an `isOpen` check for the roster, kept inside the main process.
  */
-export async function openAgentSignIn(id, { track = false } = {}) {
+export async function openAgentSignIn(id, { track = false, doubaoSignIn } = {}) {
   const spec = AGENTS[id];
   const pathDirs = (await loginShellEnvironment()).PATH.split(PATH_SEP);
   const cli = spec ? await findAgentCli(id, { pathDirs }) : null;
@@ -885,6 +888,11 @@ export async function openAgentSignIn(id, { track = false } = {}) {
   const defaults = agentDefaults(id, agentShell(id, await loginShellVariables()));
   if (!how && Object.keys(defaults).length && process.platform !== 'win32') how = { cmd: cli.path, args: spec.login, env: defaults };
   if (process.platform === 'win32') {
+    if (id === 'doubao' && doubaoSignIn) {
+      const launch = starting(cli.path, [...spec.login, '--qr=png']);
+      const env = childEnvironment({ shell: agentShell(id, await loginShellVariables()), extra: { ...defaults, ...launch.env } });
+      return doubaoSignIn({ ...launch, env }, track);
+    }
     /* a PowerShell window of its own running a script: no command line for cmd.exe to unquote (a path
        with a space in it), and left open so its sign-in can be read and answered (it runs a shim itself) */
     how ??= /\.(?:cmd|bat)$/i.test(cli.path) ? { cmd: cli.path, args: spec.login, env: {} } : starting(cli.path, spec.login);
@@ -958,32 +966,19 @@ export async function openAgentInstaller(id) {
   const spec = AGENTS[id];
   const command = spec ? installCommand(id) : null;
   if (!command) return { ok: false, error: `${spec?.label ?? id} has no installer to run here.` };
-  if (windows) {
-    try {
-      await powerShellWindow(`${id}-install.ps1`, powerShellLine(`${spec.label} install`, command), childEnvironment({ shell: await loginShellVariables() }));
-      return { ok: true };
-    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
-  }
-  if (process.platform === 'linux') {
-    try {
-      const spawnEnv = childEnvironment({ shell: await loginShellVariables() });
-      await linuxTerminalWindow(`${id}-install.sh`, {
-        title: `${spec.label} install`,
-        command,
-        ...(spawnEnv.PATH ? { env: { PATH: spawnEnv.PATH } } : {}),
-      }, spawnEnv);
-      return { ok: true };
-    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
-  }
-  const r = await run('/usr/bin/osascript', ['-e', terminalScript(command)], 15_000);
-  return r.ok ? { ok: true } : { ok: false, error: r.out.trim() || 'Terminal did not open.' };
+  return openAgentCommand(id, command, 'install');
 }
 
 /** An internally selected official update command, visible in the same terminal as installation/sign-in. */
 export async function openAgentUpdate(id, command) {
   if (!AGENTS[id] || typeof command !== 'string' || !command) return { ok: false, error: 'No update command for this agent.' };
+  return openAgentCommand(id, command, 'update');
+}
+
+/** The command is chosen in the main process. Only its exit status comes back from the terminal. */
+async function openAgentCommand(id, command, action) {
   const dir = SIGN_IN_DIR(); mkdirSync(dir, { recursive: true });
-  const receipt = join(dir, `${randomUUID()}-update-exit`), startedFile = `${receipt}.started`;
+  const receipt = join(dir, `${randomUUID()}-${action}-exit`), startedFile = `${receipt}.started`;
   let finished = null;
   const readReceipt = () => {
     try {
@@ -996,6 +991,8 @@ export async function openAgentUpdate(id, command) {
   const clearReceipt = () => {
     for (const file of [receipt, startedFile]) try { unlinkSync(file); } catch { /* already removed */ }
   };
+  // Detection can succeed or be stopped before the terminal writes its final status.
+  if (action === 'install') setTimeout(clearReceipt, 30 * 60_000).unref();
   const readCompletion = () => {
     if (finished) return finished;
     const current = readReceipt();
@@ -1011,15 +1008,15 @@ export async function openAgentUpdate(id, command) {
   };
   if (windows) {
     try {
-      const child = await powerShellWindow(`${id}-update.ps1`, powerShellLine(`${AGENTS[id].label} update`, updateWithReceipt(command, receipt, { win: true })), childEnvironment({ shell: await loginShellVariables() }), { track: true });
+      const child = await powerShellWindow(`${id}-${action}.ps1`, powerShellLine(`${AGENTS[id].label} ${action}`, updateWithReceipt(command, receipt, { win: true })), childEnvironment({ shell: await loginShellVariables() }), { track: true });
       return { ok: true, completion: async () => readCompletion() ?? (child.exitCode !== null ? unknownCompletion('process-exited') : null) };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
   }
   if (process.platform === 'linux') {
     try {
       const spawnEnv = childEnvironment({ shell: await loginShellVariables() });
-      const launched = await linuxTerminalWindow(`${id}-update.sh`, {
-        title: `${AGENTS[id].label} update`,
+      const launched = await linuxTerminalWindow(`${id}-${action}.sh`, {
+        title: `${AGENTS[id].label} ${action}`,
         command: updateWithReceipt(command, receipt, { win: false }),
         ...(spawnEnv.PATH ? { env: { PATH: spawnEnv.PATH } } : {}),
       }, spawnEnv, { track: true });
@@ -1061,6 +1058,7 @@ export function updateWithReceipt(command, receipt, { win = false } = {}) {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   printf "%s" started > "$openfilm_update_started"
+  if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 ${command}
 )`;
   return `$openfilmUpdateReceipt = ${psq(receipt)}\r\n[System.IO.File]::WriteAllText($openfilmUpdateReceipt + '.started', 'started')\r\n$openfilmUpdateExitCode = 0\r\ntry {\r\n${command}\r\n$openfilmUpdateSucceeded = $?\r\n$openfilmLastExit = Get-Variable -Name LASTEXITCODE -ValueOnly -ErrorAction SilentlyContinue\r\nif ($null -ne $openfilmLastExit) { $openfilmUpdateExitCode = $openfilmLastExit } elseif (-not $openfilmUpdateSucceeded) { $openfilmUpdateExitCode = 1 }\r\n} catch {\r\nWrite-Host $_\r\n$openfilmUpdateExitCode = 1\r\n} finally {\r\n[System.IO.File]::WriteAllText($openfilmUpdateReceipt, [string]$openfilmUpdateExitCode)\r\n[System.IO.File]::Delete($openfilmUpdateReceipt + '.started')\r\n}`;
@@ -1155,6 +1153,9 @@ function adapterLaunch(id, cliPath) {
  * Read into a list of questions for the chat; the answers are put back in the fields they came from. A form that is
  * not one of these (numbers, booleans, nesting) is declined: the agent takes it as skipped and carries on. */
 
+/** A choice's schema value (`const`) by its option object, so formContent answers with `const` even when its label is `title`. */
+const choiceValues = new WeakMap();
+
 /** A form, as questions; null when it is not one this chat can show. */
 export function formQuestions(params) {
   if (params?.mode !== undefined && params.mode !== 'form') return null;
@@ -1166,6 +1167,9 @@ export function formQuestions(params) {
     const target = prop?._meta?._askUserQuestionCustomAnswer?.questionId
       ?? (prop?._meta?.codex?.role === 'user_note' ? prop._meta.codex.questionId : undefined);
     if (typeof target === 'string' && properties[target]) customOf.set(target, id);
+    /* MiniMax Code pairs a choice with a text field by name, without _meta. */
+    const other = `${id}__other`;
+    if ((prop?.oneOf || prop?.anyOf || prop?.enum || prop?.items?.anyOf || prop?.items?.oneOf) && properties[other]?.type === 'string') customOf.set(id, other);
   }
   const custom = new Set(customOf.values());
   const fields = entries.filter(([id]) => !custom.has(id));
@@ -1175,7 +1179,12 @@ export function formQuestions(params) {
     const multi = prop?.type === 'array';
     const choices = multi ? (prop.items?.anyOf ?? prop.items?.oneOf) : (prop?.oneOf ?? prop?.anyOf);
     const options = Array.isArray(choices)
-      ? choices.filter((c) => typeof c?.const === 'string').map((c) => ({ label: c.const, ...(c.description ? { description: String(c.description) } : {}) }))
+      ? choices.filter((c) => typeof c?.const === 'string').map((c) => {
+          /* title is the choice's text when the schema gives one (MiniMax puts option ids in const); const otherwise */
+          const option = { label: typeof c.title === 'string' && c.title.trim() ? c.title : c.const, ...(c.description ? { description: String(c.description) } : {}) };
+          choiceValues.set(option, c.const);
+          return option;
+        })
       : Array.isArray(prop?.enum) ? prop.enum.filter((v) => typeof v === 'string').map((label) => ({ label })) : [];
     if (prop?.type !== 'string' && !multi) return null;
     if (multi && options.length === 0) return null;
@@ -1193,14 +1202,20 @@ export function formQuestions(params) {
   return questions;
 }
 
-/** The chat's answers, as the form's content. `answers[id]` is `{ label }` (a choice) or `{ text }` (own words). */
+/** The chat's answers, as the form's content. `answers[id]` is `{ label, index }` (a choice) or `{ text }` (own words). */
 export function formContent(questions, answers) {
   const content = {};
   for (const q of questions) {
     const a = answers?.[q.id];
     if (!a) continue;
-    if (typeof a.label === 'string' && q.options.some((o) => o.label === a.label)) {
-      content[q.id] = q.multi ? [a.label] : a.label;
+    // The renderer gets a copy of this exact list. Labels need not be unique, and
+    // free text matching a label is still free text. Accept older, unambiguous replies.
+    const matches = a.index === undefined && typeof a.label === 'string'
+      ? q.options.filter((o) => o.label === a.label) : [];
+    const picked = Number.isInteger(a.index) ? q.options[a.index] : matches.length === 1 ? matches[0] : undefined;
+    if (picked && picked.label === a.label) {
+      const value = choiceValues.get(picked) ?? picked.label;
+      content[q.id] = q.multi ? [value] : value;
     } else if (typeof a.text === 'string' && a.text.trim()) {
       const text = a.text.trim();
       if (q.customId) content[q.customId] = text;
@@ -1235,9 +1250,9 @@ export function agentPhase(update) {
   return typeof phase === 'string' ? phase : null;
 }
 
-function stallError(label, ms) {
+function stallError(label, ms, info) {
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  return Object.assign(new Error(`${label} heard nothing back from its model for ${minutes} minute${minutes === 1 ? '' : 's'}: its connection may be blocked. The turn was stopped; send your message again to retry.`), { code: 'agent-stalled' });
+  return Object.assign(new Error(`${label} heard nothing back from its model for ${minutes} minute${minutes === 1 ? '' : 's'}: its connection may be blocked. The turn was stopped; send your message again to retry.`), { code: 'agent-stalled', ...(info ? { stall: info } : {}) });
 }
 
 /** What an agent sends while it answers or works: a turn with none of these said nothing. */
@@ -1506,6 +1521,7 @@ export class AgentSession {
    *           onUpdate?: (update: any) => void, onPermission?: (params: any) => Promise<string | null>,
    *           onQuestion?: (ask: { message: string, toolCallId: string | null, questions: any[] }) => Promise<Record<string, { label?: string, text?: string }> | null>,
    *           onExit?: (info: { code: number | null, stderr: string }) => void,
+   *           onStall?: (info: { step: string, waitedMs: number, timeoutMs: number, agentLabel: string }) => void,
    *           onSend?: (sent: { prompt: any[], _meta?: any }) => void, stallMs?: number, answerOnly?: boolean, forget?: boolean }} opts
    * `onSend` hears each message as it goes to the agent, whole (the app's words before the first one's, for an agent
    * told them there); `opened`, once started, says what it was started and opened with.
@@ -1586,6 +1602,7 @@ export class AgentSession {
     if (cli && this.spec.authenticate && this.spec.auth && (await agentStatus(this.opts.agent, cli.path)).signedIn === false) {
       throw signInError(this.spec.label, { code: AUTH_REQUIRED });
     }
+    const acp = acpSdk();
     const node = nodeRuntime();
     const path = [this.opts.binDir, shell.PATH, this.opts.fallbackDir].filter(Boolean).join(PATH_SEP);
     /* the app's `openfilm` as this agent types it (PATH_KEPT): its name, or its whole path; the CLI prints it so too */
@@ -1650,20 +1667,33 @@ export class AgentSession {
     const stream = acp.ndJsonStream(Writable.toWeb(this.child.stdin), Readable.toWeb(this.child.stdout));
     this.conn = acp.client({ name: 'openfilm-desktop' })
       .onRequest(acp.methods.client.session.requestPermission, async (ctx) => {
-        /* a session that may only answer is never given a permission, not even what every agent is let do */
-        const optionId = (this.spec.approve && !this.opts.answerOnly ? allowOption(ctx.params) : null)
-          ?? (this.opts.onPermission ? await this.opts.onPermission(ctx.params) : null);
-        return optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } };
+        this.asking = (this.asking ?? 0) + 1;
+        try {
+          /* a session that may only answer is never given a permission, not even what every agent is let do */
+          const optionId = (this.spec.approve && !this.opts.answerOnly ? allowOption(ctx.params) : null)
+            ?? (this.opts.onPermission ? await this.opts.onPermission(ctx.params) : null);
+          return optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } };
+        } finally { this.asking -= 1; this.heard = this.lastVisible = Date.now(); }
       })
       .onRequest(acp.methods.client.elicitation.create, async (ctx) => {
-        const questions = formQuestions(ctx.params);
-        if (!questions || !this.opts.onQuestion) return { action: 'decline' };
-        const answers = await this.opts.onQuestion({ message: ctx.params.message ?? '', toolCallId: ctx.params.toolCallId ?? null, questions });
-        return answers ? { action: 'accept', content: formContent(questions, answers) } : { action: 'decline' };
+        this.asking = (this.asking ?? 0) + 1;
+        try {
+          const questions = formQuestions(ctx.params);
+          if (!questions || !this.opts.onQuestion) return { action: 'decline' };
+          const answers = await this.opts.onQuestion({ message: ctx.params.message ?? '', toolCallId: ctx.params.toolCallId ?? null, questions });
+          return answers ? { action: 'accept', content: formContent(questions, answers) } : { action: 'decline' };
+        } finally { this.asking -= 1; this.heard = this.lastVisible = Date.now(); }
       })
       .onNotification(acp.methods.client.session.update, (ctx) => {
         const update = withToolKind(ctx.params.update, this.spec.toolKinds);
-        if (SPOKE.has(update?.sessionUpdate)) this.spoke = true;
+        if (SPOKE.has(update?.sessionUpdate)) { this.spoke = true; this.lastVisible = Date.now(); }
+        /* A render can run quietly for much longer than a model request. Calls may overlap, and a
+           partial update may omit status. Only the last tool's completion starts the wait again. */
+        if (this.activeTools && (update?.sessionUpdate === 'tool_call' || update?.sessionUpdate === 'tool_call_update')) {
+          const { toolCallId, status } = update;
+          if (status === 'completed' || status === 'failed' || status === 'cancelled') this.activeTools.delete(toolCallId);
+          else if (toolCallId && (update.sessionUpdate === 'tool_call' || status === 'in_progress' || status === 'pending')) this.activeTools.add(toolCallId);
+        }
         this.heard = Date.now();
         const phase = agentPhase(update);
         if (phase) this.phase = phase;
@@ -1770,13 +1800,14 @@ export class AgentSession {
   /**
    * What the agent is to know of OpenFilm now (agent-context.mjs): the project's folder, the skills given (asked again
    * for each message) and the person's skills folder, where one they ask for goes, the connectors in its environment,
-   * the media linked in with no file in assets/ (looked at again for each message: one dragged in between is told),
+   * the person's roles and the media linked in with no file in assets/ (looked at again for each message: one made or
+   * dragged in between is told),
    * and for the app's own agent, which reads no file of the project by itself, the project's own instructions.
    */
   async contextNow() {
     const { skills, mine } = await skillCatalogueFor({ cwd: this.opts.cwd, ...this.opts.skills });
     return { cwd: this.opts.cwd, skills, mine, connectors: this.connectors ?? [], instructions: this.opts.harness ? projectInstructions(this.opts.cwd) : [],
-      linked: linkedMedia(this.opts.cwd) };
+      linked: linkedMedia(this.opts.cwd), roles: await whoIsKept(this.opts.skills?.prefsHome).catch(() => []), brands: await whoIsWorn(this.opts.skills?.prefsHome).catch(() => []) };
   }
 
   /** What the agent has been told, kept for the session (null: nothing it can be counted on to have). */
@@ -1825,23 +1856,33 @@ export class AgentSession {
     this.lastNotice = null;
     this.step = 'session/prompt';
     this.spoke = false;
-    this.heard = Date.now();
+    this.heard = this.lastVisible = Date.now();
     this.phase = null;
-    /* a model asked and never answering (CodeBuddy, its connection hung): the turn is stopped for the person */
+    /* Pi already manages its model's idle timeout and retries (pi-agent.mjs). */
+    this.activeTools = this.opts.harness ? null : new Set();
     let stalled = false;
+    let stallInfo = null;
     const stallMs = this.opts.stallMs ?? MODEL_STALL_MS;
     let giveUp = () => {};
     const gaveUp = new Promise((_, fail) => { giveUp = fail; });
     gaveUp.catch(() => {});
-    const watch = setInterval(() => {
-      if (stalled || this.phase !== 'model_requesting' || Date.now() - this.heard < stallMs) return;
+    let graceTimer = null;
+    const watch = this.opts.harness ? null : setInterval(() => {
+      if (stalled || this.asking > 0) return;
+      /* Trust an explicit phase. Without one, count only idle time outside tools, ignoring usage heartbeats. */
+      if (this.phase === null ? this.activeTools.size > 0 : this.phase !== 'model_requesting') return;
+      const waitedMs = Date.now() - (this.phase === null ? this.lastVisible : this.heard);
+      if (waitedMs < stallMs) return;
       stalled = true;
+      stallInfo = { step: this.step ?? 'session/prompt', waitedMs, timeoutMs: stallMs, agentLabel: this.spec.label };
+      this.opts.onStall?.(stallInfo);
       void this.cancel();
       /* one that does not stop when asked is left: the chat is not kept waiting on it */
-      setTimeout(() => giveUp(stallError(this.spec.label, stallMs)), 10_000).unref?.();
+      graceTimer = setTimeout(() => giveUp(stallError(this.spec.label, stallMs, stallInfo)), 10_000);
+      graceTimer.unref?.();
     }, Math.min(15_000, Math.max(50, stallMs / 4)));
-    watch.unref?.();
-    const asking = this.conn.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
+    watch?.unref?.();
+    const asking = this.conn.agent.request(acpSdk().methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
       .catch(async (e) => {
         /* the app's own agent: a service with no balance left is said the same for every service, with its page */
         const own = this.opts.harness?.models?.find((m) => m.id === this.modelNow) ?? this.opts.harness?.models?.[0];
@@ -1852,10 +1893,12 @@ export class AgentSession {
         if (said.code === 'sign-in') noteSignedOut(this.opts.agent);
         throw await this.explain(said);
       });
-    const r = await Promise.race([asking, gaveUp]).finally(() => clearInterval(watch));
+    const r = await Promise.race([asking, gaveUp])
+      .catch((e) => { if (stalled) throw stallError(this.spec.label, stallMs, stallInfo); throw e; })
+      .finally(() => { clearInterval(watch); clearTimeout(graceTimer); this.activeTools = null; });
     /* it has what it was told now, unless it compacted its conversation meanwhile: then all again with the next */
     this.keepTold(this.compacted ? null : said?.told ?? this.wasTold);
-    if (stalled && r.stopReason === 'cancelled') throw stallError(this.spec.label, stallMs);
+    if (stalled && r.stopReason === 'cancelled') throw stallError(this.spec.label, stallMs, stallInfo);
     if (this.refused) throw codexRefusal(this.refused, this.cli?.path);
     /* a turn the agent gave up on with its reason beside it, not in its reply (CodeBuddy: a network error): said as
        the turn's error, or the chat would show an empty reply */
@@ -1882,14 +1925,14 @@ export class AgentSession {
 
   /** Stop this turn (it ends with stopReason 'cancelled'). */
   async cancel() {
-    if (this.sessionId) await this.conn.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
+    if (this.sessionId) await this.conn.agent.notify(acpSdk().methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
   }
 
   /** An option the adapter reports in configOptions: the model, the reasoning effort, the mode. */
   async setConfigOption(configId, value) {
     if (this.legacy && configId === 'mode') return this.setMode(value);
     if (this.legacy && configId === 'model') return this.conn.agent.request('session/set_model', { sessionId: this.sessionId, modelId: value });
-    const r = await this.conn.agent.request(acp.methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId, value }).catch((e) => { throw errorCause(e); });
+    const r = await this.conn.agent.request(acpSdk().methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId, value }).catch((e) => { throw errorCause(e); });
     this.noteModel(r?.configOptions);
     return r?.configOptions ? { ...r, configOptions: distinctOptions(r.configOptions) } : r;
   }
@@ -1901,7 +1944,7 @@ export class AgentSession {
   }
 
   async setMode(modeId) {
-    return this.conn.agent.request(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
+    return this.conn.agent.request(acpSdk().methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
   }
 
   /** Resolves once its process has ended (after `close`), or `ms` later. */
@@ -1926,7 +1969,7 @@ export class AgentSession {
     if (!id || now) return end();
     this.sessionId = null;
     const waited = new Promise((done) => { setTimeout(done, FORGET_MS).unref?.(); });
-    void Promise.race([this.conn.agent.request(acp.methods.agent.session.delete, { sessionId: id }).catch(() => {}), waited]).finally(end);
+    void Promise.race([this.conn.agent.request(acpSdk().methods.agent.session.delete, { sessionId: id }).catch(() => {}), waited]).finally(end);
   }
 }
 

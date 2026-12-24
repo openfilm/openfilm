@@ -1,11 +1,17 @@
 /**
- * The desktop sidebar: a search at its top; its pages (the projects, the Community, the library), each shown right of
- * it in place of the chat and the editor (shell/top-bar); pinned conversations, then the person's projects and their
+ * The desktop sidebar: the app's two modes at its top (AppModeSwitch); its first place, where a film is
+ * begun (in Chat, New project: Chat's home; in Studio, a new conversation), and its two pages, the Community and the
+ * Library, each shown right of it in place of the chat and the editor (shell/top-bar), the same in both modes (the
+ * search is ⌘K's alone, there: River, 2026-12-16, "cut the search button, keep the shortcut"). The Library unfolds under
+ * its row into its kinds of things (LibraryNavigation; River, 2026-12-22: "click it, and it opens under it"), all of it, and
+ * moves what is below down: under the places, which stay, the sidebar scrolls as one. Below them
+ * are the rest: pinned conversations, then the person's projects and their
  * other conversations; a share on its way (PublishingNotice), a remix's download minimized (RemixingNotice), a disk short
  * of room (StorageNotice) and the app's update
  * above the account at its foot.
  *
- * Under Projects, a project's row is its folder (open while its conversations show, shut, a line across it, while they
+ * Projects' heading leads to the page of them all (All, which closes it again) and, in Studio, begins one (+); it is
+ * always in sight, at the foot while the Library's list is long. Under it, a project's row is its folder (open while its conversations show, shut, a line across it, while they
  * are folded; pointed at it stays a folder) and its name; a click on it folds or unfolds its conversations, listed under it in line with its
  * name, a gap between one project and the next, and pointed at, More (rename, show its folder, take it off this list: the
  * sidebar's only, the projects list keeps it, and opening it again brings it back here) and New
@@ -21,23 +27,26 @@
  * way into it. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
-import { frameQueue } from '@/lib/frame-queue';
-import { Archive, ChevronDown, FolderClosed, FolderOpen, Folders, LibraryBig, MoreHorizontal, Pencil, Plus, Search, X } from 'lucide-react';
+import { Archive, ChevronDown, FolderClosed, FolderOpen, MoreHorizontal, Pencil, Plus, Search, SquarePen, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
+import { useAppMode } from '@/lib/app-mode';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { onProjectRenamed } from '@/lib/projects-page';
 import { warmCommunityMedia } from '@/lib/project-sources';
 import { renameProjectError } from '@/lib/rename-error';
-import { inOrder, moveInList, useCollapsedSidebarSections, useOpenProjects, useSidebarOrder } from '@/lib/sidebar-state';
+import { inOrder, moveInList, useCollapsedSidebarSections, useOpenProjects, useSharedScroll, useSidebarOrder } from '@/lib/sidebar-state';
+import { AppModeSwitch } from './AppModeSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
+import { LibraryHub, LibraryList } from './LibraryNavigation';
 import { useHostTabs } from './ProjectCard';
 import { PublishingNotice } from './PublishingNotice';
 import { RemixingNotice } from './RemixingNotice';
 import { StorageNotice } from './StorageNotice';
+import { Unfold } from './Unfold';
 import { UpdateNotice } from './UpdateNotice';
 import styles from './DesktopNavigation.module.css';
 
@@ -45,12 +54,10 @@ type OpenChat = (project: string, session: string | null) => void;
 /** A page the sidebar shows right of it, in place of the chat and the editor. */
 /** `profile`: the person's own Community profile (from the account menu); `studio`: their creator studio (its dashboard,
     works, comments, followers); none of the sidebar's places lit for either */
-/** `chats`: a project's archived conversations (ArchivedChats), from its More */
-export type SidePage = 'projects' | 'community' | 'library' | 'profile' | 'studio' | 'chats';
+/** `chats`: a project's archived conversations (ArchivedChats), from its More; `home`: Chat's home, where a film is begun (ChatHome) */
+export type SidePage = 'home' | 'projects' | 'community' | 'library' | 'profile' | 'studio' | 'chats';
 /* `owner`: the line it is of (kept lit, its … pressed, while it is open) */
 type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
-/** the search's key, as the system writes it */
-export const SEARCH_KEY = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 /** the New chat row of a project with no conversation listed: a new one there */
 const NEW_CHAT = 'new-chat';
 /** where the tree is scrolled, the same in every tab's page (each draws its own sidebar): going to another project never
@@ -107,7 +114,7 @@ function InlineName({ value, label, onDone, onCancel }: { value: string; label: 
     }} />;
 }
 
-/* under the …, as the Claude app's: 6 px below the button, a hair below its line, its right edge on the button's */
+/* under the …: 6 px below the button, a hair below its line, its right edge on the button's */
 const menuAt = (button: HTMLElement, items: ContextMenuEntry[], owner: string): Menu => {
   const box = button.getBoundingClientRect();
   return { x: box.right, y: box.bottom + 6, items, owner };
@@ -120,7 +127,18 @@ type Edge = 'before' | 'after';
 type Drag = { kind: 'project'; id: string } | { kind: 'chat'; projectId: string; sessionId: string; pinned: boolean };
 /** where it would land: in `zone` (`projects`, `pinned`, or `chats:` and a project), before or after `key` (null: its top) */
 type Drop = { zone: string; key: string | null; edge: Edge };
+type DropIndicator = Drop | { zone: 'timeline'; key: string; edge?: never };
 const DRAG_TYPE = 'application/x-openfilm-sidebar';
+const TIMELINE_TYPE = 'application/x-openfilm-timeline-copy';
+type TimelineSource = { projectId: string; folder: string };
+function timelineSource(data: DataTransfer | null): TimelineSource | null {
+  if (!data?.types.includes(TIMELINE_TYPE) || data.types.includes('Files')) return null;
+  try {
+    const source = JSON.parse(data.getData(TIMELINE_TYPE));
+    return typeof source?.projectId === 'string' && source.projectId && typeof source.folder === 'string'
+      ? { projectId: source.projectId, folder: source.folder } : null;
+  } catch { return null; }
+}
 /** a pinned conversation's place among the pinned: its project's and its own */
 const pinKey = (projectId: string, sessionId: string) => `${projectId}\n${sessionId}`;
 /** the upper half of `element`: before it; the lower: after */
@@ -226,9 +244,11 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
       ? <InlineName value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(false)}
           onDone={name => { setRenaming(false); change({ title: name }); }} />
       : <button type="button" className={styles.session} data-navigation-session={session.id} data-unread={session.unread || undefined}
+          data-has-draft={session.hasDraft || undefined}
           aria-current={active ? 'page' : undefined} onClick={() => onOpen(projectId, session.id === NEW_CHAT ? null : session.id)}
           draggable={draggable} onDragStart={draggable ? onDragStart : undefined} onDragEnd={draggable ? onDragEnd : undefined}>
           <span>{title}</span>
+          {session.hasDraft && <span className={styles.draftBadge}>{t('desktopNavigation.draft')}</span>}
         </button>}
     {light && !renaming && <span className={styles.light} data-light={light} role="img"
       aria-label={t(light === 'running' ? 'desktopNavigation.stateRunning' : light === 'waiting' ? 'desktopNavigation.stateWaiting' : 'desktopNavigation.stateDone')} />}
@@ -245,18 +265,20 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   </div>;
 }
 
-export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchived, onRename, onSearch, footer }: {
+export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewChat, newChatShown = false, onArchived, onRename, footer }: {
   projectId: string;
   onDismiss(): void;
   page: SidePage | null;
   /** show a page (null: back to the project) */
   onPage(page: SidePage | null): void;
+  /** begin a conversation: in the project open, or, with none, in the home's chat (Studio's first place) */
+  onNewChat(): void;
+  /** whether the home's chat is what is shown, its conversation not begun */
+  newChatShown?: boolean;
   /** show a project's archived conversations (its More's Archived) */
   onArchived(projectId: string): void;
   /** rename a project (the one open through its page, so everything showing it hears of it) */
   onRename(projectId: string, name: string): Promise<Project>;
-  /** open the search (a window of its own, over the page) */
-  onSearch(): void;
   footer: React.ReactNode;
 }) {
   const t = useT();
@@ -272,7 +294,23 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const [menu, setMenu] = React.useState<Menu | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [drag, setDrag] = React.useState<Drag | null>(null);
-  const [drop, setDrop] = React.useState<Drop | null>(null);
+  const [drop, setDrop] = React.useState<DropIndicator | null>(null);
+  /* Only a drag that started in this window can ask its editor to copy a timeline. The data is
+     readable after the source sets it at dragstart and again on drop, not during dragover. */
+  const timeline = React.useRef<TimelineSource | null>(null);
+  React.useEffect(() => {
+    const start = (event: DragEvent) => { timeline.current = timelineSource(event.dataTransfer); };
+    const end = () => {
+      timeline.current = null;
+      setDrop(now => now?.zone === 'timeline' ? null : now);
+    };
+    window.addEventListener('dragstart', start);
+    window.addEventListener('dragend', end, true);
+    return () => {
+      window.removeEventListener('dragstart', start);
+      window.removeEventListener('dragend', end, true);
+    };
+  }, []);
   /* what is dragged, known at once (where it may land, what a drop does); `drag` draws it a frame later, once the
      browser has its picture: the row faint, Pinned come to take a conversation. Its end, or another start, makes a late
      one count for nothing */
@@ -285,7 +323,13 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const [expanded, setOpen] = useOpenProjects(projectId);
   const [collapsedSections, setSectionCollapsed] = useCollapsedSidebarSections();
   const pinnedOpen = !collapsedSections.includes('pinned');
-  const projectsOpen = !collapsedSections.includes('projects');
+  /* Searching a folded section opens it only for the search. */
+  const [filter, setFilter] = React.useState<string | null>(null);
+  const [active, setActive] = React.useState(0);
+  const filterButton = React.useRef<HTMLButtonElement>(null);
+  const selected = React.useRef<HTMLDivElement>(null);
+  const searching = filter !== null;
+  const projectsOpen = searching || !collapsedSections.includes('projects');
   const treeId = React.useId();
   const pinnedHeadingId = React.useId();
   const pinnedListId = React.useId();
@@ -320,32 +364,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   React.useEffect(() => { try { localStorage.setItem(LIST_KEY, JSON.stringify(visibleProjects)); } catch { /* shown when read, then */ } }, [visibleProjects]);
   /* the tree scrolled as the other pages' are (SCROLL_KEY): told by the one in front, taken up by the others */
   const tree = React.useRef<HTMLDivElement>(null);
-  React.useLayoutEffect(() => {
-    const el = tree.current;
-    if (!el) return undefined;
-    const take = () => {
-      try {
-        const at = Number(localStorage.getItem(SCROLL_KEY));
-        if (Number.isFinite(at) && Math.abs(el.scrollTop - at) >= 1) el.scrollTop = at;
-      } catch { /* this page's own, then */ }
-    };
-    take();
-    const tell = () => {
-      if (document.visibilityState !== 'visible') return;
-      frameQueue.put(tell, 'paint', () => { try { localStorage.setItem(SCROLL_KEY, String(Math.round(el.scrollTop))); } catch { /* this page's own */ } });
-    };
-    const told = (event: StorageEvent) => { if (event.key === SCROLL_KEY) take(); };
-    const shown = () => { if (document.visibilityState === 'visible') take(); };
-    el.addEventListener('scroll', tell, { passive: true });
-    window.addEventListener('storage', told);
-    document.addEventListener('visibilitychange', shown);
-    return () => {
-      frameQueue.cancel(tell);
-      el.removeEventListener('scroll', tell);
-      window.removeEventListener('storage', told);
-      document.removeEventListener('visibilitychange', shown);
-    };
-  }, []);
+  useSharedScroll(tree, SCROLL_KEY, searching);
   React.useEffect(() => {
     if (!error) return;
     /* a longer one (why a rename was refused, and what to do) stays long enough to be read */
@@ -353,6 +372,36 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     return () => clearTimeout(timer);
   }, [error]);
   const leave = () => onPage(null);
+  /* All: the page of every project, and pressed again it closes, back to the page it was opened over or to the project
+     (River, 2026-12-23: "All can be opened, and closed too"). Studio's window with no project has nothing under that page: a
+     new conversation comes in its place */
+  const under = React.useRef<SidePage | null>(null);
+  const showAll = () => {
+    const back = under.current;
+    under.current = page === 'library' || page === 'community' ? page : null;
+    if (page !== 'projects') onPage('projects');
+    else if (back || inChat || projectId) onPage(back);
+    else onNewChat();
+  };
+  /* The Library's list open above can leave the projects' heading alone in sight, at the foot of the column
+     (.projects): pressed there, it brings the projects up under it, and folds them only where they are seen. True when
+     it brought them. `room`: how much of the column they need under it. */
+  const bringProjects = (room = 8) => {
+    const column = tree.current;
+    const list = document.getElementById(projectListId);
+    if (!column || !list?.offsetHeight) return false;
+    const hidden = list.getBoundingClientRect().top - column.getBoundingClientRect().bottom;
+    if (hidden < -room) return false;
+    list.firstElementChild?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    return true;
+  };
+  /* a search opens where what it finds has room: a list low in the column comes up with it */
+  const filterField = React.useRef<HTMLInputElement>(null);
+  React.useLayoutEffect(() => {
+    if (!searching) return;
+    filterField.current?.focus({ preventScroll: true });
+    bringProjects((tree.current?.clientHeight ?? 0) / 2);
+  }, [searching]);
   const toggle = (id: string) => setOpen(id, !expanded.has(id));
   const openChat: OpenChat = async (project, session) => {
     const asked = { project, session };
@@ -368,7 +417,10 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     }
   };
 
+  const inChat = useAppMode().mode === 'chat';
   const newProject = async () => {
+    /* in Chat a project begins with what is wanted of it: its home */
+    if (inChat) { onPage('home'); return; }
     setCreating(true);
     try {
       const project = await api.newProject(t('project.untitled'));
@@ -400,9 +452,36 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     ...newest.map(project => ({ id: project.id, name: project.name || t('project.untitled'), path: project.path, tab: tabOf.get(project.id) })),
   ];
   const rows = inOrder(baseRows, row => row.id, order.projects);
+  /* Filter after ordering. The other lists (pinned, conversations and the startup cache) keep all their rows. */
+  const needle = filter?.trim().toLocaleLowerCase();
+  const matches = needle ? rows.filter(row => row.name.toLocaleLowerCase().includes(needle) || row.path?.toLocaleLowerCase().includes(needle)) : null;
+  const at = Math.min(active, (matches?.length ?? 0) - 1);
+  const optionId = (index: number) => `${projectListId}-result-${index}`;
+  React.useLayoutEffect(() => { selected.current?.scrollIntoView({ block: 'nearest' }); }, [at, needle]);
+  const closeFilter = () => {
+    setFilter(null);
+    filterButton.current?.focus({ preventScroll: true });
+  };
+  const openMatch = (id: string) => {
+    closeFilter();
+    leave();
+    if (id !== projectId) openProject(id);
+  };
+  const filterKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') {
+      if (filter) setFilter(''); else closeFilter();
+    } else if (event.key === 'Enter') {
+      if (matches?.[at]) openMatch(matches[at].id);
+    } else if (matches?.length && event.key === 'ArrowDown') setActive(Math.min(at + 1, matches.length - 1));
+    else if (matches?.length && event.key === 'ArrowUp') setActive(Math.max(at - 1, 0));
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const chats = useConversationLists(rows.map(row => row.id).sort().join('\n'), shownAgain);
   /* a project's conversations under its heading: neither archived nor pinned, in the order dragged */
-  const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned),
+  const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned && !session.draftOnly),
     session => session.id, order.chats?.[id]);
   const change: SessionChange = async (id, sessionId, edit) => {
     try {
@@ -434,8 +513,32 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     setDrag(null);
     setDrop(null);
   };
-  const aim = (next: Drop | null) =>
+  const aim = (next: DropIndicator | null) =>
     setDrop(now => (now?.zone === next?.zone && now?.key === next?.key && now?.edge === next?.edge ? now : next));
+  /* The sidebar shows the enclosing project, even while the editor shows one of its sub-timelines. */
+  const timelineTarget = (targetId: string) => {
+    if (targetId === projectId || targetId === renaming) return;
+    return {
+      'data-timeline-over': (drop?.zone === 'timeline' && drop.key === targetId) || undefined,
+      onDragOver(event: React.DragEvent<HTMLElement>) {
+        const source = timeline.current;
+        if (!source || source.projectId === targetId || !event.dataTransfer.types.includes(TIMELINE_TYPE)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        aim({ zone: 'timeline', key: targetId });
+      },
+      onDrop(event: React.DragEvent<HTMLElement>) {
+        const source = timeline.current;
+        if (!source) return;
+        timeline.current = null;
+        aim(null);
+        const data = timelineSource(event.dataTransfer);
+        if (data?.projectId !== source.projectId || data.folder !== source.folder || source.projectId === targetId) return;
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent('openfilm:copy-timeline-to', { detail: { ...source, targetId } }));
+      },
+    };
+  };
   /* among the pinned: any conversation (one not pinned is pinned there) */
   const pinnedTarget = (event: React.DragEvent<HTMLElement>): Drop | null => {
     if (dragging.current?.kind !== 'chat') return null;
@@ -499,40 +602,69 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     </button>
   );
   return <section ref={panel} className={styles.panel} data-project-navigator aria-label={t('launcher.projects')}>
-    <button type="button" className={styles.search} data-navigation-search aria-haspopup="dialog" aria-keyshortcuts="Meta+K" onClick={onSearch}>
-      <Search size={15} aria-hidden /><span>{t('desktopNavigation.search')}</span><kbd>{SEARCH_KEY}</kbd>
-    </button>
+    <AppModeSwitch />
     <nav className={styles.places} aria-label={t('desktopNavigation.pages')}>
-      {place('projects', <Folders size={16} aria-hidden />, t('projects.sideProjects'))}
+      {inChat ? place('home', <SquarePen size={16} aria-hidden />, t('projects.newProject'))
+        : <button type="button" className={styles.place} data-navigation-begin aria-current={newChatShown ? 'page' : undefined} onClick={onNewChat}>
+          <SquarePen size={16} aria-hidden />{t('desktopNavigation.newChat')}
+        </button>}
       {place('community', <Community size={16} aria-hidden />, t('assetDrawer.pluginsWindow'))}
-      {place('library', <LibraryBig size={16} aria-hidden />, t('desktopNavigation.library'))}
+      <LibraryHub shown={page === 'library'} onShow={() => onPage('library')} />
     </nav>
-    <div ref={tree} className={styles.tree}
+    <div ref={tree} className={styles.tree} data-navigation-column
       /* over no place a drag can land (or out of the tree): no line */
       onDragOver={event => { if (!event.isDefaultPrevented()) aim(null); }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) aim(null); }}>
+      <LibraryList shown={page === 'library'} onShow={() => onPage('library')} column={tree} />
       {showPinned && <section className={styles.pinnedSection} data-navigation-pinned aria-labelledby={pinnedHeadingId}
         onDragOver={event => dragOver(event, pinnedTarget(event))} onDrop={event => land(event, pinnedTarget(event))}>
         <div className={styles.heading} data-drop-over={(drop?.zone === 'pinned' && drop.key === null) || undefined}>
           <h2 id={pinnedHeadingId}><SectionDisclosure label={t('desktopNavigation.pinned')} expanded={pinnedOpen} controls={pinnedListId}
             onToggle={() => setSectionCollapsed('pinned', pinnedOpen)} /></h2>
         </div>
-        <div id={pinnedListId} hidden={!pinnedOpen}>
+        <Unfold id={pinnedListId} open={pinnedOpen}>
           {pinned.map(({ id, session }) => conversationRow(id, session, 'pinned', pinKey(id, session.id)))}
-        </div>
+        </Unfold>
       </section>}
-      <div className={styles.heading} onDragOver={() => {
+      <div className={`${styles.heading} ${styles.projects}`} onDragOver={() => {
         /* a pinned conversation taken back to its project: the projects open to take it */
         if (!projectsOpen && dragging.current?.kind === 'chat' && dragging.current.pinned) setSectionCollapsed('projects', false);
       }}>
         <h2><SectionDisclosure label={t('projects.sideProjects')} expanded={projectsOpen} controls={projectListId}
-          onToggle={() => setSectionCollapsed('projects', projectsOpen)} /></h2>
-        <button type="button" className={styles.headingAction} data-navigation-new-project disabled={creating}
-          aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={newProject}><Plus size={15} aria-hidden /></button>
+          onToggle={() => {
+            if (projectsOpen && bringProjects()) return;
+            setFilter(null);
+            setSectionCollapsed('projects', projectsOpen);
+          }} /></h2>
+        {/* in Chat the sidebar's first place is New project */}
+        {!inChat && <button type="button" className={styles.headingAction} data-navigation-new-project disabled={creating}
+          aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={newProject}><Plus size={15} aria-hidden /></button>}
+        <button type="button" ref={filterButton} className={styles.headingAction} data-navigation-project-search
+          aria-expanded={searching} aria-controls={projectListId} aria-label={t(searching ? 'searchPalette.close' : 'desktopNavigation.searchProjects')}
+          title={t(searching ? 'searchPalette.close' : 'desktopNavigation.searchProjects')} onClick={() => setFilter(searching ? null : '')}>
+          {searching ? <X size={14} aria-hidden /> : <Search size={14} aria-hidden />}
+        </button>
+        <button type="button" className={styles.headingAll} data-navigation-page="projects" aria-current={page === 'projects' ? 'page' : undefined}
+          title={t('projects.listTitle')} onClick={showAll}>{t('desktopNavigation.libShowAll')}</button>
       </div>
-      <div id={projectListId} hidden={!projectsOpen}>
+      <Unfold id={projectListId} open={projectsOpen} onOpened={() => { bringProjects(); }} className={searching ? styles.searching : undefined}>
+        {searching && <input ref={filterField} type="search" className={styles.filter} value={filter} role="combobox" aria-autocomplete="list"
+          aria-label={t('desktopNavigation.searchProjects')} placeholder={t('desktopNavigation.searchProjects')}
+          aria-expanded={Boolean(matches)} aria-controls={matches ? `${projectListId}-results` : undefined}
+          aria-activedescendant={at >= 0 ? optionId(at) : undefined}
+          onChange={event => { setFilter(event.target.value); setActive(0); }} onKeyDown={filterKey} />}
         {failed && <p className={styles.notice} role="status">{t('projects.loadFailed')}</p>}
-        {rows.map(({ id, name, path, tab }) => {
+        {matches && !matches.length && !failed && <p className={styles.notice} role="status">{t('library.noMatches')}</p>}
+        {matches ? <div id={`${projectListId}-results`} role="listbox" aria-label={t('desktopNavigation.searchProjects')}>
+          {matches.map(({ id, name, path }, index) => (
+            <div key={id} ref={index === at ? selected : undefined} id={optionId(index)} role="option" aria-selected={index === at} {...timelineTarget(id)}
+              className={styles.match} title={path || name} onMouseDown={event => event.preventDefault()} onClick={() => openMatch(id)}>
+              <FolderClosed size={16} aria-hidden />
+              <div><span>{name}</span>{path && <small><bdi>{path}</bdi></small>}</div>
+              {index === at && <span aria-hidden>↵</span>}
+            </div>
+          ))}
+        </div> : rows.map(({ id, name, path, tab }) => {
           const peers = locations.get(name)!;
           let location: string | undefined;
           if (peers.length > 1) {
@@ -546,8 +678,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
           const list = chats.list(id);
           const all = list?.sessions ?? [];
           const listed = listedOf(id);
-          /* A draft is listed while it is shown. A project without any conversations has its own entry for starting one. */
-          const draft = current && !page && list?.current && !all.some(session => session.id === list.current) ? list.current
+          /* Only synthesize a blank row until the current chat has a draft or history of its own. */
+          const blank = current && !page && list?.current && !all.some(session => session.id === list.current) ? list.current
             : list && !all.some(session => !session.archived) ? NEW_CHAT : null;
           const childrenId = `${treeId}-${encodeURIComponent(id)}`;
           const zone = `chats:${id}`;
@@ -567,7 +699,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
           return <div key={id} className={styles.group} data-navigation-project-group={id} data-dragging={moving || undefined}
             data-drop-edge={drop?.zone === 'projects' && drop.key === id && !moving ? drop.edge : undefined}
             onDragOver={event => dragOver(event, projectTarget(event, id))} onDrop={event => land(event, projectTarget(event, id))}>
-            <div className={styles.projectRow} data-project-tab={tab?.id}
+            <div className={styles.projectRow} data-project-tab={tab?.id} {...timelineTarget(id)}
               data-drop-over={(drop?.zone === zone && drop.key === null) || undefined}
               data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
               onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items, owner: `project:${id}` }); }}>
@@ -591,14 +723,15 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
                   onClick={() => openChat(id, null)}><Plus size={15} aria-hidden /></button>
               </span>}
             </div>
-            {isExpanded && <div id={childrenId}>
+            <Unfold id={childrenId} open={isExpanded}>
               {list === null && <p role="status" className={styles.notice}>{t('desktopNavigation.loadChatsFailed')}</p>}
-              {draft && conversationRow(id, { id: draft, title: '' }, zone)}
+              {blank && conversationRow(id, { id: blank, title: '' }, zone)}
+              {all.filter(session => session.draftOnly).map(session => conversationRow(id, session, zone))}
               {listed.map(session => conversationRow(id, session, zone, session.id))}
-            </div>}
+            </Unfold>
           </div>;
         })}
-      </div>
+      </Unfold>
     </div>
     {error && <p role="status" className={styles.notice}>{error}</p>}
     <PublishingNotice />

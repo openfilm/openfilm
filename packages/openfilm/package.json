@@ -35,6 +35,7 @@
     "./user-config": "./src/user-config.mjs",
     "./skills": "./src/skills.mjs",
     "./skills-cli": "./src/skills-cli.mjs",
+    "./repository-network": "./studio/server/repository-network.mjs",
     "./system-prompt": "./src/system-prompt.mjs",
     "./studio": "./studio/ui/src/studio/model.ts",
     "./server": "./studio/server/server.mjs",
@@ -52,6 +53,7 @@
     "./kernel/webvtt": "./src/webvtt.mjs",
     "./kernel/color/page-grade": "./src/color/page-grade.mjs",
     "./kernel/encoders": "./src/encoders.mjs",
+    "./kernel/ffprobe-json": "./src/ffprobe-json.mjs",
     "./kernel/video-index": "./src/video-index.mjs",
     "./kernel/hevc-index": "./src/hevc-index.mjs",
     "./kernel/native-preview": "./src/native-preview/openfilm-preview.exe",
@@ -64,6 +66,8 @@
     "./kernel/media-links": "./src/media-links.mjs",
     "./kernel/media-tools": "./src/media-tools.mjs",
     "./kernel/project-folder": "./src/project-folder.mjs",
+    "./kernel/brands": "./src/brands.mjs",
+    "./kernel/roles": "./src/roles.mjs",
     "./kernel/seekable": "./src/seekable.mjs",
     "./kernel/server/atomic": "./studio/server/atomic.mjs",
     "./kernel/server/clone": "./studio/server/clone.mjs",
@@ -98,6 +102,7 @@
     "./kernel/server/examples": "./studio/server/examples.mjs",
     "./kernel/server/fetch-hosted": "./studio/server/fetch-hosted.mjs",
     "./kernel/server/providers/openfilm": "./studio/server/providers/openfilm.mjs",
+    "./testing/actions": "./src/actions.mjs",
     "./testing/fake-community": "./studio/fake-community.mjs",
     "./testing/show-workbench": "./studio/show-workbench.mjs",
     "./package.json": "./package.json"
@@ -137,6 +142,7 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.2.2",
+    "@shiguredo/rnnoise-wasm": "2025.1.5",
     "onnxruntime-web": "1.31.1",
     "playwright-core": "1.64.1"
   },

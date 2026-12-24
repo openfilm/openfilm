@@ -24,11 +24,12 @@ function harness(pathname = '/projects/a') {
     platform: 'linux',
     hello: async () => ({ chatOpen: true, chatWidth: 420, chatMin: 340, studioMin: 640, fullScreen: false }),
     agents: {}, localAgents: {}, chat: {}, skills: {},
+    onPausePreview() {}, previewResumed() {},
     conversations: { onSelect() {}, onEdit() {} },
     setTheme() {}, setLanguage() {}, onFullScreen() {}, onToggleChat() {}, zoomFactor: () => 1, zoomed() {},
   };
   const context = vm.createContext({
-    window: { openfilmNative: native },
+    window: { openfilmNative: native, addEventListener: (name, listener) => events.set(name, listener) },
     location,
     history: Object.fromEntries(['pushState', 'replaceState'].map((method) => [method, (_state, _title, url) => { location.pathname = url; }])),
     document: { documentElement: element(), getElementById: () => column, createElement: element, head: { append() {} } },
@@ -76,6 +77,19 @@ async function opened(h) {
   h.requests[0].respond({ projects: [project()] });
   await h.bridge.hello();
 }
+
+test('a sidebar click while local drafts load opens the requested draft once and only in its project', async () => {
+  const h = harness();
+  await opened(h);
+  const selected = [];
+  const select = (id, message) => selected.push([id, message]);
+  await h.host.conversations.open('a', 'unsent');
+  h.bridge.onSelectConversation('other', select)();
+  assert.deepEqual(selected, []);
+  h.bridge.onSelectConversation('a', select)();
+  h.bridge.onSelectConversation('a', select)();
+  assert.deepEqual(selected, [['unsent', undefined]]);
+});
 
 test('the conversation is docked at the window edge below the project titlebar', async () => {
   const h = harness();
@@ -336,4 +350,10 @@ test('a page opened on a timeline (reloaded there, the app reopened on it): the 
   /* its events again (a reconnect): it stays the project's */
   h.sockets[0].emit({ type: 'project', project: vertical });
   assert.equal(h.changed.at(-1).id, 'a');
+  /* Even if the rename was missed, the reconnected timeline belongs to the same chat. */
+  h.reconnect();
+  const parent = project('Renamed');
+  h.sockets.at(-1).emit({ type: 'project', parent, project: { ...vertical, path: parent.path + '/timelines/Vertical' } });
+  assert.deepEqual(h.changed.at(-1), shown(parent));
+  assert.equal(h.bridge.shownPart(), 'timelines/Vertical/');
 });

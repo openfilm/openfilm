@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "happyscribe",
+  "description": "Transcripts from HappyScribe: the agent transcribes your recordings, finds and corrects lines, and brings back the text or subtitles.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/happyscribe",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 152,
+      "icon": "plug",
+      "title": {
+        "en": "HappyScribe",
+        "zh-CN": "HappyScribe",
+        "ja": "HappyScribe",
+        "ko": "HappyScribe",
+        "es": "HappyScribe"
+      },
+      "summary": {
+        "en": "Transcripts from HappyScribe: the agent transcribes your recordings, finds and corrects lines, and brings back the text or subtitles.",
+        "zh-CN": "用 HappyScribe 转写：智能体把录音录像转成文字，查找、改正句子，再把文稿或字幕拿回来。",
+        "ja": "HappyScribe で文字起こし：録音や動画を文字にし、言葉を探して直し、原稿や字幕を持ち帰ります。",
+        "ko": "HappyScribe로 받아쓰기: 녹음과 영상을 글로 옮기고, 문장을 찾아 고친 뒤 대본이나 자막을 가져옵니다.",
+        "es": "Transcripciones de HappyScribe: el agente transcribe tus grabaciones, busca y corrige frases y trae el texto o los subtítulos."
+      },
+      "details": {
+        "en": "When to use it: your transcripts are in HappyScribe, or you want its transcription for a long recording. Transcribing uses your plan's minutes.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Transcribe this interview and mark who says what\". The agent asks you before it uses minutes or changes anything in HappyScribe.",
+        "zh-CN": "什么时候用：你的文字稿放在 HappyScribe，或者有一段长录音想交给它转写。转写用你套餐里的分钟数。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段采访转成文字，标出每个人说的话」。用掉分钟数或改动 HappyScribe 里的东西前，智能体会先问你。",
+        "ja": "使うとき：文字起こしを HappyScribe に置いている、または長い録音を任せたいとき。文字起こしにはプランの分数を使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このインタビューを文字に起こして、誰の発言か分かるようにして」。分数を使う前や HappyScribe の中を変える前には確認されます。",
+        "ko": "언제: 대본을 HappyScribe에 두고 있거나 긴 녹음을 맡기고 싶을 때. 받아쓰기에는 요금제의 시간이 듭니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 인터뷰를 받아쓰고 누가 말했는지 표시해 줘\". 시간을 쓰거나 HappyScribe의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes tus transcripciones en HappyScribe o quieres que transcriba una grabación larga. Transcribir gasta los minutos de tu plan.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Transcribe esta entrevista e indica quién dice cada cosa». El agente te pregunta antes de gastar minutos o cambiar algo en HappyScribe."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这段采访转成文字，标出每个人说的话",
+            "does": "上传、转写，把带说话人的文稿给你。"
+          },
+          {
+            "say": "上周那场采访的字幕，导出成 SRT",
+            "does": "找到那份文稿，导出字幕文件。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Transcribe this interview and mark who says what",
+            "does": "Uploads and transcribes it, and gives you the text with the speakers."
+          },
+          {
+            "say": "Export last week's interview as SRT subtitles",
+            "does": "Finds the transcript and exports the subtitle file."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このインタビューを文字に起こして、誰の発言か分かるようにして",
+            "does": "アップロードして文字にし、話者付きの原稿を渡します。"
+          },
+          {
+            "say": "先週のインタビューの字幕を SRT で書き出して",
+            "does": "文字起こしを見つけ、字幕ファイルを書き出します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 인터뷰를 받아쓰고 누가 말했는지 표시해 줘",
+            "does": "올려서 받아쓰고, 화자가 표시된 대본을 줍니다."
+          },
+          {
+            "say": "지난주 인터뷰 자막을 SRT로 내보내 줘",
+            "does": "대본을 찾아 자막 파일로 내보냅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Transcribe esta entrevista e indica quién dice cada cosa",
+            "does": "La sube, la transcribe y te da el texto con los hablantes."
+          },
+          {
+            "say": "Exporta los subtítulos de la entrevista de la semana pasada en SRT",
+            "does": "Encuentra la transcripción y exporta el archivo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "captions",
+              "title": "转写",
+              "text": "录音录像变成文字。"
+            },
+            {
+              "icon": "search",
+              "title": "找一句话",
+              "text": "在所有文稿里搜。"
+            },
+            {
+              "icon": "pen",
+              "title": "改正",
+              "text": "改错字，改说话人的名字。"
+            },
+            {
+              "icon": "open",
+              "title": "导出字幕",
+              "text": "SRT、VTT 等格式。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "captions",
+              "title": "Transcription",
+              "text": "Recordings become text."
+            },
+            {
+              "icon": "search",
+              "title": "Find a line",
+              "text": "Across all your transcripts."
+            },
+            {
+              "icon": "pen",
+              "title": "Corrections",
+              "text": "Words and speaker names."
+            },
+            {
+              "icon": "open",
+              "title": "Subtitles out",
+              "text": "SRT, VTT and more."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "captions",
+              "title": "文字起こし",
+              "text": "録音や動画を文字に。"
+            },
+            {
+              "icon": "search",
+              "title": "言葉を探す",
+              "text": "すべての原稿から。"
+            },
+            {
+              "icon": "pen",
+              "title": "直す",
+              "text": "誤字も話者名も。"
+            },
+            {
+              "icon": "open",
+              "title": "字幕の書き出し",
+              "text": "SRT や VTT などで。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "captions",
+              "title": "받아쓰기",
+              "text": "녹음과 영상을 글로."
+            },
+            {
+              "icon": "search",
+              "title": "한 문장 찾기",
+              "text": "모든 대본에서."
+            },
+            {
+              "icon": "pen",
+              "title": "고치기",
+              "text": "오타와 화자 이름을."
+            },
+            {
+              "icon": "open",
+              "title": "자막 내보내기",
+              "text": "SRT, VTT 등으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "captions",
+              "title": "Transcripción",
+              "text": "Tus grabaciones, en texto."
+            },
+            {
+              "icon": "search",
+              "title": "Encontrar una frase",
+              "text": "En todas tus transcripciones."
+            },
+            {
+              "icon": "pen",
+              "title": "Correcciones",
+              "text": "Palabras y nombres."
+            },
+            {
+              "icon": "open",
+              "title": "Subtítulos",
+              "text": "En SRT, VTT y más."
+            }
+          ]
+        }
+      },
+      "about": "transcribes recordings, searches and corrects transcripts and exports text and subtitles in the person's HappyScribe, with their plan's minutes (HappyScribe's own MCP server)",
+      "category": "sound",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "People who work from interviews and long recordings",
+        "zh-CN": "要处理采访和长录音的人",
+        "ja": "インタビューや長い録音を扱う人",
+        "ko": "인터뷰와 긴 녹음을 다루는 사람",
+        "es": "Quienes trabajan con entrevistas y grabaciones largas"
+      },
+      "on": false
+    }
+  }
+}

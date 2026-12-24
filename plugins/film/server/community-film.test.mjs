@@ -9,9 +9,10 @@ import { filmHtml } from '../lib/film-doc.mjs';
 import { cancelShare, shareJob, withdrawSubmission } from 'openfilm/kernel/server/community-share';
 import { HttpError } from 'openfilm/kernel/server/http';
 import { exportedVideos, FILM_LIMITS, filmChapters, filmParts, filmShareable, putRender, readmePictures, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare } from './community-film.mjs';
-import { readExamples } from 'openfilm/kernel/server/examples';
+import { exampleFolder, readExamples } from 'openfilm/kernel/server/examples';
 import { fetchHostedProject, hostedAddress, manifestOf, parseHosted } from 'openfilm/kernel/server/fetch-hosted';
 import { personsSay } from 'openfilm/server';
+import { reviewPreview } from './review-preview.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
@@ -51,6 +52,7 @@ function project(t, { signedIn = true, more = {} } = {}) {
     '.openfilm/chat/a.json': '{"never":"shared"}',
     '.openfilm/logs/x.log': 'never shared',
     '.openfilm/cache/y.bin': 'never shared',
+    '.openfilm/cache/look/checks/session/openfilm_diag_nocap/film.html': 'never shared',
     '.openfilm/id': 'abc',
     ...more,
   };
@@ -538,6 +540,7 @@ test('a listed film changed in its words alone, with no project: only its words 
   /* its words alone: no files, no parts, nothing sent but the request */
   let ended = await done((await startFilmEdit(words, { fetch: cloud.get })).job);
   assert.deepEqual([ended.state, ended.error, ended.submission.state], ['done', undefined, 'reviewing']);
+  assert.equal(await reviewPreview('films/mika/rain-night', 'sub-9', async () => assert.fail()), 'listed');
   assert.deepEqual(seen.asked, { language: 'en', title: 'Rain Night', about: 'Rain on a window, then the street outside.', notes: 'In English now', chapters: [{ title: 'Window', from: 0, to: 20 }], tags: ['rain'], models: ['Claude Opus 5.5'], agreed: true });
   assert.equal(cloud.puts.size, 0);
   assert.deepEqual(cloud.calls.map((c) => c.what), ['POST /v1/community/films/rain-night/edit', 'POST /v1/community/submissions/sub-9/commit']);
@@ -569,6 +572,7 @@ test('taking a submission back asks the service with the account\'s key; an agen
   await assert.rejects(withdrawSubmission('../x', { fetch: cloud.get }), (e) => e.status === 400);
   /* sharing is not the person's own say (personsSay: only their security and their money), where Studio serves it and
      where the film plugin does */
+  assert.equal(personsSay(['plugins', 'film', 'community', 'preview'], 'GET'), true);
   assert.equal(personsSay(['projects', 'p1', 'community', 'share'], 'POST'), false);
   assert.equal(personsSay(['community', 'submissions', 'sub-9', 'withdraw'], 'POST'), false);
   assert.equal(personsSay(['plugins', 'film', 'projects', 'p1', 'community', 'share'], 'POST'), false);
@@ -714,6 +718,75 @@ test('the examples index: a film shared from OpenFilm is one of the examples, un
   assert.equal(readExamples({ version: 1, examples: [{ ...shared, network: 'three.js' }] })[0].network, undefined);
 });
 
+test('video only requires a current export and explicit consent without any project parts', async (t) => {
+  const { root } = project(t);
+  const cloud = service({});
+  const video = (more = {}, render) => startFilmShare(root, request({ videoOnly: true, parts: [], ...more }), { ...how(), render, fetch: cloud.get });
+  for (const invalid of [{ parts: undefined }, { parts: ['edit'] }, { parts: ['media'] }, { videoOnly: 'true', parts: ['edit'] }, { agreed: false }]) {
+    await assert.rejects(video(invalid), (e) => e.status === 400 && e.extra.code === 'invalid');
+  }
+  const missing = await done((await video()).job);
+  assert.equal(missing.code, 'render');
+  const failed = await done((await video({}, async () => { throw new HttpError(422, 'Render failed.', { code: 'render-memory' }); })).job);
+  assert.equal(failed.code, 'render-memory');
+  const file = join(root, 'Rain Night.mp4');
+  writeFileSync(file, 'old export');
+  utimesSync(file, 1000, 1000);
+  const stale = await done((await video({}, async () => {})).job);
+  assert.equal(stale.code, 'render');
+  assert.deepEqual(cloud.calls, []);
+});
+
+test('video only publishes playback and poster without the edit, even when the service refuses or requests other files', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {
+  const { root, files } = project(t, { more: {
+    'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'private', src: '../../宋体-山水有弧度.html', time: [0, 3] }] }] }),
+    '.openfilm/community.json': JSON.stringify({ owner: 'mika', name: 'other-film', project: 'abc' }),
+  } });
+  const route = 'POST /v1/community/films/video';
+  const commit = 'POST /v1/community/submissions/sub-9/commit';
+  const file = join(root, 'Rain Night.mp4');
+  let renders = 0;
+  const video = async (fetch) => done((await startFilmShare(root, request({ videoOnly: true, parts: [] }), {
+    ...how(), fetch,
+    check: async () => assert.fail('a playback does not need the missing HTML page'),
+    render: async () => {
+      renders++;
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-c:v', 'libx264', file]);
+    },
+  })).job);
+  const cloud = service({
+    [route]: ({ body }) => ({
+      submission: submission('uploading'),
+      uploads: [body.poster, ...body.playback.files].map(({ sha256, bytes }) => ({
+        sha256, url: 'https://storage.test/' + sha256, headers: { 'content-length': String(bytes) },
+      })),
+    }),
+    [commit]: { submission: submission('reviewing') },
+  });
+  const sent = await video(cloud.get);
+  assert.deepEqual([sent.state, sent.error], ['done', undefined]);
+  assert.deepEqual(cloud.calls.map((c) => c.what), [route, commit]);
+  const { playback, ...body } = cloud.calls[0].body;
+  const { parts: _parts, ...words } = request();
+  assert.deepEqual(body, { ...words, videoOnly: true, durationMs: 3000, multipart: true, poster: { bytes: JPEG.length, sha256: sha(JPEG) } });
+  assert.equal(playback.master, 'master.m3u8');
+  assert.deepEqual(new Set(cloud.puts.keys()), new Set([sha(JPEG), ...playback.files.map((f) => f.sha256)]));
+  assert.equal((await sharedFilmOf(root)).name, 'other-film');
+  for (const status of [404, 405, 501, 409]) {
+    const unsupported = service({ [route]: Response.json({ error: 'in_progress' }, { status }) });
+    const refused = await video(unsupported.get);
+    assert.equal(refused.code, status === 409 ? 'in_progress' : 'video-unavailable');
+    assert.deepEqual(unsupported.calls.map((c) => c.what), [route]);
+    assert.equal(unsupported.puts.size, 0);
+  }
+  for (const source of [files['film.html'], files['assets/clip.mp4'], readFileSync(file)]) {
+    const extra = service({ [route]: { submission: submission('uploading'), uploads: [{ sha256: sha(source), url: 'https://storage.test/private', headers: {} }] } });
+    assert.equal((await video(extra.get)).state, 'failed');
+    assert.equal(extra.puts.size, 0);
+  }
+  assert.equal(renders, 1, 'the current render is reused');
+});
+
 test('with its render, a film is shared with what it is played from (made here once), its render said, large files in parts', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {
   const { root } = project(t);
   /* its render: `<folder>.mp4` beside film.html, three seconds with sound */
@@ -748,6 +821,15 @@ test('with its render, a film is shared with what it is played from (made here o
   assert.deepEqual([ended.state, ended.error], ['done', undefined]);
   assert.equal(seen.asked.render, 'Rain Night.mp4');
   assert.equal(seen.asked.multipart, true);
+  const preview = (id = 'sub-9') => reviewPreview('films/mika/rain-night', id, async (project) => {
+    assert.equal(project, 'abc');
+    return { path: root };
+  });
+  assert.deepEqual(await preview(), { project: 'abc', name: 'Rain Night.mp4', sha256: sha(readFileSync(render)) });
+  assert.equal(await preview('sub-8'), null);
+  process.env.OPENFILM_API_KEY = 'ofk_another_key';
+  assert.equal(await preview(), null);
+  process.env.OPENFILM_API_KEY = 'ofk_test_key';
   const played = seen.asked.playback;
   assert.deepEqual([played.master, played.preview, played.frames.path, played.frames.columns], ['master.m3u8', 'preview.mp4', 'frames.jpg', 10]);
   /* a 360p render comes in 360p alone */
@@ -761,6 +843,10 @@ test('with its render, a film is shared with what it is played from (made here o
   /* what it is played from is kept in Studio's folder of the project, never one of its files */
   assert.ok(!seen.asked.files.some((f) => f.path.startsWith('.openfilm/community/')));
   assert.ok(existsSync(join(root, '.openfilm', 'community', 'playback')));
+  writeFileSync(render, 'a newer export');
+  assert.equal(await preview(), null);
+  rmSync(render);
+  assert.equal(await preview(), null);
 });
 
 test('a film with caption tracks is played as its render is: the video alone, no subtitles beside it', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {
@@ -901,10 +987,14 @@ test('a film whose render is larger than the Community takes is shared with it m
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
     '-c:v', 'libx264', '-x264-params', 'nal-hrd=cbr:force-cfr=1', '-b:v', '20M', '-minrate', '20M', '-maxrate', '20M', '-bufsize', '10M', '-c:a', 'aac', '-shortest', render]);
   const own = readFileSync(render);
-  /* what a render may be, made small enough for a test's render to be more */
+  /* a render goes as it is up to 4 GiB (River, 2026-12-19), its other files up to 4 GiB in all */
+  assert.deepEqual([FILM_LIMITS.renderBytes, FILM_LIMITS.bytes, FILM_LIMITS.fileBytes], [4096 * 1024 * 1024, 4096 * 1024 * 1024, 4096 * 1024 * 1024]);
+  /* what a render may be, made small enough for a test's render to be more; and more than one other file may be: still
+     its render, never left out as too large */
   const limits = { ...FILM_LIMITS };
   t.after(() => Object.assign(FILM_LIMITS, limits));
   FILM_LIMITS.renderBytes = 3 * 1024 * 1024;
+  FILM_LIMITS.fileBytes = 3 * 1024 * 1024;
   assert.ok(own.length > FILM_LIMITS.renderBytes);
   /* not a problem before it goes: it is made smaller as it does */
   assert.equal((await filmShareable(root)).problem, undefined);
@@ -916,6 +1006,8 @@ test('a film whose render is larger than the Community takes is shared with it m
   const sent = seen.asked.files.find((f) => f.path === 'Rain Night.mp4');
   assert.ok(sent.bytes <= FILM_LIMITS.renderBytes, `sent ${sent.bytes}`);
   assert.notEqual(sent.sha256, sha(own));
+  const local = await reviewPreview('films/mika/rain-night', 'sub-9', async () => ({ path: root }));
+  assert.equal(local?.sha256, sha(own), 'preview uses the original export when the upload was compressed');
   assert.equal(cloud.puts.get(sent.sha256).length, sent.bytes, 'what went up is the smaller one');
   assert.ok(readFileSync(render).equals(own), 'the project\'s own render is left as it is');
   assert.ok(!seen.asked.files.some((f) => f.path.startsWith('.openfilm/community/')));
@@ -923,4 +1015,26 @@ test('a film whose render is larger than the Community takes is shared with it m
   FILM_LIMITS.bytes = 4000;
   const over = await filmShareable(root);
   assert.deepEqual([over.problem, over.file], ['too-big', 'assets/clip.mp4']);
+});
+
+test('a finished film is playable with no project, even if an older project is still cached locally', async (t) => {
+  const { dir } = project(t);
+  const playback = { master: 'https://storage.test/play/master.m3u8', preview: 'https://storage.test/play/preview.mp4' };
+  const film = { name: 'rain-night', owner: 'mika', via: 'openfilm', title: 'Rain', videoOnly: true, playback, readme: { text: 'no project' } };
+  const index = { examples: [film, { ...film, playback: null }, { ...film, videoOnly: false },
+    { ...film, hosted: { manifest: 'a'.repeat(64), parts: ['edit'] } }, { ...film, playback: { master: 'file:///local.m3u8' } }] };
+  const films = readExamples(index);
+  assert.equal(films.length, 1);
+  const [only] = films;
+  assert.equal(only.videoOnly, true);
+  assert.equal(only.url, '');
+  assert.deepEqual(only.playback, playback);
+  assert.equal(only.contents, undefined);
+  assert.equal(only.readme, undefined);
+  const source = join(dir, 'index.json');
+  writeFileSync(source, JSON.stringify(index));
+  const cache = join(dir, 'cache', 'examples', only.id);
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(join(cache, 'film.html'), 'cached');
+  await assert.rejects(exampleFolder(only.id, { home: dir, source, fetchFolder: () => assert.fail() }), /no shared project/);
 });

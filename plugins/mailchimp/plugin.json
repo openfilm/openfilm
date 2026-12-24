@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mailchimp",
+  "description": "Send your film out by email with Mailchimp: the agent drafts the campaign, puts in a cover that links to the film, and reads the results.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/mailchimp",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 143,
+      "icon": "plug",
+      "title": {
+        "en": "Mailchimp",
+        "zh-CN": "Mailchimp",
+        "ja": "Mailchimp",
+        "ko": "Mailchimp",
+        "es": "Mailchimp"
+      },
+      "summary": {
+        "en": "Send your film out by email with Mailchimp: the agent drafts the campaign, puts in a cover that links to the film, and reads the results.",
+        "zh-CN": "用 Mailchimp 把片子发到邮箱：智能体写好邮件，放上能点开片子的封面图，发完再看效果。",
+        "ja": "Mailchimp で作品をメールで届ける：キャンペーンを下書きし、作品へのリンク付きカバーを入れ、結果も読みます。",
+        "ko": "Mailchimp로 영상을 메일로 알리기: 캠페인을 쓰고, 영상으로 가는 표지 이미지를 넣고, 결과를 읽습니다.",
+        "es": "Envía tu vídeo por correo con Mailchimp: el agente redacta la campaña, pone una portada que enlaza al vídeo y lee los resultados."
+      },
+      "details": {
+        "en": "When to use it: you have a mailing list in Mailchimp and a new film to tell it about.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write our subscribers an email about this new film, with its cover\". Writing and sending are off until you turn them on as you sign in. It can send a test or schedule a campaign, never mail everyone at once; the agent asks you before each change.",
+        "zh-CN": "什么时候用：你在 Mailchimp 里有订阅名单，新片子要告诉大家。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给订阅的人写一封邮件，介绍这条新片子，配上封面」。写入和发送默认是关的，登录时按需要打开。它能发测试邮件、能定时，不会立刻群发；每次改动前智能体都会先问你。",
+        "ja": "使うとき：Mailchimp に配信リストがあり、新しい作品を知らせたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この新しい作品を紹介するメールを、カバー付きで購読者向けに書いて」。書き込みと送信は最初オフで、サインインのときに必要ならオンにします。テスト送信と予約はできますが、その場での一斉送信はしません。変更の前には毎回確認されます。",
+        "ko": "언제: Mailchimp에 구독자 목록이 있고 새 영상을 알리고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"구독자에게 이 새 영상을 소개하는 메일을 표지와 함께 써 줘\". 쓰기와 보내기는 처음에 꺼져 있고, 로그인할 때 필요하면 켭니다. 테스트 발송과 예약은 되지만 바로 전체 발송은 하지 않습니다. 바꾸기 전에는 매번 묻습니다.",
+        "es": "Cuándo: tienes una lista en Mailchimp y un vídeo nuevo que anunciar.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe a nuestros suscriptores un correo sobre este vídeo nuevo, con su portada». Escribir y enviar están desactivados hasta que los actives al iniciar sesión. Puede enviar una prueba o programar, nunca un envío masivo inmediato; el agente te pregunta antes de cada cambio."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给订阅的人写一封邮件，介绍这条新片子，配上封面",
+            "does": "写好标题和正文，封面点开就是片子，先存成草稿给你看。"
+          },
+          {
+            "say": "上一封邮件有多少人点开片子看了？",
+            "does": "读报告，说说打开率和点击。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write our subscribers an email about this new film, with its cover",
+            "does": "Drafts the subject and text, links the cover to the film, and saves it for you to check."
+          },
+          {
+            "say": "How many people clicked through to the film in the last email?",
+            "does": "Reads the report and tells you the opens and clicks."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この新しい作品を紹介するメールを、カバー付きで購読者向けに書いて",
+            "does": "件名と本文を書き、カバーから作品へリンクし、下書きとして見せます。"
+          },
+          {
+            "say": "前回のメールから何人が作品を見に行った？",
+            "does": "レポートを読み、開封とクリックを伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "구독자에게 이 새 영상을 소개하는 메일을 표지와 함께 써 줘",
+            "does": "제목과 본문을 쓰고 표지를 영상으로 연결해, 초안으로 보여 줍니다."
+          },
+          {
+            "say": "지난 메일에서 몇 명이 영상을 눌러 봤어?",
+            "does": "보고서를 읽고 열람과 클릭을 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe a nuestros suscriptores un correo sobre este vídeo nuevo, con su portada",
+            "does": "Redacta el asunto y el texto, enlaza la portada al vídeo y lo guarda para que lo revises."
+          },
+          {
+            "say": "¿Cuánta gente entró a ver el vídeo desde el último correo?",
+            "does": "Lee el informe y te cuenta aperturas y clics."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "写邮件",
+              "text": "标题、正文、封面。"
+            },
+            {
+              "icon": "eye",
+              "title": "先发测试",
+              "text": "自己先收一封看看。"
+            },
+            {
+              "icon": "list",
+              "title": "定时发送",
+              "text": "排好时间再发。"
+            },
+            {
+              "icon": "gauge",
+              "title": "看效果",
+              "text": "打开、点击、退订。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Campaigns",
+              "text": "Subject, text and cover."
+            },
+            {
+              "icon": "eye",
+              "title": "Test first",
+              "text": "Send yourself one to see."
+            },
+            {
+              "icon": "list",
+              "title": "Scheduling",
+              "text": "Set when it goes out."
+            },
+            {
+              "icon": "gauge",
+              "title": "Results",
+              "text": "Opens, clicks, unsubscribes."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "メール作成",
+              "text": "件名、本文、カバー。"
+            },
+            {
+              "icon": "eye",
+              "title": "まずテスト",
+              "text": "自分に送って確かめる。"
+            },
+            {
+              "icon": "list",
+              "title": "予約配信",
+              "text": "送る時間を決める。"
+            },
+            {
+              "icon": "gauge",
+              "title": "結果",
+              "text": "開封、クリック、解除。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "메일 쓰기",
+              "text": "제목, 본문, 표지."
+            },
+            {
+              "icon": "eye",
+              "title": "먼저 테스트",
+              "text": "나에게 보내 확인."
+            },
+            {
+              "icon": "list",
+              "title": "예약 발송",
+              "text": "보낼 시간 정하기."
+            },
+            {
+              "icon": "gauge",
+              "title": "결과",
+              "text": "열람, 클릭, 수신 거부."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Campañas",
+              "text": "Asunto, texto y portada."
+            },
+            {
+              "icon": "eye",
+              "title": "Primero, una prueba",
+              "text": "Envíate una para verla."
+            },
+            {
+              "icon": "list",
+              "title": "Programar",
+              "text": "Decide cuándo sale."
+            },
+            {
+              "icon": "gauge",
+              "title": "Resultados",
+              "text": "Aperturas, clics y bajas."
+            }
+          ]
+        }
+      },
+      "about": "drafts, tests and schedules email campaigns in the person's Mailchimp and reads reports; never sends to a list at once (Mailchimp's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams with a mailing list",
+        "zh-CN": "有邮件订阅名单的创作者和团队",
+        "ja": "メール配信をするクリエイターとチーム",
+        "ko": "메일 구독자가 있는 크리에이터와 팀",
+        "es": "Creadores y equipos con lista de correo"
+      },
+      "on": false
+    }
+  }
+}

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { renameWithRetry } from 'openfilm/kernel/media-tools';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -168,7 +169,7 @@ test('an outside write refreshes the open timeline and preview even when its fir
   await writeFile(join(root, 'card2.html'), card('After'));
   const replacement = join(root, 'film.html.0123456789ab.tmp');
   await writeFile(replacement, film('card2.html'));
-  await rename(replacement, join(root, 'film.html'));
+  await renameWithRetry(replacement, join(root, 'film.html'));
   await page.locator('[data-block-title="card2"]').waitFor({ timeout: 6000 });
   await shown(page, 'card2.html').getByRole('heading', { name: 'After' }).waitFor({ timeout: 6000 });
   assert.ok(reads >= 2, 'a failed read is retried without another change or reopening');
@@ -360,6 +361,28 @@ test('the export tray separates preparation milestones from overall progress and
   await trigger.click();
   await tray.getByText('Preparation 20%', { exact: true }).waitFor();
   assert.equal(await tray.getByRole('progressbar', { name: 'Planning the render' }).getAttribute('aria-valuenow'), '0.6');
+});
+
+test('the export tray explains captured timelines once and only while safe to keep editing (#826)', { timeout: 30_000 }, async (t) => {
+  const video = { kind: 'video', status: 'running', phase: 'rendering', timelineCaptured: true };
+  const audio = { kind: 'audio', status: 'waiting', timelineCaptured: true };
+  let jobs = [video, audio];
+  const { page } = await open(t, 'Export while editing', async ({ page, address }) => {
+    await page.route((url) => url.pathname === `/api/plugins/film${address}/exports` && url.searchParams.get('view') === 'history', (route) =>
+      route.fulfill({ json: { exports: jobs.map((job, i) => ({ id: String(i), at: Date.now(), progress: 0, outputs: [], ...job })) } }));
+  });
+  const tray = page.locator('[data-export-queue]');
+  const check = async (expected, next) => {
+    if (next) { jobs = next; await page.reload(); }
+    await page.locator('[data-export-queue-trigger]').click();
+    await tray.waitFor();
+    assert.equal(await tray.getByText(/You can keep editing.*timeline.*source files/i).count(), expected);
+  };
+  await check(1);
+  await check(1, [audio]);
+  await check(0, [video, { kind: 'project', status: 'waiting' }]);
+  await check(0, [{ ...video, cancelling: true }]);
+  await check(0, [{ ...video, status: 'done' }]);
 });
 
 test('the export tray identifies draft layer processing after frames finish and before media preparation', { timeout: 30_000 }, async (t) => {

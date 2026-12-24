@@ -55,6 +55,7 @@ test('B-frame reorder, variable timestamps and retimes use the film seek offset'
   const first = SEEK_NUDGE_SECONDS >= .000333 ? 33333 : 0;
   assert.deepEqual(samples(.033,1.375),[first,68000,100000,166667,166667,166667]);
   assert.equal(samples(.033333,1.375)[0],33333);
+  assert.equal(samples(.033332,1.375)[0],33333, 'a seek one microsecond before the cut reaches it on every platform');
 });
 
 test('an explicit HDR request cannot silently take the SDR fallback', async () => {

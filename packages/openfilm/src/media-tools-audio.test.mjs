@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { mixGraph } from './media-tools.mjs';
+import { mix, mixGraph } from './media-tools.mjs';
 
 function graph(clips, seconds, platform = 'win32') {
   const saved = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -137,4 +137,54 @@ test('Windows channel probes refill free slots and surface a timeout before sync
     memory.mock.restore();
     syncBuiltinESMExports();
   }
+});
+
+test('AAC recorded on a 10 ms grid stays continuous inside cuts and keeps genuine breaks (#726, #727)', {
+  skip: spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status !== 0,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-aac-clock-'));
+  const run = args => execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-y', ...args], { windowsHide: true, maxBuffer: 4 << 20 });
+  try {
+    const source = join(dir, 'original.m4a');
+    run(['-f', 'lavfi', '-i', 'sine=f=440:r=44100:d=6', '-c:a', 'aac', source]);
+    const stamp = (name, gap) => {
+      const file = join(dir, name + '.mp4');
+      const time = x => `round(${x}*100/44100)*441` + (gap ? `+gte(${x}\\,132300)*4410` : '');
+      run(['-i', source, '-c:a', 'copy', '-bsf:a', `setts=pts=${time('PTS')}:dts=${time('DTS')}`, file]);
+      return file;
+    };
+    const coarse = stamp('coarse', false);
+    const render = async (file, cuts) => {
+      const out = join(dir, 'mix.wav');
+      await mix(cuts.map(([from, to, at]) => ({ file, from, to, at, channels: 1, volume: 1 })), 6, out, ['-c:a', 'pcm_f32le'], { limit: true });
+      const pcm = run(['-i', out, '-map', '0:a', '-ac', '1', '-f', 'f32le', '-']);
+      return new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
+    };
+    const cuts = [[0.08, 1.885, 0], [2.105, 5.9, 2]];
+    const expected = await render(source, cuts);
+    const actual = await render(coarse, cuts);
+    assert.equal(actual.length, 6 * 48000);
+    let error = 0;
+    for (let i = 0; i < actual.length; i++) error = Math.max(error, Math.abs(actual[i] - expected[i]));
+    assert.ok(error < 0.0001, `two cuts agree with the original AAC samples, max error ${error}`);
+
+    const single = await render(coarse, [[0.525, 5.5, 0]]);
+    let jump = 0;
+    for (let i = 4800; i < 4.8 * 48000; i++) jump = Math.max(jump, Math.abs(single[i] - single[i - 1]));
+    assert.ok(jump > 0.002 && jump < 0.025, `the tone continues without clicks after a seek, peak step ${jump}`);
+    const interrupted = await render(stamp('gap', true), cuts);
+    const audible = sec => interrupted.subarray(sec * 48000, sec * 48000 + 960).some(x => Math.abs(x) > 0.02);
+    assert.ok(audible(2.8) && !audible(2.94) && audible(3.1), 'a 100 ms recording break remains silent');
+
+    // A single short discontinuity on an otherwise precise clock is not rounding.
+    const precise = join(dir, 'precise.mp4');
+    run(['-i', source, '-c:a', 'copy', '-bsf:a', 'setts=pts=PTS+gte(PTS\\,88200)*220:dts=DTS+gte(DTS\\,88200)*220', precise]);
+    const shortGap = await render(precise, [[0, 4, 0]]);
+    let quiet = 0, longest = 0;
+    for (let i = 1.95 * 48000; i < 2.05 * 48000; i++) {
+      quiet = Math.abs(shortGap[i]) < 0.003 ? quiet + 1 : 0;
+      longest = Math.max(longest, quiet);
+    }
+    assert.ok(longest > 180 && longest < 300, `isolated 5 ms gap preserved, ${longest} quiet samples`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

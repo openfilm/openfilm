@@ -83,6 +83,7 @@ test('the displayed revision survives edits and all-or-none requests preserve re
   const { rev } = await readProjectFilm(project.path);
   await fs.writeFile(file, edited);
   const [job] = await exports.submit(project, { jobs: [{ kind: 'subtitles' }], filmRev: rev, folder });
+  assert.equal(job.timelineCaptured, true);
   await fs.writeFile(file, edited + '\n<!-- edit after acceptance -->');
   assert.equal((await terminal(exports, project.id, job.id)).status, 'done');
   assert.deepEqual(seen, [original]);
@@ -93,8 +94,10 @@ test('the displayed revision survives edits and all-or-none requests preserve re
   await assert.rejects(exports.submit(project, { jobs: [{ kind: 'subtitles' }], folder }), { status: 409, code: 'no-film' });
   assert.equal(exports.list(project.id).length, 1);
   const [indexOnly] = await exports.submit(project, { jobs: [{ kind: 'subtitles' }], folder }, {}, { single: true, allowIndexPage: true });
+  assert.ok(!indexOnly.timelineCaptured);
   assert.equal((await terminal(exports, project.id, indexOnly.id)).status, 'done');
   assert.equal(seen.at(-1), undefined);
   const [backup] = await exports.submit(project, { jobs: [{ kind: 'project' }], folder });
+  assert.ok(!backup.timelineCaptured);
   assert.equal((await terminal(exports, project.id, backup.id)).status, 'done');
 });

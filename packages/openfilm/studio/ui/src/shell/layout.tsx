@@ -222,7 +222,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     else updateWorkspace(ownOf(next));
   };
   const resetWorkspace = () => applyWorkspace(defaultWorkspace(shownSpec));
-  /* a fixed arrangement laid out another way (LAYOUT_SHAPES, as 剪映's layouts): its shape's tree made anew */
+  /* a fixed arrangement laid out another way (LAYOUT_SHAPES): its shape's tree made anew */
   const applyShape = (shape: LayoutShape) => {
     if (!shownSpec.fixedLayout) return;
     updateWorkspace(shape === 'standard' ? { shape: null, tree: null } : { shape, tree: shapeTree(shownSpec, shape) });

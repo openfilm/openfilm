@@ -3,12 +3,14 @@
  * with no project in it. The sidebar (its search, the projects, the Community, the library, the person's projects and
  * their conversations, the account) and, right of it, one of its pages, the projects when none is asked for: from there
  * a project is made, opened or fetched, and it opens in its tab in front of this. The Community, the library, the
- * person's profile and their creator studio are reached from the sidebar as on a project's page. New chat shows the
+ * person's profile and their creator studio are reached from the sidebar as on a project's page. In Chat (lib/app-mode)
+ * its first page is Chat's home instead (components/chat-home). New chat shows the
  * app's chat alone in the pages' place, filling it (no page beside it): a conversation begun there needs no project,
  * its first message makes one, a folder of its own (the chat's HomeChat).
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
+import { useAppMode } from '@/lib/app-mode';
 import { studioHost, useHostPanel, type StudioCommand } from '@/lib/host';
 import { communityTarget, takeHostCommands } from '@/lib/host-commands';
 import { useHoverOpen } from '@/lib/hover-open';
@@ -19,8 +21,7 @@ import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { PluginsWindow } from '@/components/PluginsWindow';
 import { ProjectsPopover } from '@/components/ProjectsLibrary';
-import { SettingsModal } from '@/components/settings/SettingsModal';
-import { useSettings } from '@/components/settings/use-settings';
+import { SettingsModal, useSettings } from '@/components/settings/use-settings';
 import { Toast, useToast } from '@/components/Toast';
 import { useWindowSize } from '@/lib/window-size';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
@@ -32,7 +33,8 @@ export function DesktopHome() {
   const dragged = useSidebarWidth();
   /* the docked sidebar's width depends on it, the home's chat fills it */
   const { width, height } = useWindowSize();
-  const [projectsOpen, setProjectsOpen] = React.useState(true);
+  const inChat = useAppMode().mode === 'chat';
+  const [projectsOpen, setProjectsOpen] = React.useState(!inChat);
   /* New chat: the chat alone in the pages' place (shell/top-bar), until a page is shown */
   const [homeChat, setHomeChat] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = useSettings();
@@ -76,9 +78,9 @@ export function DesktopHome() {
       <div className="workspace-shell grid bg-[var(--bg-app)]" data-desktop-home="" style={{ gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
         <DesktopHeader frame={frame} navigation={navigation} home>{null}</DesktopHeader>
       </div>
-      {host ? createPortal(<ProjectsPopover open={projectsOpen} currentProjectId="" embedded onOpen={openProject} onCurrentRemoved={() => {}} onClose={() => setProjectsOpen(true)} />, host) : null}
+      {host ? createPortal(<ProjectsPopover open={projectsOpen} currentProjectId="" embedded onOpen={openProject} onCurrentRemoved={() => {}} onClose={() => setProjectsOpen(!inChat)} />, host) : null}
       <CommunityBoundary><PluginsWindow projectId={null} /></CommunityBoundary>
-      <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
+      {settingsOpen !== null && <React.Suspense fallback={null}><SettingsModal open section={settingsOpen} onClose={() => setSettingsOpen(null)} /></React.Suspense>}
       <div className="fixed"><Toast toast={toast.current} /></div>
     </>
   );

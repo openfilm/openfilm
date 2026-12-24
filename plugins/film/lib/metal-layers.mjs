@@ -29,9 +29,10 @@ function readLayers({ first, last, fps, end, scan, captions }) {
   };
   const active = [];
   for (const c of clips) {
-    if (c.hidden || c.disabled || c.missing || c.end <= at(first) || c.at > at(last - 1)) continue;
+    const start = c.pictureAt ?? c.at, stop = c.pictureEnd ?? c.end;
+    if (c.hidden || c.disabled || c.missing || stop <= at(first) || start > at(last - 1)) continue;
     if (!Number.isFinite(c.at) || !Number.isFinite(c.end)) return null;
-    const a = boundary(c.at), b = boundary(c.end);
+    const a = boundary(start), b = boundary(stop);
     if (a < b) active.push({ c, a, b });
   }
   const nudge = W.filmHost?.seekNudge;
@@ -184,7 +185,7 @@ function readLayers({ first, last, fps, end, scan, captions }) {
         || !['normal', 'screen'].includes(blend)) return null;
       const u = parseFloat(pos[0]) / 100, v = parseFloat(pos[1]) / 100;
       for (let f = a; f < b; f++) {
-        const local = at(f) - c.at;
+        const local = Math.max(0, at(f) - c.at);
         for (const animation of animations) animation.currentTime = local * 1000;
         const scale = css.scale === 'none' ? 1 : Number(css.scale);
         if (!(scale > 0 && Number.isFinite(scale))) return null;

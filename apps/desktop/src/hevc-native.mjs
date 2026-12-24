@@ -1,6 +1,7 @@
 // Only the desktop host can select the helper, the destination process or
 // a texture handle. The project frame supplies local track IDs and ordinals.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { Agent, get } from "node:http";
 import { freemem } from "node:os";
@@ -122,8 +123,8 @@ async function body(url, signal, limit, exact, allowEmpty = false, range) {
   });
 }
 
-// The packed reader has six slots. A cancelled group can still occupy
-// them while its file handles close. Only a 204 allows a second attempt.
+// The packed reader has six slots, and waits a few milliseconds for those
+// a cancelled group still holds. Only a 204 allows a second attempt.
 // Prefer the independently revision-checked original if this one plan
 // fits. Malformed bodies and transport errors always fail closed.
 async function packedRead(route, signal, length, canRange) {
@@ -313,9 +314,9 @@ async function indexedRead(info, base, table, signal, samples, hits, ids) {
     const plan = packedWindow(table.packets, ids, hits, span - (split ? gap : threshold));
     if (plan) {
       const { index, through, skip, positions, length } = plan;
-      const route = packetRoute(base, { ...info, index });
+      const route = packetRoute(base, { ...info, index: index + table.first });
       if (skip) route.searchParams.set("skip", String(skip));
-      if (through !== undefined) route.searchParams.set("through", String(through));
+      if (through !== undefined) route.searchParams.set("through", String(through + table.first));
       const append = await packedRead(route, signal, length, true);
       if (append) return (buffers, offset, size) => append(buffers, positions.get(offset), size);
     }
@@ -424,7 +425,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
       next - start <= 120 && (previous || Math.min(...requested) >= start));
     samples = packets.slice(start, next);
     if (!previous) samples = startupSamples(table, samples, start, info.index, at);
-    cursor = { of: info.of, identity, next, display: at + requested.length };
+    cursor = { of: info.of, identity, first: table.first, next, display: at + requested.length };
   } else {
     // Adjacent drag targets may run backwards. Decode the union of their
     // proven dependencies once, retaining requested presentation order.
@@ -459,7 +460,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
     if (/^[0-9a-f]{64}$/.test(identity)) {
       if (forward && pictures.length > 3) lookahead(packets, sorted, pictures.at(-1).pts, boundary);
       sparse = Buffer.alloc(32 + 3 * sorted.length);
-      sparse.write(identity, 0, 32, "hex");
+      sparse.write(table.source, 0, 32, "hex");
       // A bit per output records the complete dependency union in decode
       // order, even on reversal. Only unrequested lookahead has no owner.
       sorted.forEach((id, i) => {
@@ -497,21 +498,83 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   return { buffers, pictures, cursor, indexed: !!sparse };
 }
 
-async function packets(info, base, cache, signal, stream, previous, drag, budget) {
-  const { of, identity, index } = info;
+function covers(table, { identity, index, refs = [] }) {
+  return table?.identity === identity && (!table.segment ||
+    (Array.isArray(refs) && refs.length <= 7 &&
+      [index, ...refs].every(i => table.packets[i - table.first]?.seek)));
+}
+
+function checkTrack(info, drag) {
+  const { of, identity, index: frame, refs = [] } = info;
   check(
     typeof of === "string" &&
       of.length <= 4096 &&
       typeof identity === "string" &&
       identity.length > 0 &&
       identity.length <= 128 &&
-      Number.isInteger(index) &&
-      index >= 0
+      Number.isInteger(frame) &&
+      frame >= 0 && frame < 65536
   );
+  check(
+    Array.isArray(refs) &&
+      refs.length <= (drag ? 7 : 2) &&
+      new Set(refs).size === refs.length &&
+      refs.every(i => Number.isInteger(i) && i >= 0 && i < 65536 && i !== frame)
+  );
+}
+
+// Neighboring proofs overlap by at least a GOP boundary. Carry only owned
+// compressed bytes at the same global ordinal, not a seek list, native
+// source identity or stream cursor. Each read still verifies the revision.
+function retainOverlap(table, prior, budget) {
+  if (!prior?.segment || !prior.window.size || !table.segment || table.identity !== prior.identity ||
+      table.segment.total !== prior.segment.total || table.bytes !== prior.bytes ||
+      !Number.isSafeInteger(table.bytes) || !table.config.equals(prior.config)) return;
+  const first = Math.max(table.first, prior.first);
+  const end = Math.min(table.first + table.packets.length, prior.first + prior.packets.length);
+  for (let i = first; i < end; i++) {
+    const old = prior.packets[i - prior.first], p = table.packets[i - table.first];
+    const bytes = prior.window.get(old);
+    if (!bytes || !p || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset + p.size > table.bytes ||
+        p.offset !== old.offset || p.pts !== old.pts || p.size !== bytes.length) continue;
+    table.window.set(p, bytes);
+    table.held += bytes.length;
+  }
+  while (table.held > budget) evictSample(table, false);
+}
+
+// Only keep the metadata of the last normal-sized page. In particular,
+// never keep a previous window of compressed bytes, a decoder cursor or
+// a chain of older pages. Each hit still needs a checked range/HEAD.
+function priorGraph(table, current) {
+  if (!table?.segment || !current.segment || table.identity !== current.identity ||
+      table.bytes !== current.bytes || table.segment.total !== current.segment.total ||
+      table.packets.length > 1024 || current.packets.length > 1024 ||
+      !table.config.equals(current.config)) return;
+  const { identity, bytes, segment, first, packets, order, rotation, source, config } = table;
+  return { identity, bytes, segment, first, packets, order, rotation, source, config };
+}
+
+async function packets(info, base, cache, signal, stream, previous, drag, budget) {
+  const { of, identity, index: frame, refs = [] } = info;
   let table = cache.get(of);
-  if (!table || table.identity !== identity) {
+  if (covers(table, info)) {
+    // All live cameras touch their entries before the first cold fetch
+    // completes. Replacing a single track must not evict the other five.
+    cache.delete(of);
+    cache.set(of, table);
+  } else if (table?.prior && covers(table.prior, info)) {
+    const prior = table;
+    table = { ...prior.prior, window: new Map(), held: 0 };
+    table.prior = priorGraph(prior, table);
+    retainOverlap(table, prior, budget);
+    cache.delete(of);
+    cache.set(of, table);
+  } else {
+    const prior = table;
     const url = new URL("__film/hevc-index", base);
     url.searchParams.set("of", of);
+    url.searchParams.set("frame", String(frame));
     table = JSON.parse(Buffer.concat(await body(url, signal, 2 << 20)).toString());
     signal.throwIfAborted();
     check(
@@ -522,15 +585,33 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
         [0, 90, 180, 270].includes(table.rotation) &&
         table.packets?.length <= 4096
     );
+    // Only HTTP uses global packet IDs. The v1 Windows helper accepts
+    // ordinals 0..4095. Scope its retained sparse state to this exact
+    // revision and decode origin, never to the local number alone.
+    table.first = table.segment?.first ?? 0;
+    if (table.segment) {
+      const { first, total } = table.segment;
+      check(Number.isInteger(first) && first >= 0 && Number.isInteger(total) &&
+        total > 4096 && total <= 65536 && first + table.packets.length <= total &&
+        first <= frame && frame < first + table.packets.length);
+    }
+    table.source = table.segment
+      ? createHash("sha256").update(identity + "\0" + table.first).digest("hex")
+      : identity;
     table.config = Buffer.from(table.description, "base64");
     check(table.config.length >= 23 && table.config.length <= 65536);
     table.window = new Map();
     table.held = 0;
     table.lastPts = table.uses = undefined;
-    if (cache.size >= 6 && !cache.has(of)) cache.delete(cache.keys().next().value);
+    table.prior = priorGraph(prior, table);
+    retainOverlap(table, prior, budget);
+    // Replacing a page should promote this camera just like a cache hit.
+    cache.delete(of);
+    if (cache.size >= 6) cache.delete(cache.keys().next().value);
     cache.set(of, table);
   }
   table.budget = budget;
+  const index = frame - table.first;
   let list = table.packets[index]?.seek;
   check(
     Array.isArray(list) &&
@@ -540,15 +621,13 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
       table.packets[list[0]].key
   );
   const { config } = table;
-  const refs = info.refs ?? [];
-  check(
-    Array.isArray(refs) &&
-      refs.length <= (drag ? 7 : 2) &&
-      new Set(refs).size === refs.length
-  );
-  const requested = [index, ...refs];
-  check(refs.every((i) => Number.isInteger(i) && i >= 0 && i !== index));
-  if (stream || drag) return rangePackets(info, base, table, requested, previous, signal, stream);
+  const requested = [index, ...refs.map(i => i - table.first)];
+  if (stream || drag) {
+    // Never continue an MFT cursor at the same local ordinal of a
+    // different page. A new page starts with its own verified RAP.
+    check(!previous || previous.first === table.first);
+    return rangePackets({ ...info, index }, base, table, requested, previous, signal, stream);
+  }
   const through = Math.max(...requested);
   if (through !== index) {
     const extra = table.packets[through]?.seek;
@@ -588,7 +667,7 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
   // bypass that queue without transferring any additional bytes.
   const hits = samples.map(p => table.window.get(p));
   let skip = 0;
-  if (through !== index) route.searchParams.set("through", String(through));
+  if (through !== index) route.searchParams.set("through", String(through + table.first));
   else {
     while (skip < list.length - 1 && hits[skip]) {
       length -= samples[skip].size;
@@ -632,6 +711,13 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
 // Electron's last-reference callback returns a slot to the native helper.
 const SURFACE_SLOTS = 6 * 3 * 3;
 const COMPOSITE_SLOTS = 18;
+// Both outputs are 3840x2160. Use bytes per pixel as the common unit:
+// P010 has a 16-bit Y plane and a half-resolution interleaved UV plane,
+// RGBA16F has four 16-bit channels. During a handoff, cap speculative
+// leases at the payload of a full P010 pool (~1.25 GiB). Only count
+// outputs still owned by Electron, never infer available VRAM from RAM.
+const P010 = 3, RGBA16F = 8;
+const LEASE_BUDGET = SURFACE_SLOTS * P010;
 function validOutput(picture, handle, pts) {
   return /^[1-9]\d{0,19}$/.test(handle) && BigInt(handle) < (1n << 64n) &&
     pts === String(picture.pts);
@@ -732,20 +818,32 @@ function helper(executable) {
       // BUSY precedes all hardware work. If a single picture fits, let
       // the editor select the actual (possibly nonzero) requested slot.
       // A queued burst may no longer have the original target by now.
-      const free = Math.min(SURFACE_SLOTS - inUse, COMPOSITE_SLOTS - composed);
-      if (item.seek && free > 0 && free < item.n) item.resolve({ pressure: true });
+      if (item.seek && partialCapacity(item.n)) item.resolve({ pressure: true });
       else item.resolve({ busy: true, since: item.since, n: item.n, composite: item.composite });
     } else {
       item.reject(Error("HEVC output failed: " + values[0]));
       if (!item.part || status !== "ERR" || values.length !== 1) close();
     }
   });
+  // A renderer-held lease cannot be reused even if a different slot
+  // already has a surface of the right format. With no free slot at all
+  // keep the normal bounded ACK wait, including the busy-retry protocol.
+  function fitsBurst(n) {
+    // A single verified target always takes precedence over this soft cap.
+    return n <= 1 || (inUse - composed) * P010 + (composed + n) * RGBA16F <= LEASE_BUDGET;
+  }
+  function partialCapacity(n) {
+    const free = Math.min(SURFACE_SLOTS - inUse, COMPOSITE_SLOTS - composed);
+    return !pending && free > 0 && (free < n || !fitsBurst(n));
+  }
   async function decode(lanes, scene, stream, signal, pictures, onPart) {
     // A cancelled request may still own a native reply. Let its successor
     // fetch samples immediately but never interleave writes to the helper.
     if (pending) await untilAborted(pending.finished, signal);
     signal.throwIfAborted();
     check(!pending && !closed);
+    // A cancelled job can publish leases while the successor reads media.
+    if (scene && !stream && partialCapacity(pictures.length)) return { pressure: true };
     const batch = (serial = serial === 0xffffffff ? 1 : serial + 1);
     return new Promise((resolve, reject) => {
       const { promise: finished, resolve: done } = Promise.withResolvers();
@@ -791,11 +889,12 @@ function helper(executable) {
     released++;
     waiter?.check();
   }
-  function waitForSlots({ since, n, composite }, signal, seek) {
+  function waitForSlots({ since = released, n, composite, speculative }, signal, seek) {
     signal.throwIfAborted();
     check(!closed && !waiter);
     const fits = () => inUse + n <= SURFACE_SLOTS &&
-      (!composite || composed + n <= COMPOSITE_SLOTS);
+      (!composite || composed + n <= COMPOSITE_SLOTS) &&
+      (!speculative || fitsBurst(n));
     const enough = () => released > since && fits();
     // An ACK can be written after the command but before its BUSY reply.
     if (enough()) return;
@@ -805,7 +904,11 @@ function helper(executable) {
     if (seek && fits()) return delay(10, undefined, { signal });
     return new Promise((resolve, reject) => {
       const abort = () => stop(signal.reason);
-      const timer = setTimeout(() => stop(Error("HEVC surface release timeout")), seek ? 50 : 320);
+      // Before fetching a burst, allow already closed VideoFrames to return
+      // their leases. An unclaimed burst must never spend the BUSY budget.
+      const timer = speculative
+        ? setTimeout(() => stop(), 4)
+        : setTimeout(() => stop(Error("HEVC surface release timeout")), seek ? 50 : 320);
       function stop(error) {
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
@@ -817,7 +920,7 @@ function helper(executable) {
       signal.addEventListener("abort", abort, { once: true });
     });
   }
-  return { decode, close, release, waitForSlots, get closed() { return closed; } };
+  return { decode, close, release, waitForSlots, partialCapacity, get closed() { return closed; } };
 }
 
 export function createNativePreview({ sharedTexture }) {
@@ -864,7 +967,7 @@ export function createNativePreview({ sharedTexture }) {
         base.href.startsWith(folder) &&
         folder.endsWith("/")
     );
-    const previous = cursor && cursor.id === stream && cursor.composite === !!scene ? cursor.lanes : null;
+    let previous = cursor && cursor.id === stream && cursor.composite === !!scene ? cursor.lanes : null;
     cursor = null;
     check(validScene(tracks, scene, stream));
     // A release or short reversal can use a subset of an earlier burst.
@@ -878,23 +981,31 @@ export function createNativePreview({ sharedTexture }) {
         if (t.identity !== burst[i] || t.refs?.length > 2) return false;
         const table = tables.get(t.of);
         if (table?.identity !== t.identity) return false;
-        const target = table.packets[t.index];
+        const target = table.packets[t.index - table.first];
         const first = table.packets[target?.seek?.[0]];
         if (!first) return false;
         let end = target.offset + target.size;
         for (const ref of t.refs ?? []) {
-          const p = table.packets[ref];
+          const p = table.packets[ref - table.first];
           if (!p?.seek || p.seek[0] !== target.seek[0] || ref > t.index + 12) return false;
           end = Math.max(end, p.offset + p.size);
         }
         return end - first.offset <= MAX;
       });
-    burst = null;
     const drag = follow || (scene && !stream && tracks[0].refs?.length > 2);
-    check(tracks.every(t => new URL(t.of, base).href.startsWith(folder)));
+    for (const track of tracks) {
+      checkTrack(track, drag);
+      check(new URL(track.of, base).href.startsWith(folder));
+    }
     if (stream || drag) {
       if (previous) check(previous.length === tracks.length && tracks.every((t, i) =>
         t.of === previous[i].of && t.identity === previous[i].identity));
+      // Clock::plan requires the same stream-start flag from every lane.
+      // Cameras can cross their page boundaries at different timestamps.
+      if (previous && tracks.some((t, i) => {
+        const table = tables.get(t.of);
+        return !covers(table, t) || table.first !== previous[i].first;
+      })) previous = null;
     }
     clearTimeout(idle);
     const controller = (active = new AbortController());
@@ -907,6 +1018,18 @@ export function createNativePreview({ sharedTexture }) {
       if (worker?.closed) worker = null;
       worker ??= helper(exe);
       const engine = worker;
+      // Let the editor select the exact picture before reading a burst
+      // that cannot fit. Rust remains authoritative for all submissions.
+      const n = 1 + (tracks[0].refs?.length ?? 0);
+      if (scene && !stream && engine.partialCapacity(n)) {
+        await engine.waitForSlots({ n, composite: true, speculative: true }, controller.signal, true);
+        controller.signal.throwIfAborted();
+        check(!closed && frame.url === base.href);
+        if (engine.partialCapacity(n)) return 'pressure';
+      }
+      // A declined burst never changed the decoder's reference pictures.
+      // Its exact retry can still reuse the previous verified chains.
+      burst = null;
       const budget = seekBudget(tables, tracks, stream);
       const data = await Promise.all(
         tracks.map((t, i) => packets(t, base, tables, controller.signal, stream, previous?.[i], drag, budget))
@@ -994,9 +1117,11 @@ export function createNativePreview({ sharedTexture }) {
       // Keep the native target lease alive across a later decode error.
       // Corrupt replies and process failures close the helper themselves.
       if (active === controller && !target) {
-        // A driver that cannot import fp16 must still be able to use P010.
-        if (scene || stream) { worker?.close(); worker = null; }
-        else close();
+        // The session outlives its helper. A driver that cannot import fp16
+        // must still be able to use P010, and the page may ask again later.
+        worker?.close();
+        worker = null;
+        if (!scene && !stream) tables.clear();
       }
       throw e;
     } finally {

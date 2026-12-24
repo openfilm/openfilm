@@ -1,5 +1,5 @@
 // @ts-check
-/** Alibaba Cloud Model Studio's Qwen Audio generation and transcription. */
+/** Alibaba Cloud Model Studio's Qwen Audio transcription and sound effects. */
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { billedBy, call, failure, mediaSeconds, modelOf, needed, noBalance, service, serviceUrl } from 'openfilm/service';
 import { fileTranscription } from './dashscope-filetrans.mjs';
-import { QWEN_AUDIO_MAX_SECONDS, QWEN_AUDIO_MIN_MUSIC_SECONDS, QWEN_AUDIO_MODEL, QWEN_AUDIO_PATH, qwenAudioGeneration } from './dashscope-audio.mjs';
+import { QWEN_AUDIO_MODEL, QWEN_AUDIO_PATH, qwenAudioGeneration } from './dashscope-audio.mjs';
 
 /** @typedef {import('openfilm/service').Provider} Provider */
 /** @typedef {{ token: string, start: number, end: number }} Word */
@@ -24,8 +24,7 @@ const MODELS = { asr: [
   { id: 'qwen-audio-3.0-asr-flash', name: 'Qwen Audio 3.0 ASR Flash' },
   { id: 'qwen-audio-3.1-asr-flash-filetrans', name: 'Qwen Audio 3.1 ASR Flash Filetrans' },
   { id: 'qwen-audio-3.0-asr-flash-filetrans', name: 'Qwen Audio 3.0 ASR Flash Filetrans' },
-  { id: 'qwen3-asr-flash-filetrans', name: 'Qwen3 ASR Flash Filetrans' },
-], music: [{ ...QWEN_AUDIO_MODEL, spec: { seconds: [QWEN_AUDIO_MIN_MUSIC_SECONDS, QWEN_AUDIO_MAX_SECONDS] } }], sfx: [QWEN_AUDIO_MODEL] };
+], sfx: [QWEN_AUDIO_MODEL] };
 const API_LIMIT_SECONDS = 300;
 const CORE_SECONDS = 285;
 const OVERLAP_SECONDS = 2;
@@ -160,17 +159,17 @@ const definition = {
   keysUrl: 'https://help.aliyun.com/en/model-studio/get-api-key',
   billingUrl: 'https://bailian.console.aliyun.com/',
   pricingUrl: 'https://help.aliyun.com/en/model-studio/model-pricing',
-  verbs: ['asr', 'music', 'sfx'],
+  verbs: ['asr', 'sfx'],
   models: MODELS,
   speechFormat: 'mp3',
   checkAccount(account) { credentials(account); },
   async run(verb, args, ctx) {
-    if (verb !== 'asr' && verb !== 'music' && verb !== 'sfx') throw new Error(`${NAME} does not do ${verb}.`);
+    if (verb !== 'asr' && verb !== 'sfx') throw new Error(`${NAME} does not do ${verb}.`);
     const auth = credentials(ctx.door.account);
-    if (verb === 'music' || verb === 'sfx') {
+    if (verb === 'sfx') {
       modelOf(MODELS, verb, ctx);
       const url = new URL(QWEN_AUDIO_PATH, auth.url);
-      return qwenAudioGeneration(verb, args, ctx, { provider: 'dashscope', name: NAME, submit: (init) => ask(url, init, ctx) });
+      return qwenAudioGeneration(args, ctx, { provider: 'dashscope', name: NAME, submit: (init) => ask(url, init, ctx) });
     }
     const src = needed(args, 'src');
     const model = modelOf(MODELS, 'asr', ctx);

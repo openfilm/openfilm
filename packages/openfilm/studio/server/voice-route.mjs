@@ -6,7 +6,8 @@
  * ElevenLabs). It may give a voice's name for its id, an id cut short, or a private voice in the form Studio showed it.
  * Each of these used to start a run that the service then refused. Here the voice is settled first. The library's
  * voices (library/voices.json) say which service has which id and name. The shape of an id says the rest: ElevenLabs
- * ids are 20 letters and digits, Cartesia's are UUIDs, and Doubao's start with ICL_ or S_ or end in _bigtts or _tob.
+ * ids are 20 letters and digits, Cartesia's are UUIDs, Fish Audio's are 32 hexadecimal digits, and Doubao's start with
+ * ICL_ or S_ or end in _bigtts or _tob.
  */
 
 /** @typedef {{ provider: string, id: string, name: string, pair?: boolean }} LibraryVoice */
@@ -15,9 +16,10 @@
 const SHAPES = /** @type {const} */ ([
   ['cartesia', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i],
   ['elevenlabs', /^[A-Za-z0-9]{20}$/],
+  ['fishaudio', /^[0-9a-f]{32}$/],
   ['doubao', /^(ICL_|S_)|_(bigtts|tob)$/],
 ]);
-const NAMES = /** @type {Record<string, string>} */ ({ elevenlabs: 'ElevenLabs', inworld: 'Inworld', cartesia: 'Cartesia', doubao: 'Doubao' });
+const NAMES = /** @type {Record<string, string>} */ ({ elevenlabs: 'ElevenLabs', inworld: 'Inworld', cartesia: 'Cartesia', doubao: 'Doubao', fishaudio: 'Fish Audio' });
 /** the shortest start of an id taken for the whole of it */
 const PREFIX = 12;
 
@@ -114,6 +116,8 @@ export function routeVoice({ voice, provider, model, named, offered, chosen, voi
     const to = (fits.find((m) => m.id === chosen) ?? fits[0]).id;
     return { voice: whose.id, model: to, note: `--voice ${voice} is ${called}, which ${runs} cannot speak: spoken by ${to}.` };
   }
-  const how = fits.length ? `--model ${fits[0].id}` : `a model of ${name(whose.service)} (--via ${whose.service}${provider.id === 'openfilm' ? '' : ', or OpenFilm\'s service'})`;
+  /* OpenFilm's service speaks the voices of the services its library lists (not Fish Audio's) */
+  const cloud = provider.id !== 'openfilm' && voices.some((v) => v.provider === whose.service);
+  const how = fits.length ? `--model ${fits[0].id}` : `a model of ${name(whose.service)} (--via ${whose.service}${cloud ? ', or OpenFilm\'s service' : ''})`;
   return { service: whose.service, called, refuse: `--voice ${voice} is ${called}, and ${runs} speaks only ${name(service)} voices. Speak it with ${how}, or choose one of its own voices (\`openfilm media get voice\`). Nothing was sent.` };
 }

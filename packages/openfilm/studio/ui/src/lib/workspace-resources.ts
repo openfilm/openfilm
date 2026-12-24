@@ -120,6 +120,10 @@ export interface MediaSources {
    * which the film's server makes a picture of). Undefined: the file itself is drawn.
    */
   still?(file: WorkspaceResource): string | undefined;
+  /** A video's picture at a moment (ms), so many pixels wide. */
+  frame?(file: WorkspaceResource, ms: number, width: number): string | undefined;
+  /** What is found out of a file as it is looked into: JSON `{ duration, width, height, fps }`, in seconds. */
+  probe?(file: WorkspaceResource): string | undefined;
   /** A sound's waveform, JSON `{ peaks: number[] }` with peaks 0..1 (a 503 is asked again: still being written). */
   wave(file: WorkspaceResource): string;
   /** A web page's own poster (its middle frame); undefined falls back to the timeline's frame, then an icon. */
@@ -381,14 +385,17 @@ export function loadWavePeaks(url: string, background = false): Promise<number[]
 const WARMED = new Set<string>();
 
 /** Warm a project's waveforms one at a time in the background. Only visible cards ask for their posters. */
-export function warmProjectMedia(projectId: string, listing: MediaListing | null, sources: MediaSources): void {
+export function warmProjectMedia(projectId: string, listing: MediaListing | null, sources: MediaSources, paused: () => boolean): void {
   if (!projectId || !listing || WARMED.has(projectId)) return;
   /* an empty project has nothing to warm: try again once it has media */
   if (!listing.files.length) return;
   WARMED.add(projectId);
   void (async () => {
     for (const file of listing.files) {
-      if (file.kind === 'audio') await loadWavePeaks(sources.wave(file), true);
+      if (file.kind !== 'audio') continue;
+      /* A pause can arrive while the previous file loads. Resume from cached peaks when the preview returns. */
+      if (paused()) { WARMED.delete(projectId); return; }
+      await loadWavePeaks(sources.wave(file), true);
     }
   })().catch(() => {});
 }

@@ -2,10 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFilm } from '../../lib/film-doc.mjs';
 import { trimFence } from './timeline-drag.ts';
-import { clipLabel, layoutTracks, ownName, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
+import { canvasTimeMs, clipLabel, filmZoomThumb, layoutTracks, ownName, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
 
 /* film.html changes at once on an edit or an undo; the preview's spans follow a moment later. The timeline draws
    (and edits from) film.html's times, so nothing is worked out from where clips were a version ago. */
+
+test('scrolling to the end leaves drop space at any zoom without adding a second empty view', () => {
+  for (const density of [0.025, 0.2, 2]) {
+    const extent = canvasTimeMs(40_000, 1000, density);
+    assert.equal((extent - 40_000) * density, 250);
+    const view = 1000 / density;
+    const thumb = filmZoomThumb({ zoom: extent / view, width: 1000, totalMs: extent, fromMs: extent - view, viewMs: view });
+    assert.ok(thumb.canDrag);
+    assert.equal(thumb.left + thumb.width, 1000);
+  }
+  assert.equal(canvasTimeMs(200, 1000, 1), 1000);
+  assert.equal(canvasTimeMs(0, 1000, 1), 1000);
+});
 
 const track = { index: 0, name: 'video', kind: 'video' };
 const video = (id: string, clip: number, startMs: number, durMs: number, inMs = 0) => ({

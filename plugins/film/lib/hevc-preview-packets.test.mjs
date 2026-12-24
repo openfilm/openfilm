@@ -223,21 +223,53 @@ test('the aggregate packet budget evicts a file before the source count limit', 
   assert.equal(await queue.read(file, 'id', 0), null);
 });
 
-test('six parallel lanes have independent buffers and abort releases the slot', async (t) => {
+test('six parallel lanes have independent buffers, and a group given up hands its slots to the next one', async (t) => {
   const { file, index } = fixture(t);
+  /* How long a group waits for slots is the next test's. Here it may take as long as a busy computer needs. */
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const queue = previewPackets();
   queue.remember(file, index, 'id');
-  const controller = new AbortController();
-  const first = queue.read(file, 'id', 31, controller.signal);
-  const rest = Array.from({ length: 5 }, () => queue.read(file, 'id', 31));
-  assert.equal(await queue.read(file, 'id', 31), null);
-  controller.abort(new Error('new target'));
-  await assert.rejects(first, /new target/);
-  const buffers = await Promise.all(rest);
+  const read = (signal) => queue.read(file, 'id', 31, signal);
+  const old = Array.from({ length: 6 }, () => new AbortController());
+  const gone = new AbortController();
+  const lanes = Promise.allSettled([
+    ...old.map(({ signal }) => read(signal)),
+    read(gone.signal),
+    ...Array.from({ length: 5 }, () => read()),
+  ]);
+  const tooMany = read();
+  for (const c of old) c.abort(new Error('new target'));
+  gone.abort(new Error('newer target'));
+  assert.equal(await tooMany, null, 'only the next group may wait');
+  assert.equal(getEventListeners(gone.signal, 'abort').length, 0);
+  const done = await lanes;
+  assert.deepEqual(done.slice(0, 7).map((r) => r.reason?.message), [...Array(6).fill('new target'), 'newer target']);
+  const buffers = done.slice(7).map((r) => r.value);
   assert.equal(new Set(buffers).size, 5);
   assert.ok(buffers.every((b) => b.equals(buffers[0])));
-  assert.deepEqual(await queue.read(file, 'id', 31), buffers[0]);
-  await assert.rejects(queue.read(file, 'id', 31, controller.signal), /new target/);
+  assert.deepEqual(await read(), buffers[0]);
+  await assert.rejects(read(gone.signal), /newer target/);
+  // Every slot is free again.
+  assert.ok((await Promise.all(Array.from({ length: 6 }, () => read()))).every((b) => b.equals(buffers[0])));
+});
+
+test('a group waits only briefly for the slots of a slow disk, and a changed file never waits', async (t) => {
+  const { file, queue, prototype } = await adjacentFixture(t);
+  const gate = Promise.withResolvers();
+  const read = prototype.read;
+  t.mock.method(prototype, 'read', async function (...args) {
+    await gate.promise;
+    return read.apply(this, args);
+  });
+  const slow = Array.from({ length: 6 }, () => queue.read(file, 'id', 8));
+  let waited = false;
+  const late = queue.read(file, 'id', 8).then((r) => { waited = true; return r; });
+  assert.equal(await queue.read(file, 'an older revision', 8), null);
+  assert.equal(waited, false);
+  assert.equal(await late, null);
+  gate.resolve();
+  assert.ok((await Promise.all(slow)).every(Buffer.isBuffer));
+  assert.ok(Buffer.isBuffer(await queue.read(file, 'id', 8)));
 });
 
 // Hold a build at an explicit gate until all readers have made it past
@@ -412,11 +444,39 @@ test('large index JSON stays out of the cache while compact packet reads still w
   let builds = 0;
   const queue = previewPackets(async () => {
     builds++;
-    return { ...index, description: 'x'.repeat(512 * 1024) };
+    return { ...index, description: 'x'.repeat(2 * 1024 ** 2) };
   });
   const { identity, selective } = JSON.parse(await queue.describe(file));
   assert.equal(selective, true);
   assert.ok(await queue.read(file, identity, 0));
   assert.equal(JSON.parse(await queue.describe(file)).identity, identity);
   assert.equal(builds, 2);
+});
+
+test('the folder shares 6 MiB of index JSON by recency without dropping its compact read tables', async (t) => {
+  const { dir, bytes, index } = fixture(t);
+  const files = Array.from({ length: 6 }, (_, i) => join(dir, i + '.mov'));
+  for (const file of files) writeFileSync(file, bytes);
+  const builds = [];
+  const queue = previewPackets(async path => {
+    builds.push(files.indexOf(path));
+    return { ...index, revision: sampleRevision(statSync(path)), metadata: 'x'.repeat(1200 * 1024) };
+  });
+  const documents = [];
+  for (const file of files.slice(0, 5)) documents.push(await queue.describe(file));
+  assert.equal(await queue.describe(files[0], undefined, 1), documents[0]);
+  await queue.describe(files[5]);
+  assert.deepEqual(builds, [0, 1, 2, 3, 4, 5]);
+  assert.ok(await queue.read(files[1], JSON.parse(documents[1]).identity, 0));
+  assert.equal(await queue.describe(files[0]), documents[0]);
+  assert.equal(await queue.describe(files[1]), documents[1]);
+  assert.deepEqual(builds, [0, 1, 2, 3, 4, 5, 1]);
+});
+
+test('a fallback catalog never grants packed reads, even if it carries apparent seek lists', async t => {
+  const { file, index } = fixture(t);
+  const queue = previewPackets(async () => ({ ...index, paged: true }));
+  const { selective, identity } = JSON.parse(await queue.describe(file));
+  assert.equal(selective, false);
+  assert.equal(await queue.read(file, identity, 0), null);
 });

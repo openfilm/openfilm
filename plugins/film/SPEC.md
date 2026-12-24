@@ -182,6 +182,18 @@ where, and CSS that says how each looks. A page draws a shot.
     `cubic-bezier(0.42, 0, 0.58, 1)`); the cube root then goes from one level to the next as that easing goes, over the
     file's seconds as they play forward (a reversed clip hears each curve backwards). Without one the stretch is linear;
     a last point's curve says nothing.
+    A video or sound clip's own override may also set `voiceClean` from 0 (off, the default) to 1. It blends
+    in a high-pass filter and a soft gate before volume and fades. The preview and renderer use the same processor.
+    An `audioRepair` override such as `{"src":"assets/repairs/a.wav","source":"assets/v.mp4","stream":1}`
+    replaces just this clip's sound with a full-length, single-stream WAV, aligned to source time zero.
+    `source` must match the clip's original file and `stream` its audio track number, starting at 1.
+    A missing WAV or a mismatch plays the original sound. Optional `settings` records `denoise`, `wind`,
+    `room` and `declip` amounts from 0 to 100. The WAV already includes that processing.
+    Trim, speed, reversal, volume, fades and stem assignment still follow the clip. A detached sound from
+    reversed video may carry `reverse` on its `<audio>` clip to stay in sync.
+    The optional `data-sound-role` assigns the clip to a stem. `voice` and `music` use their own stems,
+    `ambience` and `sfx` use effects, and `mixed` uses footage. `data-sound-mix` tracks which settings Sound
+    generated so it can preserve subsequent manual edits. Playback does not depend on that metadata.
   - `alt`, `title`, `lang`, `dir`, `data-*` and `aria-*` are kept. The editor frame-cut marker below controls time precision.
 - The editor marks both halves of a cut made on a project frame with `data-openfilm-frame-cut` set to the project rate in frames per second. Preserve the digits of the clip placement and source fragment. A computed clip end within floating-point arithmetic error of this grid lies on that frame.
 - On video or audio, a source fragment may give a frame timestamp exactly or rounded to the nearest nanosecond. Its frame time is preserved for 24, 25, 30, 48, 50, 60, 100 and 120 fps, and the 1000/1001 rates of 24, 30, 48, 60 and 120 fps. A value already given in whole milliseconds keeps that exact time, even just before a source frame begins.

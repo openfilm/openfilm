@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "brandfetch",
+  "description": "Brand assets from Brandfetch: the agent looks up any company's logos, colors and fonts, so the film gets them right.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/brandfetch",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 85,
+      "icon": "plug",
+      "title": {
+        "en": "Brandfetch",
+        "zh-CN": "Brandfetch",
+        "ja": "Brandfetch",
+        "ko": "Brandfetch",
+        "es": "Brandfetch"
+      },
+      "summary": {
+        "en": "Brand assets from Brandfetch: the agent looks up any company's logos, colors and fonts, so the film gets them right.",
+        "zh-CN": "从 Brandfetch 拿品牌素材：智能体查任何公司的 logo、颜色和字体，片子里不会用错。",
+        "ja": "Brandfetch でブランド素材：企業のロゴ・色・フォントを調べ、作品で正しく使えるようにします。",
+        "ko": "Brandfetch로 브랜드 에셋: 어느 회사든 로고, 색, 글꼴을 찾아 영상에 정확히 씁니다.",
+        "es": "Recursos de marca con Brandfetch: el agente consulta los logos, colores y fuentes de cualquier empresa para que el vídeo los use bien."
+      },
+      "details": {
+        "en": "When to use it: the film shows a client's, a partner's or a sponsor's brand.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Get the logo and brand colors for airbnb.com\". It only looks brands up and changes nothing; a free account gets 100 lookups in all, and logos stay their owners' trademarks.",
+        "zh-CN": "什么时候用：片子里要出现客户、合作方或赞助商的品牌。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「拿到 airbnb.com 的 logo 和品牌色」。它只查品牌、不改任何东西；免费账号一共能查 100 次，logo 仍是各品牌的商标。",
+        "ja": "使うとき：クライアントや提携先、スポンサーのブランドを作品に出すとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「airbnb.com のロゴとブランドカラーを調べて」。ブランドを調べるだけで何も変えません。無料アカウントは合計 100 回まで調べられ、ロゴは各社の商標のままです。",
+        "ko": "언제: 영상에 고객사, 파트너, 후원사의 브랜드가 나올 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"airbnb.com의 로고와 브랜드 색을 찾아 줘\". 브랜드를 찾기만 하고 아무것도 바꾸지 않습니다. 무료 계정은 모두 100번까지 찾을 수 있고, 로고는 각 회사의 상표입니다.",
+        "es": "Cuándo: el vídeo muestra la marca de un cliente, un socio o un patrocinador.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Consigue el logo y los colores de marca de airbnb.com». Solo consulta marcas y no cambia nada; una cuenta gratis tiene 100 consultas en total, y los logos siguen siendo marcas de sus dueños."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "拿到 airbnb.com 的 logo 和品牌色",
+            "does": "查这个品牌，给出 logo 文件、颜色和字体。"
+          },
+          {
+            "say": "这个品牌用什么字体、什么调性？",
+            "does": "读出它的字体，以及语气、受众和定位。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Get the logo and brand colors for airbnb.com",
+            "does": "Looks the brand up and returns its logo files, colors and fonts."
+          },
+          {
+            "say": "What fonts and tone does this brand use?",
+            "does": "Reads its fonts and its voice, audience and positioning."
+          }
+        ],
+        "ja": [
+          {
+            "say": "airbnb.com のロゴとブランドカラーを調べて",
+            "does": "ブランドを調べ、ロゴファイル・色・フォントを返します。"
+          },
+          {
+            "say": "このブランドのフォントとトーンは？",
+            "does": "フォントと、語り口・対象・ポジショニングを読み取ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "airbnb.com의 로고와 브랜드 색을 찾아 줘",
+            "does": "브랜드를 찾아 로고 파일, 색, 글꼴을 알려 줍니다."
+          },
+          {
+            "say": "이 브랜드는 어떤 글꼴과 톤을 써?",
+            "does": "글꼴과 함께 말투, 대상, 포지셔닝을 읽어 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Consigue el logo y los colores de marca de airbnb.com",
+            "does": "Busca la marca y te da sus archivos de logo, colores y fuentes."
+          },
+          {
+            "say": "¿Qué fuentes y qué tono usa esta marca?",
+            "does": "Lee sus fuentes y su voz, público y posicionamiento."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "logo",
+              "text": "各种版本的 logo 文件。"
+            },
+            {
+              "icon": "palette",
+              "title": "颜色和字体",
+              "text": "品牌的标准色和字体。"
+            },
+            {
+              "icon": "message",
+              "title": "调性",
+              "text": "语气、受众和定位。"
+            },
+            {
+              "icon": "search",
+              "title": "按名字找",
+              "text": "名字或域名都行。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Logos",
+              "text": "Every version, as files."
+            },
+            {
+              "icon": "palette",
+              "title": "Colors and fonts",
+              "text": "The brand's own."
+            },
+            {
+              "icon": "message",
+              "title": "Voice",
+              "text": "Tone, audience, positioning."
+            },
+            {
+              "icon": "search",
+              "title": "Find by name",
+              "text": "A name or a domain."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "ロゴ",
+              "text": "各バージョンをファイルで。"
+            },
+            {
+              "icon": "palette",
+              "title": "色とフォント",
+              "text": "ブランド公式のもの。"
+            },
+            {
+              "icon": "message",
+              "title": "トーン",
+              "text": "語り口、対象、ポジショニング。"
+            },
+            {
+              "icon": "search",
+              "title": "名前で探す",
+              "text": "社名でもドメインでも。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "로고",
+              "text": "모든 버전을 파일로."
+            },
+            {
+              "icon": "palette",
+              "title": "색과 글꼴",
+              "text": "브랜드 고유의 것."
+            },
+            {
+              "icon": "message",
+              "title": "톤",
+              "text": "말투, 대상, 포지셔닝."
+            },
+            {
+              "icon": "search",
+              "title": "이름으로 찾기",
+              "text": "이름이나 도메인으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Logos",
+              "text": "Cada versión, en archivo."
+            },
+            {
+              "icon": "palette",
+              "title": "Colores y fuentes",
+              "text": "Los de la marca."
+            },
+            {
+              "icon": "message",
+              "title": "Voz",
+              "text": "Tono, público, posicionamiento."
+            },
+            {
+              "icon": "search",
+              "title": "Busca por nombre",
+              "text": "Un nombre o un dominio."
+            }
+          ]
+        }
+      },
+      "about": "looks up brands by name, domain, email or ticker and returns their logos, colors, fonts, company details, and voice, audience and positioning; it changes nothing (Brandfetch's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and agencies making films for brands",
+        "zh-CN": "给品牌做片子的创作者和代理公司",
+        "ja": "ブランドの作品を作るクリエイターと代理店",
+        "ko": "브랜드 영상을 만드는 크리에이터와 대행사",
+        "es": "Creadores y agencias que hacen vídeos para marcas"
+      },
+      "on": false
+    }
+  }
+}

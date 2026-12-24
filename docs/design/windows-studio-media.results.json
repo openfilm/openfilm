@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-25",
+  "system": {
+    "os": "Windows 11 Pro 26200 x64",
+    "cpu": "AMD Ryzen 9 9900X",
+    "node": "24.14.1",
+    "ffmpeg": "9.0.2",
+    "ffprobe": "9.0.2"
+  },
+  "revisions": {
+    "before": "3f66f73dde0c3d1a23f6bf226584382c07687155",
+    "after": "ceea065b48a5f6c9c650034fbe4207c7e4f1ffe9"
+  },
+  "script": "packages/openfilm/scripts/bench-studio-media.mjs",
+  "fixture": {
+    "files": 5000,
+    "folders": 50,
+    "metadataAliases": 5000,
+    "copiesWithMarkers": 2500,
+    "sequentialWarmPosterReads": 500,
+    "strip": {
+      "codec": "AVC",
+      "size": "64x36",
+      "fps": 30,
+      "seconds": 3600,
+      "allIntra": true,
+      "selectionOnly": true
+    },
+    "projects": 40,
+    "recordsPerProject": 5000
+  },
+  "matchedOutputSha256": "4f089d4623215f4fb141261922ec9dcf966cb8da180c6ed02ddaefc602ea7665",
+  "median": {
+    "before": {
+      "projectMs": 324.83,
+      "uncachedFactsMs": 78.18,
+      "libraryMs": 161.12,
+      "aliasMs": 1596.31,
+      "sweepMs": 187.46,
+      "cached500PostersMs": 666.17,
+      "oneHourStripSelectionMs": 358.06,
+      "indexMs": 245.35,
+      "retainedHeapMiB": 32.18
+    },
+    "after": {
+      "projectMs": 225.53,
+      "uncachedFactsMs": 0.21,
+      "libraryMs": 61.59,
+      "aliasMs": 55.95,
+      "sweepMs": 41.54,
+      "cached500PostersMs": 151.92,
+      "oneHourStripSelectionMs": 1.83,
+      "indexMs": 236.38,
+      "retainedHeapMiB": 21
+    }
+  },
+  "runs": [
+    {
+      "version": "before",
+      "projectMs": 383.89,
+      "uncachedFactsMs": 76.62,
+      "libraryMs": 187.78,
+      "aliasMs": 1533.61,
+      "sweepMs": 169.32,
+      "cached500PostersMs": 640.56,
+      "oneHourStripSelectionMs": 345.99,
+      "indexMs": 245.35,
+      "retainedHeapMiB": 32.18
+    },
+    {
+      "version": "after",
+      "projectMs": 221.43,
+      "uncachedFactsMs": 0.21,
+      "libraryMs": 62.71,
+      "aliasMs": 60.38,
+      "sweepMs": 41.98,
+      "cached500PostersMs": 147,
+      "oneHourStripSelectionMs": 1.67,
+      "indexMs": 218.25,
+      "retainedHeapMiB": 21
+    },
+    {
+      "version": "after",
+      "projectMs": 214.47,
+      "uncachedFactsMs": 0.14,
+      "libraryMs": 59.95,
+      "aliasMs": 55.95,
+      "sweepMs": 41.54,
+      "cached500PostersMs": 151.92,
+      "oneHourStripSelectionMs": 1.75,
+      "indexMs": 236.38,
+      "retainedHeapMiB": 21.01
+    },
+    {
+      "version": "before",
+      "projectMs": 322.53,
+      "uncachedFactsMs": 79.38,
+      "libraryMs": 158.7,
+      "aliasMs": 1596.31,
+      "sweepMs": 170.46,
+      "cached500PostersMs": 666.17,
+      "oneHourStripSelectionMs": 376.97,
+      "indexMs": 482.23,
+      "retainedHeapMiB": 32.19
+    },
+    {
+      "version": "before",
+      "projectMs": 324.83,
+      "uncachedFactsMs": 68.52,
+      "libraryMs": 180.23,
+      "aliasMs": 1541.72,
+      "sweepMs": 190.58,
+      "cached500PostersMs": 647.39,
+      "oneHourStripSelectionMs": 358.06,
+      "indexMs": 220.16,
+      "retainedHeapMiB": 32.17
+    },
+    {
+      "version": "after",
+      "projectMs": 255.94,
+      "uncachedFactsMs": 0.21,
+      "libraryMs": 61.59,
+      "aliasMs": 49.23,
+      "sweepMs": 41.5,
+      "cached500PostersMs": 151.96,
+      "oneHourStripSelectionMs": 2.27,
+      "indexMs": 238.7,
+      "retainedHeapMiB": 21
+    },
+    {
+      "version": "after",
+      "projectMs": 225.53,
+      "uncachedFactsMs": 0.23,
+      "libraryMs": 60.62,
+      "aliasMs": 59.2,
+      "sweepMs": 40.75,
+      "cached500PostersMs": 151.73,
+      "oneHourStripSelectionMs": 2.12,
+      "indexMs": 232.51,
+      "retainedHeapMiB": 21.01
+    },
+    {
+      "version": "before",
+      "projectMs": 330.1,
+      "uncachedFactsMs": 80.54,
+      "libraryMs": 161.12,
+      "aliasMs": 1690.57,
+      "sweepMs": 187.46,
+      "cached500PostersMs": 668.31,
+      "oneHourStripSelectionMs": 312.52,
+      "indexMs": 193.65,
+      "retainedHeapMiB": 32.19
+    },
+    {
+      "version": "before",
+      "projectMs": 323.05,
+      "uncachedFactsMs": 78.18,
+      "libraryMs": 149.15,
+      "aliasMs": 2028.2,
+      "sweepMs": 235.98,
+      "cached500PostersMs": 853.67,
+      "oneHourStripSelectionMs": 1023.49,
+      "indexMs": 449.71,
+      "retainedHeapMiB": 32.17
+    },
+    {
+      "version": "after",
+      "projectMs": 319.33,
+      "uncachedFactsMs": 0.2,
+      "libraryMs": 66.99,
+      "aliasMs": 55.56,
+      "sweepMs": 52.06,
+      "cached500PostersMs": 174.59,
+      "oneHourStripSelectionMs": 1.83,
+      "indexMs": 476.34,
+      "retainedHeapMiB": 21
+    }
+  ]
+}

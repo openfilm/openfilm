@@ -1,3 +1,9 @@
+// How long a path rests after the host refused a group, or never answered.
+// A refusal is quick to try again. Silence stalls the draw that waits for it.
+const REFUSED = 5000;
+const SILENT = 30000;
+const LONGEST = 300000;
+
 // One in-flight group per document. Planar output is atomic across
 // cameras. A complete, verified composite can precede its references.
 export function textureReceiver({ packetFor, validPicture, captureReference }) {
@@ -34,7 +40,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
       return;
     if (m.id === undefined) {
       ready = m.type === "ready";
-      enabled = ready && m.gpuEffects === true;
+      effects = ready && m.gpuEffects === true;
       clearTimeout(probeTimer);
       probe?.resolve();
       probe = null;
@@ -48,6 +54,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
       return;
     }
     if (group.accept) return group.accept(m);
+    if (m.type === "failed") return group.finish(false, REFUSED);
     if (
       m.composite ||
       m.type !== "picture" ||
@@ -85,6 +92,17 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     window.addEventListener("message", receive);
     send({ type: "gpu-probe" });
   }
+  // Most failures pass: a surface pool its last owner still holds, packet
+  // reads turned away, a decoder busy with an export. Closing the path for
+  // the rest of the document would leave a long edit on the slow one. Open
+  // it again later, at least twice as late each time, so a driver that can
+  // never do it is asked ever more rarely. A wrong picture is final.
+  const waits = new Map();
+  function later(path, wait, open) {
+    wait = Math.max(wait, waits.get(path) ?? 0);
+    waits.set(path, Math.min(wait * 2, LONGEST));
+    setTimeout(open, wait);
+  }
   // Device creation can overlap source indexing. Budget at most one
   // 36 ms wait for the document, starting with the first draw that needs
   // it. A late reply can still enable composition for the next gesture.
@@ -102,7 +120,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
       const index = lane.index;
       if (
         !lane.parked ||
-        !lane.visible ||
+        !(lane.visible || lane.video) ||
         lane.pending ||
         lane.failed ||
         !index?.selective ||
@@ -138,14 +156,14 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     }
     return new Promise((resolve) => {
       const id = ++serial;
-      const timer = setTimeout(() => finish(false), 800);
+      const timer = setTimeout(() => finish(false, SILENT), 800);
       const abort = () => {
         if (pending?.id !== id) return;
         stats.nativeCancelled++;
         finish(false);
         send({ type: "gpu-cancel", id });
       };
-      function finish(ok) {
+      function finish(ok, wait) {
         if (pending?.id !== id) return;
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
@@ -155,6 +173,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
           if (!signal.aborted) {
             stats.nativeFailures++;
             ready = false;
+            if (wait) later("decode", wait, () => (ready = true));
           }
         } else {
           stats.nativeGroups++;
@@ -179,14 +198,18 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
       }
     });
   }
-  let enabled = false;
-  let planarEnabled = true;
+  // The host's consent to composition, and the two paths beside it. Each
+  // fails on its own: P010 still works where fp16 can't be imported.
+  let effects = false;
+  const open = { composite: true, planar: true };
   function compose(tracks, scene, pts, signal, stream, lanes, onTarget) {
     const planar = lanes != null;
+    const path = planar ? "planar" : "composite";
     if (
       !ready ||
       pending ||
-      (planar ? !stream || !planarEnabled : !enabled) ||
+      !open[path] ||
+      (planar ? !stream : !effects) ||
       signal.aborted
     )
       return null;
@@ -195,9 +218,9 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
         frames = [];
       let transferred = false;
       let remaining = pts.length * (lanes?.length ?? 1);
-      const timer = setTimeout(() => finish(false), 950);
+      const timer = setTimeout(() => finish(false, SILENT), 950);
       const abort = () => finish(false);
-      function finish(ok) {
+      function finish(ok, wait) {
         if (pending?.id !== id) return;
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
@@ -216,17 +239,17 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
         if (signal.aborted) {
           if (stream) stats.streamCancelled++;
           else stats.composedCancelled++;
-        } else if (planar) {
-          stats.planarFailures++;
-          planarEnabled = false;
         } else {
-          stats.composedFailures++;
-          enabled = false;
+          if (planar) stats.planarFailures++;
+          else stats.composedFailures++;
+          open[path] = false;
+          if (wait) later(path, wait, () => (open[path] = true));
         }
         resolve(null);
         send({ type: "gpu-cancel", id });
       }
       function accept({ type, slot, lane, frame, composite, early }) {
+        if (type === "failed") return finish(false, REFUSED);
         // An empty array is a capacity refusal before any decode. This
         // request owns no frames and the decoder is still available.
         if (
@@ -334,7 +357,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     retire() {
       if (ready && !pending) send({ type: "gpu-idle" });
     },
-    canCompose: () => enabled && ready && !pending,
+    canCompose: () => effects && open.composite && ready && !pending,
     available: () => ready && !pending,
   };
 }

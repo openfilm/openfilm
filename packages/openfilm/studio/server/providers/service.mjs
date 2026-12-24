@@ -19,6 +19,7 @@
  * The door itself (door.mjs) is not here: the kernel opens it with the person's key and gives it to each run.
  */
 export * from './common.mjs';
+export { wordSeparator } from '../../../src/webvtt.mjs';
 export * from './web.mjs';
 export { service, withDoor } from './door.mjs';
 
@@ -26,6 +27,7 @@ export { service, withDoor } from './door.mjs';
  * @typedef {import('./contract.mjs').Provider} Provider
  * @typedef {import('./contract.mjs').RunContext} RunContext
  * @typedef {import('./contract.mjs').RunResult} RunResult
+ * @typedef {import('./contract.mjs').Find} Find
  * @typedef {import('./contract.mjs').Verb} Verb
  * @typedef {import('./contract.mjs').ModelSpec} ModelSpec
  * @typedef {import('./door.mjs').Door} Door

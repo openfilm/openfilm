@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "stewdio",
+  "description": "Make motion graphics with Stewdio: the agent creates animations and brand assets from your words, ready to refine in Stewdio's editor.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/stewdio",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 77,
+      "icon": "plug",
+      "title": {
+        "en": "Stewdio",
+        "zh-CN": "Stewdio",
+        "ja": "Stewdio",
+        "ko": "Stewdio",
+        "es": "Stewdio"
+      },
+      "summary": {
+        "en": "Make motion graphics with Stewdio: the agent creates animations and brand assets from your words, ready to refine in Stewdio's editor.",
+        "zh-CN": "用 Stewdio 做动态图形：智能体按你说的做动画和品牌素材，之后可以在 Stewdio 的编辑器里细调。",
+        "ja": "Stewdio でモーショングラフィックス：言葉からアニメーションとブランド素材を作り、Stewdio のエディタで仕上げられます。",
+        "ko": "Stewdio로 모션 그래픽: 말한 대로 애니메이션과 브랜드 에셋을 만들고, Stewdio 편집기에서 다듬을 수 있습니다.",
+        "es": "Haz motion graphics con Stewdio: el agente crea animaciones y recursos de marca a partir de lo que dices, listos para pulir en su editor."
+      },
+      "details": {
+        "en": "When to use it: you need an animated logo, a lower third or a title card.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn our logo into a three-second intro animation\". You export the finished animation in Stewdio yourself, as an MP4 or a MOV with a transparent background. The agent asks you before it changes anything in Stewdio.",
+        "zh-CN": "什么时候用：你要做一个会动的 logo、字幕条或标题卡。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的 logo 做成三秒的开场动画」。做好的动画要你自己在 Stewdio 里导出，MP4 或透明背景的 MOV 都行。智能体改动 Stewdio 里的东西前会先问你。",
+        "ja": "使うとき：動くロゴやテロップ、タイトルカードが必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「うちのロゴを 3 秒のオープニングアニメーションにして」。できたアニメーションは Stewdio で自分で書き出します（MP4 か背景が透明な MOV）。Stewdio の中を変える前には確認されます。",
+        "ko": "언제: 움직이는 로고, 하단 자막, 타이틀 카드가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"우리 로고를 3초짜리 오프닝 애니메이션으로 만들어 줘\". 완성된 애니메이션은 Stewdio에서 직접 내보냅니다(MP4 또는 배경이 투명한 MOV). Stewdio의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: necesitas un logo animado, un rótulo o una cartela de título.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte nuestro logo en una animación de entrada de tres segundos». La animación terminada la exportas tú en Stewdio, como MP4 o como MOV con fondo transparente. El agente te pregunta antes de cambiar algo en Stewdio."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我们的 logo 做成三秒的开场动画",
+            "does": "在 Stewdio 里做好动画，截一帧给你看。"
+          },
+          {
+            "say": "用我们的蓝色做一个人名字幕条",
+            "does": "用你的蓝色做好字幕条，可以在 Stewdio 里导出。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Turn our logo into a three-second intro animation",
+            "does": "Makes the animation in Stewdio and shows you a frame."
+          },
+          {
+            "say": "Make a lower third for names in our blue",
+            "does": "Makes it in your blue, ready to export from Stewdio."
+          }
+        ],
+        "ja": [
+          {
+            "say": "うちのロゴを 3 秒のオープニングアニメーションにして",
+            "does": "Stewdio でアニメーションを作り、1 コマ見せます。"
+          },
+          {
+            "say": "うちの青で名前用のテロップを作って",
+            "does": "その青でテロップを作り、Stewdio から書き出せるようにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "우리 로고를 3초짜리 오프닝 애니메이션으로 만들어 줘",
+            "does": "Stewdio에서 애니메이션을 만들고 한 장면을 보여 줍니다."
+          },
+          {
+            "say": "우리 파란색으로 이름 자막을 만들어 줘",
+            "does": "그 파란색으로 자막을 만들어 Stewdio에서 내보낼 수 있게 합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Convierte nuestro logo en una animación de entrada de tres segundos",
+            "does": "Hace la animación en Stewdio y te muestra un fotograma."
+          },
+          {
+            "say": "Haz un rótulo para nombres en nuestro azul",
+            "does": "Lo hace en tu azul, listo para exportar desde Stewdio."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "sparkles",
+              "title": "说了就做",
+              "text": "一句话做出动画。"
+            },
+            {
+              "icon": "palette",
+              "title": "品牌素材",
+              "text": "logo、字幕条、标题卡。"
+            },
+            {
+              "icon": "pen",
+              "title": "接着改",
+              "text": "在编辑器里细调。"
+            },
+            {
+              "icon": "eye",
+              "title": "看画面",
+              "text": "边做边截帧检查。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "sparkles",
+              "title": "From words",
+              "text": "Animations from a sentence."
+            },
+            {
+              "icon": "palette",
+              "title": "Brand assets",
+              "text": "Logos, lower thirds, titles."
+            },
+            {
+              "icon": "pen",
+              "title": "Refine",
+              "text": "Fine-tune in the editor."
+            },
+            {
+              "icon": "eye",
+              "title": "Checks frames",
+              "text": "Looks at frames as it works."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "sparkles",
+              "title": "言葉から",
+              "text": "一文でアニメーション。"
+            },
+            {
+              "icon": "palette",
+              "title": "ブランド素材",
+              "text": "ロゴ、テロップ、タイトル。"
+            },
+            {
+              "icon": "pen",
+              "title": "仕上げ",
+              "text": "エディタで微調整。"
+            },
+            {
+              "icon": "eye",
+              "title": "コマを確認",
+              "text": "作りながらコマをチェック。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "sparkles",
+              "title": "말로 만들기",
+              "text": "한 문장으로 애니메이션."
+            },
+            {
+              "icon": "palette",
+              "title": "브랜드 에셋",
+              "text": "로고, 하단 자막, 타이틀."
+            },
+            {
+              "icon": "pen",
+              "title": "다듬기",
+              "text": "편집기에서 세부 조정."
+            },
+            {
+              "icon": "eye",
+              "title": "장면 확인",
+              "text": "만들면서 장면을 확인."
+            }
+          ],
+          "es": [
+            {
+              "icon": "sparkles",
+              "title": "Con palabras",
+              "text": "Animaciones con una frase."
+            },
+            {
+              "icon": "palette",
+              "title": "Recursos de marca",
+              "text": "Logos, rótulos, títulos."
+            },
+            {
+              "icon": "pen",
+              "title": "Pule",
+              "text": "Ajusta en el editor."
+            },
+            {
+              "icon": "eye",
+              "title": "Revisa fotogramas",
+              "text": "Los mira mientras trabaja."
+            }
+          ]
+        }
+      },
+      "about": "makes motion graphics and brand animations in the person's Stewdio, which they export themselves (Stewdio's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and marketers who need motion graphics",
+        "zh-CN": "需要动态图形的创作者和营销人员",
+        "ja": "モーショングラフィックスが必要なクリエイターとマーケター",
+        "ko": "모션 그래픽이 필요한 크리에이터와 마케터",
+        "es": "Creadores y equipos de marketing que necesitan motion graphics"
+      },
+      "on": false
+    }
+  }
+}

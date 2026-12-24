@@ -1,0 +1,75 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fishaudio",
+  "description": "Fish Audio's S3 Pro and Drama 3: voice-over timed word by word in over sixty languages, its large voice library, voices cloned from a recording, and transcripts.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/fishaudio",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 119,
+      "title": {
+        "en": "Fish Audio",
+        "zh-CN": "Fish Audio",
+        "ja": "Fish Audio",
+        "ko": "Fish Audio",
+        "es": "Fish Audio"
+      },
+      "summary": {
+        "en": "Fish Audio's S3 Pro and Drama 3: voice-over timed word by word in over sixty languages, its large voice library, voices cloned from a recording, and transcripts.",
+        "zh-CN": "Fish Audio 的 S3 Pro 和 Drama 3：逐词计时的配音，支持六十多种语言；还有庞大的音色库、用录音克隆声音，以及语音转写。",
+        "ja": "Fish Audio の S3 Pro と Drama 3：60 以上の言語に対応した単語単位のタイミング付きナレーション、豊富なボイスライブラリ、録音からのボイスクローン、文字起こし。",
+        "ko": "Fish Audio의 S3 Pro와 Drama 3: 60개 이상 언어의 단어 단위 타이밍이 있는 내레이션, 방대한 보이스 라이브러리, 녹음으로 만드는 보이스 클론, 받아쓰기.",
+        "es": "S3 Pro y Drama 3 de Fish Audio: voz en off con cada palabra en su tiempo en más de sesenta idiomas, su gran biblioteca de voces, voces clonadas de una grabación y transcripciones."
+      },
+      "about": "Fish Audio, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Fish Audio",
+        "verbs": [
+          "voice",
+          "tts",
+          "asr"
+        ],
+        "models": {
+          "tts": [
+            {
+              "id": "s3-pro",
+              "name": "S3 Pro"
+            },
+            {
+              "id": "drama-3",
+              "name": "Drama 3"
+            }
+          ],
+          "asr": [
+            {
+              "id": "transcribe-2-pro",
+              "name": "Transcribe 2 Pro"
+            }
+          ]
+        },
+        "key": {
+          "env": "FISH_API_KEY",
+          "hosts": [
+            "api.fish.audio"
+          ],
+          "urls": [
+            "OPENFILM_FISHAUDIO_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://fish.audio/app/api-keys/",
+          "billing": "https://fish.audio/app/developers/billing/",
+          "pricing": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits"
+        },
+        "clones": true,
+        "site": "fish.audio"
+      }
+    }
+  }
+}

@@ -57,7 +57,7 @@ test('as OpenFilm comes, the film library and the canvas bring their history; th
 });
 
 test('every plugin off: the kernel keeps the folder and undoes by lines, knowing no film', async () => {
-  for (const p of PLUGINS) if (!p.library && !p.soon) setPluginOn(p.id, false);
+  for (const p of PLUGINS) if (!p.library && !p.chat && !p.soon) setPluginOn(p.id, false);
   try {
     assert.deepEqual(await historyHooks(), [], 'no plugin on, no library needed');
     const root = project();
@@ -73,6 +73,6 @@ test('every plugin off: the kernel keeps the folder and undoes by lines, knowing
     assert.deepEqual(await mergeFile('film.html', base, 'a\nb\nc\nd\ne\nF\n', 'A\nb\nc\nd\ne\nf\n'), { text: 'A\nb\nc\nd\ne\nF\n', clash: false });
     assert.equal(readFileSync(join(root, 'notes.md'), 'utf8'), 'more notes');
   } finally {
-    for (const p of PLUGINS) if (!p.library && !p.soon) setPluginOn(p.id, p.on);
+    for (const p of PLUGINS) if (!p.library && !p.chat && !p.soon) setPluginOn(p.id, p.on);
   }
 });

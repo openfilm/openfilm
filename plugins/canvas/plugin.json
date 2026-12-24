@@ -300,7 +300,7 @@
             "ko": "캔버스 읽기",
             "es": "Leer el lienzo"
           },
-          "description": "The project's canvas, the board beside the film where the person lays out notes, the project's files and nodes that make a picture, a clip or a sound, wired into each other, as JSON: nodes (id, x, y; a note's text, a file's path, a group's name and color, a making node's make, prompt, model, opts, versions and the one shown, path) and wires (from, to, order: what goes into a node, in that order). Nothing on it is in the film until it is put on the timeline.",
+          "description": "The project's canvas, the board beside the film where the person lays out notes, the project's files and nodes that make a picture, a clip or a sound, wired into each other, as JSON: nodes (id, x, y; a note's text, a file's path, a group's name and color, a making node's make, prompt, model, opts, versions and the one shown, path), wires (from, to, order: what goes into a node, in that order) and rev (the board's revision, passed as base to apply). Nothing on it is in the film until it is put on the timeline.",
           "effects": "read",
           "default": true,
           "input": {
@@ -325,7 +325,7 @@
             "ko": "캔버스 바꾸기",
             "es": "Cambiar el lienzo"
           },
-          "description": "Steps on the canvas, all taken or none, which the person sees on the board at once: {op:add, kind: note|file|image|video|sfx|music|tts|cut|group, id, text | path | prompt, via, model, preset, opts: {ratio, sec, mode, quality, size, count, voice}, name, color, x, y, w, h, group, inputs: [ids], around: [ids]} adds a node (its id names it for later steps; without x, y it goes right of its inputs, wired into it in that order, else below the rest; a group made around nodes holds them); {op:set, id, …}; {op:remove, id}; {op:wire, from, to}; {op:unwire, from, to}; {op:version, id, path} puts a file made with `openfilm media get` as a making node's newest version. The person presses Make, or you make it with `openfilm media get` and add the file as a version.",
+          "description": "Steps on the canvas, all taken or none, which the person sees on the board at once: {op:add, kind: note|file|image|video|sfx|music|tts|cut|group, id, text | path | prompt, via, model, preset, opts: {ratio, sec, mode, quality, size, count, voice}, name, color, x, y, w, h, group, inputs: [ids], around: [ids]} adds a node (its id names it for later steps; without x, y it goes right of its inputs, wired in that order, else below the rest; a group made around nodes holds them); {op:set, id, …} changes only the opts it names (null clears one, false turns a flag off, count 1 makes one result); {op:remove, id}; {op:wire, from, to}; {op:unwire, from, to}; {op:version, id, path} makes a file from `openfilm media get` a making node's newest version. The person presses Make, or you make it so yourself. Always pass base, the rev you read the canvas at: if the person changed the board since, nothing is written, and the answer has the board and its new rev to redo your steps on.",
           "effects": "write",
           "args": [
             "steps"
@@ -334,7 +334,7 @@
             "type": "object",
             "properties": {
               "steps": {
-                "description": "The steps, a list (as a command: JSON, a .json file, or - to read them).",
+                "description": "The steps, a list (as a command: a .json file holding the array, JSON, or - to read them).",
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 500,
@@ -347,10 +347,16 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 80
+              },
+              "base": {
+                "description": "The rev of the board your steps were made on (openfilm canvas prints it as rev; an empty string before a new board's first write). Required so changes made since you read are never silently overwritten; on a stale conflict nothing is written and the answer gives the current board and rev.",
+                "type": "string",
+                "maxLength": 80
               }
             },
             "required": [
-              "steps"
+              "steps",
+              "base"
             ],
             "additionalProperties": false
           },
@@ -396,6 +402,58 @@
             "additionalProperties": false
           },
           "run": "actions.mjs#add"
+        },
+        "save-library": {
+          "title": {
+            "en": "Save to Library",
+            "zh-CN": "存入资源库",
+            "ja": "ライブラリに保存",
+            "ko": "라이브러리에 저장",
+            "es": "Guardar en Biblioteca"
+          },
+          "description": "Save files of the project, or the version canvas nodes currently show, into the person's resource library (Saved) as independent copies: the same as right-click › Save to Library on the canvas, and the project keeps its own files. Give either --files (project file paths: repeat --files or pass a JSON array) or --nodes (node ids on the board, in board or this conversation's board: repeat --nodes or pass a JSON array), never both. into is optional and must be an existing folder of the library as saved/<folder>: a folder that does not exist is refused and never created, and nothing is saved if any file or the folder is wrong. Omit into for the library's default place. Returns the saved/... paths. To bring library material to the canvas, find it with openfilm media get my-media, take it into the project with --take, then openfilm canvas add the returned project path (or pass it to openfilm media get image --ref).",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "description": "Files of the project to save, by their paths (resolved from the folder the command runs in).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              },
+              "nodes": {
+                "description": "Ids of nodes on the canvas whose currently shown file is saved (file nodes and made nodes only).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "into": {
+                "description": "Existing folder of the library to save into, as saved/<folder> (e.g. saved/Props). Must already exist; omitted saves to the library's default place.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "board": {
+                "description": "Which of the project's canvases to read nodes from, by id or name. Only used with nodes; without it, the one this conversation worked on or the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#saveLibrary"
         }
       }
     }

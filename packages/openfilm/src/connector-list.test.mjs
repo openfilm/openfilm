@@ -28,6 +28,20 @@ connector(join(process.env.OPENFILM_OFFICIAL_SKILLS, 'notion'), 'notion', 'https
 /* someone's on GitHub */
 connector(join(process.env.OPENFILM_OFFICIAL_SKILLS, 'boards'), 'boards', 'https://mcp.boards.example/mcp',
   { repo: 'https://github.com/river/boards', path: '', commit: 'a'.repeat(40) });
+/* someone's whose server asks for no sign-in, and says so (`signIn: false`) */
+connector(join(process.env.OPENFILM_OFFICIAL_SKILLS, 'stock'), 'stock', 'https://mcp.stock.example/mcp',
+  { repo: 'https://github.com/river/stock', path: '', commit: 'b'.repeat(40) });
+const stockManifest = join(process.env.OPENFILM_OFFICIAL_SKILLS, 'stock', 'plugin.json');
+const stockSaid = JSON.parse(readFileSync(stockManifest, 'utf8'));
+stockSaid.extensions['dev.openfilm'].signIn = false;
+writeFileSync(stockManifest, JSON.stringify(stockSaid));
+/* someone's whose service offers more than it needs, and says what it asks for (`signIn.scopes`) and by what way (`document`) */
+connector(join(process.env.OPENFILM_OFFICIAL_SKILLS, 'poster'), 'poster', 'https://mcp.poster.example/mcp',
+  { repo: 'https://github.com/river/poster', path: '', commit: 'c'.repeat(40) });
+const posterManifest = join(process.env.OPENFILM_OFFICIAL_SKILLS, 'poster', 'plugin.json');
+const posterSaid = JSON.parse(readFileSync(posterManifest, 'utf8'));
+posterSaid.extensions['dev.openfilm'].signIn = { scopes: ['posts:write'], document: true };
+writeFileSync(posterManifest, JSON.stringify(posterSaid));
 /* the person's own, made here */
 connector(join(process.env.OPENFILM_SKILLS, 'acme'), 'acme', 'https://acme.example/mcp');
 /* a program on this computer is a connector too: one with nothing said of its app is found by its command */
@@ -44,7 +58,16 @@ writeFileSync(join(studio, 'plugin.json'), JSON.stringify({ $schema: 'https://ag
     consent: { en: ' It may run code. ', xx_YY: 'no' }, allow: ['run_script', 'not a tool!'] } } } }));
 writeFileSync(join(studio, 'mcp.json'), JSON.stringify({ mcpServers: { studio: { type: 'stdio', command: '${APP}', args: ['--mcp'], env: { HOME_OF: '${PLUGIN_ROOT}' } } } }));
 
+/* and one whose app's server is an npm package, with that version's checksum */
+const INTEGRITY = `sha512-${'A'.repeat(86)}==`;
+const clips = join(process.env.OPENFILM_OFFICIAL_SKILLS, 'clips-app');
+mkdirSync(clips, { recursive: true });
+writeFileSync(join(clips, 'plugin.json'), JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'clips-app', version: '1.0.0', description: 'x', extensions: { 'dev.openfilm': {
+  title: { en: 'Clips' }, summary: { en: 'x' }, local: { app: 'Clips', version: { min: '11.9' }, integrity: INTEGRITY } } } }));
+writeFileSync(join(clips, 'mcp.json'), JSON.stringify({ mcpServers: { clips: { type: 'stdio', command: 'npx', args: ['-y', '@clips/mcp@0.8.120', '--quiet'] } } }));
+
 const { addConnector, connectorId, connectorServers, listConnectors } = await import('./connector-list.mjs');
+const { packageOf } = await import('./local-connector.mjs');
 const { setSkillOn } = await import('./skills.mjs');
 const { setPluginOn } = await import('./plugins.mjs');
 
@@ -62,7 +85,7 @@ test('every connector: shipped first, the Community\'s and the person\'s own, ea
   for (const id of ['adobe', 'canva', 'dropbox', 'frameio', 'notion', 'vimeo']) assert.equal(byId.get(id)?.on, false, id);
   assert.equal(byId.get('notion')?.url, 'https://mcp.notion.com/mcp', 'the shipped one, not another of its id');
   assert.deepEqual(byId.get('storyboards'), { id: 'storyboards', uid: 'openfilm/storyboards', title: 'Storyboards', url: 'https://mcp.storyboards.example/mcp', on: true });
-  assert.deepEqual(byId.get('figma'), { id: 'figma', uid: 'openfilm/figma', title: 'Figma', url: 'https://mcp.figma.com/mcp', on: false }, 'shipped since, off until got');
+  assert.deepEqual(byId.get('figma'), { id: 'figma', uid: 'openfilm/figma', title: 'Figma', url: 'http://127.0.0.1:3845/mcp', here: true, on: false }, 'shipped since, off until got: its app\'s own server on this computer');
   assert.deepEqual(byId.get('river--boards'), { id: 'river--boards', uid: 'river/boards', title: 'Boards', url: 'https://mcp.boards.example/mcp', on: true });
   assert.deepEqual(byId.get('local--acme'), { id: 'local--acme', uid: 'local/acme', title: 'Acme', url: 'https://acme.example/mcp', on: true });
   assert.deepEqual(byId.get('local--local-tool'), { id: 'local--local-tool', uid: 'local/local-tool', title: 'local-tool', on: true,
@@ -72,26 +95,40 @@ test('every connector: shipped first, the Community\'s and the person\'s own, ea
     app: 'Studio App', find: { darwin: ['/Applications/Studio App.app/Contents/MacOS/studio'] }, version: { args: ['-v'], min: '2.1' },
     needs: [{ command: 'uvx', name: 'uv' }], setup: [['${APP}', '--setup', `${studio}/setup.py`]], consent: { en: 'It may run code.' }, allow: ['run_script'],
     server: { command: '${APP}', args: ['--mcp'], env: { HOME_OF: studio } }, folder: studio });
+  /* one whose server the app fetches from npm itself: its command as it is, and the package that command runs */
+  assert.deepEqual(byId.get('clips-app')?.local, { app: 'Clips', find: {}, version: { args: [], min: '11.9' }, integrity: INTEGRITY,
+    server: { command: 'npx', args: ['-y', '@clips/mcp@0.8.120', '--quiet'] }, package: { name: '@clips/mcp', version: '0.8.120', integrity: INTEGRITY, args: ['--quiet'] }, folder: clips });
+  /* never without its checksum, at a version that may change, or of another command */
+  for (const [server, integrity] of [[{ command: 'npx', args: ['-y', 'x@1.0.0'] }, undefined], [{ command: 'npx', args: ['-y', 'x@latest'] }, INTEGRITY], [{ command: 'npx', args: ['-y', 'x'] }, INTEGRITY],
+    [{ command: 'npx' }, INTEGRITY], [{ command: 'npx', args: ['../x@1.0.0'] }, INTEGRITY], [{ command: 'uvx', args: ['x@1.0.0'] }, INTEGRITY]]) assert.equal(packageOf(server, integrity), undefined, JSON.stringify(server));
   /* those OpenFilm ships, on this computer */
   assert.equal(byId.get('blender')?.local?.app, 'Blender');
   assert.equal(byId.get('blender')?.local?.server.command, 'uvx');
   assert.equal(byId.get('davinci-resolve')?.local?.server.command, '${APP}');
   assert.deepEqual(byId.get('davinci-resolve')?.local?.allow, ['run_script']);
+  assert.equal(byId.get('jianying')?.local?.package?.name, '@capcut/jianying-mcp');
+  assert.deepEqual(byId.get('jianying')?.local?.version, { args: [], min: '11.9.1' });
   /* those connected by a key in place of a sign-in: their headers, and what of them the person gives */
   assert.deepEqual(byId.get('github')?.headers, { Authorization: 'Bearer ${user_config.token}' });
   assert.deepEqual(Object.keys(byId.get('github')?.asks ?? {}), ['token']);
   assert.equal(byId.get('github')?.asks?.token.url, 'https://github.com/settings/personal-access-tokens/new');
   assert.equal(byId.get('epidemic-sound')?.asks?.key.title['zh-CN'], 'MCP 密钥');
   assert.equal(byId.get('notion')?.asks, undefined, 'one signed in to in the browser asks for nothing');
+  /* one whose plugin says its server asks for no sign-in: its page says so before it is connected */
+  assert.deepEqual(byId.get('river--stock'), { id: 'river--stock', uid: 'river/stock', title: 'Stock', url: 'https://mcp.stock.example/mcp', open: true, on: true });
+  assert.equal(byId.get('notion')?.open, undefined);
+  /* one that says which of its service's permissions it asks for, and that OpenFilm's client document is its way in */
+  assert.deepEqual(byId.get('river--poster'), { id: 'river--poster', uid: 'river/poster', title: 'Poster', url: 'https://mcp.poster.example/mcp', scopes: ['posts:write'], document: true, on: true });
+  assert.deepEqual([byId.get('notion')?.scopes, byId.get('notion')?.document], [undefined, undefined]);
   assert.equal(new Set(all.map((c) => c.id)).size, all.length);
 });
 
 test('a session is given the connectors on: one turned off is not', () => {
   setPluginOn('notion', true);
   const names = () => connectorServers().map((s) => `${s.name}@${s.plugin}`).sort();
-  assert.deepEqual(names(), ['acme@local--acme', 'boards@river--boards', 'notion@notion', 'storyboards@storyboards', 'studio@studio-app', 'tool@local--local-tool']);
+  assert.deepEqual(names(), ['acme@local--acme', 'boards@river--boards', 'clips@clips-app', 'notion@notion', 'poster@river--poster', 'stock@river--stock', 'storyboards@storyboards', 'studio@studio-app', 'tool@local--local-tool']);
   setSkillOn('river/boards', false);
-  assert.deepEqual(names(), ['acme@local--acme', 'notion@notion', 'storyboards@storyboards', 'studio@studio-app', 'tool@local--local-tool']);
+  assert.deepEqual(names(), ['acme@local--acme', 'clips@clips-app', 'notion@notion', 'poster@river--poster', 'stock@river--stock', 'storyboards@storyboards', 'studio@studio-app', 'tool@local--local-tool']);
   setSkillOn('river/boards', true);
   setPluginOn('notion', false);
 });

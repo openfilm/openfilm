@@ -31,7 +31,7 @@ export * from '../lib/film-doc.mjs';
 export * from './lib/film.ts';
 export * from './lib/film-shape.ts';
 export * from './lib/clip-streams.ts';
-export { PARTS, compoundFolder, compoundOf, dissolvedOf, nestedFilmSrc, srcInto, srcOutOf } from '../server/compound.mjs';
+export { PARTS, compoundFolder, compoundOf, dissolvedOf, nestedFilmSrc, reverseTrimSource, srcInto, srcOutOf } from '../server/compound.mjs';
 export { plainTrack } from '../server/track-layout.mjs';
 export type { FilmClipKind } from './lib/film.ts';
 export type { FilmCaptions as FilmCaptionTrack } from '../lib/film-doc.mjs';
@@ -85,7 +85,7 @@ export * from 'openfilm/kernel/vision-config';
 export type * from './lib/records.ts';
 /* the library's things in a film, and where a thing being made goes on it meanwhile */
 export {
-  PLACE_ATTR, placedGroup, onCut, lookOf, cutsOf, cutTrack, isLibraryClip, isLibrarySticker, isFilterLayer, isLibraryEffect, isTextClip,
+  PLACE_ATTR, placedGroup, onCut, lookOf, cutsOf, cutTrack, isLibraryClip, isLibrarySticker, isFilterLayer, isLibraryEffect, isTextClip, filterNamed,
   withRootVars, withLook as withLibraryLook,
 } from './lib/library-clips.ts';
 export * from './lib/generation-slot.ts';

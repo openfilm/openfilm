@@ -47,7 +47,10 @@
  *                                            not all): what the preview's proxies and strips are made for first, and
  *                                            what is missing when it is not there
  *   created(root, asked)  a project made new, with what the page asked it with (the film's: the subtitle look the
- *                                            person used last, written before its first version)
+ *                                            person used last, written before its first version); `asked.begun`: a
+ *                                            template of the library it begins with, as it landed (begin.mjs), which the
+ *                                            film library makes the project's film of, answering `{ made }`: what an
+ *                                            agent going on with it is told of it, sentence by sentence
  *   notes                 { for(root, agent) → { line, id } | null, said(id) → boolean }   what the person did by
  *                                            hand since an agent last wrote, told to that agent at its next message
  *                                            (the film's: the person's edits of the film)
@@ -88,7 +91,7 @@
  * A plugin's hooks are read while it is on (a library while a plugin on needs it). One in the plugin host (anyone's,
  * and OpenFilm's own but the libraries: the canvas) answers `merge`, `summary`, `made` and `notes` there
  * (program-hooks.mjs, internal/plugin-spec.md §17.3, §17.6); the rest are the libraries', which stay in Studio's
- * process (the engine every editor builds on, as VS Code's editor is no extension).
+ * process (the engine every editor builds on).
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -258,14 +261,17 @@ export async function playedByPlugins(root, home) {
 
 /**
  * Tell the plugins on, each its server code's export `name` called with `args` when it is a function; one that fails
- * is said in the log, and the rest are told still.
- * @param {string} name @param {unknown[]} args @param {string} [home]
+ * is said in the log, and the rest are told still. What they answered, of those that did.
+ * @param {string} name @param {unknown[]} args @param {string} [home] @returns {Promise<any[]>}
  */
 export async function tellPlugins(name, args, home) {
+  const answers = [];
   for (const { id, value } of await fromPlugins(name, home)) {
     if (typeof value !== 'function') continue;
-    await Promise.resolve().then(() => value(...args)).catch((e) => console.warn(`plugin ${id}: ${name} failed (${e?.message ?? e})`));
+    const answer = await Promise.resolve().then(() => value(...args)).catch((e) => console.warn(`plugin ${id}: ${name} failed (${e?.message ?? e})`));
+    if (answer != null) answers.push(answer);
   }
+  return answers;
 }
 
 /**

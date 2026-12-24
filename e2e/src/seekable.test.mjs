@@ -421,7 +421,7 @@ test('a render of a film that plays parts of a long video draws from a copy of t
     const seek = join(dir, '.openfilm/cache/seek');
     const copy = join(seek, /** @type {string} */ (kept(seek).find((f) => /-p[0-9a-f]{8}\.mp4$/.test(f))));
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', copy, '-vf', 'negate', '-fps_mode', 'passthrough', '-enc_time_base', 'demux', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '8', join(dir, 'negative.mp4')]);
-    execFileSync('mv', [join(dir, 'negative.mp4'), copy]);
+    renameSync(join(dir, 'negative.mp4'), copy);
     const negative = frames((await render([dir], { ...quiet, out: join(dir, 'negative.mp4') })).out);
     /* the film's own clips from it; the page's video from the file, which has the page's times */
     let film = 0, page = 0, filmPixels = 0, pagePixels = 0;

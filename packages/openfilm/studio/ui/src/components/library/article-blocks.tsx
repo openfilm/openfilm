@@ -1,5 +1,5 @@
 /**
- * The blocks of an article: Notion's (BlockNote's: words, headings, lists, to-dos, toggles, quotes, code, tables,
+ * The blocks of an article: BlockNote's (words, headings, lists, to-dos, toggles, quotes, code, tables,
  * pictures, clips, sounds, dividers) and OpenFilm's own cards, the same in the editor and on the reading page.
  *
  * OpenFilm's cards so far: a note (tip, warning, note), words for the AI (copied, or put in the chat), a film of the
@@ -208,7 +208,7 @@ const Compare = createReactBlockSpec(
 
 /* ------------------------------------------------------------------------------------------- the schema and the "/" menu */
 
-/* every block of Notion's that an article holds (a file to download is still to come), and OpenFilm's cards */
+/* every stock block an article holds (a file to download is still to come), and OpenFilm's cards */
 const { file: _file, codeBlock: _code, ...notion } = defaultBlockSpecs;
 export const articleSchema = BlockNoteSchema.create({
   blockSpecs: {
@@ -240,7 +240,7 @@ export function withKnownLanguages<B extends { type: string; props?: Record<stri
   }));
 }
 
-/** The "/" menu: OpenFilm's cards in a group of their own, then Notion's blocks. */
+/** The "/" menu: OpenFilm's cards in a group of their own, then BlockNote's. */
 export function slashItems(editor: ArticleEditor, t: (key: string) => string): DefaultReactSuggestionItem[] {
   const group = t('articleEditor.groupOpenFilm');
   const ours: DefaultReactSuggestionItem[] = [
@@ -249,7 +249,7 @@ export function slashItems(editor: ArticleEditor, t: (key: string) => string): D
     { title: t('articleEditor.callout'), subtext: t('articleEditor.calloutNote'), aliases: ['callout', 'tip', 'note', 'warning'], group, icon: <Lightbulb size={18} />, onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' }); } },
     { title: t('articleEditor.compare'), subtext: t('articleEditor.compareNote'), aliases: ['compare', 'before', 'after'], group, icon: <Columns2 size={18} />, onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor, { type: 'compare' }); } },
   ];
-  /* OpenFilm's cards first (typed to, "film" finds the Community's film before a clip), then Notion's own lines:
+  /* OpenFilm's cards first (typed to, "film" finds the Community's film before a clip), then BlockNote's lines:
      only those of the blocks the schema has (no file yet) */
   return [...ours, ...getDefaultReactSlashMenuItems(editor)];
 }

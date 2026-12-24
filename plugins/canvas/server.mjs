@@ -28,10 +28,10 @@
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { listProjects } from 'openfilm/plugin-server';
+import { listProjects, readJson } from 'openfilm/plugin-server';
 import { adoptPartBoards } from './adopt.mjs';
 import { mergeBoard } from './board-merge.mjs';
-import { CANVAS_FILE, agentCanvasRoute, canvasRoute, readCanvas, viewersOf } from './boards.mjs';
+import { CANVAS_FILE, agentCanvasRoute, boardPageSeen, canvasRoute, noteBoardFlushAck, readCanvas, requestBoardFlush, viewersOf } from './boards.mjs';
 import { charactersRoute, projectCharactersRoute } from './characters.mjs';
 import { filesOf, homeOf, named, namingOf } from './home.mjs';
 import { canvasMadeRoute, madeFor } from './made.mjs';
@@ -99,10 +99,19 @@ export default (studio) => {
       return named(await copyBoardInto(at.root, folder, await readCanvas(folder), `assets/examples/${params.example}`), namingOf(at).out);
     },
 
+    /* one route for an open page's signals: register ({ board, viewerId }), leave ({ leave: true }), or flush ack ({ token, ok }) */
+    'POST /projects/:project/board-page': async ({ req, params }) => {
+      const b = /** @type {{ token?: unknown, board?: unknown, viewerId?: unknown, leave?: unknown, ok?: unknown, text?: unknown }} */ (await readJson(req, 64 * 1024));
+      const root = (await home(params.project)).root;
+      if (b?.token !== undefined) return { ok: noteBoardFlushAck(root, String(b.token), String(b.board ?? ''), String(b.viewerId ?? ''), b.ok === true, String(b.text ?? '')) };
+      boardPageSeen(root, String(b?.board ?? ''), String(b?.viewerId ?? ''), b?.leave === true);
+      return { ok: true };
+    },
+
     /* what an agent changed is told to the pages of the project and of each of its timelines that show its canvas: the
        same boards */
     'POST /agent': ({ req, res }) => agentCanvasRoute(req, res, (root, board) => {
       for (const folder of new Set([root, ...viewersOf(root)])) studio.emit(folder, { changed: true, board });
-    }, { ready: adoptPartBoards }),
+    }, { ready: adoptPartBoards, flush: (root, board) => requestBoardFlush(root, board, (f, d) => studio.emit(f, d)) }),
   };
 };

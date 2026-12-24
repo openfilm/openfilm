@@ -409,7 +409,10 @@ test('fades are checked: seconds 0 or more, one entry of the clip\'s own, in + o
   assert.equal(v([{ fade: [0, 0] }]), '');
   assert.match(v([{ fade: [-1, 0] }]), /fade has to be \[in, out\]: seconds, 0 or more/);
   assert.match(v([{ fade: [1] }]), /fade has to be \[in, out\]/);
-  assert.match(v([{ fade: [1, 0], style: { opacity: 0.5 } }]), /holds fade and volume only: unrecognised field: style/);
+  assert.match(v([{ fade: [1, 0], style: { opacity: 0.5 } }]), /holds fade, volume, voiceClean and audioRepair only: unrecognised field: style/);
+  assert.equal(v([{ voiceClean: 0.35, fade: [0, 1], volume: [[0, 0.8]] }]), '');
+  for (const voiceClean of [-1, 1.2, '0.4', null]) assert.match(v([{ voiceClean }]), /voiceClean must be a number/);
+  assert.match(problems(film({ src: 'p.html', time: [0, 3], overrides: [{ at: '#t', voiceClean: 0.5 }] })), /unrecognised field: voiceClean/);
   assert.match(v([{ fade: [1.5, 1] }]), /fade \[1\.5, 1\] is longer than the clip \(2 s\)/);
   /* the length is on the film: at speed 2 a clip of 2 source seconds lasts 1 */
   assert.match(v([{ fade: [0.6, 0.6] }], { speed: 2 }), /longer than the clip \(1 s\)/);
@@ -563,7 +566,8 @@ test('a page\'s size is the px it is laid out at: read from size="WxH", written 
   assert.match(said(page([['<iframe src="t.html#t=0,3" size="wide"></iframe>']])), /size="1920x1080"/);
   assert.match(said(page([['<video src="a.mp4" size="1920x1080"></video>']])), /a file has its own size/);
   assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 0, h: 1080 } })), /size is the px/);
-  assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 9000, h: 1080 } })), /up to 8192/);
+  assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 17000, h: 1080 } })), /up to 16384/);
+  assert.equal(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 10800, h: 1080 } })), '', 'a wall of screens (#723)');
 });
 
 test('soundRole: the nearest folder named for a role decides, then the name, else a voice', () => {

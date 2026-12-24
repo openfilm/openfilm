@@ -25,7 +25,8 @@
  *                                         no new frame, whether a render played, and per half second of film [its start,
  *                                         refreshes, late]
  *            { type: 'updated', seq, inPlace, duration, sounds, spans }   (inPlace false: load the page again)
- *            { type: 'spans', spans }             a page opened for the first time said its own length and size
+ *            { type: 'spans', span }              a page opened for the first time said its own length and size
+ *            { type: 'spans', changes }           the pages opened while playing, together when playback stops
  *            { type: 'shown' }                    a page that came on is shown (its first frame drawn): it is in the
  *                                         picture only now, and an editor that lists what shows reads it again
  *            { type: 'picked', seq, target }      (null: nothing there)
@@ -64,7 +65,7 @@
   window.addEventListener('unhandledrejection', (e) => pageError(e.reason));
   window.addEventListener('load', () => { if (early) settle(); });
   /* the page's real clock: the host holds performance.now() at a frame's t while it draws one (plugins/film/lib/host.mjs) */
-  const clock = () => (window.filmHost?.now ?? performance.now.bind(performance))();
+  const clock = () => window.filmHost?.now?.() ?? performance.now();
 
   /* window.film is set by the page's module script, which runs after this one: wait for it */
   const film = new Promise((resolve) => {
@@ -73,6 +74,21 @@
   });
   const facts = (f) => ({ duration: f.duration, width: f.width, height: f.height, sounds: window.__filmSounds?.() ?? [], spans: window.__filmSpans?.() ?? [] });
   const editor = () => window.__filmEditor;
+  /* Pages opened on demand already have their placement from film.html. Their own dimensions and
+     duration are useful for edits, but laying out the entire editor timeline for each cut stalls
+     playback. Deliver them in one pass on pause or seek. Warnings still arrive immediately. */
+  const learned = new Map();
+  const pageOpened = (span) => {
+    if (!span) {
+      learned.clear();
+      post({ type: 'spans', spans: window.__filmSpans?.() ?? [] });
+    } else if (line && !span.missingScript && !span.trimOutside && !span.durationUnknown) {
+      learned.set(span.id, span);
+    } else {
+      learned.delete(span.id);
+      post({ type: 'spans', span });
+    }
+  };
   /* a page on its own played as a clip had it (a clip of Saved): its changes, after each frame, as the film's
      timeline applies them (src/overrides.mjs); what they changed is remembered, so the page's own look comes back */
   let tweaks = null;
@@ -104,8 +120,13 @@
       editor()?.stage?.visionPreview?.({ editor: true });
       post({ type: 'ready', ...facts(f), origin: performance.timeOrigin });
       if (editor()) {
-        editor().learned = () => post({ type: 'spans', spans: facts(f).spans });
+        editor().learned = pageOpened;
         editor().appeared = () => post({ type: 'shown' });
+        /* the preview may have taken the files from its players for it, which Play then has to wait for */
+        editor().redrawn = (t) => {
+          const seek = currentSeek;
+          if (seek?.liveDrawn && seek.t === t && !line) seekReady(seek);
+        };
         editor().redraw = () => {
           if (line || refreshStill) return;
           refreshStill = true;
@@ -176,6 +197,7 @@
   const isCurrent = (seek) => currentSeek === seek && !line;
   const playerCue = () => editor()?.needsPlayerCue?.() ? { playerCue: true } : {};
   const seekResult = (seek, ready, extra = {}) => post({ type: 'seeked', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drawn: ready, drew: seek.drew ?? 0, ...extra });
+  const seekReady = (seek) => post({ type: 'seek-ready', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0 });
   const tryCachedSeek = (seek) => {
     if (!isCurrent(seek) || seek.behind || seek.liveDrawn) return null;
     if (seek.cache === undefined) {
@@ -254,7 +276,7 @@
           if (!seek?.scrub) waiting.push(new Promise((done) => { yieldLiveDraw = () => done(supersededFrame); }));
           else waiting.push(new Promise((done) => {
             yieldScrubDraw = (commit) => {
-              if (native && commit.t === t && !commit.behind && !commit.publish &&
+              if (native && commit?.t === t && !commit.behind && !commit.publish &&
                   applied === seek.drew && editor()?.seekingNative?.()) return;
               done(supersededFrame);
             };
@@ -277,7 +299,7 @@
               if (!isCurrent(seek)) return;
               if (ready === false) { failSeek(seek); return; }
               if (ready !== 'partial') seek.liveDrawn = true;
-              if (!seek.cached) post({ type: 'seek-ready', ...playerCue(), t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0 });
+              if (!seek.cached) seekReady(seek);
             }, () => failSeek(seek));
           }
         } else if (completed === false) failSeek(seek);
@@ -347,11 +369,13 @@
   let raf = 0;
   /* the last frame drawn while playing, and how long the screen takes between frames (ms, measured as it plays) */
   let lastT = null;
+  let missedFrame = false;
   let refresh = 1000 / 60;
   let lastTick = 0;
   let previousGap = 0, forecast = 0;
   /* what the editor is told about how playing goes: frames drawn and late, and late frames per half second of film */
-  let tally = { frames: 0, drawn: 0, late: 0, since: 0, rendered: false, spans: new Map(), detail: new Set() };
+  const emptyTally = () => ({ frames: 0, drawn: 0, late: 0, since: 0, spans: new Map(), detail: new Set() });
+  let tally = emptyTally();
   const requestFrame = () => { if (!raf) raf = requestAnimationFrame(tick); };
   const lineAt = (ms) => line.t + (Math.max(0, ms - line.at) / 1000) * line.rate;
   async function tick() {
@@ -381,9 +405,11 @@
     const end = Math.max(0, (up.duration ?? Infinity) - 1e-3);
     let t = Math.min(lineAt(forecast), end);
     if (line.fps > 0) t = Math.min(Math.floor(t * line.fps + 1e-6) / line.fps, end);
-    count(t, late || (drawing && t !== lastT ? 1 : 0));
+    const half = Math.floor(t * 2) / 2;
+    const span = count(half, late, t === lastT ? missedFrame : drawing, now);
     if (drawing || t === lastT) return;
     lastT = t;
+    missedFrame = false;
     drawing = true;
     const playing = line;
     let timer;
@@ -393,31 +419,43 @@
       const waiting = [watch ? watch(t, play) : drawn(up, t), new Promise((done) => { timer = setTimeout(() => done(false), FRAME_WAIT_MS); })];
       if (watch) waiting.push(new Promise((done) => { yieldLiveDraw = () => done(false); }));
       const complete = await Promise.race(waiting);
-      if (line === playing && complete !== false) tally.drawn += 1;
+      if (line === playing) {
+        if (complete !== false) tally.drawn += 1;
+        else {
+          /* A cold page or video may return immediately yet leave the previous picture on screen.
+             Count the missed draw and any refreshes that repeat it toward preview caching. */
+          missedFrame = true;
+          if (tally.spans.get(half) === span) { span[1] += 1; tally.late += 1; }
+        }
+        /* Inspect the effects of this frame after it draws. A high-refresh display can show the
+           same picture many times, and the timeline scans its videos for each inspection. */
+        if (!tally.detail.has(half) && editor()?.needsDetailedPreview?.(playing.fps > 0 ? 1000 / playing.fps : 1000 / 30)) tally.detail.add(half);
+      }
     } catch (e) { fail(e); }
     finally { clearTimeout(timer); yieldLiveDraw = null; }
     drawing = false;
     /* a seek that came while this frame drew (the film stopped): drawn now */
     if (next) draw();
   }
-  /** Count a refresh while playing at film second t, and tell the editor how it went about once a second. */
-  function count(t, late) {
-    tally.frames += 1;
-    tally.late += late;
-    tally.rendered = Boolean(editor()?.rendering?.());
-    const half = Math.floor(t * 2) / 2;
-    if (editor()?.needsDetailedPreview?.(line?.fps > 0 ? 1000 / line.fps : 1000 / 30)) tally.detail.add(half);
+  function record(half, frames, late) {
     const span = tally.spans.get(half) ?? [0, 0];
-    span[0] += 1 + late;
+    span[0] += frames;
     span[1] += late;
     tally.spans.set(half, span);
-    const now = clock();
+    tally.late += late;
+    return span;
+  }
+  /** A long gap belongs to the report that waited for it. The current draw starts in the next one. */
+  function count(half, skipped, blocked, now) {
+    if (skipped) record(half, skipped, skipped);
+    if (tally.since && now - tally.since >= 1000) say();
     if (!tally.since) tally.since = now;
-    if (now - tally.since >= 1000) say();
+    tally.frames += 1;
+    return record(half, 1, Number(blocked));
   }
   function say() {
-    if (tally.frames) post({ type: 'played', frames: tally.frames, drawn: tally.drawn, late: tally.late, rendered: tally.rendered, ms: Math.round(clock() - tally.since), spans: [...tally.spans].map(([t, [frames, late]]) => [t, frames, late]), detailSpans: [...tally.detail].map((t) => [t, t + .5]) });
-    tally = { frames: 0, drawn: 0, late: 0, since: 0, rendered: false, spans: new Map(), detail: new Set() };
+    if (tally.frames) post({ type: 'played', frames: tally.frames, drawn: tally.drawn, late: tally.late, rendered: Boolean(editor()?.rendering?.()), ms: Math.round(clock() - tally.since), spans: [...tally.spans].map(([t, [frames, late]]) => [t, frames, late]), detailSpans: [...tally.detail].map((t) => [t, t + .5]) });
+    tally = emptyTally();
   }
   function stop() {
     if (!line) return;
@@ -427,6 +465,10 @@
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     say();
+    if (learned.size) {
+      post({ type: 'spans', changes: [...learned.values()] });
+      learned.clear();
+    }
   }
 
   window.addEventListener('message', async (e) => {
@@ -441,9 +483,23 @@
     if (m.type === 'play') {
       clearPreparation();
       currentSeek = null;
-      previousGap = forecast = 0;
       const fps = Number(m.fps);
-      line = { t: Number(m.t), at: Number(m.at), rate: Number(m.rate) || 1, fps: fps > 0 ? fps : 0 };
+      const anchor = { t: Number(m.t), at: Number(m.at), rate: Number(m.rate) || 1, fps: fps > 0 ? fps : 0 };
+      /* A clock correction adjusts the same play. Keep the frame already drawn (or in flight)
+         until the adjusted clock crosses a frame boundary. */
+      if (line && line.t === anchor.t && line.rate === anchor.rate && line.fps === anchor.fps) {
+        /* The locked cadence (tick) keeps the picture it is on, as it does through callback jitter: a
+           correction of microseconds at a frame boundary repeated one picture and skipped the next.
+           Corrections that add up past its tolerance return it to the live clock. */
+        if (forecast) forecast += anchor.at - line.at;
+        line.at = anchor.at;
+        return;
+      }
+      /* A cached still may have answered the cue while the live seek was still drawing. Let
+         playback take the next refresh instead of waiting a second for the obsolete still. */
+      if (!line) { yieldLiveDraw?.(); yieldScrubDraw?.(); }
+      line = anchor;
+      previousGap = forecast = 0;
       next = null;
       refreshStill = false;
       lastT = null;
@@ -455,7 +511,10 @@
     if (m.type === 'update') {
       let inPlace = false;
       try { inPlace = Boolean(await editor()?.update(m.film, m.head)); } catch { inPlace = false; }
-      if (inPlace) applied = Math.max(applied, Number(m.seq) || 0);
+      if (inPlace) {
+        applied = Math.max(applied, Number(m.seq) || 0);
+        learned.clear(); // The full snapshot below includes these pages, with their edited placement.
+      }
       post({ type: 'updated', seq: m.seq, inPlace, ...(inPlace ? facts(f) : {}) });
       /* the moment asked for, drawn again as the film is now; not the last one drawn, which is older while a draw
          is still going (the first one, as the film comes up): the picture went back there, the playhead stayed.
@@ -468,6 +527,7 @@
     }
     if (m.type === 'vision-preview') editor()?.stage?.visionPreview?.(m.options);
     if (m.type === 'renders') editor()?.renders?.(m.list);
+    if (m.type === 'proxy-windows') editor()?.proxyWindows?.(m.list);
     if (m.type === 'captions') void editor()?.captions?.();
     if (m.type === 'preview') editor()?.preview(m.clip, m.overrides);
     if (m.type === 'pick') post({ type: 'picked', seq: m.seq, target: editor()?.pick(m.x, m.y) ?? null });

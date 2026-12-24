@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "flomo",
+  "description": "Your flomo notes for the agent: it finds the thoughts you wrote down, by words or by meaning, and turns them into a script.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/flomo",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 175,
+      "icon": "plug",
+      "title": {
+        "en": "flomo",
+        "zh-CN": "flomo 浮墨笔记",
+        "ja": "flomo",
+        "ko": "flomo",
+        "es": "flomo"
+      },
+      "summary": {
+        "en": "Your flomo notes for the agent: it finds the thoughts you wrote down, by words or by meaning, and turns them into a script.",
+        "zh-CN": "让智能体用你的 flomo 笔记：按关键词或意思找到你随手记下的想法，写成稿子。",
+        "ja": "flomo のメモをエージェントに：言葉や意味から書きとめた思いつきを探し、台本にまとめます。",
+        "ko": "에이전트가 내 flomo 메모를 사용: 단어나 뜻으로 적어 둔 생각을 찾아 대본으로 엮습니다.",
+        "es": "Tus notas de flomo para el agente: encuentra lo que apuntaste, por palabras o por sentido, y lo convierte en un guion."
+      },
+      "details": {
+        "en": "When to use it: you jot ideas down in flomo and want films to come from them. It needs a PRO or MAX membership.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a one-minute voice-over from my notes on procrastination\". The agent asks you before it changes anything in flomo.",
+        "zh-CN": "什么时候用：你平时用 flomo 记想法，想把它们做成视频。要 PRO 或 MAX 会员。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「从我记过的关于拖延的笔记里，写一条一分钟的口播稿」。智能体改动 flomo 里的东西前会先问你。",
+        "ja": "使うとき：思いつきを flomo に書きため、動画にしたいとき。PRO か MAX の会員である必要があります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「先延ばしについてのメモから、1 分のナレーション原稿を書いて」。flomo の中を変える前には確認されます。",
+        "ko": "언제: 떠오른 생각을 flomo에 적어 두고 영상으로 만들고 싶을 때. PRO나 MAX 멤버십이 필요합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"미루는 습관에 대해 적어 둔 메모로 1분짜리 내레이션을 써 줘\". flomo의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: apuntas ideas en flomo y quieres sacar vídeos de ellas. Hace falta ser miembro PRO o MAX.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe una locución de un minuto con mis notas sobre procrastinar». El agente te pregunta antes de cambiar algo en flomo."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "从我记过的关于拖延的笔记里，写一条一分钟的口播稿",
+            "does": "搜到相关笔记，挑出好的观点，串成稿子。"
+          },
+          {
+            "say": "把这条片子的灵感记到 flomo，打上选题标签",
+            "does": "新建一条笔记，加好标签。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write a one-minute voice-over from my notes on procrastination",
+            "does": "Finds the notes, picks the best thoughts and strings them together."
+          },
+          {
+            "say": "Note this film's idea in flomo with my topics tag",
+            "does": "Adds a note with the tag."
+          }
+        ],
+        "ja": [
+          {
+            "say": "先延ばしについてのメモから、1 分のナレーション原稿を書いて",
+            "does": "関連するメモを探し、良い考えを選んでつなげます。"
+          },
+          {
+            "say": "この動画のアイデアを flomo に、企画のタグ付きで残して",
+            "does": "タグを付けて新しいメモを作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "미루는 습관에 대해 적어 둔 메모로 1분짜리 내레이션을 써 줘",
+            "does": "관련 메모를 찾아 좋은 생각을 골라 엮습니다."
+          },
+          {
+            "say": "이 영상 아이디어를 flomo에 기획 태그로 적어 줘",
+            "does": "태그를 달아 새 메모를 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe una locución de un minuto con mis notas sobre procrastinar",
+            "does": "Encuentra las notas, elige las mejores ideas y las enlaza."
+          },
+          {
+            "say": "Apunta la idea de este vídeo en flomo con mi etiqueta de temas",
+            "does": "Crea una nota con esa etiqueta."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "按意思找",
+              "text": "记不清原话也能找到。"
+            },
+            {
+              "icon": "list",
+              "title": "标签",
+              "text": "按标签把想法归拢。"
+            },
+            {
+              "icon": "pen",
+              "title": "写成稿",
+              "text": "零散的笔记串成一篇。"
+            },
+            {
+              "icon": "message",
+              "title": "记一条",
+              "text": "新的灵感随手存。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "By meaning",
+              "text": "Even if you forgot the words."
+            },
+            {
+              "icon": "list",
+              "title": "Tags",
+              "text": "Thoughts on one subject."
+            },
+            {
+              "icon": "pen",
+              "title": "Into a script",
+              "text": "Loose notes, one piece."
+            },
+            {
+              "icon": "message",
+              "title": "A new note",
+              "text": "Keep the next idea."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "意味で探す",
+              "text": "言葉を忘れていても。"
+            },
+            {
+              "icon": "list",
+              "title": "タグ",
+              "text": "同じ話題をまとめて。"
+            },
+            {
+              "icon": "pen",
+              "title": "台本に",
+              "text": "ばらばらのメモを一本に。"
+            },
+            {
+              "icon": "message",
+              "title": "新しいメモ",
+              "text": "次の思いつきも残す。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "뜻으로 찾기",
+              "text": "말이 기억나지 않아도."
+            },
+            {
+              "icon": "list",
+              "title": "태그",
+              "text": "같은 주제끼리."
+            },
+            {
+              "icon": "pen",
+              "title": "대본으로",
+              "text": "흩어진 메모를 하나로."
+            },
+            {
+              "icon": "message",
+              "title": "새 메모",
+              "text": "다음 생각도 남기기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Por el sentido",
+              "text": "Aunque olvidaras las palabras."
+            },
+            {
+              "icon": "list",
+              "title": "Etiquetas",
+              "text": "Ideas sobre un mismo tema."
+            },
+            {
+              "icon": "pen",
+              "title": "Un guion",
+              "text": "Notas sueltas en una pieza."
+            },
+            {
+              "icon": "message",
+              "title": "Otra nota",
+              "text": "Guarda la próxima idea."
+            }
+          ]
+        }
+      },
+      "about": "searches the person's flomo notes by words, tags, time or meaning, writes new notes and edits notes and tags (flomo's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "People who collect ideas in flomo",
+        "zh-CN": "用 flomo 攒灵感的人",
+        "ja": "flomo に思いつきをためる人",
+        "ko": "flomo에 생각을 모으는 사람",
+        "es": "Quienes juntan ideas en flomo"
+      },
+      "on": false
+    }
+  }
+}

@@ -71,6 +71,7 @@ export function ProjectsView({
   onToggleExamples,
   onOpenExample,
   onOpen,
+  onOpenWithoutPreview,
   onRename,
   onDuplicate,
   onRemoveFromList,
@@ -111,6 +112,7 @@ export function ProjectsView({
   onToggleExamples?: () => void;
   onOpenExample?: (example: Example) => void;
   onOpen: (project: LibraryProject) => void;
+  onOpenWithoutPreview?: (project: LibraryProject) => void;
   /** A new name for the project (its folder is renamed). Never empty. */
   onRename: (projectId: string, name: string) => void;
   onDuplicate: (project: LibraryProject) => void;
@@ -358,6 +360,7 @@ export function ProjectsView({
       const onRemove = () => onRemoveFromList([project.id]);
       return projectMenuItems(t, project.missing ? { onLocate: () => onLocate(project), onRemove } : {
         ...actions,
+        onOpenWithoutPreview: onOpenWithoutPreview ? () => onOpenWithoutPreview(project) : undefined,
         onDuplicate: () => onDuplicate(project),
         onReveal: () => void api.revealProject(project.id).catch(() => {}),
         onRemove,

@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { createExports, framing } from './exports.mjs';
-import { JIANYING_DRAFT_PATH } from './jianying.mjs';
+import { JIANYING_DRAFT_PATH, draftFile } from './jianying.mjs';
 import { draftRasterFilter } from '../scripts/draft-bench-frames.mjs';
 
 const haveFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -88,7 +88,7 @@ test('completed local pages hit the draft cache and editing a dependency invalid
   const warm = dirname(await exported(root, ask, (job) => { last = job; }));
   assert.equal(last.mediaStats[0].cached, true);
   assert.equal(work().pools, 1, 'a cache hit must not start another render process');
-  assert.equal(JSON.parse(readFileSync(join(warm, 'draft_info.json'), 'utf8')).duration, 1_000_000);
+  assert.equal(JSON.parse(readFileSync(join(warm, draftFile()), 'utf8')).duration, 1_000_000);
   assert.deepEqual(pixel(join(warm, 'media', 'page.mov')), [255, 0, 0, 255]);
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
     { clips: [{ id: 'page', src: 'page.html', time: [0, 1], at: 1 }] },
@@ -114,7 +114,7 @@ test('draft exports keep original audio when video is only scaled, with native p
   ] }] }, '<style>.fill-frame { object-fit: cover; }</style>'));
   for (const format of ['jianying', 'capcut']) {
     const folder = dirname(await exported(root, { kind: 'nle', format, fps: 30, subtitles: false }));
-    const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+    const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
     assert.equal(info.tracks.filter((t) => t.type === 'audio').length, 0, `${format}: scaling must not detach the recorded sound`);
     const clips = info.tracks.find((t) => t.type === 'video').segments;
     assert.deepEqual(clips.map((c) => c.volume), [0.6, 0.5, 0.7]);
@@ -145,7 +145,7 @@ test('a Jianying draft retains untouched sources, full processed video handles, 
     { clips: [{ id: 'voice', src: 'voice.wav', time: [2, 4], speed: 0.5, volume: 0.35, overrides: [{ fade: [0.3, 0.2] }] }] },
   ] }));
   const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, footage: 'render' }));
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const top = info.tracks.filter((t) => t.type === 'video').at(-1);
   const [processed, slow, disabled, animated] = top.segments;
   assert.deepEqual(processed.source_timerange, { start: 2_000_000, duration: 2_000_000 });
@@ -208,7 +208,7 @@ Second
   const beforeRename = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false }));
   const folder = `${beforeRename} renamed`;
   renameSync(beforeRename, folder);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const [mask, plain] = info.tracks.find((t) => t.type === 'video').segments;
   const rendered = info.materials.videos.find((m) => m.id === mask.material_id);
   const untouched = info.materials.videos.find((m) => m.id === plain.material_id);
@@ -262,7 +262,7 @@ Caption
   ] }));
   for (const format of ['jianying', 'capcut']) {
     const folder = dirname(await exported(root, { kind: 'nle', format, fps: 30 }));
-    const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+    const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
     const text = info.tracks.find((t) => t.type === 'text');
     assert.equal(text.attribute, 0);
     assert.equal(text.flag, 1);
@@ -302,7 +302,7 @@ test('off-screen clips retain filters from tag and ID selectors in a Jianying dr
   </style>`));
   // Keep the filtered pixels lossless so reading them back tests the CSS without a second YUV conversion.
   const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link', alpha: 'png' }));
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const [plain, gray, inverse, bar] = info.tracks[0].segments;
   const media = (s) => info.materials.videos.find((m) => m.id === s.material_id).path.replace(JIANYING_DRAFT_PATH, folder);
   assert.equal(media(plain), original);
@@ -330,7 +330,7 @@ test('Jianying exports native controls for opacity, rotation and a hard rectangl
   let last;
   const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }, (job) => { last = job; }));
   assert.deepEqual(Object.keys(last.draftPictures ?? {}), ['soft'], 'only the soft edge needs a motion probe');
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const [adjust, rectangle, soft] = info.tracks[0].segments;
   assert.equal(adjust.clip.alpha, 0.45);
   assert.equal(adjust.clip.rotation, 25);
@@ -359,7 +359,7 @@ test('a Jianying draft reads footage the browser does not decode through the cop
     { id: 's5', src: 'assets/pour.mov', time: [0, 2], overrides: [{ fade: [0.5, 0.5] }] },
   ] }] }));
   const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }));
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   assert.equal(info.tracks[0].segments.length, 1);
 });
 
@@ -377,7 +377,7 @@ test('a talking head filling a vertical frame, or styled as CSS does anyway, sta
   assert.deepEqual(last.draftPictures ?? {}, {}, 'neither native placement needs a motion probe');
   assert.equal(last.renderWorkers, 0);
   assert.deepEqual(work(), { pools: 0, recounts: 0, engineScans: 0 });
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   assert.deepEqual(info.tracks.map((t) => t.type), ['video'], 'no sound split off its picture');
   const [filled, fitted] = info.tracks[0].segments;
   for (const s of [filled, fitted]) {

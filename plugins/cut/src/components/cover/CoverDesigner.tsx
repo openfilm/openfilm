@@ -41,6 +41,7 @@ import { CoverLarge } from './CoverLarge';
 import { boxOfCrop, CoverCropView, cropOfBox, fillBox, keptCrop, type CropRect } from './CoverCrop';
 import { CoverPlatform, PLATFORMS, type CoverDevice, type CoverPlatformId } from './CoverPlatform';
 import { TextInspector } from '../TextInspector';
+import workspace from '../InspectorWorkspace.module.css';
 import type { PropsHost } from '../PropertiesSection';
 import { hugText } from '../../lib/text-box';
 import { propsOf, propValue, withPropValue } from '../../lib/component-props';
@@ -1173,7 +1174,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
       : pickedKind === 'sticker' ? t('plugin.cut.covers.tab_sticker')
         : pickedClip && libraryItemOf(pickedClip.clip.src)?.cat === 'text' ? t('plugin.cut.covers.text_templates') : t('plugin.cut.covers.layer');
   const editPanel = pickedKind === 'words' && wordsHost ? (
-    <div data-cover-text-panel="" className="-mx-5"><TextInspector key={pickedLoc} host={wordsHost} boxH={pickedClip?.clip.box?.h} motion={false} commit={commitWords} /></div>
+    <div data-cover-text-panel="" className={`${workspace.skin} -mx-4`}><TextInspector key={pickedLoc} host={wordsHost} boxH={pickedClip?.clip.box?.h} motion={false} commit={commitWords} /></div>
   ) : pickedKind === 'picture' ? <>{pictureSection}{adjustSection}</>
     : pickedKind === 'look' ? lookSection
       : pickedKind && pickedName ? (

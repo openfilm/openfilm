@@ -59,14 +59,18 @@ test('what a thing is, in the words of its vector: names, about, group, tags in 
   assert.equal(passage, 'passage: music: Quiet morning piano (清晨安静钢琴). Calm. Calm, Piano. 平静，钢琴. very calm, 72 bpm');
 });
 
-test('a search goes to the service as its words and the category alone, once; what it finds comes back as it ranked it', async () => {
+test('concurrent searches with the same words, category and limit ask once and share the ranked results', async () => {
   asked.length = 0;
-  assert.deepEqual(await nearest('a bright bell', 'sound', 20), [['sounds/a', 0.9], ['sounds/c', 0.7]]);
+  const found = [['sounds/a', 0.9], ['sounds/c', 0.7]];
+  const search = () => nearest('a bright bell', 'sound', 20);
+  assert.deepEqual(await Promise.all([search(), search()]), [found, found]);
   assert.deepEqual(asked, [{ text: 'a bright bell', cat: 'sound', limit: 20 }]);
-  await nearest('a bright bell', 'sound', 20);
+  await search();
   assert.equal(asked.length, 1, 'asked again: what it said');
   await nearest('a bright bell', 'music', 20);
   assert.equal(asked.length, 2, 'another category is another search');
+  await nearest('a bright bell', 'sound', 10);
+  assert.equal(asked.length, 3, 'another limit is another search');
 });
 
 test('Library search turned off in Settings → Services: nothing is asked, words alone', async () => {
@@ -82,6 +86,8 @@ test('Library search turned off in Settings → Services: nothing is asked, word
 test('a service that is down, says no, or answers something else: the keyword search alone', async () => {
   answer = () => ({ status: 503, body: {} });
   assert.equal(await nearest('a dull thud', 'sound'), null);
+  answer = () => ({ status: 200, body: { found: [['sounds/b', 0.8]] } });
+  assert.deepEqual(await nearest('a dull thud', 'sound'), [['sounds/b', 0.8]], 'a failed search can be retried');
   answer = () => ({ status: 200, body: { found: [['sounds/a', 'near']] } });
   assert.equal(await nearest('a soft thud', 'sound'), null);
   process.env.OPENFILM_API_URL = 'http://127.0.0.1:9';

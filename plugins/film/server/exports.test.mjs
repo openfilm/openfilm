@@ -26,7 +26,7 @@ import { layoutTracks } from '../src/lib/timeline-layout.ts';
 import { filmHtml, levelAt, readFilmFile } from '../lib/film-doc.mjs';
 import { open } from '../lib/shared.mjs';
 import { readProjectFilm } from './film.mjs';
-import { JIANYING_DRAFT_PATH } from './jianying.mjs';
+import { JIANYING_DRAFT_PATH, draftFile } from './jianying.mjs';
 import { draftRasterFilter } from '../scripts/draft-bench-frames.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -721,7 +721,7 @@ test('a cancelled export stops and leaves no file, and a bad ask is refused befo
   assert.equal(stopped.status, 'cancelled');
   assert.ok(!existsSync(running.out), 'the half-written file is gone');
   assert.deepEqual(readdirSync(exportsRoot()).filter((n) => n.startsWith('Cancel') || n.includes('.partial-')), [], 'nothing under its name, nothing half made');
-  for (const bad of [{ kind: 'pdf' }, { kind: 'video', range: [3, 1] }, { kind: 'video', codec: 'av1' }, { kind: 'video', frame: '9:1' }, { kind: 'video', frame: 'wide' },
+  for (const bad of [{ kind: 'pdf' }, { kind: 'video', range: [3, 1] }, { kind: 'video', codec: 'av1' }, { kind: 'video', frame: '11:1' }, { kind: 'video', frame: '1:10.5' }, { kind: 'video', frame: 'wide' },
     { kind: 'audio', mix: false }, { kind: 'stills', range: [0, 1] }, { kind: 'stills', as: 'pdf' }, { kind: 'gif', width: 5000 }, { kind: 'subtitles', format: 'ass' },
     { kind: 'slides', format: 'key' }, { kind: 'slides', range: [0, 1] }, { kind: 'nle', fps: 500 }, { kind: 'nle', audio: 'mix' }, { kind: 'nle', range: [0, 1] },
     { kind: 'video', loudness: -3 }, { kind: 'video', loudness: '-14' }, { kind: 'nle', format: 'fcpxml', alpha: 'png' }, { kind: 'nle', alpha: 'auto' }, { kind: 'nle', format: 'otio', alpha: 'auto' }, { kind: 'nle', format: 'jianying', alpha: 'hevc_alpha' }, { kind: 'nle', format: 'jianying', alpha: 'prores4444' }]) {
@@ -801,10 +801,13 @@ const im=c.createImageData(320,180);for(let i=0;i<im.data.length;i+=4){s=(s*1664
       .trim().split('\n').reduce((n, size) => n + Number(size), 0);
     return (bytes * 8) / Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }));
   };
-  const average = await exported({ kind: 'video', bitrate: 400_000, audio: false }, 'Rate', folder);
-  assert.equal(average.encoder, 'libx264', 'never the chip: its encoders do not hold a rate');
+  /* Windows can select a constrained-VBR hardware encoder by default. Exercise the processor explicitly. */
+  const cpu = { kind: 'video', bitrate: 400_000, hardware: false, audio: false };
+  const average = await exported(cpu, 'Rate', folder);
+  assert.equal(average.encoder, 'libx264');
   assert.ok(Math.abs(rate(average.out) / 400_000 - 1) < 0.1, `near the rate: ${Math.round(rate(average.out) / 1000)}k`);
-  const capped = await exported({ kind: 'video', bitrate: 400_000, maxrate: 400_000, audio: false }, 'Rate', folder);
+  const capped = await exported({ ...cpu, maxrate: 400_000 }, 'Rate', folder);
+  assert.equal(capped.encoder, 'libx264');
   /* within the twentieth a file size leaves (export-spec.ts): the encoder's buffer of a second can start full */
   assert.ok(rate(capped.out) <= 400_000 * 1.05, `its peaks held to it: ${Math.round(rate(capped.out) / 1000)}k`);
 });
@@ -815,6 +818,46 @@ test('a video exported at a loudness has its sound there, true peaks under -1 dB
   const { lufs, peak } = await loudnessOf(/** @type {string} */ (done.out));
   assert.ok(Math.abs(lufs - -23) <= 0.5, `integrated loudness ${lufs}`);
   assert.ok(peak <= -1, `true peak ${peak}`);
+});
+
+test('repaired audio follows trim, speed and reversal into the mix, stems and movie, with original streams as fallback', ffmpeg, async () => {
+  const dir = join(scratch, 'Repair');
+  mkdirSync(join(dir, 'assets', 'repairs'), { recursive: true });
+  const run = (...args) => execFileSync('ffmpeg', ['-v', 'error', ...args], { windowsHide: true });
+  const src = 'assets/video.mp4', first = 'assets/repairs/one.wav', second = 'assets/repairs/two.wav';
+  const silent = 'anullsrc=cl=mono:r=48000:d=3', tone = 'sine=f=660:d=3:r=48000';
+  run('-f', 'lavfi', '-i', 'color=red:size=160x90:rate=10:duration=3', '-f', 'lavfi', '-i', silent, '-f', 'lavfi', '-i', tone,
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-c:a', 'aac', join(dir, src));
+  run('-f', 'lavfi', '-i', tone, '-af', "volume=0:enable='gte(t,1.5)'", join(dir, first));
+  run('-f', 'lavfi', '-i', silent, join(dir, second));
+  const clip = { id: 'v', src, time: [0.5, 2.5], speed: 2, reverse: true };
+  const doc = { stage: { w: 160, h: 90 }, tracks: [
+    { clips: [{ ...clip, overrides: [{ audioRepair: { src: first, source: src, stream: 1 } }] }] },
+    { clips: [{ ...clip, id: 'a', sound: true, stream: 2, attrs: { 'data-sound-role': 'voice' },
+      overrides: [{ audioRepair: { src: second, source: src, stream: 2 } }] }] },
+  ] };
+  writeFileSync(join(dir, 'film.html'), filmHtml(doc));
+  const audible = file => {
+    const pcm = new Float32Array(Uint8Array.from(run('-i', file, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-')).buffer);
+    return [.2, .7].map(at => pcm.subarray(at * 48000, (at + .1) * 48000).some(v => Math.abs(v) > .02));
+  };
+  const audio = { kind: 'audio', format: 'wav', mix: true, stems: true };
+  const stems = async name => Object.fromEntries((await exported(audio, name, dir)).outputs.map(file =>
+    [basename(file, '.wav').split(' - ').pop(), audible(file)]));
+  assert.deepEqual(await stems('Fixed'), { mix: [false, true], footage: [false, true], voice: [false, false] });
+  const movie = await exported({ kind: 'video', codec: 'h264', fps: 10, hardware: false }, 'Fixed movie', dir);
+  assert.deepEqual(audible(movie.out), [false, true]);
+  assert.ok(near(firstFrame(movie.out).at(20, 20), [255, 0, 0], 48), 'the original picture is retained');
+  const source = doc.tracks[0].clips[0];
+  const file = join(dir, 'film.html');
+  writeFileSync(file, filmHtml({ ...doc, tracks: [{ clips: [{ ...source, reverse: undefined, speed: 1 }] }] }));
+  const nle = await exported({ kind: 'nle', format: 'xml', fps: 10, audio: 'clips', subtitles: false }, 'Fixed NLE', dir);
+  assert.deepEqual(readdirSync(join(dirname(nle.out), 'media')).sort(), ['one.wav', 'video.mp4']);
+  assert.match(readFileSync(nle.out, 'utf8'), /one\.wav/);
+  writeFileSync(file, filmHtml(doc));
+  rmSync(join(dir, first));
+  rmSync(join(dir, second));
+  assert.deepEqual(await stems('Fallback'), { mix: [true, true], footage: [false, false], voice: [true, true] });
 });
 
 test('the sound exported at a loudness: the mix brought there, the stems as they are', ffmpeg, async () => {
@@ -901,9 +944,10 @@ test('macOS graceful video shutdown allows a new queue to use a completed chunk;
   await next.stopAll();
 });
 
-test('the delivery frame: the same box as the editor, the short side asked, never past 4096', () => {
+test('the delivery frame: the same box as the editor, the short side asked, never past 4096 but for a wall of screens at its own size', () => {
   assert.deepEqual(frameBox({ w: 1920, h: 1080 }, '9:16', 'contain'), { w: 1920, h: 3414, ratio: 9 / 16, scale: 1 });
   assert.deepEqual(dimsForShortEdge(frameBox({ w: 1920, h: 1080 }, '9:16', 'contain'), 1080), { w: 1080, h: 1920 });
+  assert.deepEqual(dimsForShortEdge(frameBox({ w: 1080, h: 1920 }, '9:19.5', 'contain'), 1080), { w: 1080, h: 2340 });
   assert.deepEqual(dimsForShortEdge({ w: 1920, h: 1080 }, 2160), { w: 3840, h: 2160 });
   assert.deepEqual(dimsForShortEdge({ w: 2520, h: 1080 }, 2160), { w: 4096, h: 1756 });
   /* the frame's own shape, not its rounded pixels': 16:9 around a 2:1 film is 2160 × 1216, and comes out 1920 × 1080 */
@@ -913,6 +957,15 @@ test('the delivery frame: the same box as the editor, the short side asked, neve
   assert.deepEqual(dimsForShortEdge(wide, 2160), { w: 3840, h: 2160 });
   /* a frame drawn as a page (subtitles over it) keeps that shape */
   assert.deepEqual(dimsForShortEdge(frameBox(wide, 'native', 'contain'), 1080), { w: 1920, h: 1080 });
+  /* a wall of screens comes out at its own size, lying or standing, never blown up past it (#723) */
+  const screens = frameBox({ w: 10800, h: 1080 }, 'native', 'contain');
+  assert.deepEqual(dimsForShortEdge(screens, 1080), { w: 10800, h: 1080 });
+  assert.deepEqual(dimsForShortEdge(screens, 720), { w: 7200, h: 720 });
+  assert.deepEqual(dimsForShortEdge(screens, 2160), { w: 10800, h: 1080 });
+  assert.deepEqual(dimsForShortEdge(frameBox({ w: 1080, h: 10800 }, 'native', 'contain'), 1080), { w: 1080, h: 10800 });
+  assert.deepEqual(dimsForShortEdge(frameBox({ w: 1920, h: 1080 }, '8:1', 'contain'), 1080), { w: 8640, h: 1080 });
+  /* past 16384 a side, made smaller whole */
+  assert.deepEqual(dimsForShortEdge(frameBox({ w: 1920, h: 1920 }, '10:1', 'contain'), 1920), { w: 16384, h: 1638 });
 });
 
 test('a film in another frame is fitted with bars, or fills it and is cropped', ffmpeg, async () => {
@@ -923,6 +976,26 @@ test('a film in another frame is fitted with bars, or fills it and is cropped', 
   const crop = firstFrame((await exported({ kind: 'video', frame: '9:16', fill: 'cover', shortEdge: 180, fps: 5, range: [0, 0.4] })).out);
   assert.deepEqual([crop.w, crop.h], [180, 320]);
   assert.ok(near(crop.at(170, 2), [17, 34, 51]), 'the film to the edge: no bar');
+});
+
+test('the 5.8″ phone frame centers the full picture even when the aspect ratios nearly match', ffmpeg, async () => {
+  const ask = { kind: 'video', frame: '9:19.5', fill: 'contain', fps: 5, range: [0, 0.4] };
+  const wide = firstFrame((await exported({ ...ask, shortEdge: 180 })).out);
+  assert.deepEqual([wide.w, wide.h], [180, 390]);
+  for (const y of [130, 260]) assert.ok(near(wide.at(90, y), [0, 0, 0]));
+  assert.ok(near(wide.at(176, 190), [17, 34, 51]));
+
+  // A 1080 × 2304 source at one third size should have six black rows at each end.
+  const dir = join(scratch, 'Phone');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="768"><rect width="360" height="768" fill="white"/><rect width="12" height="768" fill="red"/><rect x="348" width="12" height="768" fill="blue"/></svg>');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 360, h: 768 }, tracks: [{ clips: [{ id: 'card', src: 'card.svg', time: [0, 1] }] }] }));
+  const tall = firstFrame((await exported({ ...ask, shortEdge: 360 }, 'Phone', dir)).out);
+  assert.deepEqual([tall.w, tall.h], [360, 780]);
+  for (const y of [2, 777]) assert.ok(near(tall.at(180, y), [0, 0, 0]), 'black padding');
+  for (const y of [9, 770]) assert.ok(near(tall.at(180, y), [255, 255, 255]), 'whole picture');
+  assert.ok(near(tall.at(4, 390), [255, 0, 0]), 'left edge');
+  assert.ok(near(tall.at(355, 390), [0, 0, 255]), 'right edge');
 });
 
 test('each codec this machine encodes, at the size asked, transparent where the codec can be', ffmpeg, async () => {
@@ -1297,6 +1370,9 @@ test('subtitles: SRT, WebVTT or a transcript of the film\'s cues; a film without
   assert.equal(readFileSync(vtt.out, 'utf8'), 'WEBVTT\n\n00:00:00.000 --> 00:00:00.600\nAnd welcome\n');
   const txt = await exported({ kind: 'subtitles', format: 'txt' }, 'Subs');
   assert.ok(txt.out.endsWith('Subs.txt'));
+  assert.equal(readFileSync(txt.out, 'utf8'), 'Ann:Hello there\n\nAnd welcome\n');
+  const timed = await exported({ kind: 'subtitles', format: 'txt', timecodes: true, range: [0.5, 1.5] }, 'Subs');
+  assert.equal(readFileSync(timed.out, 'utf8'), '[00:00:00.000] Ann:Hello there\n\n[00:00:00.300] And welcome\n');
   const silent = createExports({ captions: async () => ({ cues: [], style: parseFilmSubtitleStyle(null) }) });
   const none = await ended(silent, silent.start(project('Silent'), { kind: 'subtitles' }));
   assert.equal(none.status, 'failed');
@@ -2083,11 +2159,12 @@ test('剪映: the same timeline as a draft in 剪映\'s drafts folder, its media
   const done = await ended(exports, exports.start(project('Cut', cut), { kind: 'nle', format: 'jianying', fps: 25 }));
   assert.equal(done.status, 'done', done.error);
   const folder = join(drafts, 'Cut');
-  assert.equal(done.out, join(folder, 'draft_info.json'));
-  assert.deepEqual(readdirSync(folder).sort(), ['draft_content.json', 'draft_cover.jpg', 'draft_info.json', 'draft_meta_info.json', 'media']);
+  assert.equal(done.out, join(folder, draftFile()));
+  /* one draft file, the one the app here saves its edits over: a copy under the other name stays as exported, and
+     剪映 on Windows brought the draft back from it after a restart (jianying.mjs draftFile) */
+  assert.deepEqual(readdirSync(folder).sort(), [draftFile(), 'draft_cover.jpg', 'draft_meta_info.json', 'media'].sort());
   assert.equal(JSON.parse(readFileSync(join(folder, 'draft_meta_info.json'), 'utf8')).draft_cover, 'draft_cover.jpg');
   assert.equal(probe(join(folder, 'draft_cover.jpg'), 'stream=codec_name,width,height'), 'mjpeg,320,180');
-  assert.equal(readFileSync(join(folder, 'draft_content.json'), 'utf8'), readFileSync(join(folder, 'draft_info.json'), 'utf8'));
   assert.deepEqual(readdirSync(drafts).filter((n) => n.startsWith('.')), [], 'no half-made draft');
   /* a page lossless, with its alpha (剪映 shows PNG's on both systems), and clear where the page draws nothing */
   const page = join(folder, 'media', 'title.mov');
@@ -2252,7 +2329,7 @@ test('剪映: a photo pushed in and faded, footage swaying in a box, at its spee
   const [codec, kw, kh] = probe(join(folder, 'media', 'keyed.mov'), 'stream=codec_name,width,height').split(',');
   /* the figure drawn at the half it shows at, 40 × 80, and its soft edge where its color bled into the green */
   assert.ok(['png', 'qtrle'].includes(codec) && Number(kw) >= 40 && Number(kw) <= 48 && Number(kh) >= 80 && Number(kh) <= 88, `${codec} ${kw} × ${kh}`);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const segments = info.tracks.filter((t) => t.type === 'video').flatMap((t) => t.segments);
   const of = (name) => segments.filter((s) => info.materials.videos.find((m) => m.id === s.material_id)?.material_name === name);
   const keysOf = (segment) => Object.fromEntries(segment.common_keyframes.map((k) => [k.property_type, k.keyframe_list.map((p) => [p.time_offset / 1e6, p.values[0]])]));
@@ -2330,7 +2407,7 @@ test('剪映: a keyed take used again at other speeds is one layer of the part o
   };
   const walked = leftAt(2.4) - leftAt(0.4);
   assert.ok(Math.abs(walked - 37.5) <= 2, `the figure walked ${walked} px in 2 s of the layer (37.5 at the take's own speed)`);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const material = info.materials.videos.find((m) => m.material_name === 'slow.mov');
   const segments = info.tracks.filter((t) => t.type === 'video').flatMap((t) => t.segments).filter((s) => s.material_id === material.id);
   const bySpeed = new Map(segments.map((s) => [s.speed, s]));
@@ -2711,6 +2788,21 @@ test('standalone bilingual subtitles use the same timeline cues without a movie 
   assert.ok(!phases.includes('rendering'));
 });
 
+test('a TXT sidecar uses the exported clock and keeps plain text as the default', ffmpeg, async () => {
+  const q = createExports();
+  const pj = sidecarProject();
+  const ask = { kind: 'video', fps: 5, hardware: false, audio: false, captions: false, sidecar: 'txt' };
+  assert.throws(() => q.start(pj, { ...ask, sidecarTracks: 'visible' }), /sidecarTracks/);
+  assert.throws(() => q.start(pj, { ...ask, timecodes: 'true' }), /timecodes/);
+  assert.throws(() => q.start(pj, { ...ask, sidecar: 'srt', timecodes: true }), /timecodes/);
+  for (const timecodes of [false, true]) {
+    const done = await ended(q, q.start(pj, { ...ask, timecodes, ranges: [[0.6, 0.8], [0, 0.4]] }));
+    assert.equal(done.status, 'done', done.error);
+    assert.equal(done.outputs[1], done.outputs[0].replace(/\.mp4$/, '.txt'));
+    assert.equal(readFileSync(done.outputs[1], 'utf8'), timecodes ? '[00:00:00.200] Hello\n' : 'Hello\n');
+  }
+});
+
 test('a visible-track sidecar requires a movie with a sidecar format', () => {
   const q = createExports();
   for (const ask of [{}, { kind: 'audio', sidecar: 'srt' }, { sidecar: 'srt', clip: 'title' },
@@ -2960,6 +3052,7 @@ function fullProject() {
   put('.openfilm/chat/agent/s.jsonl');
   put('.openfilm/logs/t1.jsonl');
   put('.openfilm/cache/posters/x.jpg');
+  put('.openfilm/cache/look/checks/session/openfilm_diag_nocap/film.html');
   put('.git/HEAD');
   put('node_modules/x/index.js');
   put('.DS_Store');
@@ -3318,7 +3411,7 @@ test('the API: where exports go and what can be made here; several at once; open
     const listed = await (await api(`/plugins/film/projects/${project.id}/exports`)).json();
     assert.deepEqual(listed.exports, []);
     assert.equal(listed.folder, exportsRoot());
-    assert.deepEqual(Object.keys(listed.can).sort(), ['h264', 'h264EncoderChoice', 'h264VideoToolbox', 'hevc', 'hevcAlpha', 'hevcBitrate', 'hevcEncoderChoice', 'mp3', 'prores', 'proresChip', 'proresEncoderChoice', 'vp9']);
+    assert.deepEqual(Object.keys(listed.can).sort(), ['h264', 'h264EncoderChoice', 'h264VideoToolbox', 'hevc', 'hevcAlpha', 'hevcBitrate', 'hevcEncoderChoice', 'hevcHlg', 'mp3', 'prores', 'proresChip', 'proresEncoderChoice', 'vp9']);
     assert.deepEqual(Object.keys(listed.drafts).sort(), ['capcut', 'jianying'], 'whether 剪映 and CapCut are here, for an editing project');
     assert.equal(listed.subtitles, 0, 'no subtitle cues in a new project');
     const queueOnly = await (await api(`/plugins/film/projects/${project.id}/exports?view=queue`)).json();
@@ -3417,6 +3510,32 @@ test('an export that failed keeps what it was asked and the folder it went to (#
   exports.askedAgain(failed.id, 'next');
   assert.equal(exports.againAsk('p', failed.id)?.againAs, 'next');
   assert.equal(exports.list('p').find((j) => j.id === failed.id)?.againAs, 'next');
+});
+
+test('subtitle exports keep simultaneous lines from a VTT track and at a range cut (#821)', async () => {
+  const dir = mkdtempSync(join(scratch, 'Shared-start-'));
+  const pj = project('Shared start', dir);
+  writeFileSync(join(dir, 'film.html'), '<section><track kind="captions" src="words.vtt" label="Words" srclang="en"></section>');
+  writeFileSync(join(dir, 'words.vtt'), 'WEBVTT\n\n00:01.000 --> 00:02.500\nFirst\n\n00:01.000 --> 00:04.000\nSecond\n');
+  const queue = createExports();
+  const file = async (ask) => {
+    const job = await ended(queue, queue.start(pj, ask));
+    assert.equal(job.status, 'done', job.error);
+    return readFileSync(job.out, 'utf8');
+  };
+  assert.equal(await file({ kind: 'subtitles', format: 'srt' }),
+    '1\n00:00:01,000 --> 00:00:02,500\nFirst\nSecond\n\n2\n00:00:02,500 --> 00:00:04,000\nSecond\n');
+  const xml = await file({ kind: 'nle', format: 'fcpxml', fps: 30 });
+  assert.match(xml, /<gap [^>]*duration="120\/30s"/);
+  assert.match(xml, /<title [^>]*name="First&#10;Second"[^>]*offset="30\/30s"[^>]*duration="45\/30s"/);
+  assert.match(xml, /<title [^>]*name="Second"[^>]*offset="75\/30s"[^>]*duration="45\/30s"/);
+
+  writeFileSync(join(dir, 'words.vtt'), 'WEBVTT\n\n00:00.000 --> 00:02.500\nFirst\n\n00:01.000 --> 00:04.000\nSecond\n');
+  const range = [2, 3];
+  assert.equal(await file({ kind: 'subtitles', format: 'vtt', range }),
+    'WEBVTT\n\n00:00:00.000 --> 00:00:00.500\nFirst\nSecond\n\n00:00:00.500 --> 00:00:01.000\nSecond\n');
+  assert.equal(await file({ kind: 'subtitles', format: 'txt', timecodes: true, range }),
+    '[00:00:00.000] First\n[00:00:00.000] Second\n');
 });
 
 test('a caption-only edit gets the duration of the captions its editor can represent', ffmpeg, async () => {
@@ -3962,7 +4081,7 @@ test('剪映: the library\'s lines of words are the app\'s own text (its look, i
   const done = await ended(exports, exports.start(project('Words', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false }));
   assert.equal(done.status, 'done', done.error);
   const folder = dirname(done.out);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   /* the subtitles' own track (flag 1) aside */
   assert.deepEqual(info.tracks.filter((t) => t.type !== 'audio' && t.flag !== 1).map((t) => t.type), ['video', 'video', 'video', 'text'],
     'the background, the line wrapped in its box and the glowing one drawn, the text over them');
@@ -4021,7 +4140,7 @@ test('剪映: characters of a line in a look of their own are a style of its tex
   const done = await ended(exports, exports.start(project('Words apart', dir), { kind: 'nle', format: 'jianying', fps: 25, subtitles: false }));
   assert.equal(done.status, 'done', done.error);
   const folder = dirname(done.out);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   assert.deepEqual(readdirSync(join(folder, 'media')).sort(), ['bg.mov', 'fonts'], 'the line is the editor\'s text, no picture of it');
   assert.deepEqual(readdirSync(join(folder, 'media', 'fonts')), ['Own (Face).ttf'], 'the two characters\' font beside the draft');
   const [segment] = info.tracks.find((t) => t.type === 'text' && t.flag === 0).segments;

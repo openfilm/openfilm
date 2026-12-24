@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "openai",
-  "description": "The maker of ChatGPT. Its API makes pictures with GPT Image, speaks in its own voices and transcribes speech word by word.",
+  "description": "The maker of ChatGPT. Its API makes pictures with GPT Image and translates subtitles with GPT.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -20,11 +20,11 @@
         "es": "OpenAI"
       },
       "summary": {
-        "en": "The maker of ChatGPT. Its API makes pictures with GPT Image, speaks in its own voices and transcribes speech word by word.",
-        "zh-CN": "ChatGPT 的开发者。它的 API 能用 GPT Image 生成图片，用自己的音色配音，并逐词转写语音。",
-        "ja": "ChatGPT の開発元。API で GPT Image による画像生成、独自の音声によるナレーション、単語単位の書き起こしができます。",
-        "ko": "ChatGPT를 만든 회사입니다. API로 GPT Image 이미지를 만들고, 자체 음성으로 내레이션하며, 음성을 단어 단위로 받아씁니다.",
-        "es": "Los creadores de ChatGPT. Su API crea imágenes con GPT Image, habla con sus propias voces y transcribe palabra por palabra."
+        "en": "The maker of ChatGPT. Its API makes pictures with GPT Image and translates subtitles with GPT.",
+        "zh-CN": "ChatGPT 的开发者。它的 API 能用 GPT Image 生成图片，并用 GPT 翻译字幕。",
+        "ja": "ChatGPT の開発元。API で GPT Image による画像生成と、GPT による字幕の翻訳ができます。",
+        "ko": "ChatGPT를 만든 회사입니다. API로 GPT Image 이미지를 만들고, GPT로 자막을 번역합니다.",
+        "es": "Los creadores de ChatGPT. Su API crea imágenes con GPT Image y traduce subtítulos con GPT."
       },
       "about": "OpenAI, with the person's own key",
       "on": false,
@@ -32,7 +32,6 @@
         "name": "OpenAI",
         "verbs": [
           "image",
-          "asr",
           "translate"
         ],
         "models": {
@@ -174,12 +173,6 @@
                 "mask": true,
                 "markup": true
               }
-            }
-          ],
-          "asr": [
-            {
-              "id": "whisper-1",
-              "name": "Whisper"
             }
           ],
           "translate": [

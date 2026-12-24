@@ -1,19 +1,15 @@
 // @ts-check
 /**
- * OpenAI with the person's own key: pictures, voice-over, transcription timed word by word and subtitle translation.
- * REST API (https://platform.openai.com/docs/api-reference), key as a bearer token. Its speech has no word timings, so
- * a voice-over's words are left to Studio to spread over the line; transcription uses whisper-1, the model that times
- * each word.
+ * OpenAI with the person's own key: pictures and subtitle translation. REST API
+ * (https://platform.openai.com/docs/api-reference), key as a bearer token. It no longer transcribes: whisper-1, the
+ * only one of its models that timed each word, shuts down on 2027-02-26, and its newer models give no word timings.
  */
-import { billedBy, call, clamp, gifFrameSize, landing, list, madePicture, mimeOf, modelOf, needed, notes, number, pictureSize, RATIO_SIZE, round, service, serviceUrl, speechUpload, text, translatedLines, translationAsk, wavSeconds } from 'openfilm/service';
+import { billedBy, call, clamp, gifFrameSize, landing, list, madePicture, mimeOf, modelOf, needed, notes, number, pictureSize, RATIO_SIZE, service, serviceUrl, text, translatedLines, translationAsk } from 'openfilm/service';
 
 /** @typedef {import('openfilm/service').Provider} Provider */
 
 const NAME = 'OpenAI';
-/**
- * The models it makes each kind of media with, the default first (https://developers.openai.com/api/docs/models).
- * Transcription is whisper-1's alone: the only one that times each word.
- */
+/** The models it makes each kind of media with, the default first (https://developers.openai.com/api/docs/models). */
 const MODELS = {
   image: [
     { id: 'gpt-image-2.6-flare', name: 'GPT Image 2.6 Flare' },
@@ -21,7 +17,6 @@ const MODELS = {
     { id: 'gpt-image-2.5-flare', name: 'GPT Image 2.5 Flare' },
     { id: 'gpt-image-2.5-sunburst', name: 'GPT Image 2.5 Sunburst' },
   ],
-  asr: [{ id: 'whisper-1', name: 'Whisper' }],
   translate: [
     { id: 'gpt-6-luna', name: 'GPT-6 Luna' },
     { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
@@ -50,8 +45,6 @@ for (const model of MODELS.image) {
   Object.assign(model, { spec: { ratios: Object.keys(RATIO_SIZE), refs: MAX_REFS, qualities: QUALITIES[model.id] ?? ['low', 'high'], sizes: ['1k', '2k', '4k'], transparent: true,
     mask: true, markup: true, ...(FORMATS.includes(model.id) ? { formats: ['png', 'gif', 'svg'] } : {}) } });
 }
-/** the largest file its transcription takes */
-const MAX_UPLOAD = 25 * 1024 * 1024;
 
 /** @type {Provider} */
 const definition = {
@@ -62,7 +55,7 @@ const definition = {
   keysUrl: 'https://platform.openai.com/api-keys',
   billingUrl: 'https://platform.openai.com/settings/organization/billing',
   pricingUrl: 'https://developers.openai.com/api/docs/pricing',
-  verbs: ['image', 'asr', 'translate'],
+  verbs: ['image', 'translate'],
   models: MODELS,
   async run(verb, args, ctx) {
     const base = serviceUrl('OPENAI', 'https://api.openai.com');
@@ -134,28 +127,6 @@ const definition = {
       /* a GIF plays its frames by the film's time in a clip, looping: one round is frames × frame-ms */
       const gif = format === 'gif' ? { frames, frameMs, loop: Math.round(frames * frameMs) / 1000 } : {};
       return { ...made, receipt: { ...made.receipt, quality, ...gif, ...(usd !== null ? { usd: Math.round(usd * 1e6) / 1e6 } : {}) }, cost: billedBy(NAME) };
-    }
-    if (verb === 'asr') {
-      const src = needed(args, 'src');
-      const upload = await speechUpload(src, ctx);
-      if (upload.size > MAX_UPLOAD) throw new Error(`OpenAI transcribes files up to 25 MB and this speech is ${Math.ceil(upload.size / 1048576)} MB: use ElevenLabs for it.`);
-      const model = modelOf(MODELS, 'asr', ctx);
-      const form = new FormData();
-      form.set('model', model);
-      form.set('file', upload.blob, upload.name);
-      form.set('response_format', 'verbose_json');
-      form.append('timestamp_granularities[]', 'word');
-      const body = await (await send('/v1/audio/transcriptions', { body: form })).json();
-      const words = (Array.isArray(body?.words) ? body.words : [])
-        .filter((/** @type {any} */ w) => Number.isFinite(w?.start) && text(w.word))
-        .map((/** @type {any} */ w) => ({ token: text(w.word), start: w.start, end: Number.isFinite(w.end) ? w.end : w.start }));
-      const said = text(body?.text);
-      return {
-        files: [],
-        index: [{ src, ...(Number.isFinite(body?.duration) ? { dur: round(body.duration) } : {}), text: said, words, transcribed: true }],
-        receipt: { provider: 'openai', model, src, text: said, words: words.length, ...(body?.language ? { language: body.language } : {}) },
-        cost: billedBy(NAME),
-      };
     }
     if (verb === 'translate') {
       const ask = translationAsk(args.lines, args.language);

@@ -2,16 +2,18 @@
  * The chat where no project is open (the window's home, the Library shown over it): a conversation is begun here as
  * anywhere, and needs no project first. Its first message makes it one: a folder in the projects library, named from
  * what was said (projectNameFrom), which Studio has as a project from then on; the project opens in its tab with a new
- * conversation, whose chat sends the message (App.tsx `firstMessage`), and the agent works in that folder as in any.
+ * conversation, whose chat sends the message (App.tsx `firstMessage`), and the agent works in that folder as in any:
+ * the one picked under the composer here, as in a project.
  */
 import React from 'react';
 import { CornerDownLeft, Loader2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import { HOME_CHAT } from 'openfilm/studio-ui/lib/host.ts';
+import { projectNameFrom } from 'openfilm/studio-ui/lib/project-name.ts';
 import { app } from '../app-bridge';
-import { projectNameFrom } from '../lib/home-chat';
+import { ComposerAction } from './ComposerTools';
+import { ModelPopover } from './ModelPopover';
 import { PromptEditor, type PromptEditorHandle } from './prompt-editor';
-import { Tooltip } from './Tooltip';
 
 /** A project made in the projects library for a conversation (Studio's createProject: a taken name gets a number). */
 async function newProjectFor(name: string): Promise<{ id: string }> {
@@ -34,7 +36,7 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
     setError(null);
     try {
       const project = await newProjectFor(projectNameFrom(said, t('home.untitled')));
-      await app.openConversation(project.id, null, said);
+      await app.openConversation(project.id, null, { text: said });
       editor.current?.clear();
       setText('');
     } catch (e) {
@@ -49,6 +51,8 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
     window.addEventListener(HOME_CHAT, take);
     return () => window.removeEventListener(HOME_CHAT, take);
   }, []);
+  /* words Studio wrote for the person (the Library's 让 AI 做): here, for them to finish and send */
+  React.useEffect(() => app.onAsk?.((request) => { requestAnimationFrame(() => { editor.current?.setText(request.text); editor.current?.focus(); }); }), []);
   const canStart = Boolean(text.trim()) && !busy && Boolean(app.openConversation);
   return (
     <aside data-home-chat="" className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-panel)]">
@@ -76,14 +80,12 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
                 contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
               />
             </div>
-            <Tooltip label={t('home.send')} shortcut="Enter">
-              <button type="button" data-home-send="" onClick={() => void start()} disabled={!canStart} aria-label={t('home.send')}
-                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent">
-                {busy ? <Loader2 size={13} className="animate-spin" /> : <CornerDownLeft size={14} />}
-              </button>
-            </Tooltip>
+            <ComposerAction label={t('home.send')} shortcut="Enter" data-home-send="" onClick={() => void start()} disabled={!canStart}>
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <CornerDownLeft size={14} />}
+            </ComposerAction>
           </div>
         </div>
+        <div className="-mt-1 flex items-center px-0.5"><ModelPopover placement="top" align="start" /></div>
       </div>
     </aside>
   );

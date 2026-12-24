@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bitly",
+  "description": "Short links and QR codes from Bitly: the agent makes them for your film, draws the code on screen, and tells you who clicked.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/bitly",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 180,
+      "icon": "plug",
+      "title": {
+        "en": "Bitly",
+        "zh-CN": "Bitly",
+        "ja": "Bitly",
+        "ko": "Bitly",
+        "es": "Bitly"
+      },
+      "summary": {
+        "en": "Short links and QR codes from Bitly: the agent makes them for your film, draws the code on screen, and tells you who clicked.",
+        "zh-CN": "用 Bitly 做短链接和二维码：智能体给片子生成链接，把二维码放到画面上，还能告诉你有多少人点。",
+        "ja": "Bitly の短縮リンクと QR コード：動画用に作って画面に QR を出し、何人がクリックしたかも伝えます。",
+        "ko": "Bitly의 짧은 링크와 QR 코드: 영상용으로 만들고, 화면에 QR을 넣고, 몇 명이 눌렀는지도 알려 줍니다.",
+        "es": "Enlaces cortos y códigos QR de Bitly: el agente los crea para tu vídeo, pone el código en pantalla y te dice cuántos hicieron clic."
+      },
+      "details": {
+        "en": "When to use it: viewers should go somewhere after your film. A free account makes 5 links and 2 QR codes a month and shows no click figures; those start with the Core plan.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a short link to my product page and put its QR code in the outro\". The agent asks you before it changes anything in Bitly.",
+        "zh-CN": "什么时候用：你想让观众看完片子去某个地方。免费账号每个月能做 5 个链接、2 个二维码，看不到点击数；Core 套餐开始才有。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给我的新品页做个短链接，把二维码放在片尾」。智能体改动 Bitly 里的东西前会先问你。",
+        "ja": "使うとき：動画のあと、見た人をどこかへ案内したいとき。無料アカウントは月にリンク 5 本、QR コード 2 つまでで、クリック数は見られません。数字は Core プランからです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「新商品ページの短縮リンクを作って、QR コードを最後の画面に入れて」。Bitly の中を変える前には確認されます。",
+        "ko": "언제: 영상을 본 사람을 어딘가로 안내하고 싶을 때. 무료 계정은 한 달에 링크 5개, QR 코드 2개까지이고 클릭 수는 보이지 않습니다. 숫자는 Core 요금제부터입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"신제품 페이지의 짧은 링크를 만들고 QR 코드를 마지막 화면에 넣어 줘\". Bitly의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres que quien vea el vídeo vaya a algún sitio. Una cuenta gratuita hace 5 enlaces y 2 códigos QR al mes y no enseña los clics; eso empieza con el plan Core.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un enlace corto a mi producto y pon su código QR al final». El agente te pregunta antes de cambiar algo en Bitly."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给我的新品页做个短链接，把二维码放在片尾",
+            "does": "生成链接和二维码，放进结尾画面。"
+          },
+          {
+            "say": "上周那条片子的链接有多少人点？",
+            "does": "查点击数，说说人从哪来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a short link to my product page and put its QR code in the outro",
+            "does": "Makes both and places the code in the last scene."
+          },
+          {
+            "say": "How many people clicked the link from last week's film?",
+            "does": "Looks up the clicks and where they came from."
+          }
+        ],
+        "ja": [
+          {
+            "say": "新商品ページの短縮リンクを作って、QR コードを最後の画面に入れて",
+            "does": "両方を作り、最後の場面に QR を置きます。"
+          },
+          {
+            "say": "先週の動画のリンク、何人がクリックした？",
+            "does": "クリック数と、どこから来たかを調べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "신제품 페이지의 짧은 링크를 만들고 QR 코드를 마지막 화면에 넣어 줘",
+            "does": "둘 다 만들어 마지막 장면에 넣습니다."
+          },
+          {
+            "say": "지난주 영상의 링크를 몇 명이 눌렀어?",
+            "does": "클릭 수와 어디서 왔는지 찾아봅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un enlace corto a mi producto y pon su código QR al final",
+            "does": "Crea los dos y coloca el código en la última escena."
+          },
+          {
+            "say": "¿Cuántos hicieron clic en el enlace del vídeo de la semana pasada?",
+            "does": "Mira los clics y de dónde vinieron."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "share",
+              "title": "短链接",
+              "text": "好记、好放进简介。"
+            },
+            {
+              "icon": "image",
+              "title": "二维码",
+              "text": "直接出现在画面里。"
+            },
+            {
+              "icon": "gauge",
+              "title": "点击数",
+              "text": "哪条片子带来的人多。"
+            },
+            {
+              "icon": "list",
+              "title": "链接页",
+              "text": "几个链接放一页。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "share",
+              "title": "Short links",
+              "text": "Easy to say and to type."
+            },
+            {
+              "icon": "image",
+              "title": "QR codes",
+              "text": "Right there on screen."
+            },
+            {
+              "icon": "gauge",
+              "title": "Clicks",
+              "text": "Which film brought people."
+            },
+            {
+              "icon": "list",
+              "title": "Link pages",
+              "text": "Several links on one page."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "share",
+              "title": "短縮リンク",
+              "text": "覚えやすく、打ちやすい。"
+            },
+            {
+              "icon": "image",
+              "title": "QR コード",
+              "text": "画面にそのまま。"
+            },
+            {
+              "icon": "gauge",
+              "title": "クリック数",
+              "text": "どの動画から来たか。"
+            },
+            {
+              "icon": "list",
+              "title": "リンク集",
+              "text": "いくつかを 1 ページに。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "share",
+              "title": "짧은 링크",
+              "text": "말하기도 치기도 쉽게."
+            },
+            {
+              "icon": "image",
+              "title": "QR 코드",
+              "text": "화면에 바로."
+            },
+            {
+              "icon": "gauge",
+              "title": "클릭 수",
+              "text": "어느 영상에서 왔는지."
+            },
+            {
+              "icon": "list",
+              "title": "링크 모음",
+              "text": "여러 링크를 한 페이지에."
+            }
+          ],
+          "es": [
+            {
+              "icon": "share",
+              "title": "Enlaces cortos",
+              "text": "Fáciles de decir y teclear."
+            },
+            {
+              "icon": "image",
+              "title": "Códigos QR",
+              "text": "Ahí mismo, en pantalla."
+            },
+            {
+              "icon": "gauge",
+              "title": "Clics",
+              "text": "Qué vídeo trajo gente."
+            },
+            {
+              "icon": "list",
+              "title": "Página de enlaces",
+              "text": "Varios en una sola."
+            }
+          ]
+        }
+      },
+      "about": "makes short links, QR codes and link pages in the person's Bitly and reads clicks and scans where their plan has them (Bitly's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who send viewers somewhere",
+        "zh-CN": "想把观众引到某个页面的创作者",
+        "ja": "見た人をどこかへ案内するクリエイター",
+        "ko": "시청자를 어딘가로 안내하는 크리에이터",
+        "es": "Creadores que llevan a su público a otro sitio"
+      },
+      "on": false
+    }
+  }
+}

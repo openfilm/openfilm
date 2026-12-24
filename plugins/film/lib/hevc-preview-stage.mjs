@@ -2,13 +2,17 @@
 // only after matching every camera by PTS. Never fan it out to six writers.
 import { scenePlan as layersFor } from "./hevc-preview-scene.mjs";
 import { priorities, crossed, wallNow } from "./hevc-preview-motion.mjs";
-import { nearFrames, nextAccess } from "./hevc-preview-near.mjs";
+import {
+  displayPosition,
+  nearFrames,
+  nextAccess,
+} from "./hevc-preview-near.mjs";
 import { planMotion } from "./hevc-preview-surfaces.mjs";
 
 // The host's automatic mode only accepts the verified display transform.
 // Re-evaluate on reuse so dragging a window across displays invalidates it.
-function scenePlan(batch) {
-  const layers = layersFor(batch);
+function scenePlan(batch, on, complete) {
+  const layers = layersFor(batch, on, complete);
   if (
     layers &&
     typeof matchMedia === "function" &&
@@ -29,6 +33,13 @@ function same(a, b) {
 function closeAll(frames) {
   for (const f of frames.values()) f?.close();
   frames.clear();
+}
+// What lies above the cameras of a group stays above their picture.
+function highest(members) {
+  const levels = members.map(({ c: { el } }) =>
+    Number(el.ownerDocument.defaultView.getComputedStyle(el).zIndex)
+  );
+  return Math.max(...levels);
 }
 
 // An HTML player following a 30 Hz step is always within the usual
@@ -113,7 +124,7 @@ export function motionWindow(
   // Limit new forward work to the closest four presentation neighbours.
   const braking =
     direction > 0 && stride > 0 && distance > stride * 12 && !targets?.size;
-  const anchor = first.order.indexOf(packetFor(first, goal));
+  const anchor = displayPosition(first, goal);
   const steady = !!targets?.size && stride <= 66667;
   // At short delivery times keep the lookahead close to the pointer.
   // Leave up to four more inputs for real pictures between exact targets.
@@ -260,7 +271,13 @@ export function stagePreview({
   openTrack,
   disposeTrack,
   cuePlayer,
+  warmPlayer,
+  parkSource,
   activate,
+  deactivate,
+  leave,
+  lift,
+  enter = () => {},
   verify,
 }) {
   let stage,
@@ -269,10 +286,13 @@ export function stagePreview({
     sequence = 0;
   const stats = {
     sceneShared: 0,
+    sceneSwitches: 0,
     sceneHistory: 0,
     sceneRevisited: 0,
     sceneQueued: 0,
     sceneOverlap: 0,
+    sceneRetargeted: 0,
+    sceneRetargetHits: 0,
     sceneReleaseAdopted: 0,
     sceneReleaseDelivered: 0,
     sceneReleaseResident: 0,
@@ -284,7 +304,11 @@ export function stagePreview({
     sceneQueuedEarlyComplete: 0,
     sceneQueuedEarlyLeadMs: 0,
     sceneSkippedQueue: 0,
+    sceneDirectionCancels: 0,
+    sceneTurnLimited: 0,
+    sceneBudgetLimited: 0,
     scenePressureRetries: 0,
+    scenePressureLimited: 0,
     sceneEarlyTargets: 0,
     sceneEarlyComplete: 0,
     sceneEarlyLeadMs: 0,
@@ -292,6 +316,7 @@ export function stagePreview({
     scenePromoted: 0,
     sceneHeld: 0,
     sceneDropped: 0,
+    scenePrewarmed: 0,
     sceneErrors: 0,
     sceneDecodeMs: 0,
     scenePresentMs: 0,
@@ -321,7 +346,7 @@ export function stagePreview({
     if (typeof frame.clone !== "function") return;
     const h = (s.history ??= new Map());
     for (const t of h.keys()) if (Math.abs(t - frame.timestamp) < 90000) return;
-    trim(s, 6);
+    trim(s, (s.burstLimit ?? 8) - 2);
     h.set(frame.timestamp, frame.clone());
   }
   function discardNext(s) {
@@ -376,12 +401,47 @@ export function stagePreview({
       cancel();
       return;
     }
+    tail.claimed = true;
     signal.addEventListener("abort", cancel, { once: true });
     try {
       await tail.done;
     } finally {
       signal.removeEventListener("abort", cancel);
     }
+  }
+  // prepareScrub sees a turn even while a previous write is awaiting
+  // presentation. Stop unclaimed work entirely behind the new pointer,
+  // without touching a verification, a release, or a matching VFR slot.
+  function reverse(time, direction) {
+    const work = candidate?.tail ?? stage?.next ?? stage?.tail;
+    if (!work) return;
+    // The clock only holds an identity, never a released frame or its index.
+    const check = pastTurn.bind(null, work.turn = Symbol(), direction);
+    if (check(time)) return check;
+  }
+  function pastTurn(token, direction, time) {
+    // A PART already belongs to the writer. Its unclaimed tail may still
+    // be decoding before the presentation callback moves it to s.tail.
+    const work = candidate?.tail ?? stage?.next ?? stage?.tail;
+    if (
+      work?.turn !== token || work.claimed || work.release != null ||
+      candidate?.waiting === work || work.controller.signal.aborted
+    ) return false;
+    const { index, c } = candidate?.tail ? candidate.batch[0][0] : stage.members[0];
+    if (!c.span || !index) return false;
+    const t = Math.round((time + c.span.from - c.at + work.nudge) * 1e6);
+    if (!Number.isSafeInteger(t)) return false;
+    const goal = index.packets[packetFor(index, t)]?.pts;
+    const times = work.pts ?? work.times;
+    if (goal == null || times.some((pts) => (pts - goal) * direction >= 0))
+      return true;
+    if (work === candidate?.tail) {
+      work.controller.abort();
+      stats.sceneDiscardedTails++;
+    } else if (work === stage.next) discardNext(stage);
+    else discardTail(stage);
+    stats.sceneDirectionCancels++;
+    return false;
   }
   function invalidate(lane) {
     let hit = false;
@@ -404,27 +464,46 @@ export function stagePreview({
     if (!p) return;
     s.playing = null;
     clearTimeout(p.firstTick);
+    // A stop, seek or edit cancels speculative file opens. Only resumePlayer
+    // can claim these cues before invalidating the stream.
+    if (p.warmed) for (const l of p.warmed.keys()) parkSource(l);
     p.controller.abort();
     closeAll(p.queue);
     if (p.callback) s.video.cancelVideoFrameCallback(p.callback);
     if (p.writing || p.submitted !== s.shown) s.shown = null;
   }
-  function detach() {
+  // The cameras of a group have one picture between them. Taken away before
+  // each has its own, or another group has theirs, all of them would go dark.
+  // `keep` leaves it "over" them until the film is drawn whole, or "under"
+  // them, for the place of one that has gone off. Handed back or not, it lies
+  // over them while the screen gets their own.
+  function detach(keep) {
     if (!stage) return [];
     const s = stage;
     stage = null;
+    disband(s, keep, lift);
+    return s.members;
+  }
+  // Nothing more is decoded for a group. What it shows stays.
+  function quiet(s) {
+    if (!s) return;
     discardTail(s);
     stopStream(s);
-    s.cancel?.();
     closeAll(s.bank);
     trim(s);
-    if (s.video) disposeTrack(s);
+  }
+  function disband(s, keep, take = disposeTrack) {
+    quiet(s);
+    s.cancel?.();
+    if (s.video && (keep || take !== disposeTrack))
+      s.video.style.setProperty("z-index", highest(s.members), "important");
+    if (s.video && keep) leave("group", s, keep === "under");
+    else if (s.video) take(s);
     for (const l of s.members) {
       l.stage = null;
       l.shown = null;
-      l.visible = false;
+      deactivate(l);
     }
-    return s.members;
   }
   function tracksFor(batch, pts) {
     const tracks = [];
@@ -452,7 +531,7 @@ export function stagePreview({
   // One queued batch at most. Never advance the target being displayed.
   function queueNext(s, batch, scene, goal, frames, allow, nudge) {
     const live = pointerClock?.current();
-    if (!live || live.age > 32 || !live.step || !textures.canCompose()) return;
+    if (!live || live.turning || live.age > 32 || !live.step || !textures.canCompose()) return;
     const { index, c } = batch[0][0];
     const time = live.time + c.span.from - c.at + nudge;
     const next = index.packets[packetFor(index, Math.round(time * 1e6))];
@@ -500,6 +579,7 @@ export function stagePreview({
     trim(s, 16 - frames.length - s.bank.size - pts.length);
     const queued = submit(tracks, scene, pts, true);
     if (!queued) return;
+    queued.nudge = nudge;
     s.next = queued;
     stats.sceneQueued++;
   }
@@ -545,7 +625,9 @@ export function stagePreview({
     );
     return queued;
   }
-  function reserveRelease(targets, nudge) {
+  // A moving draw may also supersede a seek while its exact frame is
+  // already in flight. Only a final release may raid the resident bank.
+  function reserveRelease(targets, nudge, moving = false) {
     const request = candidate?.waiting ?? stage?.next;
     if (
       !candidate ||
@@ -576,7 +658,16 @@ export function stagePreview({
       if (t == null || (i && t !== goal)) return;
       goal = t;
     }
-    if (!same(stage.scene, scenePlan(candidate.batch))) return;
+    if (moving && (!request?.pts.includes(goal) || goal === stage.shown))
+      return;
+    if (!same(stage.scene, scenePlan(candidate.batch, candidate.on))) return;
+    if (moving) {
+      stage.next = request;
+      request.retargeted = goal;
+      candidate.reserved = request;
+      stats.sceneRetargeted++;
+      return;
+    }
     // Save just the requested complete picture across cancellation.
     // Its new owner will recheck all camera sources before promotion.
     for (const cache of [stage.bank, stage.history]) {
@@ -600,9 +691,23 @@ export function stagePreview({
     candidate.reserved = request;
     stats.sceneReleaseAdopted++;
   }
-  async function seek(batch, nudge, allow, signal, current) {
-    const previous = stage;
+  async function seek(batch, nudge, allow, signal, current, on) {
+    // A cut on some of the tracks leaves other cameras than the group's. They
+    // are composed beside it. It stays as it is until they are all in.
+    const other =
+      stage &&
+      (stage.members.length !== batch.length ||
+        batch.some(([l], i) => stage.members[i] !== l))
+        ? stage
+        : null;
+    const previous = other ? null : stage;
+    // Its picture then stays over this one, for the place of a camera that it
+    // has and this one has not. One that joins would be lost behind it.
+    const leaves = !!other?.members.some((l) => !batch.some(([b]) => b === l));
+    const joins = !!other && batch.some(([l]) => !other.members.includes(l));
+    const replacing = leaves && joins;
     if (previous) stopStream(previous);
+    quiet(other);
     const decline = () => {
       if (previous) {
         discardTail(previous);
@@ -613,6 +718,8 @@ export function stagePreview({
     if (
       signal.aborted ||
       !current() ||
+      (replacing &&
+        (!on || other.invalid || other.members.length !== batch.length)) ||
       (!previous?.tail && !previous?.next && !textures.canCompose()) ||
       batch.some(
         ([l]) =>
@@ -623,8 +730,19 @@ export function stagePreview({
       )
     )
       return decline();
-    const scene = scenePlan(batch);
+    const planScene = () => scenePlan(batch, on, replacing);
+    const scene = planScene();
     if (!scene) return decline();
+    // The new stack can replace the old one in a single turn if every
+    // visible slot is filled exactly as before. Slot 60 identifies the
+    // source, which can change as a camera enters or leaves.
+    if (
+      replacing &&
+      !other.scene.every((row, i) =>
+        row.every((v, j) => j === 60 || v === scene[i][j])
+      )
+    )
+      return decline();
     const goals = batch.map(
       ([l, t]) =>
         l.index.packets[packetFor(l.index, Math.round((t + nudge) * 1e6))]
@@ -636,17 +754,11 @@ export function stagePreview({
     // Do not decode the identical picture just to change sink types.
     const held = batch[0][0].shown;
     const planarStart =
-      !previous &&
+      !stage &&
       allow &&
       Number.isSafeInteger(held) &&
       batch.every(([l]) => l.parked && l.visible && l.shown === held);
     if (planarStart && goal === held) return decline();
-    if (
-      previous &&
-      (previous.members.length !== batch.length ||
-        batch.some(([l], i) => previous.members[i] !== l))
-    )
-      return decline();
     const sources = batch.map(([l]) => l.index.identity);
     const sameSources = (ids) =>
       batch.every(([l], i) => ids?.[i] === l.index?.identity);
@@ -708,11 +820,13 @@ export function stagePreview({
     const started = wallNow();
     const attempt = (candidate = {
       batch,
+      on,
       invalid: false,
       owner: reuse && allow ? s : null,
     });
     const valid = () =>
       candidate === attempt &&
+      (!replacing || (stage === other && !other.invalid)) &&
       !attempt.invalid &&
       !signal.aborted &&
       current() &&
@@ -781,12 +895,18 @@ export function stagePreview({
       !previous && allow ? batch[0][0].c.el.currentTime : undefined;
     const origin =
       from ??
-      (planarStart
+      (planarStart || other?.members.includes(batch[0][0])
         ? held
         : Number.isFinite(prevTime)
         ? Math.round((prevTime + nudge) * 1e6)
         : null);
-    const keep =
+    // A released texture can stay fenced through the next presentation.
+    // After a pool refusal, give the compositor two successful exact
+    // submissions to drain it before requesting another burst or clone.
+    const limited = s.recovery > 0;
+    const predictions =
+      !limited &&
+      !hint?.turning &&
       !queued &&
       fresh &&
       allow &&
@@ -805,6 +925,13 @@ export function stagePreview({
             lead(s, hint)
           )
         : [];
+    // A refused burst releases speculative textures immediately. Grow the
+    // next window one surface at a time as successful writes return credit.
+    const capacity = s.burstLimit ?? 8;
+    const keep = predictions.length < capacity ? predictions : predictions.slice(0, capacity - 1);
+    if (keep !== predictions) stats.sceneBudgetLimited++;
+    if (hint?.turning && allow && !queued && plan?.exact == null)
+      stats.sceneTurnLimited++;
     if (plan?.exact == null) {
       for (const [pts, f] of s.bank)
         if (!plan?.use?.includes(pts)) {
@@ -939,11 +1066,19 @@ export function stagePreview({
           trim(s, 16 - s.bank.size - pts.length - 1);
           const tracks = tracksFor(batch, pts);
           if (!tracks) return false;
+          // The target comes before the predictions on a forward sweep.
+          // Wait for sustained movement (about 200 ms at 60 Hz) before
+          // adding an extra GPU fence. A brief steady run during a turn
+          // often reverses again before the rest of the batch arrives.
           const progressive =
             keep.length >= 3 &&
-            (from == null || !hint?.steady || Math.abs(goal - from) > 500000);
+            (from == null ||
+              !hint?.steady ||
+              Math.abs(goal - from) > 500000 ||
+              (goal > from && hint.step > 0 && hint.run >= 12));
           request = submit(tracks, scene, pts, progressive);
           if (!request) return false;
+          request.nudge = nudge;
         }
         const began = wallNow();
         const i = request.pts.indexOf(goal);
@@ -990,10 +1125,15 @@ export function stagePreview({
           await pending;
           closeAll(s.bank);
           trim(s);
-          if (!valid() || !same(scene, scenePlan(batch))) return false;
+          if (!valid() || !same(scene, planScene())) return false;
           const tracks = tracksFor(batch, [goal]);
           if (!tracks) return false;
           pressured = true;
+          s.recovery = capacity < 8 ? 4 : 2;
+          // Four slots preserve the indexed wire format. Truncating an
+          // arbitrary burst to one or two references can invalidate the
+          // smaller single-GOP plan expected by the packed endpoint.
+          s.burstLimit = 4;
           stats.scenePressureRetries++;
           frames = await textures.compose(tracks, scene, [goal], signal);
           if (!frames?.length || !valid()) return false;
@@ -1033,10 +1173,11 @@ export function stagePreview({
                 stats.sceneEarlyLeadMs += delta;
               }
             });
-            tail = {
+            tail = attempt.tail = {
               controller: request.controller,
               result: request.result,
               times: request.pts.slice(1),
+              nudge,
               goal,
             };
           }
@@ -1056,14 +1197,14 @@ export function stagePreview({
             s.bank.delete(pts);
           }
       }
-      if (!frames || !valid()) return false;
-      if (!valid() || !same(scene, scenePlan(batch))) return false;
+      if (!frames || !valid() || !same(scene, planScene())) return false;
       const submitted = wallNow();
-      if (allow && pointerClock) remember(s, frames[0]);
+      const predict = allow && !limited && !pressured;
+      if (predict && pointerClock) remember(s, frames[0]);
       const showing = present(s, frames.shift());
       attempt.presenting = frames;
       try {
-        if (allow && !tail && !pressured && valid())
+        if (predict && capacity === 8 && !tail && valid())
           queueNext(s, batch, scene, goal, frames, allow, nudge);
       } finally {
         await showing;
@@ -1071,6 +1212,7 @@ export function stagePreview({
       }
       stats.sceneTargets++;
       if (!allow && queued?.release === goal) stats.sceneReleaseDelivered++;
+      if (!pressured && queued?.retargeted === goal) stats.sceneRetargetHits++;
       stats.scenePresentMs += Math.round(wallNow() - submitted);
       // Cancelling an accepted write loses the shown timestamp, not the
       // verified cut. Its new owner still has to validate every original.
@@ -1078,9 +1220,15 @@ export function stagePreview({
         s.shown = null;
         return false;
       }
-      if (!valid() || !same(scene, scenePlan(batch))) {
+      if (!valid() || !same(scene, planScene())) {
         s.invalid = true;
         return false;
+      }
+      if (limited && !pressured && plan?.exact == null) {
+        s.recovery--;
+        stats.scenePressureLimited++;
+      } else if (!pressured && capacity < 8 && keep.length) {
+        s.burstLimit++;
       }
       if (!reuse) s.arrivalMs = undefined;
       else if (allow && plan?.exact == null && (keep.length >= 3 || queued)) {
@@ -1091,14 +1239,18 @@ export function stagePreview({
       s.sources = sources;
       s.invalid = false;
       s.batch = batch;
+      const left = stage === s ? null : stage;
       stage = s;
+      if (!previous) enter(s);
+      if (left) disband(left, leaves && !joins ? "over" : undefined);
+      if (replacing) stats.sceneSwitches++;
       for (const [l] of batch) {
         if (!l.stage) activate(l);
         l.stage = s;
       }
       s.video.style.setProperty("visibility", "visible", "important");
       for (const f of frames.splice(0)) s.bank.set(f.timestamp, f);
-      if (tail) {
+      if (tail && !tail.controller.signal.aborted) {
         collect(s, tail);
         tail = null;
       }
@@ -1258,6 +1410,7 @@ export function stagePreview({
           l.failed ||
           l.c.row.reverse ||
           l.c.span.speed !== 1 ||
+          l.c.span.clock ||
           !l.c.el.muted
       )
     )
@@ -1271,7 +1424,7 @@ export function stagePreview({
       id: (sequence = (sequence % 0x7fffffff) + 1),
       controller: new AbortController(),
       queue: new Map(),
-      at: first.order.indexOf(packetFor(first, s.shown)) + 1,
+      at: displayPosition(first, s.shown) + 1,
       end: Math.min(...s.members.map((l) => Math.round(l.c.span.to * 1e6))),
       submitted: s.shown,
     });
@@ -1290,14 +1443,48 @@ export function stagePreview({
     });
     return p.ready;
   }
-  function tick(choose, nudge) {
+  // A composite stops at its first exclusive out point. Bring back only
+  // the continuing players, still concealed behind it. Stagger the opens
+  // across advancing ticks so they do not contend with one native batch.
+  function prepareCut(s, p, time, nudge) {
+    if (
+      s.planar ||
+      !warmPlayer ||
+      time <= p.clock ||
+      p.end - time > 300000 ||
+      p.prepared
+    )
+      return;
+    const first = s.members[0].c;
+    const offset = first.span.from - first.at;
+    p.warmed ??= new Map();
+    for (const l of s.members) {
+      const { c } = l;
+      if (
+        p.warmed.has(l) ||
+        c.span.from - c.at !== offset ||
+        c.span.speed !== 1 ||
+        c.row.reverse ||
+        c.span.to * 1e6 <= p.end + 2000
+      )
+        continue;
+      const want = p.end / 1e6;
+      if (warmPlayer(l, want)) {
+        p.warmed.set(l, { want, nudge });
+        stats.scenePrewarmed++;
+        return;
+      }
+    }
+    p.prepared = true;
+  }
+  function tick(choose, nudge, on) {
     const s = stage ?? planar;
     const p = s?.playing;
     if (
       !p ||
       p.failed ||
       s.invalid ||
-      (!s.planar && !same(s.scene, scenePlan(s.batch)))
+      (!s.planar && !same(s.scene, scenePlan(s.batch, on)))
     )
       return;
     let time = null;
@@ -1330,6 +1517,7 @@ export function stagePreview({
       Math.abs(time - p.clock - period) <= Math.min(6000, period / 5) &&
       time >= two &&
       time - two <= Math.min(4500, period / 6);
+    prepareCut(s, p, time, nudge);
     p.clock = time;
     let frame;
     for (const [pts, f] of p.queue) {
@@ -1383,10 +1571,12 @@ export function stagePreview({
   }
   return {
     seek,
+    reverse,
     reserveRelease,
     cue,
     tick,
     detach,
+    quiet,
     invalidate,
     stats,
     stopPlanar,

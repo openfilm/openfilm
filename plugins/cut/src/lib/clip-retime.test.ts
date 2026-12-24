@@ -4,7 +4,7 @@ import { applyOps } from '@openfilm/film';
 import { readVtt, retimedStyle } from '@openfilm/film/page';
 import type { Op } from '@openfilm/film/page';
 import {
-  planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, slowestSpeeds,
+  filmSpeed, planRetime, planSpeeds, retimeMarkers, retimedLength, retimeRange, retimeVtt, retimedSpeed, slowestSpeeds,
 } from './clip-retime.ts';
 import type { EditClip, EditModel, EditTrack } from '@openfilm/film/page';
 
@@ -219,4 +219,21 @@ test('caption cues and their words\' timestamps, and the film\'s markers, follow
   assert.deepEqual(retimeMarkers([{ id: 'm', t: 55, color: 'blue' }, { id: 'n', t: 3, clip: 'a', color: 'red' }], 1.1), [
     { id: 'm', t: 50, color: 'blue' }, { id: 'n', t: 3, clip: 'a', color: 'red' },
   ]);
+});
+
+test("the film's speed is what most of its main track plays at, and putting it back is as it was", () => {
+  const all = (m: EditModel) => new Set(m.flatMap((t) => t.clips.map((c) => c.id)));
+  const m = model([['music', 0, 9]], [['slow', 0, 2, { speed: 0.5 }], ['a', 2, 6], ['b', 6, 9]]);
+  assert.equal(filmSpeed(m, all(m)), 1);
+  const twice = planRetime(m, 2, { speedable: all(m) });
+  assert.equal(retimedLength(m, 2), twice.lengthMs);
+  const film = filmAfter(m, twice);
+  assert.deepEqual(['slow', 'a', 'music'].map((id) => clipIn(film, id).speed ?? 1), [1, 2, 2]);
+  const fast = m.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c, startMs: c.startMs / 2, endMs: c.endMs / 2, speed: c.speed * 2 })) }));
+  assert.equal(filmSpeed(fast, all(fast)), 2, 'most of it is at 2× now, the slow one beside it');
+  const back = filmAfter(fast, planRetime(fast, 1 / filmSpeed(fast, all(fast)), { speedable: all(fast) }));
+  assert.deepEqual(['slow', 'a', 'b', 'music'].map((id) => clipIn(back, id).speed ?? 1), [0.5, 1, 1, 1]);
+  assert.equal(filmSpeed(m, new Set()), 1, 'nothing in it has a speed');
+  const locked = model({ locked: true, clips: [['kept', 0, 8]] }, [['a', 0, 4]]);
+  assert.equal(retimedLength(locked, 2), 8000, 'a locked track stays');
 });

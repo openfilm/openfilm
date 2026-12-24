@@ -4,9 +4,8 @@
  * knows of each is its plugin's manifest (`service`, src/service-manifest.mjs: what it makes and with which models,
  * how its key is used, its pages), and its code is its plugin's server.mjs's `service` export, a Provider
  * (providers/contract.mjs) made with `service()` of `openfilm/service`, which runs in the plugin host
- * (plugin-host-main.mjs), never in Studio. So VS Code knows a language model provider by its package.json and runs its
- * code in the extension host. Settings lists it, the person adds its key there, and `openfilm media get --via <it>`
- * and the canvas use it.
+ * (plugin-host-main.mjs), never in Studio. Settings lists it, the person adds its key there, and
+ * `openfilm media get --via <it>` and the canvas use it.
  *
  * A run of it here (`hostedProvider`) asks the host to run it (`POST /s/run`, plugin-host-main.mjs) with what the run
  * was given but the key: the host gives its code a door (`ctx.door`) whose requests that carry the key (`{key}` in a
@@ -24,6 +23,7 @@
  *                   mediaUncertain? } }`
  *   POST /s/land    { run, file, target } → {}   a file it made written at `target` (an absolute path Studio chose)
  *   POST /s/finish  { run, complete? } → {}   its `complete` (when asked), then its `cleanup`; the run let go
+ *   POST /s/look    { verb, args, key, account, keyless } → { finds, more }   what a search finds, to be looked at (`look`)
  *   POST /s/check   { account } → {}, or 400 with why   what was pasted beside the key, held to its `checkAccount`
  *
  * A plugin someone made runs once the person lets it (403 until they do), as a workbench's does; OpenFilm's own always.
@@ -107,6 +107,11 @@ export function hostedProvider({ id, plugin, decl, shown }) {
     ...(decl.libraryVoices ? { libraryVoices: decl.libraryVoices } : {}),
     ...(decl.samples ? { samples: decl.samples } : {}),
     host: plugin,
+    /* what it finds, looked at first: nothing is written and nothing is paid, so it is a plain question */
+    ...(decl.looks ? {
+      look: (/** @type {string} */ verb, /** @type {any} */ args, /** @type {RunContext} */ ctx) =>
+        ask(plugin, null, 'look', { verb, args, key: decl.key, account: ctx.door.account, keyless: ctx.door.keyless }, ctx.signal),
+    } : {}),
     ...(shown ? { plugin: shown.uid, title: shown.title, summary: shown.summary, ...(shown.appIcon ? { appIcon: shown.appIcon } : {}) } : {}),
     /* the key's shape and pattern held here; what is pasted beside it (a region) by its code, which is given that alone */
     async checkKey(value) {

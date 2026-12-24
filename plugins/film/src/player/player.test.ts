@@ -1,7 +1,8 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { Player, anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, nextSoundFetch, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
-import { levelAt, mediaPlays, type VolumeEase } from '../../lib/film-doc.mjs';
+import { limiterHistory } from 'openfilm/kernel/sound-engine';
+import { Player, anchorTime, bufferTime, decodePlan, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, nextSoundFetch, playbackParts, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
+import { clipLevels, levelAt, mediaPlays, type VolumeEase, type VolumePoint } from '../../lib/film-doc.mjs';
 
 test('a sound\'s fades as ramps: where it is now, then each corner after it', () => {
   /* 4 s long, 1 s in, 2 s out */
@@ -96,12 +97,13 @@ test('edits keep a shared recording, drop removed audio and never fetch obsolete
   let reads = 0;
   player['decoder'] = {
     decodeAudioData: () => new Promise((resolve) => waiting.push(() => resolve({
-      sampleRate: 2, length: sample.length, numberOfChannels: 1, getChannelData() { reads++; return sample; },
+      sampleRate: 2, length: sample.length, numberOfChannels: 1,
+      copyFromChannel(out: Float32Array, _channel: number, offset: number) { reads++; out.set(sample.subarray(offset)); },
     }))),
   } as unknown as BaseAudioContext;
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     requests.push(new URL(url).pathname);
-    return new Response(new Uint8Array([1]));
+    return new Response(new Uint8Array([1]), { headers: { 'x-sound-length': '1' } });
   });
   const origin = 'https://film.test';
   const sounds = ['a', 'a', 'b', 'c', 'discard', 'also-discard'].map((src, at) => ({ src, at, from: 0, to: 1, volume: 1, speed: 1 }));
@@ -115,10 +117,10 @@ test('edits keep a shared recording, drop removed audio and never fetch obsolete
   await tick();
   assert.equal(player['buffers'].get('a'), shared);
   assert.deepEqual(requests, ['/a', '/b', '/c']);
-  assert.equal(player['queued'].length, 0);
+  assert.equal(player['files'].waiting.length, 0);
   assert.equal(player['warmMix'](7, 2), null);
   assert.equal(reads, 0);
-  assert.deepEqual(player['warmMix'](2, 2), [sample, sample]);
+  assert.deepEqual(player['warmMix'](2, 2), limiterHistory(sample.slice(), sample.slice(), 0, 2));
   assert.equal(reads, 1, 'only the overlapping source is read');
   player.load(origin, [], 8);
   assert.equal(player['buffers'].size, 0);
@@ -144,18 +146,19 @@ test('changing file versions and switching origins abort in-flight reads of the 
   player.load('https://second.test', [], 1);
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.ok(signals[2]!.aborted);
-  assert.equal(player['fetching'], 0);
+  assert.equal(player['files'].free, 3);
 });
 
 test('concurrent recordings reserve PCM once, stream overflow and release reservations on edits', async (t) => {
   const player = new Player();
+  const seconds = 15 * 60 + 42;
   let cancelled = 0, decodes = 0;
   player['decoder'] = { decodeAudioData: async () => {
     decodes++;
-    return { length: 1200 * 48000, numberOfChannels: 2 };
+    return { length: seconds * 48000, numberOfChannels: 2 };
   } } as unknown as BaseAudioContext;
   t.mock.method(globalThis, 'fetch', async () => ({
-    ok: true, headers: new Headers({ 'x-sound-length': '1200' }),
+    ok: true, headers: new Headers({ 'x-sound-length': String(seconds) }),
     body: { async cancel() { cancelled++; } }, async arrayBuffer() { return new ArrayBuffer(1); },
   }));
   const sounds = ['a', 'a', 'b', 'c'].map((src, at) => ({ src, at, from: 0, to: 1, volume: 1, speed: 1 }));
@@ -164,12 +167,21 @@ test('concurrent recordings reserve PCM once, stream overflow and release reserv
   assert.equal(buffers.filter((b) => b === 'stream').length, 2);
   assert.equal(decodes, 1);
   assert.equal(cancelled, 2);
-  assert.equal(player['pcmBytes'], 1200 * 48000 * 8);
+  const entry = player['buffers'].get('a')!;
+  assert.equal(entry.bytes, seconds * 48000 * 8);
+  const other = new Player();
+  other['decoder'] = player['decoder'];
+  other.load('https://film.test', sounds.slice(-1), 5);
+  assert.equal(await other['buffers'].get('c')!.buffer, 'stream', 'a second timeline shares the same budget');
   player.load('https://film.test', [], 5);
-  assert.equal(player['pcmBytes'], 0);
+  assert.equal(entry.bytes, 0);
+  other.load('https://film.test', sounds.slice(0, 1), 5);
+  await other['buffers'].get('a')!.buffer;
+  assert.equal(decodes, 2, 'the other timeline can now use the budget');
+  other.load('https://film.test', [], 5);
 });
 
-test('a stale decode cannot release the next reservation, and oversized multichannel PCM streams', async (t) => {
+test('an obsolete decode holds its reservation until settled, and oversized multichannel PCM streams', async (t) => {
   const player = new Player();
   const finish: Array<(channels: number) => void> = [];
   player['decoder'] = {
@@ -182,14 +194,35 @@ test('a stale decode cannot release the next reservation, and oversized multicha
   const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
   player.load('https://first.test', clip, 1);
   await tick();
+  const first = player['buffers'].get('audio.wav')!;
   player.load('https://second.test', clip, 1);
-  await tick();
+  assert.equal(await player['buffers'].get('audio.wav')!.buffer, 'stream');
+  assert.equal(finish.length, 1);
   finish[0]!(2);
+  assert.equal(await first.buffer, 'stream');
+  assert.equal(first.bytes, 0);
+  player.load('https://third.test', clip, 1);
   await tick();
-  assert.equal(player['pcmBytes'], 1200 * 48000 * 8);
   finish[1]!(6);
   assert.equal(await player['buffers'].get('audio.wav')?.buffer, 'stream');
-  assert.equal(player['pcmBytes'], 0);
+  assert.equal(player['buffers'].get('audio.wav')!.bytes, 0);
+});
+
+test('unknown lengths and oversized downloads stream without reading the response into memory', async (t) => {
+  const player = new Player();
+  player['decoder'] = {} as BaseAudioContext;
+  let reads = 0, cancelled = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string) => ({
+    ok: true,
+    headers: new Headers(new URL(url).pathname === '/huge'
+      ? { 'x-sound-length': '1200', 'content-length': String(400 * 1024 * 1024) } : {}),
+    body: { async cancel() { cancelled++; } }, async arrayBuffer() { reads++; return new ArrayBuffer(1); },
+  }));
+  const sounds = ['unknown', 'huge'].map((src) => ({ src, at: 0, from: 0, to: 1, volume: 1, speed: 1 }));
+  player.load('https://film.test', sounds, 1);
+  assert.deepEqual(await Promise.all([...player['buffers'].values()].map((e) => e.buffer)), ['stream', 'stream']);
+  assert.equal(reads, 0);
+  assert.equal(cancelled, 2);
 });
 
 test('sounds are started a few seconds ahead of the film, each once, solo leaving the others out', () => {
@@ -251,14 +284,13 @@ test('a sound whose file is ready only late joins where the film is then, not wh
   assert.equal(joinAt(s, heard, 15.5, 1, 2), null);
 });
 
-test('a sound longer than LONG_SOUND is streamed by a media element, not decoded whole; one of unknown length is decoded', () => {
+test('only sounds with a known positive length up to LONG_SOUND can be decoded whole', () => {
   assert.equal(decodes(3), true);
   assert.equal(decodes(LONG_SOUND), true);
   assert.equal(decodes(LONG_SOUND + 1), false);
   assert.equal(decodes(20 * 60), true, 'a 20-minute talking head is still decoded, sample for sample in sync');
   assert.equal(decodes(13436), false, 'a 3 h 43 min recording: some 5 GB decoded');
-  assert.equal(decodes(null), true, 'not told: decoded, as before');
-  assert.equal(decodes(Number.NaN), true);
+  for (const length of [null, 0, -1, Number.NaN, Infinity]) assert.equal(decodes(length), false);
 });
 
 test('each of a file\'s sounds is fetched and kept apart (film.html\'s #track=); the first by the file\'s own name', () => {
@@ -273,4 +305,257 @@ test('a sound\'s clock that stands still while the page\'s goes on has stopped (
   assert.equal(soundClockMoves(0.2, 250), true, 'a device handing out its time in blocks');
   assert.equal(soundClockMoves(0, 250), false, 'stopped: the device gives it no time');
   assert.equal(soundClockMoves(0.01, 250), false, 'a block now and then is still stopped');
+});
+
+test('tempo buffers follow cut boundaries, tracks and the combined speed, independent of gain and placement', () => {
+  const s = { src: 'speech.mp3', at: 1, speed: 1.25, from: 4, to: 7.75, volume: 1 };
+  const plan = decodePlan(s, 1)!;
+  assert.equal(plan.tempo, '4.000000,7.750000,1.250000');
+  assert.deepEqual(decodePlan({ ...s, volume: 0.3, at: 9 }, 1), plan);
+  for (const change of [{ from: 4.01 }, { to: 7.76 }, { speed: 1.26 }, { stream: 2 }]) {
+    assert.notEqual(decodePlan({ ...s, ...change }, 1)?.key, plan.key);
+  }
+  assert.equal(decodePlan(s, 2)?.tempo, '4.000000,7.750000,2.500000');
+  assert.equal(bufferTime(s, 2, 2), 0.5);
+  assert.equal(bufferTime(s, 1, 2), 1);
+  assert.deepEqual(decodePlan(s, 0.8), { key: s.src }, 'the viewer cancels the edit speed');
+  assert.equal(bufferTime(s, 0.8, 2), 5.25);
+  assert.equal(decodePlan({ ...s, reverse: true }, 1), null);
+  assert.equal(decodePlan({ ...s, to: 35 }, 1), null, 'input too long');
+  assert.equal(decodePlan({ ...s, to: 25 }, 0.5), null, 'output too long');
+  assert.deepEqual(decodePlan({ ...s, speed: 1, to: 65 }, 1), { key: s.src });
+});
+
+function audioClock(t: TestContext) {
+  const set = (key: string, value: unknown) => {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  };
+  const scheduled: number[][] = [];
+  const levels: number[][] = [];
+  const node = () => ({ connect: (dest: unknown) => dest, disconnect() {}, gain: {
+    setValueAtTime: (...args: number[]) => levels.push(args), linearRampToValueAtTime() {}, cancelScheduledValues() {},
+  } });
+  let clock: Context;
+  class Context extends EventTarget {
+    constructor() { super(); clock = this; }
+    state = 'running';
+    sampleRate = 48000;
+    currentTime = 5;
+    createGain = node;
+    createDynamicsCompressor = () => ({ ...node(), threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} });
+    createAnalyser = node;
+    createChannelSplitter = node;
+    createBufferSource = () => ({ ...node(), stop() {}, start: (...args: number[]) => {
+      scheduled.push(args);
+      this.currentTime += 0.005; // another render quantum while scheduling
+    } });
+    async decodeAudioData() { return { duration: 0.4, length: 19200, numberOfChannels: 1 }; }
+    async close() {}
+  }
+  set('window', globalThis);
+  set('requestIdleCallback', () => {});
+  set('AudioContext', Context);
+  set('OfflineAudioContext', Context);
+  const changeState = (state: string) => {
+    clock.state = state;
+    clock.dispatchEvent(new Event('statechange'));
+  };
+  return { set, scheduled, levels, changeState };
+}
+
+test('a slow bed cannot block a short voice. Replay and mid-word seeks schedule once on the audio clock', async (t) => {
+  const { set, scheduled } = audioClock(t);
+  const fetched: string[] = [], stopped: string[] = [];
+  set('fetch', async (url: string, { signal }: { signal: AbortSignal }) => {
+    fetched.push(url);
+    if (!url.includes('sound-tempo')) {
+      return new Promise((_, reject) => signal.addEventListener('abort', () => { stopped.push(url); reject(signal.reason); }));
+    }
+    return new Response(new Uint8Array([1]), { headers: { 'x-sound-tempo': '1', 'x-sound-length': '0.4' } });
+  });
+  const first = { src: 'speech.mp3', at: 0, from: 10, to: 10.5, speed: 1.25, volume: 1 };
+  const sounds = [
+    ...[1, 2, 3].map((i) => ({ ...first, src: 'bed' + i + '.wav', at: 2, speed: 1, from: 0, to: 40 })),
+    first, { ...first, at: 0.5, from: 11, to: 11.5 }, { ...first, at: 100, src: 'later.mp3' },
+  ];
+  const player = new Player();
+  try {
+    player.load('http://localhost/', sounds, 110);
+    await player.cue(0);
+    assert.equal(fetched.length, 5, 'three pending files and both cuts, nothing from a distant scene');
+    player.play(0);
+    assert.equal(scheduled.length, 2);
+    assert.deepEqual(scheduled[0], [5.03, 0, 0.4]);
+    assert.equal(scheduled[1][0] - scheduled[0][0], 0.5);
+    player.load('http://localhost/', structuredClone(sounds), 120);
+    assert.equal(scheduled.length, 2, 'a picture-only refresh does not interrupt playback');
+    player.seek(0.25);
+    assert.equal(scheduled[2][1], 0.25);
+    assert.ok(Math.abs(scheduled[2][2] - 0.15) < 1e-9);
+    player.pause();
+    player.seek(100);
+    await player.cue(100);
+    assert.equal(stopped.length, 3, 'seek releases all obsolete reads');
+    assert.ok(fetched.at(-1)?.includes('later.mp3'));
+    player.setVersions(() => 1);
+    player.setVersions(() => 2);
+    await player.cue(100);
+    assert.ok(fetched.at(-1)?.includes('v=2'), 'a replacement recording gets a new buffer');
+    assert.equal([...player['buffers'].values()].reduce((sum, { bytes }) => sum + bytes, 0), 19200 * 4, 'a seek and replacement release all earlier reservations');
+    player.setRate(2);
+    await player.cue(100);
+    player.play(100);
+    assert.ok(Math.abs(scheduled.at(-1)![2] - 0.2) < 1e-9, 'duration in playback seconds at 2×');
+    const held = [...player['buffers'].values()];
+    player.close();
+    assert.ok(held.length > 0 && held.every(({ bytes }) => bytes === 0), 'closing gives every reservation back');
+  } finally { player.close(); }
+});
+
+test('a future sentence is scheduled on decode without polling, even across a superseding seek', async (t) => {
+  const { set, scheduled } = audioClock(t);
+  const loading = Promise.withResolvers<Response>();
+  set('fetch', () => loading.promise);
+  const clip = { src: 'vo.mp3', at: 6, speed: 1.1, from: 2, to: 2.44, volume: 1 };
+  const player = new Player();
+  try {
+    player.load('http://localhost/', [clip], 20);
+    player.play(0);
+    player.seek(3);
+    assert.deepEqual(scheduled, []);
+    loading.resolve(new Response(new Uint8Array([1]), { headers: { 'x-sound-tempo': '1', 'x-sound-length': '0.4' } }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(scheduled.length, 1, 'the superseded play does not double the voice');
+    assert.ok(Math.abs(scheduled[0][0] - 8.03) < 1e-9, 'already on the audio clock before the next check');
+    assert.equal(scheduled[0][1], 0);
+    assert.ok(Math.abs(scheduled[0][2] - 0.4) < 1e-9);
+  } finally { player.close(); }
+});
+
+test('a busy server is retried once before falling back to a timer for a short cut', async (t) => {
+  const { set, scheduled } = audioClock(t);
+  let attempts = 0;
+  set('fetch', async () => ++attempts === 1
+    ? new Response(null, { status: 429 })
+    : new Response(new Uint8Array([1]), { headers: { 'x-sound-tempo': '1', 'x-sound-length': '0.4' } }));
+  const player = new Player();
+  try {
+    player.load('http://localhost/', [{ src: 'vo.mp3', at: 0, speed: 1.25, from: 0, to: 0.5, volume: 1 }], 1);
+    await player.cue(0);
+    player.play();
+    assert.equal(attempts, 2);
+    assert.deepEqual(scheduled, [[5.03, 0, 0.4]]);
+  } finally { player.close(); }
+});
+
+test('long WAV beds keep their original fade and schedule adjacent windows without a gap', async (t) => {
+  const { set, scheduled, levels } = audioClock(t);
+  const fetched: string[] = [];
+  set('fetch', async (url: string) => {
+    fetched.push(new URL(url).searchParams.get('sound-tempo')!);
+    return new Response(new Uint8Array([1]), { headers: { 'x-sound-tempo': '1', 'x-sound-length': '0.4' } });
+  });
+  const bed = { clip: 'city', src: 'city.WAV', at: 5, from: 2.5, to: 288.5, speed: 1, volume: 0.8, fade: [4, 5] as [number, number] };
+  const parts = playbackParts(bed, 1);
+  assert.equal(parts.length, 24);
+  assert.equal(parts.at(-1)!.to, bed.to);
+  assert.equal(bufferTime(parts[1], 1, 18), 1);
+  assert.equal(fileTime(parts[1], 18), 15.5, 'a fallback stream uses the original file clock');
+  for (const change of [{ reverse: true as const }, { speed: 1.1 }, { src: 'city.mp3' }, { to: LONG_SOUND + 1 }]) {
+    assert.equal(playbackParts({ ...bed, ...change }, 1).length, 1);
+  }
+  assert.equal(playbackParts(bed, 2).length, 1);
+  const player = new Player();
+  try {
+    player.load('http://localhost/', [bed], 300);
+    player.seek(16.5);
+    await player.cue(16.5);
+    player.play();
+    assert.deepEqual(scheduled, [[5.03, 11.5, 0.5], [5.53, 0, 12]]);
+    assert.deepEqual(levels, [[0.8, 5.03], [0.8, 5.53]], 'no new fade across windows');
+    player.previewAudio(new Map([['city', { volume: 0.3 }]]));
+    assert.deepEqual(levels.slice(-2), [[0.3, 5.03], [0.3, 5.53]], 'a draft follows the original fade across adjacent windows');
+    player.previewAudio(null);
+    assert.deepEqual(levels.slice(-2), [[0.8, 5.03], [0.8, 5.53]]);
+    assert.equal(scheduled.length, 2, 'audition and undo keep both scheduled sources');
+    assert.ok(fetched.includes('14.500000,26.500000,1.000000'));
+    assert.equal(fetched.length, 3, 'only the current and nearby parts decoded');
+  } finally { player.close(); }
+});
+
+test('an interrupted device rejoins on the current film clock once, and never after pause', async (t) => {
+  const { set, scheduled, changeState } = audioClock(t);
+  set('fetch', async () => new Response(new Uint8Array([1]), { headers: { 'x-sound-length': '0.4' } }));
+  const player = new Player();
+  try {
+    player.load('http://localhost/', [{ src: 'voice.mp3', at: 0, from: 5, to: 15, volume: 1, speed: 1 }], 10);
+    await player.cue(0);
+    player.play();
+    changeState('interrupted');
+    changeState('running');
+    changeState('running');
+    assert.equal(scheduled.length, 2);
+    assert.ok(scheduled[1][1] > scheduled[0][1], 'the resumed sound follows the moving picture');
+    changeState('suspended');
+    player.pause();
+    changeState('running');
+    assert.equal(scheduled.length, 2);
+  } finally { player.close(); }
+});
+
+test('listening to a draft keeps the clock, sources, source-time curves and the original film', () => {
+  const player = new Player();
+  const events: [string, number, number?][][] = [];
+  const ctx = {
+    currentTime: 5,
+    createGain() {
+      const log: (typeof events)[number] = [];
+      events.push(log);
+      return {
+        connect() {},
+        gain: {
+          value: 1,
+          cancelScheduledValues: (t: number) => log.push(['clear', t]),
+          linearRampToValueAtTime: (v: number, t: number) => log.push(['ramp', v, t]),
+          setValueAtTime: (v: number, t: number) => log.push(['set', v, t]),
+        },
+      };
+    },
+  };
+  const source = { connect: (node: AudioNode) => node } as AudioNode;
+  const face = { clip: 'face', src: 'talk.mp4', at: 1, volume: 1, reverse: true as const, speed: 2, from: 10, to: 18 };
+  const bed = { clip: 'bed', src: 'music.wav', at: 8, volume: 0.8, speed: 1, from: 1, to: 11 };
+  const original = structuredClone([face, bed]);
+  const heard = { t: 2, at: 4 };
+  player['ctx'] = ctx as unknown as AudioContext;
+  player['heardLine'] = heard;
+  player.playing = true;
+  const at = (t: number) => t + 2;
+  player['connectSound'](source, null, face, 2, 4, at);
+  player['connectSound'](source, null, bed, 8, 10, at);
+  const volumeKeys: VolumePoint[] = [[10, 0.1, 'ease-in'], [14, 0.3], [18, 0.2]];
+  player.previewAudio(new Map([
+    ['face', { volume: 1.4, volumeKeys }], ['bed', { volume: 0.25 }],
+  ]));
+  const levels = clipLevels({ reverse: true, overrides: [{ volume: volumeKeys }] }, face);
+  assert.deepEqual(events[0]!.slice(1, 3), [['clear', 5], ['set', 1, 5]]);
+  assert.equal(events[0]![3]![0], 'ramp');
+  assert.ok(Math.abs(events[0]![3]![1] - 1.4 * levelAt(levels, 2.02)) < 1e-10);
+  assert.equal(events[0]![3]![2], 5.02);
+  assert.deepEqual(events[1]!.slice(-2), [['clear', 5], ['set', 0.25, 10]], 'a future clip keeps its start');
+  /* A sound that finishes decoding while the draft is on starts at the draft level. */
+  player['connectSound'](source, null, bed, 8, 10, at);
+  assert.deepEqual(events[2], [['set', 0.25, 10]]);
+  player.previewAudio(null);
+  assert.deepEqual(events[0]!.slice(-2), [['set', 1, 5], ['ramp', 1, 5.02]]);
+  assert.deepEqual(events[1]!.at(-1), ['set', 0.8, 10]);
+  assert.equal(player['heardLine'], heard);
+  assert.deepEqual([face, bed], original);
+  player['stopNodes']();
+  assert.equal(player['scheduled'].size, 0);
 });

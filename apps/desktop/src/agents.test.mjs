@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AgentSession, CLIENT_CAPABILITIES, agentDefaults, closeEverySession, ownAgentPrompt, planProblem, probeFolder, CODEX_UTF8_CMD, agentShell, allowOption, codexDeveloperInstructions, codexLaunchEnv, codexSessionConfig, distinctOptions, errorCause, legacyOptions, optionsForModel, powerShellScript, powerShellLine, powerShellWindowLaunch, terminalScript, checkAgentProgram, readAgentStatus, setChosenPaths, signInScript, turnError, signInError, codexTooOld, ANTIGRAVITY_TESTED, antigravityTooOld, AGENTS, ownSignIn, codexServiceError, codexRefusal, codexNotice, explainFailure, stderrReason, withToolKind, OWN_GROUP, stopTree, winArg, CLAUDE_TESTED, claudeOutdated, keyFileRules, PATH_KEPT } from './agents.mjs';
 import { spawn } from 'node:child_process';
-import { acpSignedIn, agentPatch, signOutAgent } from './agents.mjs';
+import { acpSignedIn, agentPatch, signOutAgent, formQuestions, formContent } from './agents.mjs';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -579,6 +579,127 @@ test('a turn whose agent waits on its model with nothing coming is stopped, and 
   }
 });
 
+test('a turn with no agentPhase times out on silence, ignores heartbeats and reports the grace start', async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
+    if (m.method === 'session/prompt') {
+      globalThis.pid = m.id;
+      globalThis.hb = setInterval(() => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'usage_update', used: 10, size: 100 } } }), 40);
+    } else if (m.method === 'session/cancel' && globalThis.pid) {
+      clearInterval(globalThis.hb);
+      send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'cancelled' } });
+    }
+  }`);
+  setChosenPaths({ deepseek: program });
+  const stalls = [];
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 220, onStall: (info) => stalls.push(info) });
+  try {
+    await session.start();
+    const t0 = Date.now();
+    const failed = await session.prompt([{ type: 'text', text: 'hi' }]).then(() => null, (e) => e);
+    assert.equal(failed?.code, 'agent-stalled');
+    assert.equal(failed.stall?.step, 'session/prompt');
+    assert.equal(failed.stall?.timeoutMs, 220);
+    assert.equal(stalls.length, 1, 'onStall fires once when the grace period starts');
+    assert.ok(Date.now() - t0 < 2000, 'stops on cancel without waiting for the 10s give-up');
+  } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
+
+test('quiet parallel tools can finish before the model silence timer starts again', { timeout: 8000 }, async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', (m, send) => {
+    if (m.method === 'session/prompt') {
+      globalThis.pid = m.id;
+      const tool = (toolCallId, status) => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: {
+        sessionUpdate: status === 'in_progress' ? 'tool_call' : 'tool_call_update', toolCallId, title: 'Render', status,
+      } } });
+      tool('a', 'in_progress');
+      tool('b', 'in_progress');
+      tool('a', 'completed');
+      setTimeout(() => tool('b', 'failed'), 550);
+    } else if (m.method === 'session/cancel') {
+      send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'cancelled' } });
+    }
+  });
+  setChosenPaths({ deepseek: program });
+  const updates = [];
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 200, onUpdate: u => updates.push(u.status) });
+  try {
+    await session.start();
+    await assert.rejects(session.prompt([{ type: 'text', text: 'render both' }]), { code: 'agent-stalled' });
+    assert.deepEqual(updates, ['in_progress', 'in_progress', 'completed', 'failed']);
+  } finally { session.close(); setChosenPaths({}); }
+});
+
+test('Pi owns model timeouts and retries for both built-in and own-key sessions', async () => {
+  for (const agent of ['openfilm', 'byok']) {
+    const session = new AgentSession({ agent, cwd: '.', harness: {}, stallMs: 100 });
+    session.sessionId = 's';
+    const notifications = [];
+    session.conn = { agent: {
+      request: async () => {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return { stopReason: 'end_turn' };
+      },
+      notify: async method => { notifications.push(method); },
+    } };
+    assert.equal(await session.prompt([{ type: 'text', text: 'hi' }]), 'end_turn');
+    assert.deepEqual(notifications, [], agent);
+  }
+});
+
+test('a turn with no agentPhase keeps running while visible progress arrives', async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
+    if (m.method !== 'session/prompt') return;
+    let n = 0;
+    const timer = setInterval(() => {
+      n += 1;
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking ' + n } } } });
+      if (n >= 6) { clearInterval(timer); send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); }
+    }, 90);
+  }`);
+  setChosenPaths({ deepseek: program });
+  const stalls = [];
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 250, onStall: (info) => stalls.push(info) });
+  try {
+    await session.start();
+    const stop = await session.prompt([{ type: 'text', text: 'hi' }]);
+    assert.equal(stop, 'end_turn');
+    assert.equal(stalls.length, 0);
+  } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
+
+test('a turn with no agentPhase is not timed out while waiting for a permission answer', async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
+    if (m.method === 'session/prompt') {
+      globalThis.pid = m.id;
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'need a file' } } } });
+      send({ jsonrpc: '2.0', id: 777, method: 'session/request_permission', params: { sessionId: 's1', toolCall: { toolCallId: 'read', title: 'Read file' }, options: [{ optionId: 'o1', name: 'Allow', kind: 'allow_once' }] } });
+    } else if (m.id === 777) {
+      setTimeout(() => send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'end_turn' } }), 80);
+    }
+  }`);
+  setChosenPaths({ deepseek: program });
+  const stalls = [];
+  let answered = false;
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 200, answerOnly: true,
+    onPermission: () => new Promise((resolve) => setTimeout(() => { answered = true; resolve('o1'); }, 550)), onStall: (info) => stalls.push(info) });
+  try {
+    await session.start();
+    const stop = await session.prompt([{ type: 'text', text: 'hi' }]);
+    assert.equal(stop, 'end_turn');
+    assert.ok(answered, 'the adapter received a valid permission request');
+    assert.equal(stalls.length, 0, 'no stall while the person is answering permission');
+  } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
+
 test('DeepSeek Harness: each step reaches the chat as it happens, with the kind its tool is, not as one "Working"', async () => {
   /* dsh's ACP profile, as 0.0.1 sends a turn: its words as each message is done, every tool as kind `other` titled
      by its name, and the turn's answer a while after */
@@ -985,4 +1106,77 @@ setInterval(() => {}, 1000);
     await quitting.ended();
     assert.equal(said(), '', 'the app quitting ends it at once');
   } finally { setChosenPaths({}); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('question card options use the schema title as their label, and answers carry the const value back', () => {
+  /* MiniMax Code's ACP bridge turns an option into { const: option.id, title: option.label, description }. */
+  const params = {
+    mode: 'form',
+    message: '《还差一个》的优化范围',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        q1_6e4604cd: {
+          type: 'string',
+          title: '这次你希望我把《还差一个》改到哪一步？第一版都会保留。',
+          oneOf: [
+            { const: 'q1_6e4604cd_opt1', title: '先做一段「取景框追鼠标」的动画小样', description: '用约 10 秒试出新的光影、动作、笑点和声音，看完再决定整片。' },
+            { const: 'q1_6e4604cd_opt2', title: '沿着「取景框追鼠标」直接做完整第二版', description: '保留圣诞合影的主题，重写中段，连同角色表演、画面和配乐一起调整。' },
+            { const: 'q1_6e4604cd_opt3', title: '先讨论整体创意，暂时不制作', description: '先比较保留鼠标和换主角的两种故事，看看哪一个真正值得拍。' },
+            { const: 'q1_6e4604cd_opt4', title: '保留现有故事，先优化画面、表演和节奏', description: '保留礼盒、玩具熊和牵手的情节，把角色动机和动作拍得更清楚。' },
+          ],
+        },
+      },
+      required: ['q1_6e4604cd'],
+    },
+  };
+  const questions = formQuestions(params);
+  assert.deepEqual(questions[0].options.map((o) => o.label), [
+    '先做一段「取景框追鼠标」的动画小样',
+    '沿着「取景框追鼠标」直接做完整第二版',
+    '先讨论整体创意，暂时不制作',
+    '保留现有故事，先优化画面、表演和节奏',
+  ]);
+  assert.equal(questions[0].options[0].description, '用约 10 秒试出新的光影、动作、笑点和声音，看完再决定整片。');
+  assert.deepEqual(formContent(questions, { q1_6e4604cd: { label: '沿着「取景框追鼠标」直接做完整第二版' } }), { q1_6e4604cd: 'q1_6e4604cd_opt2' });
+});
+
+test('question card options fall back to const when title is missing/empty, for oneOf, anyOf and enum', () => {
+  const questions = formQuestions({
+    mode: 'form',
+    message: 'Pick',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        a: { type: 'string', oneOf: [{ const: 'plain-a' }, { const: 'labelled-b', title: 'Title B' }, { const: 'empty-c', title: '' }] },
+        m: { type: 'array', title: 'Many', items: { anyOf: [{ const: 'm-id-1', title: 'Multi one' }, { const: 'm-id-2', title: 'Multi two' }] } },
+        e: { type: 'string', enum: ['E1', 'E2'] },
+      },
+    },
+  });
+  assert.deepEqual(questions[0].options.map((o) => o.label), ['plain-a', 'Title B', 'empty-c']);
+  assert.deepEqual(questions[1].options.map((o) => o.label), ['Multi one', 'Multi two']);
+  assert.deepEqual(formContent(questions, { a: { label: 'Title B' }, m: { label: 'Multi two' }, e: { label: 'E2' } }), { a: 'labelled-b', m: ['m-id-2'], e: 'E2' });
+});
+
+test('MiniMax keeps Other on the same card and returns only the chosen field', () => {
+  const questions = formQuestions({ requestedSchema: { properties: {
+    intro: { type: 'string', title: '片头怎么开场？', oneOf: [{ const: 'opt1', title: '从全景开始' }, { const: 'opt2', title: '从特写开始' }] },
+    intro__other: { type: 'string', title: '片头怎么开场？ — Other' },
+  } } });
+  assert.deepEqual(questions.map((q) => [q.id, q.customId]), [['intro', 'intro__other']]);
+  assert.deepEqual(formContent(questions, { intro: { text: '先听到雨声' } }), { intro__other: '先听到雨声' });
+  assert.deepEqual(formContent(questions, { intro: { label: '从全景开始' } }), { intro: 'opt1' });
+});
+
+test('question replies identify a choice by position, even with duplicate or padded titles', () => {
+  const questions = formQuestions({ requestedSchema: { properties: {
+    q: { type: 'string', anyOf: [{ const: 'a', title: 'Make' }, { const: 'b', title: 'Make' }, { const: 'c', title: ' Padded ' }] },
+    q__other: { type: 'string' },
+  } } });
+  assert.deepEqual(formContent(questions, { q: { index: 1, label: 'Make' } }), { q: 'b' });
+  assert.deepEqual(formContent(questions, { q: { index: 2, label: ' Padded ' } }), { q: 'c' });
+  assert.deepEqual(formContent(questions, { q: { text: 'Make' } }), { q__other: 'Make' });
+  assert.deepEqual(formContent(questions, { q: { label: 'Make' } }), {});
+  assert.deepEqual(formContent(questions, { q: { index: 9, label: 'Make' } }), {});
 });

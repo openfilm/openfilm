@@ -1,0 +1,219 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "shutterstock",
+  "description": "Search Shutterstock: the agent finds stock footage, photos, music and sound effects and shows you previews to pick from.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/shutterstock",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 84,
+      "icon": "plug",
+      "title": {
+        "en": "Shutterstock",
+        "zh-CN": "Shutterstock",
+        "ja": "Shutterstock",
+        "ko": "Shutterstock",
+        "es": "Shutterstock"
+      },
+      "summary": {
+        "en": "Search Shutterstock: the agent finds stock footage, photos, music and sound effects and shows you previews to pick from.",
+        "zh-CN": "搜 Shutterstock：智能体找视频素材、图片、音乐和音效，给你看预览来挑。",
+        "ja": "Shutterstock を検索：映像素材・写真・音楽・効果音を探し、プレビューを見せて選んでもらいます。",
+        "ko": "Shutterstock 검색: 스톡 영상, 사진, 음악, 효과음을 찾아 미리보기로 고를 수 있게 보여 줍니다.",
+        "es": "Busca en Shutterstock: el agente encuentra vídeos, fotos, música y efectos de sonido de stock y te muestra vistas previas para elegir."
+      },
+      "details": {
+        "en": "When to use it: you need stock footage, photos, music or sound effects for a video.\nHow: Connect (no sign-in needed), then just ask in the chat, for example \"Find a few time-lapse clips of a city at night\". It only searches and shows previews: licensing and downloads happen on Shutterstock.",
+        "zh-CN": "什么时候用：你要给视频找图库视频、图片、音乐或音效。\n怎么用：点「连接」就行，不用登录，之后在对话里直接说，比如「找几段城市夜景的延时视频」。它只搜索、给预览；授权和下载要到 Shutterstock 上做。",
+        "ja": "使うとき：動画に使うストック映像・写真・音楽・効果音を探したいとき。\n使い方：「接続」するだけでサインインは不要。あとはチャットで頼むだけ。例：「夜の街のタイムラプス映像をいくつか探して」。検索とプレビューだけで、ライセンス購入とダウンロードは Shutterstock で行います。",
+        "ko": "언제: 영상에 쓸 스톡 영상, 사진, 음악, 효과음이 필요할 때.\n사용법: 「연결」만 누르면 되고 로그인은 필요 없습니다. 그다음 대화에서 바로 말하면 됩니다. 예: \"도시 야경 타임랩스 영상을 몇 개 찾아 줘\". 검색과 미리보기만 하며, 라이선스 구매와 다운로드는 Shutterstock에서 합니다.",
+        "es": "Cuándo: necesitas vídeos, fotos, música o efectos de sonido de stock para un vídeo.\nCómo: conecta (no hace falta iniciar sesión) y luego pídelo en el chat, por ejemplo «Busca unos time-lapses de una ciudad de noche». Solo busca y muestra vistas previas: la licencia y la descarga se hacen en Shutterstock."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "找几段城市夜景的延时视频",
+            "does": "在 Shutterstock 搜视频素材，列出预览和时长。"
+          },
+          {
+            "say": "给这段片头找一段轻快的音乐和一个嗖的音效",
+            "does": "搜音乐和音效，给你能试听的预览来挑。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find a few time-lapse clips of a city at night",
+            "does": "Searches Shutterstock footage and lists previews with their length."
+          },
+          {
+            "say": "Find upbeat music and a whoosh for this intro",
+            "does": "Searches music and sound effects and gives you previews to listen to."
+          }
+        ],
+        "ja": [
+          {
+            "say": "夜の街のタイムラプス映像をいくつか探して",
+            "does": "Shutterstock の映像素材を検索し、プレビューと長さを一覧にします。"
+          },
+          {
+            "say": "このオープニングに軽快な音楽とシュッという効果音を探して",
+            "does": "音楽と効果音を検索し、試聴できるプレビューを出します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "도시 야경 타임랩스 영상을 몇 개 찾아 줘",
+            "does": "Shutterstock 영상 소스를 검색해 미리보기와 길이를 보여 줍니다."
+          },
+          {
+            "say": "이 인트로에 경쾌한 음악과 휙 하는 효과음을 찾아 줘",
+            "does": "음악과 효과음을 검색해 들어 볼 수 있는 미리보기를 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca unos time-lapses de una ciudad de noche",
+            "does": "Busca vídeos en Shutterstock y te lista las vistas previas con su duración."
+          },
+          {
+            "say": "Busca música animada y un whoosh para esta intro",
+            "does": "Busca música y efectos de sonido y te da vistas previas para escuchar."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "视频素材",
+              "text": "实拍、航拍和延时。"
+            },
+            {
+              "icon": "image",
+              "title": "图片",
+              "text": "照片和插画。"
+            },
+            {
+              "icon": "music",
+              "title": "音乐和音效",
+              "text": "配乐和音效一起搜。"
+            },
+            {
+              "icon": "eye",
+              "title": "先看预览",
+              "text": "挑好再去授权。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Footage",
+              "text": "Live action, aerials, time-lapses."
+            },
+            {
+              "icon": "image",
+              "title": "Images",
+              "text": "Photos and illustrations."
+            },
+            {
+              "icon": "music",
+              "title": "Music and sound",
+              "text": "Tracks and sound effects too."
+            },
+            {
+              "icon": "eye",
+              "title": "Previews first",
+              "text": "Pick, then license on Shutterstock."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "映像素材",
+              "text": "実写、空撮、タイムラプス。"
+            },
+            {
+              "icon": "image",
+              "title": "画像",
+              "text": "写真とイラスト。"
+            },
+            {
+              "icon": "music",
+              "title": "音楽と効果音",
+              "text": "BGM も効果音も検索。"
+            },
+            {
+              "icon": "eye",
+              "title": "まずプレビュー",
+              "text": "選んでからライセンス購入。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "영상 소스",
+              "text": "실사, 항공, 타임랩스."
+            },
+            {
+              "icon": "image",
+              "title": "이미지",
+              "text": "사진과 일러스트."
+            },
+            {
+              "icon": "music",
+              "title": "음악과 효과음",
+              "text": "배경음악과 효과음까지."
+            },
+            {
+              "icon": "eye",
+              "title": "미리보기 먼저",
+              "text": "고른 뒤 라이선스 구매."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Vídeos",
+              "text": "Rodaje, aéreos y time-lapses."
+            },
+            {
+              "icon": "image",
+              "title": "Imágenes",
+              "text": "Fotos e ilustraciones."
+            },
+            {
+              "icon": "music",
+              "title": "Música y sonido",
+              "text": "Pistas y efectos de sonido."
+            },
+            {
+              "icon": "eye",
+              "title": "Primero, vistas previas",
+              "text": "Elige y licencia en Shutterstock."
+            }
+          ]
+        }
+      },
+      "about": "searches Shutterstock's stock footage, images, music and sound effects and shows previews; licenses and downloads nothing (Shutterstock's own MCP server, no sign-in)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who use stock footage, photos and music",
+        "zh-CN": "用图库素材、图片和音乐的创作者",
+        "ja": "ストック映像・写真・音楽を使うクリエイター",
+        "ko": "스톡 영상·사진·음악을 쓰는 크리에이터",
+        "es": "Creadores que usan vídeo, fotos y música de stock"
+      },
+      "signIn": false,
+      "on": false
+    }
+  }
+}

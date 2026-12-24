@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "mastergo": {
+      "type": "streamable-http",
+      "url": "https://mastergo.com/mcp/xf/sse"
+    }
+  }
+}

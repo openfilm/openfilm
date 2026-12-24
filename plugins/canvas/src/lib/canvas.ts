@@ -6,6 +6,8 @@
 import { EFFECTS, STYLES } from './canvas-library.ts';
 import { cameraOf, cameraWords } from './canvas-camera.ts';
 import { presetOf } from './canvas-presets.ts';
+import { pictureRefs } from '../../picture-refs.mjs';
+import { pictureName } from './picture-mentions.ts';
 import {
   frameRatio, GIF_FRAME_MS, GIF_FRAMES, lengthOf, MAKE_COUNTS, MAKE_KINDS, MAKE_MEDIA, modeOf, ratioOf, VIDEO_MODES, type MakeKind,
   type MakeOptions, type ModelSpec, type VideoMode,
@@ -48,6 +50,7 @@ export interface CanvasNode {
    */
   make?: MakeKind;
   prompt?: string;
+  pictureRefs?: { name: string; from: string }[];
   via?: string;
   model?: string;
   opts?: MakeOptions;
@@ -155,6 +158,7 @@ function readMake(n: Record<string, unknown>): Omit<CanvasNode, 'id' | 'x' | 'y'
   const versions = Array.isArray(n.versions) ? n.versions.filter((v): v is string => typeof v === 'string' && v.length > 0) : [];
   const fields = {
     prompt: typeof n.prompt === 'string' ? n.prompt : '',
+    pictureRefs: pictureRefs(n.prompt, n.pictureRefs),
     via: str(n.via), model: str(n.model), preset: str(n.preset),
     opts: Object.keys(opts).length ? opts : undefined,
     versions: versions.length ? versions : undefined,
@@ -249,10 +253,12 @@ export function copyOf(doc: CanvasDoc, ids: ReadonlySet<string>, offset: { x: nu
   const nodes = doc.nodes.filter((n) => taken.has(n.id)).map((n) => {
     const inCopiedGroup = n.parent != null && taken.has(n.parent);
     /* a copy is the person's, whoever put the first one there */
-    const { parent: _parent, by: _by, ...rest } = n;
+    const { parent: _parent, by: _by, pictureRefs: refs, ...rest } = n;
+    const copiedRefs = refs?.flatMap(({ name, from }) => fresh.has(from) ? [{ name, from: fresh.get(from)! }] : []);
     return {
       ...rest,
       id: fresh.get(n.id)!,
+      ...(copiedRefs?.length ? { pictureRefs: copiedRefs } : {}),
       /* in a copied group: where it was in it; else moved by the offset, and out of a group not copied */
       ...(inCopiedGroup ? { parent: fresh.get(n.parent!)! } : { x: n.x + offset.x, y: n.y + offset.y, ...(n.parent ? { parent: n.parent } : {}) }),
     };
@@ -270,15 +276,53 @@ export type MakeInput = { from: string; text: string } | { from: string; path: s
 /** What a file is, as the board knows it: a picture, a clip, a sound; anything else is not an input. */
 export type MediaOf = (path: string) => 'image' | 'video' | 'audio' | null;
 
+/** A group owns one wire. Its members follow the board's saved order, independent of position and stacking.
+ * An explicit wire wins over a group reference to the same card, including its place in the order. */
+export function wireSources(doc: CanvasDoc, id: string) {
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const into = doc.edges.filter((e) => e.to === id).sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
+  const direct = new Set(into.map((e) => e.from));
+  const sources: { edge: CanvasEdge; node: CanvasNode }[] = [];
+  for (const edge of into) {
+    const source = byId.get(edge.from);
+    if (!source || source.id === id) continue;
+    if (source.group == null) { sources.push({ edge, node: source }); continue; }
+    for (const node of doc.nodes) {
+      if (node.parent !== source.id || node.id === id || node.group != null || node.cut || direct.has(node.id)) continue;
+      sources.push({ edge, node });
+      direct.add(node.id);
+    }
+  }
+  return sources;
+}
+
+/** Keep the references when ungrouping, without splitting wires from other groups. */
+export function separateGroupEdges(doc: CanvasDoc, groups: ReadonlySet<string>): CanvasEdge[] {
+  const targets = new Set(doc.edges.filter((e) => groups.has(e.from)).map((e) => e.to));
+  const kept = doc.edges.filter((e) => !groups.has(e.to) && !targets.has(e.to));
+  for (const to of targets) {
+    if (groups.has(to)) continue;
+    const members = new Map<string, CanvasNode[]>();
+    for (const { edge, node } of wireSources(doc, to)) {
+      if (!groups.has(edge.from)) continue;
+      const list = members.get(edge.id) ?? [];
+      list.push(node);
+      members.set(edge.id, list);
+    }
+    let order = 0;
+    for (const edge of doc.edges.filter((e) => e.to === to).sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity))) {
+      if (groups.has(edge.from)) {
+        for (const node of members.get(edge.id) ?? []) kept.push({ id: canvasId('e'), from: node.id, to, order: order++ });
+      } else kept.push({ ...edge, order: order++ });
+    }
+  }
+  return kept;
+}
+
 /** What is wired into `id`, in the order its edges say (then as they were drawn). */
 export function inputsOf(doc: CanvasDoc, id: string, mediaOf: MediaOf): MakeInput[] {
-  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-  const into = doc.edges.map((e, i) => ({ e, i })).filter(({ e }) => e.to === id)
-    .sort((a, b) => (a.e.order ?? Infinity) - (b.e.order ?? Infinity) || a.i - b.i);
   const inputs: MakeInput[] = [];
-  for (const { e } of into) {
-    const n = byId.get(e.from);
-    if (!n) continue;
+  for (const { node: n } of wireSources(doc, id)) {
     if (n.make) { if (n.path) inputs.push({ from: n.id, path: n.path, media: MAKE_MEDIA[n.make] }); continue; }
     if (n.path != null) {
       const media = mediaOf(n.path);
@@ -316,15 +360,48 @@ export function inputsKey(node: CanvasNode, inputs: readonly MakeInput[]): strin
  * its name) said as the reference it is, by its place among the pictures or clips wired in; a clip from a first frame
  * in that frame's shape, and a voice-over in `voice`, unless one was picked. The node itself is left as it is.
  */
-export function askedNode<N extends CanvasNode>(node: N, inputs: readonly MakeInput[], { nameOf, sizeOf, spec, voice }:
-  { nameOf: (id: string) => string; sizeOf: (path: string) => { w?: number; h?: number } | undefined; spec?: ModelSpec; voice?: string }): N {
+export function askedNode<N extends CanvasNode>(node: N, inputs: readonly MakeInput[], { nameOf, sizeOf, spec, voice, versionsOf }:
+  { nameOf: (id: string) => string; versionsOf?: (id: string) => string[] | undefined; sizeOf: (path: string) => { w?: number; h?: number } | undefined; spec?: ModelSpec; voice?: string }): N {
   const asked = { ...node };
   if (asked.prompt?.includes('@')) {
-    /* the longest names first, so "Picture 1_Expand" is not read as "Picture 1" */
-    const named = (['image', 'video'] as const).flatMap((media) => inputs.filter((i) => 'media' in i && i.media === media)
-      .map((input, k) => ({ name: nameOf(input.from), as: media === 'image' ? `reference picture ${k + 1}` : `reference clip ${k + 1}` })))
-      .filter((x) => x.name).sort((a, b) => b.name.length - a.name.length);
-    for (const { name, as } of named) asked.prompt = asked.prompt!.split(`@${name}`).join(`${name} (${as})`);
+    const labels = new Map<string, string | null>();
+    const pictures = new Map<string, string>();
+    const add = (label: string, text: string) => {
+      if (!asked.prompt!.includes('@' + label)) return;
+      labels.set(label, labels.has(label) && labels.get(label) !== text ? null : text);
+    };
+    for (const media of ['image', 'video'] as const) {
+      const refs = inputs.filter(i => 'media' in i && i.media === media);
+      refs.forEach((input, k) => {
+        const name = nameOf(input.from);
+        if (!name) return;
+        const text = `${name} (reference ${media === 'image' ? 'picture' : 'clip'} ${k + 1})`;
+        add(name, text);
+        if (media !== 'image' || !('path' in input)) return;
+        pictures.set(input.from, text);
+        // Older boards kept only the filename. A previous version can identify
+        // its card too, but never guess between two matching cards.
+        if (asked.prompt!.includes(`@${name} [`)) {
+          for (const path of new Set([input.path, ...(versionsOf?.(input.from) ?? [])])) {
+            add(pictureName(name, path.split('/').pop()!), text);
+            add(pictureName(name, path), text);
+          }
+        }
+      });
+    }
+    // A detached card must not silently redirect its mention to a namesake.
+    for (const ref of node.pictureRefs ?? []) labels.set(ref.name, pictures.get(ref.from) ?? null);
+    const names = [...labels.keys()].sort((a, b) => b.length - a.length);
+    const prompt = asked.prompt;
+    let result = '', at = 0;
+    for (let i = prompt.indexOf('@'); i >= 0; i = prompt.indexOf('@', at)) {
+      result += prompt.slice(at, i);
+      const name = names.find(n => prompt.startsWith(n, i + 1));
+      at = i + 1 + (name?.length ?? 0);
+      const replacement = name && !prompt.startsWith(' [', at) ? labels.get(name) : null;
+      result += replacement ?? prompt.slice(i, at);
+    }
+    asked.prompt = result + prompt.slice(at);
   }
   if (node.make === 'video' && !node.opts?.ratio) {
     const of = (media: string) => inputs.filter((i) => 'media' in i && i.media === media);
@@ -373,7 +450,7 @@ export function makeRequest(node: CanvasNode & { make: MakeKind }, inputs: reado
   /* as `openfilm media get` is given them: words, as on its command line */
   const opts = node.opts ?? {};
   /* a voice-over: its words spoken in its voice; nothing wired in but words is used */
-  if (node.make === 'tts') return { verb: 'tts', args: { out: name, text: words, voice: opts.voice ?? '' }, unused: pictures.length + clips.length + sounds.length };
+  if (node.make === 'tts') return { verb: 'tts', args: { out: name, text: words, ...(spec?.workflowAudio ? {} : { voice: opts.voice ?? '' }) }, unused: pictures.length + clips.length + sounds.length };
   const args: Record<string, string | string[]> = { out: name, prompt: words };
   const videoMode = node.make === 'video' ? modeOf(opts, spec, pictures.length, clips.length > 0, sounds.length > 0) : undefined;
   const seconds = lengthOf(node.make, opts.sec, spec, videoMode);

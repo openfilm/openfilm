@@ -12,9 +12,12 @@ export type ReplaceFile = { path: string; kind: string; durationMs?: number; end
 
 export type ReplacePlan =
   | { edits: { prop: string; value: PropValue }[]; shortMs: number }
-  | { error: 'kind' | 'same' };
+  | { error: 'kind' | 'same' | 'short' };
 
 export type ReplaceFamily = 'picture' | 'sound';
+
+/** Less of a file than this is not a clip, ms. */
+const SHORTEST_MS = 40;
 
 const isSoundFile = (f: ReplaceFile) => f.kind === 'audio';
 /** What can take a clip's place: a picture (a video, a still, a page) or a sound (a sound file, a video's sound). */
@@ -27,8 +30,11 @@ export function canReplace(clip: Pick<Clip, 'src' | 'sound'>, file: ReplaceFile)
   return file.kind === 'video' || file.kind === 'image' || file.kind === 'page' || filmSrcIsPage(file.path);
 }
 
-/** The edits that put `file` in `clip`'s place, `durMs` long on the film. */
-export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile): ReplacePlan {
+/**
+ * The edits that put `file` in `clip`'s place, `durMs` long on the film, played from `fromMs` of the file (the later
+ * piece of a shot in pieces). A file that ends before that is too short.
+ */
+export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile, fromMs = 0): ReplacePlan {
   if (file.path === clip.src) return { error: 'same' };
   if (!canReplace(clip, file)) return { error: 'kind' };
   const sound = familyOfClip(clip) === 'sound';
@@ -42,14 +48,15 @@ export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile): Repla
     edits.push({ prop: 'time', value: [0, secs(durMs)] }, { prop: 'speed', value: null }, { prop: 'volume', value: null });
   } else if (endless) {
     /* a page without an end lasts the clip's length, at its speed (as many of its seconds as that takes); no sound */
-    edits.push({ prop: 'time', value: [0, secs(durMs * (clip.speed ?? 1))] }, { prop: 'volume', value: null });
+    edits.push({ prop: 'time', value: [secs(fromMs), secs(fromMs + durMs * (clip.speed ?? 1))] }, { prop: 'volume', value: null });
   } else {
     const speed = clip.speed ?? 1;
     const wanted = durMs * speed;
-    const has = file.durationMs && file.durationMs > 0 ? file.durationMs : wanted;
+    const has = file.durationMs && file.durationMs > 0 ? file.durationMs - fromMs : wanted;
+    if (fromMs > 0 && has <= SHORTEST_MS) return { error: 'short' };
     const plays = Math.min(wanted, has);
     shortMs = Math.max(0, Math.round((wanted - plays) / speed));
-    edits.push({ prop: 'time', value: [0, secs(plays)] });
+    edits.push({ prop: 'time', value: [secs(fromMs), secs(fromMs + plays)] });
     if (page) edits.push({ prop: 'volume', value: null });
   }
   /* a page's tweaks are of that page's elements: another file has none of them. Its fades (the entry without `at`) are

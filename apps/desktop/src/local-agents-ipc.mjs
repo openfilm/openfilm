@@ -48,14 +48,14 @@
  * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
 import { randomUUID } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { recordProblem, problemsFile } from 'openfilm/problems';
 import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
-import { loggedBlocks, logsDir, openLog } from './chat-store.mjs';
+import { logFile, loggedBlocks, openLog } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
 import { quickAsk } from './agent-quick-ask.mjs';
 import { lightestEffort } from './effort-levels.mjs';
@@ -186,6 +186,7 @@ export function toolTouches(update, calls) {
 }
 
 export function agentProblem(entry, step, e, turnId = null) {
+  const log = logFile(entry.cwd, turnId);
   const failure = entry.session?.failure?.() ?? {};
   const stderr = String(failure.stderr ?? entry.session?.stderr ?? '').trim().split(/\r?\n/).slice(-5).join('\n');
   const connection = HARNESS_AGENTS.includes(entry.agent) ? sentError(e)?.data?.modelConnection : null;
@@ -194,7 +195,7 @@ export function agentProblem(entry, step, e, turnId = null) {
     area: 'agent', agent: AGENTS[entry.agent]?.label ?? (entry.agent === 'byok' ? 'Own key' : entry.agent), agentId: entry.agent,
     what: connection ? `${what} ${JSON.stringify(connection)}` : what,
     step: failure.step ?? e?.step ?? step, ...(connection?.code || e?.code != null ? { code: connection?.code ?? String(e.code) } : {}),
-    project: entry.cwd, ...(turnId ? { log: join(logsDir(entry.cwd), `${turnId.replace(/:/g, '-')}.jsonl`) } : {}),
+    project: entry.cwd, ...(log ? { log } : {}),
     ...(failure.program ? { program: failure.program } : {}), ...(stderr ? { stderr } : {}), ...(failure.ownLogs ? { ownLogs: failure.ownLogs } : {}),
   };
 }
@@ -210,14 +211,14 @@ export function agentProblem(entry, step, e, turnId = null) {
  * `skills`: where the app keeps its record of skills (`dataDir`) and the person's own skills (`mine`): each session has its maker's skills and MCP servers, OpenFilm's skills, and of the person's own those let
  * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`), where its `openfilm browser …`
  * commands go.
- * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
+ * @param {{ trusted: (event: any) => boolean, openSignIn?: typeof openAgentSignIn, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string, conversation?: string) => Promise<{ name: string, type: string, url: string } | null> } | null, isAgentUpdating?: (id: string) => boolean,
  *           onTouch?: (touch: { cwd: string, turnId: string, paths: string[], call: string, ends: boolean, at: number }) => void }} opts
  *   `onTouch`: the files a turn's agent says a tool call of its changes (toolTouches), for Studio's journal of who wrote
  *   what: the call's id, whether it ended, and when the agent said it.
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgentSignIn, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (openfilm's problems.mjs), for its report */
@@ -285,7 +286,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   handle('desktop:local-agents:sign-in', (_event, opts) => {
     const agent = opts?.agent;
     if (!isAgentId(agent)) return { ok: false, error: `Unknown agent: ${String(agent)}` };
-    return openAgentSignIn(agent);
+    return openSignIn(agent);
   });
 
   /* disconnected in the app: its sessions here close; its own sign-in is not the app's to end */
@@ -351,7 +352,13 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `openfilm` commands it runs say so, and Studio tells it
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
-        env: { ...env, OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
+        env: {
+          ...env,
+          OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}`,
+          /* A diagnostic film beside the project is a new project to the library scanner. Give each
+             session its own path in the preview cache, protected from cleanup while the agent works. */
+          OPENFILM_SCRATCH: resolve(cwd, '.openfilm', 'cache', 'look', 'checks', key),
+        },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender, typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key),
         harness: await harnessFor(agent),
@@ -394,6 +401,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           const file = entry.turn && !entry.turn.done ? entry.turn.file : entry.adopted;
           file?.write('sent', { ...sent, prompt: loggedBlocks(cwd, sent.prompt) });
         },
+        onStall: (info) => send(entry, key, { kind: 'stalled', ...info }),
       });
       sessions.set(key, entry);
       event.sender.once('destroyed', () => close(key));
@@ -460,6 +468,12 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         result = { ok: false, error: e instanceof Error ? e.message : String(e), ...(e?.balance ? { balance: e.balance } : {}),
           ...(modelConnection ? { modelConnection } : {}) };
         if (!e?.balance) noteProblem(entry, 'prompt', e, meta?.turnId ?? null);
+        if (e?.code === 'agent-stalled') {
+          const path = logFile(entry.cwd, meta?.turnId);
+          const stall = { ...e.stall, phase: 'stopped', ...(path ? { log: relative(entry.cwd, path) } : {}) };
+          result = { ...result, code: 'agent-stalled', stall, sessionClosed: true };
+          close(key); /* a timed-out adapter may still hold the turn: next send opens a clean session */
+        }
       }
     } finally {
       clearTimeout(turn?.stopTimer);

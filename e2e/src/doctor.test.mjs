@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -46,6 +46,13 @@ test('doctor: the report says how much the projects\' .openfilm folders hold', a
   mkdirSync(join(projects, 'Alpha', '.openfilm', 'cache'), { recursive: true });
   writeFileSync(join(projects, 'Alpha', 'film.html'), '{"stage":{"w":1920,"h":1080},"tracks":[]}');
   writeFileSync(join(projects, 'Alpha', '.openfilm', 'cache', 'frame.bin'), Buffer.alloc(1_500_000));
+  /* what a conversation keeps to undo its turns: links to the project's own media, no room of their own */
+  mkdirSync(join(projects, 'Alpha', 'assets'));
+  writeFileSync(join(projects, 'Alpha', 'assets', 'rec.mkv'), Buffer.alloc(5_000_000));
+  for (const turn of ['1', '2']) {
+    mkdirSync(join(projects, 'Alpha', '.openfilm', 'cache', 'turn-files', turn), { recursive: true });
+    linkSync(join(projects, 'Alpha', 'assets', 'rec.mkv'), join(projects, 'Alpha', '.openfilm', 'cache', 'turn-files', turn, 'rec.mkv'));
+  }
   mkdirSync(join(projects, 'Beta', '.openfilm'), { recursive: true });
   writeFileSync(join(projects, 'Beta', 'film.html'), '{"stage":{"w":1920,"h":1080},"tracks":[]}');
   writeFileSync(join(projects, 'Beta', '.openfilm', 'id'), 'beta');

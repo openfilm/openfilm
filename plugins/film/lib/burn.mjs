@@ -12,12 +12,15 @@ import { filmSubtitleShown } from '../server/film-subtitle.mjs';
 const tidy = (path) => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 export const even = (/** @type {number} */ n) => Math.max(2, Math.round(n / 2) * 2);
 
-/** A frame written `W:H` ("16:9", "2.39:1"), from 1:4 to 4:1: its width ÷ height, or null. @param {unknown} frame */
+/** How far a frame may go from square, either way: 10:1 to 1:10 (the editor's lib/film-frame.ts FRAME_RATIO_LIMIT). */
+export const FRAME_RATIO_LIMIT = 10;
+
+/** A frame written `W:H` ("16:9", "2.39:1"), from 1:10 to 10:1: its width ÷ height, or null. @param {unknown} frame */
 export function frameRatio(frame) {
   const m = typeof frame === 'string' ? /^(\d{1,4}(?:\.\d{1,3})?):(\d{1,4}(?:\.\d{1,3})?)$/.exec(frame) : null;
   if (!m) return null;
   const ratio = Number(m[1]) / Number(m[2]);
-  return Number.isFinite(ratio) && ratio >= 1 / 4 && ratio <= 4 ? ratio : null;
+  return Number.isFinite(ratio) && ratio >= 1 / FRAME_RATIO_LIMIT && ratio <= FRAME_RATIO_LIMIT ? ratio : null;
 }
 
 /**

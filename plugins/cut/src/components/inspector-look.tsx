@@ -10,14 +10,14 @@
 import * as React from 'react';
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Ban, ChevronDown, Circle, Crop as CropIcon, Heart, Minus, Plus, RotateCcw, Scan, Square,
-  SquareDashed, Star, Strikethrough, Underline,
+  Star, Strikethrough, Underline,
 } from 'lucide-react';
 
 import { useLanguage, useLibraryIndex, type useT } from 'openfilm/studio/react';
 import {
   ADJUST_KEYS, adjustOf, backdropBlurCss, backdropBlurOf, BLEND_MODES, cropCss, cropForRatio, cropOf, cropRatio,
-  declarations, FADE_DEFAULT, filterParts, framingCss, framingOf, gradeFilter, gradeOf, INNER_SHADOW_DEFAULT,
-  innerShadowCss, innerShadowOf, ownedDeclaration, PLACED_STROKE_DEFAULT, placedStrokeCss, placedStrokeOf, pxOf,
+  declarations, FADE_DEFAULT, filterNamed, filterParts, framingCss, framingOf, gradeFilter, gradeOf, INNER_SHADOW_DEFAULT,
+  withBoxShadow, innerShadowOf, outerShadowOf, ownedDeclaration, PLACED_STROKE_DEFAULT, placedStrokeCss, placedStrokeOf, pxOf,
   radiusCorners, SHADOW_DEFAULT, shadowOf, strokeOf, textColorCss, textColorOf, withAdjust, withGrade, withShadow,
   type AdjustKey, type Crop, type Fade, type FadeSide, type InnerShadow, type PlacedStroke, type Shadow,
   type StrokePosition, type StrokeStyle,
@@ -37,8 +37,10 @@ import {
 import { FONT_SIZES, metricOf } from '../lib/type-metrics';
 import { familyRenders, useInstalledFonts, useProjectFonts } from '../lib/use-fonts';
 import {
-  ColorField, EdgeGlyph, FontSizeGlyph, ICON, LetterSpacingGlyph, LineHeightGlyph, MIXED, MetricField, NumField, RadiusGlyph, RotateGlyph, Row, Section, SectionAction, Segmented, SelectField, SliderField, SubLabel, type FieldApply,
+  ColorField, EdgeGlyph, FIELD, FieldRow, FontSizeGlyph, ICON, IconGroup, LetterSpacingGlyph, LineHeightGlyph, MIXED, MetricField, Note, NumField, ResetAction, RotateGlyph,
+  Fold, Section, SectionAction, Segmented, SelectField, Settings, Shapes, SliderField, Switches, Tile, Tiles, ToggleRow, fieldStyles, type FieldApply,
 } from './inspector-fields';
+import { useSectionShown } from './InspectorWorkspace';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { Popover } from 'openfilm/studio/ui';
 
@@ -71,16 +73,19 @@ const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 
 /* ───────────────────────────── crop & fill ───────────────────────────── */
 
-const RATIOS: { id: string; ratio?: number }[] = [
-  { id: 'free' }, { id: 'original' }, { id: '16:9', ratio: 16 / 9 }, { id: '9:16', ratio: 9 / 16 }, { id: '1:1', ratio: 1 }, { id: '4:3', ratio: 4 / 3 },
-  /* portrait 3:4, the feeds' picture (Xiaohongshu's, Instagram's), asked for by people (2026-12-02) */
-  { id: '3:4', ratio: 3 / 4 },
+/** The crop's shapes, each drawn in its proportions: the whole picture, a crop of one's own, then the ratios. */
+const RATIOS: { id: string; w: number; h: number; ratio?: number }[] = [
+  { id: 'original', w: 19, h: 12 }, { id: 'free', w: 15, h: 15 }, { id: '16:9', w: 20, h: 11.25, ratio: 16 / 9 }, { id: '9:16', w: 10, h: 17.8, ratio: 9 / 16 },
+  { id: '1:1', w: 14, h: 14, ratio: 1 }, { id: '4:3', w: 17.5, h: 13, ratio: 4 / 3 },
+  /* portrait 3:4, the feeds' picture, asked for by people (2026-12-02) */
+  { id: '3:4', w: 13, h: 17.5, ratio: 3 / 4 },
 ];
 
 /**
- * How the picture fills its box (`object-fit`), the crop of its edges (`clip-path: inset()`, in % of the box, its
- * corners kept round), a crop to a shape (centered), round corners, and where the picture sits in its box
- * (`object-position`). A `clip-path` of another shape is the raw CSS's, and the crop is not shown over it.
+ * A crop to a shape (centered) or of its edges, each by its number (`clip-path: inset()`, in % of the box, its corners
+ * kept round; the numbers show once something is cropped), how the picture fills its box (`object-fit`), and, where it
+ * fills it past its edges, which part shows (`object-position`). A `clip-path` of another shape is the raw CSS's, and
+ * the crop is not shown over it.
  */
 export function CropSection({
   look, t, fit, blurFill = false, framing, box, own, onStartCrop,
@@ -106,7 +111,7 @@ export function CropSection({
   });
   const frame = look.common((read) => framingOf(read('object-position')));
   const cropUnreadable = look.common((read) => cropOf(read('clip-path')) == null);
-  const touched = look.common((read) => !isNeutral('clip-path', read('clip-path')) || !isNeutral('object-position', read('object-position'))
+  const touched = look.common((read) => (cropOf(read('clip-path')) ?? [1]).some((v) => v > 0) || !isNeutral('object-position', read('object-position'))
     || (read('object-fit') ?? 'contain') !== 'contain' || Boolean(read('--of-fill')));
 
   const cropEdit = (side: number, apply: FieldApply): LookEdit => (read): LookSet => {
@@ -117,135 +122,137 @@ export function CropSection({
     next[side] = Math.max(0, Math.min(99 - now[(side + 2) % 4]!, round(apply(now[side]!), 2)));
     return { 'clip-path': cropCss(next, pxOf(read('border-radius')) ?? 0) };
   };
-  const ratioOf = (id: string) => (id === 'original' ? (own && own.h > 0 ? own.w / own.h : undefined) : RATIOS.find((r) => r.id === id)?.ratio);
+  const cropped = crop === MIXED || Boolean(crop && crop.some((v) => v > 0));
+  /* a crop of one's own asked for, nothing cut away yet: its numbers show */
+  const [free, setFree] = React.useState(false);
   const shape = (() => {
+    if (!cropped) return free ? 'free' : 'original';
     if (!box || crop === MIXED || !crop) return 'free';
     const now = cropRatio(crop, box.w, box.h);
-    for (const r of RATIOS) {
-      const ratio = ratioOf(r.id);
+    for (const { id, ratio } of RATIOS) {
       if (!ratio) continue;
       /* a crop to a shape is centered, and as large as fits */
       const want = cropForRatio(box.w, box.h, ratio);
-      if (Math.abs(now - ratio) / ratio < 0.005 && want.every((v, i) => Math.abs(v - crop[i]!) < 0.1)) return r.id;
+      if (Math.abs(now - ratio) / ratio < 0.005 && want.every((v, i) => Math.abs(v - crop[i]!) < 0.1)) return id;
     }
     return 'free';
   })();
   const toShape = (id: string) => {
-    const ratio = ratioOf(id);
-    if (!ratio || !box) return;
+    setFree(id === 'free');
+    if (id === 'free' || !box) return;
+    const ratio = RATIOS.find((r) => r.id === id)?.ratio;
+    if (!ratio) { if (cropped) look.commit((read) => ({ 'clip-path': cropCss([0, 0, 0, 0], pxOf(read('border-radius')) ?? 0) })); return; }
     look.commit((read) => ({ 'clip-path': cropCss(cropForRatio(box.w, box.h, ratio), pxOf(read('border-radius')) ?? 0) }));
   };
-  const sides: { i: number; side: FadeSide; label: string }[] = [
-    { i: 0, side: 'top', label: t('plugin.cut.inspector.cropTop') },
-    { i: 2, side: 'bottom', label: t('plugin.cut.inspector.cropBottom') },
-    { i: 3, side: 'left', label: t('plugin.cut.inspector.cropLeft') },
-    { i: 1, side: 'right', label: t('plugin.cut.inspector.cropRight') },
-  ];
+  const side = (i: 0 | 1 | 2 | 3, edge: FadeSide, label: string) => (
+    <NumField
+      label={label}
+      prefix={<EdgeGlyph side={edge} />}
+      value={crop === MIXED || !crop ? MIXED : crop[i]}
+      unit="%"
+      min={0}
+      max={99}
+      step={0.5}
+      onPreview={(_, apply) => look.preview(cropEdit(i, apply))}
+      onCommit={(_, apply) => look.commit(cropEdit(i, apply))}
+      onRevert={() => look.revert()}
+    />
+  );
+  const framed = frame !== MIXED && frame != null && (frame[0] !== 50 || frame[1] !== 50);
+  const shaped = Boolean(box);
   return (
     <Section
       id="crop"
       title={t('plugin.cut.inspector.cropFill')}
       aside={(
         <>
+          <ResetAction
+            show={touched === true || touched === MIXED}
+            onClick={() => { setFree(false); look.commit(() => ({ 'object-fit': null, 'object-position': null, 'clip-path': null, '--of-fill': null })); }}
+          />
           {onStartCrop ? (
-            <button
-              type="button"
-              onClick={onStartCrop}
-              className="flex h-5 items-center gap-1 rounded-[4px] px-1.5 text-[10.5px] font-medium text-[var(--accent)] transition hover:bg-[var(--bg-hover)]"
-            >
-              <CropIcon size={11} />{t('plugin.cut.inspector.cropStart')}
+            <button type="button" onClick={onStartCrop} className={fieldStyles.link}>
+              <CropIcon size={13} />{t('plugin.cut.inspector.cropStart')}
             </button>
-          ) : null}
-          {touched === true || touched === MIXED ? (
-            <SectionAction
-              label={t('plugin.cut.inspector.resetSection')}
-              onClick={() => look.commit(() => ({ 'object-fit': null, 'object-position': null, 'clip-path': null, 'border-radius': null, '--of-fill': null }))}
-            >
-              <RotateCcw size={11} />
-            </SectionAction>
           ) : null}
         </>
       )}
     >
-      {fit ? (
-        <Segmented
-          label={t('plugin.cut.inspector.fit')}
-          value={fitValue}
-          options={[
-            { value: 'contain', label: t('plugin.cut.inspector.fitContain') },
-            { value: 'cover', label: t('plugin.cut.inspector.fitCover') },
-            { value: 'fill', label: t('plugin.cut.inspector.fitFill') },
-            /* the whole picture, its bars filled with it blurred (#674, as CapCut's 背景模糊; video-fill.mjs) */
-            ...(blurFill ? [{ value: 'blur', label: t('plugin.cut.inspector.fitBlur') }] : []),
-          ]}
-          /* said outright: "none of mine" on a picture in a page brings back the page's own, which for an <img> is
-             stretched (CSS's fill) */
-          onChange={(v) => look.commit(() => (v === 'blur' ? { 'object-fit': 'contain', '--of-fill': 'blur' } : { 'object-fit': v, '--of-fill': null }))}
-        />
-      ) : null}
       {cropUnreadable === false ? (
         <>
-          <Row>
-            {sides.map(({ i, side, label }) => (
-              <NumField
-                key={side}
-                label={label}
-                prefix={<EdgeGlyph side={side} />}
-                value={crop === MIXED || !crop ? MIXED : crop[i]}
-                unit="%"
-                min={0}
-                max={99}
-                step={0.5}
-                onPreview={(_, apply) => look.preview(cropEdit(i, apply))}
-                onCommit={(_, apply) => look.commit(cropEdit(i, apply))}
-                onRevert={() => look.revert()}
-              />
-            ))}
-          </Row>
-          {box && look.n === 1 ? (
-            <Segmented
+          {shaped ? (
+            <Shapes
               label={t('plugin.cut.inspector.cropShape')}
               value={shape}
-              small
-              options={RATIOS.filter((r) => r.id !== 'original' || (own && own.h > 0)).map((r) => ({
-                value: r.id,
-                label: r.id === 'free' ? t('plugin.cut.inspector.cropFree') : r.id === 'original' ? t('plugin.cut.inspector.cropOriginal') : r.id,
-              }))}
+              options={RATIOS.map((r) => {
+                const label = r.id === 'free' ? t('plugin.cut.inspector.cropFree') : r.id === 'original' ? t('plugin.cut.inspector.cropOriginal') : r.id;
+                /* the picture's own shape, drawn as it is */
+                const k = r.id === 'original' && own && own.h > 0 ? Math.min(20 / own.w, 18 / own.h) : null;
+                return { value: r.id, label, w: k ? own!.w * k : r.w, h: k ? own!.h * k : r.h, ...(r.id === 'free' ? { dashed: true } : {}) };
+              })}
               onChange={toShape}
             />
           ) : null}
+          {!shaped || shape !== 'original' ? (
+            <>
+              <FieldRow label={t('plugin.cut.inspector.cropVertical')}>
+                {side(0, 'top', t('plugin.cut.inspector.cropTop'))}
+                {side(2, 'bottom', t('plugin.cut.inspector.cropBottom'))}
+              </FieldRow>
+              <FieldRow label={t('plugin.cut.inspector.cropHorizontal')}>
+                {side(3, 'left', t('plugin.cut.inspector.cropLeft'))}
+                {side(1, 'right', t('plugin.cut.inspector.cropRight'))}
+              </FieldRow>
+            </>
+          ) : null}
         </>
       ) : (
-        <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.cropCustom')}</p>
+        <Note>{t('plugin.cut.inspector.cropCustom')}</Note>
       )}
-      {framing && frame !== null ? (
-        <>
-          <SubLabel>{t('plugin.cut.inspector.framing')}</SubLabel>
-          <Row>
-            {([0, 1] as const).map((axis) => {
-              const edit = (apply: FieldApply): LookEdit => (read) => {
-                const now = framingOf(read('object-position')) ?? [50, 50];
-                const next: [number, number] = [...now];
-                next[axis] = round(apply(now[axis]), 2);
-                return { 'object-position': framingCss(next) };
-              };
-              return (
-                <NumField
-                  key={axis}
-                  label={axis === 0 ? t('plugin.cut.inspector.framingX') : t('plugin.cut.inspector.framingY')}
-                  prefix={axis === 0 ? 'X' : 'Y'}
-                  value={frame === MIXED ? MIXED : frame[axis]}
-                  unit="%"
-                  min={-100}
-                  max={200}
-                  onPreview={(_, apply) => look.preview(edit(apply))}
-                  onCommit={(_, apply) => look.commit(edit(apply))}
-                  onRevert={() => look.revert()}
-                />
-              );
-            })}
-          </Row>
-        </>
+      {fit ? (
+        <FieldRow label={t('plugin.cut.inspector.fitName')} title={t('plugin.cut.inspector.fit')}>
+          <Segmented
+            label={t('plugin.cut.inspector.fit')}
+            value={fitValue}
+            options={[
+              { value: 'contain', label: t('plugin.cut.inspector.fitContain') },
+              { value: 'cover', label: t('plugin.cut.inspector.fitCover') },
+              { value: 'fill', label: t('plugin.cut.inspector.fitFill') },
+              /* the whole picture, its bars filled with it blurred (#674; video-fill.mjs) */
+              ...(blurFill ? [{ value: 'blur', label: t('plugin.cut.inspector.fitBlur') }] : []),
+            ]}
+            /* said outright: "none of mine" on a picture in a page brings back the page's own, which for an <img> is
+               stretched (CSS's fill) */
+            onChange={(v) => look.commit(() => (v === 'blur' ? { 'object-fit': 'contain', '--of-fill': 'blur' } : { 'object-fit': v, '--of-fill': null }))}
+          />
+        </FieldRow>
+      ) : null}
+      {/* which part of the picture shows, where it is larger than its box */}
+      {framing && frame !== null && (fitValue === 'cover' || fitValue === MIXED || framed) ? (
+        <FieldRow label={t('plugin.cut.inspector.framingName')} title={t('plugin.cut.inspector.framing')}>
+          {([0, 1] as const).map((axis) => {
+            const edit = (apply: FieldApply): LookEdit => (read) => {
+              const now = framingOf(read('object-position')) ?? [50, 50];
+              const next: [number, number] = [...now];
+              next[axis] = round(apply(now[axis]), 2);
+              return { 'object-position': framingCss(next) };
+            };
+            return (
+              <NumField
+                key={axis}
+                label={axis === 0 ? t('plugin.cut.inspector.framingX') : t('plugin.cut.inspector.framingY')}
+                prefix={axis === 0 ? 'X' : 'Y'}
+                value={frame === MIXED ? MIXED : frame[axis]}
+                unit="%"
+                min={-100}
+                max={200}
+                onPreview={(_, apply) => look.preview(edit(apply))}
+                onCommit={(_, apply) => look.commit(edit(apply))}
+                onRevert={() => look.revert()}
+              />
+            );
+          })}
+        </FieldRow>
       ) : null}
     </Section>
   );
@@ -275,8 +282,8 @@ export function MaskGlyph({ shape }: { shape: MaskShape | 'none' }) {
  * with the faded edges, which share the property, and with the crop's clip-path). A mask written by hand is "custom":
  * the raw CSS (Advanced) has it.
  *
- * "Edit on picture" draws the mask's outline and handles over the thing in hand (`onEditMask`, see lib/stage-mask):
- * the stage previews a drag and writes once, at the release; it is turned on with a new shape.
+ * While these controls are on screen the mask's outline and handles are on the picture (`onEditMask`, see
+ * lib/stage-mask): the stage previews a drag and writes once, at the release.
  */
 export function MaskSection({
   look, t, box, target, onEditMask, ask, onAsked,
@@ -295,8 +302,8 @@ export function MaskSection({
   const mbox = box && box.w > 0 && box.h > 0 ? box : null;
   const mask = look.common((read) => maskOf(read('mask-image'), read('mask-composite'), mbox));
   const now = mask === MIXED ? null : mask;
-  const [editing, setEditing] = React.useState(false);
-  const canEdit = Boolean(onEditMask && target && look.n === 1);
+  const editing = useSectionShown('mask');
+  const canEdit = Boolean(onEditMask && target);
 
   /* the shape's stroke (a filter) is drawn again with it */
   const write = (next: Mask | null): LookEdit => (read) => maskCss(read, next, mbox) ?? {};
@@ -305,12 +312,11 @@ export function MaskSection({
     return m ? write(fn(m))(read) : {};
   };
   const pick = (shape: string) => {
-    if (shape === 'none') { setEditing(false); look.commit(write(null)); return; }
+    if (shape === 'none') { look.commit(write(null)); return; }
     look.commit((read) => {
       const m = maskOf(read('mask-image'), read('mask-composite'), mbox);
       return m === null ? {} : write(maskDefault(shape as MaskShape, mbox, m))(read);
     });
-    if (canEdit) setEditing(true);
   };
 
   React.useEffect(() => {
@@ -356,92 +362,90 @@ export function MaskSection({
     );
   };
   const fields = now ? MASK_FIELDS[now.shape] : null;
-  const shapeValue = mask === MIXED ? MIXED : mask === null ? 'custom' : mask?.shape ?? 'none';
-  const featherEdit = (apply: FieldApply) => edit((m) => ({ ...m, feather: Math.max(0, Math.min(100, round(apply(m.feather)))) }));
+  const shapeValue = mask === MIXED || mask === null ? null : mask?.shape ?? 'none';
+  const slide = (key: 'feather' | 'radius', label: string, max: number, fieldMax: number) => {
+    const change = (apply: FieldApply) => edit((m) => ({ ...m, [key]: Math.max(0, Math.min(fieldMax, round(apply(m[key])))) }));
+    return (
+      <SliderField
+        label={label}
+        value={mask === MIXED ? MIXED : now?.[key]}
+        min={0}
+        max={max}
+        fieldMax={fieldMax}
+        neutral={0}
+        unit="%"
+        onPreview={(_, apply) => look.preview(change(apply))}
+        onCommit={(_, apply) => look.commit(change(apply))}
+        onRevert={() => look.revert()}
+      />
+    );
+  };
 
   return (
-    <Section
-      id="mask"
-      title={t('plugin.cut.inspector.mask')}
-      aside={(
-        <>
-          {canEdit && now ? (
-            <button
-              type="button"
-              aria-pressed={editing}
-              onClick={() => setEditing((v) => !v)}
-              className={`flex h-5 items-center gap-1 rounded-[4px] px-1.5 text-[10.5px] font-medium transition hover:bg-[var(--bg-hover)] ${editing ? 'bg-[var(--bg-field)] text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}
-            >
-              <SquareDashed size={11} />{t('plugin.cut.inspector.maskEditOnPicture')}
-            </button>
-          ) : null}
-          {mask ? (
-            <SectionAction label={t('plugin.cut.inspector.maskRemove')} onClick={() => pick('none')}><RotateCcw size={11} /></SectionAction>
-          ) : null}
-        </>
-      )}
-    >
-      {mask === null ? (
-        <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.maskCustom')}</p>
-      ) : (
-        <Segmented
-          label={t('plugin.cut.inspector.maskShape')}
-          value={shapeValue}
-          options={(['none', ...MASK_SHAPES] as const).map((s) => ({
-            value: s,
-            title: t(`plugin.cut.inspector.maskShapes.${s}`),
-            label: <MaskGlyph shape={s} />,
-          }))}
-          onChange={pick}
-        />
-      )}
+    <>
+      <Section id="mask" title={t('plugin.cut.inspector.mask')} bare>
+        {mask === null ? <Note>{t('plugin.cut.inspector.maskCustom')}</Note> : null}
+        <Tiles label={t('plugin.cut.inspector.maskShape')}>
+          {(['none', ...MASK_SHAPES] as const).map((s) => (
+            <Tile key={s} label={t(`plugin.cut.inspector.maskShapes.${s}`)} on={shapeValue === s} onPick={() => pick(s)} data-mask-shape={s}>
+              <MaskFace shape={s} />
+            </Tile>
+          ))}
+        </Tiles>
+      </Section>
       {now && fields ? (
-        <>
-          <Row>
+        <Section id="mask-shape" title={t('plugin.cut.inspector.maskShape')} bare>
+          <FieldRow label={t('plugin.cut.inspector.place')}>
             {num('x', t('plugin.cut.inspector.maskX'), 'X', '%', { min: -500, max: 600 })}
             {num('y', t('plugin.cut.inspector.maskY'), 'Y', '%', { min: -500, max: 600 })}
-          </Row>
+          </FieldRow>
           {fields.size === 'box' ? (
-            <Row>
+            <FieldRow label={t('plugin.cut.inspector.size')}>
               {num('w', t('plugin.cut.inspector.maskW'), 'W', '%', { min: 0.5, max: 1000 })}
               {num('h', t('plugin.cut.inspector.maskH'), 'H', '%', { min: 0.5, max: 1000 })}
-            </Row>
+            </FieldRow>
           ) : null}
-          <Row>
-            {fields.size === 'band' ? num('h', t('plugin.cut.inspector.maskBand'), <LineHeightGlyph />, '%', { min: 0.5, max: 1000 }) : null}
-            {fields.rotate ? num('rotate', t('plugin.cut.inspector.rotate'), <RotateGlyph />, '°') : null}
-            {fields.radius ? num('radius', t('plugin.cut.inspector.radius'), <RadiusGlyph />, '%', { min: 0, max: 500 }) : null}
-            <button
-              type="button"
-              aria-pressed={now.invert}
-              onClick={() => look.commit(edit((m) => ({ ...m, invert: !m.invert })))}
-              className={`flex h-[26px] items-center justify-center gap-1 rounded-[5px] text-[11px] transition ${now.invert
-                ? 'bg-[var(--bg-panel)] text-[var(--text)] shadow-[0_0_0_0.5px_var(--border-strong)]'
-                : 'bg-[var(--bg-field)] text-[var(--text-muted)] hover:text-[var(--text)]'}`}
-            >
-              {t('plugin.cut.inspector.maskInvert')}
-            </button>
-            {[fields.size === 'band', fields.rotate, fields.radius].filter(Boolean).length % 2 === 0 ? <span /> : null}
-          </Row>
-          {fields.feather ? (
-            <SliderField
-              label={t('plugin.cut.inspector.maskFeather')}
-              value={mask === MIXED ? MIXED : now.feather}
-              min={0}
-              max={50}
-              fieldMax={100}
-              neutral={0}
-              unit="%"
-              onPreview={(_, apply) => look.preview(featherEdit(apply))}
-              onCommit={(_, apply) => look.commit(featherEdit(apply))}
-              onRevert={() => look.revert()}
-            />
+          {fields.size === 'band' ? (
+            <FieldRow label={t('plugin.cut.inspector.maskBand')}>
+              {num('h', t('plugin.cut.inspector.maskBand'), <LineHeightGlyph />, '%', { min: 0.5, max: 1000 })}
+              <span />
+            </FieldRow>
           ) : null}
+          {fields.rotate ? (
+            <FieldRow label={t('plugin.cut.inspector.rotate')}>
+              {num('rotate', t('plugin.cut.inspector.rotate'), <RotateGlyph />, '°')}
+              <span />
+            </FieldRow>
+          ) : null}
+          {fields.radius ? slide('radius', t('plugin.cut.inspector.radius'), 100, 500) : null}
+          {fields.feather ? slide('feather', t('plugin.cut.inspector.maskFeather'), 50, 100) : null}
+          <ToggleRow label={t('plugin.cut.inspector.maskInvert')} on={now.invert} onChange={() => look.commit(edit((m) => ({ ...m, invert: !m.invert })))} />
           <MaskStrokeFields look={look} t={t} box={mbox} />
-        </>
+        </Section>
       ) : null}
-    </Section>
+    </>
   );
+}
+
+/** What a mask leaves of a picture: its shape, light, on the tile. */
+function MaskFace({ shape }: { shape: MaskShape | 'none' }) {
+  if (shape === 'none') return <Ban size={18} strokeWidth={1.4} />;
+  const solid = { fill: 'currentColor', stroke: 'none' } as const;
+  if (shape === 'linear' || shape === 'mirror') {
+    return (
+      <svg width="100%" height="100%" viewBox="0 0 68 50" preserveAspectRatio="none" aria-hidden>
+        <defs>
+          <linearGradient id={`of-mask-${shape}`} x1="0" y1="0" x2="0" y2="1">
+            {(shape === 'linear' ? [[0, 0], [0.4, 0], [0.62, 1], [1, 1]] : [[0, 0], [0.2, 0], [0.34, 1], [0.66, 1], [0.8, 0], [1, 0]]).map(([at, o]) => <stop key={at} offset={at} stopColor="currentColor" stopOpacity={o} />)}
+          </linearGradient>
+        </defs>
+        <rect width="68" height="50" fill={`url(#of-mask-${shape})`} opacity="0.8" />
+      </svg>
+    );
+  }
+  if (shape === 'rect') return <span style={{ width: '56%', height: '58%', borderRadius: 3, background: 'currentColor', opacity: 0.8 }} />;
+  const Icon = { ellipse: Circle, star: Star, heart: Heart }[shape];
+  return <Icon size={28} {...solid} opacity={0.8} />;
 }
 
 /* a new stroke, px on the stage */
@@ -470,44 +474,43 @@ function MaskStrokeFields({ look, t, box }: { look: Look; t: T; box: MaskBox | n
   const width = (apply: FieldApply): LookEdit => edit((now) => ({ width: (Math.max(0, apply(pxOfWidth(now.width))) / short) * 100 }));
   if (stroke === null || (!stroke && !readable)) return null;
   return (
-    <>
-      <SubLabel aside={stroke ? (
-        <SectionAction label={t('plugin.cut.inspector.effectRemove')} onClick={() => look.commit(remove)}><Minus size={12} /></SectionAction>
-      ) : (
-        <SectionAction label={t('plugin.cut.inspector.strokeAdd')} onClick={() => look.commit(edit(() => ({})))}><Plus size={12} /></SectionAction>
-      )}>
-        {t('plugin.cut.inspector.stroke')}
-      </SubLabel>
+    <ToggleRow
+      label={t('plugin.cut.inspector.maskStroke')}
+      on={Boolean(stroke)}
+      onChange={(on) => look.commit(on ? edit(() => ({})) : remove)}
+    >
       {stroke && stroke !== MIXED ? (
         <>
-          <ColorField
-            label={t('plugin.cut.inspector.strokeColor')}
-            value={look.common((read) => maskStrokeOf(read('filter'))?.color ?? '')}
-            onPreview={(c) => look.preview(edit(() => ({ color: c })))}
-            onCommit={(c) => look.commit(edit(() => ({ color: c })))}
+          <FieldRow label={t('plugin.cut.inspector.color')}>
+            <ColorField
+              label={t('plugin.cut.inspector.strokeColor')}
+              value={look.common((read) => maskStrokeOf(read('filter'))?.color ?? '')}
+              onPreview={(c) => look.preview(edit(() => ({ color: c })))}
+              onCommit={(c) => look.commit(edit(() => ({ color: c })))}
+            />
+          </FieldRow>
+          <SliderField
+            label={t('plugin.cut.inspector.strokeWidth')}
+            value={look.common((read) => { const w = maskStrokeOf(read('filter'))?.width; return w == null ? undefined : pxOfWidth(w); })}
+            unit="px"
+            min={0}
+            max={40}
+            fieldMax={1000}
+            onPreview={(_, apply) => look.preview(width(apply))}
+            onCommit={(_, apply) => look.commit(width(apply))}
+            onRevert={() => look.revert()}
           />
-          <Row>
-            <SelectField
+          <FieldRow label={t('plugin.cut.inspector.strokePosition')}>
+            <Segmented
               label={t('plugin.cut.inspector.strokePosition')}
               value={look.common((read) => maskStrokeOf(read('filter'))?.position ?? 'center')}
               options={MASK_STROKE_POSITIONS.map((p) => ({ value: p, label: t(`plugin.cut.inspector.strokePositions.${p}`) }))}
-              onCommit={(v) => look.commit(edit(() => ({ position: v as MaskStrokePosition })))}
+              onChange={(v) => look.commit(edit(() => ({ position: v as MaskStrokePosition })))}
             />
-            <NumField
-              label={t('plugin.cut.inspector.strokeWidth')}
-              prefix={<span className="block h-[7px] w-[9px] rounded-[1.5px] border-[1.5px]" style={{ borderColor: 'currentColor' }} />}
-              value={look.common((read) => { const w = maskStrokeOf(read('filter'))?.width; return w == null ? undefined : pxOfWidth(w); })}
-              unit="px"
-              min={0}
-              max={1000}
-              onPreview={(_, apply) => look.preview(width(apply))}
-              onCommit={(_, apply) => look.commit(width(apply))}
-              onRevert={() => look.revert()}
-            />
-          </Row>
+          </FieldRow>
         </>
       ) : null}
-    </>
+    </ToggleRow>
   );
 }
 
@@ -519,7 +522,7 @@ const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as cons
 type Corner = (typeof CORNERS)[number];
 
 /**
- * Corner radius: one number for all four, or (the button beside it) each corner its own. A crop cuts the
+ * Corner radius: one number for all four, or (the button by its name) each corner its own. A crop cuts the
  * box's own corners away, so it carries the same roundness (one for all: a crop's shape rounds its corners alike).
  */
 function RadiusField({ look, t }: { look: Look; t: T }) {
@@ -547,32 +550,23 @@ function RadiusField({ look, t }: { look: Look; t: T }) {
     onRevert: () => look.revert(),
   });
   const croppedNow = look.common((read) => cropped(read) != null) === true;
-  return (
+  const split = each && !croppedNow;
+  const eachButton = (
+    <SectionAction label={croppedNow ? t('plugin.cut.inspector.cornersCropped') : t('plugin.cut.inspector.cornersEach')} disabled={croppedNow} pressed={split} onClick={() => setEach((v) => !v)}>
+      <Scan size={13} />
+    </SectionAction>
+  );
+  const corner = (c: Corner) => (
+    <NumField label={t(`plugin.cut.inspector.corners.${c}`)} prefix={<CornerGlyph corner={c} />} unit="px"
+      value={look.common((read) => cornerOf(read, c))} min={0} max={100_000} {...bind((apply) => cornerEdit(c, apply))} />
+  );
+  return split ? (
     <>
-      <div className="grid grid-cols-[1fr_24px] items-center gap-1.5">
-        <NumField label={t('plugin.cut.inspector.radius')} prefix={<RadiusGlyph />} value={each ? MIXED : all} unit="px" min={0} max={100_000}
-          placeholder={each ? t('plugin.cut.inspector.cornersEach') : undefined} {...bind(allEdit)} />
-        <button
-          type="button"
-          aria-pressed={each}
-          aria-label={t('plugin.cut.inspector.cornersEach')}
-          title={croppedNow ? t('plugin.cut.inspector.cornersCropped') : t('plugin.cut.inspector.cornersEach')}
-          disabled={croppedNow}
-          onClick={() => setEach((v) => !v)}
-          className={`flex h-[26px] w-6 items-center justify-center rounded-[5px] transition disabled:opacity-40 ${each ? 'bg-[var(--bg-pressed)] text-[var(--text)]' : 'text-[var(--text-faint)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}
-        >
-          <Scan size={12} />
-        </button>
-      </div>
-      {each && !croppedNow ? (
-        <Row>
-          {CORNERS.map((c) => (
-            <NumField key={c} label={t(`plugin.cut.inspector.corners.${c}`)} prefix={<CornerGlyph corner={c} />}
-              value={look.common((read) => cornerOf(read, c))} min={0} max={100_000} {...bind((apply) => cornerEdit(c, apply))} />
-          ))}
-        </Row>
-      ) : null}
+      <FieldRow label={t('plugin.cut.inspector.radius')} aux={eachButton}>{corner('top-left')}{corner('top-right')}</FieldRow>
+      <FieldRow label="">{corner('bottom-left')}{corner('bottom-right')}</FieldRow>
     </>
+  ) : (
+    <SliderField label={t('plugin.cut.inspector.radius')} aux={eachButton} value={all} unit="px" min={0} max={200} fieldMax={100_000} {...bind(allEdit)} />
   );
 }
 
@@ -586,10 +580,6 @@ function CornerGlyph({ corner }: { corner: Corner }) {
   );
 }
 
-/**
- * Opacity, corner radius (`radius`: for what has corners — a box, a picture, a line with its own fill) and blend,
- * the Appearance section.
- */
 /**
  * What the things in hand looked like before a menu showed something else on the picture (a hovered font, weight,
  * size or blend mode, shown on the picture before it is picked): the stage measures a layer again after
@@ -618,10 +608,14 @@ function usePreviewed(look: Look) {
 
 /**
  * A clip's opacity keyframes (Cut's: KeyframesSection): its value at the playhead, a value set there as a keyframe
- * once it moves, and its diamond beside the slider.
+ * once it moves, and its mark before the row.
  */
 export interface OpacityKey { value: number; moving: boolean; set: (n: number) => void; nav: React.ReactNode }
 
+/**
+ * Opacity, corner radius (`radius`: for what has corners: a box, a picture, a line with its own fill) and blending;
+ * `children` follow them (a clip's fades).
+ */
 export function AppearanceSection({ look, t, children, radius = false, aside, opacityKey }: { look: Look; t: T; children?: React.ReactNode; radius?: boolean; aside?: React.ReactNode; opacityKey?: OpacityKey }) {
   const previewed = usePreviewed(look);
   const opacity = look.common((read) => {
@@ -634,49 +628,46 @@ export function AppearanceSection({ look, t, children, radius = false, aside, op
     const n = Math.max(0, Math.min(100, apply(Number.isFinite(now) ? now * 100 : 100)));
     return { opacity: n >= 100 ? null : String(Math.round(n * 10) / 1000) };
   };
-  const opacitySlider = (
-    <SliderField
-      label={t('plugin.cut.inspector.opacity')}
-      value={opacity}
-      min={0}
-      max={100}
-      neutral={100}
-      unit="%"
-      onPreview={(_, apply) => look.preview(opacityEdit(apply))}
-      onCommit={(_, apply) => look.commit(opacityEdit(apply))}
-      onRevert={() => look.revert()}
-    />
-  );
+  const touched = look.common((read) => !isNeutral('opacity', read('opacity')) || !isNeutral('mix-blend-mode', read('mix-blend-mode'))
+    || (radius && radiusCorners(read('border-radius')).some((v) => v > 0))) !== false;
+  const slider = {
+    label: t('plugin.cut.inspector.opacity'), min: 0, max: 100, neutral: 100, unit: '%', row: 'opacity',
+    ...(opacityKey ? { nav: opacityKey.nav } : {}),
+  };
   return (
-    <Section id="appearance" title={t('plugin.cut.inspector.appearance')} {...(aside ? { aside } : {})}>
-      {opacityKey ? (
-        <div className="flex items-center gap-0.5" data-key-row="opacity">
-          <div className="min-w-0 flex-1">
-            {opacityKey.moving ? (
-              <SliderField
-                label={t('plugin.cut.inspector.opacity')}
-                value={Math.round(opacityKey.value)}
-                min={0}
-                max={100}
-                neutral={100}
-                unit="%"
-                onCommit={(_, apply) => opacityKey.set(Math.max(0, Math.min(100, apply(opacityKey.value))))}
-              />
-            ) : opacitySlider}
-          </div>
-          {opacityKey.nav}
-        </div>
-      ) : opacitySlider}
+    <Section id="appearance" title={t('plugin.cut.inspector.appearance')} aside={(
+      <>
+        <ResetAction show={touched} onClick={() => look.commit((read) => {
+          const crop = cropOf(read('clip-path'));
+          return {
+            opacity: null, 'mix-blend-mode': null,
+            /* a crop carries the corners' roundness: put back with them */
+            ...(radius ? { 'border-radius': null, ...(crop?.some((v) => v > 0) ? { 'clip-path': cropCss(crop, 0) } : {}) } : {}),
+          };
+        })} />
+        {aside}
+      </>
+    )}>
+      {opacityKey?.moving ? (
+        <SliderField {...slider} value={Math.round(opacityKey.value)} onCommit={(_, apply) => opacityKey.set(Math.max(0, Math.min(100, apply(opacityKey.value))))} />
+      ) : (
+        <SliderField {...slider} value={opacity}
+          onPreview={(_, apply) => look.preview(opacityEdit(apply))}
+          onCommit={(_, apply) => look.commit(opacityEdit(apply))}
+          onRevert={() => look.revert()}
+        />
+      )}
       {radius ? <RadiusField look={look} t={t} /> : null}
-      <SelectField
-        label={t('plugin.cut.inspector.blend')}
-        prefix={t('plugin.cut.inspector.blendShort')}
-        value={blend}
-        options={BLEND_MODES.map((b) => ({ value: b, label: t(`plugin.cut.inspector.blendModes.${b}`) }))}
-        onPreview={(v) => previewed.preview(() => ({ 'mix-blend-mode': v }))}
-        onRevert={previewed.restore}
-        onCommit={(v) => previewed.commit(() => ({ 'mix-blend-mode': v === 'normal' ? null : v }))}
-      />
+      <FieldRow label={t('plugin.cut.inspector.blendShort')}>
+        <SelectField
+          label={t('plugin.cut.inspector.blend')}
+          value={blend}
+          options={BLEND_MODES.map((b) => ({ value: b, label: t(`plugin.cut.inspector.blendModes.${b}`) }))}
+          onPreview={(v) => previewed.preview(() => ({ 'mix-blend-mode': v }))}
+          onRevert={previewed.restore}
+          onCommit={(v) => previewed.commit(() => ({ 'mix-blend-mode': v === 'normal' ? null : v }))}
+        />
+      </FieldRow>
       {children}
     </Section>
   );
@@ -685,8 +676,8 @@ export function AppearanceSection({ look, t, children, radius = false, aside, op
 /* ───────────────────────────── fill ───────────────────────────── */
 
 /**
- * Fill: what paints the thing — a line's color, a box's background, a shape's fill. One the thing may go
- * without (a box's background) has "−" to take it off, and "+" brings one back.
+ * Fill: what paints the thing — a box's background, a shape's fill (the color of words is with their type). One the
+ * thing may go without (a box's background) has "−" to take it off, and "+" brings one back.
  */
 export function FillSection({ look, t, fills, add }: {
   look: Look;
@@ -702,28 +693,23 @@ export function FillSection({ look, t, fills, add }: {
       id="fill"
       title={t('plugin.cut.inspector.fill')}
       aside={add ? (
-        <SectionAction label={t('plugin.cut.inspector.fillAdd')} onClick={() => look.commit(() => ({ [add.prop]: add.value }))}><Plus size={12} /></SectionAction>
+        <SectionAction label={t('plugin.cut.inspector.fillAdd')} onClick={() => look.commit(() => ({ [add.prop]: add.value }))}><Plus size={14} /></SectionAction>
       ) : null}
     >
       {fills.map((f) => {
-        /* words: the color they are drawn in, which a fill of their page's own paints over `color` */
-        const of = (read: LookRead) => (f.prop === 'color' ? textColorOf(read) : read(f.prop));
-        const to = (c: string): LookEdit => (read) => (f.prop === 'color' ? textColorCss(read, c) : { [f.prop]: c });
+        const to = (c: string): LookEdit => () => ({ [f.prop]: c });
         return (
-          <div key={f.prop} className="flex items-center gap-1.5">
-            <div className="min-w-0 flex-1">
-              <ColorField
-                label={f.label}
-                value={look.common((read) => of(read) ?? '')}
-                onPreview={(c) => look.preview(to(c))}
-                onCommit={(c) => look.commit(to(c))}
-              />
-            </div>
-            {f.removable ? (
-              /* see-through, not "none of mine": that would bring back the page's own fill */
-              <SectionAction label={t('plugin.cut.inspector.fillRemove')} onClick={() => look.commit(() => ({ [f.prop]: 'transparent' }))}><Minus size={12} /></SectionAction>
-            ) : null}
-          </div>
+          <FieldRow key={f.prop} label={f.label} {...(f.removable ? {
+            /* see-through, not "none of mine": that would bring back the page's own fill */
+            aux: <SectionAction label={t('plugin.cut.inspector.fillRemove')} onClick={() => look.commit(() => ({ [f.prop]: 'transparent' }))}><Minus size={13} /></SectionAction>,
+          } : {})}>
+            <ColorField
+              label={f.label}
+              value={look.common((read) => read(f.prop) ?? '')}
+              onPreview={(c) => look.preview(to(c))}
+              onCommit={(c) => look.commit(to(c))}
+            />
+          </FieldRow>
         );
       })}
     </Section>
@@ -732,20 +718,20 @@ export function FillSection({ look, t, fills, add }: {
 
 /* ───────────────────────────── stroke ───────────────────────────── */
 
+/** A change of a thing's stroke, from its own (the default for one without). */
+const strokeEdit = (part: Partial<PlacedStroke> | ((now: PlacedStroke) => Partial<PlacedStroke>)): LookEdit => (read) => {
+  const was = placedStrokeOf(read);
+  const now: PlacedStroke = was ?? PLACED_STROKE_DEFAULT;
+  return placedStrokeCss({ ...now, ...(typeof part === 'function' ? part(now) : part) }, was);
+};
+
 /**
  * Stroke: color, weight, where it lies against the edge (inside, across, outside) and its line (solid,
  * dashed, dotted). Drawn as an `outline` with its offset (lib/clip-look placedStrokeOf): it adds nothing to the box,
  * so the layout does not move as it is added or thickened.
  */
-export function StrokeSection({ look, t }: { look: Look; t: T }) {
-  const previewed = usePreviewed(look);
-  const stroke = look.common((read) => placedStrokeOf(read));
-  const has = stroke !== undefined;
-  const edit = (part: Partial<PlacedStroke> | ((now: PlacedStroke) => Partial<PlacedStroke>)): LookEdit => (read) => {
-    const was = placedStrokeOf(read);
-    const now: PlacedStroke = was ?? PLACED_STROKE_DEFAULT;
-    return placedStrokeCss({ ...now, ...(typeof part === 'function' ? part(now) : part) }, was);
-  };
+function StrokeSettings({ look, t }: { look: Look; t: T }) {
+  const edit = strokeEdit;
   const width = (apply: FieldApply): LookEdit => edit((now) => ({ width: Math.max(0, round(apply(now.width))) }));
   /* a mask (faded edges, a mask shape) or a crop shows the box and nothing past it: a stroke outside, or half of one
      across the edge, is cut away with it */
@@ -756,67 +742,48 @@ export function StrokeSection({ look, t }: { look: Look; t: T }) {
   });
   const position = look.common((read) => placedStrokeOf(read)?.position);
   return (
-    <Section
-      id="stroke"
-      title={t('plugin.cut.inspector.stroke')}
-      aside={has ? (
-        <SectionAction label={t('plugin.cut.inspector.effectRemove')} onClick={() => look.commit((read) => placedStrokeCss(null, placedStrokeOf(read)))}><Minus size={12} /></SectionAction>
-      ) : (
-        <SectionAction label={t('plugin.cut.inspector.strokeAdd')} onClick={() => look.commit(edit({}))}><Plus size={12} /></SectionAction>
-      )}
-    >
-      {stroke === null ? (
-        <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.effectCustom')}</p>
-      ) : has ? (
-        <>
-          <ColorField
-            label={t('plugin.cut.inspector.strokeColor')}
-            value={look.common((read) => placedStrokeOf(read)?.color ?? '')}
-            onPreview={(c) => look.preview(edit({ color: c }))}
-            onCommit={(c) => look.commit(edit({ color: c }))}
-          />
-          <Row>
-            <SelectField
-              label={t('plugin.cut.inspector.strokePosition')}
-              value={look.common((read) => placedStrokeOf(read)?.position ?? 'inside')}
-              /* a mask or a crop cuts away all that is past the edge: only inside is drawn whole there (a stroke placed
-                 otherwise before shows where it is, to be moved inside) */
-              options={(['inside', 'center', 'outside'] as const)
-                .filter((p) => cut === false || p === 'inside' || p === position)
-                .map((p) => ({ value: p, label: t(`plugin.cut.inspector.strokePositions.${p}`) }))}
-              onPreview={(v) => previewed.preview(edit({ position: v as StrokePosition }))}
-              onRevert={previewed.restore}
-              onCommit={(v) => previewed.commit(edit({ position: v as StrokePosition }))}
-            />
-            <NumField
-              label={t('plugin.cut.inspector.strokeWidth')}
-              prefix={<span className="block h-[7px] w-[9px] rounded-[1.5px] border-[1.5px]" style={{ borderColor: 'currentColor' }} />}
-              value={look.common((read) => placedStrokeOf(read)?.width)}
-              unit="px"
-              min={0}
-              max={1000}
-              onPreview={(_, apply) => look.preview(width(apply))}
-              onCommit={(_, apply) => look.commit(width(apply))}
-              onRevert={() => look.revert()}
-            />
-          </Row>
-          <Segmented
-            label={t('plugin.cut.inspector.strokeStyle')}
-            value={look.common((read) => placedStrokeOf(read)?.style ?? '')}
-            small
-            options={(['solid', 'dashed', 'dotted'] as const).map((s) => ({
-              value: s,
-              title: t(`plugin.cut.inspector.strokeStyles.${s}`),
-              label: <span className="block w-4 border-t-[1.5px]" style={{ borderTopStyle: s, borderTopColor: 'currentColor' }} />,
-            }))}
-            onChange={(s) => look.commit(edit({ style: s as StrokeStyle }))}
-          />
-          {cut !== false && position !== 'inside' ? (
-            <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.strokeCut')}</p>
-          ) : null}
-        </>
-      ) : null}
-    </Section>
+    <>
+      <FieldRow label={t('plugin.cut.inspector.color')}>
+        <ColorField
+          label={t('plugin.cut.inspector.strokeColor')}
+          value={look.common((read) => placedStrokeOf(read)?.color ?? '')}
+          onPreview={(c) => look.preview(edit({ color: c }))}
+          onCommit={(c) => look.commit(edit({ color: c }))}
+        />
+      </FieldRow>
+      <SliderField
+        label={t('plugin.cut.inspector.strokeWidth')}
+        value={look.common((read) => placedStrokeOf(read)?.width)}
+        unit="px"
+        min={0}
+        max={40}
+        fieldMax={1000}
+        onPreview={(_, apply) => look.preview(width(apply))}
+        onCommit={(_, apply) => look.commit(width(apply))}
+        onRevert={() => look.revert()}
+      />
+      <FieldRow label={t('plugin.cut.inspector.strokePosition')}>
+        <Segmented
+          label={t('plugin.cut.inspector.strokePosition')}
+          value={look.common((read) => placedStrokeOf(read)?.position ?? 'inside')}
+          options={(['inside', 'center', 'outside'] as const).map((p) => ({ value: p, label: t(`plugin.cut.inspector.strokePositions.${p}`) }))}
+          onChange={(v) => look.commit(edit({ position: v as StrokePosition }))}
+        />
+      </FieldRow>
+      <FieldRow label={t('plugin.cut.inspector.strokeStyle')}>
+        <Segmented
+          label={t('plugin.cut.inspector.strokeStyle')}
+          value={look.common((read) => placedStrokeOf(read)?.style ?? '')}
+          options={(['solid', 'dashed', 'dotted'] as const).map((s) => ({
+            value: s,
+            title: t(`plugin.cut.inspector.strokeStyles.${s}`),
+            label: <span style={{ display: 'block', width: 20, borderTop: `1.5px ${s} currentColor` }} />,
+          }))}
+          onChange={(s) => look.commit(edit({ style: s as StrokeStyle }))}
+        />
+      </FieldRow>
+      {cut !== false && position !== 'inside' ? <Note>{t('plugin.cut.inspector.strokeCut')}</Note> : null}
+    </>
   );
 }
 
@@ -842,7 +809,7 @@ const COLOR_KEYS = ADJUST_KEYS.filter((k) => k !== 'blur');
 /** Whether the picture's CSS changes its color (a video's color is graded by files instead: this is what it had before). */
 export const cssColorTouched = (look: Look): boolean => look.common((read) => COLOR_KEYS.some((k) => adjustOf(read('filter'))[k] !== 0)) !== false;
 
-export function AdjustSection({ look, t }: { look: Look; t: T }) {
+export function AdjustSection({ look, t, id = 'adjust' }: { look: Look; t: T; /** Words have theirs with their picture (`tone`). */ id?: 'adjust' | 'tone' }) {
   const readable = look.common((read) => filterParts(read('filter')) != null);
   const touched = look.common((read) => COLOR_KEYS.some((k) => adjustOf(read('filter'))[k] !== 0));
   const edit = (key: AdjustKey, apply: FieldApply): LookEdit => (read) => {
@@ -853,22 +820,20 @@ export function AdjustSection({ look, t }: { look: Look; t: T }) {
   };
   if (readable === false) {
     return (
-      <Section id="adjust" title={t('plugin.cut.inspector.adjust')}>
-        <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.adjustCustom')}</p>
+      <Section id={id} title={t('plugin.cut.inspector.adjust')} bare>
+        <Note>{t('plugin.cut.inspector.adjustCustom')}</Note>
       </Section>
     );
   }
   return (
     <Section
-      id="adjust"
+      id={id}
       title={t('plugin.cut.inspector.adjust')}
-      aside={touched === false ? null : (
-        <SectionAction
-          label={t('plugin.cut.inspector.resetSection')}
+      aside={(
+        <ResetAction
+          show={touched !== false}
           onClick={() => look.commit((read) => ({ filter: COLOR_KEYS.reduce<string | null>((f, k) => withAdjust(f ?? undefined, k, 0), read('filter') ?? null) }))}
-        >
-          <RotateCcw size={11} />
-        </SectionAction>
+        />
       )}
     >
       {COLOR_KEYS.map((key) => {
@@ -900,11 +865,11 @@ export function AdjustSection({ look, t }: { look: Look; t: T }) {
  * The library's filter the picture wears (lib/grade), when it has one: its name, how strong it is (0 leaves the
  * picture as it is), and "−" to take it off. Filters are put on from the library; the adjustments go after one.
  */
-export function FilterSection({ look, t }: { look: Look; t: T }) {
+export function FilterSection({ look, t, id = 'filter' }: { look: Look; t: T; id?: 'filter' | 'tone-filter' }) {
   const lang = useLanguage();
   const index = useLibraryIndex();
   const now = look.common((read) => gradeOf(read('filter')));
-  const item = now && now !== MIXED ? index?.items.find((i) => i.id === now.id && i.grade) : undefined;
+  const item = now && now !== MIXED ? filterNamed(now.id, index?.items ?? []) : null;
   if (!item?.grade || !now || now === MIXED) return null;
   const grade = item.grade;
   const edit = (apply: FieldApply): LookEdit => (read) => {
@@ -913,21 +878,20 @@ export function FilterSection({ look, t }: { look: Look; t: T }) {
   };
   return (
     <Section
-      id="filter"
-      title={t('plugin.cut.inspector.filter')}
+      id={id}
+      title={nameOf(item.name, lang)}
       aside={(
         <SectionAction label={t('plugin.cut.inspector.filterRemove')} onClick={() => look.commit((read) => ({ filter: withGrade(read('filter'), null) }))}>
-          <Minus size={12} />
+          <Minus size={14} />
         </SectionAction>
       )}
     >
-      <p className="truncate text-[11.5px] font-medium text-[var(--text)]">{nameOf(item.name, lang)}</p>
       <SliderField
         label={t('plugin.cut.inspector.filterAmount')}
         value={Math.round(now.amount * 100)}
         min={0}
         max={100}
-        neutral={0}
+        neutral={100}
         unit="%"
         onPreview={(_, apply) => look.preview(edit(apply))}
         onCommit={(_, apply) => look.commit(edit(apply))}
@@ -939,21 +903,39 @@ export function FilterSection({ look, t }: { look: Look; t: T }) {
 
 /* ───────────────────────────── effects ───────────────────────────── */
 
-type EffectId = 'shadow' | 'inner' | 'blur' | 'backdrop' | 'fade';
+/** What each effect does, drawn on a square. */
+const EFFECT_ICONS = {
+  stroke: <rect x="4.25" y="4.25" width="13.5" height="13.5" rx="3" fill="none" stroke="currentColor" strokeWidth="2.5" />,
+  shadow: <><rect x="7" y="7" width="12" height="12" rx="3" fill="currentColor" opacity=".35" /><rect x="3.75" y="3.75" width="12" height="12" rx="3" fill="currentColor" /></>,
+  'inner-shadow': <><rect x="3.75" y="3.75" width="14.5" height="14.5" rx="3" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M6.5 15.5V8.5a2 2 0 0 1 2-2h7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" opacity=".45" /></>,
+  blur: <><circle cx="11" cy="11" r="8" fill="currentColor" opacity=".18" /><circle cx="11" cy="11" r="5.75" fill="currentColor" opacity=".32" /><circle cx="11" cy="11" r="3.25" fill="currentColor" opacity=".7" /></>,
+  backdrop: <><circle cx="7.5" cy="11" r="5" fill="currentColor" /><rect x="8" y="3.5" width="10.5" height="15" rx="3" fill="currentColor" opacity=".35" /></>,
+  fade: <>{[0, 1, 2, 3, 4].map((i) => <rect key={i} x={3.5 + i * 3} y="4" width="3" height="14" fill="currentColor" opacity={1 - i * 0.21} />)}</>,
+} as const;
+const EffectIcon = ({ of }: { of: keyof typeof EFFECT_ICONS }) => <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>{EFFECT_ICONS[of]}</svg>;
 
 /**
- * Effects, each added with "+" and taken off with "−", none taking room unless used: a drop shadow, an
- * inner shadow (`inner`: for what has a box of its own to cast it in), a layer blur, a background blur — and faded
- * edges, a video editor's.
+ * Effects: a switch each, side by side, and under them the numbers of those that are on: a stroke (`stroke`), a drop
+ * shadow (`shadow`: words have their own), an inner shadow (`inner`: for what has a box of its own to cast it in), a
+ * layer blur, a background blur, faded edges. One written by hand is lit, and says where it is changed.
  *
  * The drop shadow is `filter: drop-shadow()`, not `box-shadow`: it follows what is drawn — the letters of a title on a
  * see-through page, a cut-out PNG — where a box shadow would draw the rectangle behind them. The inner shadow is an
- * `inset` box-shadow; the layer blur `filter: blur()`; the background blur `backdrop-filter: blur()`; faded edges are
+ * `inset` box-shadow; a box of a page that casts its own shadow (an outer box-shadow) has that one changed; the layer blur `filter: blur()`; the background blur `backdrop-filter: blur()`; faded edges are
  * `mask-image` gradients, one an axis, intersected by `mask-composite`.
  */
-export function EffectsSection({ look, t, inner = false }: { look: Look; t: T; inner?: boolean }) {
+export function EffectsSection({ look, t, inner = false, stroke = true, shadow: casts = true }: { look: Look; t: T; inner?: boolean; stroke?: boolean; shadow?: boolean }) {
   const shadow = look.common((read) => shadowOf(read('filter')));
   const innerShadow = look.common((read) => innerShadowOf(read('box-shadow')));
+  /* what a page's own box casts behind it is a box-shadow: changed there, where nothing else casts one */
+  const outerShadow = look.common((read) => outerShadowOf(read('box-shadow')));
+  const boxed = shadow === undefined && outerShadow !== undefined;
+  const castOf = (read: LookRead): Shadow | null | undefined => (boxed ? outerShadowOf(read('box-shadow')) : shadowOf(read('filter')));
+  /* off: a page's own is hidden, a clip has none to hide */
+  const boxShadow = (read: LookRead, side: 'inner' | 'outer', next: InnerShadow | null): LookSet => ({ 'box-shadow': withBoxShadow(read('box-shadow'), side, next) ?? (inner ? 'none' : null) });
+  const castWith = (read: LookRead, next: Shadow | null): LookSet => (boxed
+    ? boxShadow(read, 'outer', next ? { spread: outerShadowOf(read('box-shadow'))?.spread ?? 0, ...next } : null)
+    : { filter: withShadow(read('filter'), next) });
   const blur = look.common((read) => { const b = adjustOf(read('filter')).blur; return b ? b : undefined; });
   const backdrop = look.common((read) => backdropBlurOf(read('backdrop-filter')));
   /* faded edges share mask-image with the Mask section's shape (clip-mask): read and written beside it */
@@ -961,33 +943,7 @@ export function EffectsSection({ look, t, inner = false }: { look: Look; t: T; i
   const fadeWrite = (read: LookRead, next: Fade | null): LookSet => withFade(read('mask-image'), read('mask-composite'), next) ?? {};
   const fade = look.common(fadeRead);
   const filterReadable = look.common((read) => filterParts(read('filter')) != null) !== false;
-  const [adding, setAdding] = React.useState(false);
   const has = (v: unknown) => v !== undefined;
-  const missing: { id: EffectId; label: string }[] = [
-    ...(!has(shadow) && filterReadable ? [{ id: 'shadow' as const, label: t('plugin.cut.inspector.shadow') }] : []),
-    ...(inner && !has(innerShadow) ? [{ id: 'inner' as const, label: t('plugin.cut.inspector.innerShadow') }] : []),
-    ...(!has(blur) && filterReadable ? [{ id: 'blur' as const, label: t('plugin.cut.inspector.layerBlur') }] : []),
-    ...(!has(backdrop) ? [{ id: 'backdrop' as const, label: t('plugin.cut.inspector.backgroundBlur') }] : []),
-    ...(!has(fade) ? [{ id: 'fade' as const, label: t('plugin.cut.inspector.fade') }] : []),
-  ];
-  const add = (id: EffectId) => {
-    setAdding(false);
-    if (id === 'shadow') look.commit((read) => ({ filter: withShadow(read('filter'), shadowOf(read('filter')) ?? SHADOW_DEFAULT) }));
-    if (id === 'inner') look.commit(() => ({ 'box-shadow': innerShadowCss(INNER_SHADOW_DEFAULT) }));
-    if (id === 'blur') look.commit((read) => ({ filter: withAdjust(read('filter'), 'blur', 4) }));
-    if (id === 'backdrop') look.commit(() => ({ 'backdrop-filter': backdropBlurCss(8) }));
-    if (id === 'fade') look.commit((read) => fadeWrite(read, fadeRead(read) ?? FADE_DEFAULT));
-  };
-  const remove = (id: EffectId) => {
-    if (id === 'shadow') look.commit((read) => ({ filter: withShadow(read('filter'), null) }));
-    if (id === 'inner') look.commit(() => ({ 'box-shadow': null }));
-    if (id === 'blur') look.commit((read) => ({ filter: withAdjust(read('filter'), 'blur', 0) }));
-    if (id === 'backdrop') look.commit(() => ({ 'backdrop-filter': null }));
-    if (id === 'fade') look.commit((read) => fadeWrite(read, null));
-  };
-  const removeBtn = (id: EffectId) => (
-    <SectionAction label={t('plugin.cut.inspector.effectRemove')} onClick={() => remove(id)}><Minus size={12} /></SectionAction>
-  );
   const bind = (edit: (apply: FieldApply) => LookEdit) => ({
     onPreview: (_: number, apply: FieldApply) => look.preview(edit(apply)),
     onCommit: (_: number, apply: FieldApply) => look.commit(edit(apply)),
@@ -995,39 +951,31 @@ export function EffectsSection({ look, t, inner = false }: { look: Look; t: T; i
   });
 
   /* drop shadow: each thing's own, or the default for one without */
-  const shadowField = (key: 'x' | 'y' | 'blur') => {
-    const edit = (apply: FieldApply): LookEdit => (read) => {
-      const now: Shadow = shadowOf(read('filter')) ?? SHADOW_DEFAULT;
-      const n = round(apply(now[key]));
-      return { filter: withShadow(read('filter'), { ...now, [key]: key === 'blur' ? Math.max(0, n) : n }) };
-    };
-    return (
-      <NumField
-        label={t(`plugin.cut.inspector.shadow${key === 'x' ? 'X' : key === 'y' ? 'Y' : 'Blur'}`)}
-        prefix={key === 'x' ? 'X' : key === 'y' ? 'Y' : 'B'}
-        value={look.common((read) => shadowOf(read('filter'))?.[key])}
-        unit="px"
-        {...(key === 'blur' ? { min: 0 } : {})}
-        {...bind(edit)}
-      />
-    );
+  const shadowEdit = (key: 'x' | 'y' | 'blur') => (apply: FieldApply): LookEdit => (read) => {
+    const now: Shadow = castOf(read) ?? SHADOW_DEFAULT;
+    const n = round(apply(now[key]));
+    return castWith(read, { ...now, [key]: key === 'blur' ? Math.max(0, n) : n });
   };
-  const shadowColor = (color: string): LookEdit => (read) => ({ filter: withShadow(read('filter'), { ...(shadowOf(read('filter')) ?? SHADOW_DEFAULT), color }) });
+  const shadowField = (key: 'x' | 'y') => (
+    <NumField
+      label={t(`plugin.cut.inspector.shadow${key === 'x' ? 'X' : 'Y'}`)}
+      prefix={key === 'x' ? 'X' : 'Y'}
+      value={look.common((read) => castOf(read)?.[key])}
+      unit="px"
+      {...bind(shadowEdit(key))}
+    />
+  );
+  const shadowColor = (color: string): LookEdit => (read) => castWith(read, { ...(castOf(read) ?? SHADOW_DEFAULT), color });
   /* inner shadow: x, y, blur, spread and color */
   const innerEdit = (part: (now: InnerShadow) => Partial<InnerShadow>): LookEdit => (read) => {
     const now = innerShadowOf(read('box-shadow')) ?? INNER_SHADOW_DEFAULT;
-    return { 'box-shadow': innerShadowCss({ ...now, ...part(now) }) };
+    return boxShadow(read, 'inner', { ...now, ...part(now) });
   };
-  const innerField = (key: 'x' | 'y' | 'blur' | 'spread', prefix: string, label: string) => (
-    <NumField
-      label={label}
-      prefix={prefix}
-      value={look.common((read) => innerShadowOf(read('box-shadow'))?.[key])}
-      unit="px"
-      {...(key === 'blur' ? { min: 0 } : {})}
-      {...bind((apply) => innerEdit((now) => ({ [key]: key === 'blur' ? Math.max(0, round(apply(now[key]))) : round(apply(now[key])) })))}
-    />
-  );
+  const innerPart = (key: 'x' | 'y' | 'blur' | 'spread') => ({
+    value: look.common((read) => innerShadowOf(read('box-shadow'))?.[key]) as number | undefined | typeof MIXED,
+    unit: 'px',
+    ...bind((apply) => innerEdit((now) => ({ [key]: key === 'blur' ? Math.max(0, round(apply(now[key]))) : round(apply(now[key])) }))),
+  });
   const fadeOn = (side: FadeSide) => look.common((read) => fadeRead(read)?.sides[side] ?? false);
   const fadeSize = look.common((read) => fadeRead(read)?.size ?? null);
   const fadeToggle = (side: FadeSide) => {
@@ -1042,142 +990,76 @@ export function EffectsSection({ look, t, inner = false }: { look: Look; t: T; i
     const now = fadeRead(read);
     return now ? fadeWrite(read, { ...now, size: Math.max(0.5, Math.min(50, round(apply(now.size)))) }) : {};
   };
-  const custom = (label: string) => (
-    <SubLabel>{label} · <span className="text-[var(--text-faint)]">{t('plugin.cut.inspector.effectCustom')}</span></SubLabel>
+  const color = (value: string | typeof MIXED, edit: (c: string) => LookEdit) => (
+    <FieldRow label={t('plugin.cut.inspector.color')}>
+      <ColorField label={t('plugin.cut.inspector.shadowColor')} value={value} onPreview={(c) => look.preview(edit(c))} onCommit={(c) => look.commit(edit(c))} />
+    </FieldRow>
   );
-  const none = !has(shadow) && !has(innerShadow) && !has(blur) && !has(backdrop) && !has(fade);
+  const blurEdit = (apply: FieldApply): LookEdit => (read) => ({ filter: withAdjust(read('filter'), 'blur', Math.max(0, round(apply(adjustOf(read('filter')).blur ?? 0)))) });
+  const backdropEdit = (apply: FieldApply): LookEdit => (read) => ({ 'backdrop-filter': backdropBlurCss(Math.max(0, round(apply(backdropBlurOf(read('backdrop-filter')) ?? 0)))) });
 
+  const outlined = look.common((read) => placedStrokeOf(read));
+  const seeThrough = look.common((read) => { const v = Number(read('opacity') ?? 1); return Number.isFinite(v) && v < 1; }) !== false;
+  /* `value` null: written by hand in a way the controls cannot say; `free`: another filter written by hand is in its way */
+  const effect = (id: keyof typeof EFFECT_ICONS, label: string, value: unknown, change: (on: boolean) => LookEdit, settings: React.ReactNode, free = true) => {
+    const custom = value === null || (!has(value) && !free);
+    return { id, label, on: value === null || has(value), custom, change, settings };
+  };
+  const effects = [
+    ...(stroke ? [effect('stroke', t('plugin.cut.inspector.stroke'), outlined, (on) => (on ? strokeEdit({}) : (read) => placedStrokeCss(null, placedStrokeOf(read))), <StrokeSettings look={look} t={t} />)] : []),
+    ...(casts || has(shadow) || boxed ? [effect('shadow', t('plugin.cut.inspector.shadow'), boxed ? outerShadow : shadow,
+      (on) => (read) => castWith(read, on ? castOf(read) ?? SHADOW_DEFAULT : null), (
+        <>
+          {color(look.common((read) => castOf(read)?.color ?? ''), shadowColor)}
+          <SliderField label={t('plugin.cut.inspector.shadowBlur')} value={look.common((read) => castOf(read)?.blur)} min={0} max={100} fieldMax={1000} unit="px" {...bind(shadowEdit('blur'))} />
+          <FieldRow label={t('plugin.cut.inspector.shadowOffset')}>{shadowField('x')}{shadowField('y')}</FieldRow>
+        </>
+      ), boxed || filterReadable)] : []),
+    ...(inner || has(innerShadow) ? [effect('inner-shadow', t('plugin.cut.inspector.innerShadow'), innerShadow,
+      (on) => (read) => boxShadow(read, 'inner', on ? INNER_SHADOW_DEFAULT : null), (
+        <>
+          {color(look.common((read) => innerShadowOf(read('box-shadow'))?.color ?? ''), (c) => innerEdit(() => ({ color: c })))}
+          <SliderField label={t('plugin.cut.inspector.shadowBlur')} min={0} max={100} fieldMax={1000} {...innerPart('blur')} />
+          <SliderField label={t('plugin.cut.inspector.shadowSpread')} min={-50} max={50} neutral={0} fieldMin={-1000} fieldMax={1000} {...innerPart('spread')} />
+          <FieldRow label={t('plugin.cut.inspector.shadowOffset')}>
+            <NumField label={t('plugin.cut.inspector.shadowX')} prefix="X" {...innerPart('x')} />
+            <NumField label={t('plugin.cut.inspector.shadowY')} prefix="Y" {...innerPart('y')} />
+          </FieldRow>
+        </>
+      ))] : []),
+    effect('blur', t('plugin.cut.inspector.layerBlur'), blur, (on) => (read) => ({ filter: withAdjust(read('filter'), 'blur', on ? 4 : 0) }), (
+      <SliderField label={t('plugin.cut.inspector.effectAmount')} value={blur === MIXED ? MIXED : blur ?? 0} min={0} max={40} unit="px" fieldMax={1000} {...bind(blurEdit)} />
+    ), filterReadable),
+    effect('backdrop', t('plugin.cut.inspector.backgroundBlur'), backdrop, (on) => () => ({ 'backdrop-filter': on ? backdropBlurCss(8) : null }), (
+      <>
+        <SliderField label={t('plugin.cut.inspector.effectAmount')} value={backdrop === MIXED ? MIXED : backdrop ?? 0} min={0} max={40} unit="px" fieldMax={1000} {...bind(backdropEdit)} />
+        {seeThrough ? null : <Note>{t('plugin.cut.inspector.backgroundBlurNote')}</Note>}
+      </>
+    )),
+    effect('fade', t('plugin.cut.inspector.fade'), fade, (on) => (read) => fadeWrite(read, on ? fadeRead(read) ?? FADE_DEFAULT : null), (
+      <>
+        <FieldRow label={t('plugin.cut.inspector.fadeSidesName')} title={t('plugin.cut.inspector.fadeSides')}>
+          <IconGroup label={t('plugin.cut.inspector.fadeSides')} items={(['left', 'right', 'top', 'bottom'] as const).map((side) => ({
+            id: side, label: t(`plugin.cut.inspector.fadeSide.${side}`), icon: <EdgeGlyph side={side} />, on: fadeOn(side) === true, onClick: () => fadeToggle(side),
+          }))} />
+        </FieldRow>
+        <SliderField label={t('plugin.cut.inspector.fadeSize')} value={fadeSize === MIXED ? MIXED : fadeSize ?? undefined} unit="%" min={0.5} max={50} step={0.5} {...bind(fadeSizeEdit)} />
+      </>
+    )),
+  ];
+  const byHand = t('plugin.cut.inspector.effectCustom');
   return (
-    <Section
-      id="effects"
-      title={t('plugin.cut.inspector.effects')}
-      aside={missing.length ? (
-        <Popover
-          open={adding}
-          onOpenChange={setAdding}
-          align="end"
-          trigger={(
-            <button type="button" aria-label={t('plugin.cut.inspector.effectAdd')} className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-              <Plus size={12} />
-            </button>
-          )}
-        >
-          {/* the popup menu (globals.css .of-menu) */}
-          <div className="of-menu min-w-[140px]">
-            {missing.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => add(m.id)}
-                className="of-menu-item"
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </Popover>
-      ) : null}
-    >
-      {none ? <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.effectsNone')}</p> : null}
-      {shadow === null ? custom(t('plugin.cut.inspector.shadow')) : has(shadow) ? (
-        <>
-          <SubLabel aside={removeBtn('shadow')}>{t('plugin.cut.inspector.shadow')}</SubLabel>
-          <Row cols={3}>{shadowField('x')}{shadowField('y')}{shadowField('blur')}</Row>
-          <ColorField
-            label={t('plugin.cut.inspector.shadowColor')}
-            value={look.common((read) => shadowOf(read('filter'))?.color ?? '')}
-            onPreview={(c) => look.preview(shadowColor(c))}
-            onCommit={(c) => look.commit(shadowColor(c))}
-          />
-        </>
-      ) : null}
-      {innerShadow === null ? custom(t('plugin.cut.inspector.innerShadow')) : has(innerShadow) ? (
-        <>
-          <SubLabel aside={removeBtn('inner')}>{t('plugin.cut.inspector.innerShadow')}</SubLabel>
-          <Row>{innerField('x', 'X', t('plugin.cut.inspector.shadowX'))}{innerField('y', 'Y', t('plugin.cut.inspector.shadowY'))}</Row>
-          <Row>{innerField('blur', 'B', t('plugin.cut.inspector.shadowBlur'))}{innerField('spread', 'S', t('plugin.cut.inspector.shadowSpread'))}</Row>
-          <ColorField
-            label={t('plugin.cut.inspector.shadowColor')}
-            value={look.common((read) => innerShadowOf(read('box-shadow'))?.color ?? '')}
-            onPreview={(c) => look.preview(innerEdit(() => ({ color: c })))}
-            onCommit={(c) => look.commit(innerEdit(() => ({ color: c })))}
-          />
-        </>
-      ) : null}
-      {blur === null ? custom(t('plugin.cut.inspector.layerBlur')) : has(blur) ? (
-        <>
-          <SubLabel aside={removeBtn('blur')}>{t('plugin.cut.inspector.layerBlur')}</SubLabel>
-          <SliderField
-            label={t('plugin.cut.inspector.layerBlur')}
-            value={blur === MIXED ? MIXED : blur ?? 0}
-            min={0}
-            max={40}
-            neutral={0}
-            unit="px"
-            fieldMin={0}
-            fieldMax={1000}
-            onPreview={(_, apply) => look.preview((read) => ({ filter: withAdjust(read('filter'), 'blur', Math.max(0, round(apply(adjustOf(read('filter')).blur ?? 0)))) }))}
-            onCommit={(_, apply) => look.commit((read) => ({ filter: withAdjust(read('filter'), 'blur', Math.max(0, round(apply(adjustOf(read('filter')).blur ?? 0)))) }))}
-            onRevert={() => look.revert()}
-          />
-        </>
-      ) : null}
-      {backdrop === null ? custom(t('plugin.cut.inspector.backgroundBlur')) : has(backdrop) ? (
-        <>
-          <SubLabel aside={removeBtn('backdrop')}>{t('plugin.cut.inspector.backgroundBlur')}</SubLabel>
-          <SliderField
-            label={t('plugin.cut.inspector.backgroundBlur')}
-            value={backdrop === MIXED ? MIXED : backdrop ?? 0}
-            min={0}
-            max={40}
-            neutral={0}
-            unit="px"
-            fieldMin={0}
-            fieldMax={1000}
-            onPreview={(_, apply) => look.preview((read) => ({ 'backdrop-filter': backdropBlurCss(Math.max(0, round(apply(backdropBlurOf(read('backdrop-filter')) ?? 0)))) }))}
-            onCommit={(_, apply) => look.commit((read) => ({ 'backdrop-filter': backdropBlurCss(Math.max(0, round(apply(backdropBlurOf(read('backdrop-filter')) ?? 0)))) }))}
-            onRevert={() => look.revert()}
-          />
-        </>
-      ) : null}
-      {fade === null ? custom(t('plugin.cut.inspector.fade')) : has(fade) ? (
-        <>
-          <SubLabel aside={removeBtn('fade')}>{t('plugin.cut.inspector.fade')}</SubLabel>
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-1.5">
-            <div role="group" aria-label={t('plugin.cut.inspector.fadeSides')} className="flex h-[26px] items-center gap-0.5 rounded-[5px] bg-[var(--bg-field)] p-px">
-              {(['top', 'right', 'bottom', 'left'] as const).map((side) => {
-                const on = fadeOn(side) === true;
-                return (
-                  <button
-                    key={side}
-                    type="button"
-                    aria-pressed={on}
-                    aria-label={t(`plugin.cut.inspector.fadeSide.${side}`)}
-                    title={t(`plugin.cut.inspector.fadeSide.${side}`)}
-                    onClick={() => fadeToggle(side)}
-                    className={`flex h-6 flex-1 items-center justify-center rounded-[4px] transition ${on
-                      ? 'bg-[var(--bg-panel)] text-[var(--text)] shadow-[0_0_0_0.5px_var(--border-strong)]'
-                      : 'text-[var(--text-faint)] hover:text-[var(--text)]'}`}
-                  >
-                    <EdgeGlyph side={side} />
-                  </button>
-                );
-              })}
-            </div>
-            <NumField
-              label={t('plugin.cut.inspector.fadeSize')}
-              prefix={<LineHeightGlyph />}
-              value={fadeSize === MIXED ? MIXED : fadeSize ?? undefined}
-              unit="%"
-              min={0.5}
-              max={50}
-              onPreview={(_, apply) => look.preview(fadeSizeEdit(apply))}
-              onCommit={(_, apply) => look.commit(fadeSizeEdit(apply))}
-              onRevert={() => look.revert()}
-            />
-          </div>
-        </>
-      ) : null}
+    <Section id="effects" title={t('plugin.cut.inspector.effects')}>
+      <Switches
+        label={t('plugin.cut.inspector.effects')}
+        items={effects.map((e) => ({
+          id: e.id, label: e.label, icon: <EffectIcon of={e.id} />, on: e.on, onChange: (on) => look.commit(e.change(on)),
+          ...(e.custom ? { disabled: true, title: byHand } : {}),
+        }))}
+      />
+      {effects.filter((e) => e.on).map((e) => (
+        <Settings key={e.id} label={e.label}>{e.custom ? <Note>{byHand}</Note> : e.settings}</Settings>
+      ))}
     </Section>
   );
 }
@@ -1203,7 +1085,14 @@ function weightOptions(styles: FontStyles | null, t: T): { value: string; label:
  * (the family's own), size (with a menu of common sizes), line height, letter spacing, alignment, case
  * (`text-transform`) and color. Text in an SVG has no line layout and is colored by its fill.
  */
-export function TypographySection({ look, t, svg, sample }: { look: Look; t: T; svg?: boolean; sample: string }) {
+export function TypographySection({ look, t, svg, sample, color }: {
+  look: Look;
+  t: T;
+  svg?: boolean;
+  sample: string;
+  /** The property its words are colored by: `color`, or an SVG text's `fill`. */
+  color?: 'color' | 'fill';
+}) {
   const installed = useInstalledFonts();
   const { fonts: project, page, ready } = useProjectFonts();
   const family = look.common((read) => splitFontFamily(read('font-family') ?? '')[0]);
@@ -1262,6 +1151,9 @@ export function TypographySection({ look, t, svg, sample }: { look: Look; t: T; 
     onCommit: (css: string) => { before.current = null; look.commit(() => ({ [prop]: css })); },
     onRevert: restore,
   });
+  /* the color they are drawn in, which a fill of their page's own paints over `color` */
+  const inkOf = (read: LookRead) => (color === 'fill' ? read('fill') : textColorOf(read));
+  const inkTo = (c: string): LookEdit => (read) => (color === 'fill' ? { fill: c } : textColorCss(read, c));
   const CASES = [
     { value: 'none', label: '—', title: t('plugin.cut.inspector.caseNone') },
     { value: 'uppercase', label: 'AG', title: t('plugin.cut.inspector.caseUpper') },
@@ -1270,24 +1162,26 @@ export function TypographySection({ look, t, svg, sample }: { look: Look; t: T; 
   ];
   return (
     <Section id="typography" title={t('plugin.cut.inspector.typography')}>
-      <FontFamilyPicker
-        label={t('plugin.cut.inspector.fontFamily')}
-        value={family === MIXED ? '' : family}
-        sample={sample}
-        missing={missing}
-        onPreview={(next) => {
-          remember(['font-family', 'font-weight', 'font-style']);
-          look.preview(familyEdit(next, true));
-        }}
-        onRevert={restore}
-        onCommit={(next) => {
-          const edit = familyEdit(next, false);
-          before.current = null;
-          look.commit(edit);
-        }}
-        className="group/field relative flex h-[26px] min-w-0 w-full items-center overflow-hidden rounded-[5px] bg-[var(--bg-field)] ring-1 ring-inset ring-transparent transition-[box-shadow,background-color] hover:ring-[var(--border)] focus-within:bg-[var(--bg-panel)] focus-within:ring-[1.5px] focus-within:ring-[var(--accent)]"
-      />
-      <Row>
+      <FieldRow label={t('plugin.cut.inspector.fontFamily')}>
+        <FontFamilyPicker
+          label={t('plugin.cut.inspector.fontFamily')}
+          value={family === MIXED ? '' : family}
+          sample={sample}
+          missing={missing}
+          onPreview={(next) => {
+            remember(['font-family', 'font-weight', 'font-style']);
+            look.preview(familyEdit(next, true));
+          }}
+          onRevert={restore}
+          onCommit={(next) => {
+            const edit = familyEdit(next, false);
+            before.current = null;
+            look.commit(edit);
+          }}
+          className={FIELD}
+        />
+      </FieldRow>
+      <FieldRow label={t('plugin.cut.inspector.fontWeight')}>
         <SelectField
           label={t('plugin.cut.inspector.fontWeight')}
           value={style === MIXED ? MIXED : styleValue(style)}
@@ -1296,6 +1190,8 @@ export function TypographySection({ look, t, svg, sample }: { look: Look; t: T; 
           onRevert={restore}
           onCommit={(v) => { const edit = weightEdit(v); if (edit) commit(edit); }}
         />
+      </FieldRow>
+      <FieldRow label={t('plugin.cut.inspector.fontSize')}>
         <NumField
           label={t('plugin.cut.inspector.fontSize')}
           prefix={<FontSizeGlyph />}
@@ -1313,51 +1209,59 @@ export function TypographySection({ look, t, svg, sample }: { look: Look; t: T; 
             />
           )}
         />
-      </Row>
-      <Row>
-        {svg ? null : (
+      </FieldRow>
+      {color ? (
+        <FieldRow label={t('plugin.cut.inspector.color')}>
+          <ColorField
+            label={t('plugin.cut.inspector.color')}
+            value={look.common((read) => inkOf(read) ?? '')}
+            onPreview={(c) => look.preview(inkTo(c))}
+            onCommit={(c) => look.commit(inkTo(c))}
+          />
+        </FieldRow>
+      ) : null}
+      <FieldRow label={t('plugin.cut.inspector.textSpacing')}>
+        <MetricField label={t('plugin.cut.inspector.letterSpacing')} prefix={<LetterSpacingGlyph />} kind="letter-spacing" value={spacing} placeholder="0" {...metric('letter-spacing')} />
+        {svg ? <span /> : (
           <MetricField label={t('plugin.cut.inspector.lineHeight')} prefix={<LineHeightGlyph />} kind="line-height" value={lineHeight} placeholder={t('plugin.cut.inspector.auto')} {...metric('line-height')} />
         )}
-        <MetricField label={t('plugin.cut.inspector.letterSpacing')} prefix={<LetterSpacingGlyph />} kind="letter-spacing" value={spacing} placeholder="0" {...metric('letter-spacing')} />
-        {svg ? <span /> : null}
-      </Row>
+      </FieldRow>
       {svg ? null : (
-        <Row>
-          <Segmented
-            label={t('plugin.cut.inspector.textAlign')}
-            value={align}
-            options={[
-              { value: 'left', title: t('plugin.cut.inspector.alignTextLeft'), label: <AlignLeft size={ICON} /> },
-              { value: 'center', title: t('plugin.cut.inspector.alignTextCenter'), label: <AlignCenter size={ICON} /> },
-              { value: 'right', title: t('plugin.cut.inspector.alignTextRight'), label: <AlignRight size={ICON} /> },
-              { value: 'justify', title: t('plugin.cut.inspector.alignTextJustify'), label: <AlignJustify size={ICON} /> },
-            ]}
-            onChange={(v) => look.commit(() => ({ 'text-align': v }))}
-          />
-          <Segmented
-            label={t('plugin.cut.inspector.textCase')}
-            value={textCase}
-            small
-            options={CASES}
-            onChange={(v) => look.commit(() => ({ 'text-transform': v === 'none' ? null : v }))}
-          />
-        </Row>
-      )}
-      {svg ? null : (
-        <Row>
-          <Segmented
-            label={t('plugin.cut.inspector.textDecoration')}
-            value={decoration}
-            small
-            options={[
-              { value: 'none', label: '—', title: t('plugin.cut.inspector.decorations.none') },
-              { value: 'underline', label: <Underline size={ICON} />, title: t('plugin.cut.inspector.decorations.underline') },
-              { value: 'line-through', label: <Strikethrough size={ICON} />, title: t('plugin.cut.inspector.decorations.lineThrough') },
-            ]}
-            onChange={(v) => look.commit(() => ({ 'text-decoration-line': v === 'none' ? null : v }))}
-          />
-          <span />
-        </Row>
+        <>
+          <FieldRow label={t('plugin.cut.inspector.align')}>
+            <Segmented
+              label={t('plugin.cut.inspector.textAlign')}
+              value={align}
+              options={[
+                { value: 'left', title: t('plugin.cut.inspector.alignTextLeft'), label: <AlignLeft size={ICON} /> },
+                { value: 'center', title: t('plugin.cut.inspector.alignTextCenter'), label: <AlignCenter size={ICON} /> },
+                { value: 'right', title: t('plugin.cut.inspector.alignTextRight'), label: <AlignRight size={ICON} /> },
+                { value: 'justify', title: t('plugin.cut.inspector.alignTextJustify'), label: <AlignJustify size={ICON} /> },
+              ]}
+              onChange={(v) => look.commit(() => ({ 'text-align': v }))}
+            />
+          </FieldRow>
+          <FieldRow label={t('plugin.cut.inspector.textCase')}>
+            <Segmented
+              label={t('plugin.cut.inspector.textCase')}
+              value={textCase}
+              options={CASES}
+              onChange={(v) => look.commit(() => ({ 'text-transform': v === 'none' ? null : v }))}
+            />
+          </FieldRow>
+          <FieldRow label={t('plugin.cut.inspector.textDecoration')}>
+            <Segmented
+              label={t('plugin.cut.inspector.textDecoration')}
+              value={decoration}
+              options={[
+                { value: 'none', label: '—', title: t('plugin.cut.inspector.decorations.none') },
+                { value: 'underline', label: <Underline size={ICON} />, title: t('plugin.cut.inspector.decorations.underline') },
+                { value: 'line-through', label: <Strikethrough size={ICON} />, title: t('plugin.cut.inspector.decorations.lineThrough') },
+              ]}
+              onChange={(v) => look.commit(() => ({ 'text-decoration-line': v === 'none' ? null : v }))}
+            />
+          </FieldRow>
+        </>
       )}
     </Section>
   );
@@ -1383,9 +1287,9 @@ function FontSizeMenu({ t, onPick, onPreview, onRevert }: { t: T; onPick: (n: nu
           aria-label={t('plugin.cut.inspector.fontSizes')}
           aria-haspopup="listbox"
           aria-expanded={open}
-          className="flex h-[26px] w-[18px] shrink-0 items-center justify-center text-[var(--text-faint)] hover:text-[var(--text)]"
+          className={fieldStyles.act}
         >
-          <ChevronDown size={11} aria-hidden />
+          <ChevronDown size={13} aria-hidden />
         </button>
       )}
     >
@@ -1434,11 +1338,11 @@ export function rawEdit(before: string, typed: string): LookSet {
 }
 
 /**
- * The raw CSS, folded away: what the controls above do not say, as written, one property a line (⌘↵ or leaving
- * keeps it, Esc gives up). A clip's `class` is here too.
+ * Advanced, one line until it is opened: `children` first (what was changed inside a page), a clip's `class`, then the
+ * raw CSS: what the controls do not say, as written, one property a line (⌘↵ or leaving keeps it, Esc gives up).
  */
 export function AdvancedSection({
-  t, css, onCommit, cls, onClear,
+  t, css, onCommit, cls, onClear, children,
 }: {
   t: T;
   /** The declarations to show (rawDeclarations). */
@@ -1448,43 +1352,40 @@ export function AdvancedSection({
   cls?: { value: string; onCommit: (next: string | null) => void };
   /** Takes every change of the person's away (a layer's overrides). */
   onClear?: () => void;
+  children?: React.ReactNode;
 }) {
   const [draft, setDraft] = React.useState<string | null>(null);
   const [clsDraft, setClsDraft] = React.useState<string | null>(null);
   const dropDraft = React.useRef(false);
   return (
-    <Section
-      id="advanced"
-      title={t('plugin.cut.inspector.advanced')}
-      closedByDefault
-      aside={onClear ? (
-        <SectionAction label={t('plugin.cut.inspector.clearOverride')} onClick={onClear}><RotateCcw size={11} /></SectionAction>
-      ) : null}
-    >
+    <Section id="advanced" title={t('plugin.cut.inspector.advanced')} bare>
+      <Fold label={t('plugin.cut.inspector.advanced')}>
+      {children}
       {cls ? (
-        <label className="flex flex-col gap-1">
-          <span className="text-[10.5px] text-[var(--text-muted)]">{t('plugin.cut.inspector.classes')}</span>
-          <input
-            type="text"
-            spellCheck={false}
-            value={clsDraft ?? cls.value}
-            placeholder={t('plugin.cut.inspector.classesEmpty')}
-            onChange={(e) => setClsDraft(e.target.value)}
-            onBlur={() => {
-              const next = clsDraft?.trim().split(/\s+/).filter(Boolean).join(' ');
-              if (!dropDraft.current && next != null && next !== cls.value) cls.onCommit(next || null);
-              dropDraft.current = false;
-              setClsDraft(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
-              if (e.key === 'Escape') { e.preventDefault(); dropDraft.current = true; e.currentTarget.blur(); }
-            }}
-            className="h-[26px] w-full rounded-[5px] bg-[var(--bg-field)] px-2 font-mono text-[10.5px] text-[var(--text)] outline-none ring-1 ring-inset ring-transparent placeholder:text-[var(--text-faint)] hover:ring-[var(--border)] focus:bg-[var(--bg-panel)] focus:ring-[1.5px] focus:ring-[var(--accent)]"
-          />
-        </label>
+        <FieldRow label={t('plugin.cut.inspector.classes')}>
+          <div className={FIELD}>
+            <input
+              type="text"
+              aria-label={t('plugin.cut.inspector.classes')}
+              spellCheck={false}
+              value={clsDraft ?? cls.value}
+              placeholder={t('plugin.cut.inspector.classesEmpty')}
+              onChange={(e) => setClsDraft(e.target.value)}
+              onBlur={() => {
+                const next = clsDraft?.trim().split(/\s+/).filter(Boolean).join(' ');
+                if (!dropDraft.current && next != null && next !== cls.value) cls.onCommit(next || null);
+                dropDraft.current = false;
+                setClsDraft(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+                if (e.key === 'Escape') { e.preventDefault(); dropDraft.current = true; e.currentTarget.blur(); }
+              }}
+              className={`${fieldStyles.input} ${fieldStyles.wide}`}
+            />
+          </div>
+        </FieldRow>
       ) : null}
-      <span className="text-[10.5px] text-[var(--text-muted)]">{t('plugin.cut.inspector.clipCss')}</span>
       <textarea
         aria-label={t('plugin.cut.inspector.clipCss')}
         spellCheck={false}
@@ -1500,9 +1401,11 @@ export function AdvancedSection({
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.currentTarget.blur(); }
           if (e.key === 'Escape') { e.preventDefault(); dropDraft.current = true; e.currentTarget.blur(); }
         }}
-        rows={Math.min(8, Math.max(2, (draft ?? css).split('\n').length))}
-        className="block w-full resize-y rounded-[5px] bg-[var(--bg-field)] px-2 py-1.5 font-mono text-[10.5px] leading-[1.5] text-[var(--text)] outline-none ring-1 ring-inset ring-transparent placeholder:text-[var(--text-faint)] hover:ring-[var(--border)] focus:bg-[var(--bg-panel)] focus:ring-[1.5px] focus:ring-[var(--accent)]"
+        rows={Math.min(8, Math.max(3, (draft ?? css).split('\n').length))}
+        className={`${fieldStyles.words} ${fieldStyles.code}`}
       />
+      {onClear ? <button type="button" className={fieldStyles.button} onClick={onClear}><RotateCcw size={13} aria-hidden />{t('plugin.cut.inspector.clearOverride')}</button> : null}
+      </Fold>
     </Section>
   );
 }

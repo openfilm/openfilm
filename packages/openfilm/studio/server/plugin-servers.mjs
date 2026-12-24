@@ -46,10 +46,10 @@
  *
  * Only OpenFilm's libraries (src/plugins.mjs `library`: the film's and the media's) run their server code here, in
  * Studio's own process: they are the engine every editor builds on (the film's format, its edits, how an undone turn
- * merges, its watch, the preview's footage, exports), as VS Code's editor is no extension, and they come with OpenFilm
+ * merges, its watch, the preview's footage, exports), and they come with OpenFilm
  * only (internal/plugin-spec.md §17.6: in the host, an edit of the film took half as long again, its first one 0.28 s
  * more, and 134 MB more, with the kernel's modules it uses loaded twice). Every other plugin's, OpenFilm's own and
- * anyone's alike, runs in the plugin host (plugin-host.mjs, as VS Code's extension host), with the same `studio`, its
+ * anyone's alike, runs in the plugin host (plugin-host.mjs), with the same `studio`, its
  * routes passed there (server.mjs pluginRoute) and none of it loaded here.
  */
 import { existsSync } from 'node:fs';

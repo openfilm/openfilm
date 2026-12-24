@@ -15,6 +15,18 @@
 /** @typedef {{ id: string, start: number, end: number, settings: string, text: string }} VttCue */
 /** @typedef {{ header: string, notes: string[], regions: string[], styles: string[], cues: VttCue[] }} Vtt */
 
+/**
+ * The gap between two separately timed words or stretches of speech. Keep Korean word spaces, skip them
+ * beside Han or kana, after opening punctuation and before closing punctuation.
+ * @param {string} left @param {string} right
+ */
+export function wordSeparator(left, right) {
+  if (!left || !right || /[\s\p{Ps}\p{Pi}]$/u.test(left) || /^[\s\p{Pe}\p{Pf},.!?:;…，。、；：！？]/u.test(right)) return '';
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(left)
+    || /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(right)) return '';
+  return ' ';
+}
+
 const TIME = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/;
 
 /** Seconds from a WebVTT timestamp (`01:02.500`, `1:01:02.500`); NaN when it is not one. */
@@ -41,12 +53,12 @@ export function vttTime(/** @type {number} */ seconds) {
  */
 export function readVtt(text) {
   const lines = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
-  const header = lines[0]?.startsWith('WEBVTT') ? lines[0] : 'WEBVTT';
+  let i = 0;
+  /* the header ends at a blank line, or at the times of a cue written straight after it, as browsers read it */
+  if (lines[0].startsWith('WEBVTT')) while (i < lines.length && lines[i].trim() !== '' && !lines[i].includes('-->')) i++;
+  const header = lines.slice(0, i).join('\n') || 'WEBVTT';
   /** @type {Vtt} */
   const out = { header, notes: [], regions: [], styles: [], cues: [] };
-  let i = lines[0]?.startsWith('WEBVTT') ? 1 : 0;
-  /* the header's own lines, up to the first blank one */
-  while (i < lines.length && lines[i].trim() !== '') i++;
   while (i < lines.length) {
     while (i < lines.length && lines[i].trim() === '') i++;
     if (i >= lines.length) break;
@@ -328,7 +340,9 @@ export const CAPTION_BASE_CSS = `
 [data-film-captions] .cue-auto > .cue { position: relative; width: 100%; }
 [data-film-captions] .cue-region { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
 [data-film-captions] .cue-region > .cue { position: relative; width: 100%; }
-[data-film-captions] .cue-text { color: var(--color, #fff); background: var(--box, rgba(0, 0, 0, .8)); padding: var(--box-pad, 0 .25em);
+/* The words wrap inside their own animation box. Give the background its full height even on a multi-line cue. */
+[data-film-captions] .cue-text { display: inline-block; box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere;
+  color: var(--color, #fff); background: var(--box, rgba(0, 0, 0, .8)); padding: var(--box-pad, 0 .25em);
   border-radius: var(--box-radius, 0); font-family: var(--font, sans-serif); font-size: var(--size, 5cqh); font-weight: var(--weight, normal);
   font-style: var(--italic, normal); letter-spacing: var(--spacing, normal); line-height: 1.25;
   -webkit-text-stroke: var(--stroke, 0) var(--stroke-color, transparent); paint-order: stroke fill; text-shadow: var(--shadow, none);

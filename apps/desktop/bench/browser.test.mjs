@@ -12,7 +12,7 @@ import { createServer as createSecureServer } from 'node:https';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, inStudio, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
 if (!process.argv.includes('--no-build')) buildShell();
@@ -63,6 +63,7 @@ const check = (name) => { passed.push(name); console.log(`✔ ${name}`); };
 try {
   await until('the window', () => app.context().pages().find((p) => p.url().startsWith('http://127.0.0.1:')));
   const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
+  await inStudio(app.context(), run.origin);
   // The shell can be visible before it subscribes to project-open events.
   let askedAt = 0;
   const studio = await until('the project', async () => {

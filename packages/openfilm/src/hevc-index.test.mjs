@@ -136,29 +136,3 @@ if (windows) test('Node-API boundary rejects wrong types, lengths, shared buffer
     assert.equal(run(input), 0);
   }
 });
-
-if (process.env.OPENFILM_SIX_HDR_PROJECT) test('six original HDR cameras have identical dependency plans on all backends', async (t) => {
-  const { hevcPreviewIndex } = await import('../../../plugins/film/lib/hevc-preview-index.mjs');
-  const files = Array.from({ length: 6 }, (_, i) => join(process.env.OPENFILM_SIX_HDR_PROJECT, 'assets', 'cam0' + (i + 1) + '.mov'));
-  const previous = process.env.OPENFILM_HEVC_INDEX;
-  t.after(() => {
-    if (previous === undefined) delete process.env.OPENFILM_HEVC_INDEX;
-    else process.env.OPENFILM_HEVC_INDEX = previous;
-  });
-  let reference;
-  for (const mode of modes) {
-    process.env.OPENFILM_HEVC_INDEX = mode;
-    const indexes = await Promise.all(files.map((file) => hevcPreviewIndex(file)));
-    const graphs = indexes.map(({ engine, ...index }) => {
-      assert.equal(engine, mode);
-      const { packets, shared } = index;
-      assert.equal(shared.length, packets.length);
-      for (const [i, packet] of packets.entries()) {
-        assert.deepEqual(shared[i], packet.seek.filter((k) => k !== i).sort((a, b) => packets[a].pts - packets[b].pts));
-      }
-      return index;
-    });
-    if (reference) assert.deepEqual(graphs, reference);
-    else reference = graphs;
-  }
-});

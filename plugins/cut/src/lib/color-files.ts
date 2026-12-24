@@ -136,4 +136,6 @@ export interface ColorHost {
   commit(write: import('./clip-color.ts').ColorWrite, label?: string): Promise<string | null>;
   /** Every video clip of the film, in its order: what the inspector's "Apply to all" copies a grade to. */
   clips?(): import('./clip-color.ts').ColorClip[];
+  /** A clip's own picture, small, for the filters to be shown on (null: none). */
+  picture?(ids: readonly string[]): string | null;
 }

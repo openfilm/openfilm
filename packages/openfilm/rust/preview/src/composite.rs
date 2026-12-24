@@ -1,6 +1,8 @@
 //! GPU-only six-layer HLG compositor. No source text, paths or GPU handles
 //! are accepted from a project. The shader is compiled by Cargo's build script.
+use crate::decoder::Picture;
 use crate::gpu::{Gpu, HEIGHT, Surface, WIDTH};
+use std::sync::{Arc, Mutex};
 use windows::{
     Win32::{
         Foundation::{E_FAIL, E_INVALIDARG, E_POINTER, HANDLE, WAIT_OBJECT_0},
@@ -124,6 +126,72 @@ fn program(gpu: &Gpu) -> Result<ID3D11ComputeShader> {
 }
 
 type View = ID3D11ShaderResourceView;
+
+// One bounded set per live MFT. These are views of the decoder's own
+// texture ring, not copies or retained IMFSamples. The compositor fills
+// the ring. Its decoder can retire it during an output format change.
+#[derive(Default, Clone)]
+pub struct DecoderViews(Arc<Mutex<ViewRing>>);
+#[derive(Default)]
+struct ViewRing {
+    entries: Vec<PlaneViews>,
+    disabled: bool,
+}
+pub type Source = (Picture, Option<DecoderViews>);
+
+impl DecoderViews {
+    // Replies already in the channel and the current job's callback
+    // share this ring. Neither may refill it after a stream change.
+    pub fn invalidate(&self) {
+        let retired = {
+            let mut ring = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            ring.disabled = true;
+            std::mem::take(&mut ring.entries)
+        };
+        drop(retired);
+    }
+
+    fn direct(
+        &self,
+        gpu: &Gpu,
+        src: &ID3D11Texture2D,
+        headroom: impl FnOnce() -> Option<u64>,
+    ) -> Result<[View; 2]> {
+        // A decoder can recycle a texture with entirely different pixels.
+        // A hit saves the view creation only. Dispatch still binds this
+        // frame's pinned sample and fences it before returning the lease.
+        // Do not hold the lock across DXGI queries or view creation.
+        // The worker might be renegotiating on this same device.
+        let full = if let Ok(ring) = self.0.lock()
+            && !ring.disabled
+        {
+            if let Some(entry) = ring.entries.iter().find(|entry| &entry.image == src) {
+                return Ok(entry.planes.clone());
+            }
+            ring.entries.len() >= 10
+        } else {
+            return planes(gpu, src, 0);
+        };
+        // The Windows HEVC MFT cycles through nine single-slice images
+        // here. If we see churn or pressure, drop the entire set and use
+        // ephemeral views until the next decoder or format change.
+        if full || headroom().is_none_or(|n| n < 1024 << 20) {
+            self.invalidate();
+            return planes(gpu, src, 0);
+        }
+        let pair = planes(gpu, src, 0)?;
+        if let Ok(mut ring) = self.0.lock()
+            && !ring.disabled
+        {
+            ring.entries.push(PlaneViews {
+                image: src.clone(),
+                planes: pair.clone(),
+            });
+        }
+        Ok(pair)
+    }
+}
+
 fn planes(gpu: &Gpu, texture: &ID3D11Texture2D, slice: u32) -> Result<[View; 2]> {
     let make = |format| {
         let desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
@@ -151,7 +219,7 @@ fn planes(gpu: &Gpu, texture: &ID3D11Texture2D, slice: u32) -> Result<[View; 2]>
     ])
 }
 
-struct Temporary {
+struct PlaneViews {
     image: ID3D11Texture2D,
     planes: [View; 2],
 }
@@ -251,7 +319,7 @@ pub struct Compositor {
     event: Owned<HANDLE>,
     serial: u64,
     batch: Batch,
-    temporary: [Option<Temporary>; LANES],
+    temporary: [Option<PlaneViews>; LANES],
 }
 
 impl Compositor {
@@ -292,9 +360,9 @@ impl Compositor {
         &mut self,
         gpu: &Gpu,
         lane: usize,
-        src: &ID3D11Texture2D,
-        slice: u32,
+        ((src, slice), cache): &Source,
     ) -> Result<[View; 2]> {
+        let slice = *slice;
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe {
             src.GetDesc(&mut desc);
@@ -310,12 +378,23 @@ impl Compositor {
         )?;
         // Some drivers expose decode-only surfaces. Keep a single reusable
         // SRV-capable image per input in that case, without touching the CPU.
-        if desc.BindFlags & D3D11_BIND_SHADER_RESOURCE.0 as u32 != 0
-            && let Ok(pair) = planes(gpu, src, slice)
-        {
-            // Release any scratch from a previous decode-only stream.
-            self.temporary[lane] = None;
-            return Ok(pair);
+        if desc.BindFlags & D3D11_BIND_SHADER_RESOURCE.0 as u32 != 0 {
+            let direct = match cache {
+                Some(views)
+                    if desc.ArraySize == 1
+                        && desc.Width == WIDTH
+                        && desc.Height <= HEIGHT + 16
+                        && desc.BindFlags & D3D11_BIND_DECODER.0 as u32 != 0 =>
+                {
+                    views.direct(gpu, src, || gpu.local_headroom())
+                }
+                _ => planes(gpu, src, slice),
+            };
+            if let Ok(pair) = direct {
+                // Release any scratch from a previous decode-only stream.
+                self.temporary[lane] = None;
+                return Ok(pair);
+            }
         }
         desc.Width = WIDTH;
         desc.Height = HEIGHT;
@@ -326,7 +405,7 @@ impl Compositor {
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
         if self.temporary[lane].is_none() {
             let image = gpu.texture(&desc)?;
-            self.temporary[lane] = Some(Temporary {
+            self.temporary[lane] = Some(PlaneViews {
                 planes: planes(gpu, &image, 0)?,
                 image,
             });
@@ -349,7 +428,7 @@ impl Compositor {
     fn dispatch(
         &mut self,
         gpu: &Gpu,
-        inputs: &[(ID3D11Texture2D, u32)],
+        inputs: &[Source],
         layers: &[Layer],
         out: &mut Option<Surface>,
     ) -> Result<()> {
@@ -375,8 +454,7 @@ impl Compositor {
         let mut views: [Option<View>; LANES * 2] = Default::default();
         for (i, layer) in layers.iter().enumerate() {
             let lane = layer.0[60] as usize;
-            let (src, slice) = &inputs[lane];
-            let [y, uv] = self.prepare(gpu, lane, src, *slice)?;
+            let [y, uv] = self.prepare(gpu, lane, &inputs[lane])?;
             views[i] = Some(y);
             views[LANES + i] = Some(uv);
             words[i * DATA..(i + 1) * DATA].copy_from_slice(&layer.constants(desktop_css));
@@ -408,7 +486,7 @@ impl Compositor {
     pub fn queue(
         &mut self,
         gpu: &Gpu,
-        inputs: &[(ID3D11Texture2D, u32)],
+        inputs: &[Source],
         layers: &[Layer],
         out: &mut Option<Surface>,
     ) -> Result<()> {
@@ -473,7 +551,7 @@ impl Compositor {
     fn render(
         &mut self,
         gpu: &Gpu,
-        inputs: &[(ID3D11Texture2D, u32)],
+        inputs: &[Source],
         layers: &[Layer],
         out: &mut Option<Surface>,
     ) -> Result<()> {

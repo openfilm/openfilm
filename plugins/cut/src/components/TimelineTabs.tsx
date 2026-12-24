@@ -44,6 +44,7 @@ import { askChat, holdPart, partsSwapped, clearResourceDrag, dragPicture, factsO
 import { usePageInFront, usePartTabs, useT } from 'openfilm/studio/react';
 import { BrandLogo, CardButton, ConfirmDialog, ContextMenu, POPOVER_CHROME, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { ToolButton } from './Timeline';
+import { TimelineCopyDialog, type TimelineCopy } from './TimelineCopyDialog';
 import { filmOf, holdsTimeline } from '../lib/timeline-nesting';
 
 /** The words of where the chat's conversation is, by its kind (aimHeld, aimHeldHint, …). */
@@ -145,6 +146,8 @@ function MarkCard({ label, children, card }: { label: string; children: React.Re
  * order (River, 2026-12-02: "他们的位置怎么乱跑啊"). By the id of the project's own (main) timeline, which stays its own.
  */
 const groups = new Map<string, FilmTimeline[]>();
+/* A tab's menu can copy a different timeline than the one in front. Finish those editors' pending writes too. */
+const settleEditors = new Map<string, () => Promise<void>>();
 const groupsTold = new Set<() => void>();
 /** Closed tabs, shared by the project's views for this editor session. */
 const closedByGroup = new Map<string, ReadonlySet<string>>();
@@ -193,7 +196,7 @@ export interface Timelines {
 }
 
 /** The project's timelines for the editor. */
-export function useTimelines(projectId: string, onError: (message: string) => void): Timelines {
+export function useTimelines(projectId: string, onError: (message: string) => void, settle: () => Promise<void>): Timelines {
   const t = useT();
   /* the group's list, shared by its pages (keepGroup); null until this page's first read */
   const kept = React.useSyncExternalStore(subscribeGroups, () => {
@@ -206,6 +209,11 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState<FilmTimeline | null>(null);
+  const [copy, setCopy] = React.useState<TimelineCopy | null>(null);
+  React.useEffect(() => {
+    settleEditors.set(projectId, settle);
+    return () => { settleEditors.delete(projectId); };
+  }, [projectId, settle]);
   const [askAgain, setAskAgain] = React.useState(true);
   /* a tab dragged along the row (its folder), and where it would go (its place among the tabs) */
   const [dragging, setDragging] = React.useState<string | null>(null);
@@ -239,6 +247,17 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   const ids = list ? list.map((x) => x.id).join('\n') : null;
   /* said by the page in front only, once its list is read (a page kept behind, or one still reading, says nothing) */
   const inFront = usePageInFront(projectId);
+  React.useEffect(() => {
+    if (!inFront || !main) return;
+    const dropped = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.projectId !== projectId || !detail.targetId || detail.targetId === main.id) return;
+      const timeline = list?.find(item => item.folder === detail.folder);
+      if (timeline) setCopy({ timeline, targetId: detail.targetId });
+    };
+    window.addEventListener('openfilm:copy-timeline-to', dropped);
+    return () => window.removeEventListener('openfilm:copy-timeline-to', dropped);
+  }, [inFront, projectId, main, list]);
   React.useEffect(() => {
     if (!inFront || !main) return;
     const hidden = closedByGroup.get(main.id);
@@ -422,6 +441,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
       { id: 'new', label: t('plugin.cut.timelines.newItem'), onSelect: () => void make(null) },
       { id: 'rename', label: t('plugin.cut.timelines.rename'), onSelect: () => setRenaming(timeline.folder) },
       { id: 'duplicate', label: t('plugin.cut.timelines.duplicate'), onSelect: () => void make(timeline) },
+      { id: 'copy-to', label: t('plugin.cut.timelines.copyTo'), onSelect: () => setCopy({ timeline }) },
       { id: 'sep-close', separator: true },
       { id: 'close-right', label: t('plugin.cut.timelines.closeRight'), disabled: !right.length, onSelect: () => closeTabs(right, timeline) },
       { id: 'close-others', label: t('plugin.cut.timelines.closeOthers'), disabled: !others.length, onSelect: () => closeTabs(others, timeline) },
@@ -458,6 +478,8 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     setMenu({ x: box.left, y: box.bottom + 4, items: [
       { id: 'blank', label: t('plugin.cut.timelines.newBlank'), onSelect: () => void make(null) },
       { id: 'copy', label: t('plugin.cut.timelines.newCopy'), onSelect: () => void make(shown) },
+      { id: 'copy-to', label: t('plugin.cut.timelines.copyTo'), onSelect: () => setCopy({ timeline: shown }) },
+      { id: 'import', label: t('plugin.cut.timelines.importFrom'), onSelect: () => setCopy({}) },
       ...(hidden.length ? [{
         id: 'reopen', label: t('plugin.cut.timelines.reopen'),
         submenu: hidden.map((timeline) => ({ id: timeline.id, label: timelineLabel(t, timeline), onSelect: () => reopen(timeline) })),
@@ -474,6 +496,17 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
         </ToolButton>
       </span>
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
+      {copy && <TimelineCopyDialog request={copy} mainId={main.id} labelOf={timeline => timelineLabel(t, timeline)}
+        onCancel={() => setCopy(null)} onCopy={async (other, source, name) => {
+          await Promise.all(list.map(item => settleEditors.get(item.id)?.()));
+          const result = await filmApi.copyTimeline(copy.timeline ? other.id : main.id, copy.timeline ? main.id : other.id, source.folder, name);
+          setCopy(null);
+          if (copy.timeline) toast(t('plugin.cut.timelines.copiedTo').replace('{project}', other.name));
+          else {
+            setList(result.timelines);
+            if (result.made) void showProjectHere(result.made.id).catch(failed);
+          }
+        }} />}
       <ConfirmDialog open={deleting !== null} danger
         title={deleting ? t('plugin.cut.timelines.deleteTitle').replace('{name}', timelineLabel(t, deleting)) : ''}
         description={deleting ? [t('plugin.cut.timelines.deleteBody'), ...(() => {
@@ -542,6 +575,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
               setDragging(timeline.folder);
               e.dataTransfer.effectAllowed = 'copyMove';
               e.dataTransfer.setData('application/x-openfilm-timeline', timeline.folder);
+              e.dataTransfer.setData('application/x-openfilm-timeline-copy', JSON.stringify({ projectId, folder: timeline.folder }));
               const item = asItem(timeline);
               if (item) { setResourceDragData(e.dataTransfer, item); dragPicture(e); }
             }}

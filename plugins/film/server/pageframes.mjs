@@ -13,12 +13,13 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { availableParallelism, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { FilmPage, FrameError, launch } from '../lib/host.mjs';
 import { BrowserMemoryError, memoryError } from 'openfilm/kernel/browser-memory';
 import { FILM_FILE } from '../lib/film-doc.mjs';
 import { clipKind } from 'openfilm/kernel/media-kind';
 import { browserCopies, madeCopy } from 'openfilm/kernel/seekable';
+import { PreviewCopies } from './preview-copies.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
@@ -144,6 +145,7 @@ export function retryFilmFrames(root, base) {
  * @param {object[] | null} [overrides] @param {{ w: number, h: number } | null} [size] @param {boolean} [clear]
  */
 export async function pageFrame(root, base, rel, ms, width, overrides = null, size = null, clear = false) {
+  const queue = previews;
   clear &&= rel !== FILM_PAGE;
   const w = Math.max(32, Math.min(MAX_W, Math.round(width / 2) * 2 || 160));
   /* `rel` is the request's: a page of the project only, never one reached by `../` or a link out of the folder */
@@ -181,7 +183,11 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
   const made = (async () => {
     /* the film's footage this browser does not decode (ProRes; HEVC without a chip for it) gets a copy it plays first,
        served in its place (pages.mjs): drawn without one, the film shows nothing where it is */
-    if (rel === FILM_PAGE) await filmCopies(root, base, info);
+    if (rel === FILM_PAGE) {
+      queue.signal.throwIfAborted();
+      await filmCopies(queue, root, base, info, ms === FIRST_FRAME, w);
+      queue.signal.throwIfAborted();
+    }
     /* a page drawn with tweaks is one of its own: the page kept open for another clip of the same file has none */
     const drawn = tweaks ? `${version}:${createHash('sha256').update(tweaks).digest('hex').slice(0, 12)}` : version;
     const drawOnce = (/** @type {boolean} */ anew) => draw(pageUrl(base, rel), ms, w, drawn, base, tweaks ? overrides : null, laid ? size : null, clear, anew).catch((e) => {
@@ -233,27 +239,36 @@ async function stampOf(/** @type {string} */ root, /** @type {string[]} */ files
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 24);
 }
 
-/** @type {Map<string, {version:string, ready:Promise<void>}>} share preparation across the stage and strip. */
+let previews = new PreviewCopies();
+/** @type {Map<string, {version: string, ready: Promise<void>}>} */
 const copied = new Map();
 /**
- * The copies the film's footage needs to be drawn by this browser (seekable.mjs), made once for each version of
- * film.html (`info`); a footage file changed since gets its own when it is drawn next with a changed film.html.
- * @param {string} root @param {string} base @param {import('node:fs').Stats} info
+ * A card samples only the opening seconds. Its copies must not mark the rest of
+ * the film ready when a frame from later in the edit is requested.
+ * @param {PreviewCopies} queue @param {string} root @param {string} base
+ * @param {import('node:fs').Stats} info @param {boolean} first @param {number} width
  */
-async function filmCopies(root, base, info) {
+async function filmCopies(queue, root, base, info, first, width) {
   const version = `${info.mtimeMs}:${info.size}`;
-  const known = copied.get(root);
+  const key = first ? root + '\0first' : root;
+  const known = copied.get(key);
   if (known?.version === version) return known.ready;
-  const b = await started().catch(() => null);
-  if (!b) return;
-  // The first requests may all have been waiting on the same browser launch.
-  const pending = copied.get(root);
-  if (pending?.version === version) return pending.ready;
-  const ready = browserCopies(b, base, root, filmVideos(root, FILM_FILE)).then(() => {});
-  copied.set(root, { version, ready });
+  const ready = (async () => {
+    const files = filmVideos(root, FILM_FILE, first ? { renderRanges: [[0, Math.max(...FIRST_AT) + 0.001]] } : {});
+    for (const file of files) {
+      // One file per turn. The general batch copier can otherwise launch two
+      // FFmpeg workers per project before the browser's picture limit applies.
+      await queue.run(first && width <= POSTER_W, async signal => {
+        const b = await started();
+        signal.throwIfAborted();
+        await browserCopies(b, base, root, [file], { signal });
+      });
+    }
+  })();
+  copied.set(key, { version, ready });
   try { await ready; }
   catch (error) {
-    if (copied.get(root)?.ready === ready) copied.delete(root);
+    if (copied.get(key)?.ready === ready) copied.delete(key);
     throw error;
   }
 }
@@ -356,7 +371,10 @@ const pageUrl = (/** @type {string} */ base, /** @type {string} */ rel) => `${ba
 export async function closePageFrames() {
   for (const timer of warming.values()) clearTimeout(timer);
   warming.clear();
-  await closeBrowser();
+  const queue = previews;
+  copied.clear();
+  await Promise.all([queue.close(), closeBrowser()]);
+  if (previews === queue) previews = new PreviewCopies();
 }
 
 /** Close the browser (Studio is stopping, or nothing was drawn for a while). */
@@ -387,7 +405,7 @@ async function closeBrowser() {
   const b = browser;
   browser = null;
   open.clear();
-  if (b) await (await b).close().catch(() => {});
+  if (b) await b.then(opened => opened.close()).catch(() => {});
 }
 
 /**
@@ -454,15 +472,43 @@ async function clearShot(/** @type {FilmPage} */ page, /** @type {(page: FilmPag
   try { return await shot(page, { format: 'webp', quality: 80 }); } finally { await page.ground(false); }
 }
 
-/** The project's files a page and the pages in it loaded (as resource timing lists them), project relative. */
-async function loadedFiles(/** @type {FilmPage} */ page, /** @type {string} */ base) {
-  const prefix = new URL(base.endsWith('/') ? base : `${base}/`);
+/** Every address a page and the pages in it loaded (as resource timing lists them), the pages' own too. */
+async function loadedAddresses(/** @type {FilmPage} */ page) {
+  /** @type {Set<string>} */
   const urls = new Set();
   for (const frame of page.page.frames()) {
     urls.add(frame.url());
     const listed = await frame.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name)).catch(() => []);
     for (const u of listed) urls.add(u);
   }
+  return urls;
+}
+
+/**
+ * An address on the pages' server that is out of the film's folder (`base`), as a path from it (`../../assets/a.png`,
+ * from a timeline of the project around it): what one who made the film their own would not have. Null for one in
+ * the folder, another site's, or Studio's own (`__film/…`).
+ * @param {string} address @param {URL} prefix the folder's address, ending in `/`
+ */
+export function outOfFolder(address, prefix) {
+  let at;
+  try { at = new URL(address); } catch { return null; }
+  if (at.origin !== prefix.origin || at.pathname.startsWith(prefix.pathname)) return null;
+  let path;
+  try { path = decodeURIComponent(at.pathname); } catch { path = at.pathname; }
+  if (/(^|\/)__film\//.test(path)) return null;
+  let from = prefix.pathname;
+  try { from = decodeURIComponent(from); } catch { /* as it is */ }
+  return posix.relative(from, path) || null;
+}
+
+/** The project's files a page and the pages in it loaded (as resource timing lists them), project relative. */
+async function loadedFiles(/** @type {FilmPage} */ page, /** @type {string} */ base) {
+  return filesIn(await loadedAddresses(page), new URL(base.endsWith('/') ? base : `${base}/`));
+}
+
+/** Of `urls`, the files of the folder at `prefix` (its address, ending in `/`), folder relative. @param {Set<string>} urls @param {URL} prefix */
+function filesIn(urls, prefix) {
   const out = [];
   for (const u of urls) {
     let at;
@@ -620,12 +666,14 @@ export function loadMoments(spans, end) {
 /**
  * What a page loads as the film plays it (remix-check.mjs): opened anew, at `size` (its clip's) as its pictures are, and
  * drawn at loadMoments through the `spans` the film plays of it. `loaded`: the project's files it asked for and was
- * given; `missing`: those it asked for that are not there; `external`: the addresses it asked of other sites, without
- * their query (a signed one says nothing more of what it is); `partial`: drawn at fewer moments than asked, for the time
- * it took. A page that cannot be opened, or drawn at one of them, throws a PageFactsError with the files it missed.
+ * given; `missing`: those it asked for that are not there; `outside`: what it asked of the pages' server out of the
+ * film's folder (outOfFolder: a file of the project around a timeline, `../../assets/a.png`), there or not; `external`:
+ * the addresses it asked of other sites, without their query (a signed one says nothing more of what it is);
+ * `partial`: drawn at fewer moments than asked, for the time it took. A page that cannot be opened, or drawn at one of
+ * them, throws a PageFactsError with the files it missed.
  * @param {string} root @param {string} base @param {string} rel @param {[number, number | null][]} spans
  * @param {{ w: number, h: number } | null} [size]
- * @returns {Promise<{ loaded: string[], missing: string[], external: string[], partial: boolean }>}
+ * @returns {Promise<{ loaded: string[], missing: string[], outside: string[], external: string[], partial: boolean }>}
  */
 export async function pageLoads(root, base, rel, spans, size = null) {
   const file = inProject(root, rel);
@@ -646,7 +694,16 @@ export async function pageLoads(root, base, rel, spans, size = null) {
     return await withPage(pageUrl(base, rel), POSTER_W, `loads:${info.mtimeMs}:${info.size}`, size, async (page) => {
       /** @type {Set<string>} */ const loaded = new Set();
       /** @type {Set<string>} */ const missing = new Set();
+      /** @type {Set<string>} */ const outside = new Set();
+      /* what its frames say they loaded: the folder's files, and what was out of it */
+      const note = async () => {
+        const urls = await loadedAddresses(page);
+        for (const path of filesIn(urls, prefix)) loaded.add(path);
+        for (const u of urls) { const out = outOfFolder(u, prefix); if (out) outside.add(out); }
+      };
       const answered = (/** @type {import('playwright-core').Response} */ res) => {
+        const out = outOfFolder(res.url(), prefix);
+        if (out) { outside.add(out); return; }
         const path = own(res.url());
         if (path == null) return;
         if (res.status() === 404) missing.add(path);
@@ -658,24 +715,27 @@ export async function pageLoads(root, base, rel, spans, size = null) {
       try {
         /* what it loaded as it was opened, before anything here was listening: its frames say what they loaded, and
            the host what was not there */
-        for (const path of await loadedFiles(page, base)) loaded.add(path);
+        await note();
         const served = prefix.pathname.slice(1);
         for (const problem of /** @type {{ missingPath?: string }[]} */ (page.problems)) {
-          const path = problem.missingPath?.startsWith(served) ? problem.missingPath.slice(served.length) : null;
+          if (!problem.missingPath) continue;
+          const path = problem.missingPath.startsWith(served) ? problem.missingPath.slice(served.length) : null;
           if (path && !path.startsWith('__film/')) missing.add(path);
+          const out = path == null ? outOfFolder(new URL(`/${problem.missingPath}`, prefix).href, prefix) : null;
+          if (out) outside.add(out);
         }
         for (const t of loadMoments(spans, lengthOf(page))) {
           if (Date.now() - began > LOADS_MS) { partial = true; break; }
           await page.seek(t, { timeoutMs: FRAME_MS, preview: true });
           /* a page's frame let go as it goes on (a nested page past its clip) takes what it said with it: noted at each */
-          for (const path of await loadedFiles(page, base)) loaded.add(path);
+          await note();
         }
       } finally {
         page.page.off('response', answered);
       }
       for (const path of missing) loaded.delete(path);
       return {
-        loaded: [...loaded].filter((path) => !path.startsWith('.')).sort(), missing: [...missing].sort(),
+        loaded: [...loaded].filter((path) => !path.startsWith('.')).sort(), missing: [...missing].sort(), outside: [...outside].sort(),
         external: [...new Set([.../** @type {Set<string>} */ (page.externalRequests)].map(plain).filter(Boolean))].sort(), partial,
       };
     }, 'pictures', undefined, true);
@@ -719,11 +779,13 @@ const lengthOf = (/** @type {FilmPage} */ page) => {
  */
 function withPage(url, w, version, size, use, line = 'pictures', had, anew = false) {
   // A still of a timeline needs no mix. Keep its page separate from probes that read the sounds.
+  const signal = previews.signal;
   const pictureOnly = line === 'pictures' && new URL(url).pathname.endsWith('/' + FILM_PAGE);
   if (pictureOnly) version = 'picture:' + version;
   const key = keyOf(url, w, version, size);
   const once = async () => {
     const already = await had?.().catch(() => undefined);
+    signal.throwIfAborted();
     if (already !== undefined) return already;
     /* at its turn, so the page is in no one's use: let go, and opened again as its files are now */
     if (anew) forget(url, w, version, size);
@@ -844,7 +906,8 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
   const since = Date.now();
   const opening = (async () => {
     const page = await FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, pictureOnly, waitMs: 15_000, readyMs: FRAME_MS });
-    if (process.platform === 'win32' && url.endsWith(`/${FILM_PAGE}`)) {
+    // A card has no use for the decoders of neighbouring shots.
+    if ((pictureOnly || process.platform === 'win32') && url.endsWith(`/${FILM_PAGE}`)) {
       await page.page.evaluate(() => {
         const host = Reflect.get(window, 'filmHost');
         if (host) host.stillFrames = true;

@@ -3,7 +3,7 @@
  * editor adds — Studio's track kinds and badges, clip locations, volume in dB.
  */
 import { rowBadges, trackKind } from '../../server/track-layout.mjs';
-import { DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, clipKind, isPage, isStill, kindOf, soundRole } from '../../lib/film-doc.mjs';
+import { DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, clipAudio, clipKind, isPage, isStill, kindOf, soundRole } from '../../lib/film-doc.mjs';
 import type { FilmBox, FilmClip, FilmClipKind as FilmSrcKind, FilmDoc, FilmOverride, FilmTrack } from '../../lib/film-doc.d.mts';
 import { beforeMark } from '../../lib/text-scan.mjs';
 
@@ -64,7 +64,9 @@ export function filmTrackBadges(tracks: readonly ({ kind: string } | { clips: re
 /** A sound's role in the mix, from where it lives (generated sounds are filed by kind; anything else is a voice). */
 export type FilmAudioRole = 'voice' | 'sfx' | 'music';
 
-export function filmAudioRoleOf(src: string): FilmAudioRole {
+export function filmAudioRoleOf(src: string, attrs?: Record<string, string>): FilmAudioRole {
+  const role = attrs && clipAudio({ attrs }).role;
+  if (role && role !== 'footage') return role;
   return soundRole(src);
 }
 

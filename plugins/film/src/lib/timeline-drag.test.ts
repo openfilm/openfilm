@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDrag, dragLifted, editsForMoves, groupLaneShift, moveDestFor, moveEditMode, snapTargetsFor, textTrimCompanions, trimFence, type DropLane } from './timeline-drag.ts';
+import { applyDrag, dragLifted, editsForMoves, groupLaneShift, moveDestFor, moveEditMode, snapTargetsFor, textTrimCompanions, trimCompanions, trimFence, type DropLane } from './timeline-drag.ts';
 import type { TimelineBlock } from './timeline-layout.ts';
 
 /* Clips on one track do not overlap (SPEC): every gesture that writes a time keeps it that way. */
@@ -178,6 +178,23 @@ test('clips that touch and move together still touch where they land', () => {
   assert.deepEqual(out.moves, [{ id: 'b', startMs: 2510, endMs: 4500 }]);
 });
 
+test('a whole clip snaps from either edge within 12 screen pixels at any zoom, while trims keep their finer reach', () => {
+  const clip = { id: 'a', startMs: 2000, endMs: 4000 };
+  const target = { kind: 'edge' as const, ms: 6010 };
+  for (const scale of [0.025, 0.1, 0.5]) {
+    const gap = 12 / scale;
+    const head = applyDrag(clip, 'move', target.ms - clip.startMs + gap, [target], scale);
+    assert.equal(head.startMs, target.ms);
+    const tail = applyDrag(clip, 'move', target.ms - clip.endMs - gap, [target], scale);
+    assert.equal(tail.endMs, target.ms);
+    assert.equal(tail.startMs, target.ms - 2000);
+    assert.equal(applyDrag(clip, 'move', target.ms - clip.endMs - gap - 1, [target], scale).snappedTo, null);
+    assert.equal(applyDrag(clip, 'trim-end', target.ms - clip.endMs - 9 / scale, [target], scale).snappedTo, null);
+    assert.equal(applyDrag(clip, 'trim-end', target.ms - clip.endMs - 8 / scale, [target], scale).snappedTo, target);
+    assert.equal(applyDrag(clip, 'move', target.ms - clip.endMs - gap, [], scale).snappedTo, null);
+  }
+});
+
 test('an edge snapped onto a neighbor off the frame grid lands on it', () => {
   /* the tail onto a clip starting at 5010; the playhead sits there too (after a split) and wins the tie */
   const targets = snapTargetsFor([{ id: 'n', startMs: 5010, endMs: 9000 }], 'a', 5010);
@@ -232,4 +249,16 @@ test('a selected text\'s edge takes the other selected texts along, captions and
   assert.deepEqual(ids(textTrimCompanions('cue', ['title', 'cue'], blocks)), ['title']);
   assert.deepEqual(textTrimCompanions('title', ['cue'], blocks), [], 'the clip held is not in the selection: it is trimmed alone');
   assert.deepEqual(textTrimCompanions('page', ['title', 'cue', 'page'], blocks), [], 'a page held takes no text along');
+});
+
+test('a selected media edge takes media across tracks but leaves text alone', () => {
+  const blocks = [
+    { id: 'v', kind: 'video' }, { id: 's', kind: 'music' }, { id: 'bg', kind: 'mg' },
+    { id: 'title', kind: 'mg', words: 'Title' }, { id: 'cue', kind: 'caption' }, { id: 'other', kind: 'video' },
+  ] as TimelineBlock[];
+  const picked = ['v', 's', 'bg', 'title', 'cue'];
+  assert.deepEqual(trimCompanions('v', picked, blocks).map(b => b.id), ['s', 'bg']);
+  assert.deepEqual(trimCompanions('s', picked, blocks).map(b => b.id), ['v', 'bg']);
+  assert.deepEqual(trimCompanions('cue', picked, blocks).map(b => b.id), ['title']);
+  assert.deepEqual(trimCompanions('other', picked, blocks), []);
 });

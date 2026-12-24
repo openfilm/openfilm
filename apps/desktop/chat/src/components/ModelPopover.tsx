@@ -111,7 +111,7 @@ function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {
  * and `onPick` and `onPref` keep a change on it too; without them, the agent and options picked last.
  */
 export function ModelPopover({ placement = 'bottom', align = 'start', agent: conversationAgent, prefs: conversationPrefs, onPick, onPref, triggerClassName, isolated }: {
-  placement?: 'top' | 'bottom';
+  placement?: 'top' | 'bottom' | 'auto';
   align?: 'start' | 'end';
   triggerClassName?: string;
   agent?: LocalAgentId;

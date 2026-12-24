@@ -1,0 +1,224 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "deepl",
+  "description": "Translations by DeepL: the agent puts your subtitles, titles and scripts into other languages, and corrects or rewrites your text.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/deepl",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 156,
+      "icon": "plug",
+      "title": {
+        "en": "DeepL",
+        "zh-CN": "DeepL",
+        "ja": "DeepL",
+        "ko": "DeepL",
+        "es": "DeepL"
+      },
+      "summary": {
+        "en": "Translations by DeepL: the agent puts your subtitles, titles and scripts into other languages, and corrects or rewrites your text.",
+        "zh-CN": "用 DeepL 翻译：智能体把字幕、标题和稿子译成别的语言，也能帮你改正、润色文字。",
+        "ja": "DeepL で翻訳：字幕、タイトル、台本をほかの言語にし、文章の修正や言い換えもします。",
+        "ko": "DeepL로 번역: 자막, 제목, 대본을 다른 언어로 옮기고, 글을 고치거나 다듬습니다.",
+        "es": "Traducciones de DeepL: el agente pasa tus subtítulos, títulos y guiones a otros idiomas y corrige o reescribe tus textos."
+      },
+      "details": {
+        "en": "When to use it: you want DeepL's wording for a film in several languages. A free account translates 50,000 characters a month; paid plans add tone and your own glossaries.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Translate this film's subtitles into Japanese and Spanish, keep the timing\". The agent asks you before it changes anything in DeepL.",
+        "zh-CN": "什么时候用：你要做多语言版本，想用 DeepL 的译文。免费账号每个月能译 50,000 个字符，付费套餐还能选语气、用自己的术语表。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子的字幕译成日语和西班牙语，时间轴别动」。智能体改动 DeepL 里的东西前会先问你。",
+        "ja": "使うとき：複数の言語の動画に DeepL の訳を使いたいとき。無料アカウントは月 50,000 文字まで。有料プランでは口調や自分の用語集も使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の字幕を英語とスペイン語に訳して、タイミングはそのままで」。DeepL の中を変える前には確認されます。",
+        "ko": "언제: 여러 언어로 만드는 영상에 DeepL의 번역을 쓰고 싶을 때. 무료 계정은 한 달에 50,000자까지 번역하고, 유료 요금제는 말투와 나만의 용어집도 쓸 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 자막을 일본어와 스페인어로 번역해 줘, 타이밍은 그대로\". DeepL의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres las traducciones de DeepL para un vídeo en varios idiomas. Una cuenta gratuita traduce 50.000 caracteres al mes; los planes de pago añaden el tono y tus glosarios.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Traduce los subtítulos de este vídeo al japonés y al inglés sin tocar los tiempos». El agente te pregunta antes de cambiar algo en DeepL."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条片子的字幕译成日语和西班牙语，时间轴别动",
+            "does": "一句句翻译，原来的时间不变。"
+          },
+          {
+            "say": "把这段英文简介改得更地道",
+            "does": "改正语法，换成更自然的说法。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Translate this film's subtitles into Japanese and Spanish, keep the timing",
+            "does": "Translates line by line and leaves the timing as it is."
+          },
+          {
+            "say": "Make this English description read more naturally",
+            "does": "Corrects it and suggests a smoother wording."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画の字幕を英語とスペイン語に訳して、タイミングはそのままで",
+            "does": "一行ずつ訳し、タイミングは変えません。"
+          },
+          {
+            "say": "この英語の説明文をもっと自然にして",
+            "does": "文法を直し、自然な言い回しにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상 자막을 일본어와 스페인어로 번역해 줘, 타이밍은 그대로",
+            "does": "한 줄씩 번역하고 시간은 그대로 둡니다."
+          },
+          {
+            "say": "이 영어 설명을 더 자연스럽게 고쳐 줘",
+            "does": "문법을 고치고 더 매끄러운 표현으로 바꿉니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Traduce los subtítulos de este vídeo al japonés y al inglés sin tocar los tiempos",
+            "does": "Traduce línea a línea y deja los tiempos como están."
+          },
+          {
+            "say": "Haz que esta descripción en inglés suene más natural",
+            "does": "La corrige y propone una redacción más fluida."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "一句句译，时间不变。"
+            },
+            {
+              "icon": "pen",
+              "title": "改写",
+              "text": "改正语法，换个说法。"
+            },
+            {
+              "icon": "list",
+              "title": "术语表",
+              "text": "品牌名、专有名词译得一致。"
+            },
+            {
+              "icon": "copy",
+              "title": "多种语言",
+              "text": "一份稿子，几个版本。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "captions",
+              "title": "Subtitles",
+              "text": "Line by line, timing kept."
+            },
+            {
+              "icon": "pen",
+              "title": "Rewriting",
+              "text": "Corrected or put another way."
+            },
+            {
+              "icon": "list",
+              "title": "Glossaries",
+              "text": "Names and terms kept the same."
+            },
+            {
+              "icon": "copy",
+              "title": "Many languages",
+              "text": "One script, several versions."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "一行ずつ、タイミングはそのまま。"
+            },
+            {
+              "icon": "pen",
+              "title": "言い換え",
+              "text": "誤りを直し、別の言い方に。"
+            },
+            {
+              "icon": "list",
+              "title": "用語集",
+              "text": "名前や用語の訳をそろえる。"
+            },
+            {
+              "icon": "copy",
+              "title": "多言語",
+              "text": "ひとつの台本を何か国語にも。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "captions",
+              "title": "자막",
+              "text": "한 줄씩, 시간은 그대로."
+            },
+            {
+              "icon": "pen",
+              "title": "다듬기",
+              "text": "고치거나 다르게 말하기."
+            },
+            {
+              "icon": "list",
+              "title": "용어집",
+              "text": "이름과 용어를 똑같이."
+            },
+            {
+              "icon": "copy",
+              "title": "여러 언어",
+              "text": "대본 하나로 여러 버전."
+            }
+          ],
+          "es": [
+            {
+              "icon": "captions",
+              "title": "Subtítulos",
+              "text": "Línea a línea, con sus tiempos."
+            },
+            {
+              "icon": "pen",
+              "title": "Reescritura",
+              "text": "Corregido o dicho de otro modo."
+            },
+            {
+              "icon": "list",
+              "title": "Glosarios",
+              "text": "Nombres y términos iguales."
+            },
+            {
+              "icon": "copy",
+              "title": "Varios idiomas",
+              "text": "Un guion, varias versiones."
+            }
+          ]
+        }
+      },
+      "about": "translates text, subtitles and documents, corrects and rewrites writing, and uses the person's DeepL glossaries and style rules (DeepL's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who publish in more than one language",
+        "zh-CN": "要发多种语言版本的创作者",
+        "ja": "複数の言語で発信するクリエイター",
+        "ko": "여러 언어로 올리는 크리에이터",
+        "es": "Creadores que publican en varios idiomas"
+      },
+      "signIn": {
+        "scopes": [
+          "offline_access"
+        ],
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

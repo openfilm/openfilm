@@ -15,6 +15,12 @@
         "video": "Replace video"
       },
       "reveal": "Show in Assets",
+      "saveLibrary": "Save to Library",
+      "saveLibraryAdded": "Saved to Library ({place})",
+      "saveLibraryEmpty": "No library folders yet. Create one in Library first.",
+      "saveLibraryFailed": "Could not save to Library: {error}",
+      "saveLibraryLoading": "Loading library folders…",
+      "saveLibraryUnreadable": "Could not read library folders. Try again later.",
       "split": "Split grid",
       "splitAuto": "Find the grid",
       "splitAutoAbout": "Cut along the lines found in the picture",
@@ -712,7 +718,9 @@
       "fromBoard": "From the canvas",
       "mentionAdd": "Add a reference",
       "mentionPictures": "Pictures",
-      "mentionTitle": "Type @ to name what is in it",
+      "mentionTitle": "Search by name on the canvas",
+      "renamePicture": "Rename picture",
+      "pictureLimit": "This model or mode can’t take another picture.",
       "models": {
         "connect": "Connect",
         "mine": "Your services",
@@ -942,7 +950,7 @@
         "place": "Places"
       },
       "manage": "Manage subjects",
-      "mention": "@ a subject",
+      "mention": "@ a picture or subject",
       "noMatch": "No subject by that name",
       "title": "Subjects"
     },

@@ -20,7 +20,7 @@ export type ExportRequest = { range?: [number, number]; ranges?: [number, number
   /* `bitrate`: the picture's bits a second, held on the processor, in place of `quality` (a delivery's rate or size);
      `maxrate`: its peaks (a size's are held to its bitrate) */
   | (Framing & { kind: 'video'; codec: ExportVideoCodec; hdr?: 'hlg'; hardware?: boolean; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
-    clip?: string; scale?: number; preset?: string; sidecar?: 'srt' | 'vtt'; sidecarTracks?: 'visible'; loudness?: number;
+    clip?: string; scale?: number; preset?: string; sidecar?: 'srt' | 'vtt' | 'txt'; timecodes?: boolean; sidecarTracks?: 'visible'; loudness?: number;
     /** a cover of the film (`covers/<name>`) drawn as the first frame (h264 and hevc) */
     cover?: string })
   | (Framing & { kind: 'gif'; width: number; fps: number })
@@ -29,7 +29,7 @@ export type ExportRequest = { range?: [number, number]; ranges?: [number, number
   | (Framing & { kind: 'stills'; as?: 'files' | 'zip'; format: 'png' | 'jpg'; shortEdge: number; at?: number[] })
   | (Framing & { kind: 'poster'; format: 'png' | 'jpg'; shortEdge: number; at?: number })
   | { kind: 'subtitles'; format: 'srt' | 'vtt'; sidecarTracks?: 'visible' }
-  | { kind: 'subtitles'; format: 'txt'; sidecarTracks?: never }
+  | { kind: 'subtitles'; format: 'txt'; timecodes?: boolean; sidecarTracks?: never }
   | (Framing & { kind: 'slides'; format: 'pptx' | 'pdf'; shortEdge: number; at?: number[] })
   /* for an editing program: an XML and media folder; `media: 'link'` points at the sources where they are instead of cloning them */
   | { kind: 'nle'; format?: 'xml' | 'fcpxml' | 'otio' | 'jianying' | 'capcut'; fps: number; audio: 'clips' | 'stems'; media?: 'copy' | 'link';
@@ -63,6 +63,8 @@ export interface ExportJob {
   /** What the dialog called it ("YouTube", "ProRes 4444", "Full mix"…); empty for an export asked elsewhere. */
   label: string;
   kind: ExportRequest['kind'];
+  /** The queued timeline is fixed. Its source files are still read during export. */
+  timelineCaptured?: boolean;
   /** Use the requested format to explain a draft fallback, even when the job has no display label. */
   ask?: { kind: ExportRequest['kind']; format?: string };
   status: ExportJobStatus;
@@ -115,7 +117,7 @@ export interface ExportJob {
   /** A pooled renderer stopped on this NLE clip, optionally at a known instant on the individual render clock. */
   rendererClipFailure?: { clip: string; source: string; renderTime?: number };
   pageFrameFailure?: { clip: string; source: string; time: number };
-  unavailableMedia?: { clip: string; source: string; reason: 'location' | 'missing' | 'unreadable' | 'noAudio' | 'trimPastEnd' };
+  unavailableMedia?: { clip: string; source: string; reason: 'location' | 'missing' | 'unreadable' | 'noAudio' | 'trimPastEnd' | 'probeStart' | 'probeParse'; probeDetail?: string };
   /** The frames are drawn without a graphics chip (no driver that reaches it): the export is slow. */
   software?: boolean;
   /** Shared browser limit selected for an editing-project export. */

@@ -1,0 +1,226 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "box",
+  "description": "Your Box for the agent, through Box's own command line: finds footage, downloads it into the film, uploads the finished film and makes a link to it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/box",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 187,
+      "icon": "box",
+      "title": {
+        "en": "Box",
+        "zh-CN": "Box",
+        "ja": "Box",
+        "ko": "Box",
+        "es": "Box"
+      },
+      "summary": {
+        "en": "Your Box for the agent: finds footage there, downloads it into the film, uploads the finished film and makes a link to it.",
+        "zh-CN": "让智能体用你的 Box：在里面找素材，下载进片子，把成片传上去，开分享链接。",
+        "ja": "あなたの Box をエージェントが使います：素材を探して作品に取り込み、完成した動画をアップロードし、共有リンクを作ります。",
+        "ko": "에이전트가 내 Box를 씁니다: 자료를 찾아 작품으로 내려받고, 완성한 영상을 올리고, 공유 링크를 만듭니다.",
+        "es": "Tu Box para el agente: busca material, lo descarga a la película, sube la película terminada y crea un enlace."
+      },
+      "details": {
+        "en": "When to use it: your footage is in Box, or a finished film has to go there.\nHow: it uses Box's own command line on this computer (macOS, Windows or Linux). The first time, the agent offers to install it, and Box's sign-in page opens in your browser. After that, just ask, for example \"Find the beach clips in my Box and put the best one at the start\". It asks you before it deletes, replaces, moves or renames anything, makes a link or lets someone into a folder.\nTurned off: the agent no longer uses your Box. You stay signed in on this computer until you run box logout.",
+        "zh-CN": "什么时候用：素材存在 Box 里，或者成片要传到 Box。\n怎么用：它用的是 Box 官方的命令行，装在这台电脑上（macOS、Windows、Linux 都行）。第一次用，智能体会问你要不要装，然后在浏览器里打开 Box 的登录页。之后直接说就行，比如「在我的 Box 里找海边的素材，挑最好的一条放在开头」。删除、覆盖、移动、改名、开分享链接、让别人进文件夹之前，都会先问你。\n关掉后：智能体不再用你的 Box。这台电脑上还登录着，要退出就运行 box logout。",
+        "ja": "使うとき：素材が Box にあるとき、または完成した動画を Box に置くとき。\n使い方：Box 公式のコマンドラインをこのコンピュータで使います（macOS・Windows・Linux）。初回はエージェントがインストールしてよいか尋ね、ブラウザに Box のサインイン画面が開きます。あとは頼むだけです。例：「Box から海辺の素材を探して、いちばん良いものを冒頭に入れて」。削除・上書き・移動・名前の変更・共有リンクの作成・フォルダへの招待の前には、必ず確認します。\nオフにすると：エージェントはあなたの Box を使いません。このコンピュータではサインインしたままなので、終えるには box logout を実行してください。",
+        "ko": "언제: 자료가 Box에 있거나, 완성한 영상을 Box에 올려야 할 때.\n사용법: 이 컴퓨터에서 Box 공식 명령줄을 씁니다(macOS, Windows, Linux). 처음에는 에이전트가 설치해도 되는지 묻고, 브라우저에 Box 로그인 페이지가 열립니다. 그다음에는 바로 말하면 됩니다. 예: \"내 Box에서 해변 영상을 찾아 제일 좋은 걸 맨 앞에 넣어 줘\". 지우기, 덮어쓰기, 옮기기, 이름 바꾸기, 공유 링크 만들기, 폴더에 사람 초대하기 전에는 항상 묻습니다.\n끄면: 에이전트가 내 Box를 쓰지 않습니다. 이 컴퓨터에는 로그인된 채 남아 있으니, 로그아웃하려면 box logout을 실행하세요.",
+        "es": "Cuándo: tu material está en Box, o hay que dejar allí la película terminada.\nCómo: usa la línea de comandos oficial de Box en este ordenador (macOS, Windows o Linux). La primera vez el agente te pregunta si la instala, y se abre en tu navegador la página de inicio de sesión de Box. Después, pídelo sin más, por ejemplo «Busca en mi Box los clips de la playa y pon el mejor al principio». Te pregunta antes de borrar, reemplazar, mover o renombrar algo, crear un enlace o dar acceso a una carpeta.\nSi se desactiva: el agente deja de usar tu Box. La sesión sigue abierta en este ordenador hasta que ejecutes box logout."
+      },
+      "needs": {
+        "en": "Box's own command line (box), which the agent helps you install",
+        "zh-CN": "Box 官方的命令行 box，第一次用时智能体帮你装",
+        "ja": "Box 公式のコマンドライン box（初回にエージェントがインストールを手伝います）",
+        "ko": "Box 공식 명령줄 box(처음 쓸 때 에이전트가 설치를 도와줍니다)",
+        "es": "la línea de comandos oficial de Box (box); el agente te ayuda a instalarla"
+      },
+      "commandLine": "box",
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在我的 Box 里找海边的素材，挑最好的一条放在开头",
+            "does": "在 Box 里搜出海边的素材，把选中的下载到项目里，放在片子开头。"
+          },
+          {
+            "say": "把成片传到 Box 的「客户」文件夹，给我一个链接",
+            "does": "传上去，问你谁能打开这个链接，再把地址给你。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find the beach clips in my Box and put the best one at the start",
+            "does": "Searches your Box, downloads the clip into the project and places it at the start."
+          },
+          {
+            "say": "Upload the finished film to the Clients folder in Box and give me a link",
+            "does": "Uploads it, asks who may open the link, then gives you the address."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Box から海辺の素材を探して、いちばん良いものを冒頭に入れて",
+            "does": "Box を検索し、選んだ素材をプロジェクトにダウンロードして冒頭に置きます。"
+          },
+          {
+            "say": "完成した動画を Box の「クライアント」フォルダに入れて、リンクを作って",
+            "does": "アップロードし、リンクを開ける人を確認してから、アドレスを伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 Box에서 해변 영상을 찾아 제일 좋은 걸 맨 앞에 넣어 줘",
+            "does": "Box를 검색해 고른 영상을 프로젝트로 내려받고 맨 앞에 놓습니다."
+          },
+          {
+            "say": "완성한 영상을 Box의 「고객」 폴더에 올리고 링크를 만들어 줘",
+            "does": "올린 뒤 누가 링크를 열 수 있는지 묻고, 주소를 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca en mi Box los clips de la playa y pon el mejor al principio",
+            "does": "Busca en tu Box, descarga el clip al proyecto y lo coloca al principio."
+          },
+          {
+            "say": "Sube la película terminada a la carpeta Clientes de Box y dame un enlace",
+            "does": "La sube, te pregunta quién puede abrir el enlace y te da la dirección."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找素材",
+              "text": "按名字、按文件夹找，或者用你给的链接。"
+            },
+            {
+              "icon": "folder",
+              "title": "下载进项目",
+              "text": "下载好、检查过，直接能剪。"
+            },
+            {
+              "icon": "upload",
+              "title": "上传成片",
+              "text": "传到你说的文件夹，你同意才会覆盖旧的。"
+            },
+            {
+              "icon": "share",
+              "title": "开分享链接",
+              "text": "谁能打开、哪天失效，都由你定。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Finds footage",
+              "text": "By name, by folder, or from a link you give."
+            },
+            {
+              "icon": "folder",
+              "title": "Into your project",
+              "text": "Downloaded and checked, ready to cut."
+            },
+            {
+              "icon": "upload",
+              "title": "Films go up",
+              "text": "To the folder you name; an old version is replaced only if you say so."
+            },
+            {
+              "icon": "share",
+              "title": "Links your way",
+              "text": "You choose who can open one, and until when."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "素材を探す",
+              "text": "名前やフォルダ、または渡したリンクから。"
+            },
+            {
+              "icon": "folder",
+              "title": "プロジェクトへ",
+              "text": "ダウンロードして確認し、すぐ編集できます。"
+            },
+            {
+              "icon": "upload",
+              "title": "完成した動画を置く",
+              "text": "指定のフォルダへ。古い版の上書きは、あなたが OK したときだけ。"
+            },
+            {
+              "icon": "share",
+              "title": "共有リンク",
+              "text": "開ける人も期限も、あなたが決めます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "자료 찾기",
+              "text": "이름, 폴더, 또는 건네준 링크로."
+            },
+            {
+              "icon": "folder",
+              "title": "프로젝트로",
+              "text": "내려받아 확인한 뒤 바로 편집할 수 있습니다."
+            },
+            {
+              "icon": "upload",
+              "title": "완성본 올리기",
+              "text": "말한 폴더에 올리고, 예전 파일은 승인해야 바꿉니다."
+            },
+            {
+              "icon": "share",
+              "title": "공유 링크",
+              "text": "누가 열 수 있고 언제 끝날지 직접 정합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca material",
+              "text": "Por nombre, por carpeta o desde un enlace tuyo."
+            },
+            {
+              "icon": "folder",
+              "title": "A tu proyecto",
+              "text": "Descargado y comprobado, listo para montar."
+            },
+            {
+              "icon": "upload",
+              "title": "Sube la película",
+              "text": "A la carpeta que digas; solo reemplaza la anterior si aceptas."
+            },
+            {
+              "icon": "share",
+              "title": "Enlaces a tu manera",
+              "text": "Tú decides quién lo abre y hasta cuándo."
+            }
+          ]
+        }
+      },
+      "about": "teaches the agent Box's own command line (box): finds, downloads and uploads files in the person's Box and makes links; asks before it deletes, replaces, moves or shares",
+      "category": "material",
+      "difficulty": 2,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone whose footage is in Box",
+        "zh-CN": "素材放在 Box 里的人",
+        "ja": "素材を Box に置いている人",
+        "ko": "자료를 Box에 두는 사람",
+        "es": "Quien guarda su material en Box"
+      },
+      "on": false
+    }
+  }
+}

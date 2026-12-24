@@ -158,7 +158,7 @@ function placeStageFill(c, canvas, sw, sh) {
     const value = css.getPropertyValue(key);
     if (canvas.style.getPropertyValue(key) !== value) canvas.style.setProperty(key, value);
   }
-  canvas.style.visibility = c.shown && c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
+  canvas.style.visibility = c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
   if (canvas.nextElementSibling !== c.el) c.el.before(canvas);
 }
 

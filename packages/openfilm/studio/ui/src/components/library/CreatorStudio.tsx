@@ -1,7 +1,7 @@
 /**
- * 创作者中心: the person's own place for what they publish, apart from their public profile, as YouTube Studio, TikTok
- * Studio, Bilibili's 创作中心 and Douyin's 创作者中心 are. A side of its own at the left: who they are at its top (their
- * picture beside their name and @name: the way to their public page), Publish as one wide button under it (each kind
+ * 创作者中心: the person's own place for what they publish, apart from their public
+ * profile. A side of its own at the left: who they are at its top (their picture beside their name and @name: the way
+ * to their public page), Publish as one wide button under it (each kind
  * of work in its menu), then its sections, the works' with how many: the dashboard, the works (作品管理,
  * library/MyWorks), the collections of their films (library/FilmCollections), the comments on them, the followers,
  * the guide. Each section a column at the right, its name large
@@ -13,6 +13,7 @@
  * followers and the guides at the right. One with nothing yet says what will be there and the next thing to do. There
  * is no chart: the Community keeps totals, not days.
  */
+import { reviewNote } from '@/lib/community-review';
 import React from 'react';
 import { ArrowUpRight, BookOpen, ChevronRight, FileText, LayoutDashboard, Link2, ListVideo, Loader2, Search, SquareLibrary, UserRound, Users } from 'lucide-react';
 import { ReplyIcon, type IconComponent } from '../ReplyIcon';
@@ -27,7 +28,7 @@ import { MenuSelect } from '../MenuSelect';
 import { ago } from './CommunitySocial';
 import { Card, CommentThreads, Metrics, answered, compact, useCommentsOn } from './StudioParts';
 import { Toast, useToast } from '../Toast';
-import { FirstWork, TONE, kindOf, readDrafts, stoppedOf, useGets, useMyWorks, versioned, type WorkLook } from './MyWorks';
+import { FirstWork, TONE, awaitingReview, kindOf, readDrafts, stoppedOf, useGets, useMyWorks, versioned, type WorkLook } from './MyWorks';
 import { GUIDE_KINDS } from './PublishGuide';
 import styles from './CreatorStudio.module.css';
 
@@ -165,12 +166,12 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
 
   const likes = live.reduce((n, w) => n + counts(w).likes, 0);
   const comments = live.reduce((n, w) => n + counts(w).comments, 0);
-  const inReview = works.filter((w) => w.state === 'reviewing' || w.state === 'uploading').length;
+  const inReview = works.filter(awaitingReview).length;
   /* what needs the person first: an upload that stopped, changes asked for, then reviews under way (the longest
      waiting first), then drafts */
   const stopped = works.filter(stoppedOf);
   const asked = works.filter((w) => !stopped.includes(w) && (w.state === 'changes' || w.pending === 'changes'));
-  const waiting = works.filter((w) => !stopped.includes(w) && !asked.includes(w) && (w.state === 'reviewing' || w.state === 'uploading' || w.pending === 'reviewing' || w.pending === 'uploading'))
+  const waiting = works.filter((w) => !stopped.includes(w) && !asked.includes(w) && awaitingReview(w))
     .sort((a, b) => ((a.versions[0]?.at ?? a.at) < (b.versions[0]?.at ?? b.at) ? -1 : 1));
   const todo: Array<{ key: string; row: React.ReactNode; title: string }> = [
     ...stopped.map((w) => {
@@ -193,7 +194,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
         row: (
           <button type="button" onClick={() => openWork(w)} data-studio-todo={w.key}>
             <span className={styles.thumb}>{l.cover}</span>
-            <span className={styles.todoWords}><b>{l.title}</b><small className={styles.todoWhy}>{w.note || w.versions[0]?.note || t('works.changesNone')}</small></span>
+            <span className={styles.todoWords}><b>{l.title}</b><small className={styles.todoWhy}>{reviewNote(w.note || w.versions[0]?.note, t).summary}</small></span>
             <span className={styles.todoGo}>{t('works.fix')}</span>
           </button>
         ),
@@ -363,7 +364,7 @@ function Tabs<K extends string>({ tabs, at, onAt, label, data }: { tabs: Readonl
 }
 
 /**
- * Comments, as YouTube Studio's: everything said on the person's live works, the newest first; All, those not
+ * Comments: everything said on the person's live works, the newest first; All, those not
  * answered yet (someone else's with no reply of theirs: what is waiting for them), or those they answered; found by its
  * words or who said it; one work or all. Each a thread (StudioParts), answered here.
  */

@@ -26,6 +26,8 @@ function filmFrame(contents, frame, folder) {
     /^(?:(?:timelines|parts)\/[^/]+\/)?film\.html$/.test(url.pathname.slice(root.pathname.length));
 }
 
+// IPC carries global source ordinals. Only hevc-native can map them to
+// the verified page's 0..4095 ordinals for the Windows decoder.
 function checkedTracks(tracks, folder, maxRefs) {
   if (!Array.isArray(tracks) || !tracks.length || tracks.length > 6) return null;
   const root = new URL(folder);
@@ -35,9 +37,9 @@ function checkedTracks(tracks, folder, maxRefs) {
     if (typeof of !== 'string' || of.length > 4096 || !of.startsWith(root.pathname) ||
         !/\.(mov|mp4|m4v)$/i.test(of) || /%2f|%5c|%00/i.test(of) ||
         typeof identity !== 'string' || !/^[a-f0-9]{64}$/.test(identity) ||
-        !Number.isInteger(index) || index < 0 || index >= 4096 ||
+        !Number.isInteger(index) || index < 0 || index >= 65536 ||
         !Array.isArray(refs) || refs.length > maxRefs || new Set(refs).size !== refs.length) return null;
-    for (const ref of refs) if (!Number.isInteger(ref) || ref < 0 || ref >= 4096 || ref === index) return null;
+    for (const ref of refs) if (!Number.isInteger(ref) || ref < 0 || ref >= 65536 || ref === index) return null;
     const media = new URL(of, root);
     if (media.origin !== root.origin || media.pathname !== of) return null;
     result.push({ of, identity, index, refs });
@@ -127,9 +129,10 @@ export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview
         if (controller.signal.aborted || sessions.get(frame) !== session || !live(contents, frame, session.url)) return false;
         if (result === 'pressure') return msg.scene && !msg.stream && tracks[0].refs.length ? 'pressure' : false;
         return true;
-      } catch (err) {
-        if (controller.signal.aborted || msg.scene || msg.stream) return false;
-        throw err;
+      } catch {
+        // The engine has stopped its helper. The page draws without it, and
+        // decides when to ask this session again.
+        return false;
       } finally {
         if (session.active?.controller === controller) session.active = null;
       }

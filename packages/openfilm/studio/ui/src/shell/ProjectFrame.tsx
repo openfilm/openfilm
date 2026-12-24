@@ -15,11 +15,13 @@
  */
 import * as React from 'react';
 import { api, PROXY_PREFS_EVENT, projectEvents, type MediaMade, type MissingMedia } from '@/api';
+import { renameProjectError } from '@/lib/rename-error';
 import { useT } from '@/i18n';
 import { batchMap } from '@/lib/batch-map';
 import { decodes, type PlayCheck } from '@/lib/decodes';
 import { studioHost, type StudioCommand } from '@/lib/host';
-import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
+import { claimantOf, linkOfCommand, parseLink, routeLink } from '@/lib/links';
+import { setAppMode, useChatHere } from '@/lib/app-mode';
 import { commandOfOwn, exampleFolder, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
 import { holdMediaQueue, mediaFetch } from '@/lib/media-queue';
@@ -48,6 +50,16 @@ import { useProjectRead } from './project-read';
 import { useWindowProject } from '@/lib/workbench-start';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, EditorPending, InPanesPlace, useWorkbenchShown } from './workbenches';
+
+const isPreviewPaused = () => document.documentElement.hasAttribute('data-openfilm-preview-paused');
+function watchPreviewPause(changed: () => void) {
+  window.addEventListener('openfilm:preview-paused', changed);
+  window.addEventListener('openfilm:preview-resumed', changed);
+  return () => {
+    window.removeEventListener('openfilm:preview-paused', changed);
+    window.removeEventListener('openfilm:preview-resumed', changed);
+  };
+}
 
 /* the app's commands go to the frame in front (lib/page-front via lib/host-commands) */
 
@@ -96,9 +108,12 @@ export function useProjectFrame(projectId: string, front = true) {
   const failedAt = React.useRef(new Map<string, number>());
   /* `sources`: the film's files, asked for first (the timeline waits on them to draw a clip's length and sound); the
      project's other files behind everything else */
+  const previewPaused = React.useSyncExternalStore(watchPreviewPause, isPreviewPaused);
   const probeMedia = React.useCallback((sources: readonly string[]) => {
     const first = new Set(sources.map((src) => src.split(/[?#]/)[0]));
     for (const { path, page, version } of mediaProbeTargets(rawListing, sources, filesTick)) {
+      // Probing an HTML clip runs the page. Static media metadata is still useful for editing.
+      if (page && previewPaused) continue;
       const key = `${path}@${version}`;
       const priority = first.has(path) ? 'visible' : 'background';
       if (failedAt.current.get(key) === filesTick) continue;
@@ -130,7 +145,7 @@ export function useProjectFrame(projectId: string, front = true) {
           factsIn.set(path, facts);
         }, () => {});
     }
-  }, [rawListing, filesTick, projectId, factsIn]);
+  }, [rawListing, filesTick, projectId, factsIn, previewPaused]);
   React.useEffect(() => { probeMedia([]); }, [probeMedia]);
 
   /*
@@ -193,6 +208,8 @@ export function useProjectFrame(projectId: string, front = true) {
       poster: (f) => (usesStudioPoster(f) ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
       still: (f) => (macHeic(f.path) ? `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}?v=${Math.round(f.mtimeMs)}` : undefined),
       wave: (f) => media('wave', f.path, Math.round(f.mtimeMs)),
+      frame: (f, ms, width) => `${media('frame', f.path, Math.round(f.mtimeMs))}&ms=${Math.round(ms)}&w=${width}`,
+      probe: (f) => media('probe', f.path, Math.round(f.mtimeMs)),
       pagePoster: (f) => media('poster', f.path, `${Math.round(f.mtimeMs)}.${filesTick}`),
       pageSurface: (f) => `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}`,
     };
@@ -210,6 +227,9 @@ export function useProjectFrame(projectId: string, front = true) {
     let before: Record<string, MediaProxy> | null = null;
     const undecoded = new Set<string>();
     const listed = rawListing.files.filter(({ kind }) => kind === 'video');
+    const paths = new Set(listed.map(file => file.path));
+    const focusSources = new Map<string, string>();
+    let published: string | null = null;
     let follow: string | true = true;
     let busy = false, again = false, rescan = false, failures = 0;
     const reported = new Set<string>();
@@ -228,9 +248,20 @@ export function useProjectFrame(projectId: string, front = true) {
         if (!listedPath) try { path = decodeURIComponent(path); } catch { /* as written */ }
         if (listedPath || path) undecoded.add(listedPath ?? path);
       }
+      const focus = navigation.current.front ? wiringStore.get()?.proxyFocus?.().flatMap(([src, at]) => {
+        const path = src.replace(/^(?:\.\/)+/, '');
+        // Remember the film-relative name too. Its page resolves paths relative
+        // to film.html, which need not live in the project root.
+        const local = path.replace(/^(?:\.\.\/)+/, '');
+        const match = paths.has(path) ? path : paths.has(local) ? local : listed.find(file => srcHitsAsset(src, file.path))?.path;
+        if (!match) return [];
+        focusSources.set(match, src);
+        return [[match, at]];
+      }) ?? null : undefined;
       const answer = await fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded: [...undecoded], follow }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded: [...undecoded], follow, focus }),
       }).then((r) => r.ok ? r.json() : null).catch(() => null) as {
+        windows?: { path: string; from: number; to: number }[];
         states?: Record<string, MediaProxy>; checks?: Record<string, PlayCheck>; follow?: string; more?: boolean; playing?: boolean;
       } | null;
       if (!alive) return;
@@ -242,6 +273,13 @@ export function useProjectFrame(projectId: string, front = true) {
       }
       failures = 0;
       follow = answer.follow ?? true;
+      const windows = (answer.windows ?? []).map(w => ({ ...w, path: focusSources.get(w.path) ?? w.path }));
+      const key = JSON.stringify(windows);
+      const wiring = navigation.current.front && wiringStore.get();
+      if (wiring && wiring.proxyWindows && published !== key) {
+        wiring.proxyWindows(windows);
+        published = key;
+      }
       undecoded.clear();
       const states = answer.states ?? {};
       const entries = Object.entries(states);
@@ -277,7 +315,9 @@ export function useProjectFrame(projectId: string, front = true) {
     () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made, rawListing.assets ?? 'assets') : null),
     [rawListing, facts, proxies],
   );
-  React.useEffect(() => { if (listing) warmProjectMedia(projectId, listing, mediaSources); }, [projectId, listing, mediaSources]);
+  React.useEffect(() => {
+    if (listing && !previewPaused) warmProjectMedia(projectId, listing, mediaSources, isPreviewPaused);
+  }, [projectId, listing, mediaSources, previewPaused]);
   /* how the project's media was made (studio/server/media-made.mjs), by path: read with the files, and again when a
      run of `get` has put what it landed on record. A file pointed at for the agent says it too */
   const [mediaMade, setMediaMade] = React.useState<Record<string, MediaMade>>({});
@@ -410,9 +450,18 @@ export function useProjectFrame(projectId: string, front = true) {
   const onNewFolder = React.useCallback(async (path: string) => mediaResult(await fetch(`${projectApi}/folders`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }),
   })), [projectApi]);
+  /** Shown in the system's file manager ('': the project's own folder). */
   const reveal = React.useCallback((path: string, original?: boolean) => {
     void fetch(`${projectApi}/reveal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, ...(original ? { original } : {}) }) });
   }, [projectApi]);
+  /* the project under another name, from its own panel: its title and its folder follow; why not is said */
+  const renameProject = React.useCallback(async (name: string): Promise<boolean> => {
+    try {
+      const project = await api.rename(projectId, name);
+      setLoaded((l) => (l ? { ...l, project } : l));
+      return true;
+    } catch (e) { toast.showError(renameProjectError(e, name, t)); return false; }
+  }, [projectId, setLoaded, toast, t]);
   /* a file of the project the library does not list (an export kept outside assets/), as a link to it asks: opened
      by the server in the app the system plays it with, or shown in the file manager; said when it is gone (#540) */
   const openUnlisted = React.useCallback((path: string) => {
@@ -456,9 +505,26 @@ export function useProjectFrame(projectId: string, front = true) {
      workbench on shows is pointed out in the library ── */
   /* what each workbench's plugin says it shows (its manifest's `opens`): a link opens a workbench not in the page yet */
   const plugins = usePlugins();
+  const chatBench = useChatHere();
   React.useEffect(() => {
-    declareOpens(plugins.flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
-  }, [plugins]);
+    declareOpens([...plugins, ...(chatBench ? [chatBench] : [])].flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
+  }, [plugins, chatBench]);
+  /* in Chat (lib/app-mode) the conversation is beside the film, always: both are there as the person comes to it, a
+     chat folded or an editor put away in Studio */
+  const chatPanel = layout.chat;
+  const chatFolded = chatPanel != null && !chatPanel.open;
+  const toChat = React.useRef(() => {});
+  toChat.current = () => { setHideEditor(false); if (chatFolded) chatPanel.toggle(); };
+  const chatThere = chatPanel != null;
+  React.useEffect(() => { if (front && shown.inChat && chatThere) toChat.current(); }, [front, shown.inChat, chatThere]);
+  /* a link to what only an editor shows (the canvas's), opened in Chat: Studio, and there */
+  const inStudio = React.useRef<{ link: string; fromApp: boolean } | null>(null);
+  React.useEffect(() => {
+    const asked = inStudio.current;
+    if (shown.inChat || !asked) return;
+    inStudio.current = null;
+    openLink.current(asked.link, asked.fromApp);
+  }, [shown.inChat]);
   /* `fromApp`: the app's chat asked (every page of the project is asked: each shows what is shown in it, lib/workbench-windows),
      else something of the page's own */
   const openLink = React.useRef<(link: string, fromApp?: boolean) => void>(() => {});
@@ -470,6 +536,11 @@ export function useProjectFrame(projectId: string, front = true) {
     const rank = (name: string) => (name === nowShown ? 0 : name === showing ? 1 : 2);
     const route = routeLink(link, [...claims].sort(([a], [b]) => rank(a) - rank(b)), shown.workModes);
     if (!route) return;
+    if (shown.inChat && 'file' in route && claimantOf(route.file, claims, shown.studioModes)) {
+      inStudio.current = { link, fromApp };
+      setAppMode('studio');
+      return;
+    }
     /* an editor's own window shows what its workbench shows, and in front; the rest is the main window's (the files, the
        other workbenches), where one of its own links goes. The main window leaves what is shown in such a window to it */
     const own = ownWindow();
@@ -614,7 +685,7 @@ export function useProjectFrame(projectId: string, front = true) {
     loaded, setLoaded, failure: read.failure, slowRead: read.slow, stuckRead: read.stuck, readAgain: read.readAgain, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
     filesTick, rawListing, facts, pageFailures, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick, folder, mediaSources, listing,
     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
-    projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
+    projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal, renameProject,
     projectSidebar,
     ...shown,
     ...layout,

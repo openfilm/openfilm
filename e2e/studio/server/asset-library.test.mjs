@@ -510,3 +510,59 @@ test('the asset library can have a place of its own, which a new projects folder
     assert.equal(back.locations.saved.followsProjects, true);
     assert.equal(await readFile(join(projects, 'Saved', 'logo.svg'), 'utf8').then((svg) => svg.includes('teal')), true);
   }, { followProjects: true }));
+
+test('a library that is not where it was is used where it is once pointed at, or an empty one begun; the old one is never touched', async () =>
+  fixture(async ({ call, scratch }) => {
+    await call('locations/saved', 'PUT', { path: join(scratch, 'Drive') });
+    const there = join(scratch, 'Drive', 'Saved');
+    const { project } = await call('projects', 'POST', { name: 'Film' });
+    const { taken } = await call(`projects/${project.id}/library/add`, 'POST', { path: 'saved/logo.svg', mode: 'link' });
+    const inFilm = () => readFile(join(project.path, taken.path), 'utf8').then((svg) => svg.includes('teal'), () => false);
+    await call('saved/wall');
+    assert.equal(await inFilm(), true);
+    /* while it is there it is moved, not replaced */
+    await call('locations/saved', 'PUT', { path: join(scratch, 'Elsewhere'), lost: 'fresh' }, 409);
+
+    /* its disk away: said, and nothing is made in its place */
+    await rename(join(scratch, 'Drive'), join(scratch, 'Drive 1'));
+    await call('saved/wall', 'GET', undefined, 409);
+    await assert.rejects(lstat(there), { code: 'ENOENT' });
+    assert.equal(await inFilm(), false);
+    /* a folder that is no library is not taken for it */
+    await mkdir(join(scratch, 'Photos'));
+    await call('locations/saved', 'PUT', { path: join(scratch, 'Photos'), lost: 'find' }, 404);
+    await call('saved/wall', 'GET', undefined, 409);
+    /* the disk under its new name, pointed at from outside or at the library itself */
+    const found = await call('locations/saved', 'PUT', { path: join(scratch, 'Drive 1'), lost: 'find' });
+    assert.equal(found.locations.saved.path, join(scratch, 'Drive 1', 'Saved'));
+    assert.equal(found.savedMove, null);
+    assert.deepEqual((await call('saved/wall')).files.map((file) => file.path), ['saved/logo.svg']);
+    assert.equal(await inFilm(), true);
+    /* moved by hand, under a name of its own */
+    await rename(join(scratch, 'Drive 1', 'Saved'), join(scratch, 'My media'));
+    assert.equal((await call('locations/saved', 'PUT', { path: join(scratch, 'My media'), lost: 'find' })).locations.saved.path, join(scratch, 'My media'));
+    assert.deepEqual((await call('saved/wall')).files.map((file) => file.path), ['saved/logo.svg']);
+
+    /* gone for good: an empty one begun, what was in the folder left alone; the old one comes back as it was */
+    await rename(join(scratch, 'My media'), join(scratch, 'Old disk'));
+    await writeFile(join(scratch, 'Photos', 'mine.jpg'), 'mine');
+    const fresh = await call('locations/saved', 'PUT', { path: join(scratch, 'Photos'), lost: 'fresh' });
+    assert.equal(fresh.locations.saved.path, join(scratch, 'Photos', 'Saved'));
+    assert.deepEqual((await call('saved/wall')).files, []);
+    assert.equal(await readFile(join(scratch, 'Photos', 'mine.jpg'), 'utf8'), 'mine');
+    assert.equal(await readFile(join(scratch, 'Old disk', 'logo.svg'), 'utf8').then((svg) => svg.includes('teal')), true);
+  }, { followProjects: true }));
+
+test('of several brought in at once, one that can not come is answered for by its name and keeps none of the rest out', async () =>
+  fixture(async ({ call, scratch, saved }) => {
+    await writeFile(join(scratch, 'one.txt'), 'one');
+    await writeFile(join(scratch, 'two.txt'), 'two');
+    const paths = [join(scratch, 'one.txt'), join(scratch, 'gone.txt'), join(scratch, 'two.txt')];
+    const { landed, failed } = await call('saved/files/bring', 'POST', { into: 'saved', paths, each: true });
+    assert.deepEqual(landed, ['saved/one.txt', 'saved/two.txt']);
+    assert.deepEqual(failed.map(({ name }) => name), ['gone.txt']);
+    assert.match(failed[0].error, /^ENOENT/);
+    assert.deepEqual((await readdir(saved)).filter((name) => name.endsWith('.txt')).sort(), ['one.txt', 'two.txt']);
+    /* not asked for each, the first that can not come is the answer */
+    await call('saved/files/bring', 'POST', { into: 'saved', paths: [paths[1]] }, 500);
+  }));

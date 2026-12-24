@@ -1,5 +1,5 @@
-/* replying to a post where it is shown (ReplyDialog.tsx), as X's reply window: near the top, the post over the words; on
-   the Community page's own colour, the page under it lightened (darkened in the light look), as X's */
+/* replying to a post where it is shown (ReplyDialog.tsx), a window near the top, the post over the words; on
+   the Community page's own colour, the page under it lightened (darkened in the light look) */
 .back { position: fixed; inset: 0; z-index: 10050; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: max(24px, 7vh) 24px 24px; background: var(--dialog-shade); animation: fade .14s ease-out; }
 @keyframes fade { from { opacity: 0; } }
 .box { display: flex; flex-direction: column; width: 600px; max-width: 100%; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); }
@@ -44,7 +44,7 @@
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* written to, and leaving: throw the words away, or back to them, over the window (as X asks) */
+/* written to, and leaving: throw the words away, or back to them, over the window */
 .askBack { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; padding: 24px; background: var(--dialog-shade); animation: fade .12s ease-out; }
 .ask { display: flex; flex-direction: column; width: 320px; max-width: 100%; padding: 28px 28px 24px; border: 1px solid var(--dialog-line); border-radius: 16px; background: var(--dialog-bg); box-shadow: var(--dialog-shadow); }
 .ask h3 { margin: 0; color: var(--text); font-size: 20px; font-weight: 800; line-height: 1.3; }

@@ -132,8 +132,9 @@ test('every agent is given one catalogue: by uid, OpenFilm\'s own first, then th
   const w = world();
   mkdirSync(w.openfilmHome, { recursive: true });
   const { skills } = await skillCatalogueFor({ cwd: w.project, mine: join(w.openfilmHome, 'skills'), prefsHome: w.openfilmHome });
-  assert.deepEqual(skills.map((s) => s.name), ['openfilm/film', 'openfilm/media', 'openfilm/cut', 'openfilm/canvas', 'project/brand', 'local/lyric-pv', 'openfilm/replicate']);
+  assert.deepEqual(skills.map((s) => s.name), ['openfilm/film', 'openfilm/media', 'openfilm/cut', 'openfilm/canvas', 'openfilm/sound', 'project/brand', 'local/lyric-pv', 'openfilm/replicate']);
   assert.deepEqual(skills.find((s) => s.name === 'openfilm/canvas').after, ['openfilm/media'], 'what it builds on, by the same names');
+  assert.deepEqual(skills.find((s) => s.name === 'openfilm/sound').after, ['openfilm/film']);
   assert.equal(skills.find((s) => s.name === 'local/lyric-pv').description, 'lyric-pv skill');
 });
 

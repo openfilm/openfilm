@@ -381,8 +381,8 @@ function MentionMenu({
     return (
       <div {...common} className={`of-menu-item ${item.disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
         {/* a line of the menu, its 24 px tile in place of the icon's box */}
-        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${selected && !item.disabled ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)]'}`}>
-          <Icon size={13} />
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md ${selected && !item.disabled ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)]'}`}>
+          {item.image ? <img src={item.image} alt="" className="h-full w-full object-cover" /> : <Icon size={13} />}
         </span>
         {/* A disabled item keeps its full name and the hint shrinks instead. */}
         <span className={`truncate ${item.disabled || item.describes ? 'max-w-[60%] shrink-0' : 'min-w-0 flex-1'}`}>{item.label}</span>

@@ -61,13 +61,13 @@ export const makerOf = (skill: { uid: string; repository?: string }) => /^https:
 /** One of Discover's, installed or not, made by someone other than OpenFilm: the community's, under its owner's name. */
 export const communityOf = (skill: { uid: string; source: string; core?: true }) => skill.source === 'official' && !skill.core && ownerOf(skill) !== 'openfilm';
 /**
- * The person's own copy of one of Discover's they published themselves (`myName`, their @name in the Community), not
- * installed from there: their own of the same name (made here, or added from a folder) is that work. The Community says
+ * The person's own copy of one of Discover's they published themselves (`isMine`: a name in the Community is theirs,
+ * now or before a rename), not installed from there: their own of the same name (made here, or added from a folder) is that work. The Community says
  * it is here and does what is done with it (turn off, open, remove) to that copy, so the Library and the Community never
  * disagree on it, and it is never got a second time. None when it is someone else's, or installed from Discover.
  */
-export const ownCopyOf = (skill: SkillEntry, skills: readonly SkillEntry[], myName: string | null | undefined): SkillEntry | undefined =>
-  (skill.source === 'official' && !skill.core && skill.installed === false && myName && authorOf(skill).toLowerCase() === myName.toLowerCase()
+export const ownCopyOf = (skill: SkillEntry, skills: readonly SkillEntry[], isMine: (name: string) => boolean): SkillEntry | undefined =>
+  (skill.source === 'official' && !skill.core && skill.installed === false && isMine(authorOf(skill))
     ? skills.find((k) => k.source === 'mine' && k.name === skill.name)
     : undefined);
 
@@ -171,6 +171,8 @@ export type SkillEntry = {
 /** an example film's part, as its index names it (`S2-Hook`), from and to in seconds */
 export type ExampleSegment = { title: string; from: number; to: number };
 export type Example = {
+  /** Playback only. No project, source files or remix URL. */
+  videoOnly?: true;
   id: string; title: string; description: string; poster: string | null; video: string | null; duration: number | null; url: string;
   category: string | null; segments: ExampleSegment[]; at?: string;
   /** its publisher in the Community (`openfilm`: OpenFilm's own) */

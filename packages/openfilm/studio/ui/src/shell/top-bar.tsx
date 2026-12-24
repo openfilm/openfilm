@@ -21,6 +21,7 @@ import { api, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
+import { opensNewChat } from '@/lib/chat-hand';
 import { HOME_CHAT, hostPanelWidth, studioHost, type StudioHost } from '@/lib/host';
 import { renameProjectError } from '@/lib/rename-error';
 import { leaveProject, openProject } from '@/lib/navigate';
@@ -30,17 +31,20 @@ import { setSidePageShown, sidePageHostRef, useSidePageHost } from '@/lib/side-p
 import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
 import { closePlugins, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
+import { useAppMode } from '@/lib/app-mode';
 import { AppMenu } from '@/components/AppMenu';
+import { AppModeSwitch } from '@/components/AppModeSwitch';
+import { ChatHome } from '@/components/chat-home/ChatHome';
 import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
-import { LibraryPage } from '@/components/LibraryPage';
 import { ArchivedChats } from '@/components/ArchivedChats';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
 import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
-import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
+import { PLUGIN_ICONS } from '@/components/WorkbenchMark';
+import { usePluginWords } from '@/components/PluginWords';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { PluginSettingsDialog, useHasSettings } from '@/components/settings/PluginSettings';
 import { closePluginSettings, openPluginSettings, usePluginSettingsOpen } from '@/lib/plugin-settings';
@@ -49,8 +53,9 @@ import { ProjectsPopover } from '@/components/ProjectsLibrary';
 import { ProjectTabs } from '@/components/ProjectTabs';
 import tabStyles from '@/components/ProjectTabs.module.css';
 import { ProjectTitle } from '@/components/ProjectTitle';
-import { SettingsModal } from '@/components/settings/SettingsModal';
-import { useSettings } from '@/components/settings/use-settings';
+import { PageLoadFailure } from '@/components/PageLoadFailure';
+import { lazyPage } from '@/lib/lazy-page';
+import { SettingsModal, useSettings } from '@/components/settings/use-settings';
 import { topBarTools } from '@/studio/hub';
 import { SpendAsks } from '@/components/SpendAsks';
 import { Tooltip } from '@/components/Tooltip';
@@ -60,6 +65,9 @@ import type { useProjectFrame } from './ProjectFrame';
 import { useWiring, useWiringsOf } from './frame';
 import { useHistoryWindow } from './history';
 import { LayoutMenu } from './layout';
+
+const LibraryPage = lazyPage(() => import('@/components/library-page/LibraryPage').then((m) => m.LibraryPage),
+  (_, retry) => <PageLoadFailure retry={retry} />);
 
 /** A button of the top bar: the layout's menu, and a workbench's own beside it. */
 export const TOP_BTN =
@@ -141,7 +149,9 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   /* a plugin whose surface takes the panes' place whole (the Browser): the panes laid out are hidden under it, so the
      bar has neither their layout menu nor the buttons of the workbenches among them (Cut's export), only its own */
   const whole = frame.surface != null && frame.surfaceArrangement == null ? frame.surface : null;
-  const tools = whole != null ? bars.get(whole)?.tools : bar?.tools;
+  /* in Chat (lib/app-mode) the bar has what its workbench puts there (PluginTools), and nothing of an editor kept under it */
+  const { inChat } = frame;
+  const tools = inChat ? null : whole != null ? bars.get(whole)?.tools : bar?.tools;
   const layoutButton = whole != null ? null : <LayoutMenu frame={frame} className={TOP_BTN} />;
   const historyButton = history.button;
   const chat = frame.chat;
@@ -162,13 +172,21 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const commitTitle = async (draft = titleDraft) => {
     setRenaming(false);
     const next = draft.trim();
-    if (!next || next === title || !loaded) return false;
-    setLoaded({ ...loaded, project: { ...loaded.project, name: next } });
-    try { const project = await api.rename(projectId, next); setLoaded((l) => (l ? { ...l, project } : l)); return true; }
-    catch (e) {
-      setLoaded((l) => (l ? { ...l, project: { ...l.project, name: title } } : l));
+    if (!next || next === title) return;
+    /* The tab names the project even while its second timeline is open. That timeline has its own
+       project id for edits, but its folder must stay put so other timelines can still reference it. */
+    const id = frame.windowProjectId;
+    const showName = (name: string, project?: ProjectRead['project']) => setLoaded(l => {
+      if (l?.outer?.kind === 'timeline' && l.outer.id === id) return { ...l, outer: { ...l.outer, name } };
+      return l?.project.id === id ? { ...l, project: project ?? { ...l.project, name } } : l;
+    });
+    showName(next);
+    try {
+      const project = await api.rename(id, next);
+      showName(project.name, project);
+    } catch (e) {
+      showName(title);
       renameError(e, next);
-      return false;
     }
   };
   const navigation = studioHost?.conversations;
@@ -239,7 +257,15 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   }
   if (navigation) {
     return <>
-      <DesktopHeader frame={frame} navigation={navigation} menu={bar?.menu}>
+      {inChat ? <DesktopHeader frame={frame} navigation={navigation}>
+        {/* the sidebar put away: the way to Studio is here (else it is at the sidebar's top) */}
+        {!frame.projectSidebar.docked && <AppModeSwitch compact />}
+        {title && <span data-chat-project className="min-w-0 truncate pl-2 text-[12.5px] text-[var(--text-muted)]">{title}</span>}
+        <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">
+          {!chat?.open && fullscreenButton}
+          <PluginTools />
+        </div>
+      </DesktopHeader> : <DesktopHeader frame={frame} navigation={navigation} menu={bar?.menu}>
         {/* each conversation of the chat its own tabs (lib/workbench-start) */}
         {/* a project's timelines (pages of their own: lib/page-front) share its tabs, as they share its chat */}
         {nowShown && !frame.chatPending && <DesktopWorkbenchTabs key={`${frame.windowProjectId}:${frame.conversation ?? ''}`} projectId={frame.windowProjectId} pageProjectId={frame.projectId} conversation={frame.conversation} now={nowShown} initialWorkbench={frame.initialWorkbench} plugins={benchPlugins}
@@ -252,7 +278,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
           {historyButton}
           {!picking && <>{tools}{pluginSettingsButton}<PluginTools /></>}
         </div>
-      </DesktopHeader>
+      </DesktopHeader>}
       {front ? dialogs : null}
     </>;
   }
@@ -316,7 +342,8 @@ function PluginTools() {
     return (
       <Tooltip key={`${owner}\u0000${tool.id}`} label={tool.label} side="bottom">
         <button type="button" aria-label={tool.label} aria-pressed={tool.pressed} disabled={tool.disabled} data-plugin-tool={`${owner}:${tool.id}`} onClick={() => tool.onClick()}
-          className={tool.text ? `flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-50 ${tool.pressed ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`
+          className={tool.primary ? 'flex h-[26px] shrink-0 items-center gap-1.5 rounded-[7px] bg-[var(--text)] px-2.5 text-[12px] font-medium tabular-nums text-[var(--bg-app)] transition hover:opacity-90 disabled:bg-[var(--bg-field)] disabled:text-[var(--text-muted)] disabled:opacity-100'
+            : tool.text ? `flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-50 ${tool.pressed ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`
             : `${TOP_BTN} disabled:opacity-50 ${tool.pressed ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
           {Icon ? <Icon size={tool.text ? 14 : 16} /> : null}
           {tool.text ?? (Icon ? null : tool.label)}
@@ -349,7 +376,7 @@ export type DesktopFrame = Pick<ProjectFrameState, 'projectId' | 'projectSidebar
 
 /**
  * The project navigator previews over the workspace and can dock beside it. `home`: the window with no project open
- * (shell/desktop-home): one of the sidebar's pages is shown (the projects, when none is asked for), as there is no
+ * (shell/desktop-home): one of the sidebar's pages is shown (the projects, or in Chat its home, when none is asked for), as there is no
  * project behind them to go back to, or, after New chat, the home's chat alone in their place, where a new
  * conversation starts a new project. A page never has the chat beside it.
  */
@@ -392,27 +419,37 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
   /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
      place is lit for them */
   const studioLine = pluginsWindow.line === 'studio' || pluginsWindow.line === 'publish';
-  /* the home's chat is shown alone only while the chat is open; closed, the home is back on the projects */
+  /* Chat's home (components/chat-home), where a film is begun: the window's first page in Chat, and over a project's
+     page as any other; Studio has none */
+  const inChat = useAppMode().mode === 'chat';
+  const [homePage, setHomePage] = React.useState(false);
+  /* the home's chat is shown alone only while the chat is open; closed, the home is back on its first page */
   const homeChatShown = home && Boolean(frame.homeChat) && chatOpen;
-  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
+  const first: SidePage = inChat ? 'home' : 'projects';
+  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : inChat && homePage ? 'home' : home && !homeChatShown ? first : null;
   const { setProjectsOpen, setLoaded, setHomeChat } = frame;
   /* a page over the editor makes it inert (shell/ProjectFrame): its workbench's keys are not the page's */
   /* this header's own say (another going away takes nothing from it) */
   const [pageToken] = React.useState(() => ({}));
-  React.useEffect(() => { setSidePageShown(page !== null, pageToken); return () => setSidePageShown(false, pageToken); }, [page, pageToken]);
+  // Update inert before paint so the first shortcut after returning from
+  // the Library reaches the editor, and none reach it while it is covered.
+  React.useLayoutEffect(() => { setSidePageShown(page !== null, pageToken); return () => setSidePageShown(false, pageToken); }, [page, pageToken]);
   const pageHostRef = React.useMemo(sidePageHostRef, []);
-  React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
-  React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [frame.projectsOpen]);
+  React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomePage(false); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
+  React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomePage(false); setHomeChat?.(false); } }, [frame.projectsOpen]);
   const showPage = (asked: SidePage | null) => {
     setHomeChat?.(false);
-    const next = asked ?? (home ? 'projects' : null);
+    /* Chat's home asked for in Studio (Back, to one left in Chat): what Studio has in its place */
+    const next = (asked === 'home' && !inChat ? null : asked) ?? (home ? first : null);
     if (next === 'community') openPlugins(); else closePlugins();
+    setHomePage(next === 'home');
     setProjectsOpen(next === 'projects');
     setLibrary(next === 'library');
     if (next !== 'chats') setChatsOf(null);
   };
   const showArchived = (projectId: string) => {
     setHomeChat?.(false);
+    setHomePage(false);
     closePlugins();
     setProjectsOpen(false);
     setLibrary(false);
@@ -422,6 +459,18 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
      it (in its project's tab) */
   const showRef = React.useRef(showPage);
   showRef.current = showPage;
+  /* the mode switched: the window with no project goes to that mode's first page; a project stays as it is, with the page
+     over it (Chat's home is Chat's alone, and goes with it). The Library stays wherever it is shown: it is the same place
+     in both, its list open in the sidebar beside it, only told in fewer words in Chat */
+  const modeWas = React.useRef(inChat);
+  const pageNow = React.useRef(page);
+  pageNow.current = page;
+  React.useEffect(() => {
+    if (modeWas.current === inChat) return;
+    modeWas.current = inChat;
+    if (pageNow.current === 'library') return;
+    if (home) showRef.current(null); else setHomePage(false);
+  }, [inChat, home]);
   React.useEffect(() => {
     sideHistory.attach({
       show: (to) => showRef.current(to),
@@ -447,9 +496,9 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
   }, [home, page, windowProject, session]);
   /* the person's Community page read as the window opens: it is there at once when they open it */
   React.useEffect(() => { prefetchOwnProfile(); }, []);
-  /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window the page does not take it (an editor
-     whose keys give ⌘K an action, as Premiere Pro's split, has it while it is shown); ⌘[ and ⌘] back and on (as Codex
-     and the browsers have them); ⌘\ the sidebar shown or put away (⌘B splits a clip in the editor) */
+  /* the search, over the page: ⌘K anywhere in the window the page does not take it (an editor
+     whose keys give ⌘K an action, as Premiere Pro's split, has it while it is shown); ⌘[ and ⌘] back and on (as in
+     a browser); ⌘\ the sidebar shown or put away (⌘B splits a clip in the editor) */
   const [searching, setSearching] = React.useState(false);
   const toggleSidebar = React.useRef(() => {});
   toggleSidebar.current = frame.layoutEditing ? () => {} : sidebar.toggle;
@@ -501,13 +550,15 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
     }
   };
   /* a new conversation: in the project open; with none (the home), in the chat there, shown alone in the pages' place,
-     whose first message makes a folder of its own (the chat's HomeChat) */
+     whose first message makes a folder of its own (the chat's HomeChat). In Chat a film is begun on its home */
   const newChat = () => {
+    if (home && inChat) { showPage('home'); return; }
     if (home) {
       closePlugins();
       setProjectsOpen(false);
       setLibrary(false);
       setChatsOf(null);
+      setHomePage(false);
       setHomeChat?.(true);
       studioHost?.panel?.setOpen(true);
       window.dispatchEvent(new Event(HOME_CHAT));
@@ -516,6 +567,10 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
     showPage(null);
     void navigation.open(windowProject, null);
   };
+  /* asked for from a page (the Library's 让 AI 做) */
+  const newChatRef = React.useRef(newChat);
+  newChatRef.current = newChat;
+  React.useEffect(() => opensNewChat(() => newChatRef.current()), []);
   /* a project renamed from the sidebar: the one open here through its page's own state, so its title and folder follow */
   const renameProject = async (id: string, name: string) => {
     const project = await api.rename(id, name);
@@ -533,7 +588,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
 
   /* the chat is a column at its side of the window, wherever an editor's own panels are (the chat's … menu places it) */
   const rightChat = chatOpen && frame.workspacePrefs.chatSide === 'right';
-  /* The steps back and on (as Codex's): docked, at the sidebar's top right, never over its button; put away, right of
+  /* The steps back and on: docked, at the sidebar's top right, never over its button; put away, right of
      the button. */
   const stepsPlace = docked ? { left: `max(calc(var(--corner-inset) + 28px), ${workspaceLeft - DOCKED_STEPS_INSET}px)` } : undefined;
   /* the corner: after the window's controls, the button that docks the sidebar and puts it away (a click, never a
@@ -579,7 +634,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
       data-studio-host-panel aria-label={t('projectBrowser.sidebar')} className={tabStyles.sidebar}
       style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>
       <ProjectNavigator projectId={windowProject} onDismiss={dismissPreview} page={page}
-        onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
+        onPage={next => { dismissPreview(); showPage(next); }} onNewChat={() => { dismissPreview(); newChat(); }} newChatShown={homeChatShown} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject}
         footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
       {/* the sidebar's top drags the window, as the rest of the bar does */}
       <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
@@ -604,7 +659,8 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
       if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       event.preventDefault();
       showPage(null);
-    }}>{page === 'library' && <LibraryPage projectId={frame.projectId || null} />}
+    }}>{page === 'home' && <ChatHome />}
+    {page === 'library' && <React.Suspense fallback={null}><LibraryPage projectId={frame.projectId || null} /></React.Suspense>}
     {page === 'chats' && chatsOf && <ArchivedChats key={chatsOf} projectId={chatsOf} onLeave={() => showPage(null)} />}</div>;
   return <>
     <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
@@ -612,7 +668,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
     <SearchPalette open={searching} projectId={windowProject} onClose={() => setSearching(false)}
       onOpenProject={id => { showPage(null); if (id !== windowProject) openProject(id); }}
       onOpenChat={(id, session) => { showPage(null); void navigation.open(id, session); }}
-      onNewChat={newChat} onNewProject={() => void newProject()} onPage={showPage} />
+      onNewChat={newChat} onNewProject={() => { if (inChat) showPage('home'); else void newProject(); }} onPage={showPage} />
   </>;
 }
 
@@ -639,7 +695,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   return (
     <>
       {host ? createPortal(projects, host) : projects}
-      <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
+      {settingsOpen !== null && <React.Suspense fallback={null}><SettingsModal open section={settingsOpen} onClose={() => setSettingsOpen(null)} /></React.Suspense>}
     </>
   );
 }

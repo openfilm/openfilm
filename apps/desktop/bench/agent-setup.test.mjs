@@ -47,6 +47,7 @@ test('agent setup guides desktop-only installs, folder selection and model failu
           connect: async (id) => { calls.connect.push(id); return { ok: true }; },
           disconnect: async () => {}, setShown: async () => {},
           openSetup: async (id) => { calls.setup.push(id); return { ok: true }; },
+          stopInstallCheck: async (id) => { publish(id, { installing: undefined }); },
           install: async (id) => { calls.install.push(id); publish(id, { installing: true }); return { ok: true }; },
           locate: async (id, words) => {
             calls.locate.push({ id, kind: words.kind });
@@ -63,7 +64,7 @@ test('agent setup guides desktop-only installs, folder selection and model failu
       const zh = locale === 'zh-CN';
       await page.evaluate((dark) => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, zh);
       const row = (name) => page.locator('div.py-4').filter({ has: page.getByText(name, { exact: true }) });
-      const helpButton = (name) => row(name).getByRole('button', { name: zh ? `${name} 的连接帮助` : `Connection help for ${name}`, exact: true });
+      const helpButton = (name) => row(name).getByRole('button', { name: zh ? `${name} 账号与模型` : `${name} account and models`, exact: true });
       const helpDialog = () => page.getByRole('dialog');
       const closeHelp = () => helpDialog().getByRole('button', { name: zh ? '知道了' : 'Got it', exact: true }).click();
       const manual = () => helpDialog().getByRole('button', { name: zh ? '手动选择安装文件夹…' : 'Choose installation folder…', exact: true });
@@ -105,6 +106,8 @@ test('agent setup guides desktop-only installs, folder selection and model failu
       await antigravity.getByRole('button', { name: zh ? '运行安装' : 'Run installer', exact: true }).click();
       assert.deepEqual(await page.evaluate(() => window.agentSetupFixture.calls.install), ['antigravity'], 'the same host terminal installation action is used');
       await antigravity.getByText(zh ? '正在安装连接组件…完成后会自动检测。' : 'Installing the connection component… It will be detected automatically.', { exact: true }).waitFor();
+      await antigravity.getByRole('button', { name: zh ? '停止等待' : 'Stop waiting' }).click();
+      await antigravity.getByRole('button', { name: installLabel, exact: true }).waitFor();
       await page.evaluate(() => window.agentSetupFixture.publish('antigravity', { status: 'off', installing: undefined, path: '/agents/agy' }));
       await antigravity.getByRole('button', { name: zh ? '连接' : 'Connect', exact: true }).waitFor();
       assert.equal(await page.getByRole('button', { name: /More actions for|的更多操作/ }).count(), 0);

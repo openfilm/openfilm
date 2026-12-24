@@ -3,7 +3,7 @@
   "mcpServers": {
     "zapier": {
       "type": "streamable-http",
-      "url": "https://mcp.zapier.com/api/mcp/mcp"
+      "url": "https://mcp.zapier.com/api/v1/connect"
     }
   }
 }

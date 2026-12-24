@@ -36,6 +36,8 @@ export * from './player/player';
 export * from './player/Preview';
 export { useSettledProblem } from './player/use-settled-problem';
 export * from './lib/preview-prefs';
+export { changesPicture, colorFiles, isCoverPath } from './lib/picture-files';
+export { useAgentWorking } from './lib/agent-working';
 /* the player's controls, as the edit's and Screening's: play and pause, the sound's level, full screen, speed */
 export { FullscreenButton, mediaButton, SpeedFace } from './controls/MediaButtons';
 export {
@@ -91,6 +93,7 @@ export const filmApi = {
   /** a clip of project `from` brought into this one with the files it needs (layers pasted from there): its src here */
   bringClip: (id: string, from: string, clip: Record<string, unknown> & { src: string }) =>
     film().post<{ clip: Record<string, unknown> & { src: string } }>(`${p(id)}/bring`, { from, clip }).then((r) => r.clip),
+  get sceneCuts() { return projectCalls.sceneCuts; },
   get loudness() { return projectCalls.loudness; },
   /** how loud the film's sound is as mixed, before any loudness target or limiter: integrated LUFS (null: silent) and true peak */
   mixLoudness: (id: string, sounds: readonly unknown[], duration: number) =>
@@ -120,6 +123,9 @@ export const filmApi = {
   /** a new timeline: blank (`from` null), or a copy of the one in folder `from` ('' the main one); the list, and the one made */
   newTimeline: (id: string, name: string, from: string | null) =>
     film().post<{ timelines: FilmTimeline[]; made: FilmTimeline | null }>(`${p(id)}/timelines`, { name, ...(from === null ? {} : { from }) }),
+  /** Copy a timeline and its media to an independent timeline in a different project. */
+  copyTimeline: (targetId: string, sourceId: string, folder: string, name: string) =>
+    film().post<{ timelines: FilmTimeline[]; made: FilmTimeline | null }>(`${p(targetId)}/timelines/copy`, { sourceId, folder, name }),
   renameTimeline: (id: string, folder: string, name: string) =>
     film().patch<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines`, { folder, name }).then((r) => r.timelines),
   orderTimelines: (id: string, order: string[]) => film().patch<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines`, { order }).then((r) => r.timelines),
@@ -180,7 +186,10 @@ export function filmOf(projectId: string): {
  * what the Community plays cut from it ahead, a moment of it drawn, and it shared.
  */
 const communityFilm: Parts['community.film'] = {
+  file: FILM,
   read: (projectId) => film().get(`${p(projectId)}/community`),
+  repair: async (projectId, from, to) => { await film().post(`${p(projectId)}/community/repair`, { from, to }); },
+  preview: (filmId, submission) => film().get<{ source: string | null }>(`community/preview?film=${encodeURIComponent(filmId)}&submission=${encodeURIComponent(submission)}`).then((r) => r.source),
   bound: (owner, name, all) => film().get<{ project: { id: string; name: string } | null }>(`community/bound?owner=${encodeURIComponent(owner)}&name=${encodeURIComponent(name)}${all ? '&all=1' : ''}`).then((r) => r.project),
   render: async (projectId, onProgress, signal) => {
     const made = await film().post<{ export?: { id: string } }>(`${p(projectId)}/community/render`);
@@ -239,6 +248,12 @@ export function activate({ plugin }: { plugin: string }): void {
     'library.textSample': TextStyleSample as never,
     'library.lookFilter': (item) => (item.grade ? gradeFilter(item.id, item.grade as Grade) : undefined),
     'library.onPicture': TransitionOnPicture as never,
+    'film.takeOff': async (projectId, clips) => {
+      const film = filmOf(projectId);
+      const there = new Set((await film.read()).value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+      const left = clips.filter((id) => there.has(id));
+      if (left.length) await film.write(left.map((clip) => ({ op: 'remove' as const, clip })), null);
+    },
     'project.create': () => { const subtitleStyle = readLastSubtitleStyle(); return subtitleStyle ? { subtitleStyle } : {}; },
     'community.film': communityFilm,
   });

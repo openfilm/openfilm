@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "one-of-ten": {
+      "type": "streamable-http",
+      "url": "https://mcp.1of10.com/mcp"
+    }
+  }
+}

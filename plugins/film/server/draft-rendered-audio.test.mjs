@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { createExports } from './exports.mjs';
+import { draftFile } from './jianying.mjs';
 
 test('rendered draft footage at normal speed preserves every embedded stereo sample in the selected cut', {
   skip: spawnSync('ffmpeg', ['-version']).status !== 0,
@@ -31,7 +32,7 @@ test('rendered draft footage at normal speed preserves every embedded stereo sam
       { folder: join(root, 'out') });
   });
   assert.equal(done.status, 'done', done.error);
-  const draft = JSON.parse(readFileSync(done.outputs.find(file => basename(file) === 'draft_info.json'), 'utf8'));
+  const draft = JSON.parse(readFileSync(done.outputs.find(file => basename(file) === draftFile()), 'utf8'));
   const cut = draft.tracks[0].segments[0];
   const asset = draft.materials.videos.find(item => item.id === cut.material_id);
   assert.equal(cut.target_timerange.duration, 1000000);

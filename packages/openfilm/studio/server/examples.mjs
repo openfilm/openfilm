@@ -56,7 +56,7 @@ let savedRaw = /** @type {unknown} */ (null);
  * @typedef {{ title: string, from: number, to: number }} ExampleSegment
  * @typedef {{ id: string, title: string, description: string, words?: import('./community-words.mjs').Words, poster: string | null, video: string | null,
  *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true,
- *   contents?: { parts: string[], files: number | null, bytes: number | null },
+ *   videoOnly?: true, contents?: { parts: string[], files: number | null, bytes: number | null },
  *   playback?: { master: string, preview?: string, frames?: { url: string, step: number, width: number, height: number, columns: number, count: number } },
  *   posterFile?: string, posterSha256?: string, look?: import('./community-pictures.mjs').PictureLook,
  *   readme?: { text: string, whole: boolean, languages?: string[] } }} Example
@@ -157,8 +157,13 @@ export function readExamples(raw) {
     if (!entry || typeof entry !== 'object' || typeof entry.title !== 'string' || !entry.title.trim() || entry.via !== 'openfilm') continue;
     const { owner, name } = entry;
     const manifest = entry.hosted?.manifest;
+    const videoOnly = entry.videoOnly === true;
+    const playback = playbackOf(entry.playback);
+    /* Older readers require a manifest. A finished film must not advertise one, even alongside a stream. */
+    if (entry.videoOnly != null && typeof entry.videoOnly !== 'boolean') continue;
+    if (videoOnly && (!playback?.master.startsWith('https://') || entry.hosted != null)) continue;
     if (typeof owner !== 'string' || !/^(?=[a-z0-9_-]*[a-z])[a-z0-9](?:[a-z0-9_-]{0,37}[a-z0-9])?$/.test(owner) || typeof name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 40
-      || typeof manifest !== 'string' || !/^[a-f0-9]{64}$/.test(manifest)) continue;
+      || (!videoOnly && (typeof manifest !== 'string' || !/^[a-f0-9]{64}$/.test(manifest)))) continue;
     const poster = `${hostedAddress(owner, name)}/poster`;
     /* what it holds, as its page says before it is copied: the parts it was shared with, its files and bytes */
     const hosted = entry.hosted ?? {};
@@ -166,7 +171,6 @@ export function readExamples(raw) {
     const count = (/** @type {unknown} */ n) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null);
     const contents = parts.length || count(hosted.files) != null ? { parts, files: count(hosted.files), bytes: count(hosted.bytes) } : null;
     /* where anyone plays it, once the Community put it there (its HLS, a preview for its card, its frames for the bar) */
-    const playback = playbackOf(entry.playback);
     const posterFile = posterFileOf(entry.poster, playback?.master);
     const posterSha256 = posterDigest(entry.poster);
     const look = indexLook(entry.poster?.look);
@@ -182,7 +186,7 @@ export function readExamples(raw) {
       ...(posterSha256 ? { posterSha256 } : {}),
       ...(look ? { look } : {}),
       duration: exampleSeconds(entry.duration),
-      url: hostedAddress(owner, name, manifest),
+      ...(videoOnly ? { url: '', videoOnly: /** @type {const} */ (true) } : { url: hostedAddress(owner, name, manifest) }),
       category: typeof entry.category === 'string' && /^[\w-]{1,30}$/.test(entry.category) ? entry.category : null,
       segments: segmentsOf(entry.segments),
       owner,
@@ -195,10 +199,10 @@ export function readExamples(raw) {
       /* the models it was made with, as its author or a reviewer named them */
       ...(modelsOf(entry.models).length ? { models: modelsOf(entry.models) } : {}),
       /* what it loads from other sites as it plays, as OpenFilm found sharing it: said to whoever makes it their own */
-      ...(networkOf(entry.network).length ? { network: networkOf(entry.network) } : {}),
+      ...(!videoOnly && networkOf(entry.network).length ? { network: networkOf(entry.network) } : {}),
       ...(contents ? { contents } : {}),
       ...(playback ? { playback } : {}),
-      ...(readme ? { readme } : {}),
+      ...(!videoOnly && readme ? { readme } : {}),
     });
   }
   return out;
@@ -640,6 +644,7 @@ export async function exampleFolder(id, { home, source = process.env.OPENFILM_EX
   if (!NAME.test(id) || id === '.' || id === '..') throw new Error('There is no such example.');
   const example = (await listExamples({ source })).find((e) => e.id === id);
   if (!example) throw new Error('There is no such example.');
+  if (example.videoOnly) throw new Error('This film has no shared project.');
   const cache = join(home, 'cache', 'examples');
   const dir = join(cache, id);
   try { if (now() - statSync(dir).mtimeMs < DAY && isProjectFolder(dir)) return dir; } catch { /* not kept yet */ }

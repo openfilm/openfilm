@@ -189,7 +189,11 @@ test('multilingual stock voices also omit unsupported subtitles when the caller 
 
 test('two voices speak a dialogue: the same voice-over command, a turn a line, with Doubao\'s podcast model; a pair is in the library', () => fixture(async ({ call, calls }) => {
   const { project } = await call('projects', 'POST', { name: 'Dialogue' });
-  const pairs = (await call('library/voices')).voices.filter((v) => v.pair);
+  const listed = await call('library/voices');
+  const pairs = listed.voices.filter((v) => v.pair);
+  /* the voices the podcast model speaks are TTS 2.0's: listed apart, offered for a dialogue only */
+  assert.ok(listed.voices.every((v) => !v.legacy) && listed.legacy.length > 400 && listed.legacy.every((v) => v.provider === 'doubao' && !/_v3_/.test(v.id)));
+  assert.ok(listed.legacy.some((v) => v.dialogue !== false));
   assert.ok(pairs.length >= 2 && pairs.every((p) => p.provider === 'doubao' && p.members.length === 2 && p.id === p.members.map((m) => m.id).join('+')));
   const made = await call('get', 'POST', { folder: project.path, verb: 'tts', via: 'doubao', model: 'seed-tts-2.0',
     args: { text: '你好。\n2: 你好呀。', voice: pairs[0].id, out: 'talk' } });

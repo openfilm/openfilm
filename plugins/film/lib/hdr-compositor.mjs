@@ -1,6 +1,7 @@
 // Native HLG uses the existing validated layer plan. Keep original packet
 // timestamps, image profiles, paint order, camera rotation and title clocks.
 import { execFile } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { stat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -58,7 +59,7 @@ async function camera(layer, signal) {
   const {stdout} = await probe('ffprobe',['-v','error','-select_streams','v','-read_intervals','%+#65537',
     '-show_data','-show_entries',fields,'-of','json=compact=1','-i',file],
     {windowsHide:true,timeout:15000,maxBuffer:16*1024**2,signal});
-  const {streams,packets,format} = JSON.parse(stdout), s = streams[0];
+  const {streams,packets,format} = parseFfprobeJson(stdout), s = streams[0];
   const turn = turns[p010Turn(s,layer.own)];
   requireLayer(streams.length===1 && s.codec_tag_string==='hvc1' && s.profile==='Main 10' && s.color_range==='tv'
     && s.color_transfer==='arib-std-b67' && s.color_primaries==='bt2020' && s.color_space==='bt2020nc'

@@ -3,7 +3,7 @@
  * moment after each change (where the agent reads it too), the last one saved told apart (written meanwhile by the
  * agent or by hand: read again, nothing overwritten). The page draws it as one of its fields, under the title and the
  * summary, as a video site's description is (River, 2026-12-06: the description's page was poor: the simplest, clearest
- * way, or as YouTube has it):
+ * way):
  *   - a few lines are written where they are (ReadmeText);
  *   - one with pictures, headings, lists (lib/film-readme isRichReadme) is shown there as it will read, and written in
  *     the article editor in a large window (ReadmeWindow, opened from the field's corner for any 说明), or as Markdown.
@@ -15,7 +15,7 @@ import { Check, FileText, Link2, Loader2, PenLine } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { docToMarkdown, type DocBlock } from '@/lib/article-doc';
 import { articleFromLink, articleTitle, postKind, tutorialsApi, useArticles } from '@/lib/community-tutorials';
-import { useMyName } from '@/lib/community-profiles';
+import { useIsMine } from '@/lib/community-profiles';
 import { isRichReadme, joinReadme, splitReadme, type ReadmePost } from '@/lib/film-readme';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { workUrl } from '@/lib/work-links';
@@ -25,7 +25,7 @@ import { PublishDialog } from './PublishDialog';
 import type { ArticleEditor } from './article-blocks';
 import styles from './FilmPublishParts.module.css';
 
-const ArticleBlockEditor = React.lazy(() => import('./ArticleBlockEditor'));
+import { ArticleBlockEditor } from './article-block-editor-load';
 
 /** A project's file by its path, as Studio serves its pictures (`what: poster`). */
 const projectMedia = (projectId: string, path: string) => `/api/projects/${encodeURIComponent(projectId)}/media?path=${encodeURIComponent(path)}&what=poster`;
@@ -214,11 +214,11 @@ export function ReadmeWindow({ projectId, body, saving, onBody, onClose }: { pro
 function LinkArticle({ onPick, onClose }: { onPick: (post: Pick<ReadmePost, 'title' | 'href'>) => void; onClose: () => void }) {
   const t = useT();
   const language = useLanguage();
-  const me = useMyName();
+  const isMine = useIsMine();
   const { articles } = useArticles();
   const mine = React.useMemo(() => (articles ?? [])
-    .filter((a) => me && a.owner.toLowerCase() === me.toLowerCase())
-    .sort((a, b) => Number(postKind(b) === 'article') - Number(postKind(a) === 'article') || (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0)), [articles, me]);
+    .filter((a) => isMine(a.owner))
+    .sort((a, b) => Number(postKind(b) === 'article') - Number(postKind(a) === 'article') || (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0)), [articles, isMine]);
   const [link, setLink] = React.useState('');
   const linked = articleFromLink(link);
   const fromLink = () => {

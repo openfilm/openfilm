@@ -316,8 +316,8 @@ function clipLocOf(doc: FilmDoc, id: string): string | undefined {
 }
 
 /** A whole clip in hand: its box is the part that shows. */
-/** The largest a page is laid out at (film.html refuses more). */
-const MAX_PAGE = 8192;
+/** The largest a page is laid out at (film.html refuses more: lib/film-doc.mjs PAGE_SIZE_MAX). */
+const MAX_PAGE = 16384;
 
 /** A line of words' `--size` in `overrides`, in vh of its height (the page's own 62vh when it has none); null in another unit. */
 function vhSizeOf(overrides: readonly unknown[] | undefined): number | null {
@@ -396,6 +396,8 @@ interface FilmStageSelectProps {
   onEditClip?: (edits: StageClipEdit[]) => Promise<string | null>;
   /** The clips selected elsewhere (`film.html#<track>.<clip>`): one is in hand here, several are outlined. */
   linkedLocs?: readonly string[];
+  /** Taking a single clip in hand would drop the cues selected with it on the timeline. */
+  linkedCaptions?: boolean;
   /** Select these clips whole (a marquee around several): the timeline selects them, and they are outlined here. */
   onSelectClips?: (locs: readonly string[]) => void;
   /**
@@ -458,7 +460,7 @@ interface FilmStageSelectProps {
 }
 
 function FilmStageSelectImpl({
-  previewRef, stage, doc, spans, timeMs, poseOf, poseKey, playing, onPause, onSelectElement, onEditClip, linkedLocs, onSelectClips, selectRequest,
+  previewRef, stage, doc, spans, timeMs, poseOf, poseKey, playing, onPause, onSelectElement, onEditClip, linkedLocs, linkedCaptions, onSelectClips, selectRequest,
   clipPreviewRef, lookPreviewRef, controlRef, onTransformLayer, onTransformLayers, onEditTextInline, onGeometry, menuFor, recoveryMenu,
   onRegion, regionHint, flashBox, chat, onHoverLayer, onStartMask, pointLayer, arrowsMove = true, onDropPicture,
 }: FilmStageSelectProps) {
@@ -1557,7 +1559,7 @@ function FilmStageSelectImpl({
       if (locs.length === mixedClips.length && mixedClips.every((loc) => locs.includes(loc))) return;
       dropPick();
     }
-    if (locs.length !== 1) {
+    if (locs.length !== 1 || linkedCaptions) {
       /* only a clip in hand: a layer clicked on the picture was not selected on the timeline */
       if (pickedRef.current?.element?.isMgOuter) dropPick();
       return;
@@ -1577,7 +1579,7 @@ function FilmStageSelectImpl({
     setLiveT(null);
     commitHit(describeClip(info, stage));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkedLocs, stale, commitHit, dropPick, spans]);
+  }, [linkedLocs, linkedCaptions, stale, commitHit, dropPick, spans]);
 
   /* the inspector's live clip preview: only the clip in hand */
   React.useEffect(() => {
@@ -3600,6 +3602,7 @@ export const FilmStageSelect = React.memo(FilmStageSelectImpl, (a, b) => (
   && a.poseKey === b.poseKey
   /* by content: the list is rebuilt with every film.html change while the selection is the same clips */
   && sameLocs(a.linkedLocs, b.linkedLocs)
+  && a.linkedCaptions === b.linkedCaptions
   && a.selectRequest?.seq === b.selectRequest?.seq
   && a.clipPreviewRef === b.clipPreviewRef
   && a.lookPreviewRef === b.lookPreviewRef

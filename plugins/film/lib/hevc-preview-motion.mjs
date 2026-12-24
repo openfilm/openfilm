@@ -3,14 +3,19 @@
 // Film can freeze performance.now() for effects or move it backwards.
 export const wallNow = () => globalThis.filmHost?.now?.() ?? performance.now();
 
-export function motionClock(now = wallNow) {
+export function motionClock(now = wallNow, onReverse) {
   let last,
     step,
     period,
     run = 0,
+    lastTurn,
+    oscillating = false,
+    follow,
     stamp;
   function reset() {
     last = step = period = stamp = undefined;
+    lastTurn = follow = undefined;
+    oscillating = false;
     run = 0;
   }
   function sample(t) {
@@ -27,6 +32,17 @@ export function motionClock(now = wallNow) {
       if (elapsed >= 2)
         period = period == null ? elapsed : period * 0.75 + elapsed * 0.25;
       const delta = t - last;
+      if (step != null && Math.sign(delta) !== Math.sign(step)) {
+        // Keep the first new sweep productive. Only repeated turns within
+        // one decode window make a whole predictive burst unlikely to land.
+        oscillating = lastTurn != null && at >= lastTurn && at - lastTurn < 100;
+        lastTurn = at;
+        follow = onReverse?.(t, Math.sign(delta));
+      } else if (typeof follow === "function") {
+        // The turn can start inside the old burst. Check that same burst
+        // until the pointer clears it, even if the writer is still busy.
+        if (!follow(t)) follow = undefined;
+      }
       if (
         step == null ||
         Math.sign(delta) !== Math.sign(step) ||
@@ -45,7 +61,10 @@ export function motionClock(now = wallNow) {
   function current() {
     if (stamp == null) return;
     const age = now() - stamp;
-    if (age <= 80) return { time: last, step, period, steady: run >= 3, age };
+    if (age <= 80) return {
+      time: last, step, period, run, steady: run >= 3, age,
+      turning: oscillating && run < 3 && stamp - lastTurn < 50,
+    };
   }
   return { sample, reset, current };
 }

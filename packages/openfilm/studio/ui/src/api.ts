@@ -202,6 +202,8 @@ export const api = {
   moveSaved: () => call<StorageMove>('locations/saved', { method: 'PUT' }),
   /** give the asset library a place of its own (`path`, a folder: it goes in a Saved folder there, unless named Saved); null: back with the projects */
   chooseSaved: (path: string | null) => call<StorageMove>('locations/saved', { method: 'PUT', json: { path } }),
+  /** the library is not where it was: `path` is where it is now (`find`; 404 when no library is there), or where an empty one begins (`fresh`) */
+  replaceSaved: (path: string, lost: 'find' | 'fresh') => call<StorageMove>('locations/saved', { method: 'PUT', json: { path, lost } }),
   /** a project's folder, shown in the system's file manager */
   revealProject: (id: string) => call<object>(`projects/${encodeURIComponent(id)}/reveal`, { method: 'POST', json: {} }),
   /** one of them in the system's file manager */
@@ -221,8 +223,21 @@ export const api = {
   /** the system's folder dialog, opened by Studio (a page in a browser cannot learn a path): the folder, or null when
       cancelled; throws (501) where this system has none */
   pickFolder: (title: string, at?: string) => call<{ path: string | null }>('pick-folder', { method: 'POST', json: { title, ...(at ? { at } : {}) } }).then((r) => r.path),
+  /** a picture the page cannot draw (a HEIC photo, a TIFF), as a JPEG Studio made of it (studio/server/page-picture.mjs);
+      null where it cannot read it either */
+  pictureOf: (file: Blob) => fetch('/api/picture', { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' } })
+    .then((res) => (res.ok ? res.blob() : null), () => null),
   /** a new project: named, and made with what the plugins on add (studio/parts `project.create`, Studio's `created` hooks read it) */
   newProject: (name?: string) => call<{ project: Project }>('projects', { method: 'POST', json: { ...Object.assign({}, ...partsAll('project.create').map((made) => made())), name } }).then((r) => r.project),
+  /** a new project with the person's files in it, and the film a template of the library makes of them (studio/server/begin.mjs);
+      `files`: where each landed, in the order given; `made`: what an agent is told of that film. `shape`: `tall` or
+      `wide` (none: as most of the pictures are). `later`: the film waits for files sent up after (`beginWith`) */
+  beginProject: (name: string, { files, begin }: { files: string[]; begin?: { template: string; music?: string; shape?: string; later?: boolean } }) => call<{ project: Project; files?: string[]; made?: string[] }>('projects', { method: 'POST',
+    json: { ...Object.assign({}, ...partsAll('project.create').map((made) => made())), name, files, ...(begin ? { begin } : {}) } }).then((r) => ({ project: r.project, files: r.files ?? [], made: r.made ?? [] })),
+  /** the film a template makes, in a project just made, of the files that are in it now */
+  beginWith: (id: string, asked: { files: string[]; begin: { template: string; music?: string; shape?: string } }) => call<{ made: string[] }>(`${p(id)}/begin`, { method: 'POST', json: asked }).then((r) => r.made),
+  /** a file the page holds, put in a project: where it landed (a taken name gets a number) */
+  sendFile: (id: string, path: string, file: Blob) => call<{ path: string }>(`${p(id)}/files?path=${encodeURIComponent(path)}`, { method: 'PUT', body: file }).then((r) => r.path),
   duplicateProject: (id: string, name: string) => call<{ project: Project }>(`${p(id)}/duplicate`, { method: 'POST', json: { name } }).then((r) => r.project),
   /** open a folder (its full path) as a project: made one when it is not yet */
   openFolder: (path: string) => call<{ project: Project }>('projects', { method: 'POST', json: { path } }).then((r) => r.project),
@@ -287,6 +302,9 @@ export const api = {
    */
   loudness: (id: string, path: string, from: number, to: number, stream?: number) => call<{ lufs: number | null; peak: number | null }>(
     `${p(id)}/media?what=loudness&path=${encodeURIComponent(path)}&from=${from}&to=${to}${stream && stream > 1 ? `&track=${stream}` : ''}`,
+  ),
+  sceneCuts: (id: string, path: string, from: number, to: number) => call<number[]>(
+    `${p(id)}/media?what=scene-cuts&path=${encodeURIComponent(path)}&from=${from}&to=${to}`,
   ),
   /** a video's frame (`ms` of its own time) made a still beside it; answers its path */
   freezeFrame: (id: string, path: string, ms: number) => call<{ path: string }>(`${p(id)}/files/still`, { method: 'POST', json: { path, ms } }).then((r) => r.path),
@@ -353,7 +371,7 @@ export type StudioNotice = { id: string; kind: 'balance'; provider: string; prov
 export type FolderEvent = { type: 'followed'; file: string | null; rev?: string; missing?: true } | { type: 'files'; paths?: string[]; reconnected?: number; made?: boolean } | { type: 'history' } | { type: 'open'; to: string }
   | { type: 'project-cover'; projectId: string }
   | { type: 'history-progress'; op: string; phase: string; done: number; total: number }
-  | { type: 'ask'; ask: SpendAsk } | { type: 'asked'; id: string } | { type: 'notice'; notice: StudioNotice } | { type: 'project'; project: Project }
+  | { type: 'ask'; ask: SpendAsk } | { type: 'asked'; id: string } | { type: 'notice'; notice: StudioNotice } | { type: 'project'; project: Project; parent?: Project }
   /* files in Studio's folder put back (an agent's turn undone), which the workbenches that show them read again */
   | { type: 'restored'; paths: string[] }
   /* files an agent's turns wrote while they ran, each by the turns that wrote it (studio/server turn-journal.mjs) */
@@ -472,7 +490,10 @@ export function projectEvents(id: string, on: (event: FolderEvent) => void): () 
   if (!stream) {
     const listeners = new Set<(event: FolderEvent) => void>();
     const tell = (event: FolderEvent) => {
-      if (listeners.size && event.type === 'project') studioHost?.projectChanged?.(event.project);
+      if (listeners.size && event.type === 'project') {
+        if (event.parent) studioHost?.projectChanged?.(event.parent);
+        studioHost?.projectChanged?.(event.project);
+      }
       for (const fn of [...listeners]) fn(event);
     };
     /* back after Studio was away: the film, the files and the history may all have changed meanwhile */

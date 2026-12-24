@@ -17,7 +17,7 @@ export type BlockEdge = 'left' | 'right' | 'top' | 'bottom' | 'center';
  *  below it; null: as its plugin fits it). */
 export interface BlockPlace { open: boolean; edge: BlockEdge; size: number | null }
 /**
- * The ways an arrangement whose panels keep their places (`fixedLayout`) can be laid out, as 剪映's layouts are: as
+ * The ways an arrangement whose panels keep their places (`fixedLayout`) can be laid out: as
  * declared (`standard`), or for vertical films, the main block (the viewer) as a full-height column on the right or the
  * left and the other blocks beside it, the timeline under the rest (2026-11-30, a person's "这个布局剪竖屏视频很不方便").
  */
@@ -286,7 +286,7 @@ export type PresetId = 'standard' | 'without' | 'vertical';
  * chat's … menu), three at most (River, 2026-12-12: Cut's are "with the inspector, without it, and vertical"): its own
  * as declared; with blocks beside its main one shown as declared (besideBlocks, the edit's inspector), the same without
  * them (`without`); and with more than one block, the main block a full-height column on the right and the rest beside
- * it, for vertical films (`vertical`, LAYOUT_SHAPES' portrait-right, 剪映's 竖屏创作). Each is a start: rearranged by
+ * it, for vertical films (`vertical`, LAYOUT_SHAPES' portrait-right). Each is a start: rearranged by
  * hand from there (Edit layout) and saved.
  */
 export function workspacePresets(spec: ArrangementSpec): Array<{ id: PresetId; layout: WorkspaceLayout }> {

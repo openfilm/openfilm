@@ -6,6 +6,8 @@
  * A link out of a project is followed only to a place the person linked on this computer, kept in Studio's home
  * (`links.json`): a project from elsewhere (a download, a zip) can carry a link to any of the person's files, and the
  * pages in it are code that could read what it reaches. Only reading goes through a link; nothing is written there.
+ * The person's own library is the exception: a folder they added to it is put in order where it is kept
+ * (studio/server/library-files.mjs).
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
@@ -163,12 +165,34 @@ export function changeMediaReferences(root, update) {
   references.delete(at);
 }
 
+// Index only names. Access checks, local overrides and target resolution still run on each read.
+// A changed metadata file replaces its entries array and thus invalidates the index.
+/** @type {WeakMap<MediaReference[], Map<string, number>>} */
+const aliasPositions = new WeakMap();
+
 /** The alias covering this path, even while its source is offline. @param {string} root @param {string} abs */
 export function mediaReference(root, abs) {
   const name = relative(root, abs).split(sep).join('/');
   if (!referenceName(name)) return null;
   const key = pathKey(name);
-  const entry = mediaReferences(root).find((e) => key === pathKey(e.name) || key.startsWith(`${pathKey(e.name)}/`));
+  const entries = mediaReferences(root);
+  if (!entries.length) return null;
+  let positions = aliasPositions.get(entries);
+  if (!positions) {
+    positions = new Map();
+    for (let i = 0; i < entries.length; i++) {
+      const path = pathKey(entries[i].name);
+      if (!positions.has(path)) positions.set(path, i);
+    }
+    aliasPositions.set(entries, positions);
+  }
+  // Existing projects can have overlapping aliases. As with Array.find, the first one wins.
+  let first = entries.length;
+  for (let path = key; path.includes('/'); path = path.slice(0, path.lastIndexOf('/'))) {
+    const index = positions.get(path);
+    if (index !== undefined && index < first) first = index;
+  }
+  const entry = entries[first];
   return entry ? { entry, tail: name.slice(entry.name.length).split('/').filter(Boolean) } : null;
 }
 

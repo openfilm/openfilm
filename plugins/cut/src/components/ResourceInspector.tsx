@@ -6,6 +6,7 @@ import {
 import { Check, Copy, Download, File as FileIcon, RefreshCw, Unlink } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { InspectorPanel } from './InspectorPanel';
+import { FieldRow, Note, Section, SectionAction, fieldStyles } from './inspector-fields';
 import { KIND_ICON, MediaPreview } from 'openfilm/studio/ui';
 
 /**
@@ -33,16 +34,16 @@ export function ResourceInspector({ file, url, width, onClose, from, made }: {
   const t = useT();
   const Icon = KIND_ICON[file.kind] ?? FileIcon;
   return (
-    <InspectorPanel title={t('plugin.cut.assets.props')} width={width} onClose={onClose}>
-      <div className="flex items-start gap-2.5 border-b border-[var(--border)] py-4">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-field)] text-[var(--text-muted)]"><Icon size={18} /></span>
-        <div className="min-w-0"><p className="whitespace-pre-wrap break-words text-[12px] font-medium">{file.name}</p><p className="mt-1 break-all text-[10px] leading-relaxed text-[var(--text-muted)]">{from ? from.name : file.path}</p></div>
-      </div>
+    <InspectorPanel title={t('plugin.cut.assets.props')} width={width} onClose={onClose} flush>
+      <Section id="file" title={file.name} bare>
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-field)] text-[var(--text-muted)]"><Icon size={18} /></span>
+          <div className="min-w-0"><p className="whitespace-pre-wrap break-words text-[12px] font-medium">{file.name}</p><Note className="break-all">{from ? from.name : file.path}</Note></div>
+        </div>
+        <a href={url} download={file.name} className={fieldStyles.button}><Download size={14} />{t('plugin.cut.assets.download')}</a>
+      </Section>
       {made ? <MadeSection key={file.path} file={file} {...made} /> : null}
       <AssetFields file={file} from={from} />
-      <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--border)] pt-4 text-[11px]">
-        <a href={url} download={file.name} className="flex items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-2.5 py-2 hover:bg-[var(--bg-hover)]"><Download size={13} />{t('plugin.cut.assets.download')}</a>
-      </div>
     </InspectorPanel>
   );
 }
@@ -109,14 +110,9 @@ function AssetFields({ file, from }: { file: WorkspaceResource; from?: { name: s
   }
 
   return (
-    <dl className="py-2">
-      {rows.map((row) => (
-        <div key={row.label} className="border-t border-[var(--border)] py-2 first:border-t-0 first:pt-1">
-          <dt className="text-[11px] leading-none text-[var(--text-muted)]">{row.label}</dt>
-          <dd className="mt-1 break-all text-[12px] leading-[1.45] text-[var(--text)]">{row.value}</dd>
-        </div>
-      ))}
-    </dl>
+    <Section id="file-facts" title={t('plugin.cut.assets.props')}>
+      {rows.map((row) => <FieldRow key={row.label} label={row.label} top><span className="break-all py-[5px] leading-[18px]">{row.value}</span></FieldRow>)}
+    </Section>
   );
 }
 
@@ -157,43 +153,38 @@ function MadeSection({ file, made, fileAt, sources, onShow, onAgain }: { file: W
       })}
     </div>
   );
-  const label = 'text-[11px] leading-none text-[var(--text-muted)]';
   return (
-    <section data-media-made="" className="border-b border-[var(--border)] py-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[11px] font-medium text-[var(--text-muted)]">{t(made.found ? 'plugin.cut.made.titleFound' : 'plugin.cut.made.title')}</h3>
-        {made.words ? (
-          <button type="button" title={t('plugin.cut.made.copy')} aria-label={t('plugin.cut.made.copy')}
-            onClick={() => { void navigator.clipboard?.writeText(made.words).then(() => setCopied(true), () => {}); }}
-            className="flex size-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-            {copied ? <Check size={12} /> : <Copy size={12} />}
-          </button>
-        ) : null}
-      </div>
+    <div data-media-made="" className={fieldStyles.group}>
+    <Section id="made" title={t(made.found ? 'plugin.cut.made.titleFound' : 'plugin.cut.made.title')} aside={made.words ? (
+      <SectionAction label={t('plugin.cut.made.copy')} onClick={() => { void navigator.clipboard?.writeText(made.words).then(() => setCopied(true), () => {}); }}>
+        {copied ? <Check size={13} /> : <Copy size={13} />}
+      </SectionAction>
+    ) : null}>
       {made.words ? (
-        <p className="mt-1.5 max-h-40 select-text overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg-field)] px-2 py-1.5 text-[12px] leading-[1.5] text-[var(--text)]">{made.words}</p>
+        <p className={`${fieldStyles.line} max-h-40 select-text overflow-y-auto whitespace-pre-wrap break-words`}>{made.words}</p>
       ) : null}
-      <p className="mt-2 break-words text-[11.5px] leading-[1.5] text-[var(--text-muted)]">
+      <Note className="break-words">
         {[made.by, made.model, ...asked, new Date(made.at).toLocaleDateString()].filter(Boolean).join(' · ')}
-      </p>
+      </Note>
       {made.credit || made.page ? (
-        <p className="mt-1 break-all text-[11.5px] leading-[1.5] text-[var(--text-muted)]">
+        <Note className="break-all">
           {made.credit ? t('plugin.cut.made.credit').replace('{who}', made.credit) : null}{made.credit && made.page ? ' · ' : null}
           {made.page ? <a href={made.page} target="_blank" rel="noreferrer" className="underline decoration-[var(--border-strong)] hover:text-[var(--text)]">{t('plugin.cut.made.page')}</a> : null}
-        </p>
+        </Note>
       ) : null}
-      {made.refs?.length ? (<div className="mt-2.5"><p className={label}>{t('plugin.cut.made.refs')}</p>{thumbs(made.refs)}</div>) : null}
+      {made.refs?.length ? (<div><Note>{t('plugin.cut.made.refs')}</Note>{thumbs(made.refs)}</div>) : null}
       {made.versions && made.versions.length > 1 ? (
-        <div className="mt-2.5"><p className={label}>{t('plugin.cut.made.versions').replace('{n}', String(made.versions.length))}</p>
+        <div><Note>{t('plugin.cut.made.versions').replace('{n}', String(made.versions.length))}</Note>
           {thumbs(made.versions.map((path) => ({ path, name: path.slice(path.lastIndexOf('/') + 1) })), file.path)}</div>
       ) : null}
       {made.again && onAgain ? (
         <button type="button" disabled={making}
           onClick={() => { setMaking(true); void onAgain().finally(() => setMaking(false)); }}
-          className="mt-3 flex items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-2.5 py-2 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-60">
-          <RefreshCw size={13} className={making ? 'animate-spin' : ''} />{t(making ? 'plugin.cut.made.making' : 'plugin.cut.made.again')}
+          className={fieldStyles.button}>
+          <RefreshCw size={14} className={making ? 'animate-spin' : ''} />{t(making ? 'plugin.cut.made.making' : 'plugin.cut.made.again')}
         </button>
       ) : null}
-    </section>
+    </Section>
+    </div>
   );
 }

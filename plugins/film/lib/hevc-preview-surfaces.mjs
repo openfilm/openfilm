@@ -5,6 +5,79 @@
 const LIMIT = 2;
 const HORIZON_US = 300000;
 
+// The browser gives the screen no picture of a video that cannot be seen: one
+// that is hidden, or has something opaque over all of it (Chromium). Shown, or
+// uncovered, it may have its own only a refresh later, and that one is black.
+// So what is to go stays for two more, a hair less than opaque: what lies
+// behind it counts as seen. One that others show through goes at once, or the
+// two would add up.
+const HAIR = "0.999";
+const lingering = new Map();
+const solid = (el) => {
+  const css = getComputedStyle(el);
+  return (
+    css.visibility === "visible" &&
+    css.opacity === "1" &&
+    css.mixBlendMode === "normal" &&
+    css.maskImage === "none"
+  );
+};
+const refreshes = (n) =>
+  new Promise((done) => {
+    // A page that is not drawn has no refreshes. One with six 4K pictures may
+    // have as few as 15 a second.
+    const late = setTimeout(done, 200);
+    const next = (left) =>
+      requestAnimationFrame(() => {
+        if (left > 1) return next(left - 1);
+        clearTimeout(late);
+        done();
+      });
+    next(n);
+  });
+const whole = (el) => {
+  const own = lingering.get(el);
+  lingering.delete(el);
+  // Unless a fade has been drawn on it meanwhile.
+  if (el.style.getPropertyValue("opacity") === HAIR)
+    el.style.setProperty("opacity", own.opacity, own.priority);
+};
+// `held`: the timeline's, which draws on meanwhile. The time of one on its way
+// out goes on from one picture to the next, and it stays seen through until
+// `unlinger`: gone, or on again. Otherwise it begins anew, and ends here.
+export async function linger(elements, held = false) {
+  if (document.hidden) return;
+  const going = elements.filter((el) => lingering.has(el) || solid(el));
+  const news = going.filter((el) => !held || !lingering.has(el));
+  if (news.length) {
+    const time = { over: false };
+    time.passed = refreshes(2).then(() => {
+      time.over = true;
+    });
+    for (const el of news) {
+      const own = lingering.get(el) ?? {
+        opacity: el.style.getPropertyValue("opacity"),
+        priority: el.style.getPropertyPriority("opacity"),
+      };
+      lingering.set(el, Object.assign(own, { time, held }));
+      el.style.setProperty("opacity", HAIR, "important");
+    }
+  }
+  const times = new Map(going.map((el) => [el, lingering.get(el).time]));
+  await Promise.all([...times.values()].map((time) => time.passed));
+  if (held) return;
+  for (const [el, time] of times) if (lingering.get(el)?.time === time) whole(el);
+}
+/** Whether what is on its way out has yet to be seen through for long enough, or has been. */
+export const pending = (el) => lingering.get(el)?.time.over === false;
+export const passed = (el) => lingering.get(el)?.time.over === true;
+/** Gone, or on again: `elements` of the timeline's, or all of them. */
+export function unlinger(elements = [...lingering.keys()]) {
+  for (const el of elements) if (lingering.get(el)?.held) whole(el);
+}
+/** Whether the timeline has any on their way out. */
+export const lingers = () => [...lingering.values()].some((own) => own.held);
+
 // The video callback can beat the writer. Keep ownership until both finish:
 // a release in between must invalidate the previous PTS immediately, and
 // the late write must neither publish it nor clear a newer callback.
@@ -13,17 +86,26 @@ export async function present(lane, frame = lane.pending, optional = false) {
   const { video } = lane;
   const stamp = frame.timestamp;
   const visible = Promise.withResolvers();
+  const seen = () => visible.resolve(true);
   const note = (_now, meta) => {
     if (lane.cancel !== cancel) return;
-    if (Math.abs(meta.mediaTime * 1e6 - stamp) <= 2) {
+    if (Math.abs(meta.mediaTime * 1e6 - stamp) > 2)
+      id = video.requestVideoFrameCallback(note);
+    else {
       id = null;
-      visible.resolve(true);
-    } else id = video.requestVideoFrameCallback(note);
+      // Chromium tells a new element's callback of its first picture before
+      // the element has a layer to show it on. What is there now may only go
+      // once it has, or the screen is black for a refresh.
+      if (video.readyState < 2)
+        video.addEventListener("loadeddata", seen, { once: true });
+      else seen();
+    }
   };
   let id;
   function clear() {
     if (lane.cancel !== cancel) return;
     if (id != null) video.cancelVideoFrameCallback(id);
+    video.removeEventListener?.("loadeddata", seen);
     lane.cancel = lane.cancelMotion = null;
   }
   function cancel() {
@@ -42,11 +124,11 @@ export async function present(lane, frame = lane.pending, optional = false) {
     };
   try {
     id = video.requestVideoFrameCallback(note);
-    const [, seen] = await Promise.all([
+    const [, there] = await Promise.all([
       lane.writer.write(frame),
       visible.promise,
     ]);
-    if (!seen || (optional && lane.cancel !== cancel)) return false;
+    if (!there || (optional && lane.cancel !== cancel)) return false;
     if (lane.cancel !== cancel || video !== lane.video || lane.failed)
       throw new Error("HEVC preview surface unavailable");
     lane.shown = stamp;

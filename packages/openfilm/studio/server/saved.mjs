@@ -27,7 +27,8 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { chosenFolder, savedRoot } from '../../src/locations.mjs';
 import { readableLink } from '../../src/media-links.mjs';
 import { HttpError } from './http.mjs';
-import { bringIn, cleanName, importFile, inProject, inside, kindOf, readable } from './files.mjs';
+import { addCredits } from './credits.mjs';
+import { bringIn, byPath, cleanName, importFile, inProject, inside, kindOf, listingEntries, readable } from './files.mjs';
 import { BUILT_IN, builtInRoot, fetchLibrary, libraryIndex } from './library.mjs';
 import { fromPlugins } from './plugin-hooks.mjs';
 
@@ -103,13 +104,15 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
   /** @type {string[]} */ const folders = [];
   /** @type {Record<string, { to: string, missing?: true }>} */ const links = {};
   const knownFolders = new Set(known?.folders ?? []);
-  const knownFiles = new Map((known?.files ?? []).map(file => [file.path, file]));
+  // Only a symbolic link needs its previous file entry. Most local walks see none.
+  /** @type {Map<string, typeof files[number]> | undefined} */
+  let knownFiles;
   let missing = false;
   const external = Object.keys(known?.links ?? {}).some(path => knownFolders.has(path) && (libraryPath(rel) === path || libraryPath(rel).startsWith(`${path}/`)));
   async function walk(/** @type {string} */ here) {
     const absDir = here ? join(root, here) : root;
     const entries = await readdir(absDir, { withFileTypes: true });
-    const visit = async (/** @type {import('node:fs').Dirent} */ entry) => {
+    const visit = async (/** @type {import('node:fs').Dirent} */ entry, /** @type {import('node:fs').Stats | null | undefined} */ found = undefined) => {
       if (entry.name.startsWith('.')) return;
       const path = here ? `${here}/${entry.name}` : entry.name;
       const key = libraryPath(path);
@@ -117,6 +120,7 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
       if (entry.isSymbolicLink()) {
         const to = await readlink(abs).catch(() => '');
         const target = isAbsolute(to) ? to : join(dirname(abs), to);
+        knownFiles ??= new Map((known?.files ?? []).map(file => [file.path, file]));
         const oldFile = knownFiles.get(key);
         const oldLink = known?.links[key];
         // App-created connections are registered at creation. Legacy unclassified links need one kind lookup.
@@ -135,12 +139,16 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
         return;
       }
       if (!entry.isFile()) return;
-      const info = await stat(abs).catch(() => null);
+      const info = found === undefined ? await stat(abs).catch(() => null) : found;
       if (info) files.push({ path: key, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.birthtimeMs || info.mtimeMs) });
     };
+    if (recursive) {
+      for await (const { entry, info } of listingEntries(absDir, entries)) await visit(entry, info);
+      return;
+    }
     let next = 0;
     const worker = async () => { while (next < entries.length) await visit(entries[next++]); };
-    await Promise.all(Array.from({ length: Math.min(recursive ? 1 : 8, entries.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(8, entries.length) }, worker));
   }
   try { if (rel) await stat(readable(root, rel)); await walk(rel); }
   catch (error) {
@@ -148,7 +156,7 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
     if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'EIO', 'ENOTCONN', 'ESTALE'].includes(code ?? '') && !Object.keys(known?.links ?? {}).some(path => libraryPath(rel) === path || libraryPath(rel).startsWith(`${path}/`))) throw error;
     missing = true;
   }
-  files.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+  files.sort(byPath);
   folders.sort();
   return { files, folders, made: folders, pages: [], links, at: libraryPath(rel), missing };
 }
@@ -288,19 +296,37 @@ export const bundleSizes = (/** @type {{ durationMs?: number, w?: number, h?: nu
  * @param {string} root @param {string} rel @param {Omit<SaveOptions, 'poster'> & { poster?: () => Promise<Buffer | null> }} [o]
  */
 export async function saveFile(root, rel, o = {}) {
+  const save = await prepareSaveFile(root, rel, o);
+  return save();
+}
+
+/**
+ * Resolve every source before publishing the first item in a batch. Keep the
+ * copy lazy so a bad file or page dependency leaves its valid siblings alone.
+ * @param {string} root @param {string} rel @param {Omit<SaveOptions, 'poster'> & { poster?: () => Promise<Buffer | null> }} [o]
+ */
+export async function prepareSaveFile(root, rel, o = {}) {
   if (typeof rel !== 'string' || !rel || rel.startsWith('/') || rel.split('/').includes('..')) throw new SavedError('a file of the project, please', 400);
   const source = inProject(root, rel);
-  if (!source || !(await stat(source).catch(() => null))?.isFile()) throw new SavedError('That file is not in the project any more.', 404);
+  const info = source ? await stat(source).catch(() => null) : null;
+  if (!source || !info?.isFile()) throw new SavedError('That file is not in the project any more.', 404);
+  if (!info.size) throw new SavedError('the file is empty', 400);
   const into = libraryRel(o.into ?? LIBRARY);
   if (clipKind(rel) === 'page') {
     const files = await pageNeeds(root, rel);
     if (!files.includes(rel)) files.unshift(rel);
     const name = o.name?.trim() || rel.split('/').pop()?.replace(/\.[^.]+$/, '') || rel;
-    return keepBundle(root, files, { kind: 'page', path: rel, ...bundleSizes(o) }, name, into, o.poster ?? null);
+    for (const file of files) {
+      if (!(await stat(readable(root, file)).catch(() => null))?.isFile()) throw new SavedError('A file of that page is missing.', 404);
+    }
+    return () => keepBundle(root, files, { kind: 'page', path: rel, ...bundleSizes(o) }, name, into, o.poster ?? null);
   }
-  const lib = await libraryRoot();
-  const { path } = await importFile(lib, into ? `${into}/${basename(rel)}` : basename(rel), createReadStream(source));
-  return libraryPath(path);
+  if (!cleanName(basename(rel))) throw new SavedError('a name, please', 400);
+  return async () => {
+    const lib = await libraryRoot();
+    const { path } = await importFile(lib, into ? `${into}/${basename(rel)}` : basename(rel), createReadStream(source));
+    return libraryPath(path);
+  };
 }
 
 /**
@@ -392,7 +418,7 @@ export async function takeSaved(root, path, options = {}) {
 
 /**
  * A thing of the Community's whose licence asks to be credited (`credit`, an emoji's MIT notice): its line in the
- * project's CREDITS.md (as an example film keeps its own), written once. Its licence's text came with its files.
+ * project's CREDITS.md (credits.mjs). Its licence's text came with its files.
  * @param {string} root @param {unknown} path
  */
 async function creditTaken(root, path) {
@@ -400,11 +426,7 @@ async function creditTaken(root, path) {
   const rel = path.slice(BUILT_IN.length + 1);
   const item = /** @type {{ id: string, cid?: string, name?: Record<string, string>, credit?: string, license?: string }[]} */ (/** @type {{ items: unknown[] }} */ (libraryIndex()).items).find((it) => it.id === rel);
   if (!item?.credit) return;
-  const line = `- ${item.name?.en ?? item.cid ?? rel} (${item.cid ?? rel}): ${item.credit}${item.license ? ` — ${item.license}` : ''}`;
-  const file = join(root, 'CREDITS.md');
-  const was = await readFile(file, 'utf8').catch(() => '');
-  if (was.split('\n').includes(line)) return;
-  await writeFile(file, `${was ? `${was.replace(/\n*$/, '')}\n` : '# Credits\n\n'}${line}\n`);
+  await addCredits(root, [{ of: `${item.name?.en ?? item.cid ?? rel} (${item.cid ?? rel})`, says: `${item.credit}${item.license ? ` — ${item.license}` : ''}` }]);
 }
 
 /** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' }} options */

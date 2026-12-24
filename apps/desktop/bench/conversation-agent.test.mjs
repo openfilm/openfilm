@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, inStudio, prepare } from './app.mjs';
 import { loadChat, saveSessions } from '../src/chat-store.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
@@ -123,6 +123,7 @@ try {
     localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'byok', prefs: { byok: { model: 'model-y', effort: 'medium' } }, options: {} }));
   });
   const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
+  await inStudio(app.context(), run.origin);
   const response = await fetch(`${run.origin}/api/open`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
     body: JSON.stringify({ path: film, fallback: 0, pages: 1 }),
@@ -309,6 +310,11 @@ try {
   await send('Start work in this conversation.');
   await page.getByText('Start work in this conversation.', { exact: true }).and(page.locator('p')).waitFor();
   await waitForSent(9);
+  const draftIds = await page.evaluate(async () => {
+    const id = location.pathname.split('/')[2];
+    return (await window.openfilmNative.chat.loadDrafts(id)).drafts.map(row => row.id);
+  });
+  assert.deepEqual(draftIds, ['saved'], 'sending cleared only this conversation’s draft');
   assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), beforeSwitch, 'the first conversation\'s request is not stopped');
   // the fixture's held reply is still the first conversation's ("Start work…" ends at once): it finishes now
   await app.evaluate(() => globalThis.finishConversationAgent({ ok: true, stopReason: 'end_turn' }));

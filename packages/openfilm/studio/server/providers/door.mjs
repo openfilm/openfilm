@@ -226,7 +226,7 @@ export function withDoor(ctx, definition) {
 /**
  * A module's Provider (contract.mjs) from what it defines: its `run`, its voice `clones` and its `renewResult` run with
  * a door and without the key (withDoor); `checkKey` holds a pasted key to its declared shape and rules (checkPasted).
- * @template {{ name: string, key?: KeySpec, checkAccount?: (account: Record<string, string>) => void, run: Function, clones?: Record<string, Function> | true, renewResult?: Function }} D
+ * @template {{ name: string, key?: KeySpec, checkAccount?: (account: Record<string, string>) => void, run: Function, look?: Function, clones?: Record<string, Function> | true, renewResult?: Function }} D
  * @param {D} definition @returns {D & { checkKey: (value: string) => void }}
  */
 export function service(definition) {
@@ -241,6 +241,7 @@ export function service(definition) {
   return /** @type {D & { checkKey: (value: string) => void }} */ ({
     ...definition,
     run: opened(definition.run, 2),
+    ...(definition.look ? { look: opened(definition.look, 2) } : {}),
     ...(clones ? { clones } : {}),
     ...(definition.renewResult ? { renewResult: opened(definition.renewResult, 1) } : {}),
     checkKey: (/** @type {string} */ value) => checkPasted(definition, value),

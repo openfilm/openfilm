@@ -1,9 +1,8 @@
 /**
  * The Library, the desktop sidebar's page (lib/side-page): the one home of everything the person keeps for all their
- * films, wherever it is (Saved on this computer, folders linked from another disk or a NAS), looked after here as the
- * asset managers creatives love are used (Eagle, Lightroom's library, Bridge, Resolve's Power Bins). Not the chat's
- * Assets (what this film is made with, at hand beside the chat): this is where material is gathered, put in order,
- * found, understood, kept tidy and handed to a film (internal/library-design.md).
+ * films, wherever it is (Saved on this computer, folders linked from another disk or a NAS), looked after here as in an
+ * asset manager. Not the chat's Assets (what this film is made with, at hand beside the chat): this is where material
+ * is gathered, put in order, found, understood, kept tidy and handed to a film (internal/library-design.md).
  *
  *   down its left   its own places: All, Recently added, Starred, Unused (taken into no film yet); each kind across
  *                   every folder; the person's folders and those linked (a disk's mark, a dot when it cannot be
@@ -318,7 +317,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     if (!list.length) return [{ id: 'sep-lib', separator: true }, star];
     return [
       { id: 'sep-lib', separator: true },
-      /* a place that only gathers (Recently added, Starred…): the way to the file where it is, as Finder's Show in Enclosing Folder */
+      /* a place that only gathers (Recently added, Starred…): the way to the file where it is, in its folder */
       ...(!browsing && only ? [{ id: 'show', icon: <FolderOpen size={14} />, label: t('desktopNavigation.libShowInFolder'), onSelect: () => {
         const rel = only.path.startsWith(`${SAVED}/`) ? only.path.slice(SAVED.length + 1) : only.path;
         choose('all'); go(rel.split('/').slice(0, -1).join('/')); setPicked(only);
@@ -438,7 +437,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
               </>;
             })() : paneSpot ? <>
-              {/* one's own, as Obsidian takes a plugin folder: a folder or a GitHub address, its kind read from what it is
+              {/* one's own: a folder or a GitHub address, its kind read from what it is
                   (a skill, a plugin, a connector's plugin; the desktop app's dialog, apps/desktop/chat AddSkill) */}
               {studioHost?.skills?.add ? (
                 <button type="button" className="side-page-quiet" data-library-import-code="" onClick={() => studioHost?.skills?.add?.()}>

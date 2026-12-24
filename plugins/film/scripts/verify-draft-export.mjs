@@ -5,13 +5,14 @@ import { promisify } from 'node:util';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { draftRasterFilter } from './draft-bench-frames.mjs';
+import { draftFile } from '../server/jianying.mjs';
 const exec = promisify(execFile);
 const [referencePath, draftPath, outputPath, mappingPath] = process.argv.slice(2);
 if (!referencePath || !draftPath || !outputPath) throw Error('verify-draft-export.mjs REFERENCE_JSON DRAFT_FOLDER RESULT_JSON');
 const reference = JSON.parse(await readFile(resolve(referencePath), 'utf8'));
 const mapping = mappingPath ? JSON.parse(await readFile(resolve(mappingPath), 'utf8')) : {};
 const root = resolve(draftPath), media = join(root, 'media');
-const info = JSON.parse(await readFile(join(root, 'draft_info.json'), 'utf8'));
+const info = JSON.parse(await readFile(join(root, draftFile()), 'utf8'));
 const names = await readdir(media);
 const pixels = async (file, filter) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-threads', '2', '-i', file,
   '-map', '0:v:0', '-vf', `fps=${info.fps},${filter},scale=iw:ih:flags=accurate_rnd+full_chroma_int,format=rgba`, '-f', 'framemd5', '-'], { maxBuffer: 32 << 20 })).stdout

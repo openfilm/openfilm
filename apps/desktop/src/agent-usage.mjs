@@ -7,8 +7,8 @@
  * Not Claude Code's: its /usage (and the SDK's data behind it) said 0% of a Team account the Claude app showed half
  * used, so it is not shown rather than shown wrong.
  *
- * Nothing here reads or keeps a key or a token: Codex answers about its own sign-in. Asked at most once a minute (the
- * answer is kept), and never for longer than a short wait.
+ * Codex answers about its own sign-in without providing a key or token. Focus checks reuse the answer for a minute.
+ * Opening Settings or explicitly refreshing a connection asks again.
  *
  * Reads no Electron module, so `node --test` can use the readers.
  */
@@ -38,6 +38,7 @@ const text = (/** @type {unknown} */ v) => (typeof v === 'string' && v.trim() ? 
  * @returns {AgentUsage | null}
  */
 export function readCodexUsage(account, limits) {
+  if (account?.account?.type === 'apiKey') return null;
   const snapshot = limits?.rateLimitsByLimitId?.codex ?? limits?.rateLimits ?? null;
   /** @type {UsageWindow[]} */
   const windows = [];

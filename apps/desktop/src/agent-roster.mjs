@@ -78,7 +78,7 @@ const DEFAULT_DISCONNECTED = Object.freeze(['claude']);
  * few seconds.
  */
 const SIGN_IN_WAIT = { ms: 15 * 60_000, pollMs: 1000 };
-const INSTALL_WAIT = { ms: 15 * 60_000, pollMs: 3000 };
+const INSTALL_WAIT = { ms: 3 * 60_000, pollMs: 3000 };
 
 /** A red 16 × 16 picture, for asking a model whether it reads pictures. */
 const PROBE_PNG = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGN4pqFBEmIY1TCqYfhqAACM5TYQULtblwAAAABJRU5ErkJggg==';
@@ -226,9 +226,9 @@ export async function probeModel({ format, baseUrl, key, model, fetch: fetchImpl
  *   dataDir: string,
  *   localAgents: (options?: { ids?: string[], statusIds?: string[], fresh?: boolean, onAgent?: (agent: any) => void }) => Promise<Array<{ id: string, cli: { path: string } | null, signedIn: boolean | null, account?: object | null, problem?: string, outdated?: { version: string, tested: string, update: string | null } | null, install: string | null, setupRequired: string | null, app?: string | null, installer?: string | null }>>,
  *   localAgent?: (id: string, options?: { fresh?: boolean }) => Promise<{ id: string, cli: { path: string } | null, signedIn: boolean | null, account?: object | null, problem?: string, install: string | null, setupRequired: string | null, app?: string | null, installer?: string | null }>,
- *   openSignIn: (id: string) => Promise<{ ok: boolean, error?: string, isOpen?: () => Promise<boolean | null> }>,
+ *   openSignIn: (id: string) => Promise<{ ok: boolean, error?: string, isOpen?: () => Promise<boolean | null>, close?: () => void, completion?: () => Promise<{ code: number } | null> }>,
  *   signOut?: (id: string) => Promise<{ ok: boolean, error?: string }>,
- *   openInstaller?: (id: string) => Promise<{ ok: boolean, error?: string }>,
+ *   openInstaller?: (id: string) => Promise<{ ok: boolean, error?: string, completion?: () => Promise<{code: number | null} | null> }>,
  *   usePaths?: (paths: Record<string, string>) => void,
  *   pickProgram?: (id: string, words?: { title?: string, button?: string, kind?: 'file' | 'folder' }) => Promise<string | null>,
  *   checkProgram?: (id: string, path: string) => Promise<{ ok: boolean, error?: string, code?: string, path?: string, version?: string }>,
@@ -251,7 +251,7 @@ export function createRoster(deps) {
   let choices = readChoices(dataDir);
   deps.usePaths?.(choices.paths);
   /** what is happening now, beyond what is kept: a sign-in or an install waited for, an error to show */
-  const live = { waiting: {}, installing: {}, errors: {}, connectionIssues: {} };
+  const live = { waiting: {}, installing: {}, installIssues: {}, errors: {}, connectionIssues: {} };
   let local = null;
   const revision = new Map();
   const configurationRevision = new Map();
@@ -289,7 +289,7 @@ export function createRoster(deps) {
       const where = { path: found.cli?.path ?? null, chosen: choices.paths[id] ?? null };
       if (!found.cli) {
         return { status: 'missing', install: found.install ?? null, setupRequired: found.setupRequired ?? null, app: found.app ?? null, installer: found.installer ?? null,
-          ...(live.installing[id] ? { installing: true } : {}), ...where };
+          ...(live.installing[id] ? { installing: true } : live.installIssues[id] ? { installIssue: live.installIssues[id] } : {}), ...where };
       }
       if (choices.disconnected.includes(id) || !choices.shown[id]) return { status: 'off', ...where };
       if (found.signedIn === false) return { status: live.waiting[id] ? 'waiting' : 'sign-in', ...where };
@@ -368,6 +368,7 @@ export function createRoster(deps) {
       configurationRevision.set(target, (configurationRevision.get(target) ?? 0) + 1);
       checking.delete(target);
       delete live.errors[target];
+      delete live.installIssues[target];
       delete live.connectionIssues[target];
       deps.resetAgent?.(target);
     }
@@ -385,6 +386,8 @@ export function createRoster(deps) {
     }
     const found = await pending;
     if (!found || !current()) return;
+    // An inconclusive auth probe must not mark an open QR login ready or hide its Cancel action.
+    if (id === 'doubao' && live.waiting[id] && deps.localAgent && found.signedIn == null) return;
     local = deps.localAgent ? [...(local ?? []).filter((a) => a.id !== id), found] : found;
     if (deps.localAgent) revision.set(id, (revision.get(id) ?? 0) + 1);
     else for (const one of found) revision.set(one.id, (revision.get(one.id) ?? 0) + 1);
@@ -395,7 +398,7 @@ export function createRoster(deps) {
    * Looked at again every few seconds until `done` says so, or for as long as a sign-in is waited for. A wait started
    * again for the same agent (Start again) takes over: the one before stops, and leaves the new one's state alone.
    */
-  async function waitFor(id, kind, done, isOpen) {
+  async function waitFor(id, kind, done, isOpen, completion) {
     live[kind][id]?.abort();
     const mine = new AbortController();
     live[kind][id] = mine;
@@ -403,7 +406,8 @@ export function createRoster(deps) {
     const wait = deps.signInWait ?? (kind === 'waiting' ? SIGN_IN_WAIT : INSTALL_WAIT);
     const current = () => live[kind][id] === mine && !mine.signal.aborted;
     const stopped = new Promise((resolve) => mine.signal.addEventListener('abort', resolve, { once: true }));
-    const timeout = setTimeout(() => mine.abort(), wait.ms);
+    let issue;
+    const timeout = setTimeout(() => { issue = 'timeout'; mine.abort(); }, wait.ms);
     let terminalTimer;
     // Window checks run separately: an ACP sign-in probe may take 30 seconds to answer.
     const checkTerminal = async () => {
@@ -417,6 +421,18 @@ export function createRoster(deps) {
       while (current()) {
         await Promise.race([lookAgain(id, current), stopped]);
         if (!current() || done(local?.find((a) => a.id === id))) break;
+        if (completion) {
+          const exit = await Promise.race([completion().catch(() => null), stopped]);
+          if (!current()) break;
+          if (exit) {
+            // The first probe may have run just before the installer placed the binary.
+            await Promise.race([lookAgain(id, current), stopped]);
+            if (current() && !done(local?.find(a => a.id === id))) {
+              issue = exit.code === 0 ? 'notFound' : exit.code == null ? 'closed' : 'failed';
+            }
+            break;
+          }
+        }
         await delay(wait.pollMs, undefined, { signal: mine.signal }).catch(() => {});
       }
     } finally {
@@ -425,10 +441,15 @@ export function createRoster(deps) {
       mine.abort();
     }
     if (live[kind][id] !== mine) return;
+    if (kind === 'installing' && issue && !done(local?.find(a => a.id === id))) live.installIssues[id] = issue;
     delete live[kind][id];
     changed();
   }
-  const waitForSignIn = (id, isOpen) => waitFor(id, 'waiting', (a) => a?.signedIn !== false, isOpen);
+  // A managed QR window belongs to this attempt. Close it on cancel, restart or timeout,
+  // and wait for a positive status instead of discarding the code on a transient probe failure.
+  const waitForSignIn = (id, opened) => waitFor(id, 'waiting',
+    (a) => opened.close ? a?.signedIn === true : a?.signedIn !== false, opened.isOpen, opened.completion)
+    .finally(() => opened.close?.());
 
   function cancelSignIn(id) {
     if (id === 'openfilm') return deps.openfilm?.cancelSignIn();
@@ -462,6 +483,10 @@ export function createRoster(deps) {
       if (!isAgentId(id)) return { ok: false, error: `No agent ${id}` };
       delete live.errors[id];
       const wasDisconnected = choices.disconnected.includes(id);
+      // "Done" after an external switch reconnects a ready agent. Its status and login method can be unchanged.
+      if (isOwn(id) && stateOf(id).status === 'ready') {
+        configurationRevision.set(id, (configurationRevision.get(id) ?? 0) + 1);
+      }
       /* connecting one is choosing it: it is shown in the chat (and among the person's agents in Settings) */
       save({ ...choices, shown: { ...choices.shown, [id]: true }, disconnected: choices.disconnected.filter((a) => a !== id) });
       if (id === 'openfilm') return deps.openfilm?.connect() ?? { ok: false, error: 'The OpenFilm agent is unavailable.' };
@@ -477,7 +502,7 @@ export function createRoster(deps) {
           if (now?.status !== 'sign-in' && now?.status !== 'waiting') return { ok: true };
           const opened = await deps.openSignIn(id);
           if (!opened.ok) { live.errors[id] = opened.error ?? 'Terminal did not open.'; changed(); return { ok: false, error: live.errors[id] }; }
-          void waitForSignIn(id, opened.isOpen);
+          void waitForSignIn(id, opened);
           return { ok: true };
         }
         changed();
@@ -521,7 +546,7 @@ export function createRoster(deps) {
       changed();
       const opened = await deps.openSignIn(id);
       if (!opened.ok) { live.errors[id] = opened.error ?? 'Terminal did not open.'; changed(); return { ok: false, error: live.errors[id] }; }
-      void waitForSignIn(id, opened.isOpen);
+      void waitForSignIn(id, opened);
       return { ok: true };
     },
 
@@ -563,10 +588,20 @@ export function createRoster(deps) {
     async install(id) {
       if (!isOwn(id) || !deps.openInstaller) return { ok: false, error: `No agent ${id}` };
       delete live.errors[id];
+      delete live.installIssues[id];
       const opened = await deps.openInstaller(id);
       if (!opened.ok) { live.errors[id] = opened.error ?? 'Terminal did not open.'; changed(); return { ok: false, error: live.errors[id] }; }
-      void waitFor(id, 'installing', (a) => Boolean(a?.cli));
+      void waitFor(id, 'installing', (a) => Boolean(a?.cli), undefined, opened.completion);
       return { ok: true };
+    },
+
+    // The terminal belongs to the person. Stop polling without killing their shell.
+    stopInstallCheck(id) {
+      if (!isOwn(id)) return;
+      live.installing[id]?.abort();
+      delete live.installing[id];
+      checking.delete(id);
+      changed();
     },
 
     /** Back to finding the program where it is installed. */
