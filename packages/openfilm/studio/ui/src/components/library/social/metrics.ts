@@ -1,5 +1,5 @@
-import { validPostId, type Account, type CreatorPlatform, type Draft, type Platform } from './model.ts';
-import type { CreatorPost, CreatorResult } from '../../../lib/host.ts';
+import { postLink, validPostId, type Account, type CreatorPlatform, type Draft, type Platform, type Target } from './model.ts';
+import type { CreatorPost, CreatorResult, DouyinCard } from '../../../lib/host.ts';
 
 const common = ['views', 'likes', 'comments', 'shares', 'saves', 'completion', 'watch'] as const;
 export type Metric = typeof common[number] | 'coins' | 'danmaku';
@@ -39,6 +39,18 @@ export function replacePlatformReport(reports: PlatformReport[], account: Accoun
   // A saved reading can keep its own display title. Never persist the rest of a picker page.
   const title = selectedTitle?.trim() || reports.find(same)?.title;
   return [{ account, ...postKey(account.platform, id), ...(title ? { title } : {}), observations }, ...others];
+}
+
+/** Show a previously saved work on its linked export without copying the record.
+ * A version that already has its own measurements keeps its separate history. */
+export function linkedReport(reports: PlatformReport[], target: Target) {
+  if (!target.selected || target.observations.length || !['submitted', 'live'].includes(target.status)) return;
+  const { platform, id } = target.account;
+  const postId = linkedPostId(platform, target.link);
+  if (!postId) return;
+  const matches = reports.filter(r => r.account.platform === platform && r.account.id === id &&
+    postIdFor(platform, r) === postId && r.observations.length > 0);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function matchingExports(drafts: Draft[], platform: CreatorPlatform, accountId: string, id: string) {
@@ -81,13 +93,45 @@ export function listedPosts(reply: CreatorResult | undefined, platform: CreatorP
   return [...titles].filter(([, title]) => title).map(([id, title]) => ({ ...postKey(platform, id), title }));
 }
 
+const cardKey = (key: unknown) => typeof key === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(key);
+
+/** Cards never carry counts or a trusted video ID. Duplicate titles are allowed, duplicate keys are ambiguous. */
+export function listedCards(reply: CreatorResult | undefined, platform: CreatorPlatform): DouyinCard[] {
+  if (platform !== 'douyin' || reply?.status !== 'listed' || !Array.isArray(reply.cards)) return [];
+  const cards = new Map<string, DouyinCard | null>();
+  for (const item of reply.cards) {
+    if (!cardKey(item?.key)) continue;
+    const { key, title, publishedAt, pending } = item;
+    if (cards.has(key) || typeof title !== 'string' || !title.trim() || typeof publishedAt !== 'string' ||
+        !publishedAt.trim() || typeof pending !== 'boolean') {
+      cards.set(key, null);
+    } else {
+      cards.set(key, { key, title: title.trim(), publishedAt: publishedAt.trim(), pending });
+    }
+  }
+  return [...cards.values()].filter((card): card is DouyinCard => !!card);
+}
+
+/** Resolve the permanent identity only after the person selects a card and the site confirms it. */
+export function cardReading(card: DouyinCard, account: Account, reports: PlatformReport[],
+  reply: Extract<CreatorResult, { status: 'read' }>, now: number) {
+  if (account.platform !== 'douyin' || card.pending !== false || !cardKey(card.key) || reply.cardKey !== card.key) return;
+  const id = postIdFor('douyin', reply);
+  if (!id) return;
+  const history = reports.find(r => r.account.platform === 'douyin' && r.account.id === account.id &&
+    postIdFor('douyin', r) === id)?.observations ?? [];
+  const checked = studioReading(postLink('douyin', id), reply, history, now, 'douyin', card.key);
+  return { id, history, checked };
+}
+
 /** Check the returned identity again and reuse the same conflict rules as manual / CSV readings.
  * This timestamp describes what the person saw, not the platform's last refresh. */
 export function studioReading(link: string, reply: Extract<CreatorResult, { status: 'read' }>, history: Observation[], now: number,
-  platform: Platform = 'bilibili') {
+  platform: Platform = 'bilibili', expectedCardKey?: string) {
   const { observedAt } = reply;
   const id = postIdFor(platform, reply);
-  if (!id || id !== linkedPostId(platform, link) || !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) {
+  if (!id || reply.cardKey !== expectedCardKey || id !== linkedPostId(platform, link) ||
+      !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) {
     return { status: 'unverified' } as const;
   }
   const values: Values = {};

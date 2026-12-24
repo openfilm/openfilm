@@ -24,6 +24,8 @@ const messages = {
   list: ['Check the account. Read only the titles and BV IDs on this page.', '请核对账号。仅读取当前页的作品标题和 BV 号。', 'アカウントを確認してください。このページのタイトルと BV 番号のみを読み取ります。', '계정을 확인하세요. 현재 페이지의 제목과 BV 번호만 읽습니다.', 'Verifica la cuenta. Solo se leen los títulos e identificadores BV de esta página.'],
   listAction: ['Read video list', '读取作品列表', '動画一覧を読み取る', '동영상 목록 읽기', 'Leer lista de vídeos'],
   emptyList: ['The current list has no videos.', '当前列表暂无作品。', '現在の一覧には動画がありません。', '현재 목록에 동영상이 없습니다.', 'La lista actual no contiene vídeos.'],
+  pendingList: ['These videos are under review. Refresh the list once review is complete.', '这些作品正在审核，请在审核完成后刷新列表。', 'これらの動画は審査中です。審査後に一覧を更新してください。', '이 영상들은 검토 중입니다. 검토가 끝나면 목록을 새로 고치세요.', 'Estos vídeos están en revisión. Actualiza la lista cuando termine la revisión.'],
+  refreshList: ['The list changed. Refresh it in Studio and select your video again.', '列表已变更，请回创作者中心刷新列表并重新选择作品。', '一覧が変わりました。スタジオで一覧を更新して動画を選び直してください。', '목록이 변경되었습니다. 스튜디오에서 목록을 새로 고친 후 영상을 다시 선택하세요.', 'La lista ha cambiado. Actualízala en el estudio y vuelve a elegir el vídeo.'],
   noPosts: ['No videos identified. Scroll or switch pages and try again.', '未识别到作品，请滚动或翻页后重试。', '動画を確認できません。スクロールするかページを切り替えて再度お試しください。', '동영상을 찾을 수 없습니다. 스크롤하거나 페이지를 바꾼 후 다시 시도하세요.', 'No se encontraron vídeos. Desplázate o cambia de página e inténtalo de nuevo.'],
   choosePost: ['Choose a video in Studio to read its metrics.', '请回创作者中心选择一条作品，再读取数据。', 'スタジオに戻り、数値を読み取る動画を選んでください。', '스튜디오로 돌아가 지표를 읽을 동영상을 선택하세요.', 'Vuelve al estudio y elige un vídeo para leer sus métricas.'],
   read: ['Read metrics','读取当前作品','数値を読む','지표 읽기','Leer métricas'],
@@ -44,7 +46,8 @@ const douyin = {
   unavailable: ['Sign in and open a blank upload page before trying again.', '请登录抖音并打开空白视频上传页，再试一次。', 'Douyin にログインし、空のアップロード画面を開いて再試行してください。', '더우인에 로그인하고 빈 동영상 업로드 화면에서 다시 시도하세요.', 'Inicia sesión en Douyin y abre una página de subida vacía antes de reintentar.'],
   report: ['Find this video in your posts. Only its visible counts will be read.', '请在作品管理中找到该作品，仅读取对应作品的可见数据。', '作品管理でこの動画を表示してください。この作品に表示中の数値だけを読み取ります。', '게시물 관리에서 이 영상을 찾으세요. 해당 영상에 표시된 수치만 읽습니다.', 'Busca este vídeo entre tus publicaciones. Solo se leerán sus cifras visibles.'],
   reportUnavailable: ['Could not read your videos. Return to Studio and try again.', '无法读取作品，请回创作者中心重试。', '作品を読み取れません。スタジオに戻って再度お試しください。', '게시물을 읽지 못했습니다. 스튜디오에서 다시 시도하세요.', 'No se pudieron leer los vídeos. Vuelve al estudio e inténtalo de nuevo.'],
-  list: ['Check the account. Only video titles and IDs on this page will be read.', '请核对账号。仅读取当前页的作品标题和作品 ID。', 'アカウントをご確認ください。このページの作品名と ID だけを読み取ります。', '계정을 확인하세요. 현재 페이지의 영상 제목과 ID만 읽습니다.', 'Verifica la cuenta. Solo se leerán los títulos e identificadores de los vídeos de esta página.'],
+  list: ['Check the account. Read visible video titles, publication times, review status and available IDs.', '请核对账号。仅读取当前页可见的标题、发布时间、审核状态和作品 ID。', 'アカウントを確認してください。このページに表示されたタイトル、公開日時、審査状況、作品 ID のみを読み取ります。', '계정을 확인하세요. 현재 페이지에 표시된 제목, 게시 시각, 검토 상태 및 영상 ID만 읽습니다.', 'Verifica la cuenta. Solo se leerán los títulos, fechas de publicación, estados de revisión e identificadores visibles.'],
+  noMatch: ['Search by title to show only this video. Check that the counts are visible and try again.', '请搜索标题，只保留目标作品，确认数据可见后重试。', 'タイトルで検索し、対象の動画だけを表示してください。数値が見える状態で再試行してください。', '제목으로 검색하여 이 영상만 남기세요. 수치가 보이면 다시 시도하세요.', 'Busca por título para mostrar solo este vídeo. Comprueba que las cifras sean visibles y vuelve a intentarlo.'],
 };
 
 export function wordsFor(language, platform = 'bilibili') {

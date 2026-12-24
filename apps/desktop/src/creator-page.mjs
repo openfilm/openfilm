@@ -125,10 +125,22 @@ async function scoped(page, mode, signal, site, run) {
         });
         if (exceptionDetails) throw new Error('File control changed');
       };
-      frames.push({ id: frame.id, invoke, inputOf, sameInput, upload, attach });
+      // Some sites render buttons instead of links. A backend DOM node is scoped
+      // to this renderer. It lets the picker reject replacements even after detach.
+      const bind = async (fn, ...args) => {
+        const objectId = await evaluate('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')', false);
+        if (!objectId) return null;
+        const { node } = await command('DOM.describeNode', { objectId, depth: 0 });
+        if (!Number.isSafeInteger(node.backendNodeId) || node.nodeType !== 1) return null;
+        return {
+          nodeId: node.backendNodeId, loader: frame.loaderId,
+          invoke: (fn, ...params) => evaluate('(' + fn.toString() + ').call(this,...' + JSON.stringify(params) + ')', true, objectId),
+        };
+      };
+      frames.push({ id: frame.id, main, invoke, bind, inputOf, sameInput, upload, attach });
       for (const child of childFrames) await visit(child, frames);
     }
-    return await run(discover);
+    return await run(discover, command);
   } finally {
     page.removeListener?.('did-start-navigation', navigation);
     if (debug.isAttached()) debug.detach();
@@ -269,8 +281,11 @@ export async function listCreatorPosts({ page, signal }, site) {
   try {
     return await scoped(page, 'list', signal, site, async discover => {
       const posts = [];
+      const frames = await discover();
+      const cards = await site.listCards?.(page, frames.find(frame => frame.main));
+      if (cards) return cards;
       let listed = false;
-      for (const frame of await discover()) {
+      for (const frame of frames) {
         const result = await frame.invoke(listPage);
         if (result?.status !== 'listed') continue;
         if (listed || !Array.isArray(result.posts) || result.posts.length > 50) return unknown;
@@ -289,11 +304,16 @@ export async function listCreatorPosts({ page, signal }, site) {
 export async function readCreatorPost(args, site) {
   const { reportPage, idKey, validId, metrics } = site;
   const { page, signal, [idKey]: id } = args;
-  if (!validId(id)) return { status: 'unverified' };
+  const choice = args.cardKey !== undefined;
+  if (choice ? !site.readCard || id !== undefined : !validId(id)) return { status: 'unverified' };
   try {
-    return await scoped(page, 'report', signal, site, async discover => {
+    return await scoped(page, 'report', signal, site, async (discover, command) => {
+      const frames = await discover();
+      const selected = await site.readCard?.(args, frames.find(frame => frame.main), command);
+      if (selected) return selected;
+      if (choice) return { status: 'changed' };
       const found = [];
-      for (const frame of await discover()) {
+      for (const frame of frames) {
         const row = await frame.invoke(reportPage, id);
         if (row?.status === 'ambiguous') return { status: 'unverified' };
         if (row?.status === 'ok' && row[idKey] === id) found.push(row);

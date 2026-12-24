@@ -6,12 +6,14 @@ import { studioHost, type CreatorRequest, type CreatorResult } from '@/lib/host'
 import { useOwner } from './store';
 import { socialWords } from '@/i18n/social';
 import { copyFor, creatorRoute, postLink, platformLabel, supportsCreator, type Draft, type Platform, type Target } from './model';
-import { linkedPostId, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Metric, type Observation, type Scope } from './metrics';
+import { linkedPostId, linkedReport, type PlatformReport, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Metric, type Observation, type Scope } from './metrics';
 import { guessColumn, identityColumn, maxFileBytes, previewReport, readReport, type Column, type Report } from './report';
 import styles from './Analytics.module.css';
 
 interface Props {
   draft: Draft;
+  reports: PlatformReport[];
+  onReports: (reports: PlatformReport[]) => void;
   onLink: (accountId: string, link: string) => void;
   saving: boolean;
   onObservations: (accountId: string, observations: Observation[]) => void;
@@ -21,7 +23,7 @@ interface Props {
 
 const displayTime = (at: string) => at.replace('T', ' ');
 
-export function Analytics({ draft, saving, onLink, onObservations, onOpen, onTimeline }: Props) {
+export function Analytics({ draft, reports, onReports, saving, onLink, onObservations, onOpen, onTimeline }: Props) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const targets = draft.targets.filter(t => t.selected && (t.status === 'submitted' || t.status === 'live' || t.link.trim()));
@@ -34,6 +36,7 @@ export function Analytics({ draft, saving, onLink, onObservations, onOpen, onTim
       {!targets.length && <p className={styles.empty}>{w.none}</p>}
       {targets.map(target => {
         const { platform, id, label } = target.account;
+        const shared = linkedReport(reports, target);
         const name = [platformLabel(platform, lang), label].filter(Boolean).join(' · ');
         const title = copyFor(draft, target).title || draft.source.name;
         return (
@@ -43,7 +46,10 @@ export function Analytics({ draft, saving, onLink, onObservations, onOpen, onTim
               <button type="button" onClick={() => onOpen(platform)}>{w.open}<ArrowUpRight size={14} aria-hidden /></button>
             </header>
             {platform === 'xiaohongshu' ? <p>{w.restricted}</p> :
-              <Readings key={target.link} target={target} draft={draft} saving={saving} onLink={onLink} onChange={rows => onObservations(id, rows)} />}
+              <Readings key={target.link} target={target} draft={draft} saving={saving} onLink={onLink}
+                shared={shared} appendShared={rows => onReports(reports.map(r =>
+                  r === shared ? { ...r, observations: [...r.observations, ...rows] } : r))}
+                onChange={rows => onObservations(id, rows)} />}
           </section>
         );
       })}
@@ -92,7 +98,8 @@ interface RecordProps {
   onChange: (rows: Observation[]) => void;
 }
 
-function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pick<Props, 'draft' | 'saving' | 'onLink'>) {
+function Readings({ target, onChange, draft, saving, onLink, shared, appendShared }: RecordProps &
+  Pick<Props, 'draft' | 'saving' | 'onLink'> & { shared?: PlatformReport; appendShared: RecordProps['onChange'] }) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const { observations, account } = target;
@@ -107,12 +114,16 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
   const linked = canRead && linkedPostId(account.platform, target.link);
   const canLink = canRead && !linked && target.status === 'submitted' && !(target.link && observations.length);
   const apply = (rows: Observation[]) => {
-    onChange([...observations, ...rows]);
+    if (shared && mode === 'studio') appendShared(rows);
+    else onChange([...observations, ...rows]);
     setMode(undefined);
   };
   return (
     <>
-      {observations.length ? <ReadingSummary account={account} observations={observations} /> :
+      {shared ? <div data-social-linked-report={linked || undefined}>
+        <p>{w.savedPosts} · {linked}</p>
+        <ReadingSummary account={account} observations={shared.observations} />
+      </div> : observations.length ? <ReadingSummary account={account} observations={observations} /> :
         !mode && <p>{w.empty}</p>}
       {mode === 'link' ? (
         <form className={styles.editor} onSubmit={event => {
@@ -129,7 +140,8 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
           </div>
         </form>
       ) : mode === 'studio' ? (
-        <StudioReader draft={draft} target={target} saving={saving} onChange={apply} onCancel={() => setMode(undefined)} />
+        <StudioReader draft={draft} target={shared ? { ...target, observations: shared.observations } : target}
+          saving={saving} onChange={apply} onCancel={() => setMode(undefined)} />
       ) : mode ? (
         <Editor target={target} mode={mode} onChange={apply} onCancel={() => setMode(undefined)} />
       ) : (
@@ -148,7 +160,7 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
           {canRead && !linked && !canLink && <p>{w.needLink}</p>}
         </div>
       )}
-      {!!observations.length && <HistoryList target={target} onChange={onChange} />}
+      {shared ? <HistoryList target={shared} /> : !!observations.length && <HistoryList target={target} onChange={onChange} />}
     </>
   );
 }
@@ -199,8 +211,6 @@ interface ReaderProps {
 }
 
 export function StudioReader({ draft, target, saving, onChange, onCancel }: ReaderProps) {
-  const lang = useLanguage();
-  const w = analyticsWords[lang];
   const owner = useOwner();
   const { platform } = target.account;
   const douyin = platform === 'douyin';
@@ -218,20 +228,38 @@ export function StudioReader({ draft, target, saving, onChange, onCancel }: Read
       : draft?.id !== request.draftId || draft.revision !== request.revision);
   const { reply, focus } = useStudioRead(changed ? undefined : request);
   const checked = !changed && reply?.status === 'read' ? studioReading(target.link, reply, target.observations, Date.now(), platform) : null;
+  return <ReadingPreview platform={platform} id={id} standalone={!draft} changed={changed} reply={reply} checked={checked}
+    saving={saving} focus={focus} onChange={onChange} onCancel={onCancel} />;
+}
+
+interface PreviewProps extends Pick<ReaderProps, 'onChange' | 'onCancel' | 'saving'> {
+  platform: Platform;
+  id?: string;
+  standalone: boolean;
+  changed: boolean;
+  reply?: CreatorResult;
+  checked: ReturnType<typeof studioReading> | null;
+  focus: () => void;
+}
+
+export function ReadingPreview({ platform, id, standalone, changed, reply, checked, saving, focus, onChange, onCancel }: PreviewProps) {
+  const lang = useLanguage();
+  const w = analyticsWords[lang];
+  const douyin = platform === 'douyin';
   const record = checked?.status === 'ready' ? checked.record : null;
   const status = changed ? 'changed' : checked?.status ?? reply?.status;
-  const problem = !draft && (status === 'unavailable' || status === 'unverified') ? w.lookupRetry :
+  const problem = standalone && (status === 'unavailable' || status === 'unverified') ? w.lookupRetry :
     status === 'cancelled' || status === 'closed' ? w.cancelled :
     status === 'busy' || status === 'unverified' || status === 'changed' ? w[status] :
     checked ? w[checked.status] : w.unavailable;
   return (
     <div className={styles.editor}>
       <div className={styles.head}>
-        <h4>{w.readStudio} · {id}</h4>
+        <h4>{w.readStudio}{id && ' · ' + id}</h4>
         <button type="button" onClick={onCancel}>{w.cancel}</button>
       </div>
       {record ? (
-        <div className={styles.stack} data-social-bili-preview={douyin ? undefined : ''} data-social-douyin-preview={douyin ? '' : undefined}>
+        <div className={styles.stack} data-social-preview-id={id} data-social-bili-preview={douyin ? undefined : ''} data-social-douyin-preview={douyin ? '' : undefined}>
           <p>{w.preview} · {w.observed} {displayTime(record.asOf)} (UTC+8) · {w.lifetime} · {w.unknown}</p>
           <dl className={styles.numbers}>
             {metricsFor(platform).map(key => record.values[key] !== undefined &&
@@ -254,7 +282,7 @@ export function StudioReader({ draft, target, saving, onChange, onCancel }: Read
   );
 }
 
-export function HistoryList({ target, onChange }: { target: ReadingHistory; onChange: RecordProps['onChange'] }) {
+export function HistoryList({ target, onChange }: { target: ReadingHistory; onChange?: RecordProps['onChange'] }) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const [open, setOpen] = React.useState(false);
@@ -276,7 +304,7 @@ export function HistoryList({ target, onChange }: { target: ReadingHistory; onCh
           </div>
           <div className={styles.head}>
             <p>{w[row.source]} · {w.recorded} {displayTime(reportTime(row.recordedAt))} (UTC+8)</p>
-            {remove?.row === row ? (
+            {onChange && (remove?.row === row ? (
               <div className={styles.actions}>
                 <span>{w.confirmDelete}</span>
                 <button type="button" onClick={() => setRemove(undefined)}>{w.cancel}</button>
@@ -290,7 +318,7 @@ export function HistoryList({ target, onChange }: { target: ReadingHistory; onCh
                 <button type="button" onClick={() => setRemove({ row })}>{w.remove}</button>
                 {row.batch && <button type="button" onClick={() => setRemove({ row, batch: row.batch })}>{w.undo}</button>}
               </div>
-            )}
+            ))}
           </div>
         </div>
       ))}

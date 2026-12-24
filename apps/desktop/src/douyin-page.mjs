@@ -1,5 +1,6 @@
 import { fillCreatorPost, listCreatorPosts, readCreatorPost } from './creator-page.mjs';
 import { listPage, reportPage } from './douyin-report.mjs';
+import { listCards, readCard } from './douyin-cards.mjs';
 import { uploadPage } from './douyin-upload.mjs';
 
 const origin = 'https://creator.douyin.com';
@@ -28,7 +29,7 @@ export function canOperate(address, mode) {
 }
 
 const site = {
-  origin, canOperate, listPage, reportPage, uploadPage,
+  origin, canOperate, listPage, reportPage, uploadPage, listCards, readCard,
   editor: address => canOperate(address, 'compose'), formTimeout: 120_000,
   idKey: 'postId', validId,
   metrics: ['views', 'likes', 'comments', 'shares', 'saves'],

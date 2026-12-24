@@ -100,6 +100,8 @@ const dyId = '7420000000000000001';
 const dyNeighbor = '7420000000000000002';
 const dyLink = 'https://www.douyin.com/video/' + dyId;
 const dyValues = { views: 3456, likes: 93, comments: 0, shares: 11, saves: 29 };
+const dyCardId = '7420000000000000003';
+const dyCardTitle = 'Morning light · A new day';
 
 /** Serve every HTTPS request in the dedicated profile in memory, including the two multipart POSTs.
  * The actual creator windows, uploader, picker and DOM readers remain in use. */
@@ -149,13 +151,75 @@ async function installDouyinSite(app, alias) {
   });
 }
 
+/** Newer manager pages expose no work link. Only the selected play metric requests a
+ * detail window, which the desktop must identify and deny without loading the URL. */
+function douyinCardPage() {
+  const labels = ['播放', '点赞', '评论', '分享', '收藏'];
+  const endOfList = '没有更多作品';
+  const works = [
+    { title: 'Still processing', value: '-', time: '18:50', pending: true },
+    { title: dyCardTitle, value: '0', time: '18:49' },
+    { title: 'Another morning', value: '9238', time: '18:48' },
+  ];
+  const cards = works.map(({ title, value, time, pending }) => `
+    <div class="creator-work-card-test video-card-test" ${pending ? 'data-disabled="true"' : ''}>
+      <div class="creator-work-card__main-test">
+        <button type="button" class="creator-work-card__cover-test" aria-label="预览作品">
+          <span class="creator-work-card__summary-test">00:02</span>
+        </button>
+        <div class="creator-work-card__body-test">
+          <div class="creator-work-card__heading-test">
+            <button type="button" class="creator-work-card__title-test">${title}</button>
+          </div>
+          <div class="creator-work-card__publish-test">
+            <span>2026年12月24日 ${time}</span>
+            ${pending ? '<button type="button" data-content-tag>审核中</button>' : ''}
+          </div>
+          <div class="creator-work-card__metrics-test"><div class="metric-container-test">
+            ${labels.map(label => `<div class="metric-item-container-test">
+              <div class="metric-item-test metric-item-hoverable-test">
+                <div class="metric-label-test"><span>${label}</span></div>
+                <div class="metric-value-test">${value}</div>
+              </div>
+            </div>`).join('')}
+          </div></div>
+        </div>
+      </div>
+    </div>`).join('');
+  return `<!doctype html><meta charset="utf-8"><style>
+    .creator-work-card__main-test, .metric-container-test { display: flex; gap: 16px; margin: 8px; }
+    .creator-work-card__cover-test { width: 78px; }
+    .metric-item-test { width: 64px; cursor: pointer; }
+    .metric-label-test, .metric-value-test { text-align: center; }
+  </style><body data-fixture="${dyManager}">
+    <div class="manage-v2-card-test"><div class="manage-v2-list-test"><div class="list-scroll-test">
+      <div><div class="content-body-test">${cards}</div>
+        <div class="load-more-test"><div class="loading-text-test">${endOfList}</div></div>
+      </div>
+    </div></div></div>
+    <script>
+      window.fixtureClicks = [];
+      document.querySelectorAll('.creator-work-card-test').forEach((card, index) => {
+        const play = card.querySelector('.metric-value-test');
+        card.onclick = event => {
+          window.fixtureClicks.push(event.target === play ? index : 'unexpected');
+          if (event.target !== play || card.dataset.disabled) return;
+          const id = index === 1 ? '${dyCardId}' : '${dyNeighbor}';
+          window.open('https://creator.douyin.com/creator-micro/work-management/work-detail/' +
+            id + '?enter_from=work_management&tabKey=overview&metricKey=play');
+        };
+      });
+    </script>`;
+}
+
 async function installFixture(app, site) {
   await app.evaluate(({ session, BaseWindow }, { partition, pages, name, origin }) => {
     const profile = session.fromPartition(partition);
-    const posts = [];
+    const posts = [], details = [];
     profile.protocol.handle('https', req => {
       const url = new URL(req.url);
       if (url.origin !== origin) return Response.error();
+      if (url.pathname.startsWith('/creator-micro/work-management/work-detail/')) details.push(url.pathname);
       if (req.method === 'POST') {
         posts.push(url.pathname);
         return new Response(null, { status: ['/video', '/cover'].includes(url.pathname) ? 204 : 403 });
@@ -164,7 +228,7 @@ async function installFixture(app, site) {
       return new Response(pages[url.pathname], { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     });
     globalThis[name] = {
-      posts,
+      posts, details, pages,
       async view(path) {
         for (const win of BaseWindow.getAllWindows()) {
           const [body, strip] = win.contentView.children;
@@ -382,6 +446,18 @@ async function readDouyin({ app, page, saved, capture }) {
   return after;
 }
 
+async function reopenLatestReport(home, studio) {
+  await home.reload();
+  await home.locator('[data-project-browser]').waitFor();
+  if (!await home.locator('[data-creator-studio]').isVisible()) {
+    if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
+    await studio(home);
+  }
+  await home.locator('[data-social-section="accounts"]').click();
+  await home.locator('[data-social-lookup-open]').click();
+  await home.locator('[data-social-lookup-recent]').selectOption('0');
+}
+
 async function revisitDouyin({ app, home, studio, saved, after, capture }) {
   // Reload the other Studio renderer to exclude prior picker state and a stale in-memory store.
   // A hidden project-browser view can evaluate JS but cannot be captured. Return
@@ -392,15 +468,7 @@ async function revisitDouyin({ app, home, studio, saved, after, capture }) {
     await window.openfilmNative.tabs.close(tabs[0].id);
   });
   await home.waitForFunction(() => document.visibilityState === 'visible');
-  await home.reload();
-  await home.locator('[data-project-browser]').waitFor();
-  if (!await home.locator('[data-creator-studio]').isVisible()) {
-    if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
-    await studio(home);
-  }
-  await home.locator('[data-social-section="accounts"]').click();
-  await home.locator('[data-social-lookup-open]').click();
-  await home.locator('[data-social-lookup-recent]').selectOption('0');
+  await reopenLatestReport(home, studio);
   const result = home.locator('[data-social-lookup-result="' + dyId + '"]');
   await result.waitFor();
   assert.equal(await home.locator('[data-social-lookup-platform]').inputValue(), 'douyin');
@@ -430,6 +498,74 @@ async function revisitDouyin({ app, home, studio, saved, after, capture }) {
   assert.deepEqual(await app.evaluate(() => globalThis.douyinFixture.posts), ['/video', '/cover']);
   assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), ['/video', '/cover']);
   assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
+}
+
+async function readDouyinCards({ app, home, studio, capture }) {
+  await app.evaluate((_, { path, html }) => {
+    globalThis.douyinFixture.pages[path] = html;
+  }, { path: dyManager, html: douyinCardPage() });
+  const clicks = () => app.evaluate(async (_, path) => {
+    const { site } = await globalThis.douyinFixture.view(path);
+    return site.executeJavaScript('window.fixtureClicks.slice()');
+  }, dyManager);
+  const load = () => home.evaluate(() => window.openfilmNative.social.load('local'));
+  const before = await load();
+  await home.locator('[data-social-section="accounts"]').click();
+  await home.locator('[data-social-lookup-open]').click();
+  await home.locator('[data-social-lookup-platform]').selectOption('douyin');
+  await home.locator('[data-social-lookup-account]').selectOption('douyin');
+  await home.locator('[data-social-lookup-list]').click();
+  await pressStrip(app, dyManager, 'action', 'douyinFixture');
+  const cards = home.locator('[data-social-lookup-card]');
+  const selected = cards.filter({ hasText: dyCardTitle });
+  await selected.waitFor();
+  assert.equal(await cards.count(), 3);
+  assert.ok(await cards.filter({ hasText: 'Still processing' }).isDisabled());
+  assert.ok(await cards.filter({ hasText: 'Another morning' }).isEnabled());
+  assert.match(await selected.innerText(), /18:49/);
+  assert.doesNotMatch((await cards.allInnerTexts()).join(' '), /9238|742000000000000000/);
+  const key = await selected.getAttribute('data-social-lookup-card');
+  assert.ok(key && key !== dyCardId);
+  assert.deepEqual(await clicks(), []);
+  await capture(home, 'douyin-cards');
+
+  await selected.click();
+  const preview = home.locator('[data-social-douyin-preview]');
+  assert.equal(await preview.count(), 0);
+  assert.deepEqual(await clicks(), []);
+  await pressStrip(app, dyManager, 'action', 'douyinFixture');
+  await preview.waitFor();
+  assert.deepEqual(await clicks(), [1]);
+  assert.equal(await preview.getAttribute('data-social-preview-id'), dyCardId);
+  assert.deepEqual(await app.evaluate(() => globalThis.douyinFixture.details), []);
+  assert.deepEqual(await preview.locator('dd').allTextContents(), ['0', '0', '0', '0', '0']);
+  assert.deepEqual(await load(), before);
+  await pressStrip(app, dyManager, 'close', 'douyinFixture');
+  await home.locator('[data-social-douyin-save]').click();
+  const result = home.locator('[data-social-lookup-result="' + dyCardId + '"]');
+  await result.waitFor();
+  await home.locator('[data-social-saved="true"]').waitFor();
+  const after = await load();
+  const [report, ...earlier] = JSON.parse(after.accounts).reports;
+  assert.deepEqual(earlier, JSON.parse(before.accounts).reports);
+  assert.equal(report.title, dyCardTitle);
+  assert.equal(report.postId, dyCardId);
+  assert.equal(report.account.id, 'douyin');
+  assert.equal(report.observations.length, 1);
+  assert.equal(report.observations[0].source, 'studio');
+  assert.deepEqual(report.observations[0].values, { views: 0, likes: 0, comments: 0, shares: 0, saves: 0 });
+  assert.ok(!after.accounts.includes(key));
+  assert.doesNotMatch(after.accounts, /Still processing|Another morning/);
+  assert.deepEqual({ ...after, accounts: before.accounts }, before);
+
+  await reopenLatestReport(home, studio);
+  await result.waitFor();
+  assert.equal(await result.locator('h3').innerText(), dyCardTitle);
+  assert.deepEqual(await result.locator('dl dd').allTextContents(), ['0', '0', '0', '0', '0']);
+  assert.deepEqual(await load(), after);
+  assert.deepEqual(await app.evaluate(() => globalThis.douyinFixture.posts), ['/video', '/cover']);
+  assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
+  await capture(home, 'douyin-card-saved');
 }
 
 test('Creator Studio: real timeline and export, manual and assisted handoffs, analytics, original timeline', { timeout: 270_000 }, async t => {
@@ -748,4 +884,5 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   const after = await readDouyin({ app, page, saved, capture });
   current = home;
   await revisitDouyin({ app, home, studio, saved, after, capture });
+  await readDouyinCards({ app, home, studio, capture });
 });

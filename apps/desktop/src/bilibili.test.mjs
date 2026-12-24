@@ -43,10 +43,11 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
   state.visit = address => { state.url = browser.url = address; browser.page.emit('did-navigate'); };
   const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
   const event = { sender };
+  const otherStudio = { sender: Object.assign(new EventEmitter(), { isDestroyed: () => false }) };
   registerBilibili({
     app, store, ipcMain: { handle(_name, fn) { handle = fn; } },
     media: { allowed: async path => path === source.path ? state.file : null },
-    fromPage: input => input === event, language: () => 'en', windowOf: () => ({ focus() { state.parentFocused = true; } }),
+    fromPage: input => input === event || input === otherStudio, language: () => 'en', windowOf: () => ({ focus() { state.parentFocused = true; } }),
     createBrowser({ owner, accountId, platform, onClose }) {
       let open = false;
       const page = Object.assign(new EventEmitter(), { getURL: () => view.url, isDestroyed: () => !open });
@@ -78,7 +79,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
       state.listCalls.push(page.getURL());
       state.emit('listing');
       if (state.listHold) await state.listHold.promise;
-      return { status: state.listStatus ?? 'listed', posts: state.posts };
+      return { status: state.listStatus ?? 'listed', posts: state.posts, cards: state.cards };
     },
     async fill({ input, videoPath, beforeVideo, awaitVerification }) {
       if (!await beforeVideo()) return { status: 'changed' };
@@ -87,7 +88,16 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
       if (state.hold) await state.hold.promise;
       return { status: 'partial', fields: { video: 'pending' } };
     },
-    async read({ bvid, postId }) {
+    async read({ page, signal, ...selection }) {
+      const { bvid, postId, cardKey } = selection;
+      if (cardKey) {
+        state.calls.push(selection);
+        if (state.readHold) {
+          state.emit('reading');
+          await state.readHold.promise;
+        }
+        return { status: 'read', cardKey, values: { views: 0, likes: 2 }, observedAt: Date.now(), ...state.cardResult };
+      }
       if (postId !== undefined) {
         state.calls.push({ postId, bvid });
         return { status: 'read', postId: state.returnedId ?? postId, values: { views: 0, saves: 1 }, observedAt: Date.now() };
@@ -106,7 +116,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
     const [click] = await ready;
     return { pending, click };
   };
-  return { run, start, state, draft, bvid, sender, get page() { return browser.page; }, save, close: () => browser.close(),
+  return { run, start, state, draft, bvid, sender, otherStudio, get page() { return browser.page; }, save, close: () => browser.close(),
     accounts: (accounts, previous) => store.save({ owner: 'local', key: 'accounts', previous,
       json: JSON.stringify({ accounts, revision: previous + 1 }) }),
     record: () => store.read('local', draftId), update: () => save({ ...draft, revision: 2 }, 1) };
@@ -239,6 +249,135 @@ test('only a verified empty Douyin list can return to Studio without a selection
   assert.equal(f.state.title, undefined);
   assert.deepEqual(f.state.calls, []);
   assert.deepEqual(await f.record(), f.draft);
+});
+
+function card(title = 'River film', pending = false) {
+  return { key: randomUUID(), title, pending, publishedAt: '2026年12月24日 18:49' };
+}
+
+async function approveTask(f, op, args = {}) {
+  const ready = once(f.state, 'action');
+  const pending = f.run(op, { requestId: randomUUID(), ...args });
+  const [approve] = await ready;
+  await approve();
+  return pending;
+}
+
+test('a Douyin card is chosen by handle and returns its verified string ID only after the second confirmation', async t => {
+  const f = await fixture(t, false, 'douyin');
+  const chosen = card(), reviewing = card('Another work', true);
+  f.state.posts = [{ postId: '7123456789123456790', title: 'River film' }];
+  f.state.cards = [{ ...chosen, postId, values: { views: 9 }, link: 'https://untrusted.test/' }, reviewing];
+  assert.deepEqual(await approveTask(f, 'list'), { status: 'listed', posts: f.state.posts, cards: [chosen, reviewing] });
+  assert.equal(f.state.text, wordsFor('en', 'douyin').choosePost);
+  const args = { cardKey: chosen.key };
+  for (const wrong of [{ postId }, { bvid: f.bvid }, { platform: 'bilibili', accountId: 'bilibili' },
+    { cardKey: 0 }, { cardKey: 'unsafe string' }]) {
+    assert.equal((await f.run('lookup', { ...args, ...wrong })).status, 'unavailable');
+  }
+  for (const wrong of [{ cardKey: reviewing.key }, { cardKey: randomUUID() }, { owner: 'other' }, { accountId: randomUUID() }]) {
+    assert.equal((await f.run('lookup', { ...args, ...wrong })).status, 'changed');
+  }
+  assert.equal((await f.run('lookup', args, f.otherStudio)).status, 'changed');
+  assert.equal(f.state.windows.length, 1);
+  const ready = once(f.state, 'action');
+  const pending = f.run('lookup', args);
+  let [approve] = await ready;
+  assert.ok(f.state.text.includes(chosen.title));
+  assert.ok(!f.state.text.includes(chosen.key));
+  assert.deepEqual(f.state.calls, []);
+  for (const wrong of [{ postId: Number(postId) }, { postId: f.bvid }, { postId, cardKey: reviewing.key }, { postId, bvid: f.bvid }]) {
+    f.state.cardResult = wrong;
+    const retry = once(f.state, 'action');
+    await approve();
+    [approve] = await retry;
+    assert.ok(f.state.text.includes(wordsFor('en', 'douyin').noMatch));
+  }
+  f.state.cardResult = { postId, observedAt: 123 };
+  await approve();
+  assert.deepEqual(await pending, { status: 'read', cardKey: chosen.key, postId, values: { views: 0, likes: 2 }, observedAt: 123 });
+  for (const call of f.state.calls) assert.deepEqual(call, args);
+  assert.deepEqual(await f.record(), f.draft);
+});
+
+test('invalid or repeated handles cannot become choices or a verified empty list, and pending work cannot be read', async t => {
+  const f = await fixture(t, false, 'douyin');
+  const ready = once(f.state, 'action');
+  const pending = f.run('list');
+  let [approve] = await ready;
+  const work = card('Awaiting review', true);
+  f.state.posts = [];
+  for (const invalid of [null, [work, work], [{ ...work, key: postId }], [{ ...work, pending: 1 }],
+    [{ ...work, title: ' ' }], [{ ...work, publishedAt: 'bad' }], Array.from({ length: 51 }, () => card())]) {
+    f.state.cards = invalid;
+    const retry = once(f.state, 'action');
+    await approve();
+    [approve] = await retry;
+    assert.equal(f.state.parentFocused, undefined);
+  }
+  f.state.cards = [work];
+  await approve();
+  assert.deepEqual(await pending, { status: 'listed', cards: [work], posts: [] });
+  assert.equal(f.state.text, wordsFor('en', 'douyin').pendingList);
+  assert.equal((await f.run('lookup', { cardKey: work.key })).status, 'changed');
+  assert.deepEqual(f.state.calls, []);
+});
+
+test('refresh, navigation, a new account, a changed Studio document and closing invalidate Douyin handles', async t => {
+  const f = await fixture(t, false, 'douyin');
+  f.state.posts = [];
+  const accountId = randomUUID();
+  await f.accounts([{ id: accountId, platform: 'douyin', label: 'Second' }], 0);
+  for (const change of [
+    async () => { f.state.cards = []; await approveTask(f, 'list'); },
+    async () => { f.state.cards = []; await approveTask(f, 'list', { accountId }); },
+    async () => { await approveTask(f, 'lookup', { accountId, postId }); },
+    () => f.state.windows[0].page.emit('did-navigate'),
+    () => f.state.windows[0].page.emit('did-navigate-in-page'),
+    () => f.sender.emit('did-navigate'),
+    () => f.state.windows[0].close(),
+  ]) {
+    const work = card();
+    f.state.cards = [work];
+    assert.deepEqual((await approveTask(f, 'list')).cards, [work]);
+    await change();
+    assert.equal((await f.run('lookup', { cardKey: work.key })).status, 'changed');
+    assert.equal(f.sender.listenerCount('did-navigate'), 0);
+  }
+  assert.deepEqual(f.state.calls, [{ postId, bvid: undefined }]);
+});
+
+test('renaming an account, changing the selected card or leaving its document invalidates the read', async t => {
+  const f = await fixture(t, false, 'douyin');
+  const accountId = randomUUID();
+  const account = { id: accountId, platform: 'douyin', label: 'Second' };
+  await f.accounts([account], 0);
+  f.state.posts = [];
+  const choose = async () => {
+    const work = card();
+    f.state.cards = [work];
+    await approveTask(f, 'list', { accountId });
+    return { cardKey: work.key, accountId };
+  };
+  const stale = await choose();
+  await f.accounts([{ ...account, label: 'Edited' }], 1);
+  assert.equal((await f.run('lookup', stale)).status, 'changed');
+  assert.deepEqual(f.state.calls, []);
+  f.state.cardResult = { status: 'changed' };
+  const moved = await choose();
+  assert.equal((await approveTask(f, 'lookup', moved)).status, 'changed');
+  assert.equal(f.state.text, wordsFor('en', 'douyin').refreshList);
+  assert.equal((await f.run('lookup', moved)).status, 'changed');
+  const selected = await choose();
+  f.state.cardResult = { postId };
+  f.state.readHold = Promise.withResolvers();
+  const started = once(f.state, 'reading');
+  const pending = approveTask(f, 'lookup', selected);
+  await started;
+  f.page.emit('did-navigate-in-page');
+  f.state.readHold.resolve();
+  assert.equal((await pending).status, 'changed');
+  assert.equal((await f.run('lookup', selected)).status, 'changed');
 });
 
 test('Douyin lookup rejects numeric, malformed and BV IDs, and a linked reading uses the saved permalink', async t => {

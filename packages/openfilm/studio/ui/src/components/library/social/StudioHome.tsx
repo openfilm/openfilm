@@ -153,6 +153,7 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
           {rows.map(d => <option value={d.id} key={d.id}>{d.common.title || d.source.name} · {new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</option>)}
         </select>
         <Analytics key={draft.id} draft={draft} saving={saving} onOpen={onOpen}
+          reports={reports} onReports={next => void store.reports(next)}
           onLink={(accountId, link) => void store.save(changeStatus(draft, accountId, 'submitted', link))} onTimeline={draft.source.projectId ? () => editProject(draft) : undefined}
           onObservations={(accountId, observations) => void store.save({ ...draft, targets: draft.targets.map(x => x.account.id === accountId ? { ...x, observations } : x) })} />
       </> : <p>{s('noData')}</p>;

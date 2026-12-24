@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDraft, creatorRoute, postLink, supportsCreator, validPostId, type Account } from './library/social/model.ts';
 import {
-  biliPostId, checkReadings, latestReadings, linkedPostId, listedPosts, matchingExports, metricsFor, postIdFor,
+  biliPostId, cardReading, checkReadings, latestReadings, linkedPostId, linkedReport, listedCards, listedPosts, matchingExports, metricsFor, postIdFor,
   readMetrics, replacePlatformReport, reportTime, studioReading, type Observation, type Scope,
 } from './library/social/metrics.ts';
 import { guessColumn, previewReport, readReport } from './library/social/report.ts';
@@ -60,6 +60,55 @@ test('Douyin keeps exact IDs despite duplicate titles, rejects mixed identities 
   assert.equal(studioReading(dyLink, { ...reply, values: { coins: 1, views: -1 } }, [], now, 'douyin').status, 'unverified');
   assert.equal(studioReading(dyLink, reading, [], now, 'douyin').status, 'unverified');
   assert.equal(studioReading(studioLink, reply, [], now, 'bilibili').status, 'unverified');
+});
+
+const dyCard = { key: crypto.randomUUID(), title: 'Ride', publishedAt: '2026-04-11 00:01', pending: false };
+const cardReply = { status: 'read' as const, postId: dyPost.postId, cardKey: dyCard.key, values: { views: 36, likes: 0 }, observedAt: now };
+
+test('Douyin cards retain title, time and pending status without borrowing IDs or counts from the list', () => {
+  const pending = { ...dyCard, key: crypto.randomUUID(), pending: true };
+  const page = { status: 'listed' as const, posts: [dyPost], cards: [
+    { ...dyCard, postId: dyOther.postId, values: { likes: 7 } }, pending,
+    { ...dyCard, key: dyPost.postId }, { ...dyCard, key: crypto.randomUUID(), publishedAt: '' },
+  ] };
+  assert.deepEqual(listedCards(page, 'bilibili'), []);
+  assert.deepEqual(listedCards(page, 'douyin'), [dyCard, pending]);
+  assert.deepEqual(listedPosts(page, 'douyin'), [dyPost]);
+  assert.deepEqual(listedCards({ ...page, cards: [...page.cards, dyCard] }, 'douyin'), [pending]);
+  assert.deepEqual(listedCards({ status: 'listed', posts: [dyPost] }, 'douyin'), []);
+  assert.deepEqual(listedCards(undefined, 'douyin'), []);
+});
+
+test('a card reading requires an available card, its exact key and a real Douyin video ID', () => {
+  const account: Account = { id: 'first', platform: 'douyin', label: 'Ride' };
+  assert.equal(cardReading({ ...dyCard, pending: true }, account, [], cardReply, now), undefined);
+  assert.equal(cardReading(dyCard, { ...account, platform: 'bilibili' }, [], cardReply, now), undefined);
+  for (const bad of [{ cardKey: crypto.randomUUID() }, { cardKey: undefined }, { postId: dyCard.key },
+    { postId: Number(dyPost.postId) }, { postId: '12' }, { bvid: reading.bvid }]) {
+    assert.equal(cardReading(dyCard, account, [], JSON.parse(JSON.stringify({ ...cardReply, ...bad })), now), undefined);
+  }
+  assert.equal(studioReading(dyLink, cardReply, [], now, 'douyin').status, 'unverified');
+});
+
+test('only the resolved ID and selected account identify card history, and no temporary key is persisted', () => {
+  const account: Account = { id: 'first', platform: 'douyin', label: 'Main' };
+  const other = { ...account, id: 'second' };
+  const first = cardReading(dyCard, account, [], cardReply, now);
+  assert.ok(first);
+  assert.equal(first.id, dyPost.postId);
+  assert.equal(first.checked.status, 'ready');
+  assert.deepEqual(first.checked.record.values, { views: 36, likes: 0 });
+  const stored = replacePlatformReport([], account, first.id, [...first.history, first.checked.record], dyCard.title);
+  assert.equal(stored[0].title, dyCard.title);
+  assert.equal(stored[0].postId, dyPost.postId);
+  assert.ok(!JSON.stringify(stored).includes(dyCard.key));
+  const fresh = { ...dyCard, key: crypto.randomUUID() };
+  const same = { ...cardReply, cardKey: fresh.key };
+  assert.equal(cardReading(fresh, account, stored, same, now)?.checked.status, 'duplicate');
+  const different = { ...same, values: { views: 37 } };
+  assert.equal(cardReading(fresh, account, stored, different, now)?.checked.status, 'conflict');
+  assert.equal(cardReading(fresh, other, stored, different, now)?.checked.status, 'ready');
+  assert.equal(cardReading(fresh, account, stored, { ...different, postId: dyOther.postId }, now)?.checked.status, 'ready');
 });
 
 test('Douyin reports keep the selected title and link only the correct account, platform and published export', () => {
@@ -155,6 +204,20 @@ test('lookup offers links to matching submitted exports only and leaves local ta
   assert.deepEqual(matchingExports(rows, 'bilibili', account.id, reading.bvid), [submitted]);
   assert.deepEqual(matchingExports(rows, 'bilibili', account.id, 'BV1ab411c7XX'), []);
   assert.deepEqual(rows, before);
+});
+
+test('a linked work reuses its exact account history until the export has separate readings', () => {
+  const account: Account = { id: 'douyin', platform: 'douyin', label: '' };
+  const draft = createDraft({ path: '/movies/film.mp4', name: 'Film', bytes: 2000, duration: 2, modified: 1 }, [account]);
+  const target = { ...draft.targets[0], selected: true, link: dyLink, status: 'submitted' as const };
+  const report = { ...dyPost, account, observations: [saved] };
+  assert.equal(linkedReport([report], target), report);
+  assert.equal(linkedReport([report], { ...target, account: { ...account, id: 'other' } }), undefined);
+  assert.equal(linkedReport([report], { ...target, link: postLink('douyin', dyOther.postId) }), undefined);
+  assert.equal(linkedReport([report], { ...target, observations: [saved] }), undefined);
+  assert.equal(linkedReport([report], { ...target, status: 'checking' }), undefined);
+  assert.equal(linkedReport([report, report], target), undefined);
+  assert.deepEqual(target.observations, []);
 });
 
 test('studio readings require the selected post and retain only exact platform counts', () => {

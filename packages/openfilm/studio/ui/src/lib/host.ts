@@ -107,6 +107,8 @@ export type HostSocialExport = { projectId: string; jobId: string; path: string;
 
 /** The original Bilibili channel also carries Douyin requests. IDs must stay as strings. */
 export type CreatorPost = { bvid: string; postId?: never } | { postId: string; bvid?: never };
+/** A work without a visible permalink. The temporary key expires with the manager page. */
+export type DouyinCard = { key: string; title: string; publishedAt: string; pending: boolean };
 
 type CreatorCommand =
   | { op: 'leave'; owner: string }
@@ -119,11 +121,12 @@ type CreatorCommand =
 export type CreatorRequest =
   | (CreatorCommand & { platform?: 'douyin' })
   | ({ op: 'lookup'; owner: string; accountId: string; requestId: string } &
-      ({ platform?: never; bvid: string } | { platform: 'douyin'; postId: string }));
+      ({ platform?: never; bvid: string } | { platform: 'douyin'; postId: string; cardKey?: never }
+       | { platform: 'douyin'; cardKey: string; postId?: never }));
 
 export type CreatorResult =
-  | { status: 'listed'; posts: (CreatorPost & { title: string })[] }
-  | ({ status: 'read'; observedAt: number; values: Record<string, number> } & CreatorPost)
+  | { status: 'listed'; posts: (CreatorPost & { title: string })[]; cards?: DouyinCard[] }
+  | ({ status: 'read'; observedAt: number; values: Record<string, number>; cardKey?: string } & CreatorPost)
   | { status: 'partial' | 'prepared'; fields: Record<string, string> }
   | { status: 'cancelled' | 'busy' | 'changed' | 'unavailable' | 'unverified' | 'closed' | 'opened' | 'cleared' };
 

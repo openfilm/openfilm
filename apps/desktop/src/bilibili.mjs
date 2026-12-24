@@ -64,6 +64,53 @@ async function lookupAccount(store, owner, accountId, platform) {
   return accounts.find(account => account.platform === platform && account.id === accountId);
 }
 
+// A Douyin work card can have a title and publication time but no permalink.
+// Never turn those labels (or the temporary handle) into an assumed video ID.
+function listedCards(items) {
+  if (!Array.isArray(items) || items.length > 50) return null;
+  const cards = [];
+  const keys = new Set();
+  for (const item of items) {
+    const { key, title, publishedAt, pending } = item ?? {};
+    if (!uuid(key) || keys.has(key) || typeof pending !== 'boolean' ||
+        typeof title !== 'string' || !title.trim() || title.length > 240 ||
+        typeof publishedAt !== 'string' ||
+        !/^\d{4}年(?:0?[1-9]|1[0-2])月(?:0?[1-9]|[12]\d|3[01])日 (?:[01]\d|2[0-3]):[0-5]\d$/.test(publishedAt)) return null;
+    keys.add(key);
+    cards.push({ key, title: title.trim(), publishedAt, pending });
+  }
+  return cards;
+}
+
+// The handle is valid only for this picker, Studio sender and unchanged site document.
+function startPicker(entry, sender) {
+  entry.picker?.clear();
+  const picker = {
+    sender,
+    clear() {
+      if (entry.picker !== picker) return;
+      delete entry.picker;
+      sender.removeListener('did-navigate', picker.clear);
+      sender.removeListener('destroyed', picker.clear);
+      picker.page?.removeListener('did-navigate', picker.clear);
+      picker.page?.removeListener('did-navigate-in-page', picker.clear);
+      picker.page?.removeListener('destroyed', picker.clear);
+    },
+    bind(page, label, cards) {
+      picker.page = page;
+      picker.label = label;
+      picker.choices = new Map(cards.filter(card => !card.pending).map(card => [card.key, card.title]));
+      page.once('did-navigate', picker.clear);
+      page.once('did-navigate-in-page', picker.clear);
+      page.once('destroyed', picker.clear);
+    },
+  };
+  sender.once('did-navigate', picker.clear);
+  sender.once('destroyed', picker.clear);
+  entry.picker = picker;
+  return picker;
+}
+
 export function registerBilibili({ ipcMain, app, nativeImage, store, media, fromPage, windowOf, language, ownOrigins,
   createBrowser = createCreatorBrowser, fill, list, read }) {
   const sessions = new Map();
@@ -81,6 +128,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     task.resolve(cancelled);
   }
   function close(entry) {
+    entry.picker?.clear();
     stop(entry);
     entry.browser.close();
     discard(entry);
@@ -91,6 +139,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const entry = { owner, platform, parent: windowOf(event) };
     entry.browser = createBrowser({ parent: () => entry.parent, owner, accountId, platform, ownOrigins, language,
       onClose: () => {
+        entry.picker?.clear();
         stop(entry);
         discard(entry);
         if (!entry.clearing && sessions.get(key) === entry) sessions.delete(key);
@@ -101,7 +150,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
   }
 
   async function operate(event, args, entry, task) {
-    const { owner, accountId, op, draftId, revision } = args;
+    const { owner, accountId, op, draftId, revision, cardKey } = args;
     const { browser, platform } = entry;
     const site = sites.get(platform);
     const { idKey, canOperate } = site;
@@ -113,9 +162,14 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const target = draft && accountTarget(draft, accountId, platform);
     if (!lookup && (!target || draft.id !== draftId || draft.revision !== revision)) return changed;
     const account = lookup ? await lookupAccount(store, owner, accountId, platform) : target.account;
+    const picker = task.picker;
+    if (picker && (entry.picker !== picker || !account || (cardKey && picker.label !== account.label))) {
+      picker.clear();
+      return changed;
+    }
     if (!account) return changed;
     const postId = !reporting || listing ? null : lookup ? args[idKey] : site.postIdOf(target.link);
-    if (reporting && !listing && !site.validId(postId)) return unavailable;
+    if (reporting && !listing && !cardKey && !site.validId(postId)) return unavailable;
     const url = reporting ? site.managementUrl : site.uploadUrl;
     const copy = reporting ? null : { ...draft.common, ...target.overrides };
     const source = draft?.source;
@@ -145,12 +199,18 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     delete entry.review;
     const words = wordsFor(language(), platform);
     const file = reporting ? null : basename(source.path);
-    const subject = [clean(account.label), reporting ? postId : clean(file)].filter(Boolean);
+    const title = cardKey ? clean(picker.choices.get(cardKey)) : postId;
+    const subject = [clean(account.label), reporting ? title : clean(file)].filter(Boolean);
     const progress = name => { if (!signal.aborted) browser.toolbar({ text: words[name] }); };
     progress('loading');
     // Closing the window or leaving the editor also ends the request during a slow initial load.
     const page = await Promise.race([browser.open(url), task.promise.then(() => null)]);
     if (!page || signal.aborted) return cancelled;
+    if (cardKey && (picker !== entry.picker || page !== picker.page)) {
+      picker.clear();
+      progress('refreshList');
+      return changed;
+    }
     let coverPath;
     let version = 0;
     const mode = listing ? 'list' : reporting ? 'report' : 'upload';
@@ -158,7 +218,9 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const active = () => !signal.aborted && entry.task === task;
     const sameAccount = async () => {
       const current = await lookupAccount(store, owner, accountId, platform);
-      return current && current.label === account.label;
+      const same = current && current.label === account.label && (!picker || picker === entry.picker);
+      if (!same) picker?.clear();
+      return same;
     };
     function awaitVerification() {
       if (!active() || !task.reserved) return false;
@@ -208,14 +270,14 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
           progress('checking');
           if (reporting) {
             const valid = lookup ? await sameAccount() : (await store.read(owner, draftId)).revision === revision;
-            if (!valid) { progress('changed'); return task.resolve(changed); }
+            if (!valid) { progress(picker ? 'refreshList' : 'changed'); return task.resolve(changed); }
             if (!active()) return;
             if (current !== version || !ready()) return prompt();
             const result = listing ? await (list ?? site.listPosts)({ page, signal }) :
-              await (read ?? site.readPost)({ page, signal, [idKey]: postId });
+              await (read ?? site.readPost)({ page, signal, ...(cardKey ? { cardKey } : { [idKey]: postId }) });
             if (!active()) return;
             if (lookup && !await sameAccount()) {
-              progress('changed');
+              progress(picker ? 'refreshList' : 'changed');
               return task.resolve(changed);
             }
             if (!active()) return;
@@ -224,23 +286,34 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             if (listing) {
               if (result.status === 'cancelled') return task.resolve(cancelled);
               if (result.status !== 'listed' || !Array.isArray(result.posts)) return prompt(words.noPosts);
+              const cards = platform === 'douyin' && result.cards !== undefined ? listedCards(result.cards) : [];
+              if (!cards || result.posts.length + cards.length > 50) return prompt(words.noPosts);
               // Only Douyin currently distinguishes a confirmed empty page from a failed read.
-              const empty = platform === 'douyin' && result.posts.length === 0;
+              const empty = platform === 'douyin' && !result.posts.length && !cards.length;
               // Titles and IDs are transient choices. Even an over-inclusive adapter cannot pass
               // counts through this operation. Reading a selection requires another toolbar action.
               const posts = result.posts.filter(post => site.validId(post?.[idKey]) && typeof post.title === 'string' && post.title.trim())
                 .map(post => ({ title: post.title, [idKey]: post[idKey] }));
-              if (!empty && !posts.length) return prompt(words.noPosts);
-              progress(empty ? 'emptyList' : 'choosePost');
+              if (!empty && !posts.length && !cards.length) return prompt(words.noPosts);
+              if (cards.some(card => !card.pending)) picker.bind(page, account.label, cards);
+              const selectable = posts.length || picker?.choices;
+              progress(empty ? 'emptyList' : selectable ? 'choosePost' : 'pendingList');
               entry.parent?.focus();
-              return task.resolve({ status: 'listed', posts });
+              return task.resolve({ status: 'listed', posts, ...(cards.length ? { cards } : {}) });
+            }
+            if (cardKey && result.status === 'changed') {
+              picker.clear();
+              progress('refreshList');
+              return task.resolve(changed);
             }
             if (result.status === 'unverified') return prompt(words.noMatch);
             if (result.status === 'read') {
-              if (result[idKey] !== postId) return prompt(words.noMatch);
+              if (cardKey ? result.cardKey !== cardKey || !site.validId(result.postId) || result.bvid !== undefined
+                : result[idKey] !== postId) return prompt(words.noMatch);
               progress('preview');
               entry.parent?.focus();
-              return task.resolve({ status: 'read', [idKey]: postId, values: result.values, observedAt: result.observedAt });
+              return task.resolve({ status: 'read', [idKey]: result[idKey], ...(cardKey ? { cardKey } : {}),
+                values: result.values, observedAt: result.observedAt });
             }
             return task.resolve(result);
           }
@@ -278,6 +351,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       } });
     }
     function navigated() {
+      if (cardKey) { progress('refreshList'); return task.resolve(changed); }
       if (task.running && reporting) ++version;
       else if (!task.running && !task.reserved) prompt();
     }
@@ -293,9 +367,11 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
   }
 
   async function handle(event, args) {
-    const { op, owner, accountId, requestId, platform = 'bilibili' } = args;
+    const { op, owner, accountId, requestId, cardKey, platform = 'bilibili' } = args;
     const site = sites.get(platform);
     if (!site || !fromPage(event) || typeof owner !== 'string' || !owner || owner.length > 1024) return unavailable;
+    if (cardKey !== undefined && (platform !== 'douyin' || op !== 'lookup' || !uuid(cardKey) ||
+        'postId' in args || 'bvid' in args)) return unavailable;
     if (op === 'leave') {
       // A legacy owner change must also dispose of any newly supported site windows.
       for (const entry of sessions.values()) {
@@ -339,7 +415,8 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       }
     }
     if ((op === 'lookup' || op === 'list') && !uuid(requestId)) return unavailable;
-    if (op === 'lookup' && !site.validId(args[site.idKey])) return unavailable;
+    if (cardKey && (manager?.picker?.sender !== event.sender || !manager.picker.choices?.has(cardKey))) return changed;
+    if (op === 'lookup' && !cardKey && !site.validId(args[site.idKey])) return unavailable;
     if (primary?.clearing || sessions.get(primaryKey)?.task || sessions.get(managerKey)?.task) return { status: 'busy' };
     if (['prepare', 'report'].includes(op) && (!uuid(args.draftId) || !uuid(requestId) || !Number.isSafeInteger(args.revision))) return unavailable;
     const entry = existing ?? sessionFor(event, key, owner, accountId, platform);
@@ -364,6 +441,13 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       return { status: 'opened' };
     }
     const task = { ...Promise.withResolvers(), id: requestId, sender: event.sender, controller: new AbortController() };
+    if (op === 'list' || op === 'lookup') {
+      for (const session of sessions.values()) {
+        if (session.picker?.sender === event.sender && (op === 'list' || session !== entry)) session.picker.clear();
+      }
+      if (op === 'list' && platform === 'douyin') task.picker = startPicker(entry, event.sender);
+      else if (cardKey) task.picker = entry.picker;
+    }
     entry.task = task;
     const abort = () => stop(entry);
     event.sender.once('destroyed', abort);
@@ -375,6 +459,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       entry.browser.toolbar({ text: op === 'prepare' ? words.unavailable : words.reportUnavailable });
       return unavailable;
     } finally {
+      if (op === 'list' && !task.picker?.choices) task.picker?.clear();
       if (!entry.post) discard(entry);
       event.sender.removeListener('destroyed', abort);
       event.sender.removeListener('did-navigate', abort);

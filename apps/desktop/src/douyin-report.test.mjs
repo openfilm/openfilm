@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { EventEmitter } from 'node:events';
 import { chromium } from 'playwright-core';
 import { listPosts, readPost } from './douyin-page.mjs';
 import { listPage, reportPage } from './douyin-report.mjs';
@@ -214,4 +215,64 @@ test('a single-row table header can label visible cells without relying on colum
   assert.deepEqual(await read(), ok({ views: 19, saves: 30 }));
   await render(table.replace('<td>30', '<td colspan="2">30'));
   assert.deepEqual(await read(), empty);
+});
+
+test('button-only work cards bind the visible row and read only after checking the requested detail destination', async t => {
+  const metric = (name, number) => '<div class="metric-item-container-test"><div class="metric-item-test metric-item-hoverable-test">' +
+    '<div class="metric-label-test">' + name + '</div><div class="metric-value-test">' + number + '</div></div></div>';
+  const work = '<article class="creator-work-card-test video-card-test">' +
+    '<div class="creator-work-card__heading-test"><button type="button" class="creator-work-card__title-test">A film</button></div>' +
+    '<div class="creator-work-card__publish-test"><span>2026年12月24日 18:49</span></div>' +
+    '<div class="creator-work-card__metrics-test"><div class="metric-container-test">' +
+    metric('播放', '1,234') + metric('评论', '0') + metric('分享', '-') + metric('收藏', '1.1万') + metric('完播率', '20%') +
+    '</div></div></article>';
+  const manager = rows => noWorks.replace('<div class="load-more-', '<div class="content-body-test">' + rows + '</div><div class="load-more-');
+  const cdp = await page.context().newCDPSession(page);
+  t.after(() => cdp.detach());
+  const detail = 'https://creator.douyin.com/creator-micro/work-management/work-detail/';
+  let opened = [detail + id], attached = false, counts = 0;
+  // The desktop denies popups. Supply only the requested destination event here.
+  // The Electron bench separately verifies the actual window.open and denial.
+  const debug = Object.assign(new EventEmitter(), {
+    isAttached: () => attached, attach() { attached = true; }, detach() { attached = false; },
+    async sendCommand(name, params) {
+      const result = await cdp.send(name, params);
+      if (name === 'Runtime.callFunctionOn') {
+        if (params.functionDeclaration.includes('.call(this,...["identify"') && result.result.value === true) {
+          for (const address of opened) this.emit('message', {}, 'Page.windowOpen', { url: address });
+        }
+        if (params.functionDeclaration.includes('.call(this,...["counts"')) counts++;
+      }
+      return result;
+    },
+  });
+  const target = { getURL: () => page.url(), isDestroyed: () => page.isClosed(), debugger: debug };
+  const args = { page: target, signal: new AbortController().signal };
+  await render(manager(work));
+  const listed = await listPosts(args);
+  assert.equal(listed.cards.length, 1);
+  const [{ key: cardKey, ...meta }] = listed.cards;
+  assert.deepEqual(meta, { title: 'A film', publishedAt: '2026年12月24日 18:49', pending: false });
+  const lookup = () => readPost({ ...args, cardKey });
+  assert.equal((await readPost({ ...args, postId: other })).status, 'unverified');
+  for (const events of [[], ['https://example.org/' + id], [detail + id, detail + other], [detail + id + '/edit']]) {
+    opened = events;
+    assert.equal((await lookup()).status, 'unverified');
+  }
+  assert.equal(counts, 0);
+  opened = [detail + id + '?tabKey=overview'];
+  const match = await lookup();
+  assert.equal(match.postId, id);
+  assert.equal(match.cardKey, cardKey);
+  assert.deepEqual(match.values, { views: 1234, comments: 0 });
+  assert.equal(counts, 1);
+  // Same title, timestamp and markup, different DOM node.
+  await render(manager(work));
+  assert.equal((await lookup()).status, 'changed');
+  await render(manager(work + work));
+  assert.equal((await readPost({ ...args, postId: id })).status, 'unverified');
+  await render(manager(work.replace('1,234', '-').replace('>0<', '>-<')));
+  assert.equal((await readPost({ ...args, postId: id })).status, 'unverified');
+  assert.equal(debug.listenerCount('message'), 0);
+  assert.equal(attached, false);
 });
