@@ -1656,9 +1656,13 @@ export function readFilmFile(text, sourceStarts) {
   return { value: read.doc ? value : null, doc: read.doc, problems: said, layout: read.doc ? layout : null };
 }
 
+/** What a film.html in other letters than UTF-8 is refused with. */
+export const NOT_UTF8 = `${FILM_FILE} is not in UTF-8: save it as UTF-8 to edit it`;
+
 /**
  * Read film.html from raw bytes only when they are strict UTF-8 and parse as a film. Latin-1 / GBK / UTF-16 bytes are
- * refused with a problem to convert to UTF-8, never silently decoded into U+FFFD paths pointing at files that are not there.
+ * refused with a problem to convert to UTF-8 (`utf8` false), never silently decoded into U+FFFD paths pointing at files
+ * that are not there.
  * @param {Uint8Array} bytes
  */
 export function readFilmUtf8(bytes) {
@@ -1667,11 +1671,11 @@ export function readFilmUtf8(bytes) {
   let text;
   try { text = decoder.decode(bytes); }
   catch {
-    return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), value: null, doc: null, problems: [`${FILM_FILE} is not in UTF-8 encoding — convert the file to UTF-8 first (请先将文件转为 UTF-8 编码)`] };
+    return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), value: null, doc: null, problems: [NOT_UTF8], utf8: false };
   }
-  if (!text.trim()) return { text, value: null, doc: null, problems: [`${FILM_FILE} is empty`] };
+  if (!text.trim()) return { text, value: null, doc: null, problems: [`${FILM_FILE} is empty`], utf8: true };
   const { value, doc, problems } = readFilmFile(text);
-  return { text, value: doc ? value : null, doc, problems };
+  return { text, value: doc ? value : null, doc, problems, utf8: true };
 }
 
 /**

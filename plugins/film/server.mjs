@@ -314,7 +314,7 @@ export function validateTextFile(rel, text, { bytewise = false } = {}) {
   const parts = posix.normalize(rel.replaceAll('\\', '/')).split('/');
   if (parts[parts.length - 1]?.toLowerCase() !== FILM_FILE || parts.includes('.openfilm')) return null;
   try {
-    if (bytewise) return { status: 415, message: `${rel} is not in UTF-8 — convert the file to UTF-8 encoding first (请先将文件转为 UTF-8 编码)` };
+    if (bytewise) return { status: 415, message: `${rel} is not in UTF-8: save it as UTF-8 first` };
     if (text.includes('\u0000')) return { status: 422, message: `${rel} has NUL bytes (often UTF-16 written as UTF-8)` };
     if (!text.trim()) return { status: 422, message: `${rel} is empty` };
     const { doc, problems } = readFilmFile(text);

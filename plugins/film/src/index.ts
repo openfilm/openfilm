@@ -34,7 +34,7 @@ export * from './model';
 /* played */
 export * from './player/player';
 export * from './player/Preview';
-export { useSettledProblem } from './player/use-settled-problem';
+export { useFilmProblem, useSettledProblem } from './player/use-settled-problem';
 export * from './lib/preview-prefs';
 export { changesPicture, colorFiles, isCoverPath } from './lib/picture-files';
 export { useAgentWorking } from './lib/agent-working';

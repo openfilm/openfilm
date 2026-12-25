@@ -1,13 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/* Regression tests turned from the independent review's reverse tests (T1–T6) plus related boundary cases.
-   Self-contained in the repo: no external script or REVIEW_WT needed. */
 const serverDir = fileURLToPath(new URL('.', import.meta.url));
 const repoRoot = join(serverDir, '..', '..', '..');
 const u = (rel) => pathToFileURL(join(repoRoot, rel)).href;
@@ -46,7 +44,7 @@ const waitFor = async (fn, ms = 3000) => {
   return Boolean(await fn());
 };
 
-test('review T1/T1b: writePage refuses dot-dot .openfilm bypass and backslash paths; real .openfilm files stay out of film checks', async () => {
+test('writePage refuses dot-dot .openfilm bypass and backslash paths; real .openfilm files stay out of film checks', async () => {
   const root = scratchRoot('t1-root');
   writeFileSync(join(root, 'film.html'), GOOD);
   mkdirSync(join(root, 'timelines/T'), { recursive: true });
@@ -68,7 +66,7 @@ test('review T1/T1b: writePage refuses dot-dot .openfilm bypass and backslash pa
   assert.equal(validateTextFile('.openfilm/cache/backup/film.html', 'scratch'), null, 'genuine .openfilm cache file not treated as a film');
 });
 
-test('review T2: snapshot write failure once is retried on later reads of the same good rev', async () => {
+test('snapshot write failure once is retried on later reads of the same good rev', async () => {
   const root = scratchRoot('t2-snap');
   const filmPath = join(root, 'film.html');
   const lgPath = join(root, '.openfilm/cache/film-last-good.json');
@@ -94,7 +92,18 @@ test('review T2: snapshot write failure once is retried on later reads of the sa
   assert.ok(ok, 'snapshot advances to G2 once disk writes succeed again');
 });
 
-test('review T3: restore syncs person-edits and studioWrote; following settle/opened does not merge later edits back', async () => {
+test('a project renamed or taken away right after its film was read is not made anew where it was', async () => {
+  for (let i = 0; i < 10; i++) {
+    const root = scratchRoot(`gone-${i}`);
+    writeFileSync(join(root, 'film.html'), GOOD);
+    await readProjectFilm(root);
+    renameSync(root, `${root}-renamed`);
+    await sleep(30);
+    assert.equal(existsSync(root), false);
+  }
+});
+
+test('restore syncs person-edits and studioWrote; following settle/opened does not merge later edits back', async () => {
   const root = scratchRoot('t3-merge');
   const filmPath = join(root, 'film.html');
   writeFileSync(filmPath, GOOD);
@@ -122,7 +131,7 @@ test('review T3: restore syncs person-edits and studioWrote; following settle/op
   assert.ok(noteFor(root, 'codex')?.line.includes('Restored the last readable film.html'), 'agent is told via studioWrote to read the file again');
 });
 
-test('review T4: studio.log receives one line per broken rev under real stdio file redirection', () => {
+test('studio.log receives one line per broken rev under real stdio file redirection', () => {
   const home = join(base, 't4-home');
   const logFile = join(home, 'logs', 'studio.log');
   mkdirSync(join(home, 'logs'), { recursive: true });
@@ -152,7 +161,7 @@ test('review T4: studio.log receives one line per broken rev under real stdio fi
   assert.equal((lines[0].match(/film unreadable:/g) || []).length, 1);
 });
 
-test('review T5: non-UTF-8 film.html is never snapshotted, never restored into mojibake src, and refused as copy source', async () => {
+test('a film.html in other letters than UTF-8 still opens, and is never written over, snapshotted or copied', async () => {
   const root = scratchRoot('t5-latin');
   const realMedia = join(root, 'assets', 'café.mp4');
   writeFileSync(realMedia, 'fake');
@@ -160,8 +169,11 @@ test('review T5: non-UTF-8 film.html is never snapshotted, never restored into m
   writeFileSync(join(root, 'film.html'), Buffer.from(tmpl, 'latin1'));
 
   const res = await readProjectFilm(root);
-  assert.equal(res.doc, null, 'Latin-1 film.html refused, not read as replacement chars');
-  assert.match(res.problems.join(' '), /UTF-8/);
+  assert.ok(res.doc, 'its tags read, so the film is shown');
+  assert.equal(res.utf8, false);
+  const bytes = readFileSync(join(root, 'film.html'));
+  await assert.rejects(changeProjectFilm(root, (v) => { v.tracks[0].clips[0].volume = 0.5; return { value: v }; }), /save it as UTF-8/);
+  assert.deepEqual(readFileSync(join(root, 'film.html')), bytes, 'not written over');
   await sleep(150);
   assert.equal(existsSync(join(root, '.openfilm/cache/film-last-good.json')), false, 'no snapshot saved from non-UTF-8 file');
   assert.ok((await lastGoodInfo(root)) === null, 'lastGoodInfo reports none');
@@ -179,9 +191,9 @@ test('restore over a current non-UTF-8 (Latin-1) film.html still compares raw by
   const lg = join(root, '.openfilm/cache/film-last-good.json');
   assert.ok(await waitFor(() => existsSync(lg)), 'UTF-8 good snapshot saved first');
 
-  const latin = Buffer.from(GOOD.replace('assets/a.mp4', 'assets/café.mp4'), 'latin1');
+  const latin = Buffer.from(BROKEN.replace('assets/a.mp4', 'assets/café.mp4'), 'latin1');
   writeFileSync(filmPath, latin);
-  assert.equal((await readProjectFilm(root)).doc, null, 'Latin-1 current file reads as broken');
+  assert.match((await readProjectFilm(root)).problems.join(' '), /save it as UTF-8/);
 
   const restored = await restoreLastGoodFilm(root);
   assert.ok(restored?.doc, 'restore succeeded over non-UTF-8 current file');
@@ -221,7 +233,7 @@ test('UTF-8 BOM film.html round-trips exact bytes: changeProjectFilm edits witho
   assert.deepEqual(readFileSync(filmPath), goodBomBuf, 'settle after BOM restore does not change bytes');
 });
 
-test('review T6: cover design Cancel (restoreCover) works when cover film.html is broken, without 500', async () => {
+test('cover design Cancel (restoreCover) works when cover film.html is broken, without 500', async () => {
   const root = scratchRoot('t6-cover');
   const coverFolder = join(root, 'covers', 'C');
   mkdirSync(coverFolder, { recursive: true });

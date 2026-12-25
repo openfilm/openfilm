@@ -117,8 +117,10 @@ test('a broken film.html never blanks Studio: tabs and + stay, error appears wit
 
   const alertCard = page.locator('[data-film-broken][role="alert"]').filter({ visible: true }).first();
   assert.ok(await alertCard.isVisible(), 'visible role=alert error card');
+  assert.ok(!(await alertCard.innerText()).includes('film.html:9:'), 'what is wrong with the file waits behind Details');
+  await alertCard.locator('summary').click();
   const cardText = await alertCard.innerText();
-  assert.ok(cardText.includes('film.html:9:'), `line-numbered problem visible without expanding details: ${cardText}`);
+  assert.ok(cardText.includes('film.html:9:'), `line-numbered problem under Details: ${cardText}`);
   assert.ok(await page.locator('[data-film-reload]').filter({ visible: true }).first().isVisible(), 'reload button visible');
   const restoreBtnVisible = page.locator('[data-film-restore-last-good]').filter({ visible: true }).first();
   assert.ok(await restoreBtnVisible.isVisible(), 'restore-last-good button visible');

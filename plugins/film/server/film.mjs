@@ -14,11 +14,11 @@
  * (settleProjectFilm), so the person's edits stay.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeAtomic } from 'openfilm/kernel/server/atomic';
+import { folderIn, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { recordProblem } from 'openfilm/problems';
-import { FILM_FILE, filmHtml, readFilm, readFilmFile, readFilmUtf8 } from '../lib/film-doc.mjs';
+import { FILM_FILE, NOT_UTF8, filmHtml, readFilm, readFilmFile, readFilmUtf8 } from '../lib/film-doc.mjs';
 import { EditError, applyOps } from './ops.mjs';
 import { filmMerged, filmReplaced, filmToMerge, filmWritten, keepAside, mergeFilmWrite, replaceIfStill, studioWrote } from './person-edits.mjs';
 import { pagesOf } from './transition-pages.mjs';
@@ -100,7 +100,9 @@ export function restoreLastGoodFilm(root) {
 
 /**
  * The film as it is on disk: its text, revision, the raw value (clips named, see readFilm) and the checked edit, or the
- * problems that keep it from being one. A folder without film.html reads as an empty film.
+ * problems that keep it from being one. A folder without film.html reads as an empty film. One in other letters than
+ * UTF-8 (`utf8` false) whose tags read all the same is shown as it can be, and never written over or kept as the last
+ * good one: the names in it are not what they say.
  * @param {string} root
  */
 export async function readProjectFilm(root) {
@@ -111,7 +113,11 @@ export async function readProjectFilm(root) {
     bytes = Buffer.alloc(0);
   }
   const rev = revOf(bytes);
-  const { text, value, doc, problems } = readFilmUtf8(bytes);
+  const { text, value, doc, problems, utf8 } = readFilmUtf8(bytes);
+  if (!utf8) {
+    const shown = readFilmFile(text);
+    if (shown.doc) return { text, rev, value: shown.value, doc: shown.doc, problems: shown.problems, utf8 };
+  }
   if (doc) {
     remember(root, rev, text);
     if (lastGoodSeen.get(root) !== rev && lastGoodQueued.get(root) !== rev) {
@@ -119,7 +125,8 @@ export async function readProjectFilm(root) {
       lastGoodMeta.delete(root);
       const run = (lastGoodJobs.get(root) ?? Promise.resolve()).then(async () => {
         if (lastGoodSeen.get(root) === rev) return;
-        await mkdir(join(root, '.openfilm', 'cache'), { recursive: true });
+        /* the folder may have been renamed or taken away since: never made anew where it was */
+        await folderIn(root, join(root, '.openfilm', 'cache'));
         const meta = { rev, savedAt: Date.now(), text };
         await writeAtomic(lastGoodFile(root), JSON.stringify(meta));
         lastGoodSeen.set(root, rev);
@@ -138,7 +145,7 @@ export async function readProjectFilm(root) {
     console.warn(`film unreadable: ${root} (${bytes.length} bytes, rev ${rev}): ${said}`);
     recordProblem({ area: 'studio', step: FILM_FILE, what: `film.html cannot be read: ${said}`, project: root });
   }
-  return { text, rev, value, doc, problems };
+  return { text, rev, value, doc, problems, utf8 };
 }
 
 /**
@@ -209,7 +216,7 @@ export function settleProjectFilm(root, { stable = false } = {}) {
 /** @returns {ReturnType<typeof readProjectFilm>} */
 async function settle(/** @type {string} */ root, stable = false, tries = 0) {
   const current = await readProjectFilm(root);
-  if (!current.value || insideTag(current.text)) return current;
+  if (!current.value || !current.utf8 || insideTag(current.text)) return current;
   if (stable && tries < 20 && filmToMerge(root, current.rev)) {
     await new Promise((done) => setTimeout(done, STABLE_MS));
     const again = await readFile(join(root, FILM_FILE), 'utf8').catch(() => null);
@@ -226,7 +233,7 @@ async function settle(/** @type {string} */ root, stable = false, tries = 0) {
   filmMerged(root, merge.value, rev, merge.kept);
   const { doc, problems } = readFilm(merge.value);
   /* the merged value is what the file reads as (it is written from it): not read again, which takes long in a long film */
-  return { text, rev, value: /** @type {typeof current.value} */ (/** @type {unknown} */ (merge.value)), doc, problems };
+  return { text, rev, value: /** @type {typeof current.value} */ (/** @type {unknown} */ (merge.value)), doc, problems, utf8: true };
 }
 
 /**
@@ -248,6 +255,7 @@ export function changeProjectFilm(root, change, edit = {}) {
       if (!made) return null;
       /* a non-empty film.html that does not read is never written over by Studio (unless an internal replaceBroken caller, e.g. cover Cancel) */
       if (!edit.replaceBroken && !current.value && current.text.trim()) throw new EditError(current.problems.join('\n'), 'invalid');
+      if (current.value && !current.utf8) throw new EditError(NOT_UTF8, 'invalid');
       const text = filmHtml(made.value, current.text);
       if (await replaceIfStill(join(root, FILM_FILE), current.text, text)) {
         const rev = revOf(text);
