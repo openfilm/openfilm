@@ -27,6 +27,10 @@ const PAUSE_MS = 1500;
 const WORD_MS = 120;
 /** Quieter than this is never speech, however quiet the rest of the file is. */
 const FLOOR = 0.015;
+/** How loud a file speaks is told from its loudest second: a line in a long clip is as loud as one in a short clip. */
+const LOUDEST_MS = 1000;
+/** The room is as loud as the quietest tenth of what is played; a word is well over it (about 8 dB). */
+const OVER_ROOM = 2.5;
 
 /** Spans in order, those less than `gap` apart made one. */
 function joined(spans: readonly Span[], gap: number): Span[] {
@@ -40,15 +44,18 @@ function joined(spans: readonly Span[], gap: number): Span[] {
 }
 
 /**
- * Where a file is heard speaking between two moments of it (ms of the file). How loud its speech is sets the level that
- * counts, so a voice recorded low is found and the room behind a loud one is not.
+ * Where a file is heard speaking between two moments of it (ms of the file). How loud its speech is, and its room, set
+ * the level that counts: a voice recorded low is found, and the room behind one is not, however little is said in it.
  */
 export function speechSpans(peaks: readonly number[], peakMs: number, fromMs: number, toMs: number): Span[] {
   if (!(peakMs > 0) || !(toMs > fromMs)) return [];
   const first = Math.max(0, Math.floor(fromMs / peakMs)), end = Math.min(peaks.length, Math.ceil(toMs / peakMs));
-  const heard = peaks.slice(first, end).filter((p) => p > FLOOR).sort((a, b) => a - b);
+  const played = peaks.slice(first, end).sort((a, b) => a - b);
+  const heard = played.filter((p) => p > FLOOR);
   if (!heard.length) return [];
-  const level = Math.max(FLOOR, heard[Math.floor(heard.length * 0.9)]! * 0.12);
+  const loud = heard[heard.length - 1 - Math.min(Math.floor(heard.length * 0.1), Math.round(LOUDEST_MS / peakMs))]!;
+  const room = played[Math.floor(played.length * 0.1)]!;
+  const level = Math.max(FLOOR, loud * 0.12, room * OVER_ROOM);
   const spans: Span[] = [];
   for (let i = first; i < end; i += 1) {
     if (peaks[i]! > level) spans.push([Math.max(fromMs, i * peakMs), Math.min(toMs, (i + 1) * peakMs)]);

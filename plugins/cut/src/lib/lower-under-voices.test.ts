@@ -30,6 +30,18 @@ test('speech is found whether it is loud or recorded low, over the noise of its 
   assert.deepEqual(speechSpans([], 25, 0, 5000), []);
 });
 
+test('one line in a long noisy clip is found, and noise alone is not speech', () => {
+  const spoken: Span[] = [[20_000, 26_000]];
+  /* the room as a camera hears it, up and down around `room` */
+  const noisy = (ms: number, said: readonly Span[], room: number) => wave(ms, said).map((p, i) => Math.max(p === 0.6 ? p : 0, room * (0.8 + 0.4 * Math.abs(Math.sin(i * 1.7)))));
+  for (const room of [0.012, 0.02, 0.05]) {
+    near(speechSpans(noisy(120_000, spoken, room), 25, 0, 120_000), spoken);
+    assert.deepEqual(speechSpans(noisy(60_000, [], room), 25, 0, 60_000), []);
+  }
+  /* somebody speaking all through it, with no silence to tell the room from */
+  near(speechSpans(wave(10_000, [[0, 10_000]]), 25, 0, 10_000), [[0, 10_000]]);
+});
+
 test('speech lands on the film where a trimmed, faster or reversed clip plays it', () => {
   assert.deepEqual(onFilm({ startMs: 5000, endMs: 7000, inMs: 1000, speed: 2 }, [[2000, 3000]]), [[5500, 6000]]);
   assert.deepEqual(onFilm({ startMs: 5000, endMs: 7000, inMs: 1000, speed: 2, reverse: true }, [[2000, 3000]]), [[6000, 6500]]);
