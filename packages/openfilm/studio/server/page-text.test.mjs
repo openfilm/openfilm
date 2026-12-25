@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { tellWrites } from './atomic.mjs';
 import { readPage, revOf, writePage } from './page-text.mjs';
 
 test('a page is written only over the text it was made from, a new one only where there is none, and taken away only as it was', async () => {
@@ -42,4 +43,26 @@ test('a page not in UTF-8 is written back byte for byte, its own bytes kept; a m
   const u = await readPage(root, 'u.html');
   await writePage(root, 'u.html', `${u.text}<p>✓</p>`, u.rev);
   assert.deepEqual(readFileSync(join(root, 'u.html')), Buffer.from('\ufeff<h1>é</h1><p>✓</p>', 'utf8'));
+});
+
+test('writePage replaces the file atomically: a failure before rename leaves the old bytes whole and no temp files behind', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-page-atomic-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const original = '<h1>Original</h1>\n';
+  writeFileSync(join(root, 'title.html'), original);
+  const { rev } = await readPage(root, 'title.html');
+  tellWrites({
+    wants: (p) => p.endsWith('title.html'),
+    wrote: () => { throw new Error('injected failure before rename'); },
+  });
+  try {
+    await assert.rejects(writePage(root, 'title.html', '<h1>Half</h1>', rev), /injected failure/);
+  } finally {
+    tellWrites(null);
+  }
+  assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), original, 'old page intact when atomic replace fails');
+  assert.deepEqual(readdirSync(root).filter((n) => n.endsWith('.tmp')), [], 'no leftover temp files');
+  const again = await readPage(root, 'title.html');
+  await writePage(root, 'title.html', '<h1>Updated</h1>\n', again.rev);
+  assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), '<h1>Updated</h1>\n');
 });

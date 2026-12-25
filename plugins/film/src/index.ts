@@ -34,7 +34,7 @@ export * from './model';
 /* played */
 export * from './player/player';
 export * from './player/Preview';
-export { useSettledProblem } from './player/use-settled-problem';
+export { useFilmProblem, useSettledProblem } from './player/use-settled-problem';
 export * from './lib/preview-prefs';
 export { changesPicture, colorFiles, isCoverPath } from './lib/picture-files';
 export { useAgentWorking } from './lib/agent-working';
@@ -87,6 +87,8 @@ export const filmApi = {
     film().post<{ text: string; rev: string; view?: string; value: FilmOfApi; doc: FilmOfApi; rebased: boolean }>(`${p(id)}/edit`, { base, ops, ...(undo ? { undo: true } : {}) }),
   /** the film started as it is, empty, in a project with no film yet: film.html written (nothing done to one with a film) */
   startFilm: (id: string) => film().post<{ rev: string }>(`${p(id)}/film`),
+  /** put back the last version of this film.html that read whole (refused 404 when none is saved) */
+  restoreLastGoodFilm: (id: string) => film().post<{ rev: string }>(`${p(id)}/film/restore-last-good`),
   get readPage() { return projectCalls.readPage; },
   get writePage() { return projectCalls.writePage; },
   /** a compound clip's film written in a folder of its own under parts/: that folder */

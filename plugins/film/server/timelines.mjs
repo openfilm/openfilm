@@ -27,7 +27,7 @@ import { access, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
-import { FILM_FILE, readFilmFile, rewriteFilmResources } from '../lib/film-doc.mjs';
+import { FILM_FILE, readFilmFile, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
 
 export { TIMELINES };
@@ -218,15 +218,21 @@ export async function createTimeline(root, { name, from = null }) {
   const stem = folderStem(named);
   let folder = `${TIMELINES}/${stem}`;
   for (let n = 2; existsSync(join(root, folder)); n++) folder = `${TIMELINES}/${stem}-${n}`;
-  const main = await readFile(join(root, FILM_FILE), 'utf8').catch(() => '');
   let text;
   if (source === null) {
-    /* the main film's head (its stage, styles and fonts), named from the new folder, and an empty body */
-    const head = main.slice(0, Math.max(0, main.search(/<body\b/i)));
+    /* the main film's head (its stage, styles and fonts) only when main reads whole in strict UTF-8; else a clean head */
+    const mainBytes = await readFile(join(root, FILM_FILE)).catch(() => Buffer.alloc(0));
+    const mainRead = mainBytes.length ? readFilmUtf8(mainBytes) : null;
+    const main = mainRead?.doc ? mainRead.text : '';
+    const head = main ? main.slice(0, Math.max(0, main.search(/<body\b/i))) : '';
     text = head ? `${movedFilmText(head, '', folder)}<body>\n</body>\n</html>\n` : '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n</body>\n</html>\n';
   } else {
-    text = movedFilmText(await readFile(join(root, source, FILM_FILE), 'utf8'), source, folder);
+    const sourceRead = readFilmUtf8(await readFile(join(root, source, FILM_FILE)));
+    if (!sourceRead.doc) throw new TimelineError(`cannot copy a timeline whose film.html cannot be read: ${sourceRead.problems.slice(0, 3).join(' ')}`, 422);
+    text = movedFilmText(sourceRead.text, source, folder);
   }
+  const newDoc = text.trim() ? readFilmFile(text) : null;
+  if (!newDoc?.doc) throw new TimelineError(`the new timeline cannot be read as a film: ${(newDoc?.problems ?? []).slice(0, 3).join(' ')}`, 422);
   await mkdir(join(root, folder), { recursive: true });
   /* through the kernel, so Studio's journal knows it as the person's: a plain write while an agent's turn ran was taken
      for that turn's, and the new timeline's tab showed it writing there (River, 2026-12-08) */
@@ -246,6 +252,8 @@ export async function createTimeline(root, { name, from = null }) {
  * @param {string} root @param {string} name @param {string} staged @param {string} text
  */
 export async function publishTimeline(root, name, staged, text) {
+  const published = readFilmFile(text);
+  if (!text.trim() || !published.doc) throw new TimelineError(`the film to copy cannot be read: ${published.problems.slice(0, 3).join(' ') || 'film.html is empty'}`, 422);
   const entries = await timelineEntries(root);
   if (entries.length >= TIMELINES_MAX) throw new TimelineError(`a project has ${TIMELINES_MAX} timelines at most`, 409);
   await mkdir(join(root, TIMELINES), { recursive: true });
@@ -322,7 +330,25 @@ export async function makeMainTimeline(root, folder, mainName = '') {
   const f = await knownFolder(root, folder);
   /* where each tab is now: each film keeps its place (and its name) as it moves to the other's folder */
   const places = (await listTimelines(root)).map((t) => t.folder);
-  const [main, other] = await Promise.all([readFile(join(root, FILM_FILE), 'utf8'), readFile(join(root, f, FILM_FILE), 'utf8')]);
+  const [mainBuf, otherBuf] = await Promise.all([readFile(join(root, FILM_FILE)), readFile(join(root, f, FILM_FILE))]);
+  const mainRead = readFilmUtf8(mainBuf), otherRead = readFilmUtf8(otherBuf);
+  /* both films and every reference rewrite must still read (strict UTF-8) before anything on disk is touched */
+  for (const [label, checked] of /** @type {Array<[string, ReturnType<typeof readFilmUtf8>]>} */ ([['main', mainRead], [f, otherRead]])) {
+    if (!checked.doc) throw new TimelineError(`cannot swap with ${label} whose film.html cannot be read: ${checked.problems.slice(0, 3).join(' ')}`, 422);
+  }
+  const main = mainRead.text, other = otherRead.text;
+  let mainFinal = movedFilmText(other, f, '');
+  let otherFinal = movedFilmText(main, '', f);
+  const extraWrites = [];
+  for (const folder of ['', ...await timelineFolders(root)]) {
+    const base = folder === '' ? mainFinal : folder === f ? otherFinal : await readFile(join(root, filmOf(folder)), 'utf8').catch(() => null);
+    if (base === null) continue;
+    const swapped = swappedFilms(base, folder, FILM_FILE, filmOf(f));
+    if (readFilmFile(base).doc && !readFilmFile(swapped).doc) throw new TimelineError(`making the main one would break ${filmOf(folder)}`, 422);
+    if (folder === '') mainFinal = swapped;
+    else if (folder === f) otherFinal = swapped;
+    else if (swapped !== base) extraWrites.push({ path: join(root, filmOf(folder)), text: swapped });
+  }
   /* their state (small files) read whole first, then each written where the other's was */
   const stateOf = async (/** @type {string} */ dir) => Promise.all(OWN_STATE.map((file) => readFile(join(root, dir, file)).catch(() => null)));
   const [mainState, otherState] = await Promise.all([stateOf(''), stateOf(f)]);
@@ -336,14 +362,10 @@ export async function makeMainTimeline(root, folder, mainName = '') {
   };
   await putState('', otherState);
   await putState(f, mainState);
-  await writeAtomic(join(root, FILM_FILE), movedFilmText(other, f, ''));
-  await writeAtomic(join(root, f, FILM_FILE), movedFilmText(main, '', f));
+  await writeAtomic(join(root, FILM_FILE), mainFinal);
+  await writeAtomic(join(root, f, FILM_FILE), otherFinal);
   /* a film that held one of the two as a clip holds what was there: it, where it is now */
-  for (const folder of ['', ...await timelineFolders(root)]) {
-    const text = await readFile(join(root, filmOf(folder)), 'utf8').catch(() => null);
-    const swapped = text === null ? null : swappedFilms(text, folder, FILM_FILE, filmOf(f));
-    if (swapped !== null && swapped !== text) await writeAtomic(join(root, filmOf(folder)), swapped);
-  }
+  for (const write of extraWrites) await writeAtomic(write.path, write.text);
   const index = await readIndex(root);
   /* each film's name as its tab says it (one never named: its folder's, the main one's as the editor calls it) */
   const was = { main: index.main ?? (mainName ? timelineName(mainName) : undefined), other: index.names[f] ?? f.slice(TIMELINES.length + 1) };

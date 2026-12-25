@@ -1656,6 +1656,28 @@ export function readFilmFile(text, sourceStarts) {
   return { value: read.doc ? value : null, doc: read.doc, problems: said, layout: read.doc ? layout : null };
 }
 
+/** What a film.html in other letters than UTF-8 is refused with. */
+export const NOT_UTF8 = `${FILM_FILE} is not in UTF-8: save it as UTF-8 to edit it`;
+
+/**
+ * Read film.html from raw bytes only when they are strict UTF-8 and parse as a film. Latin-1 / GBK / UTF-16 bytes are
+ * refused with a problem to convert to UTF-8 (`utf8` false), never silently decoded into U+FFFD paths pointing at files
+ * that are not there.
+ * @param {Uint8Array} bytes
+ */
+export function readFilmUtf8(bytes) {
+  /* ignoreBOM: true keeps a leading UTF-8 BOM in `text` (like fs.readFile 'utf8' always did), so `text` re-encodes to the exact disk bytes for replaceIfStill and revOf(text) matches revOf(bytes) */
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  let text;
+  try { text = decoder.decode(bytes); }
+  catch {
+    return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), value: null, doc: null, problems: [NOT_UTF8], utf8: false };
+  }
+  if (!text.trim()) return { text, value: null, doc: null, problems: [`${FILM_FILE} is empty`], utf8: true };
+  const { value, doc, problems } = readFilmFile(text);
+  return { text, value: doc ? value : null, doc, problems, utf8: true };
+}
+
 /**
  * The part of a film.html that is not its tracks (its head: the stage, the styles, the fonts), as text: a player
  * changes the film in place when only the tracks changed, and loads it again when this did.

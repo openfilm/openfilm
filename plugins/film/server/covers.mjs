@@ -176,7 +176,7 @@ export async function restoreCover(root, folder, text) {
   const was = typeof text === 'string' ? readFilmFile(text) : null;
   if (!was?.doc || !was.value) throw new CoverFilmError('the cover as it was, please', 422);
   const value = /** @type {FilmValue} */ (was.value);
-  await changeProjectFilm(abs, () => ({ value }));
+  await changeProjectFilm(abs, () => ({ value }), { replaceBroken: true });
 }
 
 /**
