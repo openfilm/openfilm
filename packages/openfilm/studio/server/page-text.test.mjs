@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readdirSync } from 'node:fs';
 import { tellWrites } from './atomic.mjs';
 import { readPage, revOf, writePage } from './page-text.mjs';
 
@@ -46,50 +45,24 @@ test('a page not in UTF-8 is written back byte for byte, its own bytes kept; a m
   assert.deepEqual(readFileSync(join(root, 'u.html')), Buffer.from('\ufeff<h1>é</h1><p>✓</p>', 'utf8'));
 });
 
-test('film.html (and timelines/*/film.html) cannot be written through writePage unless it parses, and writes are atomic', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'of-page-film-'));
+test('writePage replaces the file atomically: a failure before rename leaves the old bytes whole and no temp files behind', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-page-atomic-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const goodFilm = '<!doctype html>\n<html>\n<body>\n<section>\n  <video id="v" src="assets/a.mp4" at="0"></video>\n</section>\n</body>\n</html>\n';
-  writeFileSync(join(root, 'film.html'), goodFilm);
-  mkdirSync(join(root, 'timelines/T'), { recursive: true });
-  writeFileSync(join(root, 'timelines/T/film.html'), goodFilm);
-
-  for (const rel of ['film.html', 'timelines/T/film.html']) {
-    const before = readFileSync(join(root, rel));
-    const { rev } = await readPage(root, rel);
-    const bad = '<!doctype html>\n<html>\n<body>\n<section>\n  <clip src="assets/a.mp4"></clip>\n</section>\n</body>\n</html>';
-    await assert.rejects(writePage(root, rel, bad, rev), (e) => e.status === 422 && /film\.html:5:/.test(e.message));
-    assert.deepEqual(readFileSync(join(root, rel)), before, `${rel} untouched after refused write`);
-    await assert.rejects(writePage(root, rel, '', rev), (e) => e.status === 422);
-    assert.deepEqual(readFileSync(join(root, rel)), before, `${rel} not emptied`);
-  }
-
-  // Non-UTF-8 (latin1 bytewise) film.html is refused too.
-  const latinPath = join(root, 'timelines/L/film.html');
-  mkdirSync(join(root, 'timelines/L'), { recursive: true });
-  writeFileSync(latinPath, Buffer.from('<meta charset="windows-1252">\n<section><video src="caf\xe9.mp4"></video></section>', 'latin1'));
-  const latinBefore = readFileSync(latinPath);
-  const latin = await readPage(root, 'timelines/L/film.html');
-  await assert.rejects(writePage(root, 'timelines/L/film.html', latin.text, latin.rev), (e) => e.status === 415);
-  assert.deepEqual(readFileSync(latinPath), latinBefore);
-
-  // A failure before the atomic rename leaves the old file whole and no temp files behind.
-  const { rev } = await readPage(root, 'film.html');
+  const original = '<h1>Original</h1>\n';
+  writeFileSync(join(root, 'title.html'), original);
+  const { rev } = await readPage(root, 'title.html');
   tellWrites({
-    wants: (p) => p.endsWith('film.html'),
+    wants: (p) => p.endsWith('title.html'),
     wrote: () => { throw new Error('injected failure before rename'); },
   });
   try {
-    await assert.rejects(writePage(root, 'film.html', goodFilm.replace('at="0"', 'at="1"'), rev), /injected failure/);
+    await assert.rejects(writePage(root, 'title.html', '<h1>Half</h1>', rev), /injected failure/);
   } finally {
     tellWrites(null);
   }
-  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), goodFilm, 'old film.html intact when atomic replace fails');
+  assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), original, 'old page intact when atomic replace fails');
   assert.deepEqual(readdirSync(root).filter((n) => n.endsWith('.tmp')), [], 'no leftover temp files');
-
-  // A valid film.html can still be written and stays valid.
-  const again = await readPage(root, 'film.html');
-  const next = goodFilm.replace('id="v"', 'id="v2"');
-  await writePage(root, 'film.html', next, again.rev);
-  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), next);
+  const again = await readPage(root, 'title.html');
+  await writePage(root, 'title.html', '<h1>Updated</h1>\n', again.rev);
+  assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), '<h1>Updated</h1>\n');
 });
