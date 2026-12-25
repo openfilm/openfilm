@@ -158,7 +158,7 @@ import type { MaskShape } from '@openfilm/film/page';
 import { nextOverrides, overrideOf, type OverrideGeometry, type OverrideTarget } from '../lib/film-overrides';
 /* Studio's public interface for what it offers (the app's chat, its commands, the edit's `add`, Settings), and the
    shell's frame and wiring, OpenFilm-internal, for the rest */
-import { blocks, chat, fileRef, frameUrl, onCommand, openSettings, provide, showProjectHere, stillUrl } from 'openfilm/studio';
+import { blocks, chat, fileRef, frameUrl, lettersOf, onCommand, openSettings, provide, showProjectHere, stillUrl } from 'openfilm/studio';
 
 /** How far a caption track's translation sits above it (% of the frame): about a line. */
 const TRANSLATION_LIFT_PCT = 7;
@@ -166,6 +166,8 @@ const TRANSLATION_LIFT_PCT = 7;
 const PANE = 'relative flex min-h-0 min-w-0 flex-col overflow-hidden';
 /** The files a picture inside a page can be replaced with. */
 const PICTURE_FILE = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i;
+/** The words of a subtitle file brought in, whatever letters it is in: those of a Chinese Windows are often GBK. */
+const wordsOf = async (file: File) => lettersOf(new Uint8Array(await file.arrayBuffer()));
 /** A move's transition in the library, by the move's name. */
 const moveItem = (move: string | undefined) => (move ? itemByCid(`transition/move-${move}`) ?? builtInItem(`${BUILT_IN}/motions/move-${move}`) : null);
 /* ⌘ is the modifier on a Mac, Ctrl elsewhere (the editor's keys, lib/timeline-keys) */
@@ -2862,7 +2864,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const newCaptionTrack = React.useCallback(async (file: File | null, atMs = 0): Promise<string | null> => {
     let text = '';
     let picked: string | null = null;
-    if (file) text = await file.text();
+    if (file) text = await wordsOf(file);
     else {
       const atMs = snapToFrame(timeRef.current);
       const made = atMs < totalMs - 100 ? addCue(readVtt('WEBVTT\n'), atMs / 1000, t('plugin.cut.subtitleRow.newText'), totalMs / 1000) : null;
@@ -5849,7 +5851,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     try {
       const src = original ? await newCaptionTrack(file) : null;
       if (original && !src) return;
-      if (translate) await translateTrack(src ? { src } : { text: await file.text(), name: `${file.name.replace(/\.[^.]+$/, '')}.${translate}` }, translate);
+      if (translate) await translateTrack(src ? { src } : { text: await wordsOf(file), name: `${file.name.replace(/\.[^.]+$/, '')}.${translate}` }, translate);
     } finally { setCaptionsMaking(false); }
   }, [newCaptionTrack, translateTrack]);
   /* the project's version history is the shell's (shell/history); what it asks of the edit is given with the rest

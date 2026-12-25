@@ -509,7 +509,7 @@ export {
  * What the editor's places take (studio/parts: what a plugin's page module fills as it is activated), and what such a
  * plugin's page side builds on beside the rest of this module: Studio's calls a project's work asks (`projectCalls`),
  * which browser the page runs in, the shape of a thing of the library on the picture (`libraryBox`), a key press as
- * the editor reads it (`KeyPress`, `letterOf`), a file of the project as the chat names it, the person's saved text looks, the picture with none of their own,
+ * the editor reads it (`KeyPress`, `letterOf`), a file of the project as the chat names it, a text file's words whatever letters it is in, the person's saved text looks, the picture with none of their own,
  * a version of the project as its history keeps it, a length as a clock says it, and the Library's look grades.
  */
 export { partNow, partsAll, provideParts, usePart, onParts, type PartName, type Parts } from './parts';
@@ -517,6 +517,7 @@ export { projectCalls, chromiumBased } from './base';
 export { libraryBox, isClipMotion, fromLibrary, type Grade, type LibraryNames } from '@/lib/library';
 export * from '@/lib/key-press';
 export { fileRef, frameUrl, stillUrl } from '@/lib/file-refs';
+export { lettersOf } from '@/lib/file-words';
 export { referenceOf } from '@/lib/own-references';
 export { useSavedLooks, type SavedLook } from '@/lib/saved-looks';
 export { useBeautyPresets, type BeautyPreset, type BeautyPresetsStore } from '@/lib/beauty-presets';
