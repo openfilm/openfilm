@@ -6,6 +6,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { guard } from './browser-memory.mjs';
 import { engineArgs } from './engine.mjs';
 
@@ -68,13 +70,8 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
      `getContext('2d', { willReadFrequently: true })`, the same pixels as the switch gives */
   const featuresOf = (/** @type {string} */ a) => (a.startsWith('--enable-features=') ? a.slice('--enable-features='.length).split(',').filter(Boolean) : []);
   const features = [...(process.env.PLAYWRIGHT_LEGACY_SCREENSHOT ? [] : ['CDPScreenshotNewSurface']), ...extra.flatMap(featuresOf)];
-  // Playwright's Windows headless shell lacks dxcompiler.dll. Dawn still
-  // reports an adapter but requestDevice() fails. Use the same compiler as
-  // the Windows compositor, leaving a caller's Dawn configuration intact.
-  const useFxc = process.platform === 'win32' && !headed && !channel &&
-    !extra.some(arg => /^--(?:enable|disable)-dawn-features=/.test(arg));
   const args = ['--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars',
-    ...(useFxc ? ['--disable-dawn-features=use_dxc'] : []),
+    ...(headed || channel ? [] : dawnSwitches(extra)),
     ...engineArgs(process.platform, { features }), ...extra.filter((a) => !featuresOf(a).length)];
   const open = async (/** @type {string[]} */ angle) => {
     const switches = [...args, ...angle];
@@ -105,6 +102,23 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
   LIVE.add(browser);
   browser.on('disconnected', () => LIVE.delete(browser));
   return browser;
+}
+
+/**
+ * The switch a headless browser needs to compile WebGPU shaders on Windows. Dawn compiles them with dxcompiler.dll,
+ * which the desktop app puts beside the browser (apps/desktop/scripts/installer-files.mjs addShaderCompiler).
+ * Playwright's own download comes without it: Dawn still reports an adapter there, but requestDevice() fails, so its
+ * shaders are compiled with the compiler in Windows. That one has no 16-bit floats (shader-f16), which the portrait and
+ * subject models are made of: they run on the CPU. A caller's own Dawn switch is left as it is.
+ * @param {string[]} [extra] @param {{ platform?: NodeJS.Platform, browsers?: string }} [on] the folder of Playwright's browsers
+ * @returns {string[]}
+ */
+export function dawnSwitches(extra = [], { platform = process.platform, browsers = process.env.PLAYWRIGHT_BROWSERS_PATH } = {}) {
+  if (platform !== 'win32' || extra.some((arg) => /^--(?:enable|disable)-dawn-features=/.test(arg))) return [];
+  const folder = browsers && existsSync(browsers) ? browsers : null;
+  const compiler = folder && readdirSync(folder).some((name) => name.startsWith('chromium_headless_shell-')
+    && existsSync(join(folder, name, 'chrome-headless-shell-win64', 'dxcompiler.dll')));
+  return compiler ? [] : ['--disable-dawn-features=use_dxc'];
 }
 
 /** The switches each browser launch opened was given that decide how it draws, by browser. @type {WeakMap<import('playwright-core').Browser, string[]>} */

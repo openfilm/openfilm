@@ -48,7 +48,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { modelWeights } from '../../../scripts/model-weights.mjs';
 import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
-import { PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, countPackageFiles, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, addShaderCompiler, countPackageFiles, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
 import { USAGE, strictTransport } from './mac-info.mjs';
@@ -203,6 +203,8 @@ await builder.build({
        (mac-info.mjs), then its Node signed apart (signNode); both before the app is signed */
     afterPack: win ? async (context) => {
       await windowsResources(context);
+      /* the headless browser is Playwright's x64 one on ARM computers too, which Electron's ARM compiler does not fit */
+      if (arch === 'x64') addShaderCompiler(context.appOutDir);
       /* the count of its files, which the installer checks what it unpacked against (build/installer.nsh) */
       writePackageRecord(context.appOutDir);
       windowsApp = context.appOutDir;
