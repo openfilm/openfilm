@@ -13,6 +13,15 @@ test('a text file is read in the letters it was written in', () => {
   assert.equal(lettersOf(new Uint8Array()), '');
 });
 
+test('UTF-8 with a byte spoiled loses that letter, not all of them', () => {
+  const words = utf8('你好，世界\n第二句字幕');
+  assert.equal(lettersOf(words.subarray(0, words.length - 1)), '你好，世界\n第二句字\uFFFD');
+  assert.equal(lettersOf(Uint8Array.of(...utf8('你好'), 0xff, ...utf8('世界'))), '你好\uFFFD世界');
+  /* 你好，世界 and a longer line, as a Chinese Windows writes them */
+  assert.equal(lettersOf(Uint8Array.from(Buffer.from('c4e3bac3a3accac0bde7', 'hex'))), '你好，世界');
+  assert.equal(lettersOf(Uint8Array.from(Buffer.from('b5dab6febee4d7d6c4bbd4dad5e2c0ef', 'hex'))), '第二句字幕在这里');
+});
+
 test('cut in the middle of a letter it is still what it is', () => {
   const words = utf8('开场白');
   for (const less of [1, 2]) assert.equal(lettersOf(words.subarray(0, words.length - less), true), '开场');
