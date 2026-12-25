@@ -26,7 +26,7 @@ import { existsSync } from 'node:fs';
 import { access, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
-import { writeAtomic } from 'openfilm/kernel/server/atomic';
+import { readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { FILM_FILE, readFilmFile, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
 
@@ -99,10 +99,11 @@ export function swappedFilms(text, folder, a, b) {
   });
 }
 
-/** @param {string} root @returns {Promise<TimelineIndex>} */
+/** None when there is no file, or a damaged one; throws while it cannot be read. @param {string} root @returns {Promise<TimelineIndex>} */
 async function readIndex(root) {
+  const text = await readStore(join(root, INDEX));
   try {
-    const raw = JSON.parse(await readFile(join(root, INDEX), 'utf8'));
+    const raw = JSON.parse(text ?? 'null');
     const names = raw && typeof raw.names === 'object' && raw.names ? Object.fromEntries(Object.entries(raw.names).filter(([, v]) => typeof v === 'string')) : {};
     return { ...(typeof raw?.main === 'string' ? { main: raw.main } : {}), names, order: Array.isArray(raw?.order) ? raw.order.filter((/** @type {unknown} */ f) => typeof f === 'string') : [] };
   } catch { return { names: {}, order: [] }; }
@@ -168,7 +169,12 @@ async function timelineFolders(root) {
  * @param {string} root @param {string} [mainName] @returns {Promise<Omit<Timeline, 'nests'>[]>}
  */
 export async function timelineEntries(root, mainName = '') {
-  const index = await readIndex(root);
+  /* only to be listed: while the names cannot be read, the folders' stand in */
+  return entriesOf(root, await readIndex(root).catch(() => ({ names: {}, order: [] })), mainName);
+}
+
+/** timelineEntries, by the names and order in `index`. @param {string} root @param {TimelineIndex} index @param {string} [mainName] @returns {Promise<Omit<Timeline, 'nests'>[]>} */
+async function entriesOf(root, index, mainName = '') {
   const folders = await timelineFolders(root);
   const kept = index.order.filter((f) => f === '' || folders.includes(f));
   if (!kept.includes('')) kept.unshift('');
@@ -218,6 +224,8 @@ export async function createTimeline(root, { name, from = null }) {
   const stem = folderStem(named);
   let folder = `${TIMELINES}/${stem}`;
   for (let n = 2; existsSync(join(root, folder)); n++) folder = `${TIMELINES}/${stem}-${n}`;
+  /* names that cannot be read: said before anything is made */
+  await readIndex(root);
   let text;
   if (source === null) {
     /* the main film's head (its stage, styles and fonts) only when main reads whole in strict UTF-8; else a clean head */
@@ -254,7 +262,7 @@ export async function createTimeline(root, { name, from = null }) {
 export async function publishTimeline(root, name, staged, text) {
   const published = readFilmFile(text);
   if (!text.trim() || !published.doc) throw new TimelineError(`the film to copy cannot be read: ${published.problems.slice(0, 3).join(' ') || 'film.html is empty'}`, 422);
-  const entries = await timelineEntries(root);
+  const entries = await entriesOf(root, await readIndex(root));
   if (entries.length >= TIMELINES_MAX) throw new TimelineError(`a project has ${TIMELINES_MAX} timelines at most`, 409);
   await mkdir(join(root, TIMELINES), { recursive: true });
   for (let n = 1; ; n++) {
@@ -303,6 +311,8 @@ export async function renameTimeline(root, folder, name) {
 export async function deleteTimeline(root, folder) {
   const f = await knownFolder(root, folder);
   const id = (await readFile(join(root, f, '.openfilm', 'id'), 'utf8').catch(() => '')).trim();
+  /* names that cannot be read: said before anything is deleted */
+  await readIndex(root);
   await rm(join(root, f), { recursive: true, force: true });
   const index = await readIndex(root);
   delete index.names[f];
@@ -329,7 +339,7 @@ export async function orderTimelines(root, order) {
 export async function makeMainTimeline(root, folder, mainName = '') {
   const f = await knownFolder(root, folder);
   /* where each tab is now: each film keeps its place (and its name) as it moves to the other's folder */
-  const places = (await listTimelines(root)).map((t) => t.folder);
+  const places = (await entriesOf(root, await readIndex(root))).map((t) => t.folder);
   const [mainBuf, otherBuf] = await Promise.all([readFile(join(root, FILM_FILE)), readFile(join(root, f, FILM_FILE))]);
   const mainRead = readFilmUtf8(mainBuf), otherRead = readFilmUtf8(otherBuf);
   /* both films and every reference rewrite must still read (strict UTF-8) before anything on disk is touched */
@@ -349,14 +359,14 @@ export async function makeMainTimeline(root, folder, mainName = '') {
     else if (folder === f) otherFinal = swapped;
     else if (swapped !== base) extraWrites.push({ path: join(root, filmOf(folder)), text: swapped });
   }
-  /* their state (small files) read whole first, then each written where the other's was */
-  const stateOf = async (/** @type {string} */ dir) => Promise.all(OWN_STATE.map((file) => readFile(join(root, dir, file)).catch(() => null)));
+  /* their state (small files) read whole first, then each written where the other's was; one that cannot be read throws */
+  const stateOf = async (/** @type {string} */ dir) => Promise.all(OWN_STATE.map((file) => readStore(join(root, dir, file))));
   const [mainState, otherState] = await Promise.all([stateOf(''), stateOf(f)]);
-  const putState = async (/** @type {string} */ dir, /** @type {(Buffer | null)[]} */ state) => {
+  const putState = async (/** @type {string} */ dir, /** @type {(string | null)[]} */ state) => {
     for (const [i, file] of OWN_STATE.entries()) {
       const at = join(root, dir, file);
       const data = state[i];
-      if (data) { await mkdir(join(root, dir, '.openfilm'), { recursive: true }); await writeAtomic(at, data); }
+      if (data !== null) { await mkdir(join(root, dir, '.openfilm'), { recursive: true }); await writeAtomic(at, data); }
       else await rm(at, { force: true });
     }
   };

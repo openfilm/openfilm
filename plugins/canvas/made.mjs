@@ -12,7 +12,7 @@
  */
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
-import { HttpError, TOOL_DIR, bringIn, json, listProjects, projectById, readJson, readMediaMade, writeAtomic } from 'openfilm/plugin-server';
+import { HttpError, TOOL_DIR, bringIn, json, listProjects, projectById, readJson, readMediaMade, readStore, writeAtomic } from 'openfilm/plugin-server';
 import { homeOf, intoPart, intoProject } from './home.mjs';
 
 export const MADE_FILE = `${TOOL_DIR}/canvas-made.json`;
@@ -28,9 +28,11 @@ const TYPES = /** @type {Record<string, string>} */ ({ '.png': 'image/png', '.jp
 /** a path in the project, out of Studio's own folder @param {string} path */
 const inProject = (path) => path.length > 0 && path.length <= 1024 && !path.startsWith('/') && !path.includes('\\') && !path.split('/').some((p) => p === '..' || p === '' || p === TOOL_DIR);
 
-/** @param {string} root @returns {Promise<Made[]>} */
+/** None when there is no record, or a damaged one; throws while it cannot be read. @param {string} root @returns {Promise<Made[]>} */
 export async function readMade(root) {
-  const raw = await readFile(join(root, MADE_FILE), 'utf8').then(JSON.parse, () => null);
+  const text = await readStore(join(root, MADE_FILE));
+  let raw;
+  try { raw = JSON.parse(text ?? 'null'); } catch { /* damaged */ }
   const list = Array.isArray(raw?.made) ? raw.made : [];
   return list.filter((/** @type {any} */ m) => m && typeof m.path === 'string' && inProject(m.path) && KINDS.includes(m.make) && typeof m.at === 'number');
 }

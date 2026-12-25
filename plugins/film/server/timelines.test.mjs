@@ -10,7 +10,7 @@ import { compoundOuter } from './parts.mjs';
 import { locate } from '../lib/shared.mjs';
 import { tellWrites } from 'openfilm/kernel/server/atomic';
 import {
-  TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, movedFilmText, nestedTimelines, orderTimelines, renameTimeline, swappedFilms, timelineEntries, timelineName, timelineOuter,
+  TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, movedFilmText, nestedTimelines, orderTimelines, publishTimeline, renameTimeline, swappedFilms, timelineEntries, timelineName, timelineOuter,
 } from './timelines.mjs';
 
 const FILM = `<!doctype html>
@@ -220,4 +220,55 @@ test('a main timeline never named keeps the name the editor gives it as another 
   const v = await createTimeline(root, { name: 'Timeline 02' });
   await makeMainTimeline(root, v, 'Timeline 01');
   assert.deepEqual((await listTimelines(root)).map((t) => [t.name, t.main]), [['Timeline 01', false], ['Timeline 02', true]]);
+});
+
+/** `path` cannot be read the first `times` times, as while another program has it open on Windows. */
+function heldFor(t, path, times, platform = 'win32') {
+  const { readFile: read } = fs;
+  const was = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...was, value: platform });
+  t.mock.method(fs, 'readFile', async (file, ...rest) => {
+    if (String(file) === path && times-- > 0) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+    return read(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  const letGo = () => { t.mock.restoreAll(); syncBuiltinESMExports(); Object.defineProperty(process, 'platform', was); };
+  t.after(letGo);
+  return letGo;
+}
+
+test('a timeline renamed while another program holds the names keeps the others\'; held for good, nothing is written', async (t) => {
+  const at = join(root, '.openfilm', 'timelines.json');
+  const a = await createTimeline(root, { name: 'Trailer' });
+  const b = await createTimeline(root, { name: 'Short' });
+  /* a name its folder does not have */
+  await renameTimeline(root, a, 'Promo');
+  let letGo = heldFor(t, at, 2);
+  await renameTimeline(root, b, 'Vertical');
+  letGo();
+  const names = async () => (await timelineEntries(root, 'Main')).map((e) => e.name);
+  assert.deepEqual(await names(), ['Main', 'Promo', 'Vertical']);
+  letGo = heldFor(t, at, Infinity, 'linux');
+  await assert.rejects(renameTimeline(root, a, 'Teaser'), { code: 'EBUSY' });
+  assert.equal((await timelineEntries(root, 'Main')).length, 3, 'still listed');
+  await assert.rejects(createTimeline(root, { name: 'Late' }), { code: 'EBUSY' });
+  await assert.rejects(deleteTimeline(root, a), { code: 'EBUSY' });
+  letGo();
+  assert.deepEqual(await names(), ['Main', 'Promo', 'Vertical']);
+  await orderTimelines(root, [b, '', a]);
+  letGo = heldFor(t, at, 1, 'linux');
+  const film = readFileSync(join(root, 'film.html'), 'utf8');
+  await assert.rejects(makeMainTimeline(root, b, 'Main'), { code: 'EBUSY' }, 'refused before the films swap, or the tabs would lose their places');
+  letGo();
+  const marks = join(root, b, '.openfilm', 'markers.json');
+  mkdirSync(join(root, b, '.openfilm'), { recursive: true });
+  writeFileSync(marks, '[{"id":"m1","t":1}]');
+  letGo = heldFor(t, marks, 1, 'linux');
+  await assert.rejects(makeMainTimeline(root, b, 'Main'), { code: 'EBUSY' }, 'its markers would be lost');
+  letGo();
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), film);
+  letGo = heldFor(t, at, 1, 'linux');
+  await assert.rejects(publishTimeline(root, 'Copied', root, film), { code: 'EBUSY' });
+  letGo();
+  assert.deepEqual(await names(), ['Vertical', 'Main', 'Promo']);
 });

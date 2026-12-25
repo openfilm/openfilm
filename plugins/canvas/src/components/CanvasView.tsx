@@ -66,6 +66,8 @@ import { canvasApi, type CanvasBoard, type CanvasCharacter, type SubjectKind } f
 const WORK = 'assets/.canvas';
 /** how long after the last change the board is written */
 const SAVE_AFTER_MS = 600;
+/** a board that could not be read is read again this long after */
+const READ_AGAIN_MS = 3000;
 /** the project's first board, and the one shown last in this browser (a convenience: none kept, the first) */
 const MAIN_BOARD = 'main';
 /* the board shown last, by project and the app chat's conversation (each its own: a new one starts on the first); by
@@ -346,7 +348,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     try {
       const list = await loadBoards();
       const name = from ? t('plugin.canvas.canvas.boards.copyName').replace('{name}', boardName(list, from, t)) : nextBoardName(list, t);
-      if (from === boardRef.current) await writeNow(from, docNow()).catch(() => {});
+      if (ready && from === boardRef.current) await writeNow(from, docNow()).catch(() => {});
       const made = await canvasApi.newCanvasBoard(projectId, { name, ...(from ? { from } : {}) });
       await loadBoards();
       await showBoard(made.id);
@@ -360,7 +362,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
   const removeBoard = async (id: string) => {
     try {
       /* the one shown: written first, so what goes into the trash is all of it */
-      if (id === boardRef.current) await writeNow(id, docNow()).catch(() => {});
+      if (ready && id === boardRef.current) await writeNow(id, docNow()).catch(() => {});
       const list = await canvasApi.removeCanvasBoard(projectId, id);
       setBoards(list);
       /* the first one deleted: the next one is the first now, under its id */
@@ -379,8 +381,11 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
   const [loads, setLoads] = React.useState(0);
   const pendingBoard = React.useRef<{ key:string; promise:ReturnType<typeof canvasApi.canvas> } | null>(null);
   reloadBoard.current = () => setLoads((n) => n + 1);
+  /* the board that could not be read, said once while it is tried again */
+  const unread = React.useRef('');
   React.useEffect(() => {
     let live = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
     const version = editVersion.current;
     setFitted(false);
     const key = `${projectId}/${boardId}/${loads}`;
@@ -393,6 +398,9 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     }
     void pendingBoard.current.promise.then((raw) => {
       if (!live) return;
+      /* the boards' names could not be read either */
+      if (unread.current) void loadBoards();
+      unread.current = '';
       const doc = readCanvasDoc(raw);
       base.current = { board: boardId, doc, ...(raw.rev === undefined ? {} : { rev: raw.rev }) };
       saved.current = canvasKey(doc);
@@ -415,13 +423,15 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
       }));
     }, (e: unknown) => {
       if (!live) return;
-      setFitted(true);
       /* a board that is not there (any more): the first */
-      if (e instanceof ApiError && e.status === 404 && boardId !== MAIN_BOARD) { setBoardId(MAIN_BOARD); keepLastBoard(home.current, MAIN_BOARD, conversation); return; }
-      setReady(true);
-      onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e)));
+      if (e instanceof ApiError && e.status === 404 && boardId !== MAIN_BOARD) { setFitted(true); setBoardId(MAIN_BOARD); keepLastBoard(home.current, MAIN_BOARD, conversation); return; }
+      /* not shown empty: the empty board would be saved over the one that could not be read */
+      again = setTimeout(() => reloadBoard.current(), READ_AGAIN_MS);
+      if (unread.current === boardId) return;
+      unread.current = boardId;
+      onError(t('plugin.canvas.canvas.loadFailed'));
     });
-    return () => { live = false; };
+    return () => { live = false; clearTimeout(again); };
   }, [projectId, boardId, loads]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the board shown, told to the canvas's element (a link to it shows the canvas as it is) */

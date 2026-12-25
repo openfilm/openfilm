@@ -124,6 +124,20 @@ export async function tellGone(path) {
   if (writes?.wants(path)) await writes.wrote(path, null, { follows: false, ...(session ? { session } : {}) });
 }
 
+/**
+ * The text of a file read to be changed and written back (the library's record, a canvas, markers), or null when
+ * there is none yet. One another program holds is waited for as a write is, and one that still cannot be read throws:
+ * taken for an empty one, it would be written over with next to nothing.
+ * @param {string} path @returns {Promise<string | null>}
+ */
+export async function readStore(path) {
+  try { return await whenFree(() => readFile(path, 'utf8')); }
+  catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
 /** Remove a staging file or folder with the same bounded wait as publishing it. */
 export const removeFile = (/** @type {string} */ path, /** @type {import('node:fs').RmOptions} */ options) => whenFree(() => rm(path, options));
 

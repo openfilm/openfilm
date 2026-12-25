@@ -110,10 +110,13 @@ async function take(root) {
   const gone = [];
   for (const part of parts) {
     const at = join(root, part);
-    const boards = await Promise.all((await listBoards(at)).map(async ({ id }) => ({ id, ...(await readCanvasRev(at, id)) })));
+    /* one that cannot be read now stays where it is, for the next time */
+    const read = await Promise.all([Promise.all((await listBoards(at)).map(async ({ id }) => ({ id, ...(await readCanvasRev(at, id)) }))), readMade(at)]).catch(() => null);
+    if (!read) continue;
+    const [boards, made] = read;
     /* a board whose file is there (the first is listed whether it is or not) */
     const there = boards.filter((b) => b.rev !== '');
-    if (!there.length && !(await readMade(at)).length) continue;
+    if (!there.length && !made.length) continue;
     const full = there.filter((b) => b.canvas.nodes.length || b.canvas.edges.length);
     const label = await nameOf(root, part);
     for (const [i, b] of full.entries()) {
@@ -128,7 +131,7 @@ async function take(root) {
       taken.add(b.rev);
     }
     /* what its nodes made, noted in the project's record, named as the project names it */
-    await addMade(root, (await readMade(at)).flatMap((m) => {
+    await addMade(root, made.flatMap((m) => {
       const path = intoProject(part, m.path);
       return path ? [{ ...m, path }] : [];
     }));

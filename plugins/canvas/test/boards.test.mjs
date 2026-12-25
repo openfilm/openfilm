@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { CANVAS_FILE, CanvasOpError, agentCanvasRoute, applyCanvasOps, canvasRoute, parseCanvas, readCanvas, readCanvasRev, writeCanvas } from '../boards.mjs';
+import { BOARDS_DIR, CANVAS_FILE, CanvasOpError, agentCanvasRoute, applyCanvasOps, canvasRoute, parseCanvas, readCanvas, readCanvasRev, writeCanvas } from '../boards.mjs';
 import { mergeBoard } from '../board-merge.mjs';
 
 test('a canvas keeps notes and project files as nodes, and edges between nodes it has', () => {
@@ -501,4 +503,43 @@ test('saving a board keeps picked picture ids only for mentions still in the pro
     { id: 'out', x: 1, y: 0, make: 'image', prompt: '@Hill [night.png]', pictureRefs: [picked, null, { name: 'Sun', from: 'sun' }] },
   ], edges: [{ id: 'e', from: 'hill', to: 'out' }] });
   assert.deepEqual(board.nodes[1].pictureRefs, [picked]);
+});
+
+/** `path` cannot be read the first `times` times, as while another program has it open on Windows. */
+function heldFor(t, path, times, platform = 'win32') {
+  const { readFile: read } = fsPromises;
+  const was = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...was, value: platform });
+  t.mock.method(fsPromises, 'readFile', async (file, ...rest) => {
+    if (String(file) === path && times-- > 0) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+    return read(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  const letGo = () => { t.mock.restoreAll(); syncBuiltinESMExports(); Object.defineProperty(process, 'platform', was); };
+  t.after(letGo);
+  return letGo;
+}
+
+test('an agent\'s step on a canvas another program holds keeps what is on it; held for good, nothing is written', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-canvas-held-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.openfilm'), { recursive: true });
+  await writeCanvas(root, { nodes: ['a', 'b', 'c'].map((id) => ({ id, x: 0, y: 0, text: id })), edges: [] });
+  let base = (await readCanvasRev(root)).rev;
+  const add = (text) => agentCanvasRoute(/** @type {any} */ (Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, base, ops: [{ op: 'add', kind: 'note', text }] }))]), { method: 'POST' })), /** @type {any} */ ({ writeHead() {}, end() {} }), () => {});
+  const texts = async () => (await readCanvas(root)).nodes.map((n) => n.text);
+  let letGo = heldFor(t, join(root, CANVAS_FILE), 2);
+  await add('dawn');
+  letGo();
+  assert.deepEqual(await texts(), ['a', 'b', 'c', 'dawn']);
+  base = (await readCanvasRev(root)).rev;
+  letGo = heldFor(t, join(root, CANVAS_FILE), Infinity, 'linux');
+  await assert.rejects(add('dusk'), { code: 'EBUSY' });
+  letGo();
+  assert.deepEqual(await texts(), ['a', 'b', 'c', 'dawn']);
+  await writeCanvas(root, { name: 'Other', nodes: [], edges: [] }, 'other1');
+  letGo = heldFor(t, join(root, BOARDS_DIR, 'other1.json'), Infinity, 'linux');
+  await add('noon');
+  letGo();
+  assert.deepEqual(await texts(), ['a', 'b', 'c', 'dawn', 'noon'], 'another canvas that is held does not stop this one');
 });

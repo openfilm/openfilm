@@ -15,9 +15,9 @@
  *
  * The film library's routes read and change them (plugins/film/server.mjs: `projects/<p>/settings`, GET and PATCH).
  */
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { writeAtomic } from 'openfilm/kernel/server/atomic';
+import { readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { HttpError } from 'openfilm/kernel/server/http';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 
@@ -92,9 +92,13 @@ export function parseProjectSettings(raw) {
 
 /** @param {string} root @returns {Promise<ProjectSettings>} */
 export async function readProjectSettings(root) {
-  try {
-    return parseProjectSettings(JSON.parse(await readFile(join(root, PROJECT_SETTINGS_FILE), 'utf8')));
-  } catch { return {}; }
+  return keptSettings(root).catch(() => ({}));
+}
+
+/** The settings the file keeps, none when it is damaged; throws while it cannot be read. @param {string} root @returns {Promise<ProjectSettings>} */
+async function keptSettings(root) {
+  const text = await readStore(join(root, PROJECT_SETTINGS_FILE));
+  try { return parseProjectSettings(JSON.parse(text ?? '{}')); } catch { return {}; }
 }
 
 /**
@@ -102,7 +106,7 @@ export async function readProjectSettings(root) {
  * @param {string} root @param {Record<string, unknown>} patch @returns {Promise<ProjectSettings>}
  */
 export async function patchProjectSettings(root, patch) {
-  const now = await readProjectSettings(root);
+  const now = await keptSettings(root);
   /** @type {Record<string, unknown>} */
   const next = { ...now };
   if ('fps' in patch) {
