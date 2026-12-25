@@ -207,10 +207,12 @@ export async function filmsKeepTheirs(at) {
   }
 }
 
-/** A file sent to the library (dropped on it), kept in the folder it was sent to. @param {string} lib @param {string} rel @param {NodeJS.ReadableStream} body */
-export async function importLibraryFile(lib, rel, body) {
+/** A file sent to the library (dropped on it), kept in the folder it was sent to; `onThere`: told when the same one was there. @param {string} lib @param {string} rel @param {NodeJS.ReadableStream} body @param {() => void} [onThere] */
+export async function importLibraryFile(lib, rel, body, onThere) {
   const at = keptAt(lib, rel);
-  return named(at, (await importFile(at.root, at.rel, body)).path);
+  const { path, reused } = await importFile(at.root, at.rel, body);
+  if (reused) onThere?.();
+  return named(at, path);
 }
 
 /**

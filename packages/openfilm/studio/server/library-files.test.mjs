@@ -73,7 +73,12 @@ test('a film that links to it follows it, and has its own before it is thrown aw
 });
 
 test('what is brought into it is kept there, as files', async () => {
-  assert.equal(await importLibraryFile(lib, 'Shoot/dropped.jpg', Readable.from('dropped')), 'Shoot/dropped.jpg');
+  let there = 0;
+  const drop = () => importLibraryFile(lib, 'Shoot/dropped.jpg', Readable.from('dropped'), () => { there += 1; });
+  assert.equal(await drop(), 'Shoot/dropped.jpg');
+  assert.equal(there, 0);
+  assert.equal(await drop(), 'Shoot/dropped.jpg');
+  assert.equal(there, 1, 'the same once more was there');
   await put('outside.jpg');
   assert.deepEqual(await bringIntoLibrary(lib, 'Shoot', [join(home, 'outside.jpg')], 'auto', { anywhere: true }), ['Shoot/outside.jpg']);
   for (const name of ['dropped.jpg', 'outside.jpg']) assert.ok((await lstat(join(disk, 'Shoot', name))).isFile());
