@@ -177,6 +177,59 @@ test('exact frames and key sliders reuse only the matching picture, even across 
     for (const name of ['changed','reload','exact','fallback','again']) assert.ok(blue(result[name].rgba), name);
   });
 
+test('a cut leaves the loaded worker to the next clip, and one with nothing to draw is let go', { skip: !hasFfmpeg, timeout: 60000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'of-effects-cut-'));
+  let browser, site;
+  t.after(async () => {
+    try { await Promise.all([browser?.close(), site?.close()]); }
+    finally { rmSync(root, { recursive: true, force: true }); }
+  });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=320x180:r=10:d=1', '-c:v', 'libvpx', '-g', '10', join(root, 'v.webm')]);
+  writeFileSync(join(root, 'index.html'), '<!doctype html><body>');
+  site = await serve(root);
+  browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+  const page = await browser.newPage();
+  await page.clock.install();
+  await page.goto(site.url + '/index.html');
+  await page.evaluate(async () => {
+    const count = { started: 0, ended: 0 }, Native = Worker;
+    window.Worker = class extends Native {
+      constructor(...args) { super(...args); count.started++; }
+      terminate() { count.ended++; super.terminate(); }
+    };
+    const { drawVideoEffects, clearVideoEffects } = await import('/__film/video-effects.mjs');
+    const clips = {};
+    for (const id of ['a', 'b']) {
+      const el = document.body.appendChild(document.createElement('video'));
+      el.style.cssText = 'visibility:visible;--of-cutout:1;--of-cutout-mode:3;--of-cutout-color:#00ff00';
+      el.src = 'v.webm';
+      await new Promise((resolve, reject) => { el.onloadeddata = resolve; el.onerror = reject; });
+      el.currentTime = .01;
+      await new Promise(resolve => { el.onseeked = resolve; });
+      clips[id] = { el, id, shown: true, src: el.src };
+    }
+    window.draw = async (id, mode = 3) => {
+      clips[id].el.style.setProperty('--of-cutout-mode', mode);
+      await drawVideoEffects(clips[id], 0, true);
+      const [r, g, b, a] = document.querySelector(`[data-film-vision="${id}"]`).getContext('2d').getImageData(160, 90, 1, 1).data;
+      return { ...count, red: r > 230 && g < 30 && b < 30 && a === 255 };
+    };
+    window.clear = id => { clearVideoEffects(clips[id]); return { ...count }; };
+    window.count = count;
+  });
+  const wait = async ms => { await page.clock.fastForward(ms); return page.evaluate(() => ({ ...window.count })); };
+
+  assert.deepEqual(await page.evaluate(() => window.draw('a')), { started: 1, ended: 0, red: true });
+  assert.deepEqual(await page.evaluate(() => { window.clear('a'); return window.draw('b'); }), { started: 1, ended: 0, red: true }, 'the next clip is drawn by the worker the last one loaded');
+  assert.deepEqual(await wait(60_000), { started: 1, ended: 0 }, 'a clip held on screen keeps its worker');
+  assert.deepEqual(await page.evaluate(() => window.clear('b')), { started: 1, ended: 0 });
+  assert.deepEqual(await wait(60_000), { started: 1, ended: 1 }, 'its models are freed once nothing needs them');
+  assert.deepEqual(await page.evaluate(() => window.draw('a')), { started: 2, ended: 1, red: true }, 'and loaded again when a clip does');
+  await page.route('**/vision/portrait.onnx', route => route.abort());
+  await assert.rejects(page.evaluate(() => window.draw('a', 1)), /clip "a": .*fetch/i);
+  assert.deepEqual(await page.evaluate(() => window.clear('a')), { started: 2, ended: 2 }, 'one that failed is not kept for the next clip');
+});
+
 test('real person segmentation is shared by exact frames, backward seeks, preview, compare and reset', {
   timeout: 180_000,
   skip: !cached('person.tflite') ? 'person model not cached' : !hasFfmpeg && 'no ffmpeg',
