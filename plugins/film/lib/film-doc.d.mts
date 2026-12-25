@@ -175,6 +175,7 @@ export declare function registerEffects(win: unknown): void;
 export declare function readFilm(value: unknown): { doc: FilmDoc | null; problems: string[]; whole?: boolean };
 /** A film.html: the value it says (`value`, clips named), checked (`doc`), or every problem, each with its line. */
 export declare function readFilmFile(text: string, sourceStarts?: Map<string, number>): { value: FilmDoc | null; doc: FilmDoc | null; problems: string[]; layout: unknown };
+export declare function readFilmUtf8(bytes: Uint8Array): { text: string; value: FilmDoc | null; doc: FilmDoc | null; problems: string[] };
 /** The part of a film.html that is not its tracks: its head (stage, styles, fonts), as text. */
 export declare function rewriteFilmResources(text: string, url: (value: string) => string, css: (value: string) => string): string;
 export declare function filmHead(text: string): string;

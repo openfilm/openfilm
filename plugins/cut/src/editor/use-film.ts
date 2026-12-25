@@ -63,7 +63,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const refresh = useCallback(() => requestLatest.current?.(), []);
   const [error, setError] = useState<string | null>(null);
   /** The last unreadable revision, with diagnostics for the viewer's details. */
-  const [broken, setBroken] = useState<{ rev: string; problems: string[] } | null>(null);
+  const [broken, setBroken] = useState<{ rev: string; problems: string[]; lastGood?: { rev: string; savedAt: number } | null } | null>(null);
   const brokenRev = useRef<string | null>(null);
   /** edits applied here and not yet written */
   const pending = useRef(0);
@@ -158,7 +158,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     if ((latest.filmMissing && !noneYet.current()) || !latest.doc || !latest.value) {
       prepare(null);
       brokenRev.current = latest.rev;
-      setBroken(latest.filmMissing ? null : { rev: latest.rev, problems: latest.problems });
+      setBroken(latest.filmMissing ? null : { rev: latest.rev, problems: latest.problems, lastGood: latest.lastGood ?? null });
       return 'broken';
     }
     if (!force && !candidateRef.current && !brokenRev.current && latest.rev === ref.current?.rev) return 'current';

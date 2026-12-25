@@ -29,7 +29,7 @@ export type Film = { stage?: { w: number; h: number }; tracks: Track[]; keyframe
 export type ProjectFilm = ProjectRead & {
   /** Duration in seconds from an earlier draw of the same film, when available. */
   project: ProjectRead['project'] & { duration?: number };
-  text: string; rev: string; value: Film | null; doc: Film | null; problems: string[]; filmMissing?: boolean;
+  text: string; rev: string; value: Film | null; doc: Film | null; problems: string[]; filmMissing?: boolean; lastGood?: { rev: string; savedAt: number } | null;
   outer?: { id: string; name: string; folder: string; kind?: 'cover' | 'part' | 'timeline' };
 };
 /** A project's editor settings (plugins/film/server/project-settings.mjs). */

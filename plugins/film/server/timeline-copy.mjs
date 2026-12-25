@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { cloneFile } from 'openfilm/kernel/server/clone';
-import { FILM_FILE, rewriteFilmResources } from '../lib/film-doc.mjs';
+import { FILM_FILE, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { STUDIO_STATE, timelineFiles, timelineFilePath } from './closure.mjs';
 import { TIMELINES, TIMELINES_MAX, TimelineError, publishTimeline, timelineEntries, timelineName } from './timelines.mjs';
 
@@ -77,7 +77,9 @@ export async function copyTimeline(target, source, from, name) {
     await checkDestination(to);
     const files = await timelineFiles(root, from);
     const film = posix.join(from, FILM_FILE);
-    const text = await readFile(await timelineFilePath(root, film), 'utf8');
+    const sourceRead = readFilmUtf8(await readFile(await timelineFilePath(root, film)));
+    if (!sourceRead.doc) throw new TimelineError('The source timeline\'s film.html cannot be read as UTF-8 film text. Fix it or convert it to UTF-8 before copying.', 422);
+    const text = sourceRead.text;
     await mkdir(join(to, '.openfilm'), { recursive: true });
     stage = await mkdtemp(join(to, '.openfilm', 'import-'));
     await mkdir(join(stage, stagedFolder), { recursive: true });
