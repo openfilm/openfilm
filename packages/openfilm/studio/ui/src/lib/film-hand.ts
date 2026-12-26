@@ -4,7 +4,7 @@
  * library's use-film-hand, for Cut and for Chat's player alike); the Library beside the film asks.
  */
 import type { LibraryItem } from './library';
-import type { WorkspaceResource } from './workspace-resources';
+import type { MediaSources, WorkspaceResource } from './workspace-resources';
 
 /** What a thing is to a film: each kind has one place it goes and one way of being tried. */
 export type HandKind = 'filter' | 'effect' | 'sticker' | 'text' | 'captions' | 'transition' | 'music' | 'sound' | 'template' | 'picture' | 'recording';
@@ -16,13 +16,13 @@ export const handKey = (thing: HandThing): string => (thing.of === 'item' ? `ite
 export type HandThing =
   | { of: 'item'; item: LibraryItem; name: string; /** a line of text's own words, typed over it */ words?: string }
   | {
-    of: 'file'; path: string; name: string; kind: 'video' | 'image' | 'audio' | 'page';
+    of: 'file'; path: string; name: string; kind: 'video' | 'image' | 'audio' | 'page' | /** no film takes it: only looked at */ 'other';
     /** it lies in the Library, not in the project yet */
     saved: boolean;
     /** kept on another disk: the project points at it there, nothing is copied */
     linked?: boolean;
     /** a sound: what it is to the film; not said, as its name says. Something seen: what the person keeps it among */
-    role?: 'music' | 'sfx' | 'voice' | 'sticker' | 'text' | 'effect';
+    role?: 'music' | 'sfx' | 'voice' | 'sticker' | 'text' | 'effect' | 'transition';
     durationMs?: number; w?: number; h?: number;
     /** the part of it taken, ms of the file */
     range?: { inMs: number; outMs: number };
@@ -30,6 +30,8 @@ export type HandThing =
     still?: string;
     /** the file as the Library's list, or the project's, has it: an editor's own viewer of files shows it so */
     file?: WorkspaceResource;
+    /** where it is read from to be looked at: whatever it is, it is looked at by itself then, and not in the film */
+    sources?: MediaSources;
   };
 
 /**
@@ -100,6 +102,8 @@ export interface FilmHand {
   /** how many captions there are */
   captions: number;
   uses: readonly FilmUse[];
+  /** every file of the project it plays */
+  srcs: readonly string[];
   /** what is tried on the picture now, and where it would go */
   tried: HandThing | null;
   where: HandWhere | null;

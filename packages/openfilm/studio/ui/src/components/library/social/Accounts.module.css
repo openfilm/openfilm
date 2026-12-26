@@ -1,0 +1,50 @@
+.directory, .picker { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.directory h3, .picker h3 { margin: 0; font-size: 14px; font-weight: 610; }
+.heading, .row, .group header, .empty, .actions, .form { display: flex; align-items: center; gap: 10px; }
+.heading, .empty { flex-wrap: wrap; justify-content: space-between; }
+.empty, .group { border: 1px solid var(--frame-line); border-radius: 15px; }
+.empty { padding: 22px; gap: 16px; }
+.empty > div { flex: 1 1 235px; }
+.directory p { font-size: 13px; margin-top: 3px; }
+.group { padding: 0 18px; }
+.group header { padding: 14px 0 10px; }
+.group header button, .actions button { display: inline-flex; align-items: center; gap: 5px; }
+.group header button { font-size: 13px; font-weight: 500; margin-inline-start: auto; min-height: 27px; color: var(--text-muted); }
+.group header button:hover { color: var(--text); }
+.row { border-top: 1px solid var(--frame-line); min-height: 64px; padding: 12px 0; }
+.avatar, .more { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; color: var(--text-muted); }
+.avatar, .more:hover { background: var(--bg-hover); color: var(--text); }
+.empty .avatar { width: 43px; height: 43px; }
+.avatar img, .candidate img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+.name { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.name b { font-weight: 500; }
+.name small, .picker small { color: var(--text-muted); font-size: 12px; }
+.legacy { font-size: 13px; color: var(--text-muted); }
+.legacy summary { width: fit-content; cursor: pointer; padding: 5px 0; }
+.legacy summary:hover { color: var(--text); }
+.legacy p { margin-bottom: 10px; }
+.picker, .form { font-size: 14px; color: var(--text); }
+.grid { margin-top: 9px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.grid button, .candidate { border: 1px solid var(--border); display: flex; gap: 9px; align-items: center; border-radius: 10px; text-align: start; padding: 12px; min-height: 49px; font-size: 13px; }
+.grid button:hover, .candidate:hover { background: var(--bg-hover); }
+.grid button span, .candidate span { flex: 1; overflow-wrap: anywhere; }
+.grid button:disabled { opacity: .65; }
+.local { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); cursor: pointer; min-height: 28px; }
+.local input { accent-color: var(--text); }
+.step { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 14px; gap: 14px; }
+.step p { line-height: 1.65; color: var(--text-muted); max-width: 360px; overflow-wrap: anywhere; }
+.link { display: flex; width: 100%; max-width: 440px; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.link input { min-width: 160px; flex: 1; background: var(--bg-field); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; }
+.link button { display: inline-flex; align-items: center; gap: 6px; }
+.step .candidate { width: 100%; max-width: 440px; }
+.actions, .form { justify-content: flex-end; }
+.form { flex-wrap: wrap; }
+.form input { border: 1px solid var(--border); background: var(--bg-field); padding: 10px 12px; border-radius: 8px; flex-basis: 100%; margin-bottom: 8px; }
+@media (max-width: 540px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container social (max-width: 440px) {
+  .row { gap: 6px; }
+  .group { padding: 0 12px; }
+  .empty { flex-direction: column; text-align: center; }
+  .empty > div { flex: none; }
+  .row > button { font-size: 12px; }
+}

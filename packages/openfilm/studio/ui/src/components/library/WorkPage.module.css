@@ -1,6 +1,6 @@
 /* A work's page, one layout for every kind (WorkPage.tsx): what it is at the left and it shown large at the right,
    then its tabs across, what the tab says beside its details; a bar at the top once its head is scrolled away. */
-.scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; }
 /* its own column, 1,280 at most, centred: the room either side is the page's 40 (32 where the Community's is), never the
    window's --page-x, whose share of a wide window inside 1,280 left the details over the things (a 2,000 px window) */
 .page { max-width: 1280px; margin: 0 auto; padding: 28px min(var(--page-x, 40px), 40px) 96px; }

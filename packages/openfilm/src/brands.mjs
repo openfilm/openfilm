@@ -12,15 +12,16 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BRAND_LASTS, BRAND_PARTS, BRAND_WAYS, brandInks, captionLook, HEX, INKS_MOST } from './brand-pages.mjs';
 import { sharedHome } from './locations.mjs';
-import { roleVoice, voiceFlags } from './roles.mjs';
+import { roleOf, roleVoice, voiceFlags } from './roles.mjs';
 
 /**
  * @typedef {import('./brand-pages.mjs').BrandLook} BrandLook @typedef {import('./brand-pages.mjs').BrandPart} BrandPart
  * @typedef {import('./brand-pages.mjs').Ink} Ink @typedef {import('./brand-pages.mjs').Letters} Letters
  * @typedef {import('./brand-pages.mjs').Mark} Mark @typedef {import('./roles.mjs').RoleVoice} Voice
  * @typedef {{ path: string, name: string }} BrandMusic  a piece of the library's (`openfilm/…`), or one's own (`saved/…`)
- * @typedef {BrandLook & { site?: string, films?: { opening?: string, ending?: string }, voice?: Voice, music?: BrandMusic, created: number }} KeptBrand
- *   as brand.json has it. `site`: the address it was read from; `films`: an opening or ending of one's own, in place of the drawn one
+ * @typedef {BrandLook & { site?: string, films?: { opening?: string, ending?: string }, voice?: Voice, music?: BrandMusic, of?: string, created: number }} KeptBrand
+ *   as brand.json has it. `site`: the address it was read from; `films`: an opening or ending of one's own, in place of the drawn one;
+ *   `of`: the ready-made one it was added from
  */
 
 export const BRAND_ID = /^[a-z0-9-]{1,80}$/;
@@ -72,10 +73,10 @@ export async function readKeptBrand(dir) {
   if (!name) return null;
   const [line, site, mark, title, letters, voice, music] = [text(raw.line, 200), text(raw.site, 400), keptMark(raw.mark), keptLetters(raw.title), keptLetters(raw.text), roleVoice(raw.voice), keptMusic(raw.music)];
   const films = Object.fromEntries(BRAND_FILMS.flatMap((part) => { const file = object(raw.films)[part]; return typeof file === 'string' && BRAND_FILE.test(file) ? [[part, file]] : []; }));
-  const ways = keptWays(raw.ways);
+  const [ways, of] = [keptWays(raw.ways), roleOf(raw.of)];
   return {
     name, inks: keptInks(raw.inks), ...(line ? { line } : {}), ...(site ? { site } : {}), ...(mark ? { mark } : {}), ...(title ? { title } : {}), ...(letters ? { text: letters } : {}),
-    ...(Object.keys(ways).length ? { ways } : {}), ...(Object.keys(films).length ? { films } : {}), ...(voice ? { voice } : {}), ...(music ? { music } : {}), created: Number(raw.created) || 0,
+    ...(Object.keys(ways).length ? { ways } : {}), ...(Object.keys(films).length ? { films } : {}), ...(voice ? { voice } : {}), ...(music ? { music } : {}), ...(of ? { of } : {}), created: Number(raw.created) || 0,
   };
 }
 

@@ -54,14 +54,17 @@ export function readVarMotion(clip: string, overrides: readonly FilmOverride[] |
     const v = `--${name.slice(prefix.length)}`;
     const keys: Key[] = [];
     let unit = '';
-    for (const m of body.matchAll(/([\d.]+)%\s*\{([^{}]*)\}/g)) {
-      const decl = Object.fromEntries(m[2]!.split(';').map((s) => s.split(':').map((x) => x.trim())).filter((p) => p.length === 2));
+    for (const m of body.matchAll(/%\s*\{([^{}]*)\}/g)) {
+      let from = m.index;
+      while (from > 0 && /[\d.]/.test(body[from - 1]!)) from -= 1;
+      if (from === m.index) continue;
+      const decl = Object.fromEntries(m[1]!.split(';').map((s) => s.split(':').map((x) => x.trim())).filter((p) => p.length === 2));
       const num = numberOf(decl[v]);
       if (!num) continue;
       unit = num.unit;
-      const t = round((Number(m[1]) / 100) * d);
+      const t = round((Number(body.slice(from, m.index)) / 100) * d);
       /* the 0% written to hold the first value before it is no keyframe of the person's */
-      if (/\/\*\s*held\s*\*\/\s*$/.test(body.slice(0, m.index))) continue;
+      if (/\/\*\s*held\s*\*\/\s*$/.test(body.slice(0, from))) continue;
       const ease = easeName(decl['animation-timing-function']);
       keys.push({ t, v: num.n, ...(ease ? { ease } : {}) });
     }

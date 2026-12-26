@@ -5,14 +5,134 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, ChevronDown, ChevronRight, Clapperboard, Clock3, Folder, FolderOpen, Github, Loader2, Minus, X } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronRight, Clapperboard, Clock3, FilePlus2, Folder, FolderOpen, Github, Loader2, Minus, X } from 'lucide-react';
+import { api } from '@/api';
 import { useT } from '@/i18n';
+import { studioHost } from '@/lib/host';
+import { openPlugins } from '@/lib/plugins-window';
 import {
   SourceError, createSpeedMeter, fetchErrorKey, fetchPhaseKey, followFetch, formatBytes, formatSeconds, looksLikeRepoUrl, pathCrumbs,
   secondsLeft, sourcesApi,
   type BrowseListing, type Example, type FetchJob,
 } from '@/lib/project-sources';
 import { CardButton } from './Card';
+import { ConfirmDialog } from './ConfirmDialog';
+
+/** Both the sidebar and Projects open existing folders first and ask before starting a film in a plain folder. */
+export function useProjectImports({ onOpen, onError, setBusy }: {
+  onOpen: (id: string) => void;
+  onError: (text: string) => void;
+  setBusy: (state: 'opening' | null) => void;
+}) {
+  const t = useT();
+  const [browser, setBrowser] = React.useState(false);
+  const [github, setGithub] = React.useState(false);
+  const [askStart, setAskStart] = React.useState<string | null>(null);
+
+  async function openPicked(folder: string, start: boolean) {
+    setBusy('opening');
+    try {
+      const project = start ? await api.openFolder(folder) : await sourcesApi.openExisting(folder);
+      setBrowser(false);
+      onOpen(project.id);
+    } catch (e) {
+      setBusy(null);
+      if (e instanceof SourceError && e.code === 'not-project') { setAskStart(folder); return; }
+      if (e instanceof SourceError && e.code === 'not-found') throw new Error(t('projects.browse.error.notFound'));
+      throw e;
+    }
+  }
+
+  async function openFolder(path?: string, start = false) {
+    if (!path && !studioHost?.folders) { setBrowser(true); return; }
+    try {
+      const folder = path ?? await studioHost?.folders?.pick();
+      if (folder) await openPicked(folder, start);
+    } catch (e) {
+      onError(t('projects.openFolderFailed').replace('{error}', () => e instanceof Error ? e.message : String(e)));
+    }
+  }
+
+  const dialogs = browser || github || askStart ? <>
+    {browser && <FolderBrowserDialog mode="open" title={t('projects.browse.title')} onPick={openPicked} onClose={() => setBrowser(false)} />}
+    {github && <GitHubDialog onDone={id => { setGithub(false); onOpen(id); }} onClose={() => setGithub(false)} />}
+    {askStart && <ConfirmDialog open
+      title={t('projects.makeProjectTitle')}
+      description={t('projects.makeProjectDesc').replace('{name}', askStart.split(/[\\/]/).filter(Boolean).pop() ?? '')}
+      confirmLabel={t('projects.makeProject')}
+      cancelLabel={t('confirm.cancel')}
+      onCancel={() => setAskStart(null)}
+      onConfirm={() => { setAskStart(null); void openFolder(askStart, true); }}
+    />}
+  </> : null;
+  return { openFolder, getFromGitHub: () => setGithub(true), dialogs };
+}
+
+/** The sidebar can disappear when the pointer leaves it, so the window owns this chooser. */
+export function NewProjectDialog({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
+  const t = useT();
+  const [busy, setBusy] = React.useState<'opening' | 'creating' | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const imports = useProjectImports({ onOpen, onError: setError, setBusy });
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const notes = React.useId();
+  const choosing = !imports.dialogs;
+  React.useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    node.showModal();
+    return () => node.close();
+  }, [choosing]);
+  if (imports.dialogs) return imports.dialogs;
+
+  const blank = async () => {
+    setBusy('creating');
+    try {
+      const project = await api.newProject(t('project.untitled'));
+      onOpen(project.id);
+    } catch {
+      setBusy(null);
+      setError(t('projects.localProjectFailed'));
+    }
+  };
+  const title = t('projects.newProject');
+  const options = [
+    { id: 'new', icon: FilePlus2, title: t('projectBrowser.blankProject'), note: t('projects.newProjectNote'), run: blank },
+    { id: 'example', icon: Clapperboard, title: t('desktopNavigation.startExample'), note: t('desktopNavigation.exampleNote'),
+      run: () => { onClose(); openPlugins({ line: 'examples' }); } },
+    { id: 'import', icon: FolderOpen, title: t('projects.openFolderShort'), note: t('projects.openFolderNote'), run: () => imports.openFolder() },
+    { id: 'github', icon: Github, title: t('projects.githubShort'), note: t('projects.githubNote'), run: imports.getFromGitHub },
+  ];
+  const dismiss = () => { if (!busy) onClose(); };
+  return createPortal(
+    <dialog ref={dialog} data-new-project-dialog="" aria-modal="true" aria-label={title}
+      className="m-auto max-h-[calc(100vh-48px)] w-[400px] max-w-[calc(100vw-32px)] rounded-2xl border border-[var(--dialog-line)] bg-[var(--dialog-bg)] p-0 text-[var(--text)] shadow-[var(--dialog-shadow)] backdrop:bg-[var(--dialog-shade)]"
+      onCancel={event => { event.preventDefault(); dismiss(); }}
+      onKeyDown={event => event.stopPropagation()}
+      onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
+      <div>
+        <DialogHead title={title} onClose={dismiss} />
+        <div className="px-2.5 pb-2.5">
+          {options.map(({ id, icon: Icon, title, note, run }) => (
+            <button type="button" key={id} data-start={id} aria-label={title} aria-describedby={`${notes}-${id}`} disabled={!!busy}
+              className="flex w-full items-center gap-3 rounded-[10px] px-2.5 py-2.5 text-start hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] disabled:opacity-60"
+              onClick={() => { setError(null); void run(); }}>
+              <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-[var(--bg-hover)]"><Icon size={18} strokeWidth={1.7} aria-hidden /></span>
+              <span className="min-w-0 flex-1 text-[13.5px] font-medium">{title}
+                <span id={`${notes}-${id}`} className="mt-0.5 block text-[12px] font-normal text-[var(--text-muted)]">{note}</span>
+              </span>
+              {(busy === 'creating' && id === 'new') || (busy === 'opening' && id === 'import')
+                ? <Loader2 size={15} className="shrink-0 animate-spin" aria-hidden />
+                : <ChevronRight size={15} className="shrink-0 text-[var(--text-faint)]" aria-hidden />}
+            </button>
+          ))}
+          {error && <p role="alert" className="px-2.5 py-2 text-[12px] text-[var(--err)]">{error}</p>}
+        </div>
+      </div>
+    </dialog>,
+    document.body,
+  );
+}
 
 /** A dialog over the Projects window: a card in the middle; Escape and a click outside close it (not the window). */
 function SourceDialog({
@@ -32,7 +152,8 @@ function SourceDialog({
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      /* this Escape closes the dialog, not the Projects window under it */
+      /* Consume Escape before the browser can also cancel the restored project chooser. */
+      event.preventDefault();
       event.stopImmediatePropagation();
       onClose();
     };

@@ -22,10 +22,20 @@ export interface DraftBook {
   failed?: boolean;
 }
 
+/* a picture carried in a pill itself (a place pointed at in the film, as the window was then) */
+const PICTURE = /^data:image\/(?:jpeg|png|webp);base64,[\w+/=]+$/;
+/** What a draft's pictures may take, characters: a project's drafts are kept in 4 MB (src/chat-drafts.mjs). A pill past it is kept without its picture. */
+const PICTURES_MAX = 1_500_000;
+
 // Only pills still in the sentence are part of the draft. The editor retains others for Undo.
 // A File and its blob URL belong to this process. Save the path and small thumbnail instead.
 export function storeDraft(draft: ComposerDraft, files: readonly DesktopAttachment[]) {
-  const references = draft.references.map(sentPill);
+  let room = PICTURES_MAX;
+  const references = draft.references.map(sentPill).map(pill => {
+    if (!pill.image?.src.startsWith('data:') || (room -= pill.image.src.length) >= 0) return pill;
+    const { image: _image, ...bare } = pill;
+    return bare;
+  });
   const attachments = attachmentsInText(files, references).map(({ id, name, kind, mediaType, size, folder, path, thumb }) =>
     ({ id, name, kind, mediaType, size, folder, path, thumb }));
   return { text: draft.text, quotes: draft.quotes, references, attachments };
@@ -40,7 +50,7 @@ function readAttachment(pill: PromptReference, file?: Partial<DesktopAttachment>
   if (projectFilePath(file.path)
     ? folder || !/^\.openfilm\/attachments\/[^/\\]+$/.test(file.path)
     : file.path.split(/[\\/]/).filter(Boolean).at(-1) !== file.name) return failed;
-  const thumb = typeof file.thumb === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[\w+/=]+$/.test(file.thumb) ? file.thumb : undefined;
+  const thumb = typeof file.thumb === 'string' && PICTURE.test(file.thumb) ? file.thumb : undefined;
   return { ...failed, kind: file.kind, size: file.size, folder, path: file.path, thumb,
     mediaType: typeof file.mediaType === 'string' ? file.mediaType : '', state: 'pending' };
 }
@@ -60,9 +70,11 @@ export function readDrafts(saved: { last: string | null; drafts: Array<{ id: str
       if (typeof file?.id === 'string') files.set(file.id, file);
     }
     for (const entry of Array.isArray(raw.references) ? raw.references : []) {
-      const parsed = promptReferenceSchema.safeParse(entry);
+      /* a pill's picture is an address, or the picture itself, which is far longer than an address may be */
+      const picture = typeof entry?.image?.src === 'string' && PICTURE.test(entry.image.src) ? entry.image : undefined;
+      const parsed = promptReferenceSchema.safeParse(picture ? { ...entry, image: undefined } : entry);
       if (!parsed.success || !ids.delete(parsed.data.id)) continue;
-      const pill = parsed.data as PromptReference;
+      const pill = { ...parsed.data, ...(picture ? { image: { src: picture.src } } : {}) } as PromptReference;
       if (isAttachmentPill(pill.id)) {
         const file = readAttachment(pill, files.get(pill.id));
         attachments.push(file);

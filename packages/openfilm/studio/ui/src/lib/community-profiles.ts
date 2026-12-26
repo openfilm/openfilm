@@ -265,6 +265,14 @@ function keepMaker(name: string, profile: CommunityProfile): void {
   }, 500);
 }
 
+/** Match the handle or the display name already shown on a creator card, without fetching more profiles. */
+export function matchesMaker(name: string, words: string): boolean {
+  const key = name.toLowerCase();
+  if (!words || ('@' + key).includes(words)) return true;
+  const profile = profilesSeen.of(key)?.profile ?? makers.get(key);
+  return Boolean(profile?.displayName?.toLowerCase().includes(words));
+}
+
 /** The same public identity for creator cards, bylines and profile pictures. */
 export function usePublicMaker(name: string): CommunityProfile | null {
   const key = name.toLowerCase();

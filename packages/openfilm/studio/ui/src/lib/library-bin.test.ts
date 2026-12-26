@@ -23,15 +23,15 @@ test('a path is under a folder, never under one that only begins the same', () =
 
 test('thrown away: hidden at once, and until both lists were read without it', async () => {
   const one = bin();
-  const ended: number[] = [];
-  throwOut(['saved/a.jpg', 'saved/trip'], { send: one.send, back: one.bring }, (failed) => ended.push(failed));
+  const ended: string[][] = [];
+  throwOut(['saved/a.jpg', 'saved/trip'], { send: one.send, back: one.bring }, (failed) => ended.push(failed.map(({ path }) => path)));
   assert.equal(outNow()('saved/a.jpg'), true);
   assert.equal(outNow()('saved/trip/b.jpg'), true);
   read();
   assert.equal(outNow()('saved/a.jpg'), true, 'it was on its way as that was read');
   const early = performance.now();
   await one.answer();
-  assert.deepEqual(ended, [0]);
+  assert.deepEqual(ended, [[]]);
   readAnew('files', early);
   readAnew('folders', early);
   assert.equal(outNow()('saved/a.jpg'), true, 'that reading had begun before it was in the bin');
@@ -54,10 +54,10 @@ test('undone: back by the names they have in the bin, and shown again', async ()
 
 test('what could not go is shown again, and the rest stays away', async () => {
   const one = bin();
-  const ended: number[] = [];
-  const undo = throwOut(['saved/d.jpg', 'saved/stuck.jpg'], { send: one.send, back: one.bring }, (failed) => ended.push(failed));
+  const ended: string[][] = [];
+  const undo = throwOut(['saved/d.jpg', 'saved/stuck.jpg'], { send: one.send, back: one.bring }, (failed) => ended.push(failed.map(({ path }) => path)));
   await one.answer();
-  assert.deepEqual(ended, [1]);
+  assert.deepEqual(ended, [['saved/stuck.jpg']]);
   assert.equal(outNow()('saved/stuck.jpg'), false);
   assert.equal(outNow()('saved/d.jpg'), true);
   await undo();
@@ -65,10 +65,10 @@ test('what could not go is shown again, and the rest stays away', async () => {
 });
 
 test('nothing answered: all of it is shown again, and there is no way back', async () => {
-  const ended: number[] = [];
-  const undo = throwOut(['saved/e.jpg'], { send: async () => { throw new Error('away'); }, back: async () => {} }, (failed) => ended.push(failed));
+  const ended: string[][] = [];
+  const undo = throwOut(['saved/e.jpg'], { send: async () => { throw new Error('away'); }, back: async () => {} }, (failed) => ended.push(failed.map(({ path }) => path)));
   await now();
-  assert.deepEqual(ended, [1]);
+  assert.deepEqual(ended, [['saved/e.jpg']]);
   assert.equal(outNow()('saved/e.jpg'), false);
   await assert.rejects(undo());
 });

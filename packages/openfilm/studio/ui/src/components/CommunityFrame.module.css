@@ -1,5 +1,5 @@
 .frame {
-  /* the pages' column: 1,176 px of content in the middle, as the first page's (library/CommunityHome) */
+  /* Center each category within the desktop content area. */
   --page-x: max(32px, calc((100% - 1176px) / 2));
   --dialog-main: var(--bg-panel);
   display: flex;
@@ -10,12 +10,6 @@
   background: var(--bg-panel);
   color: var(--text);
 }
-
-/* the first page's row under its banner: its places at the left, its search and Publish at the right, on one line that
-   stays at the top as the stores' bars do (components/OneLineBar). `--bar-pad`: the first page's column (library/CommunityHome
-   .column). The bar's own 12 px above and below its chips are taken off what is round it, so the row rests 22 px under the
-   banner and the first shelf 40 under the row */
-.lead { --bar-pad: 32px; --chip-gap: 8px; margin-top: 10px; margin-bottom: -12px; }
 
 /* a page's search and Publish (StoreTools): a field as tall as the chips beside it, Publish filled as the films' */
 .tools { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -37,37 +31,6 @@
 .head p { max-width: 620px; margin: 10px 0 0; color: var(--text-muted); font-size: 15px; line-height: 23px; }
 .headBadge { padding: 0 9px; border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); border-radius: 999px; color: var(--text-muted); font-size: 12px; font-weight: 500; line-height: 22px; letter-spacing: 0; }
 .headActions { display: flex; flex: none; align-items: center; gap: 8px; }
-.chip {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 12px;
-  height: 36px;
-  padding-inline: 16px;
-  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
-  border-radius: 6px;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 18px;
-  white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.chip svg { flex: none; color: currentColor; }
-.chip .chev { margin-inline-start: 2px; color: var(--text-muted); transition: transform .15s ease; }
-.chip:hover { background: color-mix(in srgb, var(--text) 6%, transparent); border-color: color-mix(in srgb, var(--text) 26%, transparent); }
-.chip[data-open], .chip[data-on] { background: color-mix(in srgb, var(--accent) 20%, var(--bg-panel)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
-.chip[data-open] .chev { transform: rotate(180deg); }
-.chip:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
-@container community (max-width: 1320px) {
-  .lead { --chip-gap: 6px; }
-  .chip { gap: 7px; padding-inline: 10px; }
-}
-@container community (max-width: 680px) {
-  .lead { margin-top: 4px; }
-  .chip { gap: 6px; padding-inline: 8px; height: 32px; }
-}
-
 /* the store's buttons in these pages: quiet, outlined (Get), or a word with a tick (here already) */
 .frame :global(:is([data-get-button], [data-connector-connect])) { height: 30px; min-width: 0; padding: 0 12px; border: 1px solid var(--frame-line); border-radius: 7px; background: transparent; color: var(--text); font-size: 12.5px; font-weight: 500; }
 .frame :global(:is([data-get-button], [data-connector-connect])):hover:not(:disabled) { background: var(--bg-hover); border-color: color-mix(in srgb, var(--text) 26%, transparent); filter: none; }

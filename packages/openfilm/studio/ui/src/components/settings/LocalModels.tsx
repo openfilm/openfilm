@@ -10,25 +10,18 @@ import React from 'react';
 import { ArrowLeft, Captions, ChevronRight, Cpu, ExternalLink, Scissors } from 'lucide-react';
 import { useT } from '@/i18n';
 import { LOCAL_KINDS, sizeText, type LocalKind, type LocalModel, type LocalModelsHook } from '@/lib/local-models';
-import { Card } from './ProvidersSection';
+import { Card, type ServiceEntry } from './ProvidersSection';
+import { ProviderMark } from './ProviderMark';
 import { SettingsButton, SettingsSwitch, settingsError } from './ui';
 
 const KIND_ICON: Record<LocalKind, React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>> = { asr: Captions, cutout: Scissors };
 
-const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[14px] transition hover:border-[var(--border-strong)] hover:text-[var(--text)]';
 
 /** Its chip among the services': a dot while a model is on. */
-export function LocalModelsChip({ hook, onOpen }: { hook: LocalModelsHook; onOpen: () => void }) {
-  const t = useT();
+/** This computer's models among the services: connected while one is on. */
+export function localEntry(t: ReturnType<typeof useT>, hook: LocalModelsHook): ServiceEntry {
   const on = hook.models?.some((m) => m.on) ?? false;
-  return (
-    <button type="button" onClick={onOpen}
-      className={`${chipClass} ${on ? 'border-[var(--border-strong)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>
-      <Cpu size={15} strokeWidth={1.75} />
-      {t('settings.local.name')}
-      {on ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" aria-label={t('settings.local.on')} /> : null}
-    </button>
-  );
+  return { id: 'local', mark: <ProviderMark id="local" size={18} />, name: t('settings.local.name'), on, about: t('settings.local.tagline') };
 }
 
 /** How far a model coming is, from 0 to 1. */

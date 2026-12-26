@@ -22,9 +22,8 @@
 .head b { font-size:12px; font-weight:500; color:var(--text-muted); }
 .channel:hover { background:var(--bg-hover); }
 .channel[data-active=true] { border-color:color-mix(in srgb,var(--accent) 68%,transparent); background:color-mix(in srgb,var(--accent) 7%,transparent); }
-.channel button { display:flex; text-align:start; gap:9px; align-items:center; line-height:1.5; min-width:0; }
+.channel > button { display:flex; text-align:start; gap:9px; align-items:center; line-height:1.5; min-width:0; }
 .channel span { flex:1; min-width:0; }
-.bound select,.channel select { font:inherit; color:var(--text); min-width:0; max-width:100%; background:var(--dialog-bg); border:1px solid var(--border); border-radius:7px; padding:6px 7px; text-overflow:ellipsis; }
 .right { position:sticky; top:0; padding:15px; background:var(--bg-hover); border-radius:12px; }
 .views { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
 .views b { font-size:12px; margin-top:7px; }

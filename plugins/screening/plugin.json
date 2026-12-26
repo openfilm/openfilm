@@ -309,6 +309,8 @@
       },
       "workbench": "screening",
       "chat": true,
+      "formerly": ["riverisbuilding/screening"],
+      "on": true,
       "fixedLayout": true,
       "blocks": [
         {

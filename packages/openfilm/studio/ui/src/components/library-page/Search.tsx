@@ -6,7 +6,7 @@
 import * as React from 'react';
 import { Play, Sparkles } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { CAPTIONS, FREE, refOf, TIDY, useLibrarySpot } from '@/lib/library-kinds';
+import { CAPTIONS, boardOf, FREE, TIDY, useLibrarySpot } from '@/lib/library-kinds';
 import { useLibraryPlace } from '@/lib/library-place';
 import { answers, findFiles, findItems, narrowed, whyFound, type Asked, type Known } from '@/lib/library-search';
 import { useRoles } from '@/lib/library-roles';
@@ -14,22 +14,17 @@ import { useLibraryVoices } from '@/lib/library-voices';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { useMediaImage } from '@/lib/media-queue';
 import { usePrivateVoices } from '@/lib/private-voices';
-import { SAVED } from '@/lib/saved';
 import { voiceFinds } from '@/lib/voice-words';
-import { ConnectorKeyDialog } from '../library/ConnectorPanel';
 import { useNearViewport } from '../MediaPreview';
 import { Away } from './Away';
 import { cell } from './cell';
-import { Services, useServicesFound } from './Connectors';
 import { queryCell, searchIn, useDesk } from './desk';
 import { cellShape } from './FileCell';
 import { FilterBand, FilterButton } from './FilterBand';
 import { Blank, Frame, Section, type Chip } from './Frame';
 import { KIND_ASKED, useHere, type FileKind } from './here';
-import { InfoButton } from './Info';
 import { useItems, type ItemKind } from './items';
 import { FilesWall, useLaid, useStacks } from './laid';
-import { LikedWall } from './Liked';
 import { useHeardFrom, usePlaying } from './listen';
 import { useMoments } from './moments';
 import { bandCell, dropConditions, labelOf, pressCondition, useKnown } from './narrow';
@@ -42,50 +37,40 @@ import { Drawn, useAcross } from './shelves';
 import { useSkills } from './Skills';
 import css from './search.module.css';
 import { tellAgent } from './tell-agent';
-import { fileThing, itemThing, likedThing, ownVoiceThing, roleThing, voiceThing, type Thing, type ThingOf } from './things';
+import { fileThing, itemThing, ownVoiceThing, roleThing, voiceThing, type Thing, type ThingOf } from './things';
 import tiles from './tiles.module.css';
 import { inRows } from './Wall';
 import { awaySaid, clock, fillIn } from './words';
 
 type File = ThingOf<'file'>;
-type Ready = ItemKind | 'voice' | 'skill' | 'role' | 'ref' | 'connector';
+type Ready = ItemKind | 'role';
 /** In the order the left column has them; what one learns from stands after one's own, how captions look after the titles. */
-const READY: readonly Ready[] = ['role', 'ref', 'template', 'music', 'sound', 'text', 'caption', 'sticker', 'effect', 'transition', 'filter', 'skill', 'voice', 'connector'];
+const READY: readonly Ready[] = ['role', 'template', 'music', 'sound', 'text', 'caption', 'sticker', 'effect', 'transition', 'filter'];
 const ROWS = 2;
-/** How many lines said are shown among the other parts, and how many services. */
+/** How many lines said are shown among the other parts. */
 const LINES = 6;
-const SERVICES = 4;
 /** The kind looked at alone, or what is in the place one came from, for as long as the search is there. */
 const chipCell = cell<'' | 'here' | 'files' | Ready>('');
 const NO_FILES: readonly OwnFile[] = [];
-const NO_WORDS: readonly string[] = [];
 const KINDS: readonly FileKind[] = ['video', 'image', 'audio', 'other'];
 
 /* ── the ready-made ones ── */
 function useReady(asked: Asked): ReadonlyMap<Ready, readonly Thing[]> {
   const lang = useLanguage();
   const items = useItems();
-  const voices = useLibraryVoices()?.voices;
-  const mine = usePrivateVoices().voices;
-  const skills = useSkills();
   const roles = useRoles();
-  const { liked } = useLibraryWall();
   return React.useMemo(() => {
     const { words, conditions } = asked;
     const found = new Map<Ready, readonly Thing[]>();
     /* the conditions are of one's own files: a shape, a day, a camera */
     if (!words.length || conditions.length) return found;
     for (const kind of READY) {
-      if (kind === 'connector') continue; /* no thing to pick: a row with its own button */
-      const things: readonly Thing[] = kind === 'ref' ? liked.filter((file) => answers(words, `${file.name} ${file.note ?? ''}`)).map(likedThing)
-        : kind === 'role' ? (roles ?? []).filter((role) => answers(words, `${role.name} ${role.about ?? ''}`)).map(roleThing)
-        : kind === 'skill' ? skills.filter(({ skill }) => answers(words, `${skill.title} ${skill.gist}`))
-        : kind === 'voice' ? [...mine.filter((voice) => answers(words, voice.name)).map(ownVoiceThing), ...(voices ?? []).filter((voice) => !voice.pair && answers(words, voiceFinds(voice, lang))).map(voiceThing)]
+      const things: readonly Thing[] = kind === 'role' ? (roles ?? []).filter((role) => answers(words, `${role.name} ${role.about ?? ''}`)).map(roleThing)
         : findItems((items?.[kind] ?? []).map((thing) => thing.item), words).map((item) => itemThing(item, lang));
       if (things.length) found.set(kind, things);
     }
     return found;
-  }, [asked, items, voices, mine, skills, roles, liked, lang]);
+  }, [asked, items, roles, lang]);
 }
 
 /* ── one's own ── */
@@ -120,26 +105,54 @@ function useOwn(asked: Asked, says: Says, every: readonly OwnFile[], known: Know
   }, [asked, says.shown, says.said, every, known, t]);
 }
 
-export function SearchPage({ asked: typed }: { asked: Asked }) {
+/** Pickers opened by a command (e.g. reading captions) search only their own choices. */
+function PickerResults({ kind, words, things }: { kind: 'voice' | 'skill'; words: string; things: readonly Thing[] }) {
+  const t = useT();
+  const at = `search:${kind}:${words}`;
+  return <Frame at={at} title={t(`libraryKinds.${kind}`)} order={things}>
+    {things.length ? <Grown things={things} of={at} draw={(shown) => <Drawn kind={kind} things={shown} />} /> : <Blank title={fillIn(t('libraryPage.notFound'), { words })} />}
+  </Frame>;
+}
+
+function VoiceResults({ words }: { words: readonly string[] }) {
+  const lang = useLanguage();
+  const voices = useLibraryVoices()?.voices;
+  const mine = usePrivateVoices().voices;
+  const things = [...mine.filter((voice) => answers(words, voice.name)).map(ownVoiceThing), ...(voices ?? []).filter((voice) => !voice.pair && answers(words, voiceFinds(voice, lang))).map(voiceThing)];
+  return <PickerResults kind="voice" words={words.join(' ')} things={things} />;
+}
+
+function SkillResults({ words }: { words: readonly string[] }) {
+  const things = useSkills().filter(({ skill }) => answers(words, `${skill.title} ${skill.gist}`));
+  return <PickerResults kind="skill" words={words.join(' ')} things={things} />;
+}
+
+export function SearchPage({ asked }: { asked: Asked }) {
+  const { kind } = useLibrarySpot();
+  if (kind === 'voice') return <VoiceResults words={asked.words} />;
+  if (kind === 'skill') return <SkillResults words={asked.words} />;
+  return <MaterialResults asked={asked} />;
+}
+
+function MaterialResults({ asked: typed }: { asked: Asked }) {
   const t = useT();
   const lang = useLanguage();
   const desk = useDesk();
   const wall = useLibraryWall();
   const spot = useLibrarySpot();
-  const front = refOf(spot.at) !== null ? 'ref' : spot.at === CAPTIONS ? 'caption' : spot.kind;
+  const front = spot.at === CAPTIONS ? 'caption' : spot.kind;
   /* what is typed is there at once; what it finds follows */
   const asked = React.useDeferredValue(typed);
   const words = asked.words.join(' ');
   const says = useSays(words);
   const known = useKnown(asked.conditions, bandCell.use() && desk.tools);
   /* the place among one's files one came from: what is found is told apart there */
-  const from = spot.kind === 'files' && refOf(spot.at) === null && spot.at !== TIDY && spot.at !== FREE ? spot.at : '';
+  const from = spot.kind === 'files' && boardOf(spot.at) === null && spot.at !== TIDY && spot.at !== FREE ? spot.at : '';
   const place = usePlace(from, known);
   const every = React.useMemo(() => [...wall.files, ...wall.packed], [wall.files, wall.packed]);
   const everywhere = useOwn(asked, says, every, known);
   const inside = useOwn(asked, says, from ? place.files : NO_FILES, known);
   const ready = useReady(asked);
-  const services = useServicesFound(asked.conditions.length ? NO_WORDS : asked.words);
   const chosen = chipCell.use();
   const here = chosen === 'here' && inside.all.length > 0;
   const own = here ? inside : everywhere;
@@ -152,29 +165,19 @@ export function SearchPage({ asked: typed }: { asked: Asked }) {
   useMoments(says.shown);
 
   const kinds = React.useMemo(() => {
-    const all: ('files' | Ready)[] = [...(everywhere.all.length ? ['files' as const] : []), ...READY.filter((kind) => (kind === 'connector' ? services.length > 0 : ready.has(kind)))];
+    const all: ('files' | Ready)[] = [...(everywhere.all.length ? ['files' as const] : []), ...READY.filter((kind) => ready.has(kind))];
     return all.sort((a, b) => Number(b === front) - Number(a === front));
-  }, [everywhere.all.length, ready, services.length, front]);
+  }, [everywhere.all.length, ready, front]);
   const chip = here || kinds.includes(chosen as Ready) ? chosen : '';
   /* one kind has it all: that kind, whole */
   const only = here ? 'files' : (chip as '' | 'files' | Ready) || (kinds.length === 1 ? kinds[0]! : '');
 
   /* every part with what is shown of it, in the order it is seen */
   const parts = React.useMemo(() => {
-    const list: { id: string; name: React.ReactNode; note?: string; all: number; shown?: number; kind: 'files' | Ready; things: readonly Thing[]; body: React.ReactNode }[] = [];
+    const list: { id: string; name: React.ReactNode; note?: string; all: number; kind: 'files' | Ready; things: readonly Thing[]; body: React.ReactNode }[] = [];
     for (const kind of only ? [only] : kinds) {
-      if (kind === 'connector') {
-        const some = only ? services : services.slice(0, SERVICES);
-        list.push({ id: kind, name: only ? null : t('libraryKinds.connector'), all: services.length, shown: some.length, kind, things: [], body: <><Services of={some} /><ConnectorKeyDialog /></> });
-        continue;
-      }
       if (kind !== 'files') {
         const all = ready.get(kind)!;
-        if (kind === 'ref') {
-          const liked = all as readonly ThingOf<'liked'>[];
-          list.push({ id: kind, name: only ? null : t('libraryKinds.ref'), all: all.length, kind, things: only ? liked : liked.slice(0, inRows(liked, cellShape, ROWS, room, at)), body: <LikedWall things={liked} {...(only ? {} : { rows: ROWS })} /> });
-          continue;
-        }
         const things = only ? all : all.slice(0, across(kind));
         list.push({ id: kind, name: only ? null : t(`libraryKinds.${kind}`), all: all.length, kind, things, body: only ? <Grown things={all} of={`search:${kind}:${words}`} draw={(shown) => <Drawn kind={kind} things={shown} />} /> : <Drawn kind={kind} things={things} /> });
         continue;
@@ -190,10 +193,10 @@ export function SearchPage({ asked: typed }: { asked: Asked }) {
       list.push(...walls.filter((one) => one.id === 'shown'), ...quotes, ...walls.filter((one) => one.id !== 'shown'));
     }
     return list;
-  }, [only, kinds, ready, services, own, words, asked.words, across, stack, room, at, t]);
+  }, [only, kinds, ready, own, words, asked.words, across, stack, room, at, t]);
   const order = React.useMemo(() => [...new Map(parts.flatMap((part) => part.things).map((thing) => [thing.key, thing])).values()], [parts]);
 
-  const chips: Chip[] = kinds.length > 1 || (inside.all.length && inside.all.length < everywhere.all.length) ? [{ id: '', label: t('libraryPage.everything') }, ...(inside.all.length ? [{ id: 'here', label: fillIn(t('libraryPage.inPlace'), { name: place.title }), count: inside.all.length }] : []), ...kinds.map((kind) => ({ id: kind, label: t(`libraryKinds.${kind}`), count: kind === 'files' ? everywhere.all.length : kind === 'connector' ? services.length : ready.get(kind)!.length }))] : [];
+  const chips: Chip[] = kinds.length > 1 || (inside.all.length && inside.all.length < everywhere.all.length) ? [{ id: '', label: t('libraryPage.everything') }, ...(inside.all.length ? [{ id: 'here', label: fillIn(t('libraryPage.inPlace'), { name: place.title }), count: inside.all.length }] : []), ...kinds.map((kind) => ({ id: kind, label: t(`libraryKinds.${kind}`), count: kind === 'files' ? everywhere.all.length : ready.get(kind)!.length }))] : [];
   const settled = (wall.error || (says.settled && wall.ready)) && asked === typed;
   /* in Studio they are over what is found, with the filter */
   const conditions = !desk.tools ? typed.conditions.map((id) => ({ id, label: labelOf(id, lang, known.seen), onDrop: () => pressCondition(id, lang) })) : undefined;
@@ -203,11 +206,11 @@ export function SearchPage({ asked: typed }: { asked: Asked }) {
     <button type="button" className={`${page.button} ${page.outlined} ${page.small}`} data-library-have-made="" onClick={() => tellAgent(desk, fillIn(t('libraryPage.sayMake'), { words }))}><Sparkles size={14} strokeWidth={1.8} />{fillIn(t('libraryPage.haveMade'), { words })}</button>
   </> : <button type="button" className={`${page.button} ${page.soft}`} onClick={() => { queryCell.set(''); dropConditions(lang); }}>{t('libraryPage.showAll')}</button>;
   const kindOn = KINDS.find((id) => typed.conditions.includes(KIND_ASKED[id])) ?? '';
-  useHere(own.whole.length ? { all: own.whole, shown: own.all, kind: kindOn, onKind: (id) => { if (kindOn) pressCondition(KIND_ASKED[kindOn], lang); if (id) pressCondition(KIND_ASKED[id], lang); }, narrows: true } : null);
+  useHere(own.whole.length ? { title: typed.words.join(' ') || t('libraryPage.results'), all: own.whole, shown: own.all, kind: kindOn, onKind: (id) => { if (kindOn) pressCondition(KIND_ASKED[kindOn], lang); if (id) pressCondition(KIND_ASKED[id], lang); }, narrows: true } : null);
   return (
     <Frame at={`search:${only}:${queryCell.get()}`} title={typed.words.length ? fillIn(t('libraryPage.quoted'), { words: typed.words.join(' ') }) : t('libraryPage.results')} conditions={conditions} order={order}
-      say={wall.away && parts.length ? fillIn(t('libraryPage.awayNow'), { what: awaySaid(t, wall.away) }) : says.left && words ? fillIn(t('libraryPage.seenLooking'), { n: says.of - says.left, of: says.of }) : undefined} chips={chips} chip={chip} onChip={(id) => chipCell.set(id as Ready)} tools={filters ? <><FilterButton on={typed.conditions.length > 0} /><InfoButton /></> : undefined}
-      band={filters ? <FilterBand files={own.whole} asked={typed} known={known} within={here && place.dir ? `${SAVED}/${place.dir}` : undefined} keeps={!here || Boolean(place.dir)} /> : undefined}>
+      say={wall.away && parts.length ? fillIn(t('libraryPage.awayNow'), { what: awaySaid(t, wall.away) }) : says.left && words ? fillIn(t('libraryPage.seenLooking'), { n: says.of - says.left, of: says.of }) : undefined} chips={chips} chip={chip} onChip={(id) => chipCell.set(id as Ready)} tools={filters ? <FilterButton files={own.whole} asked={typed} known={known} /> : undefined}
+      band={filters ? <FilterBand files={own.whole} asked={typed} known={known} /> : undefined}>
       {!parts.length ? (!settled ? null
         : wall.away ? <Away at={wall.away} />
         /* not all of it is looked at yet: there may be some */
@@ -218,7 +221,7 @@ export function SearchPage({ asked: typed }: { asked: Asked }) {
         : <>
           {parts.map((part) => (
             <React.Fragment key={part.id}>
-              {part.name ? <Section name={part.name} note={part.note} {...(part.all > (part.id === 'said' ? LINES : part.shown ?? part.things.length) && !only ? { more: part.all, onMore: () => chipCell.set(part.kind) } : {})} /> : null}
+              {part.name ? <Section name={part.name} note={part.note} {...(part.all > (part.id === 'said' ? LINES : part.things.length) && !only ? { more: part.all, onMore: () => chipCell.set(part.kind) } : {})} /> : null}
               {part.body}
             </React.Fragment>
           ))}

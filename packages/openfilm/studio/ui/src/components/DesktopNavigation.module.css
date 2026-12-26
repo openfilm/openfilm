@@ -1,10 +1,17 @@
 .panel {
+  /* Each row sets one foreground for its label and symbol. Keep the highest contrast for selection. */
+  --nav-label: light-dark(#262626, #e5e5e5);
+  --nav-secondary: light-dark(#424242, #ccc);
+  --nav-current: light-dark(#000, #fff);
+  --nav-hover: light-dark(#e2e2e2, #303030);
+  --nav-selected: light-dark(#d6d6d6, #404040);
+  --nav-selected-hover: light-dark(#ccc, #494949);
   display: flex;
   flex: 1;
   min-height: 0;
   width: 100%;
   flex-direction: column;
-  color: var(--text);
+  color: var(--nav-label);
   font-size: 13.5px;
   user-select: none;
 }
@@ -12,19 +19,17 @@
 
 /* the places: a film begun, the projects, the Community, the Library (its own row and list: LibraryNavigation.module.css) */
 .places { flex: none; display: grid; gap: 1px; padding: 0 8px; }
-.place { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--text); text-align: start; }
-.place svg { color: var(--text-muted); }
-.place:hover { background: var(--nav-hover); }
-.place[aria-current] { background: var(--nav-selected); }
+.place { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; text-align: start; }
+.place:hover { background: var(--nav-hover); color: var(--text); }
+.place[aria-current] { background: var(--nav-selected); color: var(--nav-current); }
 .place[aria-current]:hover { background: var(--nav-selected-hover); }
-.place[aria-current] svg { color: var(--accent); }
 
-.heading { display: flex; align-items: center; height: 28px; padding: 0 2px 0 10px; }
+.heading { display: flex; align-items: center; height: 28px; padding-left: 10px; border-radius: 8px; }
 .heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .headingToggle { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 4px 0; border-radius: 4px; text-align: start; }
 .headingToggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .headingToggle svg { opacity: 0; }
-.headingToggle:is(:hover, :focus-visible) svg { opacity: 1; }
+.heading:is(:hover, :has(:focus-visible)) .headingToggle svg { opacity: 1; }
 .headingToggle:hover { color: var(--text); }
 .headingToggle[aria-expanded='false'] svg { transform: rotate(-90deg); }
 
@@ -43,16 +48,25 @@
   scrollbar-color: var(--border-strong) transparent;
 }
 .tree::after { content: ''; display: block; height: 12px; }
-@supports (animation-timeline: scroll()) {
-  .tree::before { content: ''; display: block; position: sticky; top: 0; z-index: 3; height: 1px; margin: 0 -8px -1px; background: var(--frame-line); opacity: 0; animation: past linear both; animation-timeline: scroll(nearest); animation-range: 0 12px; }
-  @keyframes past { from { opacity: 0; } to { opacity: 1; } }
-}
+.tree { container: nav-tree / scroll-state; }
+.tree::before { content: ''; display: block; position: sticky; top: 0; z-index: 3; height: 1px; margin: 0 -8px -1px; background: var(--frame-line); opacity: 0; transition: opacity .12s; pointer-events: none; }
+/* asked of the list as it is, not of how it was last scrolled: grown so short that all of it is in sight, it has no line */
+@container nav-tree scroll-state(scrollable: top) { .tree::before { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tree::before { transition: none; } }
 /* the projects' heading is always in sight: it waits at the foot of the column while the Library's list is long, and stays
    at its top over the projects going by */
 .projects { position: sticky; top: 0; bottom: 0; z-index: 2; margin-top: 12px; background: var(--bg-titlebar); container-type: scroll-state; }
+/* on glass (ProjectTabs.module.css) it is glass itself while something goes by behind it, and what is pointed at a film on it */
+:global(:root[data-home-under]) .panel { --nav-hover: color-mix(in srgb, var(--text) 8%, transparent); --nav-selected: color-mix(in srgb, var(--text) 15%, transparent); --nav-selected-hover: color-mix(in srgb, var(--text) 20%, transparent); }
+:global(:root[data-home-under]) .projects { background: none; }
+:global(:root[data-home-under]) .projects::after { content: ''; position: absolute; z-index: -1; inset: 0 -8px; background: transparent; }
+@container scroll-state((stuck: top) or (stuck: bottom)) { :global(:root[data-home-under]) .projects::after { background: color-mix(in srgb, var(--bg-titlebar) 62%, transparent); backdrop-filter: blur(24px); } }
+.projects .heading { height: 32px; margin-bottom: 2px; }
+.projects .headingToggle { height: 32px; }
+.projects .heading:is(:hover, :has(:focus-visible)) { background: var(--nav-hover); }
 .projects::before { content: ''; position: absolute; inset: 0 -8px auto; height: 1px; background: transparent; }
 @container scroll-state(stuck: bottom) { .projects::before { background: var(--frame-line); } }
-.pinnedSection { position: relative; margin: 12px 0 14px; }
+.pinnedSection { position: relative; padding: 12px 0 2px; }
 .pinnedSection .session { padding-left: 10px; }
 .pinnedSection .rename { margin-left: 4px; }
 /* a project and its conversations, dragged as one among the projects */
@@ -84,32 +98,33 @@
 
 /* a project, and a conversation under it: a row each, a hair apart, its actions at its right while it is pointed at */
 .projectRow, .sessionRow { position: relative; display: flex; align-items: center; min-height: 32px; margin-bottom: 2px; border-radius: 8px; }
-/* pointed at (or its menu open, or reached by the keys), the one shown, the one shown pointed at: three steps lighter
-   (globals.css --nav-*). A click leaves the focus on the row's button: that alone lights nothing once the pointer leaves */
-.projectRow:is(:hover, :has(:focus-visible), [data-menu-open]), .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-hover); }
-.projectRow[data-selected], .sessionRow[aria-current] { background: var(--nav-selected); }
+/* Pointer hover and keyboard focus share a shade. A selected row keeps its foreground when hovered. */
+.sessionRow { color: var(--nav-secondary); }
+.projectRow:is(:hover, :has(:focus-visible), [data-menu-open]), .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-hover); color: var(--text); }
+.projectRow[data-selected], .sessionRow[aria-current] { background: var(--nav-selected); color: var(--nav-current); }
 .projectRow[data-selected]:is(:hover, :has(:focus-visible), [data-menu-open]),
 .sessionRow[aria-current]:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-selected-hover); }
 .projectRow[data-drop-over], .projectRow[data-timeline-over] { background: var(--nav-selected); box-shadow: inset 0 0 0 1px var(--accent); }
-/* a project's folder and its name */
-.projectName { flex: 1; display: flex; align-items: center; gap: 10px; align-self: stretch; min-width: 0; padding: 0 8px 0 10px; color: var(--text); text-align: start; font-size: inherit; font-weight: 400; line-height: 1.5; }
-.folder { color: var(--text); }
+/* The center of the cover and the start of the name line up with Studio's folder and label. */
+.projectName { flex: 1; display: flex; align-items: center; gap: 10px; align-self: stretch; min-width: 0; padding: 0 8px 0 10px; text-align: start; font-size: inherit; font-weight: 400; line-height: 1.5; }
+.projectIcon { position: relative; flex: none; width: 20px; height: 20px; margin: 0 -2px; pointer-events: none; }
+.cover, .folder { position: absolute; inset: 0; }
+.folder { display: grid; place-items: center; }
+.cover { overflow: hidden; border-radius: 5px; background: #171719; }
+.projectIcon[data-chat] .folder, .projectIcon:not([data-chat]) .cover { opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .cover, .folder { transition: opacity 160ms ease, visibility 160ms; }
+}
+.cover > img { object-fit: cover; }
+.cover > [data-project-placeholder] { background: color-mix(in srgb, var(--bg-titlebar), var(--text) 5%); color: inherit; }
+.cover > [data-project-placeholder] svg { width: 50%; height: 50%; }
+.cover::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(128 128 128 / 18%); }
 .projectLabel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* a conversation's name lines up with its project's name (10 + 16 + 10 px in) */
-.session { flex: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; min-width: 0; padding: 0 8px 0 36px; color: var(--text); text-align: start; }
+.session { flex: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; min-width: 0; padding: 0 8px 0 36px; text-align: start; }
 .session span { flex: 0 1 auto; min-width: 0; }
-.session .draftBadge {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
-  color: var(--text-muted);
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  font-size: 11px;
-  line-height: 17px;
-  font-weight: 500;
-}
 /* a conversation not read since its agent answered (or marked unread): a dot in the indent before its title */
 .session { position: relative; }
 
@@ -122,9 +137,9 @@
 .light[data-light='done']::before { background: var(--accent); }
 @keyframes lightBreathe { 0%, 100% { opacity: .3; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .light[data-light='running']::before { animation: none; opacity: .7; } }
-.sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) .light { display: none; }
+:is(.projectRow, .sessionRow):is(:hover, :has(:focus-visible), [data-menu-open]) .light { display: none; }
 .rowActions { display: none; flex: none; align-items: center; gap: 2px; padding-right: 6px; }
-.projectRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions, .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions { display: flex; }
+:is(.heading, .projectRow, .sessionRow):is(:hover, :has(:focus-visible), [data-menu-open]) .rowActions { display: flex; }
 .rowAction { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); }
 .rowAction:empty { display: none; }
 .rowAction:is(:hover, [aria-expanded='true']) { background: var(--nav-action); color: var(--text); }
@@ -144,7 +159,6 @@
 }
 .sessionRow .rename { margin-left: 30px; }
 .projectRow .rename { margin-left: 30px; }
-.flatList .rename { margin-left: 4px; }
 
 .notice { margin: 5px 10px; color: var(--text-muted); font-size: 12px; }
 .footer {
@@ -162,8 +176,3 @@
 }
 /* the update's card above the account: a line between them then */
 :global([data-update-notice]) + .footer { border-top: 1px solid var(--frame-line); }
-
-/* over glass (ProjectTabs.module.css) the heading has a ground only where rows go by under it */
-:global(:root[data-home-under]) .projects { background: none; }
-:global(:root[data-home-under]) .projects::after { content: ''; position: absolute; z-index: -1; inset: 0 -8px; background: transparent; }
-@container scroll-state((stuck: top) or (stuck: bottom)) { :global(:root[data-home-under]) .projects::after { background: color-mix(in srgb, var(--bg-titlebar) 62%, transparent); backdrop-filter: blur(24px); } }

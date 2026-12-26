@@ -1,53 +1,55 @@
 /**
  * A page of the Library as every kind has it: its name with what it is for under it; a line with its parts and what the
- * page itself can do; then the things, which are the page. The search in the middle and ＋ at the right are the Library's
- * own (LibraryPage `Corner`), the same on every kind, so they never move or blink.
+ * page itself can do; then the things, which are the page. The search at the line's end is the Library's
+ * own (LibraryPage `Corner`), the same on every kind, so it never moves or blinks; what adds stands at the foot of the
+ * column beside the things (ColumnFoot).
  *
- * The head goes over the whole page, one's folders and what is known of a thing too: these come and go under it, and
- * nothing in it moves (page.module.css `.column`). Where the folders belong, what folds them is at its left, over them.
- * Beside a film there is room for one line only (SmallHead).
+ * The category and folder navigation live in the desktop sidebar. Beside a film the compact header is used (SmallHead).
  *
  * What is pressed, dragged or held under the pointer is told apart here, once, by the `data-thing` it is in: a tile is
  * only a picture with a key, and a wall of thousands has one listener.
  */
 import * as React from 'react';
-import { ChevronLeft, FolderTree, X } from 'lucide-react';
+import { ChevronLeft, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { clearPicked, isPicked, pickedNow } from '@/lib/library-picked';
 import { useLibraryPlace, type Place } from '@/lib/library-place';
 import { clearResourceDrag } from '@/lib/resource-drag';
 import { Tooltip } from '../Tooltip';
 import { BodyContext } from './body';
-import { Boxed } from './boxed';
 import { useColumn } from './column-here';
+import { Boxed } from './boxed';
 import { roomMenuCell } from './Corner';
 import { useDesk } from './desk';
 import { dragThings } from './drag';
 import { menuCell } from './menu';
-import { putBack } from './own-files';
 import css from './page.module.css';
 import { useArrivals } from './reveal';
 import { roomCell } from './room';
 import { SmallHead } from './SmallHead';
-import { opens, type Thing } from './things';
+import type { Thing } from './things';
 
 export interface Chip { id: string; label: string; count?: number | undefined; /** what is said with the pointer on it */ note?: string | undefined; /** what it is, for what is let go of over it (use-drops) */ data?: Readonly<Record<string, string>> | undefined }
 export interface Condition { id: string; label: string; onDrop: () => void }
 
 export interface FrameProps {
   title: string;
-  /** its name can be changed where it stands; `naming`: it was just made, and its name is in hand */
+  /** its name can be changed where it stands */
   onTitle?: ((name: string) => void) | undefined;
-  naming?: boolean | undefined;
   say?: string | undefined;
+  /** how many it holds, beside its name */
+  count?: number | undefined;
   mark?: React.ReactNode;
   /** what more can be done with what the page is of, right after its name */
   more?: React.ReactNode;
-  back?: { label: string; onBack: () => void } | undefined;
+  /** `listed`: the folders beside it say where one is, and are the way back; `words`: what it goes back to, said before its own name */
+  back?: { label: string; onBack: () => void; listed?: boolean; words?: string } | undefined;
   conditions?: readonly Condition[] | undefined;
   chips?: readonly Chip[] | undefined;
   chip?: string | undefined;
   onChip?: ((id: string) => void) | undefined;
+  /** its parts stand in the column beside it, where there is one: they are no buttons then, and the one shown is the page's name */
+  listed?: boolean | undefined;
   /** one alone is shown too: it says which it is, where they are not parts of a whole */
   lone?: boolean | undefined;
   tools?: React.ReactNode;
@@ -70,7 +72,7 @@ const seenAtOf = (target: Element): number | undefined => { const at = target.cl
 const scrolled = new Map<string, number>();
 const placed = (place: Place, at: string) => `${place}\0${at}`;
 
-export function Frame({ title, onTitle, naming, say, mark, more, back, conditions, chips, chip = '', onChip, lone, tools, band, order, at, children }: FrameProps) {
+export function Frame({ title: whole, onTitle, say, count, mark, more, back, conditions, chips, chip = '', onChip, listed, lone, tools, band, order, at, children }: FrameProps) {
   const t = useT();
   const desk = useDesk();
   const place = useLibraryPlace();
@@ -103,20 +105,22 @@ export function Frame({ title, onTitle, naming, say, mark, more, back, condition
     const holder = (target as Element | null)?.closest?.<HTMLElement>('[data-thing]');
     return holder ? desk.find(holder.dataset.thing!) : undefined;
   };
-  const parted = chips && chips.length > (lone ? 0 : 1);
-  const column = useColumn();
-  const line = Boolean(parted || tools || column.belongs);
-  const foldWords = t(column.open ? 'libraryPage.hideFolders' : 'libraryPage.showFolders');
-  const name = onTitle ? <Named name={title} onName={onTitle} fresh={naming} /> : title;
+  const beside = useColumn().open && listed;
+  const title = beside ? chips?.find((one) => one.id === chip)?.label ?? whole : whole;
+  const parted = chips && chips.length > (lone ? 0 : 1) && !beside;
+  const line = Boolean(parted || tools);
+  const name = onTitle ? <Named name={title} onName={onTitle} /> : title;
   return (
     <>
       {place === 'film' ? <SmallHead title={name} back={back} more={more} conditions={conditions} chips={parted ? chips : undefined} chip={chip} onChip={onChip} tools={tools} /> : <header className={css.head}>
         <div className={css.title}>
-          {back ? <Tooltip label={back.label} side="bottom"><button type="button" className={css.back} data-library-back="" aria-label={back.label} onClick={back.onBack}><ChevronLeft size={16} strokeWidth={1.8} /></button></Tooltip> : null}
+          {back ? <Tooltip label={back.label} side="bottom"><button type="button" className={css.back} data-library-back="" data-listed={back.listed || undefined} data-words={back.words ? '' : undefined} aria-label={back.label} onClick={back.onBack}><ChevronLeft size={16} strokeWidth={1.8} />{back.words ? <span>{back.words}</span> : null}</button></Tooltip> : null}
+          {back?.words ? <i className={css.slash} aria-hidden="true">/</i> : null}
           {mark}
           <div className={css.titleText}>
             <div>
               <h1>{name}</h1>
+              {count === undefined ? null : <small className={css.howMany} data-library-count="">{count.toLocaleString()}</small>}
               {more}
               {conditions?.length ? <span className={css.conds}>{conditions.map((one) => (
                 <button key={one.id} type="button" className={css.cond} title={t('libraryPage.dropCondition')} onClick={one.onDrop}>{one.label}<X size={12} strokeWidth={2} /></button>
@@ -127,7 +131,6 @@ export function Frame({ title, onTitle, naming, say, mark, more, back, condition
         </div>
         {line ? (
           <div className={css.line}>
-            {column.belongs ? <div className={css.foldSlot} data-open={column.open || undefined}><Tooltip label={foldWords} side="bottom"><button type="button" className={css.icon} aria-label={foldWords} aria-expanded={column.open} data-library-fold-folders="" onClick={column.turn}><FolderTree size={16} strokeWidth={1.7} /></button></Tooltip></div> : null}
             <nav ref={parts} className={css.chips} aria-label={t('libraryPage.parts')}>
               {parted ? chips.map((one) => (
                 <button key={one.id} type="button" aria-current={one.id === chip ? 'true' : undefined} data-chip={one.id} onClick={() => onChip?.(one.id)}>
@@ -150,13 +153,9 @@ export function Frame({ title, onTitle, naming, say, mark, more, back, condition
             if (thing && act) {
               if (act === 'star') desk.star([thing]);
               else if (act === 'enlarge') desk.enlarge(thing, seenAtOf(target));
-              else if (act === 'put') void desk.put([thing]);
-              else if (act === 'back' && thing.kind === 'gone') void putBack([thing.gone]);
+              else if (act === 'put') desk.beside?.plus(thing)?.run();
               return;
             }
-            /* a person of one's films, a thing saved to look at: pressed, it opens; with ⌘ or ⇧ it is picked as others are.
-               Beside a film it is picked too, to be said to the AI; pressed twice, it opens */
-            if (thing && place === 'page' && opens(thing) && !event.metaKey && !event.ctrlKey && !event.shiftKey) { desk.open(thing); return; }
             /* beside a film the second press of two is no press of its own: the thing is being opened */
             if (thing && place === 'film' && event.detail > 1) return;
             if (thing) { const from = momentOf(target); desk.press(thing, { more: event.metaKey || event.ctrlKey, to: event.shiftKey, ...(from === undefined ? {} : { from }) }); return; }
@@ -197,14 +196,12 @@ export function Frame({ title, onTitle, naming, say, mark, more, back, condition
 }
 
 /** A name changed where it stands: pressed, it is written in; Enter or going on keeps it, Esc leaves it as it was. */
-function Named({ name, onName, fresh }: { name: string; onName: (name: string) => void; fresh?: boolean | undefined }) {
+export function Named({ name, onName }: { name: string; onName: (name: string) => void }) {
   const t = useT();
   const [text, setText] = React.useState(name);
   const leave = React.useRef(false);
-  const field = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => setText(name), [name]);
-  React.useEffect(() => { if (fresh) { field.current?.focus(); field.current?.select(); } }, [fresh]);
-  return <input ref={field} className={css.named} value={text} maxLength={60} spellCheck={false} aria-label={t('libraryPage.rename')} data-library-name="" onChange={(event) => setText(event.target.value)}
+  return <input className={css.named} value={text} maxLength={60} spellCheck={false} aria-label={t('libraryPage.rename')} data-library-name="" onChange={(event) => setText(event.target.value)}
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
       event.preventDefault();

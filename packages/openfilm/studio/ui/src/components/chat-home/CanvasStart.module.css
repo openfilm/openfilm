@@ -1,0 +1,49 @@
+/* A new board, and two to begin with, side by side: as high as the composer they stand in the place of (ChatHome .stage).
+   While the canvas is away the first is as wide as the composer, and drawn as its surface is: it draws in from there. */
+.start { --share: 2.04; --one: calc((100% - 20px) / (var(--share) + 2)); position: relative; height: 100%; }
+.start > button { position: absolute; top: 0; bottom: 0; isolation: isolate; overflow: hidden; min-width: 0; border-radius: var(--corner); }
+.start > button:enabled:hover { filter: brightness(1.07); }
+.start > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.blank {
+  left: 0; width: calc(var(--one) * var(--share)); contain: layout paint style; transition: width var(--swap), filter .16s;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  color: var(--text); background: var(--sheet); border: 1px solid var(--sheet-line);
+}
+.blank > * { transition: opacity .22s ease-out .14s; }
+.blank::before { transition: opacity .3s ease-out .1s; }
+[data-away] .blank { width: 100%; }
+[data-away] .blank > *, [data-away] .blank::before { opacity: 0; transition-duration: .1s; transition-delay: 0s; }
+.blank::before, .art::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; opacity: .13;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.2px) center / 22px 22px;
+}
+.blank > i { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--text); color: var(--bg-panel); }
+.blank > b { font-size: 13.5px; font-weight: 500; line-height: 20px; }
+.blank > small { color: var(--text-muted); font-size: 12px; }
+.blank > small[role='alert'] { color: var(--err); }
+.template {
+  right: calc(var(--one) + 10px); width: var(--one); color: #fff; text-align: left; background: linear-gradient(155deg, #2c9cbd, #1a6c90);
+  transition: opacity .24s ease-out .1s, transform var(--swap) .05s, filter .16s;
+}
+.template:last-child { right: 0; transition-delay: .15s, .1s, 0s; background: linear-gradient(155deg, #4f7fcf, #2c549f); }
+[data-away] .template { opacity: 0; transform: translate3d(36px, 0, 0); transition: opacity .12s ease-out, transform .24s ease-in; }
+.template::after { content: ''; position: absolute; z-index: 0; inset: 50% 0 0; background: linear-gradient(transparent, rgb(5 25 45 / .5)); }
+.template > small { position: absolute; z-index: 1; left: 10px; top: 10px; padding: 0 7px; border-radius: 6px; background: rgb(8 30 45 / .42); font-size: 11.5px; line-height: 21px; }
+.template > b { position: absolute; z-index: 1; left: 14px; bottom: 11px; font-size: 14px; font-weight: 500; line-height: 20px; }
+.art { position: absolute; left: 50%; top: 50%; width: 294px; height: 158px; transform: translate(-50%, -50%); }
+.art::before { inset: -200px; }
+.art > * { position: absolute; }
+.art svg:first-child { inset: 0; width: 100%; height: 100%; opacity: .62; }
+.art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.shot { left: 98px; top: 25px; width: 156px; height: 88px; overflow: hidden; border-radius: 7px; border: 1.5px solid rgb(255 255 255 / .75); }
+.shot > svg { position: absolute; left: 50%; top: 36%; translate: -50% -50%; padding: 6px 5px 6px 7px; box-sizing: content-box; width: 14px; height: 14px; border-radius: 50%; background: rgb(0 0 0 / .42); }
+.strip { left: 40px; top: 86px; display: flex; width: 168px; height: 31px; overflow: hidden; border-radius: 6px; border: 1.5px solid #fff; box-shadow: 0 6px 14px -5px rgb(0 20 40 / .55); }
+.strip > img { flex: 1; min-width: 0; }
+.strip > img + img { border-left: 1px solid rgb(255 255 255 / .55); }
+.note { left: 32px; top: 47px; width: 102px; height: 66px; overflow: hidden; padding: 8px 9px; border-radius: 7px; border: 1px solid rgb(255 255 255 / .5); background: rgb(20 50 110 / .3); font-size: 10.5px; line-height: 16px; }
+.note > q { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; quotes: none; }
+.made { left: 178px; top: 18px; width: 82px; height: 104px; overflow: hidden; border-radius: 7px; border: 1.5px solid rgb(255 255 255 / .8); }
+@container chat-home (max-width: 765px) {
+  .start { --share: 1.2; }
+}
+@media (prefers-reduced-motion: reduce) { .start > button, .start > .blank > *, .start > .blank::before { transition: none !important; } }

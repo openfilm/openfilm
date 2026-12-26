@@ -1,51 +1,143 @@
-/* Chat's home (ChatHome): the place to say it in the middle, with the season's words over it, and what is held in it.
-   What stands under it and behind it is Home.module.css, the dialogs it opens Dialog.module.css. */
-
-/* scrolled without a bar, which would push all of it aside when something picked makes the page longer than the window */
-.body { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; scroll-timeline: --page block; position: relative; container: chat-home / inline-size; }
-.body::-webkit-scrollbar { display: none; }
-/* words part where each language parts them: Korean at its spaces, Japanese between phrases */
-.home:lang(ko) { word-break: keep-all; } .home:lang(ja) { word-break: auto-phrase; }
-/* --col: how wide everything on it is; the row at the foot is at the foot, however high the window. None of it moves for
-   what comes over it: the card it is changed on, the panel of all the tools */
-.home { --page-x: clamp(28px, 3.6cqw, 88px); --col: min(100cqw - 2 * var(--page-x), clamp(680px, 50cqw, 900px) * var(--wide, 1)); position: relative; display: flex; flex-direction: column; min-height: 100%; padding-bottom: 36px; overflow: clip; }
-
-/* ── the place to say it ── */
-.hero { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
-/* what stands over it is as high whatever it is, so that the place to write stays where it is, or as much further down as
-   that was put (--place) */
-.over { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-height: calc(clamp(172px, 30vh, 348px) + var(--place, 0vh)); padding: 56px 32px 34px; }
-/* with something in it the place to write grows upward, into the room over it: --rest is how high all of this is with
-   nothing in it (ChatHome) */
-.hero[data-filled] { min-height: var(--rest, 0); }
-.hero[data-filled][style*='--rest'] .over { min-height: 0; padding-top: 16px; padding-bottom: 26px; }
-.over > h1 { margin: 0; text-align: center; }
-.over > h1 > span { display: block; max-width: min(100cqw - 64px, var(--col) + 120px); color: var(--on); font-family: var(--said, inherit); font-size: calc(clamp(32px, 2.6cqw, 42px) * var(--title, 1)); line-height: 1.3; font-weight: var(--said-weight); letter-spacing: -.015em; text-shadow: var(--lift); text-wrap: balance; animation: come .4s cubic-bezier(.2, 0, 0, 1) both; }
-/* a full-width mark at its end is half empty: the words are in the middle, not they and that */
-.over > h1 > span:is(:lang(zh), :lang(ja)) { margin-right: -.42em; }
-@keyframes come { from { opacity: 0; transform: translateY(8px); } }
-/* Leave room for the lights above and keep long greetings between the two skylines. */
-.home[data-season] .over { min-height: 0; padding: max(64px, clamp(80px, 11.5vh, 156px) + var(--place, 0vh)) 32px 44px; }
-.home[data-season] .hero[data-filled][style*='--rest'] .over { padding-top: 14px; padding-bottom: 28px; }
-.home[data-season] .over > h1 > span { margin-right: 0; margin-top: 6px; font-size: 18px; line-height: 26px; font-weight: 500; letter-spacing: .01em; color: #254966; }
-.home[data-season] .over > h1 > span:lang(zh) { letter-spacing: .16em; padding-left: .16em; font-weight: 600; }
-.home[data-season] .over > h1 > span:lang(ja) { font-size: clamp(16px, 3cqw - 2px, 18px); font-weight: 600; }
-:global([data-theme='dark']) .home[data-season] .over > h1 > span { color: #f4f6f9; }
-@container chat-home (max-width: 610px) {
-  .home[data-season] .over:has(> h1:not(:lang(zh))) { padding-bottom: min(16cqw, 88px); }
+/* The heading, mode switch and writing surface share a centre line. The examples
+   and gallery below it have room for larger artwork. */
+.body { flex: 1; min-height: 0; overflow: hidden auto; --page-bar: 1; scrollbar-width: none; position: relative; container: chat-home / inline-size; }
+.home {
+  composes: bounds from './Home.module.css';
+  --col: calc(min(1200px, var(--feed-width)) * var(--wide, 1));
+  --corner: var(--round, 24px);
+  /* going from the place to write to the canvas and back: the switch and the stage move as one */
+  --swap: .4s cubic-bezier(.32, .72, 0, 1);
+  position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100%;
+  padding: calc(clamp(54px, 8.4vh, 84px) + var(--place, 0px)) 0 clamp(28px, 4.5vh, 60px);
 }
+/* nothing under the place to write: it stands a little over the middle */
+.home[data-bare] { justify-content: center; padding-bottom: clamp(96px, 18vh, 200px); }
+.home:lang(ko) { word-break: keep-all; }
+.home:lang(ja) { word-break: auto-phrase; }
+/* beside its title and its tabs what is behind it is pressed (NewYear) */
+.hero { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 24px; margin-bottom: 36px; pointer-events: none; }
+.hero > * { pointer-events: auto; }
+.hero h1 {
+  margin: 0; max-width: 90%; color: var(--text); text-align: center; text-wrap: balance; font-size: calc(clamp(26px, 2.5cqw, 30px) * var(--title, 1));
+  font-family: var(--said, inherit); font-weight: var(--said-weight, 500); line-height: 1.32; letter-spacing: calc(-.02em + var(--letter, 0em)); text-shadow: var(--lift);
+}
+.hero h1:is(:lang(zh), :lang(ja)) { margin-right: -.42em; letter-spacing: calc(.012em + var(--letter, 0em)); }
+/* one's own words end as they like */
+.hero:not([data-top='question']) h1 { margin-right: 0; }
+.hero[data-font='serif'] { --said: ui-serif, 'New York', Georgia, 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', SimSun, 'Hiragino Mincho ProN', 'Yu Mincho', AppleMyungjo, serif; }
+.hero[data-font='kai'] { --said: 'Bradley Hand', 'Segoe Print', 'Ink Free', cursive; }
+.hero[data-font='kai']:is(:lang(zh)) { --said: 'Kaiti SC', STKaiti, KaiTi, 'Songti SC', serif; }
+.hero[data-font='kai']:is(:lang(ja)) { --said: 'YuKyokasho Yoko', 'UD Digi Kyokasho N-R', 'Hiragino Mincho ProN', 'Yu Mincho', serif; }
+.hero[data-font='kai']:is(:lang(ko)) { --said: GungSeo, Gungsuh, AppleMyungjo, Batang, serif; }
+.hero[data-weight='light'] { --said-weight: 300; } .hero[data-weight='bold'] { --said-weight: 600; }
+.clock { display: grid; justify-items: center; gap: 4px; color: var(--text); font-family: var(--said, inherit); text-shadow: var(--lift); }
+.clock b { font-size: calc(72px * var(--title, 1)); font-weight: var(--said-weight, 500); font-variant-numeric: tabular-nums; line-height: 1.04; letter-spacing: calc(-.03em + var(--letter, 0em)); }
+.hero[data-weight='light'] .clock b { font-weight: 200; }
+.clock span { font-size: 15px; font-weight: 500; line-height: 22px; }
+.modes {
+  position: relative; display: flex; width: min(320px, 68cqw); height: 40px; padding: 2px; border-radius: 24px;
+  background: color-mix(in srgb, var(--text) 12%, var(--bg-panel));
+}
+[data-tone='dark'] .modes { background: #404040; }
+/* over a wall the groove is glass */
+[data-walled] .modes { background: color-mix(in srgb, var(--on) 18%, transparent); backdrop-filter: blur(20px) saturate(1.5); }
+.modes::before {
+  content: ''; position: absolute; inset: 2px auto 2px 2px; width: calc(50% - 2px); border-radius: inherit; pointer-events: none;
+  background: radial-gradient(ellipse 43% 95% at 67% 58%, var(--pill, #a8edf9), transparent), radial-gradient(ellipse 36% 80% at 26% 53%, var(--pill-by, #ffe4ce), transparent), #f6fafb;
+  box-shadow: 0 1px 5px rgb(0 30 45 / .12);
+  transition: transform var(--swap);
+}
+.modes[data-mode='canvas']::before { transform: translateX(100%); }
+.modes button {
+  display: inline-flex; align-items: center; justify-content: center; flex: 1; min-width: 0;
+  position: relative; border-radius: inherit; color: var(--on); font-size: 13px; font-weight: 500; transition: color .2s;
+}
+.modes button:hover { color: var(--text); }
+.modes button[aria-selected='true'] { color: #10272f; font-weight: 600; }
+.modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.stage { position: relative; }
+/* What is written fades over the canvas's first card, which is as wide as the composer until it draws in (CanvasStart): the
+   surface seems the same one all along. The one away is unseen once that is over. */
+.writing { transition: opacity .18s ease-out .1s; }
+.writing[data-away] { opacity: 0; visibility: hidden; transition: opacity .16s ease-out, visibility 0s .16s; }
+.canvas[data-away] { visibility: hidden; transition: visibility 0s .3s; }
+.canvas, .say { margin-inline: auto; width: min(var(--col), var(--feed-width)); }
+.canvas { position: absolute; inset: 0; }
+.say { position: relative; z-index: 1; container: composer / inline-size; }
+.say [data-home-composer] {
+  --chat-composer-bg: var(--sheet); --border: var(--sheet-line);
+  position: relative; background: var(--sheet); border-radius: var(--corner); box-shadow: var(--sheet-shade);
+  transition: border-color .16s ease;
+}
+/* what is seen through it, on a layer of its own: what opens from the composer is placed by the window, not by it */
+.say[data-glass]:not([data-glass='solid']) [data-home-composer]::before { content: ''; position: absolute; z-index: -1; inset: -1px; border-radius: inherit; backdrop-filter: var(--sheet-glass); pointer-events: none; }
+.say[data-glass]:not([data-glass='solid']) [data-home-composer] { isolation: isolate; }
+.say [data-home-composer]:focus-within { --border: color-mix(in srgb, var(--sheet-line) 93%, var(--on)); }
+.body[data-over] .say [data-home-composer] { outline: 2px solid var(--accent); outline-offset: 3px; }
+.say [data-home-layout] {
+  display: grid; align-items: center; padding: 20px 16px 16px 24px; gap: 16px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'words words' 'options actions';
+}
+.say [data-home-input] { grid-area: words; min-width: 0; padding-bottom: var(--tall, 0px); }
+.say [data-home-input] [aria-placeholder] + div { color: color-mix(in srgb, var(--on) 42%, transparent); }
+/* on glass it is a little more of it, as what is behind comes through */
+.say[data-glass]:not([data-glass='solid']) [data-home-input] [aria-placeholder] + div > div { color: color-mix(in srgb, var(--on) 64%, transparent); }
+.say [data-home-input] kbd {
+  display: inline-grid; place-content: center; vertical-align: top; width: 24px; height: 24px; margin: 0 3px;
+  background: color-mix(in srgb, var(--on) 4%, transparent); color: color-mix(in srgb, var(--on) 62%, transparent);
+  border: 1px solid color-mix(in srgb, var(--on) 6%, transparent); border-radius: 6px; font: inherit; line-height: 1;
+}
+.say [data-home-options], .say [data-home-actions] {
+  display: flex; align-items: center; color: var(--on); gap: 4px; min-width: 0; white-space: nowrap;
+}
+.say [data-home-options] { grid-area: options; margin-left: -8px; }
+.say [data-home-actions] { grid-area: actions; gap: 8px; }
+.say :is([data-home-options] button, [data-home-agent], [data-home-mic], [data-home-mic-cancel]) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; position: relative;
+  flex: none; height: 32px; margin: 0; padding: 0 9px; border: 0; border-radius: 9px;
+  color: inherit; background: none; font-size: 13px; font-weight: 500; line-height: 18px;
+  transition: background .14s, color .14s;
+}
+.say :is([data-home-options] button, [data-home-agent], [data-home-mic], [data-home-mic-cancel]):is(:hover,[aria-expanded=true]) {
+  background: color-mix(in srgb, var(--on) 8%, transparent);
+}
+.say :is([data-composer-add], [data-home-mic-cancel]) { width: 32px; padding: 0; }
+.say [data-composer-add] svg { width: 18px; height: 18px; stroke-width: 2; }
+.say [data-home-agent] { max-width: 230px; color: var(--on2); }
+.say [data-home-agent] > span { overflow: hidden; text-overflow: ellipsis; }
+.say [data-home-agent] > .lucide { opacity: .7; }
+.say [data-home-mic] { min-width: 32px; }
+.say [data-home-mic][data-state='recording'] { background: #e9444422; color: var(--err); }
+.say [data-home-send] { width: 32px; height: 32px; }
+.say [data-home-send]:not(:disabled) { background: var(--send, #a4eff4); color: #10272f; }
+.say [data-home-send]:disabled { opacity: 1; background: color-mix(in srgb, var(--on) 13%, transparent); color: color-mix(in srgb, var(--on) 30%, transparent); }
+.say [data-home-send] svg { stroke-width: 2.5; }
+.say button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* the app's composer (apps/desktop chat HomeComposer): a line with round ends, or a card once there is more to it. What it
-   is made of, and all that stands on the page beside it, is Home.module.css's (--sheet) */
-/* a layer of its own: the drawer comes out from under the place to write (Tray), and is still over this, to be pressed */
-.say { position: relative; z-index: 0; width: var(--col); }
-.say [data-home-composer] { --chat-composer-bg: var(--sheet); --border: var(--sheet-line); border-radius: var(--corner, 28px); box-shadow: var(--sheet-shade); transition: border-radius .26s ease, border-color .16s ease; backdrop-filter: var(--sheet-glass); }
-.say [data-home-composer][data-slim] { border-radius: calc(var(--corner, 28px) + 4px); }
-.home[data-season] .say [data-home-composer] { border-radius: max(4px, calc(var(--corner, 28px) - 6px)); }
-.say [data-home-composer]:focus-within { --border: color-mix(in srgb, var(--sheet-line) 40%, var(--border-strong)); }
-.body[data-over] .say [data-home-composer], [data-carrying='say'] .say [data-home-composer] { outline: 2.5px solid var(--accent); outline-offset: 3px; }
-.say :is([data-composer-add], [data-home-assets]) { width: 36px; height: 36px; margin: 0; border-radius: 50%; }
-.say :is([data-composer-add], [data-home-assets]) > svg { width: 20px; height: 20px; stroke-width: 1.7; }
+@media (max-height: 780px) {
+  .home { padding-top: calc(40px + var(--place, 0px)); }
+  .hero { gap: 15px; margin-bottom: 22px; }
+  .hero h1 { font-size: calc(26px * var(--title, 1)); }
+}
+@container chat-home (max-width: 640px) {
+  .hero h1 { font-size: calc(23px * var(--title, 1)); }
+  .home { --corner: min(18px, var(--round, 24px)); }
+  .hero { gap: 16px; margin-bottom: 24px; }
+}
+@container composer (max-width: 770px) {
+  .say [data-home-layout] { padding: 14px 14px 12px 18px; }
+}
+@container composer (max-width: 510px) {
+  .say [data-home-options] button span { display: none; }
+  .say [data-home-options] { gap: 0; }
+  .say [data-home-actions] { gap: 4px; }
+  .say [data-home-agent] { max-width: 150px; }
+}
+@container composer (max-width: 346px) {
+  .say [data-home-layout] { grid-template-areas: 'words words' 'options options' 'actions actions'; row-gap: 4px; }
+  .say [data-home-actions] { justify-self: end; }
+}
 
 /* the files one brings, on a line over the words: a picture is a square, what has none is its name beside its mark, all as
    high as each other; of many, the rest wait behind their number */
@@ -89,11 +181,7 @@
 
 .failed { margin: 0; padding: 5px 16px; border-radius: 17px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--border), 0 8px 20px -10px rgb(0 0 0 / .3); color: var(--err); font-size: 13px; line-height: 20px; }
 
-@container chat-home (max-width: 700px) {
-  .over > h1 > span { font-size: 27px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .thumb[data-drawing], .over > h1 > span { animation: none; }
-  .say [data-home-composer] { transition: none; }
+  .thumb[data-drawing] { animation: none; }
+  .modes::before, .modes button, .writing, .writing[data-away], .canvas[data-away], .say [data-home-composer] { transition: none; }
 }

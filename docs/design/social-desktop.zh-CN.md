@@ -16,6 +16,28 @@
 
 13 个渠道都支持独立账号备注、手工交接、登记结果、手录指标、单作品报表和跨账号 CSV 模板。试用渠道的控件、账号权限、地区、语言和登录限制会影响实际可用性。未登录验证的新站点不能算作已在原站跑通。
 
+### 添加账号和更新资料
+
+只有主动添加或更新资料时，内置窗口才会尝试识别当前账号。登录后先预览头像和昵称，点击「完成添加」或「保存资料」后才写入本机。未能识别时可以手动选取，新账号也可以用自动编号直接添加。备注独立保留。同名账号仍使用各自的登录窗口，网页显示的名字不用于合并账号。
+
+| 登录后的页面 | 用什么核对当前账号 |
+| --- | --- |
+| [抖音创作者首页](https://creator.douyin.com/creator-micro/home) | 同一张个人卡里的关注、粉丝和抖音号标识，只读取这张卡的昵称和头像。 |
+| [小红书创作服务平台](https://creator.xiaohongshu.com/new/home) | 顶栏和首页个人卡都显示时，昵称须一致。优先用个人卡里较大的头像。 |
+| [哔哩哔哩创作中心](https://member.bilibili.com/platform/home) | 顶栏只有头像。沿官方入口在当前窗口打开[我的空间](https://space.bilibili.com/)，核对顶栏账号链接和本人编辑入口。归属不符或打开超时，返回创作中心。 |
+| [视频号助手](https://channels.weixin.qq.com/) | 视频号资料卡与侧栏身份一致时优先用大头像，忽略运营者和切换列表。 |
+| [快手创作者服务平台](https://cp.kuaishou.com/) | 使用当前创作者的顶栏资料。切换角色、账号受限或首页资料不一致时停止。 |
+| [TikTok](https://www.tiktok.com/)、[Pinterest](https://www.pinterest.com/) | 只看导航栏中的本人主页入口。缺少昵称时可以用该入口的用户名。 |
+| [Instagram](https://www.instagram.com/)、[Threads](https://www.threads.com/) | 使用本人导航入口的用户名和头像。个人主页的地址也要和该入口一致。 |
+| [Facebook](https://business.facebook.com/) | 核对当前选中的主页和主页链接，不使用管理员个人身份。 |
+| [X](https://x.com/) | 核对账号切换按钮与本人主页入口，用户名冲突时停止。 |
+| [LinkedIn](https://www.linkedin.com/) | 使用本人资料卡，核对头像、姓名链接及导航中的个人身份。 |
+| [YouTube](https://studio.youtube.com/) | 配置[官方授权](social-account-oauth.zh-CN.md)后读取本人频道。没有授权时，可用频道或工作室链接预览公开名称和头像，或暂时只添加编号。 |
+
+X 和 TikTok 配置了官方授权时也优先使用授权返回的候选资料。公开链接和网页预览都不会产生授权标识。网页未显示昵称时，部分平台会显示可核对的 @用户名。头像无法安全裁剪时则保留平台图标。
+
+前三个平台的资料位置曾在浏览器里核对。其余平台的适配依据是公开资料和隔离测试页，未逐站用测试账号完成线上登录。OpenFilm 端用[隔离测试页](../../apps/desktop/bench/fixtures/creator-profiles.mjs)及[国内](../../apps/desktop/bench/fixtures/creator-profiles-cn.mjs)、[Meta](../../apps/desktop/bench/fixtures/creator-profiles-meta.mjs)、[其他平台](../../apps/desktop/bench/fixtures/creator-profiles-global.mjs)样例验证自动预览、头像裁剪、确认保存和失败回退。未将个人浏览器的登录信息导入桌面端。页面改版后可运行 `node --test apps/desktop/src/creator-*.test.mjs` 和 `node --test --test-name-pattern='automatic profile previews' apps/desktop/bench/social.test.mjs` 回归，并在新页面重新核对显示位置。
+
 ### 一次录入与分发
 
 - 全选、国内、海外和常用组合会重新选择仍可编辑的目标。同站多个账号分开列出。已锁定的任务保持原样。常用组合按本机 OpenFilm 身份保存，需本人点击使用。

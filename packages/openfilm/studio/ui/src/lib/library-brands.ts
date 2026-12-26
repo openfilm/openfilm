@@ -7,7 +7,7 @@
 import * as React from 'react';
 import { api } from '@/api';
 import { gatherInks, wayOf, type BrandLook, type BrandPart, type Ink, type Letters, type Mark } from '../../../../src/brand-pages.mjs';
-import type { RoleVoice } from './library-roles';
+import type { ReadyMade, RoleVoice } from './library-roles';
 import { lookAtMark, type Seen } from './look-at-mark';
 import { kept } from './sidebar-state';
 
@@ -21,11 +21,15 @@ export interface Brand extends BrandLook {
   /** an opening or an ending of the person's own, in place of the one drawn */
   films?: { opening?: string; ending?: string };
   voice?: RoleVoice; music?: BrandMusic; created: number;
+  /** the ready-made one it was added from */
+  of?: string;
+  /** a ready-made one, not one's own yet */
+  ready?: ReadyMade;
 }
 export interface Brands { list: readonly Brand[]; /** the one new films wear */ worn: string | null }
 
 /** Where a file of it is read. */
-export const brandFile = (brand: Pick<Brand, 'id'>, file: string): string => `/api/library/brands/${brand.id}/files/${file}`;
+export const brandFile = (brand: Pick<Brand, 'id'>, file: string): string => (file.startsWith('/') ? file : `/api/library/brands/${brand.id}/files/${file}`);
 export const markUrl = (brand: Brand): string | undefined => (brand.mark ? brandFile(brand, brand.mark.file) : undefined);
 
 let brands: Brands | null = null;
@@ -115,7 +119,8 @@ async function look(brand: Brand, found?: Found): Promise<Brand> {
   return one(ask(`/${brand.id}`, { method: 'PATCH', body: { ...(seen ? { seen: markSeen(brand.mark!.file, seen) } : {}), ...(inks ? { inks } : {}) } }));
 }
 
-export type NewBrand = { site: string } | { name: string; path?: string };
+/** `item`: its logo in the Community's library. */
+export type NewBrand = { site: string } | { name: string; path?: string; item?: string; line?: string; inks?: readonly Ink[]; title?: Letters; text?: Letters; of?: string };
 /** Put in a film: the files that were not there. */
 export interface BrandPut { files: Record<string, string>; fresh: string[] }
 
@@ -130,6 +135,8 @@ export const brandActions = {
     return ready;
   },
   change: (id: string, change: BrandChange): Promise<Brand> => one(ask(`/${id}`, { method: 'PATCH', body: change })),
+  /** Its logo where what is shared is read from (`saved/…`); `picture`: one drawn of it, where its own is a drawing or there is none. */
+  toShare: (id: string, picture?: string) => ask<{ path: string }>(`/${id}/share`, { method: 'POST', body: picture ? { picture } : {} }).then(({ path }) => path),
   /** Another logo, or an opening or ending of the person's own, from a file of this computer. */
   async file(id: string, of: 'mark' | 'opening' | 'ending', path: string): Promise<Brand> {
     const { brand } = await ask<{ brand: Brand }>(`/${id}/file`, { method: 'POST', body: { of, path } });

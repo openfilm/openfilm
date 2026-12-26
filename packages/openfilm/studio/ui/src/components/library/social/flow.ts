@@ -8,7 +8,7 @@ export type Group = 'every' | 'domestic' | 'global' | 'clear' | 'reuse';
 
 export function selectTargets(draft: Draft, group: Group, favorites: readonly string[] = []) {
   return { ...draft, targets: draft.targets.map(item => {
-    if (item.status !== 'draft') return item;
+    if (item.removed || item.status !== 'draft') return item;
     const selected = group === 'reuse' ? favorites.includes(item.account.id) :
       group === 'global' ? overseas.includes(item.account.platform) :
       group === 'domestic' ? !overseas.includes(item.account.platform) : group === 'every';
@@ -18,7 +18,7 @@ export function selectTargets(draft: Draft, group: Group, favorites: readonly st
 
 export function eligible(target: Target, draft: Draft, mode: Mode) {
   const { platform } = target.account;
-  if (!target.selected || !supportsCreator(platform)) return false;
+  if (target.removed || !target.selected || !supportsCreator(platform)) return false;
   if (mode === 'prepare') return target.status === 'draft' && reviewable(copyFor(draft, target));
   return platform !== 'youtube' && (target.status === 'submitted' || target.status === 'live') && !!linkedPostId(platform, target.link);
 }

@@ -24,7 +24,7 @@ test('a slide plays its whole time, what was played before a pause counted once'
 test('the banner turns on its own clock, never when an animation ends', () => {
   /* a system set to reduce motion ends every animation at once (globals.css): turning on the ring's end turned the
      banner at every frame */
-  const hero = readFileSync(new URL('../components/library/CommunityHome.tsx', import.meta.url), 'utf8');
+  const hero = readFileSync(new URL('../components/chat-home/ActivityDeck.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(hero, /onAnimationEnd/);
-  assert.match(hero, /slideClock\(\)/);
+  assert.match(hero, /window\.setInterval\(/);
 });

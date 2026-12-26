@@ -78,7 +78,7 @@ export function ArchivedChats({ projectId, onLeave }: { projectId: string; onLea
     }
   };
 
-  const all = chats?.sessions.filter(session => !session.draftOnly) ?? [];
+  const all = chats?.sessions ?? [];
   const counts = { chats: all.filter(s => !s.archived).length, archived: all.filter(s => s.archived).length };
   const needle = query.trim().toLocaleLowerCase();
   const titleOf = (s: (typeof all)[number]) => s.title || t('desktopNavigation.newChat');

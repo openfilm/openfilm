@@ -15,7 +15,7 @@ import { CloneVoiceDialog } from '../library/CloneVoiceDialog';
 import { VoiceBox } from './audio';
 import { useDesk } from './desk';
 import { Blank, Frame, Section } from './Frame';
-import { OwnOf, useStarredOf } from './Own';
+import { useStarredOf } from './Own';
 import page from './page.module.css';
 import { partCell, partChips, showPart, useParted } from './parted';
 import css from './tiles.module.css';
@@ -76,7 +76,7 @@ export function VoicePage() {
     <Frame at={`voice:${part}:${speaks}`} title={t('libraryKinds.voice')} say={t('libraryKinds.voiceSay')} order={part === 'mine' ? [...ownOnes, ...starred] : [...(part ? [] : ownOnes), ...parted.order]}
       chips={partChips(t('libraryPage.everything'), t('libraryPage.mine'), [...who, ...shelves])} chip={part} onChip={(id) => showPart('voice', id)}
       tools={part === 'mine' || languages.length < 2 ? undefined : <Spoken languages={languages} now={speaks} />}>
-      {part === 'mine' ? <>{ownRow}{starred.length ? <OwnOf starred={starred} starredDrawn={<div className={css.boxes}>{starred.map((thing) => <VoiceBox key={thing.key} thing={thing} small={voiceWords(thing.voice, lang, t)} />)}</div>} /> : null}</>
+      {part === 'mine' ? <>{ownRow}{starred.length ? <div className={css.boxes}>{starred.map((thing) => <VoiceBox key={thing.key} thing={thing} small={voiceWords(thing.voice, lang, t)} />)}</div> : null}</>
         : !voices ? <Waiting as="rows" />
         : <>
           {part ? null : <><Section name={t('libraryPage.mine')} />{ownRow}</>}

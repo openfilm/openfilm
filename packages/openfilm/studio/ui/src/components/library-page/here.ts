@@ -10,6 +10,11 @@ export type FileKind = 'video' | 'image' | 'audio' | 'other';
 export const KIND_ASKED: Readonly<Record<FileKind, Condition>> = { video: 'video', image: 'photo', audio: 'audio', other: 'doc' };
 
 export interface Here {
+  /** what the place is called, and how it is called something else */
+  title?: string | undefined;
+  onTitle?: ((name: string) => void) | undefined;
+  /** the folder it is, by its path: what the person wrote of it is told */
+  folder?: string | undefined;
   /** all there is in the place, and what of it is shown */
   all: readonly OwnFile[];
   shown: readonly OwnFile[];

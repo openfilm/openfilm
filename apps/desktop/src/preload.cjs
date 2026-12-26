@@ -213,6 +213,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   pickFiles: (options) => ipcRenderer.invoke('desktop:pick-files', options ?? null),
   social: {
     bilibili: invoke('desktop:social:bilibili'),
+    identity: invoke('desktop:social:identity'),
     load: invoke('desktop:social:load'),
     save: (owner, key, previous, json) => ipcRenderer.invoke('desktop:social:save', { owner, key, previous, json }),
     open: invoke('desktop:social:open'),
@@ -383,14 +384,8 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     previewFolder: (path, words) => ipcRenderer.invoke('desktop:skills:preview', { folder: typeof path === 'string' ? path : null, words }),
     commit: (id, covers) => ipcRenderer.invoke('desktop:skills:commit', { id, covers }),
     discard: (id) => ipcRenderer.invoke('desktop:skills:discard', { id }),
+    elsewhere: () => ipcRenderer.invoke('desktop:skills:elsewhere'),
     reveal: () => ipcRenderer.invoke('desktop:skills:reveal'),
-  },
-  /* The desktop-only proxy for importing projects and skills. */
-  repositoryProxy: {
-    get: () => ipcRenderer.invoke('desktop:repository-proxy:get'),
-    set: invoke('desktop:repository-proxy:set'),
-    test: invoke('desktop:repository-proxy:test'),
-    onChange: on('desktop:repository-proxy:changed'),
   },
   /* the app's own preferences (Settings → Developer) */
   prefs: {
@@ -426,6 +421,21 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     takeOver: (id, held = true) => ipcRenderer.invoke('desktop:browser:take-over', { id, held: held !== false }),
     /* an agent drives a tab of this page's project: the Browser workbench is to be shown ({ projectId }) */
     onShow: on('desktop:browser:show'),
+  },
+  /* the websites of the Library, on the Library's own page (library-sites.mjs): `place`, where in the page it goes (null:
+     something lies over it); `away`, gone on to another page of the app */
+  sites: {
+    open: (address, behind = false) => ipcRenderer.invoke('desktop:sites:open', { address: String(address), behind: behind === true }),
+    go: (text) => ipcRenderer.invoke('desktop:sites:go', String(text)),
+    state: () => ipcRenderer.invoke('desktop:sites:state'),
+    onState: on('desktop:sites'),
+    onAddress: on('desktop:sites:address'),
+    act: (what, id) => ipcRenderer.invoke('desktop:sites:do', { what: String(what), id: id ?? null }),
+    marks: (addresses) => ipcRenderer.invoke('desktop:sites:marks', addresses),
+    onMarks: on('desktop:sites:marks'),
+    place: (bounds) => ipcRenderer.invoke('desktop:sites:place', bounds ?? null),
+    away: () => ipcRenderer.invoke('desktop:sites:away'),
+    about: (address) => ipcRenderer.invoke('desktop:sites:about', String(address)),
   },
   /* something kept of a page in the app's browser: the Library has more in it; these files of it are to be shown */
   library: { onChanged: on('desktop:library:changed'), onShow: on('desktop:library:show'), onFollow: on('desktop:library:follow') },

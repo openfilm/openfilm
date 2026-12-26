@@ -28,6 +28,14 @@ test('a few pictures keep the height asked, and their room at the right', () => 
   assert.deepEqual(row!.widths.map(Math.round), [338, 190]);
 });
 
+test('in a row that is not full a panorama is as wide as the others may be, and lower', () => {
+  const [row] = wallRows([2 / 3, 3.2], 1160, 190, 8, 1.6);
+  assert.equal(row!.height, 190);
+  assert.deepEqual(row!.widths.map(Math.round), [127, 304]);
+  /* a full row is filled out as ever */
+  assert.ok(near(wallRows([3.2, 3.2], 1160, 190, 8, 1.6)[0]!.widths.reduce((a, b) => a + b, 8), 1160));
+});
+
 test('one picture wider than the page is as wide as it, and nothing is lost', () => {
   const rows = wallRows([3.2, 1, 1], 400, 190);
   assert.deepEqual(rows.map((row) => [row.from, row.to]), [[0, 1], [1, 3]]);
@@ -48,10 +56,10 @@ test('a shape is kept within reason; not known, it is a film\'s', () => {
   assert.equal(shapeOf(4000, 100), 3.2);
   assert.equal(shapeOf(100, 4000), 0.42);
   assert.equal(shapeOf(undefined, 10), 16 / 9);
-  assert.equal(rowHeight(1160), 193);
-  assert.equal(rowHeight(500), 120);
-  assert.equal(rowHeight(3000), 224);
-  assert.equal(rowHeight(1160, 1.5), 290);
+  /* a wider window has more pictures, not larger ones */
+  assert.equal(rowHeight(500), 138);
+  assert.equal(rowHeight(3000), 138);
+  assert.equal(rowHeight(1160, 1.5), 207);
   assert.equal(rowHeight(350, 1, true), 88);
   assert.equal(rowHeight(200, 1, true), 64);
 });

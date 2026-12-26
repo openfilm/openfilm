@@ -13,7 +13,7 @@ import {
   Star, Strikethrough, Underline,
 } from 'lucide-react';
 
-import { useLanguage, useLibraryIndex, type useT } from 'openfilm/studio/react';
+import { useLanguage, useLibraryIndex, useOwnFilter, type useT } from 'openfilm/studio/react';
 import {
   ADJUST_KEYS, adjustOf, backdropBlurCss, backdropBlurOf, BLEND_MODES, cropCss, cropForRatio, cropOf, cropRatio,
   declarations, FADE_DEFAULT, filterNamed, filterParts, FINISH_KEYS, finishOf, framingCss, framingOf, gradeFilter, gradeOf, INNER_SHADOW_DEFAULT,
@@ -1002,7 +1002,8 @@ export function FilterSection({ look, t, id = 'filter' }: { look: Look; t: T; id
   const lang = useLanguage();
   const index = useLibraryIndex();
   const now = look.common((read) => gradeOf(read('filter')));
-  const item = now && now !== MIXED ? filterNamed(now.id, index?.items ?? []) : null;
+  const own = useOwnFilter(now && now !== MIXED ? now.id : undefined);
+  const item = now && now !== MIXED ? filterNamed(now.id, index?.items ?? []) ?? own : null;
   if (!item?.grade || !now || now === MIXED) return null;
   const grade = item.grade;
   const edit = (apply: FieldApply): LookEdit => (read) => {

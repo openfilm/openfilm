@@ -1,6 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, ChevronRight, Folder, LibraryBig, X } from 'lucide-react';
+import { ArrowUp, ChevronRight, Folder, X } from 'lucide-react';
+import { LibraryIcon } from './LibraryIcon';
 import { useT } from '@/i18n';
 import styles from './ProjectsView.module.css';
 
@@ -38,7 +39,7 @@ export function ResourceDestinationDialog({ mode, folders, onBrowse, onChoose, o
       <div><strong>{t(mode === 'copy' ? 'resourceCenter.copyTo' : 'resourceCenter.linkTo')}</strong><button type="button" ref={close} className={styles.iconButton} aria-label={t('project.close')} onClick={onClose}><X size={16} /></button></div>
       <nav className={styles.destinationPath} aria-label={t('resourceCenter.destination')}>
         <button type="button" className={styles.iconButton} disabled={!at} aria-label={t('projects.folderUp')} onClick={() => setAt(at.split('/').slice(0, -1).join('/'))}><ArrowUp size={14} /></button>
-        <button type="button" onClick={() => setAt('')}><LibraryBig size={15} strokeWidth={1.75} />{t('saved.title')}</button>
+        <button type="button" onClick={() => setAt('')}><LibraryIcon size={15} />{t('saved.title')}</button>
         {crumbs.map((name, index) => <React.Fragment key={index}><ChevronRight size={11} /><button type="button" onClick={() => setAt(crumbs.slice(0, index + 1).join('/'))}>{name}</button></React.Fragment>)}
       </nav>
       <div className={styles.destinationFolders}>

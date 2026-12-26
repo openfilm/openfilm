@@ -9,12 +9,12 @@ export class Audition {
   private then = 0;
   private cursor = 0;
   private blend = [0, 0, 1];
-  private looping = false;
+  /** Told when it starts and stops. */
+  changed: () => void = () => {};
   get playing() { return !!this.tracks.length; }
   get time() {
     if (!this.playing || !this.context) return this.cursor;
-    const elapsed = Math.max(0, this.context.currentTime - this.then);
-    return this.looping ? elapsed % this.buffers[0].duration : Math.min(this.buffers[0].duration, elapsed);
+    return Math.min(this.buffers[0].duration, Math.max(0, this.context.currentTime - this.then));
   }
   prepare() {
     this.context ??= new AudioContext({ sampleRate: rate });
@@ -44,12 +44,6 @@ export class Audition {
       level.gain.setTargetAtTime(this.blend[i], t, .006);
     });
   }
-  loop(on: boolean) {
-    if (on === this.looping) return;
-    const current = this.time;
-    this.looping = on;
-    if (this.playing) this.seek(current);
-  }
   play() {
     if (this.playing || !this.buffers.length) return;
     this.prepare();
@@ -61,15 +55,16 @@ export class Audition {
       const source = context.createBufferSource();
       const level = context.createGain();
       source.buffer = buffer;
-      source.loop = this.looping;
       level.gain.value = this.blend[i];
       source.connect(level).connect(context.destination);
       source.start(when, this.cursor);
       return { source, level };
     });
     this.tracks[0].source.onended = () => this.pause();
+    this.changed();
   }
   pause() {
+    if (!this.playing) return;
     this.cursor = this.time;
     for (const { source, level } of this.tracks) {
       source.onended = null;
@@ -78,14 +73,10 @@ export class Audition {
       level.disconnect();
     }
     this.tracks = [];
-  }
-  seek(t: number) {
-    const playing = this.playing;
-    this.pause();
-    this.cursor = t;
-    if (playing) this.play();
+    this.changed();
   }
   dispose() {
+    this.changed = () => {};
     this.pause();
     this.buffers = [];
     if (this.context) void this.context.close();

@@ -14,7 +14,7 @@ import type { Vtt } from '../lib/caption-edits.ts';
 import { takeOut, usesOf, type TurnOf } from '../lib/film-hand.ts';
 import { filmNow, type FilmNow } from '../lib/film-now.ts';
 import type { ClipSpan, MediaFacts } from '../lib/film-shape.ts';
-import { ofTrial, Trying, type TryingHost } from '../lib/film-trying.ts';
+import { ofTrial, Trying, type FileInHand, type TryingHost } from '../lib/film-trying.ts';
 import { triedPlace, type TriedPlace } from '../lib/tried-place.ts';
 import { libraryItemOfFile } from '../lib/library-clip.ts';
 import type { Film, Op } from '../lib/records.ts';
@@ -45,10 +45,9 @@ export interface HandBench {
   /** the step `undo` takes back: the same thing for as long as it is that one */
   last: () => unknown;
   frame: (ms: number, width: number) => string | null;
-  /** a picture looked at by itself: where, and by whom it is shown (the overlay `Tried` draws it, when nobody does), the
-      part of it marked there */
+  /** a file looked at by itself: by whom it is shown (`bare` says it, when nobody does), the part of it marked there */
   view?: {
-    of: (where: HandWhere) => boolean; show?: ((thing: HandThing | null) => void) | undefined;
+    show?: ((thing: HandThing | null) => void) | undefined;
     part?: ((thing: HandThing) => { inMs: number; outMs: number } | null) | undefined;
   } | undefined;
   went?: ((ids: string[], where: HandWhere) => void) | undefined;
@@ -57,8 +56,8 @@ export interface HandBench {
 export interface FilmHandHere {
   hand: FilmHand;
   trying: Trying;
-  /** A picture looked at by itself that nobody shows: `Tried` draws it in the film's place. */
-  bare: HandThing | null;
+  /** A file looked at by itself that nobody shows: for the workbench to draw in the film's place (`SourcePreview`). */
+  bare: FileInHand | null;
   /** What the person carries over from the Library, for the picture to take (`Tried`). */
   carried: HandCarried | null;
   /** Where what is tried would lie on the timeline (lib/tried-place), for a workbench that has one. */
@@ -113,7 +112,7 @@ export function useFilmHand(bench: HandBench): FilmHandHere {
   }, []);
 
   /* its shots and what of the Library it uses: the same lists until the film, or what the Library knows, is another */
-  const lists = React.useRef<{ now: FilmNow | null; index: LibraryIndex | null; shots: FilmHand['shots']; uses: FilmHand['uses'] } | null>(null);
+  const lists = React.useRef<{ now: FilmNow | null; index: LibraryIndex | null; shots: FilmHand['shots']; uses: FilmHand['uses']; srcs: FilmHand['srcs'] } | null>(null);
   const listed = React.useCallback(() => {
     const value = now();
     const had = lists.current;
@@ -122,6 +121,7 @@ export function useFilmHand(bench: HandBench): FilmHandHere {
       now: value, index: indexRef.current,
       shots: (value?.shots ?? []).map(({ id, n, startMs, endMs }) => ({ id, n, from: startMs, to: endMs })),
       uses: value ? usesOf(value, libraryItemOfFile, turnIn(indexRef.current)) : [],
+      srcs: [...new Set((value?.film.tracks ?? []).flatMap((track) => track.clips.flatMap((clip) => (clip.src ? [clip.src] : []))))],
     };
     lists.current = made;
     return made;
@@ -154,7 +154,7 @@ export function useFilmHand(bench: HandBench): FilmHandHere {
       measure: (file) => measure(file, projectId),
       edit: (ops, captions, kind) => at.current.edit(ops, captions, kind),
       view: {
-        of: (where) => at.current.view?.of(where) ?? false, show: (thing) => at.current.view?.show?.(thing),
+        show: (thing) => at.current.view?.show?.(thing),
         part: (thing) => at.current.view?.part?.(thing) ?? null,
       },
       went: (ids, where) => at.current.went?.(ids, where),
@@ -192,6 +192,7 @@ export function useFilmHand(bench: HandBench): FilmHandHere {
     get lengthMs() { return now()?.lengthMs ?? 0; },
     get shots() { return listed().shots; },
     get uses() { return listed().uses; },
+    get srcs() { return listed().srcs; },
     get captions() { return (film?.tracks ?? []).reduce((n, track) => n + (track.captions ? vttOf(track.captions.src)?.cues.length ?? 0 : 0), 0); },
     tried: thing, where, busy, placed, playing: plays,
     tryOut: (next) => trying.tryOut(next),
@@ -205,14 +206,15 @@ export function useFilmHand(bench: HandBench): FilmHandHere {
       return 'error' in edit ? edit.error : at.current.edit(edit.ops, [], 'out');
     },
     show: (ms) => { at.current.pause(); at.current.seek(ms); },
-    toggle: () => { if (at.current.playing()) at.current.pause(); else at.current.play(); },
+    /* a still is looked at: the film is played, and that is what is seen again */
+    toggle: () => { if (trying.bare) trying.letGo(); if (at.current.playing()) at.current.pause(); else at.current.play(); },
     frame: (ms, width) => at.current.frame(ms, width),
     undo: () => at.current.undo(),
     last: () => at.current.last(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [projectId, film, spans, media, vttOf, index, plays, thing, where, busy, placed, trying, now, listed, said]);
 
-  const bare = trying.bare && !bench.view?.show ? thing : null;
+  const bare = trying.bare && !bench.view?.show && thing?.of === 'file' ? thing : null;
   const place = React.useCallback(() => triedPlace(now(), trying), [now, trying]);
   return React.useMemo(() => ({ hand, trying, bare, carried, place, told, captionsRead }), [hand, trying, bare, carried, place, told, captionsRead]);
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawsHere, heldAs, heldKind, holdFolder, keepNew, placed, type HeldFile } from './held-files.ts';
+import { addModeOf, drawsHere, heldAs, heldKind, holdFolder, keepNew, placed, type HeldFile } from './held-files.ts';
 
 test('a file is what its ending says, else what the system says', () => {
   assert.equal(heldKind('IMG_1.HEIC'), 'image');
@@ -9,6 +9,10 @@ test('a file is what its ending says, else what the system says', () => {
   assert.equal(heldKind('pasted', 'image/png'), 'image');
   assert.equal(heldKind('brief.pdf', 'application/pdf'), 'file');
   assert.equal(heldKind('README'), 'file');
+});
+
+test('of those picked with +, a picture comes as a file and the rest by their address', () => {
+  assert.deepEqual(['a.png', 'a.HEIC', 'a.mp4', 'a.wav', 'a.pdf', 'a.zip'].map((name) => addModeOf(heldKind(name))), ['copy', 'copy', 'link', 'link', 'link', 'link']);
 });
 
 test('a page draws the pictures it can itself, and Studio the rest: a HEIC photo, a TIFF', () => {

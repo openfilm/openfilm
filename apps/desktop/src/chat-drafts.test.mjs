@@ -30,12 +30,12 @@ test('switching and quitting immediately keeps the latest text, quotes and pill 
   assert.deepEqual(snapshot, expected);
   snapshot.drafts[0].data.references[0].target.kind = 'other';
   assert.deepEqual(store.read('project'), expected);
-  assert.deepEqual(store.list('project'), { last: 'existing', ids: ['new', 'existing'] });
-  for (let i = 0; i < 20; i++) assert.deepEqual(store.list('other' + i), { last: null, ids: [] });
+  assert.equal(store.current('project'), 'existing');
+  for (let i = 0; i < 20; i++) assert.equal(store.current('other' + i), null);
   assert.deepEqual(readdirSync(dir), []);
   assert.equal(store.flush(), true);
   const restart = createChatDrafts(dir);
-  assert.deepEqual(restart.list('project'), { last: 'existing', ids: ['new', 'existing'] });
+  assert.equal(restart.current('project'), 'existing');
   assert.deepEqual(restart.read('project'), expected);
   restart.select('project', 'blank');
   restart.flush();

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { navigationSessions } from './session-navigation.mjs';
+import { hasMessages, navigationSessions } from './session-navigation.mjs';
 
-test('without drafts the sidebar lists conversations with history, pinned first then the latest', () => {
+test('the sidebar lists conversations with history, pinned first then the latest', () => {
   const sessions = [
     { id: 'new', title: '', updatedAt: '2026-11-23T10:00:00Z', turns: 0 },
     { id: 'old', title: 'Cut the intro', updatedAt: '2026-11-20T10:00:00Z', turns: 3 },
@@ -16,36 +16,18 @@ test('without drafts the sidebar lists conversations with history, pinned first 
   assert.deepEqual(listed.sessions.filter(s => !s.archived).map(s => s.id), ['pinned', 'late', 'old', 'kept']);
 });
 
-test('unsent drafts use real IDs once each and expose no text, even after switching away or restarting', () => {
+test('a conversation nothing was sent in is on no list, whatever is being written in it', () => {
   const sessions = [
     { id: 'new', title: 'Private prompt', turns: 0 },
-    { id: 'blank', title: '', turns: 0 },
     { id: 'existing', title: 'Intro', pinned: true, turns: 1 },
   ];
-  const drafts = Object.freeze(['new', 'restored', 'new', '']);
-  for (const current of ['new', 'existing', null]) {
-    const listed = navigationSessions(sessions, current, {}, drafts);
-    assert.equal(listed.current, current);
-    assert.deepEqual(listed.sessions, [
-      { id: 'new', title: '', hasDraft: true, draftOnly: true },
-      { id: 'restored', title: '', hasDraft: true, draftOnly: true },
-      { id: 'existing', title: 'Intro', pinned: true, updatedAt: '' },
-    ]);
+  for (const current of ['new', 'unsaved', 'existing', null]) {
+    assert.deepEqual(navigationSessions(sessions, current), {
+      current, sessions: [{ id: 'existing', title: 'Intro', pinned: true, updatedAt: '' }],
+    });
   }
-  assert.deepEqual(navigationSessions(sessions, 'new', {}, []).sessions.map(s => s.id), ['existing']);
-});
-
-test('drafts on conversations with history retain their activity, order, and normal controls', () => {
-  const sessions = [
-    { id: 'sent', title: 'Intro', turns: 1, unread: true, updatedAt: '2026-11-28' },
-    { id: 'pinned', title: 'Notes', turns: 4, pinned: true },
-    { id: 'old', title: 'Old cut', turns: 2, archived: true },
-  ];
-  const live = { sent: 'waiting' };
-  const normal = navigationSessions(sessions, 'sent', live);
-  const marked = navigationSessions(sessions, 'sent', live, ['sent', 'old', 'pinned']);
-  assert.deepEqual(marked.sessions, normal.sessions.map(session => ({ ...session, hasDraft: true })));
-  assert.deepEqual(navigationSessions(sessions, 'sent', live, []), normal);
+  assert.deepEqual(sessions.map(hasMessages), [false, true]);
+  assert.equal(hasMessages({ id: 'older' }), true, 'an older record counts no turns');
 });
 
 test('an archived conversation stays on the list, marked, so the sidebar can show it under Archived and put it back', () => {

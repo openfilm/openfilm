@@ -1,13 +1,17 @@
 import * as React from 'react';
-import { Check, ChevronDown, ChevronRight, FileText, LockKeyhole, RotateCcw, Sparkles, UsersRound } from 'lucide-react';
+import { Check, Plus, ChevronDown, ChevronRight, FileText, LockKeyhole, RotateCcw, Sparkles, UsersRound } from 'lucide-react';
 import { selectTargets, type Group } from './flow';
+import { accountWords } from '@/i18n/social-accounts';
+import { socialWords } from '@/i18n/social';
+import { AccountPicker, type SaveAccounts } from './AccountPicker';
+import { Toast, useToast } from '../../Toast';
 import { Channel } from './Channel';
 import { useOwner } from './store';
 import { flowWords } from '@/i18n/social-flow';
 import { useLanguage } from '@/i18n';
 import { composeWords } from '@/i18n/social-compose';
 import { studioHost } from '@/lib/host';
-import { copyFor, overseas, platformLabel, type Copy, type Draft, type Target } from './model';
+import { copyFor, isSavedAccount, type Account, overseas, platformLabel, type Copy, type Draft, type Target } from './model';
 import { changeCopy, changeTarget, followCommon } from './compose';
 import { VideoVersions } from './VideoVersions';
 import { frameOf, videoFor, videoKey } from './versions';
@@ -19,15 +23,27 @@ interface ComposerProps {
   draft: Draft;
   onChange: (draft: Draft) => void;
   onReview: () => void;
+  accounts: Account[];
+  onSaveAccounts: SaveAccounts;
   onAccounts: () => void;
   initialTarget?: string;
   renderVideo: (account?: Target) => React.ReactNode;
 }
 
-export function Composer({ draft, onChange, onReview, onAccounts, initialTarget, renderVideo }: ComposerProps) {
+export function Composer({ draft, onChange, onReview, onAccounts, accounts, onSaveAccounts, initialTarget, renderVideo }: ComposerProps) {
   const lang = useLanguage();
   const w = composeWords[lang];
   const f = flowWords(lang);
+  const labels = accountWords(lang);
+  const toast = useToast();
+  const [adding, setAdding] = React.useState(false);
+  const saved = draft.targets.filter(t => isSavedAccount(t.account) && !t.removed);
+  const areas = lang === 'zh-CN' ? [false, true] : [true, false];
+  const sections = [
+    ...(saved.length ? [{ title: socialWords(lang)('accounts'), items: saved, world: undefined }] : []),
+    ...areas.map(world => ({ title: f(world ? 'global' : 'domestic'), world,
+      items: draft.targets.filter(t => !isSavedAccount(t.account) && overseas.includes(t.account.platform) === world) })),
+  ];
   const prefs = 'openfilm.studio.channels.' + useOwner();
   const [favorites, setFavorites] = React.useState<string[]>(() => {
     try {
@@ -37,7 +53,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget,
     return [];
   });
   const groups = (['every', 'domestic', 'global', 'reuse', 'clear'] as const).filter(group =>
-    group !== 'reuse' || draft.targets.some(item => favorites.includes(item.account.id) && item.status === 'draft'));
+    group !== 'reuse' || draft.targets.some(item => !item.removed && favorites.includes(item.account.id) && item.status === 'draft'));
   const selected = draft.targets.filter(t => t.selected && t.status === 'draft').map(t => t.account.id);
   const remembered = selected.length > 0 && selected.length === favorites.length && selected.every(id => favorites.includes(id));
   const saveGroup = () => {
@@ -48,7 +64,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget,
   const [editing, setEditing] = React.useState(initialTarget);
   const [expanded, setExpanded] = React.useState(true);
   const [making, setMaking] = React.useState<'text' | 'image' | null>(null);
-  const target = draft.targets.find((item) => item.account.id === editing);
+  const target = draft.targets.find((item) => !item.removed && item.account.id === editing);
   const id = target?.account.id;
   const locked = target && target.status !== 'draft';
   const recorded = draft.targets.some(item => item.status !== 'draft');
@@ -72,7 +88,8 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget,
       const selected = next.targets.filter(item => item.selected && item.status === 'draft');
       const world = selected.length && selected.every(t => overseas.includes(t.account.platform)) ? true :
         selected.length && selected.every(t => !overseas.includes(t.account.platform)) ? false : lang !== 'zh-CN';
-      const first = list.querySelector<HTMLElement>('[data-world="' + world + '"]');
+      const first = list.querySelector<HTMLElement>('[data-chosen="true"]') ??
+        list.querySelector<HTMLElement>('[data-world="' + world + '"]');
       if (first) list.scrollTop += first.getBoundingClientRect().top - list.getBoundingClientRect().top;
     }
     if (target && !locked) { setEditing(undefined); setMaking(null); }
@@ -89,7 +106,13 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget,
   );
 
   return <>
+    {adding && <AccountPicker accounts={accounts} useNow onSave={onSaveAccounts} onClose={notice => {
+      setAdding(false);
+      if (notice) { toast.show(notice); channels.current?.scrollTo(0, 0); }
+    }} />}
+    <Toast toast={toast.current} />
     {renderVideo(target)}
+    {draft.targets.some(t => t.removed) && <p role="status">{labels('removed')}</p>}
     <div className={styles.composer} data-social-compose="">
       <div className={styles.layout}>
         <nav className={styles.side} aria-label={w.destinations}>
@@ -106,10 +129,13 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget,
             <button type="button" aria-pressed={!target} className={styles.shared} onClick={() => edit()} data-social-common="">
               <FileText size={15} aria-hidden />{w.common}<ChevronRight size={14} aria-hidden />
             </button>
+            <button className={styles.manage} type="button" data-social-add="" onClick={() => setAdding(true)}>
+              <Plus size={15} />{labels('select')}</button>
             <div ref={channels} className={styles.channelList}>
-            {(lang === 'zh-CN' ? [false, true] : [true, false]).map(world => <React.Fragment key={String(world)}>
-            <div className={styles.groupTitle} data-world={world}>{f(world ? 'global' : 'domestic')}</div>
-            {draft.targets.filter(item => overseas.includes(item.account.platform) === world).map((item) => {
+            {sections.map(({ title, items, world }) => <React.Fragment key={String(world)}>
+            {world === areas[0] && <div className={styles.hint}><b>{labels('quick')}</b><p>{labels('quickHint')}</p></div>}
+            <div className={styles.groupTitle} data-world={world}>{title}</div>
+            {items.map((item) => {
               const frozen = item.status !== 'draft';
               const account = item.account;
               const custom = item.video || item.placement || Object.keys(item.overrides).length > 0;

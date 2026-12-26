@@ -7,12 +7,14 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, CornerDownLeft, FolderOpen, Loader2, Play, Square, X } from 'lucide-react';
+import { hasMessages, navigationSessions } from '../../src/session-navigation.mjs';
+import { ArrowDown, ChevronLeft, CornerDownLeft, FolderOpen, Loader2, Play, Square, SquareSlash, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { translate, useT } from '@/i18n';
 import { ChatBoundary } from '@/components/ChatBoundary';
-import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
+import type { ConversationWords, OwnSkill, ToolsTyped } from 'openfilm/studio-ui/lib/conversation-tools.ts';
+import { LibraryIcon } from 'openfilm/studio-ui/components/LibraryIcon.tsx';
+import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import { ChatSelectionQuote } from '@/components/ChatSelectionQuote';
 import { chatReferencesText, toChatQuoteItems, withChatReferences, type ChatQuoteDraftItem, type ChatQuoteItem, type TurnChatQuotes } from '@/lib/chat-quotes';
@@ -90,7 +92,7 @@ import { conversationAgent, conversationAgentOverrides, conversationPrefs, conve
 import { AGENT_DEFINITIONS, isAgentId } from '../../src/agent-definitions.mjs';
 import { agentMark } from '@/components/AgentIcons';
 import type { TranscriptItem } from '@/lib/agent-transcript';
-import type { AddMode, HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
+import type { HostAsks, HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
 import { app, type FfmpegState, type FirstMessage, type Project, type Reference, type ReferenceSelection } from './app-bridge';
 import { handToChat } from 'openfilm/studio-ui/lib/chat-hand.ts';
 import { plainReference } from 'openfilm/studio-ui/lib/references.ts';
@@ -104,6 +106,7 @@ import { escStopper } from './lib/esc-stop';
 import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
 import { useRoleMentions } from './lib/role-mentions';
 import { useLibraryMentions } from './lib/library-mentions';
+import { parts as given } from './lib/parts';
 import { namedSkill, useSkillNames } from './lib/skill-names';
 import { useComposerDrafts, useDraftBook } from './lib/use-composer-drafts';
 import type { DraftBook } from './lib/composer-drafts';
@@ -484,12 +487,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
      are open, the drawer above meeting it */
   const composerBlockRef = React.useRef<HTMLDivElement>(null);
+  /* the way back to the conversation, over the middle of the assets only: beside it they run on down to the composer */
+  const backRowRef = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const block = composerBlockRef.current;
     if (!block) return undefined;
     const tell = () => {
       const height = Math.ceil(block.getBoundingClientRect().height);
-      app.setComposerHeight(height, height);
+      const back = Math.floor(backRowRef.current?.getBoundingClientRect().height ?? 0);
+      /* it stands on the assets themselves, nothing shading it: the panel's color begins under it */
+      block.style.setProperty('--back-row', `${back}px`);
+      app.setComposerHeight(height, height - back);
     };
     tell();
     const seen = new ResizeObserver(tell);
@@ -517,14 +525,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const pendingDrops = React.useRef(new Set<symbol>());
   /* a file of the message being written, opened to look at */
   const [openedFile, setOpenedFile] = React.useState<AttachmentPreviewItem | null>(null);
-  const attachFolder = async (mode: AddMode) => {
+  const attachFolder = async () => {
     const conversation = shownSession.current;
     const path = await app.pickFolder?.({ title: t('project.addFolder') });
     if (!path || shownSession.current !== conversation || !composerRef.current) return;
-    const added = composerFiles.addPaths([path], { error: t('project.referenceFailed') }, mode);
+    const added = composerFiles.addPaths([path], { error: t('project.referenceFailed') }, 'link');
     composerRef.current.insertReferences(added.map(attachmentPill));
   };
-  const search = () => { composerRef.current?.focus(); composerRef.current?.insertText('@'); };
   const [dropping, setDropping] = React.useState(false);
   /** files of the project pointed at with @ (their pills turn back into their paths when sent) */
   const [fileRefs, setFileRefs] = React.useState<PromptReference[]>(initial?.files ?? []);
@@ -539,7 +546,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const resumeWaiting = Boolean(asset && resumeRequests.current.has(asset.id));
   const stopping = (active || resumeWaiting) && !followUpFilled;
   /** skills named with the Skills button or `/`, and those this message can name (lib/skill-names) */
-  const { listing: skillListing, reload: reloadSkills, words: skillWords, pill: skillPill, pills: skillRefs, setPills: setSkillRefs, nameable: nameableSkills, menu: skillMenu } = useSkillNames(project.path, agent, initial?.skills.map(namedSkill));
+  const { listing: skillListing, reload: reloadSkills, words: skillWords, pill: skillPill, pills: skillRefs, setPills: setSkillRefs, nameable: nameableSkills, items: skillItems } = useSkillNames(project.path, agent, initial?.skills.map(namedSkill));
   const composing = React.useMemo(() => ({
     text: followUp, quotes: quoteDrafts, references: followUpRefs, studio: studioRefs, files: fileRefs, skills: skillRefs,
   }), [followUp, quoteDrafts, followUpRefs, studioRefs, fileRefs, skillRefs]);
@@ -549,8 +556,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     [studioRefs, fileRefs, skillRefs, composerFiles.files],
   );
   /** files brought in (dropped, pasted, picked with +): pills where they were let go, or at the caret */
-  const attachFiles = (files: File[], point?: { x: number; y: number }, mode?: AddMode) => {
-    const added = composerFiles.add(files, mode);
+  const attachFiles = (files: File[], point?: { x: number; y: number }, picked = false) => {
+    const added = composerFiles.add(files, picked);
     if (added.length) composerRef.current?.insertReferences(added.map(attachmentPill), point);
   };
   const attachmentOf = React.useCallback(
@@ -615,6 +622,20 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       composerRef.current?.focus();
     });
   }, [skillPill]);
+  /* the tools (Studio's components/chat-home/ConversationTools): the button under what is written and a `/` in
+     it open the same card; the agent's own skills and this project's are in it too */
+  const toolsTyped = React.useRef<ToolsTyped>(null);
+  const toolAsks = React.useMemo<HostAsks>(() => ({ on: (ask) => toolsTyped.current?.on(ask), key: (key) => toolsTyped.current?.key(key) ?? false, own: () => {} }), []);
+  const attachHere = React.useRef(attachFiles);
+  attachHere.current = attachFiles;
+  const toolWords = React.useMemo<ConversationWords>(() => ({
+    focus: () => composerRef.current?.focus(),
+    write: (text) => { composerRef.current?.insertText(text); composerRef.current?.focus(); },
+    take: () => composerRef.current?.takeAsk(),
+    attach: (files) => { attachHere.current(files); },
+  }), []);
+  const toolsOwn = React.useMemo<OwnSkill[]>(() => nameableSkills.flatMap((skill): OwnSkill[] => (!('source' in skill) ? [{ name: skill.name, description: skill.description }]
+    : skill.source === 'project' ? [{ name: skill.name, description: skill.description, title: skillWords(skill.name, skill.description).title, ours: true }] : [])), [nameableSkills, skillWords]);
   /* a skill picked in Studio's skills: named in the message; Try now there: in a new conversation */
   const newConversation = React.useRef<() => void>(() => {});
   React.useEffect(() => app.onUseSkill?.((skill) => {
@@ -632,7 +653,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   }, [reloadSkills, skillListing, t]);
   /* the people, things and places kept for every film, by name */
   const roleMentions = useRoleMentions({ take: takeStudioRefs });
-  const librarySearch = useLibraryMentions(skillMenu, takeStudioRefs, file => composerFiles.addPaths([file.path]).map(attachmentPill));
+  const librarySearch = useLibraryMentions(skillItems, takeStudioRefs, file => composerFiles.addPaths([file.path]).map(attachmentPill));
   const mentionProviders = React.useMemo<MentionProvider[]>(() => {
     const picked = selection?.refs ?? [];
     const range = selection ? selectionRange(selection) : null;
@@ -744,18 +765,18 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const partsOfTurn = React.useRef(new Map<string, string[]>());
 
   /* A reference from Studio or the conversation becomes a pill where the cursor is. */
-  const insertReference = React.useCallback((pill: PromptReference) => {
+  const insertReference = React.useCallback((pill: PromptReference, instead?: string) => {
     const conversation = shownSession.current;
     requestAnimationFrame(() => {
       const editor = composerRef.current;
       if (!editor || shownSession.current !== conversation) return;
-      editor.insertReference(pill);
+      if (instead) editor.replaceReference(instead, pill); else editor.insertReference(pill);
       editor.focus();
     });
   }, []);
-  const addStudioReference = React.useCallback((ref: Reference) => {
+  const addStudioReference = React.useCallback((ref: Reference, instead?: Reference) => {
     const [pill] = takeStudioRefs([ref]);
-    insertReference(pill!);
+    insertReference(pill!, instead && refPill(undefined, instead).id);
   }, [takeStudioRefs, insertReference]);
   React.useEffect(() => app.onRefer(addStudioReference), [addStudioReference]);
 
@@ -1446,10 +1467,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (at !== opLog.length - 1) { setFollowUpError(t('undo.notLast')); return; }
     onUndo?.(entry);
   }, [undoFromTab, opLog, sessionId, onUndo, t]);
-  /* An empty conversation stays out of history. Its first draft gives it a local sidebar entry. */
-  const createSession = () => {
-    switchSession(newSession().id);
+  /* A project has one new conversation, on no list until its first message is sent. What was being written in it is
+     kept, and New conversation goes back to it. */
+  const newConversationId = () => {
+    const sent = new Set(loadSessions(projectKey).filter(hasMessages).map((s) => s.id));
+    return [...drafts.rows.keys()].filter((id) => !sent.has(id)).at(-1) ?? newSession().id;
   };
+  const createSession = () => switchSession(newConversationId());
   const onNewSession = (): boolean => {
     if (shownSession.current !== sessionId || (blank && !running.has(sessionId))) {
       composerRef.current?.focus();
@@ -1490,8 +1514,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const deleting = app.chat.deleteSession(projectKey, id);
     dropChatTurns(projectKey, id);
     updateSessions(projectKey, (list) => list.filter((s) => s.id !== id));
-    if (shownSession.current === id) createSession();
     drafts.remove(id);
+    if (shownSession.current === id) createSession();
     void deleting.then(
       (done) => { if (!done.ok) setFollowUpError(t('projectMenu.deleteKept')); },
       () => setFollowUpError(t('projectMenu.deleteKept')),
@@ -1520,14 +1544,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const live: Record<string, 'running' | 'waiting'> = {};
     for (const id of running) live[id] = waiting.has(id) ? 'waiting' : 'running';
     if (spendAsk && running.has(sessionId)) live[sessionId] = 'waiting';
-    app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId, live, [...drafts.rows.keys()]) });
-  }, [project.id, shownSessions, sessionId, running, waiting, spendAsk, followUpFilled, drafts.rows]);
+    app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId, live) });
+  }, [project.id, shownSessions, sessionId, running, waiting, spendAsk]);
   React.useEffect(() => () => app.publishConversations(null), []);
   const selectFromNavigation = React.useRef<(id: string | null, message?: FirstMessage) => void>(() => {});
   selectFromNavigation.current = (id, message) => {
     if (id === null && message) {
       // A message sent from Home must never replace or submit a restored draft.
-      createSession();
+      switchSession(newSession().id);
       setFirstMessage({ id: shownSession.current, message });
     } else if (id === null) onNewSession();
     else if (drafts.rows.has(id) || shownSessions.some(session => session.id === id)) onSelectSession(id);
@@ -1673,11 +1697,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           viewport={thread.viewport}
           items={quoteDrafts}
           onChange={setQuoteDrafts}
-          onSend={submitWithQuotes}
+          onSend={(drafts) => {
+            const sent = submitWithQuotes(drafts);
+            if (!sent) setFollowUpError((said) => said ?? t('chatQuote.sendBlocked'));
+            return sent;
+          }}
           onFocusComposer={() => composerRef.current?.focus()}
         />
         <div className={studioStart ? 'flex flex-wrap items-end justify-between gap-2 px-3 py-3' : 'flex items-end gap-1.5 px-2 py-2.5'}>
-          <AddMenu placement={studioStart ? 'auto' : 'top'} onReference={search} onFiles={(files, mode) => attachFiles(files, undefined, mode)} {...(app.pickFolder ? { onFolder: attachFolder } : {})} />
+          <AddMenu placement={studioStart ? 'auto' : 'top'} onFiles={(files, picked) => attachFiles(files, undefined, picked)} {...(app.pickFolder ? { onFolder: attachFolder } : {})} />
           <div className={studioStart ? 'order-first min-w-0 basis-full px-0.5' : 'min-w-0 flex-1'}>
             <PromptEditor
               ref={composerRef}
@@ -1699,6 +1727,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
               pillState={pillState}
               pillOpens={opensPill}
               showsDropCaret={showsDropCaret}
+              asks={toolAsks}
               mentions={{ providers: mentionProviders, label: t('mention.menu'), onMention: async () => { librarySearch.load(); await Promise.all([loadMentionFiles(), roleMentions.load()]); } }}
             />
           </div>
@@ -1722,9 +1751,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
               what was added (skills and connectors from Add, at the start of the line) */}
           {/* the Library beside this film: what is picked there is tried on it at once, put in, or taken into what is
               written here; the sidebar's row opens the whole of it, where everything the person keeps is looked after */}
-          <Tooltip label={t(assetsOpen ? 'project.assetsClose' : 'project.assetsNote')}>
-            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool openfilm-library-tool">
-              <AssetsIcon /><span>{t('project.assets')}</span>
+          {given.ConversationTools && <given.ConversationTools typed={toolsTyped} own={toolsOwn} onOwn={pickSkill} control={toolWords} button={(props) => (
+            <Tooltip label={t('project.tools')}>
+              <button {...props} type="button" aria-label={t('project.tools')} data-composer-tools="" className="openfilm-composer-tool">
+                <SquareSlash size={16} aria-hidden />
+              </button>
+            </Tooltip>
+          )} />}
+          <Tooltip label={t('project.assets')}>
+            <button type="button" aria-label={t('project.assets')} aria-pressed={assetsOpen}
+              onClick={() => app.setAssetsOpen(!assetsOpen)} className="openfilm-composer-tool openfilm-library-tool">
+              <LibraryIcon />
             </button>
           </Tooltip>
         </>}
@@ -1838,6 +1875,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
 
               {/* Measure the whole footer so the drawer keeps its controls clear of the return action and composer. */}
               <div ref={composerBlockRef} className={`relative flex shrink-0 flex-col px-4 pb-1.5 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[var(--chat-column)] ${studioStart ? 'mb-auto' : ''} ${assetsOverlay ? 'bg-[linear-gradient(to_bottom,transparent_var(--back-row,0px),var(--bg-panel)_var(--back-row,0px))]' : ''}`}>
+                {assetsOverlay ? (
+                  <div ref={backRowRef} className="flex justify-center pb-2 pt-1">
+                    <button type="button" className="pointer-events-auto openfilm-chat-pill" data-back-to-chat=""
+                      onClick={() => { app.setAssetsOpen(false); composerRef.current?.focus(); }}>
+                      <ChevronLeft size={15} aria-hidden />{t('project.backToChat')}
+                    </button>
+                  </div>
+                ) : null}
                 <div className="flex flex-col gap-2" data-composer-cards="">
                   {/* what is said apart from the conversation, each a notice on the composer (NoticeCard): Studio's
                       own trouble, the asks waiting on the person, then this conversation's */}

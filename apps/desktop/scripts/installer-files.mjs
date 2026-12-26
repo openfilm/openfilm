@@ -3,7 +3,7 @@
  * the installation folder where it is. A program file the lists miss would stay behind after every update and
  * uninstall, so the release reads the lists here and compares them with the app it packaged.
  */
-import { readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -129,4 +129,17 @@ export function countPackageFiles(dir) {
 export function writePackageRecord(dir, count = countPackageFiles(dir)) {
   writeFileSync(join(dir, ...PACKAGE_RECORD.split('\\')), `${count}\r\n`);
   return count;
+}
+
+/**
+ * Puts Electron's shader compiler beside the headless browser of a packaged app (`dir`, electron-builder's
+ * win-unpacked), which Playwright's download lacks: with it an export runs the models that cut people out on the
+ * graphics chip, as the app's own window does (packages/openfilm/src/browser.mjs dawnSwitches).
+ * @param {string} dir
+ */
+export function addShaderCompiler(dir) {
+  const browsers = join(dir, 'resources', 'runtime', 'ms-playwright');
+  const shell = readdirSync(browsers).find((name) => name.startsWith('chromium_headless_shell-'));
+  if (!shell) throw new Error(`no headless browser in ${browsers}`);
+  copyFileSync(join(dir, 'dxcompiler.dll'), join(browsers, shell, 'chrome-headless-shell-win64', 'dxcompiler.dll'));
 }

@@ -1,7 +1,8 @@
 /**
  * A large window with a side: Settings, Features. One frame, so every such window reads the same: its size
  * (dialog-chrome), the side on the left (264 px, the panel color in dark mode) with its search
- * and its places, the page on the right (the raised color) with Close in its corner. It is put on the
+ * and its places, the page on the right (the raised color) with Close in its corner. `compact`: Settings' own size, no
+ * wider than its rows read well at, its title staying at the top as the page goes under it. It is put on the
  * document's body, over the app's chat as well as Studio. Esc pressed in it is its own, before Studio's keys under it
  * (a menu open in it, a card over it or a field takes it first): `onEscape` (a page going back), else it closes; Tab
  * stays in it.
@@ -9,7 +10,11 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X } from 'lucide-react';
-import { LARGE_DIALOG, LARGE_DIALOG_SIDE } from './dialog-chrome';
+import { COMPACT_DIALOG, COMPACT_DIALOG_SIDE, LARGE_DIALOG, LARGE_DIALOG_SIDE } from './dialog-chrome';
+
+/** Whether the window around is the compact one: its search, places and page drawn to its size, Settings' controls light. */
+const Compact = React.createContext(false);
+export const useCompactDialog = () => React.useContext(Compact);
 
 /* The large windows open, the top one last, each with what its Esc does. */
 const opened: Array<{ element: () => HTMLElement | null; escape: () => void }> = [];
@@ -34,7 +39,7 @@ if (typeof window !== 'undefined') {
   }, true);
 }
 
-export function LargeDialog({ label, labelledBy, onClose, onEscape, side, children, closeLabel, focusFirst, embedded = false, noClose = false, rise = false }: {
+export function LargeDialog({ label, labelledBy, onClose, onEscape, side, children, closeLabel, focusFirst, embedded = false, noClose = false, rise = false, compact = false }: {
   /** what the window is called, when no heading in it names it (`labelledBy`) */
   label?: string;
   labelledBy?: string;
@@ -56,6 +61,8 @@ export function LargeDialog({ label, labelledBy, onClose, onEscape, side, childr
   noClose?: boolean;
   /** it rises as it opens, as the export center does */
   rise?: boolean;
+  /** Settings' size */
+  compact?: boolean;
 }) {
   const dialog = React.useRef<HTMLDivElement>(null);
   const latest = React.useRef({ onClose, onEscape });
@@ -101,7 +108,7 @@ export function LargeDialog({ label, labelledBy, onClose, onEscape, side, childr
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const nav = side ? <nav aria-label={label} className={`${LARGE_DIALOG_SIDE} overflow-y-auto px-3 pb-4 pt-3`}>{side}</nav> : null;
+  const nav = side ? <nav aria-label={label} className={`${compact ? COMPACT_DIALOG_SIDE : LARGE_DIALOG_SIDE} quiet-scroll overflow-y-auto px-3 pb-4 pt-3`}>{side}</nav> : null;
   if (embedded) return (
     <div ref={dialog} role="region" tabIndex={-1} {...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': label })}
       onKeyDown={escape} className="flex min-h-0 min-w-0 flex-1 bg-[var(--dialog-main)] outline-none">
@@ -110,23 +117,25 @@ export function LargeDialog({ label, labelledBy, onClose, onEscape, side, childr
     </div>
   );
   return createPortal(
+    <Compact.Provider value={compact}>
     <div className="fixed inset-0 z-[10050] grid place-items-center bg-[var(--dialog-shade)] p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       {/* Esc pressed in the window is its own, before Studio's keys under it (a picked clip let go, a toast) */}
       <div ref={dialog} role="dialog" aria-modal="true" tabIndex={-1} {...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': label })}
-        onKeyDown={escape} className={`${LARGE_DIALOG} outline-none`}
+        onKeyDown={escape} className={`${compact ? COMPACT_DIALOG : LARGE_DIALOG} outline-none`}
         style={rise ? { animation: 'openfilm-rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
         {nav}
         <div className="relative flex min-w-0 flex-1 flex-col">
           {noClose ? null : (
             <button type="button" onClick={onClose} aria-label={closeLabel}
-              className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-[8px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-              <X size={19} strokeWidth={1.75} />
+              className={`absolute z-10 flex items-center ${compact ? 'right-3.5 top-3.5 h-8 w-8' : 'right-4 top-4 h-9 w-9'} justify-center rounded-[8px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]`}>
+              <X size={compact ? 17 : 19} strokeWidth={1.75} />
             </button>
           )}
           {children}
         </div>
       </div>
-    </div>,
+    </div>
+    </Compact.Provider>,
     document.body,
   );
 }
@@ -134,11 +143,14 @@ export function LargeDialog({ label, labelledBy, onClose, onEscape, side, childr
 /** The side's search, at its top. */
 export const LargeDialogSearch = React.forwardRef<HTMLInputElement, { value: string; onChange: (value: string) => void; placeholder: string }>(
   function LargeDialogSearch({ value, onChange, placeholder }, ref) {
+    const compact = useCompactDialog();
     return (
-      <label className="mb-3 flex h-10 shrink-0 items-center gap-2.5 rounded-[9px] border border-[var(--border)] px-3 text-[var(--text-muted)] transition focus-within:border-[var(--text-muted)]">
-        <Search size={17} strokeWidth={1.75} className="shrink-0" aria-hidden />
+      <label className={`flex shrink-0 items-center text-[var(--text-muted)] transition ${compact
+        ? 'mb-1 h-8 gap-2.5 rounded-[8px] bg-[var(--bg-field)] px-2.5 focus-within:bg-[var(--bg-pressed)]'
+        : 'mb-3 h-10 gap-2.5 rounded-[9px] border border-[var(--border)] px-3 focus-within:border-[var(--text-muted)]'}`}>
+        <Search size={compact ? 15 : 17} strokeWidth={1.75} className="shrink-0" aria-hidden />
         <input ref={ref} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder}
-          className="min-w-0 flex-1 bg-transparent text-[15px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]" />
+          className={`min-w-0 flex-1 bg-transparent ${compact ? 'text-[13px]' : 'text-[15px]'} text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]`} />
       </label>
     );
   },
@@ -158,10 +170,11 @@ export function LargeDialogGroup({ title, children }: { title?: React.ReactNode;
 export function LargeDialogPlace({ icon, active, onClick, children, end, inset }: {
   icon: React.ReactNode; active: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; children: React.ReactNode; end?: React.ReactNode; inset?: boolean;
 }) {
+  const compact = useCompactDialog();
   return (
     <button type="button" aria-current={active ? 'page' : undefined} onClick={onClick}
-      className={`flex min-w-0 items-center gap-3 rounded-[8px] pr-2.5 text-left transition ${inset ? 'h-9 pl-9 text-[14.5px]' : 'h-10 pl-2.5 text-[15px]'} ${
-        active ? 'bg-[var(--bg-pressed)] text-[var(--text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
+      className={`flex min-w-0 items-center gap-3 ${compact ? 'rounded-[7px]' : 'rounded-[8px]'} pr-2.5 text-left transition ${compact ? 'h-[30px] !gap-2.5 pl-2.5 text-[13px]' : inset ? 'h-9 pl-9 text-[14.5px]' : 'h-10 pl-2.5 text-[15px]'} ${
+        active ? `${compact ? 'bg-[var(--bg-field)]' : 'bg-[var(--bg-pressed)]'} text-[var(--text)]` : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
       }`}>
       <span className={`shrink-0 ${active ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{icon}</span>
       <span className="min-w-0 flex-1 truncate">{children}</span>
@@ -170,8 +183,24 @@ export function LargeDialogPlace({ icon, active, onClick, children, end, inset }
   );
 }
 
-/** The page's column: in the middle of the room the window gives, its title over it. */
-export function LargeDialogPage({ title, titleId, children, pageKey }: { title?: React.ReactNode; titleId?: string; children: React.ReactNode; pageKey?: string }) {
+/** The page's column: in the middle of the room the window gives, its title over it. `untitled`: a compact window's page that begins with a head of its own, its title then only said. */
+export function LargeDialogPage({ title, titleId, untitled = false, children, pageKey }: { title?: React.ReactNode; titleId?: string; untitled?: boolean; children: React.ReactNode; pageKey?: string }) {
+  const compact = useCompactDialog();
+  const [scrolled, setScrolled] = React.useState(false);
+  React.useEffect(() => setScrolled(false), [pageKey]);
+  if (compact) return (
+    <>
+      {/* beside the page, never over it: the account's frame does not take a press on a button something covers */}
+      <div className={`flex ${untitled ? 'h-[50px]' : 'h-[62px]'} shrink-0 items-center border-b pl-11 pr-14 transition-colors`} style={{ borderColor: scrolled ? 'var(--settings-line)' : 'transparent' }}>
+        <div className="mx-auto w-full max-w-[680px] pr-6">
+          {title ? <h2 id={titleId} className={untitled ? 'sr-only' : 'text-[17px] font-medium tracking-[-0.01em] text-[var(--text)]'}>{title}</h2> : null}
+        </div>
+      </div>
+      <div key={pageKey} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 2)} className={`quiet-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-11 pb-14 ${untitled ? '' : 'pt-4'} [scrollbar-gutter:stable]`}>
+        <div className="mx-auto w-full max-w-[680px]">{children}</div>
+      </div>
+    </>
+  );
   return (
     <div key={pageKey} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-10 pb-12 pt-9">
       <div className="mx-auto w-full max-w-[920px]">

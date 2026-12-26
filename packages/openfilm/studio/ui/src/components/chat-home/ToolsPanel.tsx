@@ -1,308 +1,332 @@
 /**
- * All the tools there are (skills, voices, plugins, the services one has), on a panel over Chat's home, as the Library
- * names them in its Tools; and what one comes back to besides: a folder, an address, words one says often. By what they
- * are, at the side, or searched all at once; first of all those that people like.
- *
- * Its button uses one: it goes into what is being written, where it is then seen, the panel being put away for that; an
- * editor and an address are opened. A press on one tells what it is (its dialog comes over the panel, with the ones
- * beside it a step away) or, for a voice, lets it be heard. To have one at hand always it is put on the home, by its pin.
- * What is no tool is not here: sound, templates and looks are the Library's, films that others made the Community's.
- * The panel comes back where it was. A press outside it, or Escape, puts it away.
+ * All the tools there are, in a window over Chat's home: skills, connectors and voices, each installed or used from where
+ * it stands; and one's own of all three, which is where they are turned off and on, updated, published and uninstalled. Its head has the search and the one button to add by, and under them
+ * the three kinds as tabs; at their end 我的, which has the same three show one's own alone, and what the list is sifted by. A skill or a connector
+ * is opened in place of the list and left for it again, where it was; a voice is only heard. One's own skill or connector
+ * is given to the Community here too (tools/Publish), and one more of one's own is brought in, made or recorded here
+ * (tools/Bring, Create, Record), each a page of this window and never another over it. Where one is in it is told by who opened it (`place`), so that a
+ * press on the small card (ToolMenu) or in a menu comes to the right page.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronRight, Folder, FolderPlus, Globe, Loader2, MessageSquareQuote, Pause, Pin, Play, Search, Sparkles, X, type LucideIcon } from 'lucide-react';
-import { api } from '@/api';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleUser, Mic, Search, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { FIRST, addressOf, isThing, type ThingId } from '@/lib/home-page';
-import { studioHost } from '@/lib/host';
-import type { LibraryKind } from '@/lib/library-kinds';
-import { useLibraryPlaces } from '@/lib/library-places';
-import { languageOf, useLibraryVoices, useServices, voiceAccess } from '@/lib/library-voices';
-import { CATEGORIES, type Category } from '@/lib/plugin-profile';
-import { openPlugins } from '@/lib/plugins-window';
-import { localMediaPaths } from '@/lib/resource-drag';
-import { sideHistory } from '@/lib/side-history';
-import { KindMark } from '../library-page/kind-mark';
-import { voiceWords } from '../library-page/voice-words';
+import { COMMON_SCENES, type ThingId } from '@/lib/home-page';
+import { TOOL_KINDS, found, type ToolKind } from '@/lib/home-tools';
+import { VOICE_USES, wordOfUse } from '@/lib/voice-words';
+import { CloneVoiceDialog } from '../library/CloneVoiceDialog';
+import { KindGuide } from '../library/PublishGuide';
+import { fillIn } from '../library-page/words';
 import type { Hearing } from './hearing';
-import { folderThing, linkThing, voiceThing, wordsThing } from './keeps';
-import { sitesFor } from './sites';
-import { ThingCover, hasCover, usePlaying } from './ThingCover';
-import { ThingIcon, categoryOf, hasMore, isKeptThing, isLink, isWorkbench, type Thing, type Things } from './things';
+import { ThingIcon, madeBy, type Thing } from './things';
+import { ActButton, MoreButton, OwnButtons, TagOf, useMore } from './tools/bits';
+import { Bring } from './tools/Bring';
+import { Create } from './tools/Create';
+import { skillOf, type Doing, type Making, type SkillPart } from './tools/do';
+import { useMade } from './tools/made';
+import { PublishDone, PublishForm, PublishPick } from './tools/Publish';
+import { voiceTongue } from './tools/shared';
+import { Cards, FirstSkills, opens } from './tools/ToolCards';
+import { PickList } from './tools/PickList';
+import { Record as RecordPage } from './tools/Record';
+import { ToolPage } from './tools/ToolPage';
+import { PURPOSES, SKILL_SORTS, homeLanguage, says, siftsVoice, speaks, type Tools, type VoiceSift } from './tools/use-tools';
+import bits from './tools/bits.module.css';
 import css from './ToolsPanel.module.css';
 
-/* the tools go by the names and the marks they have in the Library, and in its order */
-const TOOLS = { skills: 'skill', voices: 'voice', workbenches: 'plugin', connectors: 'connector' } as const satisfies Record<string, LibraryKind>;
-const MARKS = { picks: Sparkles, folders: Folder, links: Globe, words: MessageSquareQuote } as const satisfies Record<string, LucideIcon>;
-type Kind = keyof typeof TOOLS | keyof typeof MARKS;
-const isTool = (kind: Kind): kind is keyof typeof TOOLS => kind in TOOLS;
-const called = (kind: Kind) => (isTool(kind) ? `libraryKinds.${TOOLS[kind]}` : `homePage.kind_${kind}`);
-function Mark({ kind }: { kind: Kind }) {
-  if (isTool(kind)) return <KindMark kind={TOOLS[kind]} />;
-  const Drawn = MARKS[kind];
-  return <Drawn size={17} strokeWidth={1.7} aria-hidden />;
+export interface Place {
+  page: ToolKind;
+  /** one's own of it alone */
+  mine?: boolean | undefined;
+  /** what the list is sifted by; '': all of it */
+  sift: string;
+  /** opened, at a part of its page */
+  thing?: ThingId; part?: SkillPart | undefined;
+  /** given to the Community: one still to be chosen, one being written of, or one sent; `guide`: what it is to be, over what is written */
+  publish?: { kind: ToolKind; thing?: ThingId; sent?: { name: string; again: boolean }; guide?: boolean };
+  /** one more of one's own */
+  make?: Making;
 }
-const GROUPS: readonly { id: string; kinds: readonly Kind[] }[] = [
-  { id: '', kinds: ['picks'] }, { id: 'tools', kinds: ['skills', 'voices', 'workbenches', 'connectors'] }, { id: 'shortcuts', kinds: ['folders', 'links', 'words'] },
-];
-const KINDS = GROUPS.flatMap((group) => group.kinds);
-interface Section { title?: string; to?: Kind; cards?: boolean; things: readonly Thing[] }
-/* the skills people come for first: whole films, then what is done to a video of one's own */
-const RANK: readonly Category[] = ['recipe', 'edit', 'picture', 'sound', 'material', 'tool'];
-const ORDER = [...CATEGORIES].sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b));
-/* what is sifted by, within a kind; '': all of it */
-type Sift = Category | 'f' | 'm' | '';
-/* how many are drawn before the rest is come to */
-const PAGE = 60;
-const plain = (text: string) => text.toLowerCase().replace(/\s+/g, '');
-/* where it was when it was put away */
-let last: { kind: Kind; sift: Sift; top: number } = { kind: 'picks', sift: '', top: 0 };
+/* how many of each sort before the rest is asked for; how many are drawn at once */
+const SOME = 4, FEW = 3, SIX = 6, MANY = 60, FOUND = 24;
 
-/** All there is of each kind; null: it is still being read. */
-function useAll(things: Things): Readonly<Record<Exclude<Kind, 'picks'>, readonly Thing[] | null>> {
+/* where it was when it was put away, and how far down each list */
+let last: Place = { page: 'skills', sift: '' };
+const tops = new Map<string, number>();
+/** Where the window opens: at a kind, or where it was left. */
+export const placeOf = (at: ToolKind | true): Place => (at === true || (at === last.page && !last.mine) ? last : { page: at, sift: '' });
+export const kindOf = (thing: Thing): ToolKind => (thing.kind === 'connector' ? 'connectors' : thing.kind === 'voice' ? 'voices' : 'skills');
+/** The list a page of the window is opened from, and left for. */
+export const listAt = ({ page, sift, mine }: Place): Place => ({ page, sift, mine });
+
+/** `back`: it stands over one sort alone, and is pressed to have them all again. */
+function Heading({ title, many, all, back, children }: { title: string; many?: number; all?: (() => void) | undefined; back?: () => void; children?: React.ReactNode }) {
   const t = useT();
-  const language = useLanguage();
-  const voices = useLibraryVoices(), services = useServices(), { folders, ready } = useLibraryPlaces();
-  const [root, setRoot] = React.useState<string | null>(null);
-  React.useEffect(() => { let live = true; void api.locations().then(({ saved }) => { if (live) setRoot(saved.path); }, () => { if (live) setRoot(''); }); return () => { live = false; }; }, []);
-  return React.useMemo(() => {
-    const access = voiceAccess(voices?.providers ?? [], services), by = new Map((voices?.providers ?? []).map((service) => [service.id, service]));
-    const mine = language.split('-')[0]!;
-    const spoken = [...(voices?.voices ?? [])].filter((voice) => !voice.pair && by.has(voice.provider)).sort((a, b) => Number(languageOf(b) === mine) - Number(languageOf(a) === mine) || Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
-    return {
-      skills: things.waiting && !things.skills.length ? null : things.skills,
-      voices: voices ? spoken.map((voice) => voiceThing(voice, by.get(voice.provider)!, access[voice.provider], voiceWords(voice, language, t, languageOf(voice) !== mine))) : null,
-      workbenches: things.workbenches, connectors: things.waiting && !things.connectors.length ? null : things.connectors,
-      folders: ready && root !== null ? folders.flatMap((folder) => { const path = folder.link?.to ?? localMediaPaths(root, [folder.path], true)[0]; return path ? [folderThing(path, folder.name)] : []; }) : null,
-      links: sitesFor(language).map((site) => linkThing(site.address, language === 'zh-CN' ? site.name.zh : site.name.en)),
-      words: t('homePage.phrases').split('|').map((words) => wordsThing(words, '')),
-    };
-  }, [things, voices, services, folders, ready, root, language]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <h4 className={css.heading}>{back ? <button type="button" className={css.up} data-sift-back="" title={t('homeTools.allSorts')} onClick={back}><ChevronLeft strokeWidth={1.8} aria-hidden /><b>{title}</b></button> : <b>{title}</b>}{all ? <button type="button" className={bits.words} onClick={all}>{fillIn(t('homeTools.allOf'), { n: String(many) })}<ChevronRight strokeWidth={1.7} aria-hidden /></button> : many ? <small>{many}</small> : null}{children}</h4>;
+}
+function Nothing({ Drawn, title, text, children }: { Drawn: LucideIcon; title: string; text: string; children?: React.ReactNode }) {
+  return <div className={css.nothing}><span><Drawn strokeWidth={1.7} aria-hidden /></span><b>{title}</b><p>{text}</p>{children}</div>;
 }
 
-/** An address, or words one says often, written here to be on the home. */
-function Written({ kind, onAdd }: { kind: 'links' | 'words'; onAdd: (thing: Thing) => void }) {
-  const t = useT();
-  const [said, setSaid] = React.useState(''), [name, setName] = React.useState(''), [wrong, setWrong] = React.useState(false);
-  const first = React.useRef<HTMLInputElement>(null);
-  const add = () => {
-    const address = kind === 'links' ? addressOf(said) : '';
-    const thing = kind === 'words' ? (said.trim() ? wordsThing(said, name) : null) : address ? linkThing(address, name) : null;
-    if (!thing || !isThing(thing.id)) { setWrong(true); first.current?.focus(); return; }
-    onAdd(thing);
-    setSaid(''); setName(''); setWrong(false);
-    first.current?.focus();
-  };
-  return (
-    <form className={css.written} onSubmit={(event) => { event.preventDefault(); add(); }} data-written={kind}>
-      <input ref={first} value={said} aria-invalid={wrong || undefined} placeholder={t(`homePage.${kind}Said`)} aria-label={t(`homePage.${kind}Said`)} spellCheck={false} onChange={({ target }) => { setSaid(target.value); setWrong(false); }} />
-      <input value={name} placeholder={t('homePage.nameIt')} aria-label={t('homePage.nameIt')} spellCheck={false} onChange={({ target }) => setName(target.value)} />
-      <button type="submit" disabled={!said.trim()}>{t('homePage.putOn')}</button>
-      {wrong ? <p role="alert">{t(`homePage.${kind}Wrong`)}</p> : null}
-    </form>
-  );
-}
-
-/** What a tool does here, the same from one drawing to the next, so that only those that change are drawn again. */
-interface Does { see: (thing: Thing) => void; hear: (thing: Thing) => void; use: (thing: Thing) => void; pin: (thing: Thing) => void }
-interface OneProps {
-  thing: Thing;
-  /** it stands on the home; it is in what is being written */
-  here: boolean; inIt: boolean;
-  /** it can be heard; it is heard now, or being got */
-  heard: boolean; sounds: 'on' | 'coming' | undefined;
-  does: Does;
-}
-
-function Use({ thing, inIt, does }: Pick<OneProps, 'thing' | 'inIt' | 'does'>) {
-  const t = useT();
-  const words = t(isWorkbench(thing) || isLink(thing) ? 'homePage.open' : 'homePage.use');
-  return (
-    <button type="button" className={css.use} data-in={inIt || undefined} aria-label={inIt ? t('homePage.inIt').replace('{name}', thing.name) : `${words} ${thing.name}`} title={inIt ? t('homePage.inIt').replace('{name}', thing.name) : undefined} onClick={() => does.use(thing)} data-use={thing.id}>
-      {inIt ? <Check size={15} strokeWidth={2.8} aria-hidden /> : words}
-    </button>
-  );
-}
-
-/** A line of its own: its icon, what it is called and does, its pin, and the button that uses it. */
-const Row = React.memo(function Row({ thing, here, inIt, heard, sounds, does }: OneProps) {
-  const t = useT();
-  const more = hasMore(thing), said = thing.kind === 'words' && isKeptThing(thing) ? thing.keep.to : undefined;
-  const label = heard ? t(sounds ? 'homePage.quiet' : 'homePage.hear').replace('{name}', thing.name) : more ? t('homePage.viewOne').replace('{name}', thing.name) : undefined;
-  return (
-    <div className={css.row} data-tool={thing.id} data-sounds={sounds} data-shortcut={!more || undefined}>
-      <button type="button" className={css.what} title={said ?? thing.said ?? thing.gist} aria-label={label} {...(more ? { 'data-see': thing.id } : {})} {...(heard ? { 'aria-pressed': Boolean(sounds) } : {})}
-        onClick={() => (heard ? does.hear : more ? does.see : does.use)(thing)}>
-        <span className={css.face}>
-          <ThingIcon thing={thing} size={48} />
-          {heard ? <u data-hear={sounds ?? ''}>{sounds === 'coming' ? <Loader2 size={18} className="animate-spin" aria-hidden /> : sounds ? <Pause size={17} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={17} fill="currentColor" strokeWidth={0} aria-hidden />}</u> : null}
-        </span>
-        <span>{said ? <q>{said}</q> : <><b>{thing.name.split(' · ')[0]}</b><small>{thing.gist}</small></>}</span>
-      </button>
-      <button type="button" className={css.pin} aria-pressed={here} aria-label={t(here ? 'homePage.takeOffOne' : 'homePage.putOnOne').replace('{name}', thing.name)} title={t(here ? 'homePage.takeOff' : 'homePage.putOn')} onClick={() => does.pin(thing)} data-pin={thing.id}><Pin size={15} strokeWidth={1.9} fill={here ? 'currentColor' : 'none'} aria-hidden /></button>
-      <Use thing={thing} inIt={inIt} does={does} />
-    </div>
-  );
-});
-
-/** One with a picture of what it makes: the picture, which plays its film under the pointer, and its line under that. */
-const Card = React.memo(function Card(props: OneProps) {
-  const { thing, does } = props, t = useT(), { playing, on } = usePlaying();
-  return (
-    <div className={css.card} {...on}>
-      <button type="button" className={css.picture} tabIndex={-1} aria-label={t('homePage.viewOne').replace('{name}', thing.name)} onClick={() => does.see(thing)}><ThingCover thing={thing} playing={playing} /></button>
-      <Row {...props} />
-    </div>
-  );
-});
-
-/** The first of them all, across the whole of the page. */
-function Hero({ thing, inIt, does }: OneProps) {
-  const t = useT(), { playing, on } = usePlaying();
-  return (
-    <div className={css.hero} data-tool={thing.id} {...on}>
-      <button type="button" aria-label={t('homePage.viewOne').replace('{name}', thing.name)} onClick={() => does.see(thing)} data-see={thing.id}>
-        <i>{hasCover(thing) ? <ThingCover thing={thing} playing={playing} /> : null}</i>
-        <span><ThingIcon thing={thing} size={60} /><b>{thing.name}</b><small>{thing.gist}</small></span>
-      </button>
-      <Use thing={thing} inIt={inIt} does={does} />
-    </div>
-  );
-}
-
-export function ToolsPanel({ things, on, using, hearing, covered, onView, onUse, onToggle, onClose }: {
-  things: Things;
-  /** what stands on the home; what is in what is being written */
-  on: ReadonlySet<ThingId>; using: ReadonlySet<ThingId>;
-  hearing: Hearing;
-  /** a dialog is over it, whose keys they are */
-  covered: boolean;
-  /** what one is, and the ones it stands with here */
-  onView: (thing: Thing, among: readonly Thing[]) => void;
-  onUse: (thing: Thing) => void; onToggle: (thing: Thing) => void; onClose: () => void;
+export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, making, onStart, onGive, onClose }: {
+  tools: Tools; doing: Doing; hearing: Hearing;
+  place: Place; onPlace: (next: Place) => void;
+  toast: { show: (words: string) => void; showError: (words: string) => void };
+  /** a conversation begun, in which one is made (`words` for it, named by `name`): whether it is beginning, and why it did not */
+  making: { busy: boolean; failed: string | null };
+  onStart: (words: string, name: string, begun: () => void) => void;
+  /** a file for what is written */
+  onGive: (file: File) => void;
+  onClose: () => void;
 }) {
-  const t = useT();
-  const kinds = useAll(things);
-  const [kind, setKind] = React.useState<Kind>(last.kind);
-  const [sift, setSift] = React.useState<Sift>(last.sift);
+  const t = useT(), language = useLanguage();
+  const { page, sift, mine: owns = false } = place, here = listAt(place);
   const [asked, setAsked] = React.useState('');
-  const [many, setMany] = React.useState(() => PAGE + Math.ceil(last.top / 72) * 3);
-  const panel = React.useRef<HTMLDivElement>(null), list = React.useRef<HTMLDivElement>(null), search = React.useRef<HTMLInputElement>(null);
-  const words = plain(asked);
+  const [service, setService] = React.useState('');
+  /* one's own are there whatever they speak, until a language is asked for */
+  const [ownTongue, setOwnTongue] = React.useState('');
+  const [many, setMany] = React.useState(MANY);
+  const [saved, setSaved] = React.useState(false);
+  const tongue = React.useSyncExternalStore(voiceTongue.subscribe, voiceTongue.get) || homeLanguage(language);
+  const made = useMade(), more = useMore();
+  const panel = React.useRef<HTMLDivElement>(null), body = React.useRef<HTMLDivElement>(null), search = React.useRef<HTMLInputElement>(null);
+  const publish = place.publish, given = publish?.thing ? tools.of(publish.thing) : undefined, make = publish ? undefined : place.make, opened = !publish && !make && place.thing ? tools.of(place.thing) : undefined;
+  /* a page of its own in place of the list */
+  const inside = Boolean(publish || make || opened);
+  const words = asked.trim();
+  if (!inside) last = here;
 
-  /* ── what is shown ── */
-  const first = things.popular.find(({ id }) => id === FIRST);
-  const sections = React.useMemo((): readonly Section[] | null => {
-    const named = (id: Kind) => t(called(id));
-    if (words) {
-      const has = (text: string) => plain(text).includes(words);
-      return KINDS.flatMap((id): Section[] => {
-        if (id === 'picks') return [];
-        /* those named so before those only told of so, or made by one named so */
-        const found = (kinds[id] ?? []).filter((thing) => has(`${thing.name}${thing.said ?? thing.gist}`) || has(thing.id.slice(thing.id.indexOf(':') + 1))).sort((a, b) => Number(has(b.name)) - Number(has(a.name)));
-        return found.length ? [{ title: named(id), to: id, things: found.slice(0, 9) }] : [];
-      });
-    }
-    if (kind === 'picks') {
-      /* what people like, each once; then some of each kind that is none of those */
-      const liked = things.popular.filter(({ id }) => id !== FIRST).slice(0, 9), told = new Set([FIRST, ...liked.map(({ id }) => id)]);
-      const some = (id: Exclude<Kind, 'picks'>, n: number, of?: (thing: Thing) => boolean): Section[] => { const all = (kinds[id] ?? []).filter((thing) => !told.has(thing.id) && (!of || of(thing))).slice(0, n); return all.length ? [{ title: named(id), to: id, things: all, ...(of ? { cards: true } : {}) }] : []; };
-      return [...(liked.length ? [{ title: t('homePage.popular'), things: liked }] : []), ...some('skills', 3, hasCover), ...some('voices', 6), ...some('connectors', 6)];
-    }
-    const all = kinds[kind];
-    if (!all) return null;
-    if (kind === 'skills' || kind === 'connectors') return ORDER.filter((category) => !sift || sift === category).flatMap((category) => { const some = all.filter((thing) => categoryOf(thing) === category); return some.length ? [{ ...(sift ? {} : { title: t(`assetDrawer.skillCat_${category}`) }), things: some }] : []; });
-    return [{ things: kind === 'voices' && sift ? all.filter((thing) => isKeptThing(thing) && thing.keep.sort === sift) : all }];
-  }, [kinds, things.popular, kind, sift, words, t]);
-  /* what it is sifted by, each only where there is some of it */
-  const sifts: readonly (readonly [Sift, string])[] = words ? [] : kind === 'voices' ? [['', t('homePage.all')], ['f', t('chatPick.voice_female')], ['m', t('chatPick.voice_male')]]
-    : kind === 'skills' || kind === 'connectors' ? [['', t('homePage.all')] as const, ...ORDER.filter((category) => kinds[kind]?.some((thing) => categoryOf(thing) === category)).map((id) => [id, t(`assetDrawer.skillCat_${id}`)] as const)] : [];
-
-  /* ── where one is in it: it begins at the top of another kind, and comes back where it was ── */
-  const top = React.useRef(last.top), was = React.useRef('');
-  React.useLayoutEffect(() => {
-    const now = `${kind} ${sift} ${words}`;
-    if (was.current === now || !sections) return;
-    list.current?.scrollTo({ top: was.current ? 0 : top.current });
-    if (was.current) setMany(PAGE);
-    was.current = now;
-  }, [kind, sift, words, sections]);
-  React.useEffect(() => { last = { kind, sift, top: words ? 0 : top.current }; }, [kind, sift, words]);
-  const go = (next: Kind) => { setAsked(''); setSift(''); setKind(next); };
+  /* ── going about ── */
+  const go = (next: Place) => { hearing.stop(); setSaved(false); onPlace(next); };
+  const listKey = ({ page: kind, sift: by, mine: own }: Place) => `${own ? 'mine ' : ''}${kind} ${by}`;
+  const open = (next: ToolKind, by = '', own = owns) => { const to: Place = { page: next, sift: by, mine: own }; setAsked(''); setService(''); setOwnTongue(''); setMany(MANY); tops.delete(listKey(to)); go(to); };
+  const back = () => {
+    if (publish?.guide) onPlace({ ...here, publish: { ...publish, guide: false } });
+    else if (publish && !publish.sent && publish.thing) go({ ...here, publish: { kind: publish.kind } });
+    else go(here);
+  };
+  const at = publish ? `publish ${publish.thing ?? ''} ${Boolean(publish.sent)} ${Boolean(publish.guide)}` : make ? `make ${make.what}` : opened ? `page ${opened.id}` : words ? `? ${words}` : listKey(here);
+  React.useLayoutEffect(() => { body.current?.scrollTo({ top: tops.get(at) ?? 0 }); }, [at]);
+  const keep = ({ currentTarget }: React.SyntheticEvent<HTMLDivElement>) => { if (!inside) tops.set(at, currentTarget.scrollTop); };
+  const onScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const { currentTarget } = event;
+    keep(event);
+    if (currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 700) setMany((now) => (now < drawn.current ? now + MANY : now));
+  };
+  /* how many there are to draw where one is */
+  const drawn = React.useRef(0);
 
   /* ── how it is left ── */
-  const latest = React.useRef({ onClose, covered });
-  latest.current = { onClose, covered };
+  const latest = React.useRef(() => {});
+  latest.current = () => {
+    const field = document.activeElement;
+    /* what is being written is let go of first, and stays */
+    if (make && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.type !== 'checkbox' && field.value) field.blur();
+    else if (inside) back();
+    else if (asked) setAsked('');
+    else onClose();
+  };
   React.useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     search.current?.focus({ preventScroll: true });
+    const covered = () => Boolean(document.querySelector('.of-menu, [data-popover-panel]')) || [...document.querySelectorAll('[aria-modal="true"]')].some((other) => other !== panel.current);
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || latest.current.covered || document.querySelector('.of-menu')) return;
-      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); latest.current.onClose(); return; }
+      if (event.defaultPrevented || event.isComposing || covered()) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); latest.current(); return; }
       if (event.key !== 'Tab') return;
-      const stops = [...(panel.current?.querySelectorAll<HTMLElement>('button, input') ?? [])].filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.offsetParent);
-      const from = stops[0], to = stops.at(-1), at = document.activeElement;
-      if (!panel.current?.contains(at) || at === (event.shiftKey ? from : to)) { event.preventDefault(); (event.shiftKey ? to : from)?.focus(); }
+      const stops = [...(panel.current?.querySelectorAll<HTMLElement>('button, input, textarea, a[href], [tabindex="0"]') ?? [])].filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.offsetParent);
+      const from = stops[0], to = stops.at(-1), now = document.activeElement;
+      if (!panel.current?.contains(now) || now === (event.shiftKey ? from : to)) { event.preventDefault(); (event.shiftKey ? to : from)?.focus(); }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => { window.removeEventListener('keydown', onKey, true); if (before?.isConnected) before.focus({ preventScroll: true }); };
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      /* opened from the small card, which is gone: back to its button */
+      (before?.isConnected && before !== document.body ? before : document.querySelector<HTMLElement>('[data-home-tool-menu]'))?.focus({ preventScroll: true });
+    };
   }, []);
-  const pickFolder = () => { void studioHost?.folders?.pick({ title: t('homePage.pickFolder') }).then((path) => { if (path) { const folder = folderThing(path); if (!on.has(folder.id)) onToggle(folder); } }); };
 
-  const now = React.useRef({ onView, onUse, onToggle, hear: hearing.hear, sections });
-  now.current = { onView, onUse, onToggle, hear: hearing.hear, sections };
-  const does = React.useMemo<Does>(() => ({
-    see: (thing) => { const { sections: all, onView: show } = now.current; show(thing, all?.find((section) => section.things.includes(thing))?.things.filter(hasMore) ?? []); },
-    hear: (thing) => now.current.hear(thing), use: (thing) => now.current.onUse(thing), pin: (thing) => now.current.onToggle(thing),
-  }), []);
-  const of = (thing: Thing) => ({ thing, here: on.has(thing.id), inIt: using.has(thing.id), heard: hearing.can(thing), sounds: hearing.now?.id === thing.id ? (hearing.now.coming ? 'coming' as const : 'on' as const) : undefined, does });
-  let left = many;
+  /* ── what there is ── */
+  const skills = [...tools.skills, ...tools.off], voices = [...tools.own, ...(tools.voices ?? [])];
+  const newer = (things: readonly Thing[]) => things.filter((thing) => madeBy(thing) !== 'mine' && doing.newer(thing));
+  const updates: Readonly<Record<ToolKind, readonly Thing[]>> = { skills: newer(skills), connectors: newer(tools.connectors), voices: [] };
+  const mine: Readonly<Record<ToolKind, readonly Thing[]>> = { skills: skills.filter(tools.mine), connectors: tools.connectors.filter(tools.mine), voices: voices.filter(tools.mine) };
+  /* what there is for everyone: OpenFilm's, then the makers' by how many have them; what one made oneself is among one's own */
+  const shop = {
+    skills: [...skills.filter((thing) => madeBy(thing) === 'openfilm'), ...skills.filter((thing) => madeBy(thing) === 'community').sort((a, b) => (tools.installs(b) ?? 0) - (tools.installs(a) ?? 0))],
+    connectors: tools.connectors.filter((thing) => madeBy(thing) !== 'mine'),
+  };
+  const shared = { tools, doing, hearing, onMore: (event: React.MouseEvent, thing: Thing) => more.open(event, doing.more(thing)) };
+  const cards = (kind: ToolKind, things: readonly Thing[]) => <Cards kind={kind} things={things} {...shared} />;
+  /* `first`: the kind one was at, before the others */
+  const groups = (of: Readonly<Record<ToolKind, readonly Thing[]>>, most = Infinity, first?: ToolKind) => [...TOOL_KINDS].sort((a, b) => Number(b === first) - Number(a === first)).map((kind) => (of[kind].length ? <section key={kind}><Heading title={t(NAMES[kind])} many={of[kind].length} />{cards(kind, of[kind].slice(0, most))}</section> : null));
+
+  const row = (thing: Thing, fresh = false) => {
+    const update = fresh ? doing.newer(thing) : null, own = madeBy(thing) === 'mine' && skillOf(thing), waits = doing.act(thing).what === 'wait', on = tools.on(thing);
+    const told = update ? [update.version, update.needsOpenFilm ? fillIn(t('gallery.verNeeds'), { version: update.needsOpenFilm }) : update.notes].filter(Boolean).join(language.startsWith('zh') || language === 'ja' ? '：' : ': ') : thing.gist;
+    return (
+      <div key={thing.id} className={css.row} data-see={thing.id} data-off={on ? undefined : ''} {...opens(() => doing.see(thing))} onContextMenu={(event) => shared.onMore(event, thing)}>
+        <ThingIcon thing={thing} size={40} />
+        <span className={css.told}><b>{thing.name}</b><small title={told}>{told}</small></span>
+        <span className={css.does}>
+          {own ? <><span className={bits.tag}>{made.word(thing)}</span>{publishing(thing)}</> : doing.tag(thing)?.tone ? <TagOf thing={thing} doing={doing} /> : null}
+          {waits ? <ActButton thing={thing} doing={doing} quiet small /> : update ? <button type="button" className={bits.second} data-small="" data-act="update" disabled={Boolean(update.needsOpenFilm)} onClick={(event) => { event.stopPropagation(); doing.update(thing); }}>{t('homeTools.update')}</button> : null}
+          <OwnButtons thing={thing} doing={doing} on={on} />
+          <MoreButton thing={thing} doing={doing} onMore={shared.onMore} />
+        </span>
+      </div>
+    );
+  };
+  /* one's own: given to the Community, given again as its next version, or taken back while it waits */
+  const publishing = (thing: Thing, round?: boolean) => (!skillOf(thing) ? null : (
+    <button type="button" className={bits.second} data-small={round ? undefined : ''} data-round={round ? '' : undefined} data-publish={thing.id} onClick={(event) => {
+      event.stopPropagation();
+      if (!made.waits(thing)) doing.publish(thing.kind === 'connector' ? 'connectors' : 'skills', thing);
+      else void made.takeBack(thing).then(() => toast.show(t('homeTools.tookBack')), (error: unknown) => toast.showError(error instanceof Error ? error.message : String(error)));
+    }}>{t(made.waits(thing) ? 'homeTools.takeBack' : made.standing(thing) === 'listed' ? 'homeTools.publishNext' : 'homeTools.publish')}</button>
+  ));
+
+  /* ── what the list is sifted by ── */
+  const sifted = (next: string) => { const to = { ...here, sift: next }; setMany(MANY); tops.delete(listKey(to)); go(to); };
+  const whole = () => go({ ...here, sift: '' });
+  /* those there is something of */
+  const among = owns ? mine : shop;
+  const SORTS: Partial<Record<ToolKind, ReadonlyArray<{ id: string; name: string }>>> = {
+    skills: SKILL_SORTS.filter((sort) => among.skills.some((thing) => tools.sortOf(thing) === sort)).map((id) => ({ id, name: t(`assetDrawer.skillCat_${id}`) })),
+    connectors: PURPOSES.filter((purpose) => among.connectors.some((thing) => tools.purposeOf(thing) === purpose)).map((id) => ({ id, name: t(`libraryPage.con_${id}`) })),
+  };
+  const sorts = SORTS[page], sortName = sorts?.find(({ id }) => id === sift)?.name ?? '';
+  /* whose voice it is and what it is for: one of each at once, but two voices are no one's in particular, so nothing else goes with them */
+  const WHO = [{ id: 'f', name: t('homeTools.sex_f') }, { id: 'm', name: t('homeTools.sex_m') }, { id: 'pair', name: t('homeTools.pairs') }], USES = VOICE_USES.map(({ id }) => ({ id: id as string, name: wordOfUse(id, language) }));
+  const voiceSifts = (page === 'voices' ? sift.split('+').filter(Boolean) : []) as VoiceSift[];
+  const who = WHO.find(({ id }) => voiceSifts.includes(id as VoiceSift)), use = USES.find(({ id }) => voiceSifts.includes(id as VoiceSift));
+  const inSort = (thing: Thing) => !sift || (page === 'skills' ? tools.sortOf(thing) : tools.purposeOf(thing)) === sift;
+  const inVoices = (thing: Thing) => voiceSifts.every((one) => siftsVoice(tools, thing, one)) && (!service || tools.voiceOf(thing)?.provider === service);
+  const siftVoices = (by: string, what: string) => sifted([by, what].filter(Boolean).join('+'));
+
+  const plainUpdates = updates[page].filter((thing) => { const update = doing.newer(thing); return update && !update.needsOpenFilm && !update.adds; });
+  const listed = ((): React.ReactNode => {
+    drawn.current = 0;
+    if (words) {
+      const heard = found(voices, words, says), some = { skills: found(skills, words, says), connectors: found(tools.connectors, words, says), voices: [...heard.filter((thing) => speaks(tools, thing, tongue)), ...heard.filter((thing) => !speaks(tools, thing, tongue))] };
+      return some.skills.length || some.connectors.length || some.voices.length ? groups(some, FOUND, page)
+        : <Nothing Drawn={Search} title={fillIn(t('homeTools.notFound'), { q: words })} text={t('homeTools.notFoundTeach')}><button type="button" className={bits.second} data-new="skills" onClick={() => doing.make({ what: 'create', kind: 'skills' })}><WandSparkles aria-hidden />{t('homeTools.createWith')}</button></Nothing>;
+    }
+    /* one's own: what waits to be updated first, each looked after where it stands */
+    if (owns) {
+      const some = page === 'voices' ? mine.voices.filter((thing) => (!ownTongue || speaks(tools, thing, ownTongue)) && inVoices(thing)) : mine[page].filter((thing) => inSort(thing) && !updates[page].includes(thing)), fresh = updates[page].filter(inSort);
+      if (!some.length && !fresh.length) return <Nothing Drawn={CircleUser} title={t('homeTools.empty')} text={t('homeTools.noMineNote')}><button type="button" className={bits.second} data-tools-shop="" onClick={() => open(page, '', false)}>{t('homeTools.lookAround')}</button></Nothing>;
+      return <>
+        {fresh.length ? <section><Heading title={t('homeTools.isNewer')} many={fresh.length}>{plainUpdates.length > 1 ? <button type="button" className={bits.words} data-update-all="" onClick={() => plainUpdates.forEach(doing.update)}>{t('homeTools.updateAll')}</button> : null}</Heading>{fresh.map((thing) => row(thing, true))}</section> : null}
+        {some.length ? <section>{sift && page !== 'voices' ? <Heading title={sortName} many={some.length} back={whole} /> : fresh.length ? <Heading title={t(NAMES[page])} many={some.length} /> : null}{page === 'voices' ? cards('voices', some) : some.map((thing) => row(thing))}</section> : null}
+      </>;
+    }
+    const ofSort = page !== 'voices' && sift ? shop[page].filter(inSort) : [];
+    if (page !== 'voices' && ofSort.length) return <section><Heading title={sortName} many={ofSort.length} back={whole} />{cards(page, ofSort)}</section>;
+    if (page === 'skills') {
+      /* where to begin; then every sort, as the Community has them */
+      const first = COMMON_SCENES.flatMap((id) => shop.skills.find((thing) => thing.id === id) ?? []).slice(0, SOME);
+      return <>
+        <section><FirstSkills things={first} doing={doing} onMore={shared.onMore} /></section>
+        {SKILL_SORTS.map((sort) => {
+          const all = shop.skills.filter((thing) => tools.sortOf(thing) === sort), rest = all.filter((thing) => !first.includes(thing));
+          /* the makers' most used has a place among the few that are shown */
+          const made = rest.find((thing) => madeBy(thing) === 'community'), some = made && rest.indexOf(made) >= SOME ? [...rest.slice(0, SOME - 1), made] : rest;
+          return some.length ? <section key={sort}><Heading title={t(`assetDrawer.skillCat_${sort}`)} many={all.length} all={all.length > SOME ? () => open('skills', sort) : undefined} />{cards('skills', some.slice(0, SOME))}</section> : null;
+        })}
+      </>;
+    }
+    if (page === 'connectors') {
+      const purposes = PURPOSES.map((purpose) => ({ purpose, name: t(`libraryPage.con_${purpose}`), some: shop.connectors.filter((thing) => tools.purposeOf(thing) === purpose) })).filter(({ some }) => some.length), few = purposes.filter(({ some }) => some.length < FEW);
+      return <>
+        {purposes.filter((one) => !few.includes(one)).map(({ purpose, name, some }) => <section key={purpose}><Heading title={name} many={some.length} all={some.length > SIX ? () => open('connectors', purpose) : undefined} />{cards('connectors', some.slice(0, SIX))}</section>)}
+        {few.length ? <section><Heading title={few.map(({ name }) => name).join(language.startsWith('zh') || language === 'ja' ? '、' : ', ')} />{cards('connectors', few.flatMap(({ some }) => some))}</section> : null}
+        <p className={css.other}>{t('homeTools.anyService')}<button type="button" className={bits.words} data-new="connectors" onClick={() => doing.make({ what: 'bring', kind: 'connectors' })}>{t('homeTools.bringConnector')}<ChevronRight strokeWidth={1.7} aria-hidden /></button></p>
+      </>;
+    }
+    const some = (tools.voices ?? []).filter((thing) => speaks(tools, thing, tongue) && inVoices(thing));
+    drawn.current = some.length;
+    /* said in the heading: what is listed, and how many there are of it */
+    const named = [tools.languages.find(({ code }) => code === tongue)?.name ?? tongue, who?.name, use?.name, tools.library?.providers.find(({ id }) => id === service)?.name].filter(Boolean).join(' · ');
+    return (
+      <section>
+        <Heading title={named} many={some.length} />
+        {voiceSifts.includes('pair') ? <p className={css.note}>{t('homeTools.pairNote')}</p> : null}
+        {some.length ? cards('voices', some.slice(0, many)) : tools.voices ? <Nothing Drawn={Mic} title={t('homeTools.noVoices')} text={t('homeTools.noVoicesNote')} /> : null}
+      </section>
+    );
+  })();
+
+  /* ── the bar over it ── */
+  const backTo = words ? t('homeTools.foundOnes') : t(NAMES[page]);
+  const skillGiven = given && skillOf(given);
+  const making1 = !make ? '' : t(make.what === 'bring' ? `homeTools.bring${make.kind === 'skills' ? 'Skill' : 'Connector'}` : make.what === 'create' ? 'homeTools.createWith' : make.what === 'clone' ? 'homeTools.cloneVoice' : 'homeTools.record');
+  /* brought in, or made: it is come to, and told of */
+  const isIn = (thing: Thing | undefined, count: number) => {
+    toast.show(thing ? fillIn(t('homeTools.broughtIn'), { name: thing.name }) : fillIn(t('homeTools.broughtMany'), { n: String(count) }));
+    if (thing) go({ page: kindOf(thing), sift: '', mine: true, thing: thing.id }); else open(make && 'kind' in make ? make.kind : page, '', true);
+  };
   return createPortal(
     <div className={css.shade} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }} onDragOver={(event) => event.stopPropagation()} onDrop={(event) => event.stopPropagation()}>
-      <div ref={panel} role="dialog" aria-modal="true" aria-label={t('homePage.allTools')} className={css.panel} data-home-tools="">
-        <nav aria-label={t('homePage.allTools')}>
-          <h2>{t('homePage.allTools')}</h2>
-          <label><Search size={15} strokeWidth={2} aria-hidden /><input ref={search} value={asked} placeholder={t('homePage.search')} aria-label={t('homePage.search')} spellCheck={false} onChange={({ target }) => setAsked(target.value)} />
-            {asked ? <button type="button" aria-label={t('homePage.clear')} onClick={() => { setAsked(''); search.current?.focus(); }}><X size={10} strokeWidth={3} aria-hidden /></button> : null}</label>
-          {GROUPS.map((group) => (
-            <div key={group.id}>
-              {group.id ? <h3>{t(`homePage.group_${group.id}`)}</h3> : null}
-              {group.kinds.map((id) => <button key={id} type="button" aria-current={!words && kind === id ? 'true' : undefined} onClick={() => go(id)} data-kind={id}><Mark kind={id} /><span>{t(called(id))}</span></button>)}
-            </div>
-          ))}
-        </nav>
+      <div ref={panel} role="dialog" aria-modal="true" aria-label={t('homePage.group_tools')} className={css.panel} data-home-tools="">
         <main>
-          <button type="button" className={css.close} aria-label={t('chatHome.close')} onClick={onClose} data-tools-close=""><X size={15} strokeWidth={2.4} aria-hidden /></button>
-          <div ref={list} className={css.all} onScroll={({ currentTarget: el }) => { top.current = el.scrollTop; if (!words) last = { ...last, top: el.scrollTop }; if (el.scrollTop + el.clientHeight > el.scrollHeight - 700) setMany((n) => n + PAGE); }}>
-            <header>
-              <div><h1>{t(words ? 'homePage.found' : called(kind))}</h1>{words || kind === 'picks' ? null : <p>{t(`homePage.about_${kind}`)}</p>}</div>
-              {!words && kind === 'folders' && studioHost?.folders ? <button type="button" onClick={pickFolder} data-pick-folder=""><FolderPlus size={16} strokeWidth={1.8} aria-hidden />{t('homePage.pickFolder')}</button> : null}
-              {!words && kind === 'workbenches' ? <button type="button" onClick={() => { onClose(); openPlugins({ line: 'plugins', sub: 'editors' }); }} data-to-store="">{t('homePage.morePlugins')}</button> : null}
-            </header>
-            {sifts.length > 2 ? <div className={css.sifts} role="tablist" aria-label={t(called(kind))}>{sifts.map(([id, name]) => <button key={id} type="button" role="tab" aria-selected={sift === id} onClick={() => setSift(id)} data-sort={id}>{name}</button>)}</div> : null}
-            {!words && (kind === 'links' || kind === 'words') ? <Written key={kind} kind={kind} onAdd={(thing) => { if (!on.has(thing.id)) onToggle(thing); }} /> : null}
-            {!words && kind === 'picks' && first ? <Hero {...of(first)} /> : null}
-            {sections === null ? <div className={css.rows} aria-busy="true">{Array.from({ length: 15 }, (_, i) => <span key={i} className={css.coming} />)}</div> : sections.map((section) => {
-              const some = section.things.slice(0, Math.max(0, left));
-              left -= some.length;
-              return some.length ? (
-                <section key={section.title ?? 'all'}>
-                  {section.title ? <h4>{section.title}{section.to ? <button type="button" onClick={() => go(section.to!)} data-all={section.to}>{t('homePage.all')}<ChevronRight size={14} strokeWidth={2} aria-hidden /></button> : null}</h4> : null}
-                  <div className={section.cards ? css.cards : css.rows}>{some.map((thing) => (section.cards ? <Card key={thing.id} {...of(thing)} /> : <Row key={thing.id} {...of(thing)} />))}</div>
-                </section>
-              ) : null;
-            })}
-            {sections && !sections.some((section) => section.things.length) ? (
-              <div className={css.none}>
-                <p>{t(words ? 'homePage.none' : `homePage.none_${kind === 'folders' ? kind : 'any'}`)}</p>
-                {words ? <><p>{t('homePage.notTools')}</p><button type="button" onClick={() => { onClose(); sideHistory.open({ page: 'library', place: null, at: '' }); }} data-to-library="">{t('homePage.toLibrary')}</button></> : null}
+          <header>
+            {publish ? <>
+              <button type="button" className={css.back} onClick={back} data-tools-back=""><ChevronLeft strokeWidth={1.8} aria-hidden />{publish.guide ? t('homeTools.guide') : publish.sent ? t('homeTools.publish') : given ? t(made.standing(given) === 'listed' ? 'homeTools.publishNext' : given.kind === 'connector' ? 'homeTools.publishConnector' : 'homeTools.publishSkill') : backTo}</button>
+              {given && !publish.sent && !publish.guide && saved ? <span className={css.saved}><Check aria-hidden />{t('homeTools.savedItself')}</span> : null}
+              {publish.sent || publish.guide ? null : <button type="button" className={bits.words} data-publish-guide-open="" onClick={() => onPlace({ ...here, publish: { ...publish, guide: true } })}>{t('homeTools.guide')}</button>}
+            </> : make ? <button type="button" className={css.back} onClick={back} data-tools-back=""><ChevronLeft strokeWidth={1.8} aria-hidden />{making1}</button> : opened ? <>
+              <button type="button" className={css.back} onClick={back} data-tools-back=""><ChevronLeft strokeWidth={1.8} aria-hidden />{backTo}</button>
+              <MoreButton thing={opened} doing={doing} onMore={shared.onMore} />
+              <span className={css.gap} />
+            </> : <>
+              <h2>{words ? fillIn(t('homeTools.looking'), { q: words }) : t('homePage.group_tools')}</h2>
+              <label className={css.search}><Search strokeWidth={1.8} aria-hidden /><input ref={search} value={asked} placeholder={t('homeTools.find_often')} aria-label={t('homePage.search')} spellCheck={false} onChange={({ target }) => setAsked(target.value)} />
+                {asked ? <button type="button" aria-label={t('homePage.clear')} onClick={() => { setAsked(''); search.current?.focus(); }}><X strokeWidth={2.4} aria-hidden /></button> : null}</label>
+              <button type="button" className={css.add} data-tools-add="" aria-haspopup="menu" aria-expanded={more.on} onClick={(event) => more.open(event, doing.adds(page), 'end')}>{t('homeTools.add')}<ChevronDown strokeWidth={2} aria-hidden /></button>
+            </>}
+            <button type="button" className={bits.icon} data-tools-close="" aria-label={t('chatHome.close')} onClick={onClose}><X strokeWidth={1.8} aria-hidden /></button>
+          </header>
+          {inside ? null : (
+            <div className={css.bar}>
+              <nav aria-label={t('homePage.group_tools')}>{TOOL_KINDS.map((id) => (
+                <button key={id} type="button" className={css.tab} data-kind={id} aria-current={!words && page === id ? 'page' : undefined} onClick={() => open(id)}>
+                  {t(NAMES[id])}{id !== page && updates[id].length ? <i title={t('homeTools.isNewer')} /> : null}
+                </button>
+              ))}</nav>
+              <div>
+                <button type="button" className={css.own} data-tools-mine="" aria-pressed={owns && !words} onClick={() => open(page, '', words ? true : !owns)}>
+                  {t('homeTools.mine')}{updates[page].length ? <i title={t('homeTools.isNewer')} /> : null}
+                </button>
+                {words ? null : sorts ? <PickList id="sort" words={sortName || t('homeTools.allSorts')} label={t('homeTools.allSorts')} on={Boolean(sift)} value={sift} onChange={sifted} options={[{ id: '', name: t('homeTools.allSorts') }, ...sorts]} /> : <>
+                  <PickList id="who" words={who?.name ?? t('homeTools.anyVoice')} label={t('homeTools.anyVoice')} on={Boolean(who)} value={who?.id ?? ''} onChange={(id) => siftVoices(id, id === 'pair' ? '' : use?.id ?? '')} options={[{ id: '', name: t('homeTools.anyVoice') }, ...WHO]} />
+                  <PickList id="use" words={use?.name ?? t('homeTools.anyUse')} label={t('homeTools.anyUse')} on={Boolean(use)} value={use?.id ?? ''} onChange={(id) => siftVoices(who && who.id !== 'pair' ? who.id : '', id)} options={[{ id: '', name: t('homeTools.anyUse') }, ...USES]} />
+                  <PickList id="language" words={tools.languages.find(({ code }) => code === (owns ? ownTongue : tongue))?.name ?? (owns ? t('homeTools.anyLanguage') : tongue)} label={t('homeTools.otherLanguage')} find={t('homeTools.findLanguage')} value={owns ? ownTongue : tongue} on={owns && Boolean(ownTongue)}
+                    onChange={(code) => { setMany(MANY); if (owns) setOwnTongue(code); else voiceTongue.set(code); }} options={[...(owns ? [{ id: '', name: t('homeTools.anyLanguage') }] : []), ...tools.languages.map(({ code, name, many: count }) => ({ id: code, name, more: code, ...(owns ? {} : { hint: String(count) }) }))]} />
+                  <PickList id="service" words={tools.library?.providers.find(({ id }) => id === service)?.name ?? t('homeTools.allServices')} label={t('homeTools.allServices')} on={Boolean(service)} value={service} onChange={(id) => { setMany(MANY); setService(id); }} options={[{ id: '', name: t('homeTools.allServices') }, ...(tools.library?.providers ?? []).map(({ id, name }) => ({ id, name }))]} />
+                </>}
               </div>
-            ) : null}
+            </div>
+          )}
+          <div ref={body} className={css.body} onScroll={onScroll} onClickCapture={keep} onKeyDownCapture={keep} data-tools-body={at}>
+            {publish?.guide ? <KindGuide kind={publish.kind === 'connectors' || given?.kind === 'connector' ? 'plugin' : 'skill'} /> : null}
+            {publish?.sent && given ? <PublishDone thing={given} name={publish.sent.name} again={publish.sent.again} onMore={() => open(kindOf(given), '', false)} onMine={() => open(kindOf(given), '', true)} />
+              : publish && given && skillGiven ? <div key={given.id} hidden={Boolean(publish.guide)}><PublishForm thing={given} skill={skillGiven} tools={tools} made={made} onSaved={setSaved} onSent={(name, again) => go({ ...here, publish: { ...publish, sent: { name, again } } })} /></div>
+                : publish ? publish.guide ? null : <PublishPick kind={publish.kind} tools={tools} made={made} onPick={(thing) => go({ ...here, publish: { kind: publish.kind, thing: thing.id } })} />
+                  : make ? <div className={css.make}>{
+                    make.what === 'bring' ? <Bring key={make.kind} kind={make.kind} tools={tools} onIn={isIn} />
+                      : make.what === 'create' ? <Create kind={make.kind} busy={making.busy} failed={making.failed} onStart={onStart} />
+                        : make.what === 'record' ? <RecordPage onGive={onGive} />
+                          : <CloneVoiceDialog inPage={css.clone} from="record" services={[...tools.makers]} onClose={back} onSaved={(voice, now) => { tools.reloadOwn(); if (now) doing.use(tools.asThing(voice)); else { toast.show(fillIn(t('homeTools.broughtVoice'), { name: voice.name })); open('voices', '', true); } }} />
+                  }</div>
+                  : opened ? <ToolPage key={opened.id} thing={opened} part={place.part} onPart={(part) => onPlace({ ...place, part })} tools={tools} doing={doing} hearing={hearing} own={owns} publish={madeBy(opened) === 'mine' ? publishing(opened, true) : undefined} />
+                    : listed}
           </div>
         </main>
       </div>
+      {more.menu}
     </div>,
     document.body,
   );
 }
+const NAMES = { skills: 'libraryKinds.skill', connectors: 'libraryKinds.connector', voices: 'libraryKinds.voice' } as const satisfies Record<ToolKind, string>;

@@ -21,9 +21,10 @@ import { accountProfile, forgetAccountProfile, lastAccountProfile } from '../acc
 import { accountId, forgetAccount, signedIn, signedInAccounts, useAccount } from '../accounts.mjs';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PLUGINS, pluginsDir } from '../../../src/plugins.mjs';
 import { appIconIn } from '../../../src/skills.mjs';
-import openfilm, { runsAt } from './openfilm.mjs';
+import openfilm, { modelsStatus, runsAt } from './openfilm.mjs';
 import local from './local.mjs';
 import comfyui, { comfyuiRoute } from './comfyui.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
@@ -107,13 +108,18 @@ export const titleOf = (p) => DECLARED.get(p.id)?.title ?? /** @type {{ title?: 
  * The providers brought up to date: the ones the person added read again, and the models of those whose service says
  * what it offers (`refresh`; `here`: nobody is asked for them, only which services there are is wanted).
  */
-export async function freshProviders(/** @type {{ force?: boolean, here?: boolean }} */ { here = false, ...options } = {}) {
+export async function freshProviders(/** @type {{ force?: boolean, here?: boolean, preview?: boolean }} */ { here = false, preview = false, ...options } = {}) {
   await servicesReady();
   const added = await addedProviders(new Set(BASE.map((p) => p.id)));
   programProblems.clear();
   const programs = programServices(new Set([...BASE, ...added].map((p) => p.id)), programProblems);
   OWN.splice(BASE.length, OWN.length - BASE.length, ...added, ...programs);
-  if (!here) await Promise.all(OWN.map((p) => p.refresh?.(options)));
+  if (!here) await Promise.all(OWN.map((p) => {
+    const pending = p.refresh?.(options);
+    /* Settings can show other services while the first catalog loads. A generation still waits for it. */
+    return preview && p === openfilm && modelsStatus() === 'loading'
+      ? Promise.race([pending, delay(1500, undefined, { ref: false })]) : pending;
+  }));
   return OWN;
 }
 
@@ -272,7 +278,7 @@ async function state() {
     desktopAccount({ settings }),
     signed?.source === 'file' && lastAccountConnection(signed.key)?.status !== 401 ? accountProfile(signed.key) : null,
     otherAccounts(openfilm, settings, { fresh: true }),
-    freshProviders(),
+    freshProviders({ preview: true }),
   ]);
   return {
     providers: OWN.map((p) => {
@@ -286,6 +292,7 @@ async function state() {
       const brought = /** @type {{ plugin?: string, title?: Record<string, string>, summary?: Record<string, string> }} */ (p);
       return {
         id: p.id, name: p.name, verbs: p.verbs, models: p.models ?? {}, keysUrl: p.keysUrl, pricingUrl: p.pricingUrl, env: key?.env ?? inEnv?.env ?? p.env, envKey: Boolean(inEnv),
+        ...(p === openfilm ? { modelsStatus: modelsStatus() } : {}),
         ...(plugin ? { title: plugin.title, summary: plugin.summary, ...(plugin.service?.site ? { site: plugin.service.site } : {}), ...(plugin.service?.group ? { group: plugin.service.group } : {}) }
           : brought.plugin ? { plugin: brought.plugin, title: brought.title, summary: brought.summary } : {}),
         /* its plugin's own icon, which Studio draws where it has no mark of its own for it (lib/provider-marks) */
@@ -365,6 +372,7 @@ async function signOutOf(provider, account, retries) {
  *                                       use: { verb: provider id | null }  (who runs it now),
  *                                       model: { verb: model id | null }  (its id there),
  *                                       librarySearch: 'openfilm' | null }
+ *   POST   /api/providers/openfilm/refresh   retry the missing media catalog without reconnecting the account
  *   PUT    /api/providers/:id/key   { key }               the key kept for that provider
  *   PUT    /api/providers/:id/key   { env: true }         the environment's key used for it again
  *   PUT    /api/providers/:id/key   { key: '' }           a keyless provider connected without a key
@@ -401,6 +409,10 @@ async function signOutOf(provider, account, retries) {
 export async function providersRoute(req, res, parts, { openBrowser, logoutRetries }) {
   await servicesReady();
   if (!parts.length && req.method === 'GET') return json(res, 200, await state());
+  if (parts.length === 2 && parts[0] === 'openfilm' && parts[1] === 'refresh' && req.method === 'POST') {
+    if (modelsStatus() === 'unavailable') void openfilm.refresh?.({ force: true });
+    return json(res, 200, await state());
+  }
   if (parts.length === 2 && parts[0] === 'openfilm' && parts[1] === 'pending-logout') {
     if (req.method === 'POST') await logoutRetries?.retry();
     else if (req.method === 'DELETE') await logoutRetries?.dismissReminder();

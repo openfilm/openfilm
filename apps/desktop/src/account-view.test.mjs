@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
+import { phaseOf } from './account/halo.js';
 import { strings } from './account/i18n/words.js';
 import { accountProtocol, createAccountView } from './account-view.mjs';
 
@@ -188,12 +189,12 @@ test('a background or synthetic action cannot start a connection or launch a web
   assert.deepEqual(f.opened, []);
 });
 
-test('all account locales name the level, annual badge and recovery actions', () => {
+test('all account locales name the level and recovery actions', () => {
   for (const locale of ['en', 'zh-CN', 'es', 'ja', 'ko']) {
     const { language, labels } = strings(locale);
     assert.equal(language, locale);
     assert.match(labels.level, /[{]n[}]/);
-    for (const key of ['annual', 'openCredits', 'openUsage', 'checkAgain', 'reconnect']) {
+    for (const key of ['openCredits', 'openUsage', 'checkAgain', 'reconnect']) {
       assert.ok(labels[key]?.trim(), locale + ' ' + key);
     }
     for (const [key, value] of Object.entries(strings('en').labels)) {
@@ -201,6 +202,19 @@ test('all account locales name the level, annual badge and recovery actions', ()
       assert.deepEqual(args(labels[key]), args(value), locale + ' ' + key);
     }
   }
+});
+
+test('every plan the service names has its light, brighter than the one below, and Free none', () => {
+  assert.equal(phaseOf('Free', 1), null);
+  const all = [['Starter', 1], ['Creator', 1], ['Creator', 2], ['Creator', 3], ['Studio', 1], ['Studio', 2], ['Studio', 3], ['Studio', 4]].map(([plan, step]) => phaseOf(plan, step));
+  assert.ok(all.every(Boolean));
+  assert.equal(new Set(all.map(phase => JSON.stringify(phase))).size, all.length);
+  // How far round the crescent stands grows up to Creator III; from Studio on it is whole.
+  const open = all.map(phase => phase.open ?? Math.PI);
+  assert.deepEqual(open, open.toSorted((a, b) => a - b));
+  assert.ok(open.slice(4).every(turn => turn === Math.PI));
+  assert.equal(phaseOf('Studio', 5), null);
+  assert.equal(phaseOf('constructor', 1), null);
 });
 
 test('no capability in fetchable assets, nested frames or navigated documents', async () => {
@@ -220,7 +234,7 @@ test('no capability in fetchable assets, nested frames or navigated documents', 
   frame.parent = contents.mainFrame;
   contents.emit('did-frame-finish-load', {}, false);
   assert.ok(key);
-  for (const file of ['index.html', 'view.js', 'i18n/words.js', 'style.css']) {
+  for (const file of ['index.html', 'view.js', 'halo.js', 'i18n/words.js', 'style.css']) {
     const res = await api.handle(new Request(origin + '/' + file));
     assert.equal((await res.text()).includes(key), false);
   }
@@ -365,6 +379,9 @@ test('manual refresh, the 30-second deadline and a new UTC date force fresh read
   await f.run('summary', false);
   f.advance(1);
   assert.equal((await f.run('summary')).updatedAt, start + 29_999);
+  assert.deepEqual(await f.run('usage'), { data: usage, updatedAt: start, stale: true });
+  assert.equal(f.hits.length, 3, 'what is stale is shown without asking; the page asks next');
+  assert.deepEqual(await f.run('usage', false), { data: usage });
   assert.equal((await f.run('usage')).updatedAt, start + 30_000);
   f.advance(12 * 3600 * 1000 - 30_001);
   await f.view.warm();
@@ -435,7 +452,28 @@ test('prefetch never renews an idle grant, and the first visible check confirms 
   f.reply(() => new Response(null, { status: 503 }));
   assert.deepEqual(await f.run('check'), { error: 'unavailable' });
   assert.equal(f.hits.at(-1).method, 'HEAD');
-  assert.equal((await f.run('usage')).error, 'unavailable');
+  assert.equal((await f.run('usage', false)).error, 'unavailable');
+  assert.deepEqual(await f.run('usage'), { data: usage, updatedAt: f.time() - 30_000, stale: true }, 'an outage takes nothing off the page');
+  f.reply(() => new Response(null, { status: 401 }));
+  assert.deepEqual(await f.run('usage', false), { error: 'reconnect' });
+  f.reply(() => new Response(null, { status: 503 }));
+  assert.equal((await f.run('usage')).data, undefined, 'a revoked device keeps nothing');
+});
+
+test('an answer is kept for a day at most, and never shown as another month\'s', async () => {
+  const f = overviewFixture();
+  await f.view.warm();
+  f.reply(() => new Response(null, { status: 503 }));
+  f.advance(11 * 3600 * 1000);
+  assert.equal((await f.run('usage')).stale, true);
+  f.advance(3600 * 1000);
+  assert.deepEqual(await f.run('usage'), { error: 'unavailable' }, 'January has begun');
+  const g = overviewFixture();
+  g.advance(3600 * 1000 * 24);
+  await g.view.warm();
+  g.reply(() => new Response(null, { status: 503 }));
+  g.advance(86_400_000);
+  assert.deepEqual(await g.run('summary'), { error: 'unavailable' });
 });
 
 test('a sleeping account page is cleared and only attached Studio frames receive the wake signal', async () => {

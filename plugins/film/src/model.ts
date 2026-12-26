@@ -88,6 +88,11 @@ export * from './lib/export-spec.ts';
 export { EditError, applyOps } from '../server/ops.mjs';
 export type { FilmValue } from '../server/ops.mjs';
 export * from './lib/undo.ts';
+/* the pictures of its clips along a strip: a video's strip of them, which of a clip's stands for a moment, kept while its file changes */
+export { parseStripCell, stripCell, stripCellStyle, stripHas, stripShots, type ThumbStrip } from './lib/thumb-strips.ts';
+export { clipThumbId, indexClipThumbs, overridesToken, thumbIntoOrigin } from './lib/thumb-frame.ts';
+export { pickShot } from './lib/thumb-pick.ts';
+export { versionOf } from './lib/thumb-versions.ts';
 /* a thing of the Library put in beside the player: the film as it stands, where its shots meet, where each kind goes */
 export * from './lib/film-now.ts';
 export * from './lib/film-joint.ts';

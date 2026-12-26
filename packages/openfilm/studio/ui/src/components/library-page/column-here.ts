@@ -1,35 +1,23 @@
-/**
- * Whether one's folders stand beside the page now (FolderColumn): in Studio, on any page of one's files, while there is
- * something to put in folders and the library can be reached. While it is first being read their place is kept, so that
- * nothing moves as it is there. In Chat they are tiles over the wall (FolderRow), and so are they once the column is
- * folded. In a small window they give way to what is known of a thing (Info) for as long as that is there.
- */
-import * as React from 'react';
-import { useBinned } from '@/lib/library-binned';
-import { setFolderColumn, useFolderColumn } from '@/lib/library-column';
 import { useLibrarySpot } from '@/lib/library-kinds';
 import { useLibraryWall } from '@/lib/library-wall';
 import { useDesk } from './desk';
-import { turnInfo, useInfo } from './info-open';
+import { isMaterialKind } from './part-marks';
 import { wideCell } from './room';
 
-/** What is known of a thing, with the space round it (info.module.css), and the least that is left for the things. */
-const BESIDE = 308;
-const LEAST = 440;
-
-export function useColumn(): { belongs: boolean; open: boolean; /** one's folders stand over the wall in its place */ tiles: boolean; /** fold it away, or have it again */ turn: () => void } {
+/** From this width on the page has its three columns; the window is never so narrow, only a page in a part of it is. */
+const THREE = 700;
+/**
+ * What stands beside the things of a page: one's folders beside one's files, one's subjects by name beside the subjects,
+ * the parts of a material beside it (Column). Where there is no room for that, folders stand over the files as tiles,
+ * and the parts over the things as buttons (Frame).
+ */
+export function useColumn() {
   const { tools } = useDesk();
   const { kind } = useLibrarySpot();
   const wall = useLibraryWall();
-  const { items: gone } = useBinned();
-  const { open, width } = useFolderColumn();
-  const { open: info } = useInfo();
-  const tight = wideCell.use() < width + BESIDE + LEAST && info && tools;
-  const belongs = tools && kind === 'files' && !wall.away && (!wall.ready || wall.files.length + wall.liked.length + wall.dirs.length + gone.length > 1);
-  const shown = belongs && open && !tight;
-  const turn = React.useCallback(() => {
-    if (!shown && tight) turnInfo(false);
-    setFolderColumn({ open: !shown });
-  }, [shown, tight]);
-  return { belongs, open: shown, tiles: !belongs || !open, turn };
+  const room = wideCell.use();
+  const of: 'files' | 'role' | 'brand' | 'material' | null = kind === 'files' ? (wall.away ? null : 'files') : kind === 'role' || kind === 'brand' ? kind : isMaterialKind(kind) ? 'material' : null;
+  const belongs = Boolean(tools && of);
+  const open = belongs && room >= THREE;
+  return { belongs, open, tiles: !open, of };
 }

@@ -1,10 +1,7 @@
 /**
- * Chat's home (studio/ui components/chat-home) as one's own page: tools put on it from the panel of them all, taken off
- * and moved, and how it looks changed on a card, all of it there again the next time. Icons pressed go into what is being
- * written, as many as one likes: a drawer under the words shows what each does and asks for what it cannot go without,
- * and all of them are said in the film's first message. On the panel each is used by its button and put on the home by its
- * pin, and a press shows what it is. What is no tool is not there: it is the Library's, or the Community's. At the foot of
- * the page are the latest projects.
+ * Home switches between Chat and Canvas. Pinned tools can be reordered or removed, and the selected
+ * tools, their settings and attachments go into the first message. Home also offers inspiration,
+ * with project management in Projects.
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,9 +31,14 @@ after(async () => {
   await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-/** Chat's home in the app, as far as it asks anything of it: the first message of each film begun is kept. `day`: one of no
- *  season unless said, as the scene of one takes seconds a picture without a graphics chip. */
-async function home(t, day = '2026-11-12', init) {
+/** Capture the first message of each film started from Home, with a fixed day for date-sensitive tools. */
+/** Two activities running and one that ended, as Studio gives them. */
+const ACTIVITIES = [['city-walk', 'City walk', true], ['beat-week', 'Beat week', true], ['first-light', 'First light', false]].map(([id, title, running]) => ({
+  id, title: { en: title }, text: { en: `A week of ${title.toLowerCase()}` }, reward: { en: '500 credits' }, body: { en: '## How it goes\n\nMake a film and publish it.' },
+  join: { by: 'film', label: {}, link: null }, tag: id, prizes: [], winners: [], closes: null, judging: 0, state: running ? 'on' : 'over', from: running ? '2026-11-10' : '2026-10-01', until: running ? '2026-11-17' : '2026-10-08', running, picture: true,
+}));
+/** `cards`: the two rows as the console has them; none: the app's own. */
+async function home(t, day = '2026-11-12', init, activities = ACTIVITIES, cards = { tools: null, models: null }) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
   t.after(() => page.close());
   await page.clock.setSystemTime(new Date(`${day}T12:00:00`));
@@ -50,16 +52,31 @@ async function home(t, day = '2026-11-12', init) {
     window.openfilmHost = {
       version: 1,
       /* the app's own composer: what the page gives it is kept, and what it shows over the words is shown */
-      composer: (given) => { window.testComposer = given; window.testSend = given.onSend; return [given.children ?? null, given.assets ?? null, given.tools ?? null]; },
+      composer: (given) => { window.testComposer = given; window.testSend = given.onSend; return [given.children ?? null, given.assets ?? null, given.tools ?? null, given.actions ?? null]; },
       ...(window.testConnectors ? { connectors: window.testConnectors } : {}),
       conversations: {
         get: () => null, subscribe: () => () => {}, list: async () => ({ current: null, sessions: [] }),
         open: async (...asked) => { window.testOpened.push(asked); }, setTitleSlot: () => {}, setManagerSlot: () => {},
       },
-      tabs: { list: async () => ({ self: null, tabs: [] }), onChange: () => () => {}, onPick: () => () => {}, report: () => {}, open: (...asked) => { window.testShown = asked; }, openRequest: () => {}, show: () => {}, close: () => {}, move: () => {} },
+      tabs: {
+        list: async () => ({ self: null, tabs: [] }), onChange: () => () => {}, onPick: () => () => {}, report: () => {},
+        open: (...asked) => {
+          window.testShown = asked;
+          window.testStart = {
+            mode: localStorage.getItem('openfilm.mode'),
+            workbench: localStorage.getItem('openfilm.workbench:' + asked[0]),
+            first: localStorage.getItem('openfilm.workbench-first:' + asked[0]),
+          };
+        },
+        openRequest: () => {}, show: () => {}, close: () => {}, move: () => {},
+      },
     };
   });
   await page.route('**/api/library', (route) => route.fulfill({ json: { items: [TEMPLATE], groups: {} } }));
+  await page.route('**/api/activities', (route) => route.fulfill({ json: { activities } }));
+  await page.route('**/api/activities/*/picture', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(PHOTO, 'base64') }));
+  await page.route('**/api/home-cards', (route) => route.fulfill({ json: cards }));
+  await page.route('**/api/home-cards/*/picture', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(PHOTO, 'base64') }));
   await page.goto(`${studio.origin}/?key=${studio.key}`);
   await page.locator('[data-chat-home-page]').waitFor();
   return { page, errors, first: async () => (await (await page.waitForFunction(() => window.testOpened[0])).jsonValue())[2] };
@@ -67,40 +84,28 @@ async function home(t, day = '2026-11-12', init) {
 const run = promisify(execFile);
 const focused = (page, attribute) => page.evaluate((name) => document.activeElement?.getAttribute(name), attribute);
 
-test('the greeting shows 2027 and the globe opens New Year wishes on both sides of New Year’s Day', async (t) => {
-  for (const day of ['2026-12-21', '2027-01-01']) {
+test('Home starts in Chat with the same greeting all year; about the New Year it snows a little and a small scene stands on the composer', async (t) => {
+  const titles = [];
+  for (const [day, year] of [['2026-11-30', null], ['2026-12-21', '2027'], ['2027-01-01', '2027'], ['2027-01-07', null]]) {
     const { page, errors } = await home(t, day);
-    const start = page.locator('[data-chat-home-page][data-season="new-year"]');
-    assert.match(await start.locator('h1').textContent(), /2027.*Happy New Year/, day);
-    const sky = start.locator('[data-season-sky]');
-    await sky.waitFor();
-    const cities = start.locator('[data-chat-home-composer] [data-season-cities]');
-    await cities.waitFor();
-    assert.equal(await cities.evaluate((el) => getComputedStyle(el).pointerEvents), 'none');
-    const motions = layer => layer.evaluate(el => el.getAnimations({ subtree: true }).length);
-    assert.equal(await motions(sky), 0, 'no snow or flashing lights with reduced motion');
-    assert.equal(await motions(cities), 0, 'no animated flakes on the buildings with reduced motion');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    assert.ok(await motions(sky) >= 2, 'the sky comes to life when motion is enabled');
-    assert.ok(await motions(cities) > 0, 'nearby snow falls in front of the buildings');
-    const greeting = start.locator('h1 [data-season-gift]');
-    await greeting.hover();
-    assert.equal(await greeting.locator('svg').evaluate(el => getComputedStyle(el).overflowX), 'visible',
-      'the stars can expand beyond the sides of the year');
-    assert.doesNotMatch(await start.innerText(), /\b(?:Christmas|Santa)\b/i, day);
-    assert.equal(await start.locator('[data-scene-card^="christmas-"], [data-scene-card^="santa-"]').count(), 0, day);
-    await start.locator('[data-season-gift]').click();
-    await page.locator('[data-scene-dialog="new-year-wishes"]').waitFor();
+    const start = page.locator('[data-chat-home-page]');
+    const modes = start.locator('button[role="tab"][data-home-mode]');
+    assert.deepEqual(await modes.evaluateAll(tabs => tabs.map(tab => [tab.dataset.homeMode, tab.getAttribute('aria-selected')])),
+      [['chat', 'true'], ['canvas', 'false']], day);
+    assert.equal(await modes.locator('svg, img').count(), 0, 'the Chat and Canvas tabs are text only');
+    titles.push((await start.locator('h1').innerText()).trim());
+    assert.equal(await start.locator('[data-season-gift], [data-season-sky], [data-season-cities]').count(), 0, day);
+    assert.deepEqual(await start.locator('[data-new-year]').evaluateAll((all) => all.map((one) => one.dataset.newYear)), year ? [year] : [], day);
+    assert.equal(await start.locator('[data-home-snow]').count(), year ? 2 : 0, day);
+    assert.equal(await start.locator('[data-film-train]').count(), year ? 0 : 1, day);
     assert.deepEqual(errors, [], day);
   }
-  const { page, errors } = await home(t, '2027-01-07');
-  assert.equal(await page.locator('[data-chat-home-page]').getAttribute('data-season'), null);
-  assert.equal(await page.locator('[data-season-gift], [data-season-sky], [data-season-cities]').count(), 0);
-  assert.deepEqual(errors, []);
+  assert.ok(titles[0]);
+  assert.equal(new Set(titles).size, 1);
 });
 
-test('files selected across global library folders stay in the draft until the first send', async t => {
-  for (const [folder, name] of [['Seaside', 'coast.png'], ['Harbor', 'boat.png']]) {
+test('several files are taken from the card of assets at once, and stay in the draft until the first send', async t => {
+  for (const [folder, name] of [['Seaside', 'coast.png'], ['Harbor', 'boat.png'], ['Harbor', 'crane.png']]) {
     const dir = join(process.env.OPENFILM_SAVED, folder);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, name), Buffer.from(PHOTO, 'base64'));
@@ -111,104 +116,91 @@ test('files selected across global library folders stay in the draft until the f
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/projects') created.push(request.url());
   });
   const trigger = page.locator('[data-home-assets]');
-  const picker = page.locator('[data-home-picker]');
-  const library = picker.locator('[data-library-page]');
-  const coast = library.locator('[data-media-path="saved/Seaside/coast.png"][data-checkable]');
-  const folder = async name => {
-    const nav = library.locator('[data-files-command="navigation"]');
-    if (await nav.getAttribute('aria-expanded') === 'false') await nav.click();
-    await library.locator(`[data-library-folder="${name}"]`).click();
-  };
-  const open = async () => {
-    await trigger.click();
-    await library.locator('[data-library-tab="files"][aria-current="page"]').waitFor();
-  };
+  /* the sidebar's own icon for it */
+  await trigger.locator('[data-library-icon]').waitFor();
+  await page.locator('[data-navigation-page="library"] [data-library-icon]').waitFor();
+  const card = page.locator('[data-home-asset-list]'), file = name => card.locator(`[data-pick-tool="f:saved/${name}"]`), held = page.locator('[data-chat-home-composer] [data-held-file]');
+  await trigger.click();
+  await card.locator('[role="tab"]').nth(1).click();
 
-  // The Library opens over the draft. Its filter dialog and preview take Escape first.
-  await open();
-  const bounds = await picker.boundingBox();
-  const viewport = page.viewportSize();
-  assert.ok(bounds.width > viewport.width * 0.7 && bounds.height > viewport.height * 0.7);
-  assert.ok(Math.abs(bounds.x * 2 + bounds.width - viewport.width) < 2);
-  assert.ok(Math.abs(bounds.y * 2 + bounds.height - viewport.height) < 2);
-  const filters = page.locator('[data-file-options="filter"][role="dialog"]');
-  await library.locator('[data-library-filter]').click();
-  await filters.waitFor();
-  await page.keyboard.press('Escape');
-  await filters.waitFor({ state: 'hidden' });
-  assert.ok(await picker.isVisible(), 'Escape dismissed only the filter dialog');
-  assert.equal(await library.locator('[data-library-tab="project"]').count(), 0);
-  await folder('Seaside');
-  await coast.dblclick();
-  await page.locator('[data-asset-viewer]').waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('[data-asset-viewer]').waitFor({ state: 'hidden' });
-  await picker.locator('[data-home-picker-close]').click();
-  await picker.waitFor({ state: 'hidden' });
-  await open();
-  await page.keyboard.press('Escape');
-  await picker.waitFor({ state: 'hidden' });
-  await open();
-  await page.mouse.click(5, viewport.height / 2);
-  await picker.waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('[data-chat-home-composer] [data-held-file]').count(), 0);
+  /* the ring at a corner takes one of several; from then on a press takes another, or lets it go */
+  await file('Seaside/coast.png').hover();
+  await file('Seaside/coast.png').locator('[data-card-mark]').click();
+  await file('Harbor/boat.png').click();
+  await file('Harbor/crane.png').click();
+  await file('Harbor/crane.png').click();
+  assert.deepEqual(await card.locator('[data-marked]').evaluateAll(all => all.map(one => one.title)).then(all => all.sort()), ['boat.png', 'coast.png']);
+  assert.match(await card.locator('[data-marked-none]').innerText(), /2/);
+  assert.equal(await held.count(), 0);
+  /* they stay taken while something else is looked for */
+  await page.keyboard.type('boat');
+  await file('Seaside/coast.png').waitFor({ state: 'detached' });
+  assert.match(await card.locator('[data-marked-none]').innerText(), /2/);
+  await card.locator('[data-give]').click();
+  await card.waitFor({ state: 'detached' });
+  for (const name of ['coast.png', 'boat.png']) await page.locator(`[data-chat-home-composer] [data-held-file="${name}"] img`).evaluate(el => el.decode());
+  assert.equal(await held.count(), 2);
 
-  // Selection survives searching and moving between folders in the shared library.
-  await open();
-  await folder('Seaside');
-  await library.locator('.files-commandbar input[type="search"]').fill('coast');
-  await coast.click();
-  await library.locator('[data-files-command="info"]').click();
-  await library.locator('[data-file-inspector]').getByRole('heading', { name: 'coast.png' }).waitFor();
-  await library.locator('[data-files-command="info"]').click();
-  await library.locator('[data-file-inspector]').waitFor({ state: 'hidden' });
-  await folder('Harbor');
-  await library.locator('[data-media-path="saved/Harbor/boat.png"][data-checkable]').click();
-  assert.match(await picker.locator('[data-add-to-draft]').innerText(), /\(2\)/);
-  await picker.locator('[data-add-to-draft]').click();
-  await picker.waitFor({ state: 'hidden' });
-  for (const file of ['coast.png', 'boat.png']) {
-    await page.locator(`[data-chat-home-composer] [data-held-file="${file}"] img`).evaluate(el => el.decode());
-  }
+  /* the Assets page and back: what is held is held still */
+  await trigger.click();
+  await page.locator('[data-home-library]').click();
+  await page.locator('[data-library-page]').waitFor();
+  await page.locator('[data-navigation-page="home"]').first().click();
+  await page.locator('[data-chat-home-composer]').waitFor();
+  assert.equal(await held.count(), 2);
   assert.equal(created.length, 0);
   assert.equal(await page.evaluate(() => window.testOpened.length), 0);
   await page.evaluate(() => window.testSend());
   const { refs } = await first();
   assert.equal(created.length, 1);
-  assert.equal(refs.length, 2);
-  assert.match(refs[0].label, /coast/);
-  assert.match(refs[1].label, /boat/);
+  assert.deepEqual(refs.map(({ label }) => /coast|boat/.exec(label)?.[0]), ['coast', 'boat']);
   assert.deepEqual(errors, []);
 });
 
-const icons = (page) => page.locator('[data-home-pad] [data-thing]').evaluateAll((all) => all.map((tile) => tile.getAttribute('data-thing')));
-const icon = (page, id) => page.locator(`[data-thing="${id}"] button`).first();
+const rail = page => page.locator('[data-tool-rail]');
+const tools = page => rail(page).locator('[data-home-starter]');
+const rowCards = (page, row) => rail(page).locator(`[data-tool-row="${row}"] [data-home-starter]`);
+const order = (page, row) => (row ? rowCards(page, row) : tools(page)).evaluateAll(all => all.map(el => el.dataset.homeStarter));
+const toolCard = (page, id) => rail(page).locator(`[data-home-starter="${id}"]`);
+/* all the tools there are, from the foot of the card the composer's tools open */
+const openCatalog = async page => {
+  await page.locator('[data-home-tool-menu]').click();
+  await page.locator('[data-home-all-tools]').click();
+  await page.locator('[data-home-tools]').waitFor();
+};
+const waitForRows = page => Promise.all([
+  rail(page).locator('[data-home-starter^="model:"]').first().waitFor(),
+  rail(page).locator('[data-home-starter^="connector:"]').first().waitFor(),
+]);
+/* the picture on a card, by its name */
+const pictured = (page, id) => toolCard(page, id).locator('img').first().getAttribute('src');
+const useTool = async (page, id) => {
+  if (id.startsWith('connector:')) {
+    /* it is told of first, and installed there before it can be used */
+    await toolCard(page, id).click();
+    const act = page.locator('[data-tool-page] [data-act]').first();
+    await act.waitFor();
+    if (await act.getAttribute('data-act') !== 'use') await act.click();
+    await page.locator('[data-tool-page] [data-use]').click();
+  } else {
+    await openCatalog(page);
+    const panel = page.locator('[data-home-tools]');
+    await panel.locator('main > header input').fill(id.slice(id.indexOf(':') + 1));
+    const see = panel.locator(`[data-see="${id}"], [data-voice="${id}"]`).first();
+    await see.hover();
+    if (await see.locator('[data-act="install"]').count()) await see.locator('[data-act="install"]').click();
+    await panel.locator(`[data-use="${id}"]`).first().click();
+    await panel.waitFor({ state: 'detached' });
+  }
+  await page.locator(`[data-home-using="${id}"]`).waitFor();
+};
+
 const write = async (page, words) => {
   await page.evaluate((said) => window.testComposer.onDraft({ text: said, words: said, skills: [] }), words);
   await page.waitForFunction((said) => window.testComposer.draft.words === said, words);
 };
-/* a tool's pin, which there is only under the pointer; and one put on the home by it, from the panel, which is then put away */
-const pin = async (at, id) => { await at.locator(`[data-tool="${id}"]`).first().hover(); await at.locator(`[data-pin="${id}"]`).first().click(); };
-const add = async (page, kind, id) => {
-  await page.locator('[data-home-more]').click();
-  await page.locator(`[data-kind="${kind}"]`).click();
-  await pin(page.locator('[data-home-tools]'), id);
-  await page.keyboard.press('Escape');
-  await page.locator('[data-home-tools]').waitFor({ state: 'detached' });
-};
 const send = (page) => page.evaluate(() => window.testComposer.onSend(window.testComposer.draft));
 const middleOf = async (one) => { const box = await one.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
-/* the same once it has come to rest: an icon slides to its place, and the drawer moves what is under it */
-const still = async (one) => {
-  for (let last = ''; ;) {
-    const at = await middleOf(one);
-    if (last === `${at.map(Math.round)}`) return at;
-    last = `${at.map(Math.round)}`;
-    await new Promise((done) => setTimeout(done, 120));
-  }
-};
-/* held, and brought there */
-const carry = async (page, from, to) => { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] - 12, from[1] + 4, { steps: 3 }); await page.mouse.move(...to, { steps: 6 }); };
 const begun = (page) => page.evaluate(() => window.testOpened.length);
 const drop = (page, names) => page.evaluate(([photo, names]) => {
   const bytes = Uint8Array.from(atob(photo), (c) => c.charCodeAt(0)), data = new DataTransfer();
@@ -221,37 +213,72 @@ const drop = (page, names) => page.evaluate(([photo, names]) => {
 const tab = (page, id) => page.locator(`[data-home-using="${id}"] [role="tab"]`);
 const front = (page) => page.locator('[data-home-using][data-front]').getAttribute('data-home-using');
 
-test('icons pressed go into what is written, as many as one likes, and out of it by a second press, their cross or Backspace', async (t) => {
+test('tools chosen from the catalog stay in the draft until removed by their cross or Backspace on their tab', async t => {
   const { page, errors } = await home(t, '2026-10-14');
-  assert.equal((await icons(page))[0], 'scene:follow-video', 'making one like a video is the first');
-  const inUse = (id) => page.locator(`[data-home-using="${id}"]`), plain = await page.evaluate(() => window.testComposer.placeholder);
-  const places = () => page.locator('[data-home-pad] [data-face]').evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
-  const before = await places();
-  assert.equal(await page.locator('[data-home-tray]').count(), 0, 'nothing is picked');
-  for (const id of ['scene:product-ad', 'scene:add-captions']) { await icon(page, id).click(); await inUse(id).waitFor(); }
-  assert.equal(await page.locator('[data-home-tray] [data-home-using]').count(), 2, 'one more does not take the place of the first');
-  assert.equal(await front(page), 'scene:add-captions', 'the last pressed is told of');
-  assert.equal(await icon(page, 'scene:product-ad').getAttribute('aria-pressed'), 'true');
-  assert.notEqual(await page.evaluate(() => window.testComposer.placeholder), plain, 'what to write is said');
-  assert.deepEqual(await places(), before, 'the icons stay where they are, for the next to be pressed');
-  /* there is no button at an icon's corner: a press is all there is to it */
-  await icon(page, 'scene:clean-talk').hover();
-  assert.equal(await page.locator('[data-thing="scene:clean-talk"] button').count(), 1);
-  await icon(page, 'scene:product-ad').click();
-  await inUse('scene:product-ad').waitFor({ state: 'detached' });
-  await inUse('scene:add-captions').locator('[data-put-away]').click();
-  await page.locator('[data-home-tray]').waitFor({ state: 'detached' });
-  await icon(page, 'scene:product-ad').click();
+  const plain = await page.evaluate(() => window.testComposer.placeholder);
+  const before = await order(page, 'tools');
+  const tray = page.locator('[data-home-tray]');
+  assert.equal(await tray.count(), 0);
+  for (const id of ['scene:product-ad', 'scene:add-captions']) await useTool(page, id);
+  assert.equal(await tray.locator('[data-home-using]').count(), 2);
+  assert.equal(await front(page), 'scene:add-captions');
+  assert.notEqual(await page.evaluate(() => window.testComposer.placeholder), plain);
+  assert.deepEqual(await order(page, 'tools'), before, 'using a tool leaves the cards in place');
+  assert.equal(await toolCard(page, 'scene:product-ad').getAttribute('aria-pressed'), 'true');
+  const box = await tray.boundingBox();
+  assert.ok(box.y + box.height <= (await rail(page).boundingBox()).y + 1);
+  /* used again it is no second time in there: it comes to the front */
+  await useTool(page, 'scene:product-ad');
+  assert.equal(await tray.locator('[data-home-using]').count(), 2);
+  assert.equal(await front(page), 'scene:product-ad');
+  for (const id of ['scene:product-ad', 'scene:add-captions']) {
+    const entry = tray.locator(`[data-home-using="${id}"]`);
+    await tab(page, id).click();
+    await entry.locator('[data-put-away]').click();
+    await entry.waitFor({ state: 'detached' });
+  }
+  await tray.waitFor({ state: 'detached' });
+  await useTool(page, 'scene:product-ad');
   await tab(page, 'scene:product-ad').press('Backspace');
-  await page.locator('[data-home-tray]').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('[data-home-pad] [aria-pressed="true"]').count(), 0);
+  await tray.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});
+
+test('taking the words out leaves the tools that are picked, however long Backspace is held', async (t) => {
+  const { page, errors } = await home(t);
+  await useTool(page, 'scene:product-ad');
+  /* a place to write, as the app's own composer has it */
+  await page.evaluate(() => {
+    const field = document.createElement('textarea'), says = (words) => window.testComposer.onDraft({ text: words, words, skills: [] });
+    field.dataset.testField = '';
+    field.addEventListener('input', () => says(field.value));
+    document.querySelector('[data-chat-home-composer]').prepend(field);
+    window.testComposer.control.current = { say: (words) => { field.value = words; says(words); field.focus(); }, focus: () => field.focus() };
+  });
+  const field = page.locator('[data-test-field]'), words = () => page.evaluate(() => window.testComposer.draft.words), tray = page.locator('[data-home-tray][data-open] [data-home-using="scene:product-ad"]');
+  /* one that is taken away stands there a moment longer, while the drawer closes: what counts is whether it is open */
+  const stays = async () => { await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); return tray.count(); };
+  await page.locator('[data-home-tray] [data-try]').first().click();
+  await page.waitForFunction(() => window.testComposer.draft.words);
+  await field.focus();
+  await page.keyboard.press('End');
+  for (let left = (await words()).length + 5; left > 0; left -= 1) await page.keyboard.down('Backspace');
+  await page.keyboard.up('Backspace');
+  assert.equal(await words(), '');
+  assert.equal(await stays(), 1);
+  /* all of it at once, and once more in the empty place */
+  await page.keyboard.type('for my shop');
+  await field.selectText();
+  for (let n = 0; n < 3; n += 1) await page.keyboard.press('Backspace');
+  assert.equal(await words(), '');
+  assert.equal(await stays(), 1);
   assert.deepEqual(errors, []);
 });
 
 test('the drawer has a tab for each that is picked, is as high whichever is in front, and what one says to one takes the place of what was said to it before', async (t) => {
-  const { page, errors } = await home(t);
-  const picks = ['scene:product-ad', 'scene:clean-talk', 'plugin:heygen'], tray = page.locator('[data-home-tray][data-open]');
-  for (const id of picks) await icon(page, id).click();
+  const { page, errors } = await home(t, undefined, undefined, undefined, { tools: ['scene:product-ad', 'scene:clean-talk', 'connector:canva'].map((id) => ({ id, title: {}, text: {}, picture: false })), models: null });
+  const picks = ['scene:product-ad', 'scene:clean-talk', 'connector:canva'], tray = page.locator('[data-home-tray][data-open]');
+  for (const id of picks) await useTool(page, id);
   await tray.waitFor();
   const high = () => tray.evaluate((el) => Math.round(el.getBoundingClientRect().height)), told = () => tray.locator('p').first().innerText();
   const seen = [];
@@ -279,26 +306,25 @@ test('the drawer has a tab for each that is picked, is as high whichever is in f
   await tab(page, 'scene:clean-talk').click();
   assert.notEqual(await lines.nth(0).innerText(), one);
   await page.locator('[data-home-using="scene:clean-talk"] [data-put-away]').click();
-  assert.equal(await front(page), 'plugin:heygen');
-  /* all there is to say of one is in its dialog, from its cover or by its words; from there it is taken out as well */
+  assert.equal(await front(page), 'connector:canva');
+  /* all there is to say of one is on its page among the tools, from its cover or by its words; used from there, it is still there once */
   await page.locator('[data-tray-view]').click();
-  const about = page.locator('[data-thing-dialog="plugin:heygen"]');
+  const about = page.locator('[data-tool-page="connector:canva"]');
   await about.waitFor();
-  await page.keyboard.press('Escape');
+  await page.locator('[data-tools-close]').click();
   await about.waitFor({ state: 'detached' });
   await page.locator('[data-tray-face]').click();
   await about.waitFor();
-  await page.locator('[data-thing-use]').click();
+  await page.locator('[data-tool-page] [data-use]').click();
   await about.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('[data-home-using="plugin:heygen"]').count(), 0);
-  assert.equal(await front(page), 'scene:product-ad');
+  assert.equal(await page.locator('[data-home-using="connector:canva"]').count(), 1);
+  assert.equal(await front(page), 'connector:canva');
   assert.deepEqual(errors, []);
 });
 
 test('several are said in one message, each with what it is for and what was chosen for it, and each asks for a file of its own', async (t) => {
   const { page, errors, first } = await home(t);
-  await add(page, 'links', 'link:https://www.youtube.com/');
-  for (const id of ['scene:product-ad', 'scene:add-captions']) await icon(page, id).click();
+  for (const id of ['scene:product-ad', 'scene:add-captions']) await useTool(page, id);
   /* one wants a photo, the other a video: both tabs say so, and what is asked for is the front one's */
   assert.equal(await page.locator('[data-home-using] [data-wants]').count(), 2);
   assert.equal(await page.locator('[data-home-file]').count(), 1);
@@ -343,39 +369,45 @@ test('what one brings is on one line over the words, by its kind, the rest of ma
   assert.deepEqual(errors, []);
 });
 
-test('the arrows go from one icon to the next, a row as wide as the place to write, and one more moves none of the others', async (t) => {
+test('the two rows are the ones OpenFilm chooses: its tools, then the models, with the names and pictures the console gives them', async t => {
   const { page, errors } = await home(t);
-  const places = () => page.locator('[data-home-pad] [data-thing]').evaluateAll((all) => all.map((one) => { const { left, top } = one.querySelector('[data-face]').getBoundingClientRect(); return `${one.dataset.thing} ${Math.round(left)} ${Math.round(top)}`; }));
-  const rows = await page.locator('[data-home-pad] [data-open]').evaluateAll((all) => Object.values(Object.groupBy(all, (one) => Math.round(one.getBoundingClientRect().top))).map((row) => row.length));
-  assert.equal(rows.length, 2);
-  assert.ok(rows[0] >= rows[1], `${rows}`);
-  const ends = await page.evaluate((across) => { const edge = (one) => one.getBoundingClientRect(), faces = [...document.querySelectorAll('[data-home-pad] [data-face]')], words = edge(document.querySelector('[data-chat-home-composer]')); return [edge(faces[0]).left - words.left, edge(faces[across - 1]).right - words.right, edge(faces[across]).left - words.left]; }, rows[0]);
-  assert.ok(ends.every((end) => Math.abs(end) < 2), `${ends}`);
-  /* one put on, or taken off, and those before it stand where they stood */
-  const before = await places();
-  await page.locator('[data-home-more]').click();
-  await page.locator('[data-kind="skills"]').click();
-  await pin(page.locator('[data-home-tools]'), await page.locator('[data-pin][aria-pressed="false"]').first().getAttribute('data-pin'));
-  await page.locator('[data-tools-close]').click();
-  await page.locator('[data-home-tools]').waitFor({ state: 'detached' });
-  assert.deepEqual((await places()).slice(0, before.length), before);
-  await page.locator('[data-home-pad] [data-thing]').last().click({ button: 'right' });
-  await page.locator('.of-menu button').filter({ hasText: 'Remove from home' }).click();
-  assert.deepEqual(await places(), before);
-  const all = await icons(page), at = () => page.evaluate(() => document.activeElement?.closest('[data-thing]')?.getAttribute('data-thing') ?? null);
-  await icon(page, all[1]).focus();
-  for (const [key, id] of [['ArrowRight', all[2]], ['ArrowLeft', all[1]], ['ArrowDown', all[1 + rows[0]]], ['ArrowUp', all[1]]]) {
-    await page.keyboard.press(key);
-    assert.equal(await at(), id, key);
+  await waitForRows(page);
+  const [tools, models] = [await order(page, 'tools'), await order(page, 'models')];
+  assert.deepEqual(tools.slice(0, 3), ['scene:follow-video', 'connector:blender', 'connector:notion']);
+  assert.ok(tools.every(id => /^(scene|connector):/.test(id)) && tools.some(id => id.startsWith('connector:')), tools.join(' '));
+  assert.ok(!tools.some(id => id.startsWith('scene:template-')), 'a template is no tool');
+  /* those below their maker's price stand first, each saying so */
+  const tagged = await page.locator('[data-tool-rail] [data-home-starter^="model:"]').evaluateAll(all => all.map(card => Boolean(card.querySelector('[data-offer]'))));
+  assert.deepEqual(models.slice(0, 4), ['model:volcengine/doubao-seedance-2-6-flash-261215', 'model:openrouter/alibaba/happywan', 'model:openrouter/meta/muse-video-2', 'model:openrouter/alibaba/wan-3.0']);
+  assert.equal(tagged.lastIndexOf(true) < tagged.indexOf(false), true, tagged.join(' '));
+  for (const id of [...tools.filter(id => id.startsWith('scene:')), ...models]) assert.match(await pictured(page, id), /webp/, id);
+  /* the icon of a connector stands on a picture made for it */
+  for (const id of tools.filter(id => id.startsWith('connector:'))) {
+    const [ground, icon] = await toolCard(page, id).locator('[data-ground]').evaluate(async stand => { const { src } = stand.querySelector('img'), own = new Image(); own.src = src; await own.decode(); return [src, stand.children.length]; });
+    assert.ok(ground.includes('ground-') && icon === 2, id);
   }
-  assert.deepEqual(await icons(page), all, 'and none is moved by them');
-  assert.equal(await page.locator('[data-home-using]').count(), 0);
+  /* nothing is moved, put there or taken off by hand */
+  assert.equal(await page.locator('[data-lifted], [data-sorting]').count(), 0);
+  await toolCard(page, tools[0]).click({ button: 'right' });
+  assert.equal(await page.locator('.of-menu').count(), 0);
   assert.deepEqual(errors, []);
+
+  const told = await home(t, undefined, undefined, undefined, {
+    tools: [{ id: 'scene:package-talk', title: { en: 'Your own talk' }, text: { en: 'A line at a time' }, picture: true }, { id: 'scene:gone', title: {}, text: {}, picture: false }, { id: 'scene:book', title: {}, text: {}, picture: false }, { id: 'scene:add-captions', title: {}, text: {}, picture: false }],
+    models: null,
+  });
+  await waitForRows(told.page).catch(() => {});
+  await toolCard(told.page, 'scene:package-talk').waitFor();
+  assert.deepEqual(await order(told.page, 'tools'), ['scene:package-talk', 'scene:add-captions'], 'what there is none of, and what is put away, is passed over');
+  assert.match(await toolCard(told.page, 'scene:package-talk').innerText(), /Your own talk\s+A line at a time/);
+  assert.equal(await pictured(told.page, 'scene:package-talk'), '/api/home-cards/scene%3Apackage-talk/picture');
+  assert.deepEqual(await order(told.page, 'models'), models);
+  assert.deepEqual(told.errors, []);
 });
 
 test('what one cannot go without is asked for before anything is begun, and what is chosen is said', async (t) => {
   const { page, errors, first } = await home(t);
-  await icon(page, 'scene:product-ad').click();
+  await useTool(page, 'scene:product-ad');
   const need = page.locator('[data-home-file]');
   await need.waitFor();
   /* sent without its photo, it is asked for, and what was written stays */
@@ -403,7 +435,7 @@ test('what one cannot go without is asked for before anything is begun, and what
 test('a video link goes with what is written round it, and one pasted alone brings what follows it', async (t) => {
   const { page, errors, first } = await home(t);
   await write(page, 'Look! https://www.youtube.com/watch?v=abc&t=3 make it about our bakery');
-  await page.locator('[data-home-hints] [data-hint="scene:follow-video"]').click();
+  await page.locator('[data-home-hints] [data-tool-rail] [data-home-starter="scene:follow-video"][data-hint]').click();
   await page.locator('[data-home-using="scene:follow-video"]').waitFor();
   assert.equal(await page.locator('[data-home-hints]').count(), 0);
   assert.equal(await page.locator('[data-home-file]').count(), 0, 'the link is the video it needs');
@@ -415,89 +447,50 @@ test('a video link goes with what is written round it, and one pasted alone brin
   assert.deepEqual(errors, []);
 });
 
-test('tools are put on the home from the panel of them all, which looks through everything, taken off, and there again the next time', async (t) => {
+test('the window of all the tools looks through everything, and Escape empties the search before it puts the window away', async (t) => {
   const { page, errors } = await home(t);
-  const before = await icons(page);
-  await page.locator('[data-home-more]').click();
-  const panel = page.locator('[data-home-tools]'), pinned = (id) => panel.locator(`[data-pin="${id}"]`).first().getAttribute('aria-pressed');
-  await panel.waitFor();
-  /* what there is, by what it is, as the Library names it; what is no tool is not here */
-  assert.deepEqual(await panel.locator('[data-kind]').evaluateAll((all) => all.map((one) => one.dataset.kind)), ['picks', 'skills', 'voices', 'workbenches', 'connectors', 'folders', 'links', 'words']);
-  /* searched, it is found whichever kind is open */
+  await openCatalog(page);
+  const panel = page.locator('[data-home-tools]');
+  /* what there is, and what of it is one's own: a template, a model's service, a folder are no tools */
+  assert.deepEqual(await panel.locator('[data-kind]').evaluateAll((all) => all.map((one) => one.dataset.kind)), ['skills', 'connectors', 'voices']);
+  /* tabs in a line over the list, which has the window's whole width: no column at its side */
+  const [tabsAt, listAt, windowAt] = await Promise.all(['nav', '[data-tools-body]'].map((at) => panel.locator(at).boundingBox()).concat(panel.boundingBox()));
+  assert.ok(tabsAt.height < 40 && tabsAt.y + tabsAt.height <= listAt.y, `${tabsAt.y} ${tabsAt.height} ${listAt.y}`);
+  assert.ok(Math.abs(listAt.x - windowAt.x) <= 1 && Math.abs(listAt.width - windowAt.width) <= 2, `${listAt.x} ${listAt.width} ${windowAt.x} ${windowAt.width}`);
+  /* searched, it is found whichever kind is open, and opened in place; back, it is found still */
   await panel.locator('[data-kind="connectors"]').click();
-  await panel.locator('nav input').fill('birthday');
-  /* a press shows what one is, over the panel, which stays under it with its keys */
-  await panel.locator('[data-see="scene:birthday-wishes"]').click();
-  await page.locator('[data-scene-dialog="birthday-wishes"]').waitFor();
+  await panel.locator('main > header input').fill('captions');
+  await panel.locator('[data-see="scene:add-captions"]').click();
+  await panel.locator('[data-tool-page="scene:add-captions"]').waitFor();
   await page.keyboard.press('Escape');
-  await page.locator('[data-scene-dialog]').waitFor({ state: 'detached' });
-  assert.equal(await pinned('scene:birthday-wishes'), 'false', 'to look at it puts nothing on the home');
-  await pin(panel, 'scene:birthday-wishes');
-  assert.equal(await pinned('scene:birthday-wishes'), 'true');
-  assert.equal(await panel.count(), 1, 'the next can be put on as well');
-  await panel.locator('nav input').fill('');
-  await panel.locator('[data-kind="skills"]').click();
-  await pin(panel, 'scene:explain-why');
+  await panel.locator('[data-tool-page]').waitFor({ state: 'detached' });
+  assert.equal(await panel.locator('main > header input').inputValue(), 'captions');
+  /* Escape empties the search first, then puts the window away */
+  await page.keyboard.press('Escape');
+  assert.equal(await panel.locator('main > header input').inputValue(), '');
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
-  assert.equal(await focused(page, 'data-home-more'), '', 'back where it was opened from');
-  const added = [...before, 'scene:birthday-wishes', 'scene:explain-why'];
-  assert.deepEqual(await icons(page), added);
-  /* taken off by its menu, and back by Undo */
-  await icon(page, 'scene:birthday-wishes').click({ button: 'right' });
-  await page.locator('.of-menu').getByText('Remove from home').click();
-  assert.deepEqual(await icons(page), added.filter((id) => id !== 'scene:birthday-wishes'));
-  await page.getByRole('button', { name: 'Undo' }).click();
-  assert.deepEqual(await icons(page), added);
-  await page.reload();
-  await page.locator('[data-home-pad] [data-thing="scene:explain-why"]').waitFor();
-  assert.deepEqual(await icons(page), added, 'as it was left');
-  /* pressed again its pin takes it off, and a press outside puts the panel away */
-  await page.locator('[data-home-more]').click();
-  await panel.locator('[data-kind="skills"]').click();
-  await pin(panel, 'scene:explain-why');
+  assert.equal(await focused(page, 'data-home-tool-menu'), '', 'back where it was opened from');
+
+  /* nothing found: the agent can be taught it */
+  await openCatalog(page);
+  await panel.locator('main > header input').fill('no such thing at all');
+  await panel.getByRole('button', { name: 'Create with OpenFilm' }).waitFor();
   await page.mouse.click(6, 450);
   await panel.waitFor({ state: 'detached' });
-  assert.deepEqual(await icons(page), added.slice(0, -1));
-  /* what is no tool is told where to look for */
-  await page.locator('[data-home-more]').click();
-  await panel.locator('nav input').fill('no such thing at all');
-  await panel.locator('[data-to-library]').click();
-  await page.locator('[data-side-page-host="library"]').waitFor();
   assert.deepEqual(errors, []);
 });
 
-test('an address, words one says often and a voice stand on the home as any tool does, and each does what it is for', async (t) => {
+test('a voice picked in the window goes into the message', async (t) => {
   const { page, errors, first } = await home(t);
-  await page.locator('[data-home-more]').click();
-  const panel = page.locator('[data-home-tools]'), form = panel.locator('form');
-  await panel.locator('[data-kind="links"]').click();
-  await form.locator('input').first().fill('not an address');
-  await form.locator('button').click();
-  await form.getByRole('alert').waitFor();
-  await form.locator('input').first().fill('example.com/ideas');
-  await form.locator('input').nth(1).fill('Ideas');
-  await form.locator('button').click();
-  await panel.locator('[data-kind="words"]').click();
-  await form.locator('input').first().fill('Vertical, and never over a minute');
-  await form.locator('button').click();
+  await openCatalog(page);
+  const panel = page.locator('[data-home-tools]');
   await panel.locator('[data-kind="voices"]').click();
-  const voice = panel.locator('[data-tool^="voice:"]').first();
+  const voice = panel.locator('[data-voice^="voice:"]').first();
   await voice.waitFor();
-  const said = await voice.locator('b').innerText();
-  await pin(panel, await voice.getAttribute('data-tool'));
+  const said = await voice.locator('b').innerText(), one = await voice.getAttribute('data-voice');
   await page.keyboard.press('Escape');
-  await page.reload();
-  await page.locator('[data-home-pad] [data-thing^="voice:"]').waitFor();
-  await page.evaluate(() => { window.testWent = []; window.open = (to) => { window.testWent.push(to); return null; }; window.testComposer.control.current = { say: (words) => { window.testSaid = words; }, focus: () => {} }; });
-  const [link, words, one] = (await icons(page)).slice(-3);
-  await icon(page, link).click();
-  assert.deepEqual(await page.evaluate(() => window.testWent), ['https://example.com/ideas']);
-  await icon(page, words).click();
-  assert.equal(await page.evaluate(() => window.testSaid), 'Vertical, and never over a minute');
-  assert.equal(await page.locator('[data-home-using]').count(), 0, 'neither is part of the message');
-  await icon(page, one).click();
-  await page.locator(`[data-home-using="${one}"]`).waitFor();
+  await useTool(page, one);
   await write(page, 'A walk by the sea');
   await send(page);
   const { text } = await first();
@@ -505,227 +498,582 @@ test('an address, words one says often and a voice stand on the home as any tool
   assert.deepEqual(errors, []);
 });
 
-test('an icon is dragged to where it is to stand, or moved by the keys, and is not pressed by that', async (t) => {
+test('making one like a video shows what its own skill made: the film runs by itself, and stays still for whoever asked for less motion', async t => {
   const { page, errors } = await home(t);
-  const before = await icons(page);
-  const middle = (id) => middleOf(page.locator(`[data-thing="${id}"] [data-face]`));
-  await carry(page, await middle(before[0]), await middle(before[2]));
-  await page.mouse.up();
-  const moved = [before[1], before[2], before[0], ...before.slice(3)];
-  assert.deepEqual(await icons(page), moved);
-  assert.equal(await page.locator('[data-home-using]').count(), 0, 'dragging it does not take it into use');
-  await icon(page, before[0]).focus();
-  await page.keyboard.press('Alt+ArrowLeft');
-  assert.deepEqual(await icons(page), [before[1], before[0], before[2], ...before.slice(3)]);
-  /* Escape lets it go where it was */
-  await carry(page, await middle(before[1]), await middle(before[3]));
-  await page.keyboard.press('Escape');
-  await page.mouse.up();
-  assert.deepEqual(await icons(page), [before[1], before[0], before[2], ...before.slice(3)]);
-  assert.equal(await page.locator('[data-home-using]').count(), 0);
-  /* so is one whose icon is a picture, which a browser would drag out of the page */
-  const pictured = before.find((id) => id.startsWith('plugin:')), at = before.indexOf(pictured);
-  await carry(page, await middle(pictured), await middle(before[at + 1]));
-  assert.equal(await page.locator('[data-home-held]').getAttribute('data-home-held'), 'pad');
-  await page.mouse.up();
-  assert.deepEqual((await icons(page)).slice(at, at + 2), [before[at + 1], pictured]);
-  await icon(page, pictured).focus();
-  await page.keyboard.press('Alt+ArrowLeft');
-  /* let go on the place to write, it is taken into use, and stands where it stood */
-  await carry(page, await middle('scene:product-ad'), await middleOf(page.locator('[data-chat-home-composer]')));
-  assert.equal(await page.locator('[data-home-held]').getAttribute('data-home-held'), 'say');
-  await page.mouse.up();
-  await page.locator('[data-home-using="scene:product-ad"]').waitFor();
-  assert.deepEqual(await icons(page), [before[1], before[0], before[2], ...before.slice(3)]);
-  /* and on the place that is there meanwhile over the page, it is taken off it, till one says otherwise */
-  const off = page.locator('[data-home-off]');
-  assert.equal(await off.count(), 0);
-  const [x, y] = await still(page.locator('[data-thing="scene:make-shorter"] [data-face]'));
-  await carry(page, [x, y], [x - 40, y - 40]);
-  await page.mouse.move(...await still(off), { steps: 6 });
-  assert.equal(await page.locator('[data-home-held]').getAttribute('data-home-held'), 'off');
-  await page.mouse.up();
-  assert.ok(!(await icons(page)).includes('scene:make-shorter'));
-  await page.getByRole('button', { name: 'Undo' }).click();
-  assert.deepEqual(await icons(page), [before[1], before[0], before[2], ...before.slice(3)]);
+  await page.route('**/remake.mp4', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/skills*', async route => {
+    const body = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...body, skills: [...body.skills.filter(one => one.uid !== 'openfilm/video-remake'), { uid: 'openfilm/video-remake', name: 'video-remake', as: 'video-remake', description: 'Remake', source: 'catalog', scripts: 0, shown: { title: { en: 'Remake' } }, cover: '/remake.jpg', preview: '/remake.mp4' }] } });
+  });
+  const card = toolCard(page, 'scene:follow-video');
+  await page.mouse.move(2, 2);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await waitForRows(page);
+  assert.match(await pictured(page, 'scene:follow-video'), /scene-follow-video/);
+  assert.equal(await card.locator('video').count(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.reload();
+  await waitForRows(page);
+  await card.locator('video[src*="remake.mp4"]').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('[data-tool-rail] video').count(), 1, 'the others wait for the pointer');
   assert.deepEqual(errors, []);
 });
 
-test('how it looks is changed on a card over the page, which a press anywhere else puts away, and all of it can be undone', async (t) => {
+test('the arrow keys go among the cards of the two rows without moving them', async t => {
   const { page, errors } = await home(t);
-  const card = page.locator('[data-home-look]'), brush = page.locator('[data-home-edit]'), wall = page.locator('[data-home-wall]');
-  const part = (id) => card.locator(`[data-part="${id}"]`).click();
-  const stands = () => page.evaluate(() => ['[data-home-pad]', '[data-chat-home-composer]'].map((at) => { const { left, top, width } = document.querySelector(at).getBoundingClientRect(); return [left, top, width].map(Math.round); })), stood = await stands();
-  await brush.click();
-  await card.waitFor();
-  await part('wall');
-  assert.deepEqual(await stands(), stood, 'it lies over the page, and nothing on it is moved');
-  await card.locator('[data-wall="fuji"]').click();
-  assert.equal(await wall.getAttribute('data-home-wall'), 'fuji');
-  await wall.locator('img').last().evaluate((img) => img.decode());
-  /* the brush stands out on its button whatever is behind it, a pale colour by night too */
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  for (const behind of ['colour', 'none', 'mist', 'fuji']) {
-    await card.locator(`[data-wall="${behind}"]`).click();
-    const shades = await brush.evaluate((el) => { const { color, backgroundColor } = getComputedStyle(el), lit = (rgb) => { const [r, g, b] = rgb.match(/[\d.]+/g).map(Number); return ((r + g + b) / 3) * (rgb.startsWith('color(') ? 255 : 1); }; return [lit(color), lit(backgroundColor)]; });
-    assert.ok(Math.abs(shades[0] - shades[1]) > 120, `${behind}: ${shades}`);
+  await waitForRows(page);
+  const cards = rowCards(page, 'tools'), tools = await order(page, 'tools'), models = await order(page, 'models');
+  await cards.first().press('ArrowDown');
+  assert.equal(await focused(page, 'data-home-starter'), models[0]);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await focused(page, 'data-home-starter'), models[1]);
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await focused(page, 'data-home-starter'), tools[1]);
+  await page.keyboard.press('Alt+ArrowRight');
+  assert.equal(await focused(page, 'data-home-starter'), tools[1]);
+  assert.deepEqual([await order(page, 'tools'), await order(page, 'models')], [tools, models]);
+  assert.deepEqual(errors, []);
+});
+
+test('a saved background and what was put on the home by hand before stay off in both app modes', async (t) => {
+  const { page, errors } = await home(t, undefined, () => {
+    if (window.top === window) localStorage.setItem('openfilm.chat-home', JSON.stringify({
+      as: 3, things: ['scene:add-captions', 'words:Vertical', 'plugin:canva'], cardOrder: ['plugin:canva'], keeps: { 'words:Vertical': { name: 'Vertical', to: 'Vertical' } },
+      look: { wall: 'fuji', under: true, frost: 80, top: 'clock', layout: 'cards' },
+    }));
+  });
+  for (const mode of ['chat', 'studio']) {
+    if (mode === 'studio') await page.locator('[data-app-mode-option="studio"]').click();
+    await page.locator(`[data-app-mode="${mode}"]`).first().waitFor();
+    await page.locator('[data-home-inspiration]').waitFor();
+    assert.equal(await page.locator('[data-home-edit], [data-home-look], [data-home-wall], [data-home-clock]').count(), 0);
+    assert.equal(await page.locator('[data-project-browser], [data-home-pad]').count(), 0);
+    assert.equal(await page.evaluate(() => 'homeUnder' in document.documentElement.dataset), false);
+    assert.equal((await order(page))[0], 'scene:follow-video');
+    assert.equal(await rail(page).locator('[data-home-starter^="words:"], [data-home-starter^="plugin:"]').count(), 0);
   }
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
-  await part('icons');
-  await card.locator('[data-drawn="cards"]').click();
-  assert.equal(await page.locator('[data-home-pad]').getAttribute('data-layout'), 'cards');
-  await part('words');
-  await card.getByRole('radio', { name: 'Time', exact: true }).click();
-  await page.locator('[data-home-clock]').waitFor();
-  /* blank ground puts it away */
-  const all = await icons(page);
-  assert.equal(await card.locator('[data-pin], [data-use]').count(), 0, 'what stands on the page is no part of how it looks');
-  await page.mouse.click(300, 60);
-  await card.waitFor({ state: 'detached' });
-  for (const close of [() => page.keyboard.press('Escape'), () => brush.click(), () => card.getByRole('button', { name: 'Close' }).click()]) {
-    await brush.click();
-    await card.waitFor();
-    await close();
-    await card.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('[role="tooltip"]').count(), 0, 'what the brush is for is not told of itself');
+  await page.locator('[data-navigation-page="library"]').click();
+  await page.locator('[data-side-page-host="library"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('the composer has files, assets and tools at its left; the tools open a small card, and the one pointed at is seen beside it', async t => {
+  const { page, errors } = await home(t);
+  const menu = page.locator('[data-home-tool-list]'), button = page.locator('[data-home-tool-menu]'), side = page.locator('[data-tool-side]');
+  assert.equal((await page.locator('[data-home-assets]').innerText()).trim(), 'Assets');
+  assert.equal(await page.locator('[data-home-settings], [data-home-chosen]').count(), 0, 'how the film is to be is said in words');
+  assert.equal(await page.locator('[data-home-mic]').count(), 0, 'a recording is begun from the voices');
+  await button.click();
+  await menu.waitFor();
+  assert.deepEqual(await menu.locator('[data-tool-kind]').evaluateAll(tabs => tabs.map(tab => [tab.dataset.toolKind, tab.getAttribute('aria-selected')])),
+    [['often', 'true'], ['skills', 'false'], ['connectors', 'false'], ['voices', 'false']]);
+  await menu.locator('[data-tool-kind="skills"]').click();
+  const skills = menu.locator('[data-pick-tool^="scene:"]');
+  await skills.first().waitFor();
+  assert.equal(await menu.locator('[data-pick-tool^="scene:template-"]').count(), 0, 'a template is no tool');
+  /* pointed at, it is seen beside the list, close by, no lower than it has to be */
+  await skills.nth(2).hover();
+  await side.waitFor();
+  const id = await skills.nth(2).getAttribute('data-pick-tool');
+  assert.equal(await side.getAttribute('data-tool-side'), id);
+  const [list, beside] = [await menu.locator('> div').first().boundingBox(), await side.boundingBox()];
+  assert.ok(Math.abs(Math.abs(beside.x > list.x ? beside.x - list.x - list.width : list.x - beside.x - beside.width) - 4) < 1.5, `${list.x} ${list.width} ${beside.x}`);
+  assert.ok(Math.abs(beside.y - list.y) < 1.5, `${beside.y} ${list.y}`);
+  /* as wide as the tabs' names ask in this language, no less than the other */
+  assert.ok(list.width >= 328 && list.width <= 400 && Math.abs(beside.width - 328) < 1, `${list.width} ${beside.width}`);
+  assert.ok(await menu.locator('[role="tablist"]').evaluate((el) => el.scrollWidth <= el.clientWidth), 'every tab has its room');
+  /* a skill is had or got, and that is all: there is no star on it, and none is turned off here. Making one like a video is recommended first */
+  assert.equal(await page.locator('[data-star], [data-home-tool-list] [data-keep], [data-tool-side] [data-keep]').count(), 0);
+  const groups = () => menu.locator('[role="group"]').evaluateAll((all) => all.map((one) => [one.getAttribute('aria-label'), one.querySelector('[data-pick-tool]')?.dataset.pickTool]));
+  await menu.locator('[data-tool-kind="often"]').click();
+  assert.deepEqual(await groups(), [['Recommended', 'scene:follow-video']]);
+  /* the keys go down the list, and Enter uses the one it is at */
+  await menu.locator('[data-tool-kind="skills"]').click();
+  await menu.locator('input').focus();
+  await page.mouse.move(5, 5);
+  await page.keyboard.press('ArrowDown');
+  const at = await menu.locator('[data-pick-tool][aria-selected="true"]').getAttribute('data-pick-tool');
+  await page.keyboard.press('Enter');
+  await menu.waitFor({ state: 'detached' });
+  await tab(page, at).waitFor();
+  assert.equal(await front(page), at);
+  /* what is typed in its search is its own: Backspace there takes no tool away */
+  await button.click();
+  await menu.locator('input').focus();
+  await page.keyboard.type('captions');
+  await menu.locator('[data-pick-tool="scene:add-captions"]').waitFor();
+  for (let n = 0; n < 9; n += 1) await page.keyboard.press('Backspace');
+  assert.equal(await tab(page, at).count(), 1);
+  /* used last, it is there first */
+  await menu.locator('[data-tool-kind="often"]').click();
+  assert.deepEqual((await groups()).map(([name]) => name), ['Recent', 'Recommended']);
+  assert.equal((await groups())[0][1], at);
+  const listed = await menu.locator('[data-pick-tool]').evaluateAll((all) => all.map((one) => one.dataset.pickTool));
+  assert.equal(new Set(listed).size, listed.length, 'what was used is not recommended again');
+  /* looked for from a tab, those of its kind are first, and the others are found as well */
+  await menu.locator('[data-tool-kind="connectors"]').click();
+  await menu.locator('input').fill('video');
+  const looked = (await groups()).map(([name]) => name);
+  assert.ok(looked.includes('Skills') && looked.at(-1) === 'Available to install', `what one has is first, then what can be installed: ${looked}`);
+  const open = menu.locator('[data-pick-tool^="connector:"]').first();
+  await open.locator('[data-act="install"]').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await menu.locator('input').inputValue(), '', 'Escape empties the search first');
+  /* the voices begin with a recording of one's own */
+  await menu.locator('[data-tool-kind="voices"]').click();
+  assert.equal(await menu.locator('[data-pick-tool]').first().getAttribute('data-pick-tool'), 'record');
+  /* all of a kind are behind it */
+  await menu.locator('[data-tool-kind="connectors"]').click();
+  await menu.locator('[data-home-all-tools]').click();
+  await page.locator('[data-home-tools] [data-kind="connectors"][aria-current="page"]').waitFor();
+  assert.equal(await menu.count(), 0);
+  assert.equal(await begun(page), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('a slash or an at sign typed in the words asks the same cards, which take what follows them and the keys', async t => {
+  const { page, errors } = await home(t);
+  /* the app's composer, as far as it is asked anything: what it took out, wrote and named is kept */
+  await page.evaluate(() => {
+    const { asks, control } = window.testComposer;
+    window.testAsks = asks; window.testDid = [];
+    control.current = { focus: () => {}, say: (words) => window.testDid.push(['say', words]), take: () => { window.testDid.push(['take']); asks.on(null); }, write: (words) => window.testDid.push(['write', words]), name: ({ name }) => window.testDid.push(['name', name]), refer: (refs) => window.testDid.push(['refer', refs.map(({ kind }) => kind)]) };
+    asks.own([{ name: 'review-notes', description: 'Reads a page of notes' }]);
+  });
+  const ask = (char, query) => page.evaluate(([char, query]) => window.testAsks.on(char ? { char, query } : null), [char, query]);
+  const key = (name) => page.evaluate((name) => window.testAsks.key(name), name);
+  const did = () => page.evaluate(() => window.testDid.splice(0));
+  const menu = page.locator('[data-home-tool-list]'), assets = page.locator('[data-home-asset-list]');
+  assert.equal(await key('use'), false, 'with nothing asked the keys are the words\'');
+  await page.locator('[data-home-tool-menu]').click();
+  await menu.waitFor();
+  assert.equal(await menu.locator('input').evaluate((el) => el === document.activeElement), true, 'opened by its button, one types in the card');
+  await page.locator('[data-home-tool-menu]').click();
+  await menu.waitFor({ state: 'detached' });
+  assert.deepEqual(await did(), [], 'and nothing is written in the words');
+  await ask('/', 'captions');
+  await menu.locator('[data-pick-tool="scene:add-captions"]').waitFor();
+  assert.equal(await menu.locator('input').inputValue(), 'captions', 'what is typed there is seen in the card');
+  assert.equal(await menu.locator('[role="tab"]').count(), 4, 'its tabs stay');
+  assert.equal(await key('use'), true);
+  await page.locator('[data-home-using="scene:add-captions"]').waitFor();
+  assert.deepEqual(await did(), [['take']]);
+  await menu.waitFor({ state: 'detached' });
+  /* what the agent brings itself is found too, and named in the words */
+  await ask('/', 'review');
+  await menu.locator('[data-pick-tool="own:review-notes"]').click();
+  assert.deepEqual(await did(), [['take'], ['name', 'review-notes']]);
+  /* closed by Escape, what was typed is left as words, and nothing opens until something else is asked for */
+  await ask('/', 'cap');
+  await menu.waitFor();
+  assert.equal(await key('close'), true);
+  await menu.waitFor({ state: 'detached' });
+  await ask('/', 'capt');
+  assert.equal(await menu.count(), 0);
+  assert.deepEqual(await did(), []);
+  await ask(null);
+  await ask('@', '');
+  await assets.waitFor();
+  assert.equal(await key('next'), true);
+  await page.locator('[data-home-asset-list="files"]').waitFor();
+  await key('close');
+  await assets.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});
+
+test('on wide screens the tools and four columns of inspiration share a centered 1400px width', async t => {
+  const { page, errors } = await home(t);
+  /* a card is of another size while its row stands alone */
+  await waitForRows(page);
+  await page.setViewportSize({ width: 2560, height: 1352 });
+  const homeBox = await page.locator('[data-chat-home-page]').boundingBox();
+  const inspiration = page.locator('[data-home-inspiration]');
+  for (const section of [page.locator('[data-home-starters]'), inspiration]) {
+    const box = await section.boundingBox();
+    assert.equal(box.width, 1400);
+    assert.ok(Math.abs(box.x + box.width / 2 - (homeBox.x + homeBox.width / 2)) <= 8);
   }
-  await page.reload();
-  await page.locator('[data-home-clock]').waitFor();
-  assert.equal(await wall.getAttribute('data-home-wall'), 'fuji');
-  await brush.click();
-  await part('whole');
-  await card.locator('[data-home-reset]').click();
-  assert.deepEqual(await icons(page), all);
-  assert.equal(await page.locator('[data-home-clock]').count(), 0);
-  await page.getByRole('button', { name: 'Undo' }).click();
-  assert.equal(await wall.getAttribute('data-home-wall'), 'fuji');
+  const size = locator => locator.evaluate(el => [el.offsetWidth, el.offsetHeight]);
+  const card = tools(page).first();
+  assert.deepEqual(await size(page.locator('[data-home-activity]')), [352, 198]);
+  assert.deepEqual(await size(card), [324, 95]);
+  const still = await card.locator(':scope > [aria-hidden]').boundingBox();
+  const title = await card.locator('strong').boundingBox();
+  assert.ok(Math.abs(still.width / still.height - 16 / 9) < .01);
+  assert.ok(title.x >= still.x + still.width + 15 && title.y > still.y);
+  const composer = await page.locator('[data-chat-home-composer]').boundingBox();
+  assert.equal(composer.width, 1200);
+  await page.locator('[data-home-mode="canvas"]').click();
+  const canvas = await page.locator('[data-chat-home-page] [role="tabpanel"]:visible').boundingBox();
+  assert.deepEqual([canvas.x, canvas.width], [composer.x, composer.width]);
+  // Explicit tracks are measurable even before any videos arrive.
+  const grid = await inspiration.locator(':scope > [aria-busy]').evaluate(el => {
+    const css = getComputedStyle(el);
+    return { columns: css.gridTemplateColumns.split(' ').length, gap: css.columnGap };
+  });
+  assert.deepEqual(grid, { columns: 4, gap: '16px' });
   assert.deepEqual(errors, []);
 });
 
-test('a whole look is put on with a press, one’s own is kept to come back to, and the sidebar is glass over a picture until one says otherwise', async (t) => {
-  const { page, errors } = await home(t, '2026-10-14');
-  const card = page.locator('[data-home-look]'), wall = page.locator('[data-home-wall]'), sidebar = page.locator('[data-project-sidebar][data-docked]');
-  const part = (id) => card.locator(`[data-part="${id}"]`).click(), kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('openfilm.chat-home') ?? '{}'));
-  const ground = () => sidebar.evaluate((el) => getComputedStyle(el).backgroundColor);
-  /* as it comes there is a landscape behind it, frosted, and the sidebar is glass over that */
-  assert.equal(await wall.getAttribute('data-home-wall'), 'mcdonald');
-  assert.match(await wall.locator('img').last().evaluate((img) => getComputedStyle(img).filter), /blur/);
-  assert.equal(await ground(), 'rgba(0, 0, 0, 0)');
-  await page.locator('[data-home-edit]').click();
-  /* words of one's own stay, whatever look is put on */
-  await part('words');
-  await card.getByRole('radio', { name: 'My words' }).click();
-  await card.locator('[data-own-words]').fill('Make something lovely');
-  assert.equal(await page.locator('[data-home-words]').innerText(), 'Make something lovely');
-  await part('whole');
-  const styles = await card.locator('[data-style]').evaluateAll((all) => all.map((one) => one.dataset.style));
-  assert.ok(styles.length >= 8, `${styles}`);
-  await card.locator('[data-style="fuji"]').click();
-  assert.equal(await wall.getAttribute('data-home-wall'), 'fuji');
-  assert.equal(await card.locator('[data-style="fuji"]').getAttribute('aria-checked'), 'true');
-  assert.match(await wall.locator('img').last().evaluate((img) => getComputedStyle(img).filter), /blur/);
-  assert.equal((await kept()).look.words, 'Make something lovely');
-  /* the page goes on behind the sidebar, which lets it through; it is a switch */
-  assert.equal(await ground(), 'rgba(0, 0, 0, 0)');
-  assert.ok(await wall.evaluate((el) => el.getBoundingClientRect().left) <= 0);
-  await part('wall');
-  await card.getByRole('switch', { name: 'Reach the sidebar' }).click();
-  assert.notEqual(await ground(), 'rgba(0, 0, 0, 0)');
-  /* made more frosted, and kept */
-  await card.getByRole('slider', { name: 'Frosted glass' }).fill('80');
-  await part('whole');
-  await card.locator('[data-look-keep]').click();
-  assert.equal((await kept()).kept.length, 1);
-  assert.ok(await card.locator('[data-look-keep]').isDisabled(), 'the same one is not kept twice');
-  await card.locator('[data-style="plain"]').click();
-  assert.equal(await wall.getAttribute('data-home-wall'), 'none');
-  await page.reload();
-  await page.locator('[data-home-edit]').click();
-  const { kept: [mine] } = await kept();
-  await card.locator(`[data-style="${mine.id}"]`).click();
-  assert.deepEqual((await kept()).look, mine.look);
-  assert.equal(mine.look.frost, 80);
-  await card.locator('[data-look-drop]').click({ force: true });
-  assert.deepEqual((await kept()).kept, []);
-  /* everywhere else the sidebar is as it always is; in Studio the page is the same one */
-  await card.locator('[data-style="fuji"]').click();
-  await page.keyboard.press('Escape');
-  await page.locator('[data-app-mode-option="studio"]').click();
-  await page.waitForFunction(() => 'homeUnder' in document.documentElement.dataset);
-  await page.locator('[data-navigation-page="projects"]').click();
-  await page.waitForFunction(() => !('homeUnder' in document.documentElement.dataset));
-  assert.deepEqual(errors, []);
-});
-
-test('a colour of one’s own is mixed beside the card, the page behind taking it as it is dragged, and Escape puts only that away', async (t) => {
+test('each person says what stands on the home: a part put away takes no room, is remembered, and comes back', async (t) => {
   const { page, errors } = await home(t);
-  const card = page.locator('[data-home-look]'), own = card.getByRole('button', { name: 'Your own color' }), mixer = page.locator('[data-color-picker]');
-  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('openfilm.chat-home') ?? '{}').look?.colour);
-  await page.locator('[data-home-edit]').click();
-  await card.locator('[data-part="wall"]').click();
-  await card.locator('[data-wall="colour"]').click();
-  assert.equal(await own.getAttribute('data-on'), null, 'one of ours is picked');
-  await own.click();
-  await mixer.waitFor();
-  const square = await mixer.locator('.cursor-crosshair').boundingBox();
-  await page.mouse.move(square.x + 20, square.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(square.x + square.width - 10, square.y + 30, { steps: 4 });
-  const dragged = await kept();
-  assert.match(dragged, /^#[0-9a-f]{6}$/);
-  await page.mouse.up();
-  assert.equal(await kept(), dragged);
-  assert.equal(await own.getAttribute('data-on'), 'true');
+  await waitForRows(page);
+  const starters = page.locator('[data-home-starters]'), open = page.locator('[data-home-customize]'), part = (id) => page.locator(`[data-home-part="${id}"] [role="switch"]`);
+  const shows = async () => { await open.click(); await page.locator('[data-part="shows"]').click(); await part('tools').waitFor(); };
+  const width = (await rowCards(page, 'tools').first().boundingBox()).width;
+  await shows();
+  assert.deepEqual(await page.locator('[data-home-part]').evaluateAll((all) => all.map((one) => [one.dataset.homePart, one.querySelector('[role="switch"]').ariaChecked])), ['activities', 'tools', 'models', 'ideas'].map((id) => [id, 'true']));
+  assert.equal(await page.locator('[data-home-reset]').count(), 0, 'nothing is put away yet');
+  /* one row alone fills the height of two, its picture over its words */
+  await part('models').click();
+  await starters.locator('[data-tool-row="models"]').waitFor({ state: 'detached' });
+  const alone = await rowCards(page, 'tools').first().evaluate((card) => { const [still, words] = [...card.children].map((one) => one.getBoundingClientRect()), box = card.getBoundingClientRect(); return { width: box.width, height: box.height, ratio: still.width / still.height, under: words.top >= still.bottom - 1, inside: words.bottom <= box.bottom + 1 }; });
+  assert.ok(alone.width < width && alone.height > 150 && alone.under && alone.inside && Math.abs(alone.ratio - 16 / 9) < .06, JSON.stringify(alone));
+  await part('activities').click();
+  assert.equal(await starters.getAttribute('data-alone'), '');
+  /* and nothing but the place to write */
+  await page.locator('[data-home-all]').click();
+  await starters.waitFor({ state: 'detached' });
+  await page.locator('[data-home-inspiration]').waitFor({ state: 'detached' });
+  await page.locator('[data-pick="none"]').click();
+  await page.locator('[data-home-snow], [data-new-year], [data-film-train]').first().waitFor({ state: 'detached' });
+  assert.equal(await page.locator('[data-chat-home-page]').getAttribute('data-bare'), 'true');
   await page.keyboard.press('Escape');
-  await mixer.waitFor({ state: 'detached' });
-  assert.equal(await card.count(), 1, 'the card stays');
-  await page.keyboard.press('Escape');
-  await card.waitFor({ state: 'detached' });
+  await page.locator('[data-home-look]').waitFor({ state: 'detached' });
+  await page.locator('[data-chat-home-composer]').waitFor();
+  await page.reload();
+  await page.locator('[data-chat-home-page][data-bare]').waitFor();
+  assert.equal(await page.locator('[data-home-starters], [data-home-inspiration]').count(), 0);
+  await shows();
+  await page.locator('[data-home-reset]').click();
+  await waitForRows(page);
+  await page.locator('[data-home-activity]').waitFor();
   assert.deepEqual(errors, []);
 });
 
-test('pictures of one’s own are the ground, kept on this computer', async (t) => {
+test('the console says which activities stand on the home and in what order, and one may be signed up for with one press', async (t) => {
+  const walk = { ...ACTIVITIES[0], tag: null, join: { by: 'signup', label: { en: 'Save my seat' }, link: null } };
+  const { page, errors } = await home(t, undefined, undefined, [walk, ...ACTIVITIES.slice(1)], { tools: null, models: null, activities: ['first-light', 'beat-week', 'city-walk'] });
+  const activity = page.locator('[data-home-activity]'), join = page.locator('[data-activity-join="signup"]'), said = [];
+  let stands = { joined: false, count: 1204 };
+  await page.route('**/api/activities/city-walk/join', (route) => {
+    const method = route.request().method();
+    said.push(method);
+    if (method !== 'GET') stands = method === 'POST' ? { joined: true, count: 1205 } : { joined: false, count: 1204 };
+    return route.fulfill({ json: stands });
+  });
+  await activity.waitFor();
+  assert.equal(await activity.getAttribute('data-home-activity'), 'beat-week', 'one that ended has no card while others run');
+  await activity.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('[data-home-activity]').dataset.homeActivity === 'city-walk');
+  await activity.click();
+  await page.locator('[data-activity-page="city-walk"]').getByText('1,204 signed up').waitFor();
+  assert.equal((await join.innerText()).trim(), 'Save my seat');
+  /* not signed in: that is asked for first, and nothing is sent */
+  await join.click();
+  await page.locator('[data-sign-in-ask="join"]').waitFor();
+  assert.deepEqual([...new Set(said)], ['GET']);
+  await page.locator('[data-sign-in-later]').click();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:account', { detail: 'viewer@example.com' })));
+  await join.click();
+  await page.locator('[data-joined]').getByText('Signed up').waitFor();
+  await page.getByText('1,205 signed up').waitFor();
+  await page.locator('[data-activity-leave]').click();
+  await page.getByText('1,204 signed up').waitFor();
+  assert.deepEqual(said.filter((method) => method !== 'GET'), ['POST', 'DELETE']);
+  assert.deepEqual(errors, []);
+});
+
+test('the activity deck stays put beside two rows of scrolling tools, and no card among them opens the catalog', async (t) => {
   const { page, errors } = await home(t);
-  await page.locator('[data-home-edit]').click();
-  await page.locator('[data-part="wall"]').click();
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-photo-add]').click()]);
-  await chooser.setFiles({ name: 'mine.png', mimeType: 'image/png', buffer: Buffer.from(PHOTO, 'base64') });
-  const mine = page.locator('[data-home-wall="own"] img[src^="blob:"]');
-  await mine.waitFor();
-  /* another beside it is the ground from then on; the first is a press away, and either can be let go */
-  const all = page.locator('[data-photo]'), at = () => page.locator('[data-photo][aria-checked="true"]').getAttribute('data-photo');
-  assert.equal(await all.count(), 1);
-  const former = await at();
-  const [another] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-photo-add]').click()]);
-  await another.setFiles({ name: 'other.png', mimeType: 'image/png', buffer: Buffer.from(PHOTO, 'base64') });
-  await page.waitForFunction(() => document.querySelectorAll('[data-photo]').length === 2);
-  assert.notEqual(await at(), former);
-  await page.locator(`[data-photo="${former}"]`).click();
-  assert.equal(await at(), former);
-  await page.reload();
-  await mine.waitFor();
-  await mine.evaluate((img) => img.decode());
-  await page.locator('[data-home-edit]').click();
-  await page.locator('[data-part="wall"]').click();
-  for (let left = 2; left > 0; left--) { await page.waitForFunction((n) => document.querySelectorAll('[data-photo]').length === n, left); await page.locator('[data-photo-drop]').first().click({ force: true }); }
-  /* none left: the first of the landscapes stands in for them */
-  await page.locator('[data-home-wall="mcdonald"]').waitFor();
+  await waitForRows(page);
+  const starters = page.locator('[data-home-starters]');
+  const rail = starters.locator('[data-tool-rail]');
+  const activity = starters.locator('[data-home-activity]');
+  const previous = starters.locator('[data-activity-turn="prev"]');
+  const next = starters.locator('[data-activity-turn="next"]');
+  // Opacity can be on the buttons or their parent. Wait for the fade without a fixed delay.
+  const controlsVisible = visible => page.waitForFunction(want => {
+    const buttons = document.querySelectorAll('[data-home-starters] [data-activity-turn]');
+    return buttons.length === 2 && [...buttons].every(button => button.checkVisibility({ checkOpacity: true }) === want);
+  }, visible);
+  const cards = tools(page), below = rowCards(page, 'models').first();
+  assert.equal(await page.locator('[data-home-more]').count(), 0);
+  assert.equal(await page.locator('[data-home-pad]').count(), 0);
+  const lower = await below.boundingBox(), upper = await cards.first().boundingBox();
+  assert.equal(lower.x, upper.x);
+  assert.equal(lower.width, upper.width);
+  assert.ok(lower.y >= upper.y + upper.height);
+
+  const rows = await cards.evaluateAll(all => new Set(all.map(el => Math.round(el.getBoundingClientRect().top))).size);
+  assert.equal(rows, 2);
+  const pinned = await activity.boundingBox(), first = await activity.getAttribute('data-home-activity');
+  await page.mouse.move(...await middleOf(rail));
+  await page.mouse.wheel(380, 0);
+  await page.waitForFunction(() => document.querySelector('[data-tool-rail]').scrollLeft > 0);
+  assert.ok((await cards.first().boundingBox()).x < upper.x);
+  assert.ok((await below.boundingBox()).x < lower.x);
+  assert.deepEqual(await activity.boundingBox(), pinned);
+  assert.equal(await activity.getAttribute('data-home-activity'), first);
+  assert.equal(await activity.locator('i[data-active], [role="progressbar"]').count(), 0, 'no progress dots on the poster');
+  await controlsVisible(false);
+  await activity.hover();
+  await controlsVisible(true);
+  const left = await previous.boundingBox(), right = await next.boundingBox();
+  assert.ok(left.x + left.width <= right.x && Math.abs(left.y - right.y) < 2, 'the two controls sit side by side');
+  for (const button of [left, right]) {
+    assert.ok(button.x > pinned.x + pinned.width / 2 && button.y > pinned.y + pinned.height / 2);
+    assert.ok(button.x + button.width <= pinned.x + pinned.width && button.y + button.height <= pinned.y + pinned.height,
+      'the controls sit inside the lower right corner of the poster');
+  }
+  await next.click();
+  const second = await activity.getAttribute('data-home-activity');
+  assert.notEqual(second, first);
+  await previous.click();
+  assert.equal(await activity.getAttribute('data-home-activity'), first);
+  await rail.hover();
+  await controlsVisible(false);
+  await activity.hover();
+  // Synthetic events check cancellation without invoking browser zoom or navigating the window.
+  for (const modifier of ['ctrlKey', 'shiftKey']) {
+    const passed = await activity.evaluate((poster, key) => {
+      const event = { bubbles: true, cancelable: true, [key]: true };
+      return [
+        poster.dispatchEvent(new WheelEvent('wheel', { ...event, deltaY: 100 })),
+        poster.dispatchEvent(new WheelEvent('wheel', { ...event, deltaX: 100 })),
+        poster.dispatchEvent(new KeyboardEvent('keydown', { ...event, key: 'ArrowRight' })),
+      ];
+    }, modifier);
+    assert.deepEqual(passed, [true, true, true], modifier);
+    assert.equal(await activity.getAttribute('data-home-activity'), first);
+  }
+  const showing = id => page.waitForFunction(want => document.querySelector('[data-home-activity]').dataset.homeActivity === want, id);
+  await page.mouse.wheel(0, 100);
+  await showing(second);
+  await page.mouse.wheel(-100, 0);
+  await showing(first);
+
+  await rail.hover();
+  await controlsVisible(false);
+  await activity.press('ArrowRight');
+  await showing(second);
+  await page.keyboard.press('ArrowLeft');
+  await showing(first);
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(page, 'data-activity-turn'), 'prev');
+  await controlsVisible(true);
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(page, 'data-activity-turn'), 'next');
+  await page.keyboard.press('Enter');
+  assert.equal(await activity.getAttribute('data-home-activity'), second);
+  assert.deepEqual(await activity.boundingBox(), pinned);
+  assert.ok(await rail.evaluate(el => el.scrollLeft > 0));
+  assert.deepEqual(errors, []);
+});
+
+test('an activity opens its page, never a card to use; all of them are under Events, and with none the tools have the width', async t => {
+  const { page, errors } = await home(t);
+  await waitForRows(page);
+  const activity = page.locator('[data-home-activity]'), at = page.locator('[data-activity-page]');
+  assert.equal(await activity.getAttribute('data-home-activity'), 'city-walk');
+  assert.match(await activity.innerText(), /City walk\s+500 credits/);
+  await activity.click();
+  await at.waitFor();
+  assert.equal(await at.getAttribute('data-activity-page'), 'city-walk');
+  assert.equal(await page.locator('[data-tool-page], [aria-modal="true"]').count(), 0);
+  assert.match((await at.innerText()).replace(/\s+/g, ' '), /On now.*City walk.*500 credits.*city-walk.*Take part.*How it goes.*Make a film and publish it/);
+  await at.locator('[data-activity-join]').waitFor();
+  await page.locator('[data-community-bar] nav:visible > button[data-community-back]').click();
+  await at.waitFor({ state: 'detached' });
+  /* those that ended are kept with those running, left of the articles */
+  const ideas = page.locator('[data-home-inspiration]'), tabs = await ideas.locator('[data-inspiration-filter]').evaluateAll((all) => all.map((one) => one.dataset.inspirationFilter));
+  assert.equal(tabs.indexOf('activities'), tabs.indexOf('articles') - 1);
+  await ideas.locator('[data-inspiration-filter="activities"]').click();
+  assert.deepEqual(await ideas.locator('[data-inspiration-item]').evaluateAll((all) => all.map((one) => one.dataset.inspirationItem)), ACTIVITIES.map(({ id }) => `activity:${id}`));
+  assert.match(await ideas.locator('[data-inspiration-item]').last().innerText(), /Ended\s+First light/);
+  assert.equal(await ideas.locator('[data-inspiration-footer]').count(), 0);
+  await ideas.locator('[data-inspiration-open]').last().click();
+  await page.locator('[data-activity-page="first-light"]').waitFor();
+  assert.equal(await page.locator('[data-activity-join]').count(), 0, 'one that ended is not taken part in');
+  assert.deepEqual(errors, []);
+  /* none at all: no empty place for one */
+  const bare = await home(t, undefined, undefined, []);
+  await waitForRows(bare.page);
+  assert.equal(await bare.page.locator('[data-home-activity]').count(), 0);
+  const [all, shelf] = await Promise.all([bare.page.locator('[data-home-starters]'), bare.page.locator('[data-tool-rail]')].map((one) => one.boundingBox()));
+  assert.ok(Math.abs(all.width - shelf.width) < 2, `${all.width} ${shelf.width}`);
+  assert.deepEqual(bare.errors, []);
+});
+
+/** Home on that day, where OpenFilm's service says `told` of its prices, by model, and nothing of the others: what is on offer there today is not to decide a test. */
+async function homeAtPrices(t, day, told) {
+  const opened = await home(t, day);
+  await opened.page.route('**/api/providers', async (route) => {
+    const res = await route.fetch(), state = await res.json();
+    for (const all of Object.values(state.catalog)) for (const entry of all) {
+      /* what OpenFilm offers is read over the network, and may not be in yet */
+      let ours = entry.ways.find(way => way.via === 'openfilm');
+      if (!ours) entry.ways.push(ours = { ...entry.ways[0], via: 'openfilm', model: entry.key, pays: 'credits' });
+      delete ours.offer;
+      if (entry.key in told) ours.offer = told[entry.key];
+    }
+    return route.fulfill({ response: res, json: state });
+  });
+  await opened.page.reload();
+  await waitForRows(opened.page);
+  return opened;
+}
+
+test('a lower price is on the card of the model while it lasts, and until when', async t => {
+  const flash = 'model:volcengine/doubao-seedance-2-6-flash-261215', kling = 'model:fal/kling-4.5-preview';
+  /* a service that says nothing of its prices: the app's own list */
+  const { page, errors } = await homeAtPrices(t, '2026-12-26', {});
+  const tag = toolCard(page, flash).locator('[data-offer]');
+  assert.equal(await tag.innerText(), '−12%');
+  assert.match(await tag.getAttribute('title'), /This price ends on (January 31|February 1)/);
+  assert.equal(await toolCard(page, kling).locator('[data-offer]').count(), 0);
+  /* one with no end told says so */
+  const wan = toolCard(page, 'model:openrouter/alibaba/wan-3.0').locator('[data-offer]');
+  assert.deepEqual([await wan.innerText(), await wan.getAttribute('title')], ['−22%', 'Below the official price; no end date has been given']);
+  for (const [id, off] of [['openrouter/alibaba/happywan', '−36%'], ['openrouter/meta/muse-video-2', '−40%'], ['volcengine/doubao-seedance-2-0-fast-260128', '−40%'], ['volcengine/doubao-seedance-2-0-mini-260615', '−50%']]) assert.equal(await toolCard(page, `model:${id}`).locator('[data-offer]').innerText(), off, id);
+  assert.deepEqual(errors, []);
+  const later = await homeAtPrices(t, '2027-03-01', {});
+  assert.equal(await later.page.locator('[data-offer]').count(), 0, 'each has its day, one with no end told too');
+  assert.deepEqual(later.errors, []);
+});
+
+test('a lower price the service tells stands before the app\'s own list, and one it gives no end to stays until it is taken back', async t => {
+  const flash = 'volcengine/doubao-seedance-2-6-flash-261215', wan = 'openrouter/alibaba/wan-3.0', happy = 'openrouter/alibaba/happywan', kling = 'fal/kling-4.5-preview';
+  const told = { [flash]: { share: 0.7, until: '2027-01-31T16:00:00Z' }, [wan]: { share: 0.78, until: null }, [happy]: null, [kling]: { share: 0.9, until: null } };
+  const tags = page => rail(page).locator('[data-home-starter^="model:"]:has([data-offer])').evaluateAll(all => Object.fromEntries(all.map(one => [one.dataset.homeStarter.slice(6), one.querySelector('[data-offer]').innerText])));
+  const now = await homeAtPrices(t, '2026-12-26', told), shown = await tags(now.page);
+  assert.deepEqual([shown[flash], shown[wan], shown[happy], shown[kling]], ['−30%', '−22%', undefined, '−10%']);
+  assert.deepEqual(now.errors, []);
+  const later = await homeAtPrices(t, '2027-03-01', told);
+  assert.deepEqual(await tags(later.page), { [wan]: '−22%', [kling]: '−10%' });
+  assert.deepEqual(later.errors, []);
+});
+
+test('a featured tool previews its example without replacing the draft', async (t) => {
+  const { page, errors } = await home(t, undefined, undefined, undefined, { tools: [{ id: 'scene:package-talk', title: {}, text: {}, picture: false }], models: null });
+  await write(page, 'Opening shot');
+  /* not installed yet: it is read of first, and installed there */
+  await toolCard(page, 'scene:package-talk').click();
+  const preview = page.locator('[data-tool-page="scene:package-talk"]');
+  await preview.waitFor();
+  await page.locator('[data-home-tools] [data-tools-close]').click();
+  await preview.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.testComposer.draft.words), 'Opening shot');
+  assert.equal(await begun(page), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('switching to Canvas keeps inspiration and the Chat draft without creating a project', async (t) => {
+  const { page, errors } = await home(t);
+  const chat = page.locator('[role="tab"][data-home-mode="chat"]');
+  const canvas = page.locator('[role="tab"][data-home-mode="canvas"]');
+  const composer = page.locator('[data-chat-home-composer]');
+  const canvasPanel = page.locator('[data-home-canvas]');
+  const inspiration = page.locator('[data-home-inspiration]');
+  const tool = 'scene:product-ad', words = 'Show the texture of the new fabric';
+  const file = composer.locator('[data-home-files] [data-held-file="fabric.png"]');
+  let creations = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/projects') creations++;
+  });
+  await useTool(page, tool);
+  await write(page, words);
+  await drop(page, ['fabric.png']);
+  await file.waitFor();
+  await canvas.click();
+  await canvasPanel.waitFor();
+  assert.equal(await canvas.getAttribute('aria-selected'), 'true');
+  assert.equal(await chat.getAttribute('aria-selected'), 'false');
+  assert.equal(await composer.isVisible(), false);
+  assert.equal(await inspiration.isVisible(), true);
+  assert.equal(await page.locator('[data-project-browser]').count(), 0);
+  await canvas.press('ArrowLeft');
+  await composer.waitFor();
+  assert.equal(await focused(page, 'data-home-mode'), 'chat');
+  assert.equal(await chat.getAttribute('aria-selected'), 'true');
+  assert.equal(await canvas.getAttribute('aria-selected'), 'false');
+  assert.equal(await canvasPanel.isVisible(), false);
+  assert.equal(await inspiration.isVisible(), true);
+  assert.equal(await page.evaluate(() => window.testComposer.draft.words), words);
+  assert.equal(await front(page), tool);
+  assert.equal(await tab(page, tool).isVisible(), true);
+  assert.equal(await file.isVisible(), true);
+  assert.equal(await begun(page), 0);
+  assert.equal(creations, 0);
+  assert.deepEqual(errors, []);
+});
+
+test('New canvas opens a new Studio project on the canvas workbench', async (t) => {
+  const { page, errors } = await home(t);
+  await page.locator('[data-app-mode="chat"]').first().waitFor();
+  await page.locator('[data-home-mode="canvas"]').click();
+  const create = page.locator('[data-home-canvas] [data-home-new-canvas]');
+  await create.waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('openfilm.mode')), 'chat');
+  assert.equal(await page.evaluate(() => window.testShown), undefined);
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/projects'),
+    create.click(),
+  ]);
+  assert.ok(response.ok());
+  const { project } = await response.json();
+  const [opened] = await (await page.waitForFunction(() => window.testShown)).jsonValue();
+  assert.equal(opened, project.id);
+  assert.deepEqual(await page.evaluate(() => window.testStart), { mode: 'studio', workbench: 'canvas', first: 'canvas' });
+  assert.equal(await begun(page), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('a canvas can begin with a template, which the new project is told of', async (t) => {
+  const { page, errors } = await home(t);
+  await page.locator('[data-home-mode="canvas"]').click();
+  const cards = page.locator('[data-home-canvas] [data-home-canvas-template]');
+  await cards.first().waitFor();
+  assert.deepEqual(await cards.evaluateAll(all => all.map(card => card.dataset.homeCanvasTemplate)), ['builtin:clip', 'builtin:picture']);
+  await cards.last().click();
+  const [opened] = await (await page.waitForFunction(() => window.testShown)).jsonValue();
+  assert.equal(await page.evaluate(id => localStorage.getItem('openfilm.canvas-first:' + id), opened), 'builtin:picture');
+  assert.equal(await page.evaluate(id => localStorage.getItem('openfilm.workbench:' + id), opened), 'canvas');
+  /* the board has it once: what is taken off it stays off */
+  await page.goto(`${studio.origin}/projects/${opened}?key=${studio.key}`);
+  const nodes = page.locator('[data-canvas-ready="1"] .react-flow__node');
+  await nodes.nth(16).waitFor();
+  assert.equal(await nodes.count(), 17);
+  assert.equal(await page.evaluate(id => localStorage.getItem('openfilm.canvas-first:' + id), opened), null);
+  /* a finished one: every picture of it there, its files the project's own, nothing said to have changed */
+  await page.waitForFunction(() => {
+    const cards = [...document.querySelectorAll('.react-flow__node-make, .react-flow__node-file')];
+    return cards.length === 11 && cards.every(card => [...card.querySelectorAll('img')].some(img => img.complete && img.naturalWidth));
+  });
+  assert.equal(await page.locator('[data-canvas-loading]').count(), 0);
+  assert.equal(await page.getByText('Inputs changed', { exact: true }).count(), 0);
+  const { files } = await page.evaluate(id => fetch(`/api/plugins/canvas/projects/${id}/files?path=assets/samples/hiker-square.webp&path=assets/samples/tram.webp`).then(r => r.json()), opened);
+  assert.deepEqual(files.map(file => file.kind), ['image', 'image']);
   assert.deepEqual(errors, []);
 });
 
 test('files dropped on the page bring what can be made of them, and go in with it', async (t) => {
-  /* a template stands on this home, put there before what is no tool left the panel: it works as ever */
-  const { page, errors, first } = await home(t, undefined, () => { if (window.top === window) localStorage.setItem('openfilm.chat-home', JSON.stringify({ things: ['scene:template-trip'] })); });
+  /* a template the console has among the cards */
+  const { page, errors, first } = await home(t, undefined, undefined, undefined, { tools: [{ id: 'scene:template-trip', title: {}, text: {}, picture: false }, { id: 'scene:add-captions', title: {}, text: {}, picture: false }], models: null });
   await drop(page, ['one.png', 'two.png', 'three.png']);
   const hints = page.locator('[data-home-hints] [data-hint]');
   await hints.first().waitFor();
   assert.ok((await hints.count()) <= 4);
-  await icon(page, 'scene:template-trip').click();
-  /* a template is laid out in its own dialog, in the shape picked */
-  const card = page.locator('[data-scene-dialog="template-trip"]');
-  await card.waitFor();
-  assert.equal(await card.locator('[data-held-file]').count(), 3);
-  await card.locator('[data-scene-choice="frame"] label').nth(1).click();
+  assert.deepEqual((await order(page)).slice(0, await hints.count()), await hints.evaluateAll(all => all.map(el => el.dataset.hint)));
+  await toolCard(page, 'scene:template-trip').click();
+  /* a template goes in with what is written as any other, in the shape picked */
+  const tray = page.locator('[data-home-tray]');
+  await page.locator('[data-home-using="scene:template-trip"]').waitFor();
+  assert.equal(await page.locator('[aria-modal="true"]').count(), 0);
+  assert.equal(await tray.locator('[data-tray-view]').count(), 0, 'there is no page that tells more of it');
+  await tray.locator('[data-tray-choice="frame"]').click();
+  await page.locator('.of-menu button', { hasText: 'Vertical' }).click();
   const asked = [];
   await page.route('**/api/projects', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
@@ -735,44 +1083,42 @@ test('files dropped on the page bring what can be made of them, and go in with i
     return route.continue({ postData: JSON.stringify({ ...body, begin: undefined }) });
   });
   await page.route('**/api/projects/*/begin', (route) => { asked.push(route.request().postDataJSON().begin); return route.fulfill({ json: { made: ['a film is there'] } }); });
-  await card.locator('[data-scene-make]').click();
+  await send(page);
   const { refs } = await first();
   assert.deepEqual(asked, [{ template: 'template/trip', shape: 'tall', later: true }, { template: 'template/trip', shape: 'tall' }]);
   assert.deepEqual(refs.map((ref) => ref.kind), ['template'], 'the pictures are in its places');
   assert.deepEqual(errors, []);
 });
 
-test('a skill of ours is seen first in its dialog, which says what is missing and has an example a press away', async (t) => {
+test('a skill of ours has its page among the tools, and asks for what is missing where one writes', async (t) => {
   const { page, errors, first } = await home(t);
-  await add(page, 'skills', 'scene:explain-why');
-  await icon(page, 'scene:explain-why').click();
-  const look = () => page.locator('[data-tray-view]').click();
-  await look();
-  const card = page.locator('[data-scene-dialog="explain-why"]');
-  await card.waitFor();
-  await page.keyboard.press('Escape');
-  await card.waitFor({ state: 'detached' });
-  /* without a word there is nothing to make a film of, here or there */
-  await send(page);
-  await page.locator('[data-home-wrong]').waitFor();
-  assert.equal(await begun(page), 0);
-  await look();
-  await card.locator('[data-scene-make]').click();
-  await card.getByRole('alert').waitFor();
-  assert.equal(await focused(page, 'data-scene-line'), '', 'the caret is where it goes');
+  await useTool(page, 'scene:product-ad');
+  const tray = page.locator('[data-home-tray]'), about = page.locator('[data-tool-page="scene:product-ad"]');
+  for (const by of ['[data-tray-view]', '[data-tray-face]']) {
+    await tray.locator(by).click();
+    await about.waitFor();
+    await page.locator('[data-home-tools] [data-tools-close]').click();
+    await about.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('[data-home-using="scene:product-ad"]').count(), 1, 'it is picked still');
+  }
+  /* without its photo there is nothing to make a film of: it is asked for */
+  const [asked] = await Promise.all([page.waitForEvent('filechooser'), send(page)]);
   assert.equal(await begun(page), 0, 'nothing is begun');
-  await card.locator('[data-scene-example]').click();
-  const example = await card.locator('[data-scene-line]').inputValue();
-  assert.ok(example.length > 4);
-  await card.locator('[data-scene-choice="shape"] label').nth(1).click();
-  await card.locator('[data-scene-make]').click();
+  const picture = join(scratch, 'shoe.png');
+  await writeFile(picture, Buffer.from(PHOTO, 'base64'));
+  await asked.setFiles(picture);
+  await page.locator('[data-held-file="shoe.png"]').first().waitFor();
+  await write(page, 'light as a feather');
+  await tray.locator('[data-tray-choice="shape"]').click();
+  await page.locator('.of-menu button', { hasText: 'Wide' }).click();
+  await send(page);
   const { text } = await first();
-  assert.ok(text.includes(example), text);
+  assert.ok(text.includes('light as a feather'), text);
   assert.match(text, /Wide/, 'and what was chosen');
   assert.deepEqual(errors, []);
 });
 
-test('a connector is connected before it is used, and is said by its name', async (t) => {
+test('a connector is installed, by signing in to it, before it is used, and is said by its name', async (t) => {
   const { page, errors, first } = await home(t, undefined, () => {
     const state = { id: 'canva', connected: false, signingIn: false, expired: false, tools: [] }, on = new Set();
     window.testAsked = [];
@@ -786,13 +1132,17 @@ test('a connector is connected before it is used, and is said by its name', asyn
         return { ok: true };
       },
     };
-  });
-  await icon(page, 'plugin:canva').click();
-  await page.locator('[data-home-connect]').waitFor();
+  }, undefined, { tools: [{ id: 'connector:canva', title: {}, text: {}, picture: false }], models: null });
+  await toolCard(page, 'connector:canva').click();
+  const install = page.locator('[data-tool-page] [data-act]:not([data-act="use"])').first();
+  await install.click();
+  await page.getByText('The service did not answer').waitFor();
+  assert.equal(await page.locator('[data-tool-page] [data-use]').count(), 0, 'what is not installed cannot be used');
+  await install.click();
+  await page.locator('[data-tool-page] [data-use]').click();
+  await page.locator('[data-home-using="connector:canva"]').waitFor();
+  assert.equal(await page.locator('[data-home-connect]').count(), 0);
   await write(page, 'a poster for Friday');
-  await send(page);
-  await page.locator('[data-home-wrong]').getByText('The service did not answer').waitFor();
-  assert.equal(await begun(page), 0, 'nothing is begun without it');
   await send(page);
   const { text } = await first();
   assert.deepEqual(await page.evaluate(() => window.testAsked), ['canva', 'canva']);
@@ -800,98 +1150,249 @@ test('a connector is connected before it is used, and is said by its name', asyn
   assert.deepEqual(errors, []);
 });
 
-test('the panel begins with tools of every kind that people like, each used by its button and seen by a press', async (t) => {
+test('the window begins with making one like a video, opens a tool in its own place, and comes back where it was', async (t) => {
   const { page, errors } = await home(t);
-  await page.locator('[data-home-more]').click();
-  const panel = page.locator('[data-home-tools]');
-  const all = () => panel.locator('[data-see]').evaluateAll((all) => all.map((one) => one.dataset.see));
+  await openCatalog(page);
+  const panel = page.locator('[data-home-tools]'), body = panel.locator('[data-tools-body]');
+  const all = () => body.locator('[data-see]').evaluateAll((all) => all.map((one) => one.dataset.see));
+  await panel.locator('[data-kind="skills"]').click();
+  await body.locator('[data-see]').first().waitFor();
   const seen = await all();
   assert.equal(seen[0], 'scene:follow-video', 'making one like a video is the first of all');
-  assert.ok(new Set(seen.map((id) => id.split(':')[0])).size > 1, `${seen}`);
+  assert.ok(seen.includes('scene:add-captions'));
+  assert.ok(!seen.some(id => /^(plugin|connector|model):|scene:template-/.test(id)));
   assert.equal(new Set(seen).size, seen.length, 'none of them twice');
-  await panel.locator('[data-see="scene:follow-video"]').click();
-  await page.locator('[data-scene-dialog="follow-video"]').waitFor();
-  assert.equal(await page.locator('[data-scene-stand]').getAttribute('aria-pressed'), 'true', 'it stands on the home, and can be taken off from here');
-  await page.keyboard.press('Escape');
-  await page.locator('[data-scene-dialog]').waitFor({ state: 'detached' });
+  assert.ok(await panel.locator('[data-tools-add]').isVisible());
+  /* far down, opened, and back: it is where it was */
+  await body.evaluate((el) => el.scrollTo({ top: 600 }));
+  const top = await body.evaluate((el) => el.scrollTop), low = (await all()).at(-1);
+  assert.ok(top > 100, `${top}`);
+  await body.locator(`[data-see="${low}"]`).focus();
+  const kept = await body.evaluate((el) => el.scrollTop);
+  await page.keyboard.press('Enter');
+  await panel.locator(`[data-tool-page="${low}"]`).waitFor();
+  assert.equal(await body.evaluate((el) => el.scrollTop), 0);
   assert.equal(await page.locator('[data-home-using]').count(), 0, 'to look puts nothing into what is written');
-  /* one kind sifted; the ones beside the one that is seen are a step away */
+  await panel.locator('[data-tools-back]').click();
+  await body.locator(`[data-see="${low}"]`).waitFor();
+  const again = await body.evaluate((el) => [el.scrollTop, el.scrollHeight, el.clientHeight]);
+  assert.ok(Math.abs(again[0] - kept) < 2, `${kept} ${again}`);
+  /* one of the things one could say to it goes into what is written with it */
+  await page.evaluate(() => { window.testComposer.control.current = { focus: () => {}, say: (words) => { window.testSaid = words; } }; });
+  await body.evaluate((el) => el.scrollTo({ top: 0 }));
+  await body.locator('[data-see="scene:add-captions"]').click();
+  const line = panel.locator('[data-tool-page] [data-say]').first(), words = await line.innerText();
+  await line.click();
+  await panel.waitFor({ state: 'detached' });
+  await page.locator('[data-home-using="scene:add-captions"]').waitFor();
+  assert.equal(await page.evaluate(() => window.testSaid), words);
+  /* the connectors by what they are for; sifted, and so again the next time */
+  await openCatalog(page);
   await panel.locator('[data-kind="connectors"]').click();
-  const some = await all();
-  const [, sift] = await panel.locator('[data-sort]').evaluateAll((all) => all.map((one) => one.dataset.sort));
-  await panel.locator(`[data-sort="${sift}"]`).click();
+  await body.locator('[data-see^="connector:"]').first().waitFor();
+  assert.ok((await all()).every(id => id.startsWith('connector:')));
+  await panel.locator('[data-sift-by="sort"]').click();
+  await page.locator('[data-pick-list] [data-pick="find"]').click();
   const less = await all();
-  assert.ok(less.length > 1 && less.length < some.length, `${less.length} of ${some.length}`);
-  await panel.locator(`[data-see="${less[0]}"]`).click();
-  await page.locator(`[data-thing-dialog="${less[0]}"]`).waitFor();
-  await page.keyboard.press('ArrowRight');
-  await page.locator(`[data-thing-dialog="${less[1]}"]`).waitFor();
-  await page.locator('[data-thing-stand]').click();
-  await page.locator('[data-thing-use]').click();
-  await panel.waitFor({ state: 'detached' });
-  await page.locator(`[data-home-using="${less[1]}"]`).waitFor();
-  assert.equal((await icons(page)).at(-1), less[1]);
-  /* its button takes one into what is written at once, and the panel is out of the way for it; it comes back where it was, and says it is in there */
-  await page.locator('[data-home-more]').click();
-  assert.equal(await panel.locator(`[data-sort="${sift}"]`).getAttribute('aria-selected'), 'true');
-  assert.equal(await panel.locator(`[data-use="${less[1]}"]`).getAttribute('data-in'), 'true');
-  await panel.locator(`[data-use="${less[0]}"]`).click();
-  await panel.waitFor({ state: 'detached' });
-  await page.locator(`[data-home-using="${less[0]}"]`).waitFor();
-  assert.equal(await page.locator('[data-home-using]').count(), 2);
-  assert.equal((await icons(page)).at(-1), less[1], 'to use one puts it on no home');
-  /* the editors that are on open here; the way to more of them is their store, which stands in the Library */
-  await page.locator('[data-home-more]').click();
-  await panel.locator('[data-kind="workbenches"]').click();
-  await panel.locator('[data-to-store]').click();
-  await page.locator('[data-side-page-host="store"]').waitFor();
-  await page.locator('[data-navigation-page="library"][aria-current="page"]').waitFor();
+  assert.ok(less.length > 1);
+  await page.keyboard.press('Escape');
+  await openCatalog(page);
+  assert.equal(await panel.locator('[data-sift-by="sort"][data-chosen]').count(), 1);
+  assert.deepEqual(await all(), less);
+  /* its heading leads back to all of them */
+  await panel.locator('[data-sift-back]').click();
+  await panel.locator('[data-sift-back]').waitFor({ state: 'detached' });
+  assert.ok((await all()).length > less.length);
+  assert.equal(await panel.locator('[data-sift-by="sort"][data-chosen]').count(), 0);
   assert.deepEqual(errors, []);
 });
 
-test('at the foot are the latest projects and the way to all of them, once there are any', async (t) => {
+test('a model pressed on the home is what the film being written is made with, one for each kind, and nothing is installed', async t => {
+  const flash = 'model:volcengine/doubao-seedance-2-6-flash-261215', kling = 'model:fal/kling-4.5-preview', image = 'model:volcengine/doubao-seedream-5-5-261028';
+  const ready = async (route) => {
+    const res = await route.fetch(), state = await res.json();
+    for (const all of Object.values(state.catalog)) for (const entry of all) {
+      /* what OpenFilm offers is read over the network, and may not be in yet */
+      if (!entry.ways.some(way => way.via === 'openfilm')) entry.ways.push({ ...entry.ways[0], via: 'openfilm', model: entry.key, pays: 'credits' });
+      for (const way of entry.ways) way.ready = way.via === 'openfilm';
+    }
+    return route.fulfill({ response: res, json: state });
+  };
+  const { page, errors, first } = await home(t);
+  await page.route('**/api/providers', ready);
+  await page.reload();
+  await waitForRows(page);
+  await write(page, 'A walk by the sea');
+  await toolCard(page, kling).click();
+  await page.locator(`[data-home-using="${kling}"]`).waitFor();
+  assert.equal(await page.locator('[data-tool-page], [aria-modal="true"], [data-provider-makes]').count(), 0);
+  assert.match(await page.evaluate(() => window.testComposer.placeholder), /What should it show/);
+  /* another of the kind takes its place; one that makes pictures stands beside it */
+  await toolCard(page, flash).click();
+  await page.locator(`[data-home-using="${flash}"]`).waitFor();
+  assert.equal(await page.locator(`[data-home-using="${kling}"]`).count(), 0);
+  await toolCard(page, image).click();
+  await page.locator(`[data-home-using="${image}"]`).waitFor();
+  assert.equal(await page.locator('[data-home-using]').count(), 2);
+  assert.equal(await page.evaluate(() => window.testComposer.draft.words), 'A walk by the sea', 'what was written stays');
+  /* pressed again it is put away */
+  await toolCard(page, image).click();
+  await page.locator(`[data-home-using="${image}"]`).waitFor({ state: 'detached' });
+  await send(page);
+  const { text, refs } = await first();
+  assert.match(text, /Seedance 2\.6 Flash.*A walk by the sea/s);
+  assert.equal(refs.length, 1);
+  assert.match(refs[0].facts, /openfilm media get video --via openfilm/);
+  assert.equal(refs[0].shows, false);
+  assert.deepEqual(errors, []);
+});
+
+test('a model nobody can run yet leads to where its service is connected', async t => {
+  const { page, errors } = await home(t);
+  await page.route('**/api/providers', async (route) => {
+    const res = await route.fetch(), state = await res.json();
+    for (const all of Object.values(state.catalog)) for (const entry of all) for (const way of entry.ways) way.ready = false;
+    return route.fulfill({ response: res, json: state });
+  });
+  await page.reload();
+  await waitForRows(page);
+  await toolCard(page, 'model:fal/kling-4.5-preview').click();
+  await page.locator('[data-provider-makes], [data-settings], [data-settings-page]').first().waitFor();
+  assert.equal(await page.locator('[data-home-using]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('Home opens More for the current tab and keeps each search and focus on return', async (t) => {
+  const { page, errors } = await home(t);
+  const examples = [
+    { id: 'harbour', title: 'Harbour lights', category: 'music' },
+    { id: 'sunrise', title: 'Sunrise', category: 'music' },
+    { id: 'harbour-story', title: 'Harbour story', category: 'short' },
+  ].map(film => ({ ...film, owner: 'test', shared: true, description: '', poster: null, video: null, duration: 30, segments: [] }));
+  await page.route('**/api/examples', route => route.fulfill({ json: { examples } }));
+  await page.reload();
+  const inspiration = page.locator('[data-home-inspiration]');
+  const music = inspiration.locator('[data-inspiration-filter="category:music"]');
+  const search = inspiration.getByRole('searchbox');
+  await music.click();
+  await search.fill('Harbour');
+  assert.equal(await inspiration.locator('[data-inspiration-open]').getAttribute('aria-label'), 'Harbour lights');
+  assert.deepEqual(await inspiration.locator('[data-inspiration-filter]').evaluateAll(nodes => nodes.slice(-3).map(node => node.dataset.inspirationFilter)),
+    ['articles', 'creators', 'benchmark']);
+  const more = inspiration.locator('[data-inspiration-browse]');
+  assert.equal(await more.innerText(), 'More');
+  assert.equal(await more.locator('svg, img').count(), 0);
+  const searchBox = await search.boundingBox();
+  const link = await more.boundingBox();
+  assert.ok(link.y >= searchBox.y + searchBox.height && link.x >= searchBox.x, 'More sits below the search field');
+  const footer = inspiration.locator('[data-inspiration-footer]');
+  for (const [tab, name, selector, words, go] of [
+    ['articles', 'Articles', '[data-community-articles]', 'Lighting', more],
+    ['creators', 'Creators', '[data-community-store="creators"]', 'test', footer],
+    ['category:music', 'Films', '[data-community-films]', 'Harbour', more],
+    ['category:music', 'Films', '[data-community-films]', 'Harbour', footer],
+  ]) {
+    const filter = inspiration.locator(`[data-inspiration-filter="${tab}"]`);
+    await filter.click();
+    assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+    assert.equal(await search.inputValue(), name === 'Films' ? 'Harbour' : '');
+    if (name !== 'Films') await search.fill(words);
+    await go.click();
+    const collection = page.locator(selector);
+    await collection.waitFor();
+    assert.equal(await inspiration.isVisible(), false);
+    assert.equal(await page.locator('[data-community-home]').count(), 0);
+    const way = page.locator('[data-community-bar] nav');
+    const back = way.locator('[data-community-back]');
+    assert.deepEqual(await way.locator('button, span').allTextContents(), ['Create', name]);
+    assert.equal(await back.locator('svg, img').count(), 0);
+    if (name !== 'Films') assert.equal(await collection.getByRole('searchbox').inputValue(), words);
+    if (name === 'Films') {
+      await collection.locator('[data-film-sort="music"][aria-selected="true"]').waitFor();
+      assert.equal(await collection.getByPlaceholder('Search films').inputValue(), 'Harbour');
+      assert.deepEqual(await collection.locator('[data-film-card]').evaluateAll(cards => cards.map(card => card.dataset.filmCard)), ['harbour']);
+    }
+    await back.click();
+    await go.and(page.locator(':focus')).waitFor();
+    assert.equal(await search.inputValue(), words);
+    assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('Home offers inspiration and Projects keeps every project regardless of old shelf preferences', async (t) => {
   const { page, errors } = await home(t);
   const make = async (name) => (await (await fetch(`${studio.origin}/api/projects`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': studio.key }, body: JSON.stringify({ name }) })).json()).project;
   const project = await make('By the sea');
+  const browser = page.locator('[data-projects-page] [data-project-browser]');
+  await page.evaluate(() => localStorage.setItem('openfilm.chat-home', JSON.stringify({ as: 2, look: { shelf: false } })));
   await page.reload();
-  const shelf = page.locator('[data-home-shelf]');
-  await shelf.locator(`[data-latest="${project.id}"]`).waitFor();
-  assert.equal(await shelf.locator('button[data-latest]').first().getAttribute('data-latest'), project.id, 'the one opened last is the first');
-  await shelf.locator('[data-home-projects]').click();
-  await page.locator('[data-side-page-host="projects"]').waitFor();
-  await page.locator('[data-project-sidebar] [data-navigation-page="home"]').click();
-  await shelf.waitFor();
-  /* they can be put away */
-  await page.locator('[data-home-edit]').click();
-  await page.locator('[data-part="page"]').click();
-  await page.getByRole('switch', { name: 'Show recent projects' }).click();
-  await shelf.waitFor({ state: 'detached' });
+  await page.locator('[data-home-inspiration] [data-inspiration-browse]').waitFor();
+  assert.equal(await page.locator('[data-projects-page], [data-project-browser], [data-home-shelf]').count(), 0);
+  assert.equal(await page.getByRole('switch', { name: 'Show recent projects' }).count(), 0);
+  await page.locator('[data-navigation-page="projects"]').click();
+  await browser.locator(`[data-browser-item="project:${project.id}"]`).waitFor();
+  assert.equal(await browser.locator('[data-browser-item]').first().getAttribute('data-browser-item'), 'project:' + project.id);
+  assert.equal(await page.locator('[data-chat-home-page]').count(), 0);
+  /* The split button offers other ways to start without making a blank project. */
+  let creations = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/projects') creations++;
+  });
+  assert.ok(await browser.locator('[data-projects-new-folder]').isVisible());
+  const start = browser.locator('[data-projects-new]');
+  await start.locator('[aria-haspopup="menu"]').click();
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  assert.equal(await menu.getByRole('menuitem').count(), 3);
+  for (const name of ['Open folder', 'Get from GitHub', 'Examples']) {
+    assert.equal(await menu.getByRole('menuitem', { name, exact: true }).count(), 1);
+  }
   await page.keyboard.press('Escape');
-  /* a project with nothing in it is a press away too */
-  await page.locator('[data-home-blank]').click();
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(creations, 0);
+  assert.equal(await page.evaluate(() => window.testShown), undefined);
+  await start.locator('[data-start="new"]').click();
   const [opened] = await (await page.waitForFunction(() => window.testShown)).jsonValue();
   assert.notEqual(opened, project.id);
+  assert.equal(creations, 1);
   assert.deepEqual(errors, []);
 });
 
-test('a skill of the Community has the icon it brings, else the mark it names; what one is for is told in a few words, and it is found by all of them', async (t) => {
+test('a skill is known by its cover and has no icon, with no cover by the letter of its name; what one is for is told in a few words, and it is found by all of them', async (t) => {
   const { page, errors } = await home(t);
   const skill = (name, more) => ({ uid: `ana/${name}`, name, as: name, description: name, source: 'mine', scripts: 0, shown: { title: { en: name }, summary: { en: 'Cut to the beat: still before the drop, a flash on it' } }, cover: '/none.png', ...more });
+  await page.route('**/ana-cover.png', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>' }));
   await page.route('**/api/skills*', async (route) => {
     const body = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...body, skills: [...body.skills, skill('marked', { icon: 'music' }), skill('pictured', { icon: 'music', appIcon: '/own-icon.png' })] } });
+    await route.fulfill({ json: { ...body, skills: [...body.skills, skill('marked', { icon: 'music' }), skill('pictured', { icon: 'music', appIcon: '/own-icon.png', cover: '/ana-cover.png' })] } });
   });
   await page.reload();
-  await page.locator('[data-home-more]').click();
+  await openCatalog(page);
   const card = page.locator('[data-home-tools]'), of = (id) => card.locator(`[data-see="${id}"]`);
-  await card.locator('nav input').fill('ana/');
-  await of('skill:ana/marked').locator('[data-scene-icon="music"]').waitFor();
-  assert.equal(await of('skill:ana/pictured').locator('[data-scene-icon]').count(), 0);
+  await card.locator('main > header input').fill('ana/');
+  await of('skill:ana/pictured').waitFor();
+  /* in the window each shows what it makes; in the small card, the same, small */
+  await card.locator('main > header input').fill('');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-home-tool-menu]').click();
+  const row = (id) => page.locator(`[data-home-tool-list] [data-pick-tool="${id}"]`);
+  await page.locator('[data-home-tool-list] [data-card-find]').click();
+  await page.locator('[data-home-tool-list] input').fill('ana/');
+  const face = (id) => row(id).locator('[data-skill-face]');
+  await row('skill:ana/marked').locator('[data-skill-face="letter"]').waitFor();
+  assert.equal(await face('skill:ana/marked').innerText(), 'M');
+  assert.match(await face('skill:ana/pictured').locator('img').getAttribute('src'), /ana-cover/);
+  assert.equal(await page.locator('[data-home-tool-list] [data-scene-icon]').count(), 0);
+  /* once for what is looked for, once for the card */
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await openCatalog(page);
   /* what one does is said without how, by which it is found all the same */
-  await card.locator('nav input').fill('before the drop');
-  assert.match(await of('skill:ana/marked').innerText(), /Cut to the beat$/);
-  await card.locator('nav input').fill('Seedream');
-  assert.match(await of('plugin:jimeng').innerText(), /Make pictures and clips in Jimeng$/);
+  await card.locator('main > header input').fill('before the drop');
+  await of('skill:ana/marked').waitFor();
+  await card.locator('main > header input').fill('Seedream');
+  assert.match(await of('connector:jimeng').innerText(), /Make pictures and clips in Jimeng\s+Install$/);
   assert.deepEqual(errors, []);
 });
 
@@ -902,14 +1403,276 @@ test('a photo from an iPhone is seen as it is, drawn from the picture Studio mak
   await writeFile(png, Buffer.from(PHOTO, 'base64'));
   await run('/usr/bin/sips', ['-z', '300', '400', png, '--out', png]);
   await run('/usr/bin/sips', ['-s', 'format', 'heic', png, '--out', photo]);
-  await icon(page, 'scene:photo-alive').click();
+  await useTool(page, 'scene:product-ad');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-home-file]').click()]);
   await chooser.setFiles(photo);
   const drawn = (where) => page.waitForFunction((at) => [...document.querySelectorAll(at)].some((img) => img.src.startsWith('blob:') && img.naturalWidth > 0), where);
-  /* where it was given, and in what it will make */
   await drawn('[data-chat-home-composer] [data-held-file="family.heic"] img');
-  await page.locator('[data-tray-view]').click();
-  await drawn('[data-scene-dialog="photo-alive"] [data-held-file="family.heic"] img');
-  await drawn('[data-scene-stage] img');
+  assert.deepEqual(errors, []);
+});
+
+test('a long row scrolls to its end at every width', async t => {
+  const ids = [...['add-captions', 'clean-talk', 'follow-video', 'footage-to-film', 'make-shorter', 'package-talk', 'product-ad', 'translate-video'].map(id => 'scene:' + id), ...['airtable', 'blender', 'canva', 'davinci-resolve', 'figma', 'gamma', 'miro', 'notion', 'pexels', 'webflow'].map(id => 'connector:' + id)];
+  const { page, errors } = await home(t, undefined, undefined, undefined, { tools: ids.map(id => ({ id, title: {}, text: {}, picture: false })), models: null });
+  for (const width of [1400, 1200, 680]) {
+    await page.setViewportSize({ width, height: 840 });
+    const there = await order(page, 'tools');
+    assert.deepEqual(there, ids.filter(id => there.includes(id)));
+    assert.ok(there.length > 15, there.join(' '));
+    assert.ok(await rail(page).evaluate(el => el.scrollWidth > el.clientWidth));
+    await toolCard(page, there.at(-1)).scrollIntoViewIfNeeded();
+    assert.ok(await rail(page).evaluate(el => el.scrollLeft > 0));
+    await openCatalog(page);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-home-tools]').waitFor({ state: 'detached' });
+    assert.equal(await focused(page, 'data-home-tool-menu'), '');
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('Projects scrolls through square covers and searches beyond the first sixteen projects', async t => {
+  const { page, errors } = await home(t);
+  const now = await page.evaluate(() => Date.now());
+  const projects = Array.from({ length: 34 }, (_, i) => ({
+    id: 'test-' + i, name: 'Film ' + i, path: '/films/' + i, missing: false, openedAt: now - i * 60_000,
+  }));
+  projects[0].name = 'A long project name with a numbered cut 012';
+  await page.route('**/api/projects', route => route.fulfill({ json: { projects } }));
+  await page.route('**/api/projects/*/poster?*', route => route.fulfill({ contentType: 'image/png', body: Buffer.from(PHOTO, 'base64') }));
+  await page.route('**/api/projects/test-33/opened', route => route.fulfill({ json: { project: projects[33] } }));
+  await page.reload();
+  await page.locator('[data-navigation-page="projects"]').click();
+  const browser = page.locator('[data-projects-page] [data-project-browser]');
+  const cards = browser.locator('[data-browser-item]');
+  const last = browser.locator('[data-browser-item="project:test-33"]');
+  const cover = cards.first().locator(':scope > div:first-child');
+  await cover.waitFor();
+  assert.equal(await browser.getAttribute('data-icon-size'), 'small', 'the default view uses small icons');
+  assert.equal(await cards.count(), projects.length);
+  const rows = await cards.evaluateAll(items => new Set(items.map(card => card.offsetTop)).size);
+  assert.ok(rows > 1 && rows < projects.length, 'the default grid has multiple columns and rows');
+  assert.ok(await browser.getByRole('option', { name: projects[0].name, exact: true }).isVisible());
+  const { width, height } = await cover.boundingBox();
+  assert.ok(width > 0 && Math.abs(width - height) < 1, 'project covers are square');
+  assert.ok(width >= 120 && width < 168, 'small covers fit more columns than the previous 168px minimum');
+  assert.equal(await cover.locator('img').evaluate(img => getComputedStyle(img).objectFit), 'cover');
+
+  const search = browser.getByRole('searchbox', { name: 'Search projects' });
+  const toolbarY = (await search.boundingBox()).y;
+  const before = (await last.boundingBox()).y;
+  await last.scrollIntoViewIfNeeded();
+  const after = await last.boundingBox();
+  assert.ok(after.y < before && after.y < page.viewportSize().height, 'the grid scrolls to the last project');
+  assert.equal((await search.boundingBox()).y, toolbarY, 'search stays visible while the grid scrolls');
+  await search.fill('missing');
+  await browser.getByText('No projects match your search', { exact: true }).waitFor();
+  await search.press('Escape');
+  assert.equal(await cards.count(), projects.length);
+  await search.fill('film 33');
+  assert.equal(await cards.count(), 1);
+  await last.click();
+  assert.equal(await last.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => window.testShown), undefined);
+  await last.press('Enter');
+  await page.waitForFunction(() => window.testShown?.[0] === 'test-33');
+  assert.deepEqual(errors, []);
+});
+
+test('changing between chat and canvas moves nothing under them, whatever is written or picked and however wide the window', async (t) => {
+  const { page, errors } = await home(t);
+  const at = () => page.evaluate(() => ['[data-home-words]', '[data-home-mode]', '[data-home-starters]', '[data-home-inspiration]'].map((one) => Math.round(document.querySelector(one).getBoundingClientRect().top * 10) / 10).concat(document.querySelector('[data-chat-home] [data-scroller]').scrollTop));
+  /* four frames drawn, however long the computer takes over them */
+  const drawn = () => page.evaluate(() => new Promise((done) => { let left = 4; const next = () => (left-- ? requestAnimationFrame(next) : done()); next(); }));
+  const still = async (name) => {
+    /* once the window's new width, and what is held or picked, is all drawn */
+    let before = await at();
+    for (let next = null, same = 0; same < 3; next = before) { await drawn(); before = await at(); same = String(before) === String(next) ? same + 1 : 0; }
+    await page.locator('[data-home-mode="canvas"]').click();
+    const canvas = await page.locator('[data-home-canvas]').boundingBox();
+    assert.deepEqual(await at(), before, `${name}: to the canvas`);
+    /* its cards fill the place of what is written, one row of them */
+    const place = await page.locator('[data-chat-home-composer]').evaluate((el) => el.getBoundingClientRect().toJSON());
+    assert.ok(Math.abs(canvas.height - place.height) < 1 && canvas.height > 0, `${name}: ${canvas.height} ${place.height}`);
+    assert.equal(new Set(await page.locator('[data-home-canvas] > button').evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)))).size, 1);
+    await page.locator('[data-home-mode="chat"]').click();
+    assert.deepEqual(await at(), before, `${name}: and back`);
+  };
+  await page.locator('[data-home-starters]').waitFor();
+  for (const [width, height] of [[1400, 900], [1000, 760], [700, 760]]) { await page.setViewportSize({ width, height }); await still(`${width}`); }
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await drop(page, ['fabric.png']);
+  await page.locator('[data-held-file="fabric.png"]').waitFor();
+  await still('a picture held');
+  await useTool(page, 'scene:product-ad');
+  await still('a tool picked');
+  assert.deepEqual(errors, []);
+});
+
+test('the New Year on the composer stands clear of the title and the tabs, and its lanterns burn brighter while one writes', async (t) => {
+  const { page, errors } = await home(t, '2026-12-26');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.reload();
+  const track = page.locator('[data-new-year]'), scene = track.locator('> div');
+  await page.locator('[data-new-year="2027"][data-arriving]').waitFor();
+  assert.equal(await track.getAttribute('aria-hidden'), 'true');
+  assert.deepEqual(await scene.locator('b').allInnerTexts(), ['2', '2', '7'], 'its nought is a reel');
+  await page.locator('[data-new-year]:not([data-arriving])').waitFor();
+  for (const width of [1400, 1160, 1100, 1000, 960]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [stands, ...others] = await page.evaluate(() => ['[data-new-year] > div', '[data-chat-home] h1', '[role="tab"][data-home-mode="chat"]', '[role="tab"][data-home-mode="canvas"]', '[data-chat-home-composer]']
+      .map((one) => document.querySelector(one).getBoundingClientRect().toJSON()));
+    for (const other of others) assert.ok(stands.right <= other.left || other.right <= stands.left || stands.bottom <= other.top + 1 || other.bottom <= stands.top, `${width}: ${JSON.stringify([stands, other])}`);
+    const composer = others.at(-1);
+    assert.ok(Math.abs(stands.bottom - composer.top) <= 1 && stands.right < composer.right, `${width}: on its edge`);
+  }
+  await page.setViewportSize({ width: 700, height: 760 });
+  await track.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await write(page, 'A day by the sea');
+  await page.locator('[data-new-year][data-rolling]').waitFor();
+  await write(page, '');
+  await page.waitForFunction(() => !document.querySelector('[data-new-year][data-rolling]'));
+  /* over the canvas's cards too, and it does not come in a second time */
+  await page.locator('[data-home-mode="canvas"]').click();
+  await scene.waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('the snow lies on the composer, the tabs and the scene; the pointer sweeps it off, a press shakes the branch, and nothing under it is out of reach', async (t) => {
+  const { page, errors } = await home(t, '2026-12-26');
+  /* how much is drawn just over the upper edge of something, from one part of its width to another */
+  const over = (place, from = 0.1, to = 0.9) => page.evaluate(([query, from, to]) => {
+    const picture = document.querySelector('[data-home-snow="lies"]'), page = picture.getBoundingClientRect(), box = document.querySelector(query).getBoundingClientRect(), scale = picture.width / page.width;
+    const { data } = picture.getContext('2d').getImageData((box.left - page.left + box.width * from) * scale, (box.top - page.top - 5) * scale, box.width * (to - from) * scale, 5 * scale);
+    let drawn = 0;
+    for (let n = 3; n < data.length; n += 4) drawn += data[n] > 100 ? 1 : 0;
+    return drawn / (data.length / 4);
+  }, [place, from, to]);
+  const composer = '[data-chat-home-composer]', tabs = '[data-chat-home] [role="tablist"]';
+  await page.locator('[data-home-snow="lies"]').waitFor();
+  /* for who asked for less motion it lies there and stays as it is, once the page is all laid out and the sheep are there */
+  await page.locator('[data-new-year]:not([data-arriving])').waitFor();
+  await page.waitForTimeout(100);
+  const still = await over(composer);
+  assert.ok(still > 0.15 && await over(tabs) > 0.1, `${still}`);
+  await page.waitForTimeout(400);
+  assert.equal(await over(composer), still);
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.reload();
+  await page.locator('[data-new-year]:not([data-arriving])').waitFor();
+  const edge = await page.locator(composer).boundingBox(), lay = await over(composer, 0.1, 0.5);
+  assert.ok(lay > 0.15, `${lay}`);
+  await page.mouse.move(edge.x + edge.width * 0.05, edge.y - 3);
+  await page.mouse.move(edge.x + edge.width * 0.55, edge.y - 3, { steps: 60 });
+  await page.mouse.move(edge.x + edge.width * 0.55, edge.y + 300);
+  /* once what flew up is down again */
+  await page.waitForTimeout(1500);
+  const left = await over(composer, 0.1, 0.5);
+  assert.ok(left < lay * 0.6, `${lay} ${left}`);
+  assert.ok(await over(composer, 0.62, 0.75) > left, 'where nobody went it lies as it did');
+  /* it goes on while another window is the one in use, and rests while this one is not to be seen */
+  const drawn = () => page.evaluate(() => document.querySelector('[data-home-snow="falls"]').toDataURL());
+  await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+  let was = await drawn();
+  await page.waitForFunction((last) => document.querySelector('[data-home-snow="falls"]').toDataURL() !== last, was);
+  assert.equal(await page.locator('[data-chat-home] [data-paused]').count(), 0);
+  const seen = (hidden) => page.evaluate((hidden) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+  await seen(true);
+  await page.waitForTimeout(100);
+  was = await drawn();
+  await page.waitForTimeout(300);
+  assert.equal(await drawn(), was);
+  await seen(false);
+  await page.waitForFunction((last) => document.querySelector('[data-home-snow="falls"]').toDataURL() !== last, was);
+  /* it is only a picture: what is under it is pressed. A lantern pressed, the branch lets its snow go */
+  const branch = () => page.evaluate(() => {
+    const picture = document.querySelector('[data-home-snow="lies"]'), page = picture.getBoundingClientRect(), box = document.querySelector('[data-new-year] > div').getBoundingClientRect(), scale = picture.width / page.width;
+    const { data } = picture.getContext('2d').getImageData((box.left - page.left + 60) * scale, (box.top - page.top + 8) * scale, 90 * scale, 8 * scale);
+    let drawn = 0;
+    for (let n = 3; n < data.length; n += 4) drawn += data[n] > 100 ? 1 : 0;
+    return drawn / (data.length / 4);
+  });
+  const laden = await branch();
+  await page.locator('[data-new-year] > div').click({ position: { x: 92, y: 34 } });
+  await page.mouse.move(edge.x + 200, edge.y + 300);
+  await page.waitForTimeout(1500);
+  assert.ok(laden > 0.1 && await branch() < laden * 0.6, `${laden}`);
+  await page.locator('[data-home-mode="canvas"]').click();
+  await page.locator('[data-stage="canvas"]').waitFor();
+  await page.locator('[data-home-mode="chat"]').click();
+  await page.locator('[data-stage="chat"]').waitFor();
+  await write(page, 'Snow');
+  assert.deepEqual(errors, []);
+});
+
+test('a small train on the composer comes in once and stands clear of the title and the tabs; its reels turn while one writes, and what is held rides in it', async (t) => {
+  const { page, errors } = await home(t);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.reload();
+  const track = page.locator('[data-film-train]');
+  await page.locator('[data-film-train="arriving"]').waitFor();
+  assert.equal(await track.getAttribute('aria-hidden'), 'true');
+  assert.equal(await page.locator('[data-home-air]').getAttribute('aria-hidden'), 'true');
+  await page.locator('[data-film-train="standing"]').waitFor();
+  for (const width of [1400, 1160, 1100, 1000, 960]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [train, ...others] = await page.evaluate(() => ['[data-film-train] > div', '[data-chat-home] h1', '[role="tab"][data-home-mode="chat"]', '[role="tab"][data-home-mode="canvas"]', '[data-chat-home-composer]']
+      .map((one) => document.querySelector(one).getBoundingClientRect().toJSON()));
+    for (const other of others) assert.ok(train.right <= other.left || other.right <= train.left || train.bottom <= other.top + 1 || other.bottom <= train.top, `${width}: ${JSON.stringify([train, other])}`);
+    const composer = others.at(-1);
+    assert.ok(Math.abs(train.bottom - composer.top) <= 1 && train.right < composer.right, `${width}: on its edge`);
+  }
+  await page.setViewportSize({ width: 700, height: 760 });
+  await track.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  assert.equal(await track.getAttribute('data-rolling'), null);
+  await write(page, 'A day by the sea');
+  await page.locator('[data-film-train][data-rolling]').waitFor();
+  await write(page, '');
+  await page.waitForFunction(() => !document.querySelector('[data-film-train][data-rolling]'));
+  const ours = await track.locator('img').evaluateAll((all) => all.map((one) => one.src));
+  await drop(page, ['fabric.png']);
+  await page.waitForFunction((last) => [...document.querySelectorAll('[data-film-train] img')].at(-1).src !== last, ours.at(-1));
+  assert.equal(await track.locator('img').count(), ours.length);
+  /* it stands where it is over the canvas's cards too */
+  let stands = await track.boundingBox();
+  /* once the window's new width is all drawn */
+  for (let same = 0; same < 3;) { await page.waitForTimeout(60); const next = await track.boundingBox(); same = String(Object.values(next)) === String(Object.values(stands)) ? same + 1 : 0; stands = next; }
+  await page.locator('[data-home-mode="canvas"]').click();
+  await page.locator('[data-chat-home-composer]').waitFor({ state: 'hidden' });
+  assert.deepEqual(await track.boundingBox(), stands);
+  assert.equal(await track.getAttribute('data-film-train'), 'standing');
+  assert.deepEqual(errors, []);
+});
+
+test('the search of a small card is a button at its corner: pressed it is there, pressed again it is gone, and what is typed brings it out', async (t) => {
+  const { page, errors } = await home(t);
+  for (const [button, list, words] of [['[data-home-tool-menu]', '[data-home-tool-list]', 'caption'], ['[data-home-assets]', '[data-home-asset-list]', 'zzzz']]) {
+    await page.locator(button).click();
+    const card = page.locator(list), find = card.locator('[data-card-find]'), field = card.locator('label'), rows = () => card.locator('[role="option"]').count();
+    const shown = () => field.evaluate((el) => getComputedStyle(el).opacity === '1');
+    await find.waitFor();
+    assert.equal(await shown(), false);
+    const [tabs, corner, whole] = await Promise.all([card.locator('[role="tablist"]'), find, card.locator('[role="dialog"]')].map((one) => one.boundingBox()));
+    assert.ok(Math.abs(corner.y - tabs.y) < 2 && whole.x + whole.width - corner.x - corner.width < 12, 'on the line of the tabs, at its end');
+    const all = await rows();
+    await find.click();
+    assert.equal(await shown(), true);
+    await page.keyboard.type(words);
+    assert.equal(await field.locator('input').inputValue(), words);
+    await find.click();
+    assert.equal(await shown(), false);
+    assert.equal(await field.locator('input').inputValue(), '');
+    assert.equal(await rows(), all, 'what was looked for is gone with it');
+    /* typed at once, it is looked for at once */
+    await page.keyboard.type(words);
+    assert.equal(await shown(), true);
+    assert.equal(await field.locator('input').inputValue(), words);
+    await page.keyboard.press('Escape');
+    assert.equal(await shown(), false);
+    await page.keyboard.press('Escape');
+    await card.waitFor({ state: 'detached' });
+  }
   assert.deepEqual(errors, []);
 });

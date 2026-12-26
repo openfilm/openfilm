@@ -78,7 +78,16 @@
     "noShots": "영상에 아직 화면이 없습니다.",
     "shot": "장면 {n}",
     "shotsNote": "영상 각 장면의 한 프레임. 클릭해서 씁니다. 정확한 프레임은 화면 아래 스트립에서.",
-    "working": "처리 중…"
+    "working": "처리 중…",
+    "title": "커버",
+    "tileTip": "커버 디자인 열기",
+    "tileNewTip": "커버 만들기",
+    "menuOpen": "커버 디자인 열기",
+    "menuExport": "커버 이미지 내보내기",
+    "remove": "커버 제거",
+    "removed": "커버를 제거했습니다",
+    "exported": "커버 {n}장을 내보냈습니다",
+    "failed": "커버를 만들지 못했습니다: {error}"
   },
   "exportTray": {
     "cancelledAll": "내보내기가 모두 취소되었습니다",
@@ -178,5 +187,9 @@
     "track": "트랙",
     "language": "언어",
     "words": "텍스트"
+  },
+  "source": {
+    "cannotPreview": "이 파일은 여기서 미리 볼 수 없습니다.",
+    "transcriptEmpty": "대사가 없습니다."
   }
 }

@@ -1,21 +1,18 @@
 /**
- * One's folders on the page of one's files itself: a line of them over the wall, each a folder with the last picture in
- * it on its front, its name and how much there is. People find their own things again by going to where they put them,
- * and search only when that fails; so what was put away is in sight without opening anything first, and a press goes in.
- * In a folder, those it has stand there the same way. What one saved to learn from (参考) is the first of them at the top.
+ * The folders in the one in front, over its own files: each a card with the last picture in it, its name and how much
+ * there is under it, under a line that says how many there are and folds them away; at the line's end, whether what is in
+ * them is shown with the rest. Where there is no room for the column of folders the first of them stand here the same way,
+ * with what one saved to learn from (参考) before them, and what was thrown away after them for as long as there is any.
  *
  * What is dragged onto one moves into it; files of the computer are brought into it (LibraryPage). One that can not be
- * reached says so, and takes nothing. When there are more than two lines of them, the rest wait behind the last. At the
- * top what was thrown away is the last of them, for as long as there is any.
+ * reached says so, and takes nothing. When there are more than two lines of them, the rest wait behind the last.
  */
 import * as React from 'react';
-import { ChevronUp, Ellipsis, HardDrive, Trash2 } from 'lucide-react';
+import { Check, ChevronUp, Ellipsis, HardDrive } from 'lucide-react';
 import { useT } from '@/i18n';
-import { useBinned } from '@/lib/library-binned';
-import { BIN, folderPlace, REFS } from '@/lib/library-kinds';
-import { LIKED } from '@/lib/library-kept';
+import { folderPlace } from '@/lib/library-kinds';
 import { useLibraryPlace } from '@/lib/library-place';
-import { relOf, useLibraryPlaces } from '@/lib/library-places';
+import { useLibraryPlaces } from '@/lib/library-places';
 import type { OwnFile } from '@/lib/library-wall';
 import { isMediaFileDrop, isWebDrop } from '@/lib/media-drop';
 import { ContextMenu } from '../ContextMenu';
@@ -26,66 +23,60 @@ import { Small } from './FileCell';
 import { folderEntries } from './folder-menu';
 import css from './folders.module.css';
 import { awayWord, tilesIn, useFolders, type FolderTile } from './folders';
-import { moveFiles, parentOf, trashFiles } from './own-files';
+import { moveFiles, parentOf } from './own-files';
 import { columnsOf, roomCell } from './room';
+import { useSpaceText } from '@/i18n/library-files';
+import { setFileView, useFileView } from './view';
 import { fillIn } from './words';
 
-/** All of them are shown, for as long as the window is open. */
+/** All of them are shown; none is, but the line over them: for as long as the window is open. */
 const wholeCell = cell(false);
+const foldedCell = cell(false);
 /** How many lines of them there are before the rest wait. */
 const LINES = 2;
 
-/** `dir`: the folder one is in ('' none); `liked`: what one saved to learn from, the last first. */
-export function FolderRow({ dir, files, liked }: { dir: string; files: readonly OwnFile[]; liked: readonly OwnFile[] }) {
+/** `dir`: the folder one is in ('' none). */
+export function FolderRow({ dir, files }: { dir: string; files: readonly OwnFile[] }) {
   const t = useT();
+  const words = useSpaceText();
   const desk = useDesk();
   const folders = useFolders();
   const { colors } = useLibraryPlaces();
-  const own = React.useMemo(() => tilesIn(dir, folders, files), [dir, folders, files]);
-  const all = React.useMemo((): readonly FolderTile[] => (dir || !liked.length ? own : [{ path: LIKED, dir: relOf(LIKED), name: t('libraryKinds.ref'), n: liked.length, ...(liked[0] ? { cover: liked[0] } : {}) }, ...own]), [dir, own, liked, t]);
+  const { deep } = useFileView();
+  const all = React.useMemo(() => tilesIn(dir, folders, files), [dir, folders, files]);
   const whole = wholeCell.use();
-  const { items } = useBinned();
-  const gone = dir ? 0 : items.length;
-  const most = columnsOf('folders', roomCell.use(), useLibraryPlace()) * LINES - Number(gone > 0);
+  const folded = foldedCell.use();
+  const most = columnsOf('folders', roomCell.use(), useLibraryPlace()) * LINES;
   const [menu, setMenu] = React.useState<{ x: number; y: number; folder: FolderTile } | null>(null);
-  if (!all.length && !gone) return null;
+  if (!all.length) return null;
   const fits = all.length <= most;
-  const go = (folder: FolderTile) => desk.go({ kind: 'files', at: folder.path === LIKED ? REFS : folderPlace(folder.dir) });
+  const go = (folder: FolderTile) => desk.go({ kind: 'files', at: folderPlace(folder.dir) });
   return (
-    <div className={css.folders} role="group" aria-label={t('libraryPage.folders')} data-library-folders="">
-      {(fits || whole ? all : all.slice(0, most - 1)).map((folder) => (
-        <Tile key={folder.path} folder={folder} asked={menu?.folder.path === folder.path} onGo={() => go(folder)} {...(folder.path === LIKED ? {} : { onMenu: (x: number, y: number) => setMenu({ x, y, folder }) })} />
-      ))}
-      {fits ? null : (
-        <button type="button" className={`${css.folder} ${css.rest}`} data-library-folders-more="" aria-expanded={whole} onClick={() => wholeCell.set(!whole)}>
-          <span className={css.dots}>{whole ? <ChevronUp size={18} strokeWidth={1.8} /> : <Ellipsis size={18} strokeWidth={1.8} />}</span>
-          <span className={css.words}><b>{t(whole ? 'libraryPage.foldBack' : 'libraryPage.allFolders')}</b>{whole ? null : <small>{all.length}</small>}</span>
-        </button>
-      )}
-      {gone ? <BinTile n={gone} onGo={() => desk.go({ kind: 'files', at: BIN })} /> : null}
+    <section className={css.part} role="group" aria-label={t('libraryPage.folders')} data-library-folders="">
+      <header className={css.head}>
+        <button type="button" aria-expanded={!folded} data-library-folders-fold="" onClick={() => foldedCell.set(!folded)}>{fillIn(words(dir ? 'subfolders' : 'foldersN'), { n: all.length.toLocaleString() })}<svg width="9" height="6" viewBox="0 0 9 6" fill="currentColor" aria-hidden><path d="M.9.6h7.2a.5.5 0 0 1 .4.8L4.9 5.400a.55.55 0 0 1-.8 0L.5 1.400a.5.5 0 0 1 .4-.8Z" /></svg></button>
+        {dir ? <label><input type="checkbox" checked={deep} data-library-deep="" onChange={(event) => setFileView({ deep: event.target.checked })} /><i aria-hidden><Check size={10} strokeWidth={3} /></i>{words('deep')}</label> : null}
+      </header>
+      {folded ? null : <div className={css.folders}>
+        {(fits || whole ? all : all.slice(0, most - 1)).map((folder) => (
+          <Tile key={folder.path} folder={folder} asked={menu?.folder.path === folder.path} onGo={() => go(folder)} onMenu={(x, y) => setMenu({ x, y, folder })} />
+        ))}
+        {fits ? null : (
+          <button type="button" className={css.folder} data-library-folders-more="" aria-expanded={whole} onClick={() => wholeCell.set(!whole)}>
+            <span className={css.card} data-plain="">{whole ? <ChevronUp size={20} strokeWidth={1.6} /> : <Ellipsis size={20} strokeWidth={1.6} />}</span>
+            <span className={css.words}><b>{t(whole ? 'libraryPage.foldBack' : 'libraryPage.allFolders')}</b>{whole ? null : <small>{all.length}</small>}</span>
+          </button>
+        )}
+      </div>}
       {menu ? <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={folderEntries(t, menu.folder, colors[menu.folder.path])} /> : null}
-    </div>
+    </section>
   );
 }
 
 /** The files that are held over the page. */
 const heldFiles = (): OwnFile[] => (heldCell.get()?.things ?? []).flatMap((thing) => (thing.kind === 'file' ? [thing.file] : []));
 
-function BinTile({ n, onGo }: { n: number; onGo: () => void }) {
-  const t = useT();
-  const [over, setOver] = React.useState(false);
-  return (
-    <button type="button" className={`${css.folder} ${css.rest}`} data-library-bin-tile="" data-over={over || undefined} onClick={onGo}
-      onDragOver={(event) => { if (!heldFiles().length) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(event) => { setOver(false); const files = heldFiles(); if (!files.length) return; event.preventDefault(); trashFiles(files); }}>
-      <span className={css.dots}><Trash2 size={18} strokeWidth={1.7} /></span>
-      <span className={css.words}><b>{t('recycleBin.title')}</b><small>{fillIn(t('libraryPage.binHolds'), { n: n.toLocaleString() })}</small></span>
-    </button>
-  );
-}
-
-function Tile({ folder, asked, onGo, onMenu }: { folder: FolderTile; asked: boolean; onGo: () => void; onMenu?: (x: number, y: number) => void }) {
+function Tile({ folder, asked, onGo, onMenu }: { folder: FolderTile; asked: boolean; onGo: () => void; onMenu: (x: number, y: number) => void }) {
   const t = useT();
   const [over, setOver] = React.useState(false);
   const { path, dir, name, link, n, cover } = folder;
@@ -94,7 +85,7 @@ function Tile({ folder, asked, onGo, onMenu }: { folder: FolderTile; asked: bool
   const comes = () => heldFiles().filter((file) => parentOf(file.path) !== path);
   return (
     <button type="button" className={css.folder} data-library-folder-tile={dir} data-away={away ? '' : undefined} data-asked={asked || undefined} data-over={over || undefined} title={link ? `${name}\n${link.to}` : name} onClick={onGo}
-      onContextMenu={(event) => { if (!onMenu) return; event.preventDefault(); onMenu(event.clientX, event.clientY); }}
+      onContextMenu={(event) => { event.preventDefault(); onMenu(event.clientX, event.clientY); }}
       onDragOver={(event) => {
         if (away) return;
         if (heldCell.get()) { if (!comes().length) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } else if (!isMediaFileDrop(event.dataTransfer) && !isWebDrop(event.dataTransfer)) return;
@@ -108,7 +99,7 @@ function Tile({ folder, asked, onGo, onMenu }: { folder: FolderTile; asked: bool
         event.preventDefault();
         void moveFiles(files, path, name);
       }}>
-      <span className={css.shape}>{away ? <HardDrive size={16} strokeWidth={1.7} /> : cover ? <Small file={cover} /> : null}</span>
+      <span className={css.card}>{away ? <HardDrive size={20} strokeWidth={1.5} /> : cover ? <Small file={cover} /> : null}</span>
       <span className={css.words}><b>{name}</b><small>{away ? t(away) : n ? fillIn(t(n === 1 ? 'libraryPage.inFolder_one' : 'libraryPage.inFolder_many'), { n: n.toLocaleString() }) : t('libraryPage.inFolder_none')}</small></span>
     </button>
   );

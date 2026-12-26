@@ -1,6 +1,7 @@
 // Only this local, isolated document receives aggregates. Its parent learns the
 // layout height and navigation requests, never a balance, credential or receipt.
 import { strings } from './i18n/words.js';
+import { drawHalo, EDGE, phaseOf } from './halo.js';
 
 const params = new URLSearchParams(location.search);
 const id = params.get('id');
@@ -10,15 +11,17 @@ document.documentElement.dataset.theme = params.get('theme') === 'light' ? 'ligh
 const main = document.querySelector('main');
 const number = n => n.toLocaleString(language, { maximumFractionDigits: 4 });
 const credits = n => number(n) + ' ' + t.credits;
+const dayOf = (date, options = { month: 'short', day: 'numeric' }) => date.toLocaleDateString(language, options);
 const svgNS = 'http://www.w3.org/2000/svg';
 let capability;
 let revision = 0;
-let current = 'usage';
 let showing = false;
 let checking = false;
 let recoverable = false;
 let retryAt = 0;
 let returning = false;
+// What each answer said: the plan and its credits, this month's use and the last month's.
+let known = {};
 // A hidden or occluded panel may check for revocation, but cannot renew a grant.
 let onScreen = false;
 new IntersectionObserver(entries => {
@@ -38,20 +41,8 @@ function svg(name, attrs) {
   return element;
 }
 const paths = {
-  annual: 'M12 3a7 7 0 1 1 0 14 7 7 0 0 1 0-14Zm-4 13-1 6 5-2 5 2-1-6M9 10l2 2 4-4',
-  refresh: 'M20 10a8 8 0 1 0-2 8M20 4v6h-6',
-  arrow: 'M5 19 19 5M6 5h13v13',
-  next: 'm9 6 6 6-6 6',
-  prev: 'm15 6-6 6 6 6',
-  profile: 'M6 4h12q3 0 3 3v12q0 2-2 2H5q-2 0-2-2V7q0-3 3-3Zm1 0V2m10 2V2m-2 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm-8 8c1-5 9-5 10 0',
-  security: 'M12 2Q8 5 3 6v6q0 6 9 10 9-4 9-10V6q-5-1-9-4ZM8 12l3 3 5-6',
-  usage: 'M4 21V11m8 10V3m8 18v-7',
-  invoices: 'M5 22V2l3 2 4-2 4 2 3-2v20l-3-2-4 2-4-2-3 2ZM9 9h6m-6 4h6',
-  video: 'M4 5h10q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Zm12 5 6-3v10l-6-3',
-  image: 'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM6 21l10-10 5 5M10 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
-  audio: 'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4',
-  agent: 'M6 7h12q2 0 2 2v9q0 2-2 2H6q-2 0-2-2V9q0-2 2-2Zm6 0V3H9m0 9v3m6-3v3M1 12v3m22-3v3',
-  other: 'M4 12h1m6 0h1m6 0h1',
+  refresh: 'M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6',
+  arrow: 'M7 17 17 7M8 7h9v9',
 };
 function icon(key) {
   const element = svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7,
@@ -66,90 +57,60 @@ function button(label, click, style = '') {
   });
   return b;
 }
-function row(key, title, hint, ...controls) {
-  const left = el('div', 'left', el('h3', '', title), el('small', '', hint));
-  return el('div', 'line', el('span', 'symbol', icon(key)), left, el('div', 'actions', ...controls));
+/* The top of the page. The person's picture and name are Studio's, which stand behind this transparent document; here is
+   the light round the picture, which tells the plan, and the line under the name. */
+const numerals = ['I', 'II', 'III', 'IV'];
+const halo = el('canvas', 'halo');
+halo.setAttribute('aria-hidden', 'true');
+const goesBy = el('p', 'by');
+const head = el('header', '', halo, goesBy);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+let person = { handle: '', edge: null };
+let lit;
+let opened = 1;
+let drawing = 0;
+function light() {
+  drawHalo(halo, lit, { size: 156, light: document.documentElement.dataset.theme === 'light', edge: person.edge, open: opened });
 }
-// The artwork depends only on the confirmed tier and step. A locked view gets
-// a quiet, neutral landscape, with no plan or membership badge.
-function landscape(plan, step) {
-  const art = document.querySelector('#landscape').content.cloneNode(true);
-  const sky = art.querySelector('#sky');
-  const hills = art.querySelector('#hills');
-  const studio = plan === 'Studio';
-  const creator = plan === 'Creator';
-  const simple = !plan || plan === 'Free';
-  const radius = simple ? 16 : studio ? 26 + step * 2 : creator ? 21 + step * 2 : 23;
-  const stars = simple ? 11 : studio ? 45 + 11 * step : 23 + 7 * step;
-  for (let i = 1; i <= stars; i++) {
-    const x = 104 + i * 131.6 % 276;
-    const y = (i * i * 1.89 + 8) % 78;
-    if (Math.hypot(x - 267, y - 58) < radius + 3) continue;
-    sky.append(svg('circle', { cx: x, cy: y, r: i % 9 === 0 ? .9 : .55, opacity: i % 4 === 0 ? .8 : .45 }));
-    if (!simple && i % 13 === 0) sky.append(svg('path', {
-      transform: 'translate(' + x + ' ' + y + ')', d: 'M0 -4Q.5 0 3.1 0Q.5 0 0 4Q-.5 0 -3.1 0Q-.5 0 0 -4',
-    }));
-  }
-  const body = svg('g', { transform: 'translate(267 58)', fill: 'none', stroke: 'var(--grain)' });
-  sky.append(body);
-  if (studio) {
-    // An engraved solar crown, with finer rays and additional rings at each step.
-    const count = 48 + 24 * step;
-    for (let i = 0; i < count; i++) {
-      body.append(svg('line', { x1: 0, y1: radius + 7, x2: 0, y2: radius + 13 + (i % 4 === 0 ? 6 + step * 2 : i % 3),
-        transform: 'rotate(' + i * 360 / count + ')', 'stroke-width': .65, opacity: i % 4 === 0 ? .74 : .38 }));
-    }
-    for (let i = 0; i < step; i++) body.append(svg('circle', { r: radius + 4 + i * 12, opacity: i ? .24 : .75, 'stroke-width': .6 }));
-  }
-  if (creator) body.setAttribute('transform', 'translate(267 58) rotate(-16)');
-  if (creator || plan === 'Starter') {
-    for (let i = 0; i < step; i++) {
-      body.append(svg('ellipse', { rx: creator ? 66 + i * 17 : 32, ry: creator ? 13 + i * 5 : 32,
-        opacity: i ? .38 : .7, 'stroke-width': .8 }));
-    }
-  }
-  if (plan) body.append(svg('circle', { r: radius, fill: 'url(#sun)', stroke: 'none' }));
-  if (creator) {
-    body.append(svg('path', { d: 'M-66 0A66 13 0 0 0 66 0', 'stroke-width': 1.6, stroke: 'var(--honey)' }));
-    body.append(svg('circle', { cx: 51, cy: 8.3, r: 2.7, fill: 'var(--honey)', stroke: 'none' }));
-  }
-  const ridges = [
-    t => `M0 ${85+24*t} Q64 ${91+30*t} 115 ${70+31*t} T216 ${66+40*t} Q265 ${91+26*t} 312 ${56+27*t} T395 ${27+42*t}`,
-    t => `M0 ${95+25*t} C80 ${127+25*t} 121 ${44+67*t} 181 ${72+32*t} S270 ${100+26*t} 311 ${74+20*t} S363 ${55+42*t} 394 ${57+17*t}`,
-    t => `M-8 ${95+38*t} C103 ${44+96*t} 182 ${137+9*t} 245 ${93+32*t} S308 ${57+40*t} 389 ${87+38*t}`,
-  ];
-  const lines = simple ? 8 : studio ? 18 + step : 14 + step;
-  for (const [index, path] of ridges.entries()) {
-    if (simple && !index) continue;
-    hills.append(svg('path', { d: path(0) + ' L395 150 L-8 150 Z', fill: 'var(--ridge)', stroke: 'none' }));
-    for (let i = 0; i < lines; i++) hills.append(svg('path', { d: path(i / (lines - 1)), opacity: [.5, .73, 1][index] }));
-  }
-  return art;
+/** The plan's light: it comes out once, as the plan is first known or is another. */
+function shine(phase) {
+  if (phase === lit) return;
+  lit = phase;
+  cancelAnimationFrame(drawing);
+  opened = !phase || still.matches ? 1 : 0;
+  light();
+  let from;
+  const open = now => {
+    from ??= now;
+    const t = Math.min(1, (now - from) / 1300);
+    opened = 1 - (1 - t) ** 3;
+    light();
+    if (t < 1) drawing = requestAnimationFrame(open);
+  };
+  if (!opened) drawing = requestAnimationFrame(open);
 }
-function planPanel(plan, step, annual) {
-  const sparkle = svg('svg', { viewBox: '0 0 22 22', 'aria-hidden': true });
-  sparkle.append(svg('path', { fill: 'currentColor', d: 'M9 2Q10.5 10 18 11.5Q10.5 13 9 21Q7.5 13 0 11.5Q7.5 10 9 2ZM18 0Q19 3 22 4Q19 5 18 8Q17 5 14 4Q17 3 18 0Z' }));
-  const title = el('div', 'brand', sparkle, plan ? 'OpenFilm' : t.plan);
-  const panel = el('section', 'plan', landscape(plan, step), title);
+/** Who it is: the @name, and the plan they are on with its level. */
+function identify() {
+  const { plan, step } = known.summary ?? {};
+  const parts = [];
+  if (person.handle) parts.push('@' + person.handle);
   if (plan) {
-    panel.dataset.plan = plan;
-    panel.dataset.step = step;
-    const badge = el('span', 'badge', plan);
-    if (plan === 'Creator' || plan === 'Studio') {
-      const label = t.level.replace('{n}', number(step));
-      const diamonds = el('span', 'diamonds');
-      diamonds.setAttribute('role', 'img');
-      diamonds.setAttribute('aria-label', label);
-      badge.title = label;
-      for (let i = 0; i < step; i++) diamonds.append(el('i'));
-      badge.append(diamonds);
-    }
-    title.append(badge);
-    if (annual) title.append(el('span', 'annual', icon('annual'), t.annual));
+    const levels = plan === 'Creator' || plan === 'Studio';
+    const name = el('span', '', levels ? plan + ' ' + numerals[step - 1] : plan);
+    if (levels) name.setAttribute('aria-label', plan + ' · ' + t.level.replace('{n}', number(step)));
+    parts.push(name);
   }
-  title.append(website(t.manage, 'billing'));
-  return panel;
+  goesBy.replaceChildren(...parts.flatMap((part, i) => (i ? [' · ', part] : [part])));
+  shine(plan ? phaseOf(plan, step) : null);
 }
+// Studio says only what is public of the person: the @name, and the colours at their picture's edge.
+window.addEventListener('message', ({ source, data }) => {
+  if (source !== parent || !data || typeof data !== 'object') return;
+  const edge = Array.isArray(data.edge) && data.edge.length === EDGE * 3 && data.edge.every(v => Number.isInteger(v) && v >= 0 && v <= 255) ? data.edge : null;
+  person = { handle: typeof data.handle === 'string' && /^\w{1,40}$/.test(data.handle) ? data.handle : '', edge };
+  identify();
+  light();
+});
 async function request(action, destination, preferCache = false) {
   try {
     const res = await fetch('/action', {
@@ -169,156 +130,147 @@ function website(text, page, style = 'link') {
     if (!b.isConnected) return;
     if (result.ok) returning = true;
     else {
-      const alert = el('p', '', t.openFailed);
+      const alert = el('p', 'failed', t.openFailed);
       alert.setAttribute('role', 'alert');
       b.after(alert);
       setTimeout(() => alert.remove(), 4000);
     }
   }, style);
-  b.append(icon('arrow'));
+  if (style === 'link' || style === 'row') b.append(icon('arrow'));
   b.title = t.browser;
   return b;
 }
-function management() {
-  const group = el('section', '', el('h2', '', t.settings),
-    row('profile', t.profile, t.profileHint, website(t.edit, 'account')),
-    row('security', t.security, t.securityHint, website(t.manageWeb, 'account')));
-  return group;
-}
-function billing() {
-  return row('invoices', t.invoices, t.invoicesHint, website(t.view, 'invoices'));
-}
+/** A page of the website as one row, pressed anywhere. */
+const place = (title, page) => website(el('span', 'title', title), page, 'row');
 const planSlot = el('div');
-const usageSlot = el('div');
-const heading = el('div', 'between usage-heading', el('h2', '', t.usageBilling));
-const usageGroup = el('section', 'usage', heading, usageSlot, billing());
-const footer = el('p', 'browser', t.browser);
-const manage = management();
+const usageSlot = el('section', 'activity');
+const manage = el('section', 'places', el('h2', '', t.account), place(t.invoices, 'invoices'), place(t.profileSecurity, 'account'));
 // Mount the panel even if the very first load happens without a network.
-main.replaceChildren(planSlot, usageGroup, manage, footer);
-function skeleton() {
-  const panel = planPanel();
-  panel.classList.add('notice-box');
-  panel.append(el('p', 'notice', t.checking), el('div', 'actions', website(t.openCredits, 'overview')));
-  return panel;
-}
-function usageLink() {
-  return row('usage', t.breakdown, t.calendar, website(t.openUsage, 'usage'));
-}
+main.replaceChildren(head, planSlot, usageSlot, manage);
+// In view once there is something to say (load): never its lower half first.
+main.classList.add('opening');
+/** The plan's place while nothing is known of it: what is the matter, and the ways on. */
 function placeholder(reason) {
   const message = el('p', 'notice', t[reason] || t.unavailable);
   message.setAttribute('role', 'status');
-  const panel = planPanel();
-  panel.classList.add('notice-box');
-  if (reason === 'offline') {
-    panel.append(message);
-    return panel;
-  }
-  const actions = el('div', 'actions', website(t.openCredits, 'overview', 'primary'));
-  if (reason !== 'reconnect') actions.append(button(reason === 'websiteOnly' || reason === 'storage' ? t.checkAgain : t.retry, () => load(false)));
-  panel.append(message, actions);
-  return panel;
+  const actions = reason === 'offline' ? [] : [website(t.openCredits, 'overview', 'primary')];
+  if (actions.length && reason !== 'reconnect') actions.push(button(reason === 'websiteOnly' || reason === 'storage' ? t.checkAgain : t.retry, () => load(false)));
+  return el('section', 'unknown', message, el('div', 'actions', ...actions));
 }
 function clear() {
   revision++;
   recoverable = showing = returning = false;
+  known = {};
   planSlot.replaceChildren();
   usageSlot.replaceChildren();
-  heading.replaceChildren(el('h2', '', t.usageBilling));
-  planSlot.removeAttribute('aria-busy');
-  usageSlot.removeAttribute('aria-busy');
+  main.removeAttribute('aria-busy');
+  identify();
 }
 function locked(reason = 'unavailable') {
   clear();
   if (reason === 'unavailable' || reason === 'offline') retryLater();
   if (reason === 'reconnect') parent.postMessage({ action: 'showSignIn' }, '*');
   planSlot.append(placeholder(reason));
-  usageSlot.append(usageLink());
 }
+/** Asks again; what it shows says when it is from by itself only once that is a while ago, or in its hint. */
 function refreshed(updatedAt) {
-  const stamp = new Date(updatedAt ?? Date.now()).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
-  const refresh = button(icon('refresh'), () => load(false), 'link');
+  const at = new Date(updatedAt ?? Date.now());
+  const stamp = at.toLocaleString(language, { ...(at.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' }), hour: '2-digit', minute: '2-digit' });
+  const said = t.updated.replace('{time}', stamp);
+  const refresh = button(icon('refresh'), async () => {
+    refresh.classList.add('turning');
+    await load(false);
+    refresh.classList.remove('turning');
+  }, 'icon');
   refresh.setAttribute('aria-label', t.refresh);
-  refresh.title = t.refresh;
-  return el('span', 'actions preview', t.updated.replace('{time}', stamp), refresh);
+  refresh.title = t.refresh + ' · ' + said;
+  return el('span', 'stamp', refresh, Date.now() - at > 10 * 60_000 ? el('span', '', said) : '');
 }
-function summary({ plan, step, annual, balance, allowance, renewsAt }, updatedAt) {
-  const available = balance === null
-    ? el('div', 'notice', t.unsettled, website(t.visit, 'overview'))
-    : el('div', 'figure', el('strong', '', number(balance)), t.available);
-  const panel = planPanel(plan, step, annual);
-  panel.append(available);
-  const bottom = el('div');
-  if (allowance > 0 && allowance >= balance && balance >= 0) {
-    const fill = el('span');
-    fill.style.width = balance / allowance * 100 + '%';
-    const meter = el('div', 'track', fill);
-    meter.setAttribute('role', 'meter');
-    meter.setAttribute('aria-label', t.available);
-    meter.setAttribute('aria-valuenow', balance);
-    meter.setAttribute('aria-valuemin', 0);
-    meter.setAttribute('aria-valuemax', allowance);
-    bottom.append(meter);
+/** The days known, one after another: last month's, then this month's up to today. */
+function days() {
+  return [known.previous, known.usage].filter(Boolean).flatMap(({ month, daily }) => daily.map((value, i) => ({ value, date: new Date(month + '-' + String(i + 1).padStart(2, '0') + 'T12:00:00') })));
+}
+/** Five figures side by side; one not known yet is a dash, in its place from the start. */
+function figures() {
+  const { summary, usage } = known;
+  const all = known.previous === undefined || !usage ? [] : days();
+  const most = all.reduce((best, day) => (day.value > (best?.value ?? 0) ? day : best), null);
+  let run = 0, longest = 0;
+  for (const { value } of all) longest = Math.max(longest, run = value > 0 ? run + 1 : 0);
+  const spent = usage && Object.entries(usage.breakdown).filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1])
+    .map(([key, value]) => t[key] + ' ' + number(value)).join(' · ');
+  const cells = [
+    [t.left, summary && (summary.balance === null ? t.pending : number(summary.balance)), summary?.allowance > 0 && t.total.replace('{n}', number(summary.allowance))],
+    [t.used, usage && number(usage.daily.reduce((sum, value) => sum + value, 0)), spent],
+    [t.most, all.length ? number(most?.value ?? 0) : null, most && dayOf(most.date)],
+    [t.run, all.length ? new Intl.NumberFormat(language, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(longest) : null],
+    [t.renews, summary?.renewsAt && dayOf(new Date(summary.renewsAt))],
+  ];
+  return el('dl', 'figures', ...cells.map(([label, value, hint]) => {
+    const cell = el('div', '', el('dt', '', label), el('dd', '', value || '–'));
+    if (hint) cell.title = hint;
+    return cell;
+  }));
+}
+function plan() {
+  const { summary } = known;
+  const settled = summary?.balance !== null;
+  planSlot.replaceChildren(
+    el('div', 'actions', website(t.buy, 'billing', 'primary'), settled ? website(t.manage, 'billing', '') : website(t.visit, 'overview', '')),
+    settled ? '' : el('p', 'notice', t.unsettled), figures());
+}
+/** Each day of the last two months a square, the brighter the more it used. */
+function activity(updatedAt) {
+  const heading = el('h2', '', t.activity);
+  heading.title = t.calendar;
+  if (known.usage === null) {
+    usageSlot.replaceChildren(heading, el('div', 'between line', el('p', '', t.usageUnavailable), el('div', 'actions',
+      button(t.retry, () => { delete known.usage; void loadUsage('usage', false); }), website(t.openUsage, 'usage', ''))));
+    return;
   }
-  const detail = [
-    allowance > 0 && t.total.replace('{n}', number(allowance)),
-    renewsAt && t.renew.replace('{date}', new Date(renewsAt).toLocaleDateString(language, { month: 'short', day: 'numeric' })),
-  ].filter(Boolean).join(' · ');
-  bottom.append(el('div', 'between footer', el('span', '', detail), refreshed(updatedAt)));
-  panel.append(bottom);
-  return panel;
-}
-function usage({ month, daily, breakdown }) {
-  const previous = current === 'previous';
-  const format = (day, opts) => new Date(month + '-' + String(day).padStart(2, '0') + 'T12:00:00').toLocaleDateString(language, opts);
-  const change = (prev) => {
-    const b = button(icon(prev ? 'prev' : 'next'), () => {
-      current = prev ? 'previous' : 'usage';
-      void loadUsage(true);
-    }, 'link');
-    b.setAttribute('aria-label', prev ? t.prev : t.next);
-    b.disabled = prev === previous;
-    return b;
+  const now = new Date();
+  const monthOf = back => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
+  const max = Math.max(1, ...days().map(({ value }) => value));
+  const tip = el('output', 'tip');
+  const quiet = () => tip.classList.remove('on');
+  const row = (data, month) => {
+    const [year, ordinal] = month.split('-').map(Number);
+    const cells = el('div', 'days');
+    for (let i = 0; i < new Date(Date.UTC(year, ordinal, 0)).getUTCDate(); i++) {
+      const value = data?.daily[i];
+      // still to come, or not known yet
+      if (value === undefined) { cells.append(el('i')); continue; }
+      const cell = el('button', value > 0 ? 'l' + Math.ceil(4 * Math.sqrt(value / max)) : '');
+      const day = dayOf(new Date(year, ordinal - 1, i + 1, 12));
+      cell.setAttribute('aria-label', day + ' · ' + credits(value));
+      cell.tabIndex = -1;
+      cell.onpointerenter = cell.onfocus = () => {
+        tip.replaceChildren(el('span', '', day), credits(value));
+        const across = (cell.offsetLeft + cell.offsetWidth / 2) / grid.offsetWidth;
+        tip.style.left = across * 100 + '%';
+        tip.style.bottom = grid.offsetHeight - cell.offsetTop + 7 + 'px';
+        tip.style.transform = 'translateX(' + -across * 100 + '%)';
+        tip.classList.add('on');
+      };
+      cell.onpointerleave = cell.onblur = quiet;
+      cells.append(cell);
+    }
+    return el('div', 'month', el('time', '', dayOf(new Date(year, ordinal - 1, 1, 12), { month: 'short' })), cells);
   };
-  const period = el('div', 'period', change(true), el('time', '', format(1, { year: 'numeric', month: 'long' })), change(false), el('span', 'preview', 'UTC'));
-  const total = daily.reduce((sum, value) => sum + value, 0);
-  const figure = el('div', 'figure', el('strong', '', number(total)), t.credits);
-  const top = el('div', 'between', el('div', 'used', el('span', 'preview', previous ? t.previous : t.month), figure), website(t.buy, 'billing'));
-  const bars = el('div', 'bars');
-  const ticks = el('div', 'dates');
-  const max = Math.max(2, Math.ceil(Math.max(...daily) / 2) * 2);
-  const axis = el('div', 'axis', number(max), el('span', '', number(max / 2)), '0');
-  const output = el('output', 'preview');
-  let selected = daily.length - 1;
-  function label(i) { return format(i + 1, { month: 'short', day: 'numeric' }) + ' · ' + credits(daily[i]); }
-  function select(i) {
-    selected = i;
-    output.textContent = label(i);
-    Array.from(bars.children).forEach((b, k) => b.setAttribute('aria-pressed', String(i === k)));
-  }
-  daily.forEach((value, i) => {
-    const bar = el('span');
-    bar.style.height = value / max * 100 + '%';
-    const cell = button(bar, () => select(i));
-    cell.setAttribute('aria-label', label(i));
-    cell.onpointerenter = () => { output.textContent = label(i); };
-    cell.onpointerleave = () => { output.textContent = label(selected); };
-    bars.append(cell);
+  const grid = el('div', 'grid', row(known.previous, known.previous?.month ?? monthOf(1)), row(known.usage, known.usage?.month ?? monthOf(0)), tip);
+  // One stop for Tab, today; the arrows go from day to day.
+  const cells = [...grid.querySelectorAll('.days button')];
+  if (cells.length) cells.at(-1).tabIndex = 0;
+  grid.addEventListener('keydown', e => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    const next = by && cells[cells.indexOf(document.activeElement) + by];
+    if (!next) return;
+    e.preventDefault();
+    document.activeElement.tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus();
   });
-  select(selected);
-  const count = Math.min(daily.length, innerWidth < 460 ? 3 : 5);
-  for (let n = 0; n < count; n++) {
-    const day = 1 + Math.round(n * (daily.length - 1) / Math.max(1, count - 1));
-    ticks.append(el('span', '', format(day, { month: 'numeric', day: 'numeric' })));
-  }
-  const chart = el('section', 'plot', top, el('div', 'graph', axis, el('div', '', bars, ticks)),
-    el('div', 'between', output, website(t.details, 'usage')));
-  const list = el('section', 'breakdown', el('h3', '', t.breakdown));
-  for (const key of ['video', 'image', 'audio', 'agent', 'other']) {
-    list.append(el('div', 'line', icon(key), el('div', 'left', t[key]), credits(breakdown[key])));
-  }
-  heading.replaceChildren(el('h2', '', t.usageBilling), period);
-  usageSlot.replaceChildren(el('div', 'panel reports', chart, list), el('small', 'calendar', t.calendar));
+  usageSlot.replaceChildren(el('div', 'between', heading, el('span', 'ways', known.usage ? refreshed(updatedAt) : '', website(t.details, 'usage'))), grid);
 }
 function denied(result) {
   if (!['reconnect', 'storage', 'changed', 'websiteOnly', 'locked'].includes(result.error)) return false;
@@ -329,55 +281,83 @@ function retryLater() {
   recoverable = true;
   retryAt = Date.now() + 30_000;
 }
-async function loadUsage(preferCache) {
+// Whether `part` has just been given something else than it said. Only then is it drawn again.
+function differs(part, data) {
+  if (part in known && JSON.stringify(known[part]) === JSON.stringify(data)) return false;
+  known[part] = data;
+  return true;
+}
+let countedAt;
+// `quiet`: what is on the page stays there while it is asked again, and when that fails.
+async function loadUsage(part, preferCache, quiet = false) {
   const stamp = revision;
-  const period = current;
-  usageSlot.setAttribute('aria-busy', 'true');
-  for (const b of heading.querySelectorAll('button')) b.disabled = true;
-  const result = await request(period, undefined, preferCache);
-  if (stamp !== revision || period !== current || denied(result)) return;
-  usageSlot.removeAttribute('aria-busy');
+  const result = await request(part, undefined, preferCache);
+  if (stamp !== revision || denied(result)) return;
   if (result.data) {
-    try { usage(result.data); showing = true; return; } catch { /* Leave the plan and website actions available. */ }
+    if (part === 'usage') countedAt = result.updatedAt;
+    if (differs(part, result.data)) { figuresAnew(); activity(countedAt); }
+    else if (part === 'usage') usageSlot.querySelector('.stamp')?.replaceWith(refreshed(countedAt));
+    showing = true;
+    if (result.stale) void loadUsage(part, false, true);
+    return;
   }
-  heading.replaceChildren(el('h2', '', t.usageBilling));
   retryLater();
-  usageSlot.replaceChildren(row('usage', t.usageUnavailable, t.calendar,
-    button(t.retry, () => loadUsage(false)), website(t.openUsage, 'usage')));
+  if (quiet) return;
+  // Without the last month this one still counts.
+  if (differs(part, null)) { figuresAnew(); activity(); }
+}
+function figuresAnew() {
+  planSlot.querySelector('.figures')?.replaceWith(figures());
+}
+async function loadPlan(preferCache, quiet = false) {
+  const stamp = revision;
+  const result = await request('summary', undefined, preferCache);
+  if (stamp !== revision || denied(result)) return;
+  if (result.data) {
+    if (differs('summary', result.data)) { identify(); plan(); }
+    showing = true;
+    if (result.stale) void loadPlan(false, true);
+    return;
+  }
+  retryLater();
+  if (quiet) return;
+  if (navigator.onLine) planSlot.replaceChildren(placeholder('unavailable'));
+  else locked('offline');
 }
 async function load(preferCache) {
   if (sleeping || !capability) return;
-  if (!navigator.onLine) { locked('offline'); return; }
-  clear();
-  const stamp = revision;
-  planSlot.setAttribute('aria-busy', 'true');
-  planSlot.append(skeleton());
-  usageSlot.append(usageLink());
-  // Both reads can complete independently. A slow chart never delays the balance or website actions.
-  void loadUsage(preferCache);
-  const result = await request('summary', undefined, preferCache);
-  if (stamp !== revision || denied(result)) return;
-  planSlot.removeAttribute('aria-busy');
-  if (result.data) {
-    try {
-      planSlot.replaceChildren(summary(result.data, result.updatedAt));
-      showing = true;
-      return;
-    } catch { /* Keep billing and management available. */ }
+  // A page that shows something keeps it while it asks again: new figures take the old ones' places.
+  const quiet = 'summary' in known;
+  if (!quiet) {
+    clear();
+    // everything has its place from the start, and only its figures come
+    plan();
+    activity();
+    main.setAttribute('aria-busy', 'true');
+    main.classList.add('opening');
   }
-  retryLater();
-  planSlot.replaceChildren(placeholder('unavailable'));
+  recoverable = false;
+  // Each read completes by itself. A slow month never delays the balance or website actions.
+  const asked = [loadUsage('usage', preferCache, quiet && Boolean(known.usage)), loadUsage('previous', preferCache, quiet && Boolean(known.previous)), loadPlan(preferCache, quiet)];
+  // What is known already comes at once and is drawn at once; what has to come from afar is waited for in view.
+  await Promise.race([Promise.all(asked), new Promise(resolve => setTimeout(resolve, 150))]);
+  main.classList.remove('opening');
+  tell();
+  await Promise.all(asked);
+  main.removeAttribute('aria-busy');
 }
-// Connectivity is not an authentication signal. Never retry a revoked grant or
-// extend the lifetime of cached billing information while offline.
+// Connectivity is not an authentication signal: what is shown stays, with the time it is from.
 window.addEventListener('offline', () => {
-  if (!sleeping && capability && (showing || recoverable || planSlot.hasAttribute('aria-busy'))) locked('offline');
+  if (sleeping || !capability) return;
+  if (showing) retryLater();
+  else if (recoverable || main.hasAttribute('aria-busy')) locked('offline');
 });
 window.addEventListener('online', () => {
   if (recoverable) void load(false);
 });
 window.addEventListener('focus', () => {
   if (returning && showing) void load(false);
+  returning = false;
 });
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape' && e.isTrusted) parent.postMessage({ action: 'close' }, '*');
@@ -390,12 +370,12 @@ setInterval(async () => {
     void load(false);
     return;
   }
-  if (!showing || checking) return;
+  if (!showing || checking || recoverable) return;
   checking = true;
   const stamp = revision;
   const check = await request('check');
   checking = false;
-  if (stamp === revision && !check.ok) locked(check.error);
+  if (stamp === revision && !check.ok && !denied(check)) retryLater();
 }, 2500);
 let sleeping = false;
 window.lockAccount = (reason = 'changed') => {
@@ -408,12 +388,20 @@ window.resumeAccount = () => {
   sleeping = false;
   void load(true);
 };
+let rest = 0;
+function tell() {
+  if (main.classList.contains('opening')) return;
+  // Quantise layout, so the parent gets no fine-grained text measurements. What is left over goes above the last part:
+  // Studio's own rows go on right under it.
+  const natural = main.offsetHeight - rest;
+  const height = Math.ceil(natural / 32) * 32;
+  if (rest !== height - natural) manage.style.paddingTop = (rest = height - natural) + 'px';
+  parent.postMessage({ height }, '*');
+}
 window.startAccount = key => {
   delete window.startAccount;
   capability = key;
-  new ResizeObserver(() => {
-    // Quantise layout, so the parent gets no fine-grained text measurements.
-    parent.postMessage({ height: Math.ceil(main.offsetHeight / 32) * 32 }, '*');
-  }).observe(main);
+  new ResizeObserver(tell).observe(main);
+  parent.postMessage({ action: 'who' }, '*');
   void load(true);
 };

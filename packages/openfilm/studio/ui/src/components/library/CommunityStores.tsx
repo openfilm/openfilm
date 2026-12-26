@@ -16,7 +16,7 @@ import * as React from 'react';
 import { BookOpen, ChevronRight, UserRoundPlus, Sparkles, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
-import { usePublicMaker } from '@/lib/community-profiles';
+import { matchesMaker, usePublicMaker } from '@/lib/community-profiles';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { FollowButton } from './ArticlePage';
 import { MakerMark, type CreatorKind } from './CommunityHome';
@@ -210,7 +210,7 @@ export function CreatorsFront({ title, note, field, searchLabel, search, makers,
   const tabs = [{ key: 'all' as const, label: t('communityHome.creatorAll'), count: makers.length },
     ...[...counts].sort((a, b) => b[1] - a[1]).map(([key, count]) => ({ key, label: kindName(key), count }))];
   const listed = makers.filter((m) => (kind === 'all' || m.kinds.some((k) => k.kind === kind))
-    && (!asked || m.name.includes(asked) || makerName(m.name).toLowerCase().includes(asked)));
+    && matchesMaker(m.name, asked));
   const spotOn = spot && kind === 'all' && !asked;
   /* in a kind's tab, those who make the most of it first */
   const ordered = kind === 'all' ? listed : [...listed].sort((a, b) => (b.kinds.find((k) => k.kind === kind)?.n ?? 0) - (a.kinds.find((k) => k.kind === kind)?.n ?? 0));

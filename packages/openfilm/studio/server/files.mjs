@@ -27,6 +27,7 @@ import { linkKind, rewriteLinks } from './page-links.mjs';
 import { ffmpeg } from '../../src/media-tools.mjs';
 import { outerProject } from '../../src/project-folder.mjs';
 import { removeFile, replaceFile } from './atomic.mjs';
+import { cardOf, copyFromCard, nameFromCard } from './cards.mjs';
 import { LEAVE_IN_PLACE, cloneOnly, macClones } from './clone.mjs';
 import { FileError, inside, readable } from './project-paths.mjs';
 
@@ -758,21 +759,26 @@ async function atLeast(/** @type {string} */ path, /** @type {number} */ limit) 
  * a second copy of something big. A clone where the disk makes one (the project has its own file, and the disk no
  * less room). Else, on the same disk, a second name for the same file (it takes no room, and stays when the first
  * name is deleted). Else it is on another disk, or a disk that does neither: big media ({@link LEAVE_IN_PLACE}) is
- * linked where it is kept, and `onLinked` hears where it landed; the rest is copied.
+ * linked where it is kept, and `onLinked` hears where it landed; the rest is copied. `onThere` hears of a link that was
+ * there already.
+ *
+ * What is on a camera's card is copied whichever was asked for (cards.mjs): `onCard` hears whose card it was and where it
+ * landed, `onCopied` how far it is.
  *
  * Returns where each landed. `anywhere`: into any folder of `root` ('' its top), not only assets/ (the Saved library,
  * saved.mjs, whose folder is all media).
  * @param {string} root @param {string} into @param {string[]} paths @param {'copy' | 'link' | 'auto'} mode
- * @param {{ anywhere?: boolean, platform?: string, makeLink?: typeof symlink, onLinked?: (rel: string) => void,
- *   big?: number, clone?: (from: string, to: string, folder: boolean) => Promise<void>, sameFile?: typeof link, sourceName?: (source: string) => string }} [o]
+ * @param {{ anywhere?: boolean, platform?: string, makeLink?: typeof symlink, onLinked?: (rel: string) => void, onThere?: (rel: string) => void,
+ *   big?: number, clone?: (from: string, to: string, folder: boolean) => Promise<void>, sameFile?: typeof link, sourceName?: (source: string) => string,
+ *   card?: typeof cardOf, onCard?: ((rel: string, card: string) => void) | undefined, onCopied?: ((done: number, all: number) => void) | undefined }} [o]
  * @returns {Promise<string[]>}
  */
-export async function bringIn(root, into, paths, mode, { anywhere = false, platform = process.platform, makeLink = symlink, onLinked, big = LEAVE_IN_PLACE,
-  clone = cloneTo, sameFile = link, sourceName } = {}) {
+export async function bringIn(root, into, paths, mode, { anywhere = false, platform = process.platform, makeLink = symlink, onLinked, onThere, big = LEAVE_IN_PLACE,
+  clone = cloneTo, sameFile = link, sourceName, card = cardOf, onCard, onCopied } = {}) {
   const shared = anywhere ? null : partMedia(root, into);
   if (shared) {
     /** @type {string[]} */
-    const landed = await bringIn(shared.root, shared.rel, paths, mode, { platform, makeLink, onLinked: onLinked && ((rel) => onLinked(shared.named(rel))), big, clone, sameFile, sourceName });
+    const landed = await bringIn(shared.root, shared.rel, paths, mode, { platform, makeLink, onLinked: onLinked && ((rel) => onLinked(shared.named(rel))), big, clone, sameFile, sourceName, card, onCard: onCard && ((rel, of) => onCard(shared.named(rel), of)), onCopied });
     return landed.map(shared.named);
   }
   if (!anywhere && into !== ASSETS && !into.startsWith(`${ASSETS}/`)) throw new FileError('media goes in assets/');
@@ -791,7 +797,7 @@ export async function bringIn(root, into, paths, mode, { anywhere = false, platf
         const at = join(dir, n);
         try { return lstatSync(at).isSymbolicLink() && realpathSync.native(at) === from; } catch { return false; }
       });
-      if (same) return posix(relative(root, join(dir, same)));
+      if (same) { const rel = posix(relative(root, join(dir, same))); onThere?.(rel); return rel; }
       const at = join(dir, freeIn(root, dir, name));
       const rel = posix(relative(root, at));
       try { await makeLink(from, at, info.isDirectory() ? 'dir' : 'file'); }
@@ -817,10 +823,11 @@ export async function bringIn(root, into, paths, mode, { anywhere = false, platf
         throw new FileError('a folder cannot go inside itself');
       }
     }
-    const cleaned = cleanName(sourceName ? sourceName(path) : basename(from));
+    const onIt = await card(from);
+    const cleaned = cleanName(onIt && info.isDirectory() ? nameFromCard(from, onIt) : sourceName ? sourceName(path) : basename(from));
     const name = platform === 'win32' ? cleaned.replace(/[. ]+$/, '') : cleaned;
     if (!name || name.startsWith('.')) throw new FileError(`${basename(from)} can't be named here`);
-    if (mode === 'link') {
+    if (mode === 'link' && !onIt) {
       const rel = await linkIn(from, info, name);
       if (!rel) throw new FileError(`Windows could not create a link to “${name}” in this library. No copy was made. Check link permissions or choose Copy instead.`, 403);
       landed.push(rel);
@@ -831,7 +838,8 @@ export async function bringIn(root, into, paths, mode, { anywhere = false, platf
     try {
       /* whether it came in taking no room: its own date is then left alone (a second name shares it with the first) */
       let free = false;
-      if (mode !== 'copy') {
+      if (onIt) await copyFromCard(from, part, { onCopied });
+      else if (mode !== 'copy') {
         try { await clone(from, part, info.isDirectory()); free = true; }
         catch {
           await removeFile(part, { recursive: true, force: true });
@@ -847,7 +855,7 @@ export async function bringIn(root, into, paths, mode, { anywhere = false, platf
         /* a copy was asked for: a clone is one, where the disk makes it */
         try { await clone(from, part, info.isDirectory()); free = true; } catch { await removeFile(part, { recursive: true, force: true }); }
       }
-      if (!free) {
+      if (!free && !onIt) {
         if (info.isDirectory()) await cp(from, part, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (src) => !basename(src).startsWith('.') });
         else await copyFile(from, part, constants.COPYFILE_FICLONE);
       }
@@ -856,11 +864,13 @@ export async function bringIn(root, into, paths, mode, { anywhere = false, platf
         const now = new Date();
         await utimes(part, now, now);
       }
-      landed.push(await queuedImport(dir, async () => {
+      const rel = await queuedImport(dir, async () => {
         const at = join(dir, freeIn(root, dir, name));
         await replaceFile(part, at);
         return posix(relative(root, at));
-      }));
+      });
+      landed.push(rel);
+      if (onIt) onCard?.(rel, onIt.name);
     } catch (e) {
       await discardImport(part, e);
       throw e;

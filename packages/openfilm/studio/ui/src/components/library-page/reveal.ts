@@ -5,8 +5,7 @@
 import * as React from 'react';
 import { firstTime } from '@/lib/first-time';
 import { studioHost } from '@/lib/host';
-import { LIKED } from '@/lib/library-kept';
-import { folderPlace, LOOSE, REFS, showLibrarySpot, type LibrarySpot } from '@/lib/library-kinds';
+import { folderPlace, showLibrarySpot, type LibrarySpot } from '@/lib/library-kinds';
 import { setPicked, together } from '@/lib/library-picked';
 import { refreshSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
@@ -28,7 +27,7 @@ const GATHERS = 2500;
 export const arrived = (paths: readonly string[]): void => { if (paths.length) dueCell.set({ paths, came: true, since: Date.now() }); };
 /** A file to be shown where it is, on the page one is being taken to. */
 export const lookFor = (path: string): void => dueCell.set({ paths: [path], came: false, since: Date.now() });
-const spotOf = (path: string): LibrarySpot => ({ kind: 'files', at: path.startsWith(`${LIKED}/`) ? REFS : folderPlace(path.split('/').slice(1, -1).join('/')) || LOOSE });
+const spotOf = (path: string): LibrarySpot => ({ kind: 'files', at: folderPlace(path.split('/').slice(1, -1).join('/')) });
 /** The folder it is in, with it in sight. */
 export function showInFolder(path: string): void {
   queryCell.set('');
@@ -65,7 +64,7 @@ export function useArrivals(order: readonly Thing[], body: React.RefObject<HTMLE
     if (!due) return undefined;
     const since = Date.now() - due.since;
     if (since > DUE) { dueCell.set(null); return undefined; }
-    const at = (one: Thing) => (one.kind === 'file' || one.kind === 'liked' ? one.file.path : '');
+    const at = (one: Thing) => (one.kind === 'file' ? one.file.path : '');
     const here = order.filter((one) => due.paths.includes(at(one)));
     /* of a folder brought in, its first file */
     const first = here[0] ?? order.find((one) => due.paths.some((path) => at(one).startsWith(`${path}/`)));
@@ -75,7 +74,6 @@ export function useArrivals(order: readonly Thing[], body: React.RefObject<HTMLE
       return () => clearTimeout(timer);
     }
     dueCell.set(null);
-    /* what was saved to look at is put nowhere, so it is not picked */
     const files = here.filter((one) => one.kind === 'file');
     if (files.length) setPicked({ list: together(files), anchor: files[0]!.key });
     revealCell.set(first.key);

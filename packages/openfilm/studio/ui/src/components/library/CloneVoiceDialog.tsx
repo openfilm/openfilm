@@ -21,7 +21,9 @@ const PREVIEW_TEXT: Record<string, string> = {
   de: 'Hallo, das ist meine Stimme. Ich freue mich auf unsere nächste gemeinsame Geschichte.',
 };
 /** A voice from a recording, made with OpenFilm's service: its engine (Inworld, recommended, or ElevenLabs) chosen here. */
-export function CloneVoiceDialog({ services, projectId, from = 'upload', onClose, onSaved }: {
+export function CloneVoiceDialog({ services, projectId, from = 'upload', inPage, onClose, onSaved }: {
+  /** on the page it is asked for from, in place of over it: the class of its column there. The page has the way back */
+  inPage?: string;
   services: VoiceConnection[]; projectId?: string | null; /** where its recording comes from, to begin with */ from?: Source;
   onClose: () => void; onSaved: (voice: PrivateVoice, speak: boolean) => void;
 }) {
@@ -63,6 +65,7 @@ export function CloneVoiceDialog({ services, projectId, from = 'upload', onClose
     return () => { recordingAttempt.current++; recorder.current?.cancel(); if (autoStop.current) clearTimeout(autoStop.current); previousFocus.current?.focus?.(); };
   }, []);
   React.useEffect(() => {
+    if (inPage) return undefined;
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[data-popover-panel]')) { event.preventDefault(); event.stopPropagation(); onClose(); }
       if (event.key === 'Tab') {
@@ -74,7 +77,7 @@ export function CloneVoiceDialog({ services, projectId, from = 'upload', onClose
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [onClose]);
+  }, [inPage, onClose]);
   React.useEffect(() => {
     if (source !== 'project' || !projectId) return;
     let live = true;
@@ -133,49 +136,54 @@ export function CloneVoiceDialog({ services, projectId, from = 'upload', onClose
   };
   const field = 'w-full rounded-md border border-[var(--border)] bg-[var(--bg-field)] px-2.5 py-2 text-[12.5px] text-[var(--text)] outline-none focus:ring-1 focus:ring-[var(--accent)]';
   const canCreate = name.trim() && service?.connected && consent && !recording && (source === 'project' ? path && Number(end) > Number(start) : file);
+  const title = t(voice ? 'myVoices.review' : 'myVoices.clone'), body = t(voice ? `myVoices.status.${voice.status}` : 'myVoices.createNote');
+  const inside = (
+    <>
+      <div className="mt-3 flex flex-col gap-3">
+        <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">{t('myVoices.name')}<input className={field} value={name} maxLength={80} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
+        {!voice ? <>
+          {service?.engines?.length ? <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">{t('myVoices.engine')}<MenuSelect label={t('myVoices.engine')} value={engine} disabled={busy} onPick={setEngine} size="md" layer={10120}
+            groups={[{ choices: service.engines.map((e, i) => ({ value: e.id, label: i === 0 ? `${e.name} · ${t('myVoices.recommended')}` : e.name })) }]} /></label> : null}
+          {<>
+            <div className="flex gap-1 rounded-lg bg-[var(--bg-field)] p-1" aria-label={t('myVoices.source')}>
+              {(['upload', 'record', ...(projectId ? ['project'] : [])] as Source[]).map((s) => <button key={s} type="button" aria-pressed={source === s} disabled={busy} onClick={() => changeSource(s)} className={`min-w-0 flex-1 rounded-md px-2 py-1.5 text-[12px] ${source === s ? 'bg-[var(--bg-raised)] text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{t(`myVoices.source_${s}`)}</button>)}
+            </div>
+            {source === 'project' ? <>
+              <MenuSelect label={t('myVoices.projectAudio')} value={path} disabled={busy} onPick={setPath} size="md" layer={10120}
+                groups={[{ choices: [{ value: '', label: t('myVoices.selectProjectAudio') }, ...projectFiles.map((src) => ({ value: src, label: src }))] }]} />
+              <div className="flex gap-2">{[['start', start, setStart], ['end', end, setEnd]].map(([key, value, change]) => <label key={String(key)} className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-[var(--text-muted)]">{t(`myVoices.${key}`)}<input type="number" min="0" step="0.1" className={field} value={String(value)} disabled={busy} onChange={(event) => (change as (v: string) => void)(event.target.value)} /></label>)}</div>
+            </> : <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-4" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!busy) takeFile(event.dataTransfer.files[0] ?? null); }}>
+              {source === 'record' ? <CardButton disabled={busy} onClick={() => { void (recording ? stop() : record()); }}>{recording ? <Square size={14} /> : <Mic size={14} />}{t(recording ? 'myVoices.stopRecording' : 'myVoices.startRecording')}</CardButton>
+                : <><Upload size={20} className="text-[var(--text-muted)]" /><CardButton disabled={busy} onClick={() => fileInput.current?.click()}>{t('myVoices.chooseFile')}</CardButton><input ref={fileInput} hidden type="file" accept="audio/*" onChange={(event) => takeFile(event.target.files?.[0] ?? null)} /></>}
+              {file ? <><span className="max-w-full truncate text-[12px] text-[var(--text)]">{file.name}</span>{localUrl ? <audio controls src={localUrl} className="h-8 w-full" /> : null}</> : <p className="text-center text-[11px] text-[var(--text-faint)]">{t('myVoices.audioHint')}</p>}
+            </div>}
+            <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">{t('myVoices.language')}<MenuSelect label={t('myVoices.language')} value={spokenLanguage} disabled={busy} size="md" layer={10120}
+              onPick={(value) => { setSpokenLanguage(value); setPreviewText(PREVIEW_TEXT[value] ?? PREVIEW_TEXT.en!); }}
+              groups={[{ choices: [['zh', '中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch']].map(([value, label]) => ({ value: value!, label: label! })) }]} /></label>
+            <label className="flex items-start gap-2 text-[11.5px] text-[var(--text-muted)]"><input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5 accent-[var(--accent)]" /><span>{t('myVoices.consent')}</span></label>
+          </>}
+          <p className="text-[11px] leading-relaxed text-[var(--text-faint)]">{t(engine === 'elevenlabs' ? 'myVoices.engineNote_elevenlabs' : 'myVoices.engineNote')} {service?.pricingUrl ? <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href={service.pricingUrl}>{t('myVoices.pricing')}</a> : null}</p>
+        </> : <>
+          {voice.status === 'ready' ? <>
+            {voice.previewUrl ? <audio key={`${voice.previewUrl}:${voice.updated}`} ref={preview} controls src={`${voice.previewUrl}?v=${voice.updated}`} className="h-10 w-full" /> : null}
+            <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">{t('myVoices.previewPassage')}<textarea className={field} rows={3} maxLength={300} value={previewText} onChange={(event) => setPreviewText(event.target.value)} disabled={busy} /></label>
+            <CardButton disabled={busy || !previewText.trim()} onClick={() => { void run(async () => setVoice((await previewPrivateVoice(voice.uid, previewText)).voice)); }}>{t('myVoices.generatePreview')}</CardButton>
+          </> : <><p className="text-[12px] leading-relaxed text-[var(--text-muted)]">{t(voice.status === 'verification' ? 'myVoices.verifyNote' : 'myVoices.pendingNote')}</p><CardButton disabled={busy} onClick={() => { void run(async () => setVoice((await refreshPrivateVoice(voice.uid)).voice)); }}>{t('myVoices.refresh')}</CardButton></>}
+        </>}
+        {busy ? <p role="status" className="flex items-center gap-2 text-[11.5px] text-[var(--text-muted)]"><Loader2 size={13} className="animate-spin" />{t('myVoices.working')}</p> : null}
+        {problem ? <p role="alert" className="break-words text-[11.5px] text-[var(--err)]">{problem}</p> : null}
+      </div>
+      <CardActions>{voice ? <><CardButton disabled={busy || !name.trim()} onClick={() => { void save(false); }}>{t('myVoices.save')}</CardButton><CardButton weight="primary" disabled={busy || !name.trim() || voice.status !== 'ready'} onClick={() => { void save(true); }}>{t('myVoices.saveSpeak')}</CardButton></>
+        : <>{inPage ? null : <CardButton weight="quiet" onClick={onClose}>{t('confirm.cancel')}</CardButton>}<CardButton weight="primary" disabled={busy || !canCreate} onClick={() => { void create(); }}>{t('myVoices.create')}</CardButton></>}</CardActions>
+    </>
+  );
+  if (inPage) return <div ref={dialog} className={inPage} data-clone-voice-page=""><h3>{title}</h3><p>{body}</p>{inside}</div>;
   return createPortal(
     <div className="fixed inset-0 z-[10100] flex items-center justify-center overflow-y-auto bg-[var(--dialog-shade)] p-4"
       onPointerDownCapture={(e) => { pressedShade.current = e.target === e.currentTarget; }}
       onClick={(e) => { if (pressedShade.current && e.target === e.currentTarget) onClose(); }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('myVoices.clone')} data-clone-voice-dialog="" className="my-auto w-full max-w-[460px] rounded-[12px] shadow-[var(--dialog-shadow)]" onClick={(event) => event.stopPropagation()}>
-        <Card title={t(voice ? 'myVoices.review' : 'myVoices.clone')} body={t(voice ? `myVoices.status.${voice.status}` : 'myVoices.createNote')} onClose={onClose}>
-          <div className="mt-3 flex flex-col gap-3">
-            <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">{t('myVoices.name')}<input className={field} value={name} maxLength={80} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
-            {!voice ? <>
-              {service?.engines?.length ? <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">{t('myVoices.engine')}<MenuSelect label={t('myVoices.engine')} value={engine} disabled={busy} onPick={setEngine} size="md" layer={10120}
-                groups={[{ choices: service.engines.map((e, i) => ({ value: e.id, label: i === 0 ? `${e.name} · ${t('myVoices.recommended')}` : e.name })) }]} /></label> : null}
-              {<>
-                <div className="flex gap-1 rounded-lg bg-[var(--bg-field)] p-1" aria-label={t('myVoices.source')}>
-                  {(['upload', 'record', ...(projectId ? ['project'] : [])] as Source[]).map((s) => <button key={s} type="button" aria-pressed={source === s} disabled={busy} onClick={() => changeSource(s)} className={`min-w-0 flex-1 rounded-md px-2 py-1.5 text-[12px] ${source === s ? 'bg-[var(--bg-raised)] text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{t(`myVoices.source_${s}`)}</button>)}
-                </div>
-                {source === 'project' ? <>
-                  <MenuSelect label={t('myVoices.projectAudio')} value={path} disabled={busy} onPick={setPath} size="md" layer={10120}
-                    groups={[{ choices: [{ value: '', label: t('myVoices.selectProjectAudio') }, ...projectFiles.map((src) => ({ value: src, label: src }))] }]} />
-                  <div className="flex gap-2">{[['start', start, setStart], ['end', end, setEnd]].map(([key, value, change]) => <label key={String(key)} className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-[var(--text-muted)]">{t(`myVoices.${key}`)}<input type="number" min="0" step="0.1" className={field} value={String(value)} disabled={busy} onChange={(event) => (change as (v: string) => void)(event.target.value)} /></label>)}</div>
-                </> : <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-4" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!busy) takeFile(event.dataTransfer.files[0] ?? null); }}>
-                  {source === 'record' ? <CardButton disabled={busy} onClick={() => { void (recording ? stop() : record()); }}>{recording ? <Square size={14} /> : <Mic size={14} />}{t(recording ? 'myVoices.stopRecording' : 'myVoices.startRecording')}</CardButton>
-                    : <><Upload size={20} className="text-[var(--text-muted)]" /><CardButton disabled={busy} onClick={() => fileInput.current?.click()}>{t('myVoices.chooseFile')}</CardButton><input ref={fileInput} hidden type="file" accept="audio/*" onChange={(event) => takeFile(event.target.files?.[0] ?? null)} /></>}
-                  {file ? <><span className="max-w-full truncate text-[12px] text-[var(--text)]">{file.name}</span>{localUrl ? <audio controls src={localUrl} className="h-8 w-full" /> : null}</> : <p className="text-center text-[11px] text-[var(--text-faint)]">{t('myVoices.audioHint')}</p>}
-                </div>}
-                <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">{t('myVoices.language')}<MenuSelect label={t('myVoices.language')} value={spokenLanguage} disabled={busy} size="md" layer={10120}
-                  onPick={(value) => { setSpokenLanguage(value); setPreviewText(PREVIEW_TEXT[value] ?? PREVIEW_TEXT.en!); }}
-                  groups={[{ choices: [['zh', '中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch']].map(([value, label]) => ({ value: value!, label: label! })) }]} /></label>
-                <label className="flex items-start gap-2 text-[11.5px] text-[var(--text-muted)]"><input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5 accent-[var(--accent)]" /><span>{t('myVoices.consent')}</span></label>
-              </>}
-              <p className="text-[11px] leading-relaxed text-[var(--text-faint)]">{t(engine === 'elevenlabs' ? 'myVoices.engineNote_elevenlabs' : 'myVoices.engineNote')} {service?.pricingUrl ? <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href={service.pricingUrl}>{t('myVoices.pricing')}</a> : null}</p>
-            </> : <>
-              {voice.status === 'ready' ? <>
-                {voice.previewUrl ? <audio key={`${voice.previewUrl}:${voice.updated}`} ref={preview} controls src={`${voice.previewUrl}?v=${voice.updated}`} className="h-10 w-full" /> : null}
-                <label className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">{t('myVoices.previewPassage')}<textarea className={field} rows={3} maxLength={300} value={previewText} onChange={(event) => setPreviewText(event.target.value)} disabled={busy} /></label>
-                <CardButton disabled={busy || !previewText.trim()} onClick={() => { void run(async () => setVoice((await previewPrivateVoice(voice.uid, previewText)).voice)); }}>{t('myVoices.generatePreview')}</CardButton>
-              </> : <><p className="text-[12px] leading-relaxed text-[var(--text-muted)]">{t(voice.status === 'verification' ? 'myVoices.verifyNote' : 'myVoices.pendingNote')}</p><CardButton disabled={busy} onClick={() => { void run(async () => setVoice((await refreshPrivateVoice(voice.uid)).voice)); }}>{t('myVoices.refresh')}</CardButton></>}
-            </>}
-            {busy ? <p role="status" className="flex items-center gap-2 text-[11.5px] text-[var(--text-muted)]"><Loader2 size={13} className="animate-spin" />{t('myVoices.working')}</p> : null}
-            {problem ? <p role="alert" className="break-words text-[11.5px] text-[var(--err)]">{problem}</p> : null}
-          </div>
-          <CardActions>{voice ? <><CardButton disabled={busy || !name.trim()} onClick={() => { void save(false); }}>{t('myVoices.save')}</CardButton><CardButton weight="primary" disabled={busy || !name.trim() || voice.status !== 'ready'} onClick={() => { void save(true); }}>{t('myVoices.saveSpeak')}</CardButton></>
-            : <><CardButton weight="quiet" onClick={onClose}>{t('confirm.cancel')}</CardButton><CardButton weight="primary" disabled={busy || !canCreate} onClick={() => { void create(); }}>{t('myVoices.create')}</CardButton></>}</CardActions>
-        </Card>
+        <Card title={title} body={body} onClose={onClose}>{inside}</Card>
       </div>
     </div>, document.body,
   );

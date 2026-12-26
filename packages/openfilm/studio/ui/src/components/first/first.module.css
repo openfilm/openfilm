@@ -151,7 +151,7 @@
 .head > button:first-child { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; height: 30px; padding: 0 8px; border-radius: 7px; }
 .head b { flex: none; font-weight: 600; }
 .head small { flex: none; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.head > button:first-child > svg { flex: none; color: var(--text-faint); transition: transform .16s; }
+.head > button:first-child > svg { flex: none; transition: transform .16s; }
 .start[data-shut] .head > button:first-child > svg { transform: rotate(-90deg); }
 .along { flex: 1; height: 4px; overflow: hidden; border-radius: 2px; background: var(--bg-pressed); }
 .along i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .3s cubic-bezier(.22, 1, .36, 1); }
@@ -161,10 +161,9 @@
 .head .away:hover { color: var(--text); }
 .line { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: 7px; text-align: left; }
 .line:hover { background: var(--nav-hover); }
-.line svg { flex: none; color: var(--text-faint); }
+.line svg { flex: none; }
 .line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line[data-done] { color: var(--text-faint); }
-.line[data-done] svg { color: var(--accent); }
+.line[data-done] { color: var(--text-muted); }
 .line[data-done] span { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text) 24%, transparent); }
 .start p { padding: 2px 8px 6px; color: var(--text-muted); }
 .start p button { margin-left: 4px; color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }

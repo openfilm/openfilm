@@ -30,11 +30,14 @@
 .seen p svg { flex: none; }
 @media (prefers-reduced-motion: reduce) { .seen { animation: none; } }
 
+/* on the Library's page it ends where the search does */
+[data-library-desk] .seen { top: calc(var(--file-top, 48px) - 4px); right: 0; left: auto; width: 340px; }
+
 /* beside a film (page.module.css `.ground`) */
 [data-film-library] .quotes { grid-template-columns: minmax(0, 1fr); margin: 0 -6px; }
 [data-film-library] .quote { gap: 10px; padding: 6px; }
 [data-film-library] .moment { width: 64px; height: 36px; }
-[data-film-library] .seen { top: 42px; right: 0; left: 0; padding: 12px 8px 10px; border-radius: 12px; }
+[data-film-library] .seen { top: 36px; right: 0; left: 0; padding: 12px 8px 10px; border-radius: 12px; }
 [data-film-library] .seen > div { grid-template-columns: 1fr; }
 [data-film-library] .seen button { height: 40px; }
 [data-film-library] .seen button > span { width: 32px; height: 32px; }

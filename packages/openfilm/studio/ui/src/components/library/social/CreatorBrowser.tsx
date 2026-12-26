@@ -4,41 +4,8 @@ import { useLanguage } from '@/i18n';
 import { creatorLabels, socialWords } from '@/i18n/social';
 import { studioHost, type CreatorResult } from '@/lib/host';
 import { useOwner } from './store';
-import { creatorRoute, supportsCreator, type Account, type CreatorPlatform, type Draft } from './model';
+import { creatorRoute, supportsCreator, type Account, type Draft } from './model';
 import styles from './Social.module.css';
-
-export function CreatorLogin({ accountId, platform, onRemove }: { accountId: string; platform: CreatorPlatform; onRemove?: () => void }) {
-  const s = socialWords(useLanguage());
-  const owner = useOwner();
-  const [message, setMessage] = React.useState('');
-  const [confirm, setConfirm] = React.useState<'clear' | 'remove'>();
-  const [working, setWorking] = React.useState(false);
-  async function run(op: 'login' | 'clear') {
-    setWorking(true);
-    setMessage('');
-    const result = await studioHost!.social!.bilibili({ op, owner, accountId, ...creatorRoute(platform) }).catch(() => null);
-    setWorking(false);
-    setConfirm(undefined);
-    if (result?.status === 'cleared') {
-      setMessage(s('cleared'));
-      if (confirm === 'remove') onRemove?.();
-    } else if (result?.status !== 'opened') setMessage(s(result?.status === 'busy' ? 'siteBusy' : 'failedOpen'));
-  }
-  return <>
-    {message && <small role="status">{message}</small>}
-    {confirm ? <>
-      <small>{s('clearPrompt')}</small>
-      <button className={styles.button} disabled={working} onClick={() => setConfirm(undefined)}>{s('cancel')}</button>
-      <button className={styles.button} disabled={working} onClick={() => void run('clear')}>{s(confirm === 'remove' ? 'remove' : 'clearLogin')}</button>
-    </> : <>
-      {onRemove && <button className={styles.button} disabled={working} onClick={() => setConfirm('remove')}>{s('remove')}</button>}
-      <button className={styles.button} disabled={working} onClick={() => setConfirm('clear')}>{s('clearLogin')}</button>
-      <button className={styles.button} disabled={working} data-social-login={platform} data-social-bili-login={platform === 'bilibili' ? '' : undefined}
-        data-social-xiaohongshu-login={platform === 'xiaohongshu' ? '' : undefined}
-        data-social-douyin-login={platform === 'douyin' ? '' : undefined} onClick={() => void run('login')}>{s('internal')}</button>
-    </>}
-  </>;
-}
 
 export function useCreatorUpload(draft: Draft, account: Account, refresh: () => Promise<void>) {
   const { id: accountId, platform } = account;

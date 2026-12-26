@@ -42,6 +42,12 @@ export function useProvide(name: string, workbench: Workbench): void {
     command: (command) => latest.current.command?.(command),
     settle: () => latest.current.settle?.(),
     restored: () => latest.current.restored?.(),
+    describe: (link) => latest.current.describe?.(link) ?? null,
+    reveal: (reference) => latest.current.reveal?.(reference),
+    hover: (reference) => latest.current.hover?.(reference),
+    draft: (references, numbers) => latest.current.draft?.(references, numbers),
+    frame: (reference) => latest.current.frame?.(reference) ?? null,
+    complete: (reference) => latest.current.complete?.(reference) ?? reference,
     ...(opens != null ? { opens: opens ? opens.split('\n') : [], show: (link: string) => latest.current.show?.(link) } : {}),
   }), [name, opens]);
 }
@@ -105,5 +111,7 @@ export { ConversationScope, usePageInFront } from '@/lib/page-front';
 export { usePartTabs } from '@/lib/part-tabs';
 /** The library's index and what the person added (`useLibraryIndex`, `useLibraryAdded`); a recording made (`useRecorder`); the sound of the library playing now (`useAssetPlaybackKey`). */
 export { useLibraryAdded, useLibraryIndex } from '@/lib/library';
+/** A filter of the person's own, by what a film calls it (its table of colors, read from their library): it is in no index. */
+export { useOwnFilter } from '@/lib/own-look';
 export { useRecorder } from '@/components/RecordPane';
 export { useAssetPlaybackKey } from '@/components/library/AudioList';

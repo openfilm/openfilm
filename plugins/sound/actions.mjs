@@ -2,6 +2,7 @@
 import { library } from 'openfilm/plugin-command';
 import { HttpError, inside, readable } from 'openfilm/plugin-server';
 import { analyzeRecording } from './server.mjs';
+import { planMix } from './server/mix.mjs';
 import { recording } from './server/repair.mjs';
 
 /** @typedef {{project:string|null}} Context */
@@ -73,4 +74,24 @@ export function repair({ clip, denoise = 80, wind = 0, room = 0, declip = 50 }, 
 /** @param {{clip:string}} input @param {Context} context */
 export function restore({ clip }, context) {
   return change(clip, null, context);
+}
+
+/** @param {{target?:number, duck?:number}} input @param {Context} context */
+export async function mix({ target = -16, duck }, { project }) {
+  if (!project) return noProject;
+  try {
+    const film = /** @type {typeof import('@openfilm/film')} */ (await library('film'));
+    const current = await film.readProjectFilm(project);
+    if (!current.value) throw new Error(current.problems.join('\n'));
+    const { rows, edits, skipped, spoken } = await planMix(film, project, current.value, (src) => readable(project, src), { target, duck });
+    const left = skipped.map((one) => `Could not be read: ${one}`);
+    if (!spoken) return { ok: true, lines: ['Nobody speaks in this film: nothing changed.', ...left], data: { clips: rows, changed: 0, rev: current.rev } };
+    const rev = edits.length ? (await film.editProjectFilm(project, current.rev, [{ op: 'props', edits }])).rev : current.rev;
+    const lines = rows.map((row) => [
+      `${film.FILM_FILE}#${row.clip}`, row.is,
+      row.locked ? 'locked, left as it was' : row.lufs === null ? 'silent' : row.keyed ? 'keeps its volume over time' : `volume ${row.from} → ${row.volume}${row.short ? ` (as loud as it goes, still under ${target} LUFS)` : ''}`,
+      ...(row.duck ? [`${row.duck} dB lower while someone speaks`] : []),
+    ].join(' · '));
+    return { ok: true, lines: [...lines, ...left, edits.length ? 'Written as one step of the film\'s history.' : 'Already so: nothing changed.'], data: { clips: rows, changed: new Set(edits.map((e) => e.clip)).size, rev } };
+  } catch (e) { return failure(e); }
 }

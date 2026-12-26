@@ -131,16 +131,14 @@
   app-region: no-drag;
 }
 .sidebar[data-docked] { box-shadow: none; }
-/* Chat's home goes on behind it (components/chat-home, how it looks): it is glass over that */
-:global(:root[data-home-under]) .sidebar[data-docked] { background: none; border-right-color: color-mix(in srgb, var(--text) 7%, transparent); }
-:global(:root[data-home-under]) .sidebar[data-docked]::before { content: ''; position: absolute; z-index: -1; inset: 0; background: color-mix(in srgb, var(--bg-titlebar) 54%, transparent); backdrop-filter: blur(46px) saturate(1.8); }
-/* the season's sky is on the page alone: here it is the same colours, as far down as there */
-:global(:root[data-home-under='season']) .sidebar[data-docked]::before { background: linear-gradient(#badbf6, #dcf0fb 52%, transparent 100%) 0 0 / 100% var(--home-sky, 380px) no-repeat, var(--bg-panel); opacity: .86; backdrop-filter: none; }
-:global(:root[data-home-under='season'][data-theme='dark']) .sidebar[data-docked]::before { background: linear-gradient(#102138, #192f43 46%, transparent 100%) 0 0 / 100% var(--home-sky, 380px) no-repeat, var(--bg-panel); }
+/* while the home's picture goes on behind it (chat-home/HomeWall), the docked one is glass over it */
+:global(:root[data-home-under]) .sidebar[data-docked] { background: none; border-right-color: color-mix(in srgb, var(--text) 8%, transparent); }
+:global(:root[data-home-under]) .sidebar[data-docked]::before { content: ''; position: absolute; z-index: -1; inset: 0; background: color-mix(in srgb, var(--bg-titlebar) 58%, transparent); backdrop-filter: blur(46px) saturate(1.7); }
 /* the docked sidebar's edge (components/SidebarEdge): 7 px to catch; as the workspace's other seams, nothing lights up
    when it is pointed at or dragged, only a line in the accent while the keyboard is on it */
 .sidebarEdge { position: absolute; right: -4px; bottom: 0; z-index: 3; width: 7px; cursor: col-resize; outline: none; touch-action: none; }
-.sidebarEdge::after { content: ''; position: absolute; inset: 0 3px 0 2px; background: transparent; }
+.sidebarEdge::after { content: ''; position: absolute; inset: 0 3px 0 2px; background: transparent; transition: background-color .15s; }
+.sidebarEdge:hover::after { background: var(--border-strong); }
 .sidebarEdge:focus-visible::after { background: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
   .sidebar:not([data-docked]) { animation: revealSidebar 120ms ease-out; }

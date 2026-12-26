@@ -201,6 +201,10 @@ export function ContextMenu({
   React.useEffect(() => {
     if (inSub && subPos) subRef.current?.focus({ preventScroll: true });
   }, [inSub, subPos]);
+  /* the keyboard's item kept in sight where the submenu scrolls */
+  React.useEffect(() => {
+    if (inSub) subRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+  }, [inSub, subActive]);
 
   /* Read through a ref, so the listeners below stay put for the menu's life. Re-added whenever the owner passed a new
      onClose, they missed the very press that should close the menu: another window listener ahead of them (the
@@ -400,8 +404,9 @@ export function ContextMenu({
           aria-orientation="vertical"
           {...(subActiveId ? { 'aria-activedescendant': subActiveId } : {})}
           onKeyDown={onSubKeyDown}
-          className="of-menu fixed z-[10061] min-w-[165px] overflow-hidden outline-none"
+          className="of-menu fixed z-[10061] min-w-[165px] overflow-y-auto overflow-x-hidden outline-none"
           style={{
+            maxHeight: `calc(100vh - ${2 * MENU_EDGE}px)`,
             left: subPos?.left ?? 0,
             top: subPos?.top ?? 0,
             visibility: subPos ? 'visible' : 'hidden',

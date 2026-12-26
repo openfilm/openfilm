@@ -1,0 +1,42 @@
+/* Rows on the page itself, a hairline between two of them: no box round them, no ground of their own. */
+.rows > * { position: relative }
+.rows > * + *::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--settings-line);
+  pointer-events: none;
+}
+/* A row that opens something: pointed at, a ground a little wider than its words, so they stay in line with the page's. */
+.open { position: relative; isolation: isolate; outline-offset: 2px }
+.open::after { content: ''; position: absolute; z-index: -1; inset: 0 -12px; border-radius: 9px; transition: background-color 0.12s }
+.open:hover::after { background: color-mix(in srgb, var(--text) 4%, transparent) }
+
+/* The look OpenFilm has, each drawn as a small window of it. */
+.looks { display: flex; gap: 10px }
+.look { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--text-muted); outline: none }
+.look:hover, .look[aria-checked='true'] { color: var(--text) }
+.look > span { padding: 3px; border-radius: 9px; box-shadow: inset 0 0 0 1px transparent; transition: box-shadow 0.15s }
+.look:hover > span { box-shadow: inset 0 0 0 1px var(--border-strong) }
+.look[aria-checked='true'] > span { box-shadow: inset 0 0 0 1.5px var(--text) }
+.look:focus-visible > span { box-shadow: inset 0 0 0 2px var(--text) }
+.look svg { display: block; width: 67px; height: 43px; border-radius: 6px }
+
+/* The services: the connected ones a row each, the others a mark each, eight to a line. */
+.service { display: flex; width: 100%; min-height: 56px; align-items: center; gap: 14px; padding: 9px 0; text-align: left }
+.service > svg { flex: none; color: var(--text-faint) }
+.tile { display: flex; flex: none; width: 24px; height: 24px; align-items: center; justify-content: center; color: var(--text) }
+.words { min-width: 0; flex: 1 }
+.words b { display: block; font-size: 13.5px; font-weight: 400; line-height: 20px; color: var(--text) }
+.words small { display: block; overflow: hidden; font-size: 12.5px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted) }
+.service em { flex: none; max-width: 40%; overflow: hidden; font-size: 12.5px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted) }
+.apps { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin: 6px -12px 0 }
+.app { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 7px; padding: 14px 0 11px; border-radius: 10px; font-size: 12px; color: var(--text-muted); transition: color 0.12s, background-color 0.12s }
+.app > span:last-child { max-width: 100%; overflow: hidden; padding: 0 4px; text-overflow: ellipsis; white-space: nowrap }
+.app:hover { color: var(--text); background: color-mix(in srgb, var(--text) 4%, transparent) }
+
+/* Who has no picture: their letters on graphite, which the light of their plan stands round. */
+.letters { background: linear-gradient(145deg, light-dark(#c4c7cc, #a9adb3), light-dark(#94989e, #777b82) 55%, light-dark(#6e7278, #4d5056)) }

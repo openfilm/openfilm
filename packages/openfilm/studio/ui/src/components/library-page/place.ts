@@ -1,18 +1,18 @@
 /**
- * A place among one's files, by its name in the address: a folder, what was not put anywhere yet, what a model made, what
- * a film uses, a folder that fills itself; all of them. What it is called, what is said of it, and the files in it.
+ * A place among one's files, by its name in the address: a folder, a disk, a tag, what was used last, what a model made, what
+ * a film uses; all of them. What it is called, what is said of it, and the files in it.
  */
 import * as React from 'react';
 import { useLanguage, useT } from '@/i18n';
-import { filmOf, folderOf, LOOSE, MADE, smartOf } from '@/lib/library-kinds';
-import { relOf, useLibraryPlaces, type SmartFolder } from '@/lib/library-places';
-import { findFiles, isCondition, narrowed, type Condition, type Known } from '@/lib/library-search';
-import type { SeenThings, Shown } from '@/lib/library-seen';
+import { useFileSpaces } from '@/lib/file-spaces';
+import { spaceWord } from '@/i18n/library-files';
+import { diskOf } from '@/lib/library-away';
+import { diskAt, filmOf, folderOf, MADE, RECENT, STARRED, tagOf } from '@/lib/library-kinds';
+import { relOf } from '@/lib/library-places';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { useTarget } from './desk';
-import { useFolders } from './folders';
-import { labelOf, type KnownNow } from './narrow';
-import { useSays } from './says';
+import { nameOfDir, useFolders } from './folders';
+import type { KnownNow } from './narrow';
 import { fillIn } from './words';
 
 export interface Place {
@@ -23,52 +23,54 @@ export interface Place {
   dir: string;
   /** a film's id */
   film: string;
-  /** a folder that fills itself, with the moments of the clips its words find */
-  smart?: SmartFolder | undefined;
-  shown: readonly Shown[];
+  /** a disk or a card, by its name */
+  disk?: string;
+  /** they come in an order of their own: the last used first */
+  given?: boolean;
   /** it is there no longer */
   gone: boolean;
 }
-const NONE: readonly Shown[] = [];
+/** How many of those used last are shown. */
+const RECENTLY = 200;
 
-export const conditionsOf = (one: SmartFolder): readonly Condition[] => one.conditions.filter(isCondition);
-/** What it keeps, in a few words: what fits comes in by itself, so it is said what fits. */
-const told = (one: SmartFolder, lang: string, seen: SeenThings | null) => [...(one.within ? [one.within.split('/').at(-1)!] : []), ...conditionsOf(one).map((id) => labelOf(id, lang, seen)), ...(one.words ? [one.words] : [])].join(' · ');
-const beneath = (dir: string, top: string) => dir === top || dir.startsWith(`${top}/`);
-/** The files a folder that fills itself has now. `found`: what else its words find, by what is seen and said in it. */
-export function filesOfSmart(one: SmartFolder, files: readonly OwnFile[], known: Known, found: ReadonlySet<string>): readonly OwnFile[] {
-  const words = one.words.split(' ').filter(Boolean);
-  const top = one.within ? relOf(one.within) : '';
-  const fit = narrowed(top ? files.filter((file) => beneath(file.dir, top)) : files, conditionsOf(one), known);
-  if (!words.length) return fit;
-  const named = new Set(findFiles(fit, { conditions: [], words }, known));
-  return fit.filter((file) => named.has(file) || found.has(file.path));
-}
+export const beneath = (dir: string, top: string) => dir === top || dir.startsWith(`${top}/`);
 
-/** `at`: ''  and any that is there no longer: all of them. */
-export function usePlace(at: string, known: KnownNow): Place {
+/** `at`: ''  and any that is there no longer: all of them. `deep`: a folder with what is in the folders in it. */
+export function usePlace(at: string, known: KnownNow, deep = true): Place {
   const t = useT();
   const lang = useLanguage();
   const wall = useLibraryWall();
-  const { inbox, loose } = useFolders();
-  const { ready, smart } = useLibraryPlaces();
+  const { inbox } = useFolders();
   const { list: films } = useTarget();
-  const named = folderOf(at) ?? '';
-  const isLoose = at === LOOSE || Boolean(named && inbox && named === relOf(inbox));
-  const dir = isLoose ? '' : named;
+  const { scope, ready: loaded } = useFileSpaces();
+  const raw = folderOf(at) ?? '';
+  const named = loaded && scope.contains(raw) && raw !== scope.active.dir ? raw : '';
+  /* the folder things land in is not one of one's own: what is in it is among all of them */
+  const dir = inbox && named === relOf(inbox) ? '' : named;
   const film = filmOf(at) ?? '';
-  const own = smartOf(at);
-  const itself = own === null ? undefined : smart.find((one) => one.id === own);
-  const { shown, said } = useSays(itself?.words ?? '');
+  /* when the film a file is in was worked on last */
+  const worked = React.useMemo(() => (at === RECENT ? new Map((films ?? []).map((one) => [one.id, one.openedAt])) : null), [at, films]);
+  const { starred } = known;
   return React.useMemo(() => {
     const { files } = wall;
-    const base = { dir, film, shown: NONE, gone: false };
+    const base = { dir, film, gone: false };
     const count = (n: number) => (n ? fillIn(t(n === 1 ? 'libraryPage.inFolder_one' : 'libraryPage.inFolder_many'), { n: n.toLocaleString() }) : undefined);
-    if (dir) { const its = files.filter((file) => beneath(file.dir, dir)); return { ...base, title: dir.split('/').at(-1)!, say: count(its.length), files: its }; }
-    if (isLoose) return { ...base, title: t('libraryKinds.loose'), say: t('libraryPage.looseSay'), files: files.filter(loose) };
+    if (dir) { const its = files.filter((file) => (deep ? beneath(file.dir, dir) : file.dir === dir)); return { ...base, title: nameOfDir(dir, t), say: count(its.length), files: its }; }
+    if (at === RECENT) {
+      const last = (file: OwnFile) => Math.max(0, ...(file.used ?? []).map((id) => worked?.get(id) ?? 0));
+      return { ...base, title: spaceWord(lang, 'recent'), say: spaceWord(lang, 'recentSay'), given: true, files: files.map((file) => ({ file, at: last(file) })).filter((one) => one.at).sort((a, b) => b.at - a.at || b.file.takenMs - a.file.takenMs).slice(0, RECENTLY).map((one) => one.file) };
+    }
+    if (at === STARRED) return { ...base, title: spaceWord(lang, 'starred'), files: files.filter((file) => starred.has(file.path)) };
+    const disk = diskAt(at);
+    if (disk !== null) {
+      const on = Object.entries(wall.links).filter(([, link]) => diskOf(link.to) === disk);
+      const dirs = on.map(([path]) => relOf(path));
+      return { ...base, title: disk, disk, files: files.filter((file) => dirs.some((dir) => beneath(file.dir, dir)) || on.some(([path]) => path === file.path)), gone: wall.ready && !on.length };
+    }
+    const tag = tagOf(at);
+    if (tag !== null) return { ...base, title: tag, files: files.filter((file) => file.tags?.includes(tag)) };
     if (at === MADE) return { ...base, title: t('libraryPage.kind_made'), say: t('libraryPage.madeSay'), files: files.filter((file) => file.made) };
     if (film) { const its = files.filter((file) => file.used?.includes(film)); return { ...base, title: films?.find((one) => one.id === film)?.name ?? '', say: its.length ? fillIn(t(its.length === 1 ? 'libraryPage.filmSay_one' : 'libraryPage.filmSay_many'), { n: its.length.toLocaleString() }) : undefined, files: its, gone: Boolean(films && !films.some((one) => one.id === film)) }; }
-    if (itself) return { ...base, title: itself.name, say: fillIn(t('libraryPage.smartSay'), { what: told(itself, lang, known.seen) }), smart: itself, shown, files: filesOfSmart(itself, files, known, new Set([...shown, ...said].map((one) => one.path))) };
-    return { ...base, title: t('libraryKinds.files'), say: t('libraryKinds.filesSay'), files, gone: own !== null && ready };
-  }, [wall, at, dir, isLoose, film, films, itself, own, ready, loose, known, shown, said, lang, t]);
+    return { ...base, title: spaceWord(lang, 'all'), say: count(files.length), files };
+  }, [wall, at, dir, film, films, lang, t, worked, starred, deep]);
 }

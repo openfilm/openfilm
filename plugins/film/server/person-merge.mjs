@@ -324,6 +324,74 @@ function renamed(/** @type {FilmValue} */ film, /** @type {Map<string, string>} 
 }
 
 /**
+ * The id each clip is known by here, whatever ids writes gave it since (`linked`: an id, and those it was renamed from
+ * or to): the one ours has, else the write's, else the last it was given. By each other id of its. An agent that
+ * writes the whole film again often names every clip anew: by its ids, no version but the last had any clip of it, the
+ * write was taken for a copy of an older one, and a shot it had taken out came back, or was there twice. Ids two of
+ * which one film has at once are two clips by now, and are left as they are.
+ * @param {Map<string, Set<string>>} linked @param {string[][]} renames @param {FilmValue} ours @param {FilmValue} write @param {KeptFilm[]} versions
+ * @returns {Map<string, string>}
+ */
+function oneIds(linked, renames, ours, write, versions) {
+  /** @type {Map<string, Set<string>>} each id's clip, as all its ids */
+  const clipOf = new Map();
+  for (const start of linked.keys()) {
+    if (clipOf.has(start)) continue;
+    const all = new Set([start]);
+    for (const id of all) for (const x of linked.get(id) ?? []) all.add(x);
+    for (const id of all) clipOf.set(id, all);
+  }
+  if (!clipOf.size) return new Map();
+  const idsOf = (/** @type {FilmValue} */ f) => f.tracks.flatMap((t) => t.clips.map((c) => c.id));
+  const [here, writ] = [idsOf(ours), idsOf(write)];
+  /** @type {Map<KeptTrack, string[]>} */
+  const renamedOn = new Map();
+  const apart = new Set();
+  for (const ids of [here, writ, ...versions.map((v) => v.tracks.flatMap((t) => {
+    let ids = renamedOn.get(t);
+    if (!ids) renamedOn.set(t, (ids = t.ids.filter((id) => clipOf.has(id))));
+    return ids;
+  }))]) {
+    const seen = new Set();
+    for (const id of ids) {
+      const all = clipOf.get(id);
+      if (!all) continue;
+      if (seen.has(all)) apart.add(all);
+      seen.add(all);
+    }
+  }
+  const [inOurs, inWrite] = [new Set(here), new Set(writ)];
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  for (const all of new Set(clipOf.values())) {
+    if (apart.has(all)) continue;
+    const ids = [...all];
+    const one = ids.find((id) => inOurs.has(id)) ?? ids.find((id) => inWrite.has(id)) ?? renames.findLast(([, to]) => all.has(to))?.[1] ?? ids[0];
+    for (const id of ids) if (id !== one) out.set(id, one);
+  }
+  return out;
+}
+
+/** `versions` with their clips' ids changed as `ids` says: a track with none of them is the same object still. */
+function keptRenamed(/** @type {KeptFilm[]} */ versions, /** @type {Map<string, string>} */ ids) {
+  if (!ids.size) return versions;
+  /** @type {Map<KeptTrack, KeptTrack>} */
+  const done = new Map();
+  const track = (/** @type {KeptTrack} */ t) => {
+    let out = done.get(t);
+    if (!out) {
+      out = !t.ids.some((id) => ids.has(id)) ? t : {
+        ...t, ids: t.ids.map((id) => ids.get(id) ?? id),
+        clips: t.clips.map((c, i) => (ids.has(t.ids[i]) ? JSON.stringify({ ...JSON.parse(c), id: ids.get(t.ids[i]) }) : c)),
+      };
+      done.set(t, out);
+    }
+    return out;
+  };
+  return versions.map((v) => ({ ...v, tracks: v.tracks.map(track) }));
+}
+
+/**
  * A write of someone else's merged into `ours` (Studio's film), from the version the writer's copy is inferred to be:
  * of `versions` (kept, oldest first), the oldest of those it is closest to (`compare`), where the person's values stand
  * in every unit the others as near differ in (ties go to the person); where those as near differ in nothing of
@@ -337,12 +405,17 @@ function renamed(/** @type {FilmValue} */ film, /** @type {Map<string, string>} 
  * the first of those to the base stays the person's. Clips the write renamed (`renamesOf`) are merged as the clips they were, under the write's ids, when
  * the base had them, but not clips the person added (`added`, by id) since the oldest as near. `notes`: units the agents are to be told of; `agreed` says those where the write has what the
  * merge has. `mine`: the units ours has as the person left them; only those stand over the write, in a conflict, a
- * tie, a note, and only those are named (`kept`); what ours has from a write gives way to this one. Returns too the
+ * tie, a note, and only those are named (`kept`); what ours has from a write gives way to this one. `alone`: no more
+ * than one agent is about, so the film's other writes are this writer's own: where no person changed the film since the
+ * version nearest, what it wrote after that is not held against it (what it took out is gone, what it put back is as
+ * it wrote it). With two, what the other wrote since stays, unless the write is that older version again to the letter.
+ * `by`: who made each version, 'person' (theirs, or a write with theirs kept over it) or 'studio' (Studio by itself:
+ * what it wrote stays), else a writer. Returns too the
  * base's index, the note's (`acks`) that made it the base (-1: none), and the clips renamed (ours' id, the write's).
  * Pure, so it can run in a worker.
- * @param {{ ours: FilmValue, write: FilmValue, versions: KeptFilm[], over?: boolean[], gaps?: boolean[], added?: string[], acks?: { index: number, keys: string[], latest?: boolean }[], notes?: string[], mine?: string[] | null, taken?: string[], renames?: string[][] }} input
+ * @param {{ ours: FilmValue, write: FilmValue, versions: KeptFilm[], over?: boolean[], gaps?: boolean[], added?: string[], acks?: { index: number, keys: string[], latest?: boolean }[], notes?: string[], mine?: string[] | null, taken?: string[], renames?: string[][], alone?: boolean, by?: string[] }} input
  */
-export function mergeWrite({ ours, write, versions, over = [], gaps = [], added = [], acks = [], notes = [], mine = null, taken = [], renames = [] }) {
+export function mergeWrite({ ours, write: written, versions: kept0, over = [], gaps = [], added = [], acks: acks0 = [], notes = [], mine = null, taken = [], renames = [], alone = false, by = [] }) {
   /* the units ours has as the person left them (all, when not said); a clip's or an entry's with it, but those a write
      changed since (`taken`) */
   const mineSet = mine ? new Set(mine) : null;
@@ -354,6 +427,10 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
   const linked = new Map();
   for (const [a, b] of renames) for (const [x, y] of [[a, b], [b, a]]) linked.set(x, new Set([...(linked.get(x) ?? []), y]));
   const current = new Set(ours.tracks.flatMap((t) => t.clips.map((c) => c.id)));
+  /* the versions and the write by one id for each clip */
+  const one = oneIds(linked, renames, ours, written, kept0);
+  const versions = keptRenamed(kept0, one), write = renamed(written, one);
+  const acks = one.size ? acks0.map((a) => ({ ...a, keys: a.keys.map((k) => k.split('\0').map((p, i) => (i === 1 ? one.get(p) ?? p : p)).join('\0')) })) : acks0;
   /** a unit by each id its clip has had, the one ours has last */
   const asItWas = (/** @type {string} */ k) => {
     const p = k.split('\0');
@@ -372,6 +449,14 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
     if (entry && takenSet.has(entry)) return false;
     if (k.startsWith('clip\0')) return mineClips.has(id);
     return Boolean(id) && mineSet.has(`clip\0${id}`);
+  };
+  /** whether the person changed anything a clip or an entry holds, whoever added it */
+  const holdsMine = (/** @type {string} */ key) => {
+    const [kind, id] = key.split('\0');
+    if (kind !== 'clip' && kind !== 'entry') return false;
+    const ids = new Set(asItWas(key).map((k) => k.split('\0')[1])), keys = new Set(asItWas(key));
+    return (mine ?? []).some((m) => (kind === 'entry' ? keys.has(entryOf(m))
+      : m.startsWith('keyframes\0') ? ids.has(keyframesOwner(m.slice(10), [...ids, id])) : !m.startsWith('flag\0') && ids.has(m.split('\0')[1])));
   };
   /** @type {Set<KeptTrack>} */
   const seenTracks = new Set(versions.flatMap((v) => v.tracks));
@@ -392,6 +477,19 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
     const all = versions.map((v) => compare(w, v, cache));
     let index = 0;
     all.forEach((c, i) => { if (c.distance < all[index].distance) index = i; });
+    /* what ours has from writes since the version `at`, for this one to put back or take out: all of it, when no person
+       changed the film since, nor had their edits kept over a write (a copy without their edit is an old one, and what
+       came after it stays), and the writes since are the writer's own, or it is that version again to the letter; but
+       not what Studio wrote by itself */
+    const putBack = (/** @type {number} */ at) => {
+      const again = !all[at].apart.length && !all[at].distance;
+      if (!mineSet || (!alone && !again) || versions.some((_, i) => i > at && (by[i] === 'person' || gaps[i]))) return [];
+      const units = (/** @type {ReturnType<typeof compare>} */ c) => [...c.apart, ...c.moved.map((id) => `track\0${id}`), ...(c.distance > c.apart.length + c.moved.length ? ['order'] : [])];
+      const since = units(compare(keepFilm(ours), versions[at]));
+      if (since.some((k) => owns(k) || holdsMine(k))) return [];
+      const studios = new Set(again ? [] : versions.flatMap((v, i) => (i > at && by[i] === 'studio' ? units(compare(v, versions[i - 1])) : [])));
+      return since.filter((k) => !studios.has(k));
+    };
     const tied = all.flatMap((c, i) => (c.distance === all[index].distance ? [i] : []));
     /* versions let go before `at` (`gaps`), and the write has a value an older version had where `at` differs: its
        copy may have been one let go, so what changed from the version before the first such gap to `at` may be newer
@@ -457,7 +555,7 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
         const theirsEdit = keys.some((k) => !theirsNamed.includes(k) && changedAt(k, index, at));
         const back = latest || theirsEdit ? [] : theirsNamed.filter((k) => owns(k) && stale(theirs, versions, at, [k], over)
           && !(k.startsWith('clip\0') && newValueIn(theirs, versions, [k])));
-        return { index: at, doubt: new Set([...unsure(at, keys.filter((k) => !again.includes(k) && !back.includes(k))), ...again, ...back, ...gapped(at)]), note: n, tied };
+        return { index: at, doubt: new Set([...unsure(at, keys.filter((k) => !again.includes(k) && !back.includes(k))), ...again, ...back, ...gapped(at), ...putBack(at)]), whole: new Set(putBack(at)), note: n, tied };
       }
     }
     /* a write exactly as an older version, or with only what Studio's film changed since (its copy was newer): a
@@ -473,8 +571,9 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
     const apart = [...unsure(index)].flatMap(asItWas);
     const touched = new Set(apart.map((k) => k.split('\0')[1]).filter(Boolean));
     const anyMine = mineSet && [...mineSet].some((m) => touched.has(m.split('\0')[1]) || (!m.split('\0')[1] && apart.includes(m)));
-    if (mineSet && last !== index && !anyMine) return { index: last, doubt: new Set(gapped(last)), note: -1, tied };
-    return { index, doubt: new Set([...unsure(index), ...gapped(index), ...back]), note: -1, tied };
+    const at = mineSet && last !== index && !anyMine ? last : index;
+    const whole = new Set(putBack(at));
+    return { index: at, doubt: new Set([...(at === index ? [...unsure(index), ...back] : []), ...gapped(at), ...whole]), whole, note: -1, tied };
   };
   /* clips the write may have renamed (one with an id no version has, one of the same file a version has under an id the
      write lacks) are left out of the first guess, as either id would pull it to versions with or without it */
@@ -487,18 +586,34 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
   const kinds = new Set(fresh.map((c) => `${c.src}\0${c.kind ?? ''}`));
   const maybe = [...gone].filter(([, json]) => { const c = JSON.parse(json); return kinds.has(`${c.src}\0${c.kind ?? ''}`); }).map(([id]) => id);
   const skip = new Set(maybe.length ? [...maybe, ...fresh.map((c) => c.id)] : []);
-  let { index, doubt, note, tied } = baseFor(write, skip);
+  let { index, doubt, whole, note, tied } = baseFor(write, skip);
   /* clips renamed: matched in the version nearest by the ids as written (the writer's copy: the person's edits since
      are not in the write), the oldest of those as near that has them; then the base by the clips renamed */
   let names = new Map();
+  const writes = byId(write);
+  /* a write that names every clip anew, one of them just as a version has it: that clip, whoever put it there */
+  const anew = fresh.length === writes.size;
+  const twins = (/** @type {number} */ i, /** @type {string} */ from, /** @type {string} */ to) => {
+    const [a, b] = [byId(keptValue(versions[i])).get(from)?.clip, writes.get(to)?.clip];
+    return anew && Boolean(a && b) && alike({ ...a, id: to }, b);
+  };
   for (const i of skip.size ? tied : [tied[0]]) {
     /* not a clip the person added since the oldest as near: the writer did not have it (ties go to the person) */
     /* (a clip the first version has is no new one, put back by an undo, say) */
     const oldest = new Set([...versions[tied[0]].tracks, ...versions[0].tracks].flatMap((t) => t.ids));
-    const got = new Map([...renamesOf(keptValue(versions[i]), write)].filter(([, from]) => oldest.has(from) || !added.includes(from)));
-    if (got.size) { names = got; break; }
+    const got = new Map([...renamesOf(keptValue(versions[i]), write)].filter(([to, from]) => oldest.has(from) || !added.includes(from) || twins(i, from, to)));
+    /* a clip added since the oldest is in a later one: this writer's own, or just as the write has it */
+    const from = new Set(names.values()), more = names.size > 0;
+    for (const [to, id] of got) if (!names.has(to) && !from.has(id) && (!more || alone || twins(i, id, to))) names.set(to, id);
+    if (names.size && !alone && !anew) break;
   }
-  if (names.size || skip.size) ({ index, doubt, note } = baseFor(renamed(write, names)));
+  if (names.size || skip.size) ({ index, doubt, whole, note } = baseFor(renamed(write, names)));
+  /* told of a clip the person added, the writer had it: the one it wrote under another id is that clip */
+  const knew = note < 0 || !skip.size ? [] : [...renamesOf(keptValue(versions[index]), renamed(write, names))].filter(([to]) => !names.has(to));
+  if (knew.length) {
+    names = new Map([...names, ...knew]);
+    ({ index, doubt, whole, note } = baseFor(renamed(write, names)));
+  }
   /* clips renamed since the base by another write Studio took in: the base's and the write's under ours' ids */
   const base = keptValue(versions[index]);
   /* (not to an id the write has already: that is another clip of its own) */
@@ -526,7 +641,7 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
   /* (but one the note the write was taken after named: the agent knew, and puts it back) */
   const told = new Set(note >= 0 ? acks[note].keys : []);
   const removed = theirs.tracks.flatMap((t) => t.clips.map((c) => c.id)).filter((id) => !has.has(id) && !told.has(`clip\0${id}`) && asItWas(`clip\0${id}`).some((k) => mineSet?.has(k))).map((id) => `clip\0${id}`);
-  const { value, kept } = merge3(renamed(base, toOurs), ours, theirs, new Set([...[...doubt].map(rekey(toOurs)), ...removed]), owns);
+  const { value, kept } = merge3(renamed(base, toOurs), ours, theirs, new Set([...[...doubt].map(rekey(toOurs)), ...removed]), owns, new Set([...whole].map(rekey(toOurs))));
   /* the result under the write's ids */
   const back = new Map([...names].map(([to, from]) => [toOurs.get(from) ?? from, to]));
   const rename = rekey(back);
@@ -535,7 +650,7 @@ export function mergeWrite({ ours, write, versions, over = [], gaps = [], added 
      the stage): then by the whole films */
   const named = new Set(notes.map((k) => k.split('\0')[1] ?? ''));
   const only = (/** @type {FilmValue} */ f) => unitsOf(named.has('') ? f : { ...f, tracks: f.tracks.filter((t) => holds(t, named)) });
-  const [uw, ur] = [only(write), only(result)];
+  const [uw, ur] = [only(written), only(result)];
   return { value: result, kept: kept.map(rename), base: index, note, renamed: [...back], agreed: notes.filter((k) => alike(uw.get(k), ur.get(k))) };
 }
 
@@ -561,11 +676,12 @@ function pick(/** @type {unknown} */ b, /** @type {unknown} */ o, /** @type {unk
  * stand. `owns`: whether a unit of ours is as the person left it; where ours is a write's, Studio's own or another's,
  * it does not stand over this write, and is never named. A clip whose merge would not read (a fade longer than a clip
  * the writer cut shorter) has an earlier write's fields give way to this writer's, then the writer's that clash with
- * the person's put back (named), one by one.
- * @param {FilmValue} base @param {FilmValue} ours @param {FilmValue} theirs @param {Set<string>} [doubt] @param {(k: string) => boolean} [owns]
+ * the person's put back (named), one by one. `whole`: units ours changed since `base` that are the writer's to say, by a
+ * thing left out of its write too: one there in ours alone goes, and a clip is on the track the writer has it on.
+ * @param {FilmValue} base @param {FilmValue} ours @param {FilmValue} theirs @param {Set<string>} [doubt] @param {(k: string) => boolean} [owns] @param {Set<string>} [whole]
  * @returns {{ value: FilmValue, kept: string[] }}
  */
-export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type {string} */ _k) => true) {
+export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type {string} */ _k) => true, whole = new Set()) {
   /** @type {Set<string>} */
   const kept = new Set();
   /** the clips with a unit in doubt */
@@ -590,11 +706,12 @@ export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type 
       const same = (/** @type {Clip | undefined} */ x, /** @type {Clip} */ y) => x !== undefined && (JSON.stringify(x) === JSON.stringify(y) || alike(x, y));
       clips.set(id, doubted.has(id) ? mergeClip(id, b, o, w, kept, ours.stage, unsure)
         : same(b, o) ? structuredClone(w) : same(o, w) ? structuredClone(o) : mergeClip(id, b, o, w, kept, ours.stage, unsure));
-      if (doubt.has(`track\0${id}`)) placeOurs.add(id);
+      if (doubt.has(`track\0${id}`) && !whole.has(`track\0${id}`)) placeOurs.add(id);
       continue;
     }
     const lone = doubt.has(`clip\0${id}`) && owns(`clip\0${id}`);
     if (o) {
+      if (whole.has(`clip\0${id}`)) continue;
       /* the writer removed it: so it goes, unless the person changed it since; one added since the base, or there in
          some of the versions as near and not others, stays (nothing is lost) */
       const person = (b !== undefined && !alike(o, b) && unitsApart(o, b).keys.some(owns)) || [...doubt].some((k) => k.split('\0')[1] === id && owns(k)) || dragged.has(id);
@@ -614,6 +731,7 @@ export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type 
   const stable = new Set([...clips.keys()].filter((id) => B.has(id) && O.has(id) && W.has(id)));
   const movedByOurs = moved(ours, base, stable), movedByTheirs = moved(theirs, base, stable);
   for (const [id, to] of movedByOurs) {
+    if (whole.has(`track\0${id}`)) continue;
     /* the writer moved it too, elsewhere: the person's place (a write's: the writer's) */
     if (movedByTheirs.has(id) && movedByTheirs.get(id) !== to) {
       if (!owns(`track\0${id}`)) continue;
@@ -659,8 +777,8 @@ export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type 
     }
   }
   film = { ...film, tracks: [...film.tracks] };
-  mergeCaptions(film, base, ours, theirs, kept, doubt, owns);
-  mergeKeyframes(film, base, ours, theirs, kept, doubt, owns);
+  mergeCaptions(film, base, ours, theirs, kept, doubt, owns, whole);
+  mergeKeyframes(film, base, ours, theirs, kept, doubt, owns, whole);
   return { value: film, kept: [...kept].filter((k) => owns(k) || unsure.forPerson.has(k)) };
 }
 
@@ -671,9 +789,9 @@ export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type 
  * kept out or put back, its keyframes are not named apart. None on any side: the film has none said (film.html's
  * stay as they are).
  * @param {FilmValue} film @param {FilmValue} base @param {FilmValue} ours @param {FilmValue} theirs
- * @param {Set<string>} kept @param {Set<string>} doubt @param {(k: string) => boolean} owns
+ * @param {Set<string>} kept @param {Set<string>} doubt @param {(k: string) => boolean} owns @param {Set<string>} whole
  */
-function mergeKeyframes(film, base, ours, theirs, kept, doubt, owns) {
+function mergeKeyframes(film, base, ours, theirs, kept, doubt, owns, whole) {
   if (!base.keyframes && !ours.keyframes && !theirs.keyframes) return;
   const [KB, KO, KW] = [base, ours, theirs].map((f) => f.keyframes ?? {});
   /** @type {Record<string, string>} */
@@ -695,7 +813,7 @@ function mergeKeyframes(film, base, ours, theirs, kept, doubt, owns) {
       /* the writer removed them: so they go, unless the person changed them since; ones added since the base stay;
          a clip's, with its clip gone */
       const of = keyframesOwner(name, ids);
-      if (of && !now.has(of)) continue;
+      if ((of && !now.has(of)) || whole.has(key)) continue;
       if (b !== undefined && !doubt.has(key) && !(o !== b && owns(key))) continue;
       named.push(key);
       out[name] = o;
@@ -866,9 +984,9 @@ function mergeOverrides(/** @type {string} */ id, /** @type {any} */ b, /** @typ
  * unit as a clip is (its `<track>` and flags as one), put above the track it is above in the film it comes from (the
  * writer's, where the writer has it). They hold no clips, so nothing else in the merge places them.
  * @param {FilmValue} film @param {FilmValue} base @param {FilmValue} ours @param {FilmValue} theirs @param {Set<string>} kept
- * @param {Set<string>} doubt @param {(k: string) => boolean} owns
+ * @param {Set<string>} doubt @param {(k: string) => boolean} owns @param {Set<string>} whole
  */
-function mergeCaptions(film, base, ours, theirs, kept, doubt, owns) {
+function mergeCaptions(film, base, ours, theirs, kept, doubt, owns, whole) {
   const of = (/** @type {FilmValue} */ f) => new Map(f.tracks.flatMap((t, i) => (t.captions ? [/** @type {[string, { unit: Record<string, unknown>, i: number }]} */ ([t.captions.src, { unit: /** @type {Record<string, unknown>} */ (captionsUnit(t)), i }])] : [])));
   const [CB, CO, CW] = [base, ours, theirs].map(of);
   /** @type {{ unit: Record<string, unknown>, from: FilmValue, i: number }[]} */
@@ -881,6 +999,7 @@ function mergeCaptions(film, base, ours, theirs, kept, doubt, owns) {
       if (got.from === 'o' && !alike(got.v, w.unit)) kept.add(key);
       placed.push({ unit: /** @type {Record<string, unknown>} */ (got.v), from: theirs, i: w.i });
     } else if (o) {
+      if (whole.has(key)) continue;
       /* the writer removed it: so it goes, unless the person changed it since; one added since the base stays */
       const person = b !== undefined && !alike(o.unit, b) && owns(key);
       if (b && !doubt.has(key) && !person) continue;

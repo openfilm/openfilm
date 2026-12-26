@@ -9,7 +9,8 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clapperboard, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Clapperboard, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
+import { LibraryIcon } from '../LibraryIcon';
 import { useT, type Language } from '@/i18n';
 import { TEXT_COMPONENT, byOpenFilm, libraryBox, makerName, nameOf, pageUrl, posterUrl, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { ItemStage } from '../viewer/AssetViewer';
@@ -112,7 +113,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
               {got ? (
                 <>
                   <span className={styles.got}><Check size={15} aria-hidden />{t('assetDrawer.stateGot')}</span>
-                  {onSeeInLibrary ? <button type="button" className={styles.ghost} onClick={() => onSeeInLibrary(pack)}><ArrowUpRight size={14} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</button> : null}
+                  {onSeeInLibrary ? <button type="button" className={styles.ghost} onClick={() => onSeeInLibrary(pack)}><LibraryIcon size={14} />{t('desktopNavigation.libSeeInLibrary')}</button> : null}
                 </>
               ) : <button type="button" className={onUse ? styles.secondary : styles.primary} onClick={() => onGetPack(pack)} data-asset-get-pack="">{t('assetDrawer.getPack')}</button>}
               {/* its address: its pack's page on openfilm.dev (a thing listed alone is a pack of its own, so the page is its own) */}

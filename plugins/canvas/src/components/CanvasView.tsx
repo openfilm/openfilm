@@ -35,9 +35,9 @@ import {
   type CanvasDoc, type CanvasHistory, type MakeInput, type MediaOf,
 } from '../lib/canvas';
 import { defaultVoice, serviceOf, voicesOf } from './voices';
-import { builtInTemplates, type CanvasTemplate } from '../lib/canvas-templates';
+import { builtInTemplates, notedAsMade, type CanvasTemplate } from '../lib/canvas-templates';
 import {
-  BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, isPick, pickFor, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, regroupCards, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
+  BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, isPick, modelIssue, modelIssueHint, pickFor, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, regroupCards, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
   numberOf, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
 } from './board';
 import { BottomToolbar, CornerBar, Dots, EmptyBoard, Outline, Ripples, ToolCorner, Viewer } from './chrome';
@@ -73,6 +73,12 @@ const MAIN_BOARD = 'main';
 const boardKey = (project: string, conversation?: string | null) => `openfilm.canvas.board.${project}${conversation ? `:${conversation}` : ''}`;
 const lastBoard = (project: string, conversation?: string | null) => { try { return localStorage.getItem(boardKey(project, conversation)) ?? MAIN_BOARD; } catch { return MAIN_BOARD; } };
 const keepLastBoard = (project: string, board: string, conversation?: string | null) => { try { localStorage.setItem(boardKey(project, conversation), board); } catch { /* not kept */ } };
+/** The template a project just made begins with (Studio's lib/workbench-start startOn), told once; null: none. */
+const takeFirstTemplate = (project: string) => {
+  const key = `openfilm.canvas-first:${project}`;
+  try { const template = localStorage.getItem(key); if (template) localStorage.removeItem(key); return template; } catch { return null; }
+};
+const hasFirstTemplate = (project: string) => { try { return localStorage.getItem(`openfilm.canvas-first:${project}`) !== null; } catch { return false; } };
 /** a group's room around what is in it, and above it for its name */
 const GROUP_PAD = 32;
 const GROUP_HEAD = 40;
@@ -905,6 +911,8 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
       return startRun(projectId, folder, id, { verb: 'cutout', args: { src: picture.path, out: makeName(node as MakingNode) } }, {}, inputsKey(node, inputs),
         { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') }, boardId);
     }
+    const issue = modelIssue(providers, node.make, node.via, node.model);
+    if (issue) { onNotice(t(modelIssueHint(issue))); return Promise.resolve(false); }
     const choice = choiceOf(providers, node.make, node.via, node.model);
     const spec = choice?.spec;
     /* widened: the picture wired in, placed in the shape it is made at as the mask's name says, sent with the mask;
@@ -1013,17 +1021,26 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
 
   /* ── templates: the person's own, and OpenFilm's ── */
   const [ownTemplates, setOwnTemplates] = React.useState<CanvasTemplate[]>([]);
+  /** a board begun from a template, which is not on it yet: not shown empty in between */
+  const [beginning, setBeginning] = React.useState(() => hasFirstTemplate(projectId));
   const loadTemplates = () => { void canvasApi.canvasTemplates().then(setOwnTemplates, () => {}); };
   React.useEffect(loadTemplates, []);
-  const builtIns = React.useMemo(() => builtInTemplates((key) => t(`plugin.canvas.canvas.templates.${key}`)), [t]);
+  const builtIns = React.useMemo(() => builtInTemplates((key) => t(`plugin.canvas.canvas.templates.${key}`), (key) => t(`plugin.canvas.canvas.${key}`)), [t]);
   const templates = React.useMemo(() => [...ownTemplates, ...builtIns], [ownTemplates, builtIns]);
-  /** a template laid down with its corner at `at`: every node new */
-  const layTemplate = async (template: CanvasTemplate, at: { x: number; y: number }) => {
+  const showLaid = (laid: CanvasDoc) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    void flow.fitView({ nodes: laid.nodes.filter((n) => !n.parent).map((n) => ({ id: n.id })), padding: 0.08, maxZoom: 1 });
+  }));
+  /** a template laid down with its corner at `at`: every node new; `write`: its first empty words opened to write in. A
+      finished one comes with its files, and is shown whole */
+  const layTemplate = async (template: CanvasTemplate, at: { x: number; y: number }, write = true) => {
     try {
-      const doc = template.builtIn ? builtIns.find((b) => b.id === template.id)!.doc : readCanvasDoc(await canvasApi.useCanvasTemplate(projectId, template.id));
+      const ours = template.builtIn ? builtIns.find((b) => b.id === template.id)!.doc : null;
+      const doc = ours && template.made ? notedAsMade(readCanvasDoc(await canvasApi.samplesInto(projectId, ours)))
+        : ours ?? readCanvasDoc(await canvasApi.useCanvasTemplate(projectId, template.id));
       const laid = copyOf(doc, new Set(doc.nodes.filter((n) => !n.parent).map((n) => n.id)), at);
       /* nothing picked: the first words left to write are open to write in */
       add(laid, false);
+      if (template.made || !write) { showLaid(laid); return; }
       const first = laid.nodes.filter((n) => n.group == null && !n.make && !n.cut && n.path == null && !n.text?.trim()).sort((a, b) => a.y - b.y || a.x - b.x)[0];
       if (first) setEditing(first.id);
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
@@ -1910,6 +1927,14 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     }));
   }, [insert, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* a project begun from a template (Chat's home): laid on its board as that is first seen, all of it in view */
+  React.useEffect(() => {
+    if (!shown || !ready || !fitted) return;
+    const id = board.readOnly || now.current.nodes.length ? null : takeFirstTemplate(projectId), template = id && templates.find((one) => one.id === id);
+    if (template) void layTemplate(template, { x: 0, y: 0 }, false).then(() => setBeginning(false));
+    else setBeginning(false);
+  }, [shown, ready, fitted, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ── keys: the board's own, and the page's while nothing else has them (a menu closed, a node drawn again): the
      board covers the edit, so Studio's ⌘Z, Space and the rest are not to act on a film out of sight ── */
   const onKeyDown = (event: KeyboardEvent) => {
@@ -2015,6 +2040,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     const path = node.type === 'file' || node.type === 'make' ? (node.data as { path?: string }).path : undefined;
     const file = path ? board.fileOf(path) : null;
     const running = node.type === 'make' && board.run(node.id);
+    const issue = node.type === 'make' && node.data.preset !== 'cutout' ? modelIssue(providers, node.data.make, node.data.via, node.data.model) : null;
     const saveLabel = t('plugin.canvas.canvas.actions.saveLibrary');
     const saveEntry: ContextMenuEntry[] = !file ? [] : placesError ? [{
       id: 'save', label: saveLabel, icon: <BookmarkPlus size={15} />,
@@ -2038,7 +2064,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
       ...(node.type === 'make' ? [running
         ? { id: 'stop', label: t('plugin.canvas.canvas.make.stop'), icon: <Square size={15} />, onSelect: () => board.stop(node.id) }
         : { id: 'make', label: node.data.versions?.length ? t('plugin.canvas.canvas.make.again') : t('plugin.canvas.canvas.make.run'), icon: <Sparkles size={15} />, shortcut: `${MOD}↵`,
-          disabled: !board.choices(node.data.make).length, hint: t('plugin.canvas.canvas.make.noService'), onSelect: () => { void makeNow(node.id); } }] : []),
+          disabled: Boolean(issue), hint: issue ? t(modelIssueHint(issue)) : undefined, onSelect: () => { void makeNow(node.id); } }] : []),
       ...(node.type === 'cut' ? [{ id: 'send', label: t('plugin.canvas.canvas.cut.send'), icon: <Clapperboard size={15} />, onSelect: () => board.sendToFilm(node.id) }] : []),
       ...(file && file.kind !== 'other' ? [{ id: 'film', label: t('plugin.canvas.canvas.addToFilm'), icon: <Clapperboard size={15} />, onSelect: () => onAddToFilm(file) }] : []),
       ...(file && !board.readOnly && (file.kind === 'image' || file.kind === 'video' || file.kind === 'audio') ? [{ id: 'replace', label: t(`plugin.canvas.canvas.actions.replace.${file.kind}`), icon: <Replace size={15} />, onSelect: () => board.upload(node.id, 'replace') }] : []),
@@ -2413,7 +2439,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
             style={{ left: cutAt.x, top: cutAt.y }}><Scissors size={15} /></button>
         ) : null}
         {viewed ? <Viewer file={viewed} sources={sources} onClose={() => setViewing(null)} /> : null}
-        {!fitted ? <CanvasLoading /> : null}
+        {!fitted || beginning ? <CanvasLoading /> : null}
         <input ref={pickerRef} type="file" multiple hidden />
       </div>
     </BoardContext.Provider>

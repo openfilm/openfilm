@@ -18,7 +18,6 @@ import { projectMarks } from '../../src/project-folder.mjs';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
 import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
 import { SKILL_FILE, holdsSkills } from '../../src/skills.mjs';
-import { repositoryNetwork } from './repository-network.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { downloadFiles, listFiles, resolveCommit } from './fetch-github.mjs';
 import { errorText } from './http.mjs';
@@ -121,27 +120,18 @@ export function splitTree(tree, refs, blob) {
  * Run git, never through a shell, without asking anything in a terminal; `onLine` hears its progress (git writes it
  * on stderr, each step ending in \r); `input` is written to its stdin. Resolves to stdout; a failure rejects with what
  * git said.
- * @param {string[]} args @param {{ cloneUrl?: string, cwd?: string, signal?: AbortSignal, onLine?: (line: string) => void, input?: string }} [options]
+ * @param {string[]} args @param {{ cwd?: string, signal?: AbortSignal, onLine?: (line: string) => void, input?: string }} [options]
  * @returns {Promise<string>}
  */
-function git(args, { cloneUrl, cwd, signal, onLine, input } = {}) {
+function git(args, { cwd, signal, onLine, input } = {}) {
   return new Promise((done, fail) => {
     /* stopped before it began: git never runs */
     if (signal?.aborted) { fail(new Error('stopped')); return; }
-    const network = repositoryNetwork();
-    const proxy = network?.gitProxy;
-    // A URL-specific Git setting wins over a generic -c http.proxy, even when
-    // the latter is empty for Direct. Scope the override to this invocation.
-    const config = proxy === undefined ? [] : ['-c', `http.proxy=${proxy}`];
-    if (proxy !== undefined && cloneUrl) {
-      const url = cloneUrl.replace(/\/$/, '');
-      config.push('-c', `http.${url}.proxy=${proxy}`, '-c', `http.${url}/.proxy=${proxy}`, '-c', `remote.origin.proxy=${proxy}`);
-    }
-    const child = spawn('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never', ...config, ...args], {
+    const child = spawn('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never', ...args], {
       cwd,
       windowsHide: true,
       /* Only Git's child process uses English: its progress messages are parsed below. */
-      env: { ...process.env, ...network?.gitEnv, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_PROGRESS_DELAY: '0', LC_ALL: 'C' },
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_PROGRESS_DELAY: '0', LC_ALL: 'C' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     child.stdin.on('error', () => {}).end(input ?? '');
@@ -192,7 +182,7 @@ function explain(e, where) {
 
 /** The branch and tag names of a repository. @param {string} cloneUrl @param {AbortSignal} [signal] */
 export async function remoteRefs(cloneUrl, signal) {
-  const out = await git(['ls-remote', '--heads', '--tags', '--', cloneUrl], { cloneUrl, signal });
+  const out = await git(['ls-remote', '--heads', '--tags', '--', cloneUrl], { signal });
   const refs = new Set();
   for (const line of out.split('\n')) {
     const m = /\trefs\/(?:heads|tags)\/(.+?)(\^\{\})?$/.exec(line);
@@ -230,22 +220,22 @@ export async function cloneInto({ cloneUrl, ref, folder, dir, signal, onLine }) 
   if (ref != null && (!/^[^\u0000- ~^:?*[\\]+$/.test(ref) || ref.startsWith('-') || ref.includes('..'))) throw new FetchError('That branch’s name cannot be fetched.', 400, 'ref');
   const branch = ref ? [`--branch=${ref}`] : [];
   if (!folder.length) {
-    await git(['clone', '--depth=1', '--single-branch', '--no-tags', '--progress', ...branch, '--', cloneUrl, dir], { cloneUrl, signal, onLine });
+    await git(['clone', '--depth=1', '--single-branch', '--no-tags', '--progress', ...branch, '--', cloneUrl, dir], { signal, onLine });
     return;
   }
-  await git(['clone', '--depth=1', '--single-branch', '--no-tags', '--filter=blob:none', '--no-checkout', ...branch, '--', cloneUrl, dir], { cloneUrl, signal });
+  await git(['clone', '--depth=1', '--single-branch', '--no-tags', '--filter=blob:none', '--no-checkout', ...branch, '--', cloneUrl, dir], { signal });
   /* the folder's files, asked for by name: read-tree would fetch them too, but says nothing about how far it got */
-  const listed = await git(['ls-tree', '-r', '-z', 'HEAD', '--', folder.join('/')], { cloneUrl, cwd: dir, signal });
+  const listed = await git(['ls-tree', '-r', '-z', 'HEAD', '--', folder.join('/')], { cwd: dir, signal });
   const blobs = listed.split('\0').map((entry) => /^\d+ blob ([0-9a-f]+)\t/.exec(entry)?.[1]).filter(Boolean);
   if (blobs.length) {
-    await git(['-c', 'fetch.negotiationAlgorithm=noop', 'fetch', '--progress', '--no-tags', '--no-write-fetch-head', '--recurse-submodules=no', '--stdin', 'origin'], { cloneUrl, cwd: dir, signal, onLine, input: `${blobs.join('\n')}\n` });
+    await git(['-c', 'fetch.negotiationAlgorithm=noop', 'fetch', '--progress', '--no-tags', '--no-write-fetch-head', '--recurse-submodules=no', '--stdin', 'origin'], { cwd: dir, signal, onLine, input: `${blobs.join('\n')}\n` });
   }
   /* only the folder: a sparse checkout whose one pattern is the folder (anchored, so a same-named folder deeper down is
      not taken too); read-tree then writes just its files */
   await git(['config', 'core.sparseCheckout', 'true'], { cwd: dir, signal });
   await mkdir(join(dir, '.git', 'info'), { recursive: true });
   await writeFile(join(dir, '.git', 'info', 'sparse-checkout'), `/${folder.join('/')}/\n`);
-  await git(['read-tree', '-mu', 'HEAD'], { cloneUrl, cwd: dir, signal, onLine });
+  await git(['read-tree', '-mu', 'HEAD'], { cwd: dir, signal, onLine });
 }
 
 /**

@@ -3428,6 +3428,20 @@ test('the API: where exports go and what can be made here; several at once; open
     const one = await (await api(`/plugins/film/projects/${project.id}/exports`, { method: 'POST', body: { kind: 'audio' } })).json();
     assert.equal(one.export.kind, 'audio');
     for (const action of ['open', 'reveal']) assert.equal((await api(`/plugins/film/projects/${project.id}/exports/${one.export.id}/${action}`, { method: 'POST', body: {} })).status, 404);
+    /* each of the project's timelines tells what the others export, not its own */
+    const film = filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] });
+    for (const name of ['Second', 'Third']) {
+      mkdirSync(join(project.path, 'timelines', name), { recursive: true });
+      writeFileSync(join(project.path, 'timelines', name, 'film.html'), film);
+    }
+    const { timelines } = await (await api(`/plugins/film/projects/${project.id}/timelines`)).json();
+    const [second, third] = ['Second', 'Third'].map((name) => timelines.find((x) => x.folder === `timelines/${name}`).id);
+    const { export: theirs } = await (await api(`/plugins/film/projects/${second}/exports`, { method: 'POST', body: { kind: 'audio' } })).json();
+    const others = async (id) => (await (await api(`/plugins/film/projects/${id}/exports?view=timelines`)).json()).exports.map((job) => [job.project, job.id]);
+    assert.deepEqual(await others(project.id), [[second, theirs.id]]);
+    const ours = [one.export.id, queued.exports[0].id].map((id) => [project.id, id]);
+    assert.deepEqual(await others(second), ours);
+    assert.deepEqual(await others(third), [...ours, [second, theirs.id]]);
   } finally {
     await studio.close();
   }

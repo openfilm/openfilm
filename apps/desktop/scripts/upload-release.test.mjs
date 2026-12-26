@@ -81,3 +81,15 @@ test('uploaded once, feeds and release.json last; the same bytes kept, other byt
   await uploadRelease(releaseFolder('0.4.3'), '0.4.3', dry, { log: quiet, dryRun: true });
   assert.equal(dry.objects.size, 0);
 });
+
+test('Linux comes later: the rest goes up without it, and the whole folder again adds it', async () => {
+  const bucket = memoryBucket();
+  const quiet = () => {};
+  const none = { 'latest-linux-x64.yml': null, 'OpenFilm-x64.AppImage': null, 'OpenFilm-x64.deb': null };
+  await assert.rejects(uploadRelease(releaseFolder('0.4.2', none), '0.4.2', bucket, { log: quiet }), /no latest-linux-x64\.yml/);
+  await assert.rejects(uploadRelease(releaseFolder('0.4.2', { ...none, 'latest-mac-arm64.yml': null }), '0.4.2', bucket, { log: quiet, later: ['linux-x64'] }), /no latest-mac-arm64\.yml/);
+  assert.equal((await uploadRelease(releaseFolder('0.4.2', none), '0.4.2', bucket, { log: quiet, later: ['linux-x64'] })).uploaded.length, 6);
+  const whole = await uploadRelease(releaseFolder('0.4.2'), '0.4.2', bucket, { log: quiet });
+  assert.deepEqual(whole.uploaded.sort(), ['OpenFilm-x64.AppImage', 'OpenFilm-x64.deb', 'latest-linux-x64.yml']);
+  assert.equal(JSON.parse(bucket.objects.get('desktop/0.4.2/release.json').bytes).files.length, 9);
+});

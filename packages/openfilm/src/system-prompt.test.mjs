@@ -81,7 +81,7 @@ test("`openfilm --help` in the app leaves out what is never run there, opening S
   }
   for (const text of [app, terminal]) {
     /* each plugin's actions under its name, from the manifests */
-    assert.match(text, /^ {2}openfilm film <action> … +look, render, track$/m);
+    assert.match(text, /^ {2}openfilm film <action> … +look, render, track, captions$/m);
     assert.match(text, /^ {2}openfilm media <action> … +get$/m);
     assert.match(text, /^ {2}openfilm <plugin> <action> --help /m);
     assert.ok(!/openfilm (look|render|get)\b|transition/.test(text), 'no old words (they are gone), no transitions');

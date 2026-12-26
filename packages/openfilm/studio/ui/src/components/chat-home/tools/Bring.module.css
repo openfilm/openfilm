@@ -1,0 +1,66 @@
+/* bringing a tool in, having one made, and recording oneself, each a page of the window of all the tools (Bring, Create,
+   Record). The colours are the window's */
+.ways { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 10px; }
+.ways > button { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-content: start; align-items: center; column-gap: 10px; padding: 13px 14px 12px; border-radius: 13px; background: var(--ground); text-align: left; }
+.ways > button:hover { background: var(--over); }
+.ways > button[aria-selected='true'] { background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
+.ways svg { width: 19px; height: 19px; color: var(--soft); }
+.ways > [aria-selected='true'] svg { color: var(--text); }
+.ways b { font-size: 13.5px; font-weight: 500; }
+.ways small { grid-column: 2; color: var(--soft); font-size: 12px; line-height: 18px; }
+
+.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 268px; margin-top: 14px; border: 1.5px dashed color-mix(in srgb, var(--text) 18%, transparent); border-radius: 16px; }
+.drop[data-over] { border-color: color-mix(in srgb, var(--text) 45%, transparent); background: var(--ground); }
+.drop > svg { width: 30px; height: 30px; margin-bottom: 12px; color: var(--soft); }
+.drop > b { font-size: 14px; line-height: 22px; font-weight: 500; }
+.drop > small { color: var(--soft); font-size: 12px; }
+.drop > div { display: flex; gap: 8px; margin-top: 18px; }
+
+.form { display: grid; gap: 16px; margin-top: 22px; }
+.form > label > span { display: block; font-size: 13px; font-weight: 500; }
+.form > label > small { display: block; margin-top: 7px; color: var(--soft); font-size: 12px; line-height: 18px; }
+.form > label > input { height: 42px; margin-top: 7px; }
+.form > button { justify-self: end; }
+
+.read { margin-top: 14px; padding: 20px 22px; border-radius: 16px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); }
+.read > h4 { margin: 0 0 14px; font-size: 14px; font-weight: 600; }
+.read > div + div { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.read b { font-size: 13.5px; font-weight: 500; }
+.read p { margin: 2px 0 0; color: var(--soft); }
+.read small { display: block; margin-top: 4px; color: var(--warn); font-size: 12px; line-height: 18px; }
+.read > footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+.others { margin: 12px -12px 0; }
+.others > div { display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 0 12px; border-radius: 13px; }
+.others > div:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.others span { flex: 1; min-width: 0; }
+.others :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.others b { font-size: 13.5px; font-weight: 500; }
+.others small { color: var(--soft); font-size: 12px; line-height: 18px; }
+.others em { flex: none; color: var(--faint); font-size: 12px; font-style: normal; }
+.none { display: grid; place-items: center; min-height: 200px; margin: 0; color: var(--soft); text-align: center; }
+
+/* ── one made by saying what it is to do ── */
+.kinds { display: flex; gap: 4px; margin-bottom: 18px; }
+.kinds > button { height: 30px; padding: 0 14px; border-radius: 15px; color: var(--soft); }
+.kinds > button:hover { color: var(--text); }
+.kinds > button[aria-selected='true'] { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); font-weight: 500; }
+.say { display: block; box-sizing: border-box; width: 100%; height: 148px; margin-top: 14px; padding: 14px 16px; border: 0; border-radius: 14px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); color: var(--text); font-size: 14px; line-height: 22px; outline: 0; resize: none; }
+.say:focus { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.say::placeholder { color: var(--faint); }
+.tries { display: grid; gap: 6px; margin-top: 12px; }
+.tries > button { min-height: 36px; padding: 7px 14px; border-radius: 10px; color: var(--soft); text-align: left; }
+.tries > button:hover { background: var(--over); color: var(--text); }
+.go { display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin-top: 18px; }
+.go > small { flex: 1; color: var(--soft); font-size: 12px; line-height: 18px; }
+
+/* ── one's own voice, as it is ── */
+.record { display: flex; flex-direction: column; align-items: center; padding: 74px 0 0; text-align: center; }
+.record > button:first-child { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; background: var(--primary); color: var(--on-primary); transition: scale .12s; }
+.record > button:first-child:not(:disabled):active { scale: .96; }
+.record > button:first-child:disabled { opacity: .5; }
+.record > button:first-child > svg { width: 30px; height: 30px; }
+.record > b { margin-top: 22px; font-size: 17px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.record > p { max-width: 380px; margin: 4px 0 0; color: var(--soft); }
+.record > audio { width: 100%; max-width: 420px; height: 40px; }
+.record > div { display: flex; gap: 8px; margin-top: 22px; }

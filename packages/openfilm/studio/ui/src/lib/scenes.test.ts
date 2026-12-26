@@ -123,15 +123,12 @@ test('a kind is told by what one starts with', () => {
   assert.equal(templateScene({ cid: 'template/beat-cut', name: { en: 'Beat cut' } }).needs, 'pictures');
 });
 
-test('no kind and no topic is bare, whoever reads and whatever the day', () => {
-  for (const day of DAYS) for (const language of languages) {
-    const cards = cardsOn(day, language);
-    for (const kind of KINDS) {
-      if (kind === 'template') continue;
-      const topics: readonly string[] = TOPICS[kind];
-      for (const topic of topics) assert.ok(cards.some((scene) => scene.kind === kind && scene.topic === topic), `${kind}/${topic} in ${language} on ${day.toDateString()}`);
-    }
-  }
+test('only what has a skill of its own, or is one of the first to get it, is offered, whoever reads and whatever the day', () => {
+  const first = ['add-captions', 'clean-talk', 'follow-video', 'footage-to-film', 'make-shorter', 'package-talk', 'product-ad', 'translate-video'];
+  for (const day of DAYS) for (const language of languages) assert.deepEqual(cardsOn(day, language).map(({ id }) => id).sort(), first, `${language} on ${day.toDateString()}`);
+});
+
+test('every kind and every topic has its words', () => {
   assert.deepEqual(without(home, KINDS.flatMap((kind) => [`kind_${kind}`, `have_${kind}`, `brief_${kind}`, `about_${kind}`, `say_${kind}`])), []);
   assert.deepEqual(without(home, Object.values(TOPICS).flat().map((topic) => `topic_${topic}`).filter((name) => name !== 'topic_follow')), []);
 });
@@ -143,41 +140,11 @@ test('the days a card is for', () => {
   assert.equal(offered({ days: NEW_YEAR_DAYS }, on('2027-07-20')), true, 'it can be made all year, and is the season\'s in its days');
 });
 
-test('New Year cards follow the home season, with ordinary reviews and templates available all year', () => {
-  const template = templateScene({ cid: 'template/new-year', name: { en: 'New Year' } });
+test('what is for the New Year is the season\'s in its days, and there the rest of the year', () => {
   for (const date of ['2026-11-30', '2026-12-01', '2026-12-25', '2027-01-01', '2027-01-06', '2027-01-07']) {
-    const day = on(date);
-    const active = date >= '2026-12-01' && date <= '2027-01-06';
-    for (const scene of [sceneOf('my-year'), sceneOf('year-review'), template]) {
-      assert.ok(offered(scene, day), scene.id);
-      assert.equal(inSeason(scene, day), active, `${scene.id} on ${date}`);
-    }
-    for (const language of languages) {
-      const cards = cardsOn(day, language);
-      const wishes = cards.filter(({ id }) => id === 'new-year-wishes' || id === 'nengajo');
-      assert.deepEqual(wishes.map(({ id }) => id), active ? [language === 'ja' ? 'nengajo' : 'new-year-wishes'] : []);
-      assert.ok(!cards.some(({ id }) => id === 'spring-festival' || id === 'seollal'));
-    }
-  }
-  assert.ok(cardsOn(on('2027-01-10'), 'zh-CN').some(({ id }) => id === 'spring-festival'));
-});
-
-test('Christmas cards stay off Chat in every language, including their former holiday dates', () => {
-  const retired = ['christmas-card', 'santa-letter', 'santa-at-home', 'reyes-magos'];
-  for (const language of languages) for (const day of [on('2026-11-20'), on('2026-12-25'), ...DAYS]) {
-    assert.deepEqual(cardsOn(day, language).filter(({ id }) => retired.includes(id)), [], `${language} on ${day.toDateString()}`);
-  }
-});
-
-test('a place\'s own custom stands where everyone\'s would, for those who read its language', () => {
-  for (const scene of SCENES.filter((one) => one.instead)) {
-    const [language] = Object.keys(scene.words) as Language[];
-    const day = DAYS.find((one) => offered(scene, one));
-    assert.ok(day, `${scene.id} is never offered on a day looked at here`);
-    const theirs = cardsOn(day, language!).map(({ id }) => id);
-    assert.ok(theirs.includes(scene.id) && !theirs.includes(scene.instead!), scene.id);
-    const other = languages.find((one) => one !== language)!;
-    assert.ok(!cardsOn(day, other).some(({ id }) => id === scene.id), `${scene.id} in ${other}`);
+    const day = on(date), template = templateScene({ cid: 'template/new-year', name: { en: 'New Year' } });
+    assert.ok(offered(template, day));
+    assert.equal(inSeason(template, day), date >= '2026-12-01' && date <= '2027-01-06', date);
   }
 });
 
@@ -189,28 +156,17 @@ test('the popular are in the order they are wanted: by need, by how fast that gr
   assert.ok(wanted(card(60, 0, NEW_YEAR_DAYS), day) > wanted(card(80), day) && wanted(card(60, 0, NEW_YEAR_DAYS), july) < wanted(card(80), july), 'the season\'s goes first in its season alone');
   assert.deepEqual([whyWanted(card(60, 0.5, NEW_YEAR_DAYS), day), whyWanted(card(60, 0.5, NEW_YEAR_DAYS), july), whyWanted(card(90, 0.1), day)], ['season', 'rising', 'always']);
   assert.deepEqual(without(home, ['why_season', 'why_rising']), []);
-  for (const language of languages) {
-    const first = byWanted(cardsOn(day, language), day).slice(0, 12);
-    const seasonal = first.filter((scene) => inSeason(scene, day)).map(({ id }) => id);
-    assert.ok(seasonal.includes('my-year') && seasonal.includes(language === 'ja' ? 'nengajo' : 'new-year-wishes'), `${language}: ${seasonal}`);
-  }
-});
-
-test('among the popular is something to do whatever one starts with', () => {
-  for (const day of DAYS) for (const language of languages) {
-    const first = byWanted(cardsOn(day, language), day).slice(0, 12);
-    for (const kind of ['edit', 'effect', 'film', 'remake'] as const) assert.ok(first.some((scene) => scene.kind === kind), `${kind} in ${language} on ${day.toDateString()}: ${first.map(({ id }) => id)}`);
-  }
 });
 
 test('files brought with nothing said are shown cards that take them', () => {
   const brought: Record<Exclude<HeldAs, 'nothing'>, string[]> = { photo: ['a.jpg'], pictures: ['a.jpg', 'b.mp4'], footage: ['a.mp4'], sound: ['a.mp3'], file: ['a.pdf'] };
+  const takes: Record<keyof typeof brought, number> = { photo: 1, pictures: 0, footage: 5, sound: 0, file: 0 };
   for (const [as, names] of Object.entries(brought) as [keyof typeof brought, string[]][]) {
     const files = names.map((name) => ({ key: name, name, kind: heldKind(name), path: `/${name}`, file: null, url: null }));
     assert.equal(heldAs(files), as);
     for (const language of languages) {
       const cards = madeOf(cardsOn(DAYS[5]!, language), as, DAYS[5]!);
-      assert.ok(cards.length >= 2, `${as} in ${language}: ${cards.length}`);
+      assert.ok(cards.length >= takes[as], `${as} in ${language}: ${cards.length}`);
       for (const scene of cards) assert.equal(Object.values(placed(asksOf(scene), {}, files)).flat().length, files.length, `${scene.id} has no place for ${names}`);
     }
   }

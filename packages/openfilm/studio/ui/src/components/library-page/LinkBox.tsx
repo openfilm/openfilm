@@ -4,15 +4,15 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, Check, ChevronDown, File as FileIcon, Image as ImageIcon, Inbox, Link2, LoaderCircle, Music2, Play, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, File as FileIcon, Image as ImageIcon, Link2, LoaderCircle, Music2, Play, Sparkles, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
-import { LIKED } from '@/lib/library-kept';
-import { folderOf, refOf, useLibrarySpot } from '@/lib/library-kinds';
+import { folderOf, useLibrarySpot } from '@/lib/library-kinds';
 import { useLibraryPlaces } from '@/lib/library-places';
 import { typedLink } from '@/lib/web-links';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { useLanding } from './adds';
+import { LibraryIcon } from '../LibraryIcon';
 import { FolderMark } from './folder-menu';
 import { followVideo } from './follow';
 import { awayWord, folderName, useFolders } from './folders';
@@ -112,7 +112,7 @@ const large = ({ w, h }: FoundPicture): number => (w ? Math.min(w, h ?? w) : MOS
 
 function Pictures({ finds, more, into, main, onKeep }: Of & { finds: Finds; more: boolean }) {
   const t = useT();
-  const to = useInto(LIKED, into);
+  const to = useInto(into);
   const [least, setLeast] = React.useState(0);
   /* those that are not wanted; what is had already is not, until it is ticked */
   const [flipped, setFlipped] = React.useState<ReadonlySet<string>>(new Set());
@@ -149,7 +149,7 @@ function Pictures({ finds, more, into, main, onKeep }: Of & { finds: Finds; more
 
 function OneVideo({ finds, into, main, onKeep }: Of & { finds: Finds }) {
   const t = useT();
-  const to = useInto(LIKED, into);
+  const to = useInto(into);
   const video = finds.video!;
   const had = hadPath(finds.url);
   return <>
@@ -167,7 +167,7 @@ function OneVideo({ finds, into, main, onKeep }: Of & { finds: Finds }) {
 
 function OneFile({ file, into, main, onKeep }: Of & { file: FoundFile }) {
   const t = useT();
-  const to = useInto('', into);
+  const to = useInto(into);
   const [length, setLength] = React.useState(0);
   const had = hadPath(file.url);
   const about = [t(`libraryPage.kind_${({ picture: 'image', video: 'video', sound: 'audio', other: 'other' } as const)[file.media]}`), length ? clock(length) : '', file.size ? bytes(file.size) : ''].filter(Boolean).join(' · ');
@@ -190,18 +190,15 @@ function OneFile({ file, into, main, onKeep }: Of & { file: FoundFile }) {
 /* ── where it goes ── */
 
 interface To { into: Into; set: (path: string) => void }
-/**
- * The folder meant, else the one in front; a page's pictures and videos are to look at and learn from unless one says
- * otherwise (`usual`, 参考), a file is among one's files.
- */
-function useInto(usual: string, meant: string | undefined): To {
+/** The folder meant, else the one in front, else the library. */
+function useInto(meant: string | undefined): To {
   const t = useT();
   const { at, kind } = useLibrarySpot();
   const landing = useLanding(kind === 'files' ? at : '');
   const [picked, set] = React.useState('');
   const folders = useFolders();
-  const front = kind === 'files' && refOf(at) === null && folderOf(at) ? landing : '';
-  const path = picked || meant || front || usual || landing;
+  const front = kind === 'files' && folderOf(at) ? landing : '';
+  const path = picked || meant || front || landing;
   return { into: { path, name: folderName(path, folders, t) }, set };
 }
 
@@ -213,8 +210,7 @@ function Foot({ to, children }: { to: To | null; children: React.ReactNode }) {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
   const items = (): ContextMenuEntry[] => [
-    { id: 'ref', icon: <Bookmark size={14} />, label: t('libraryKinds.ref'), checked: to?.into.path === LIKED, onSelect: () => to?.set(LIKED) },
-    { id: 'loose', icon: <Inbox size={14} />, label: t('libraryKinds.loose'), checked: to?.into.path === landing, onSelect: () => to?.set(landing) },
+    { id: 'files', icon: <LibraryIcon size={14} />, label: t('libraryKinds.files'), checked: to?.into.path === landing, onSelect: () => to?.set(landing) },
     ...(top.some(({ path, own }) => path !== landing && !awayWord(own ?? {})) ? [{ id: 'line', separator: true as const }] : []),
     ...top.filter(({ path, own }) => path !== landing && !awayWord(own ?? {})).map(({ path, name }) => ({ id: path, icon: <FolderMark color={colors[path]} size={14} />, label: name, checked: to?.into.path === path, onSelect: () => to?.set(path) })),
   ];

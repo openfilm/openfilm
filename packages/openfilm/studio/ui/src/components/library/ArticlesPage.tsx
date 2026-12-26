@@ -1,39 +1,25 @@
-/**
- * The Community's posts, set out as a timeline (library/ArticlePage reads one): one column with a line each side,
- * For you (hot) and Following (the people one follows, newest first) as its tabs, a box to write in that posts where it
- * is (words and a picture; Write article opens the editor), then the posts, each person first: their picture, name,
- * handle and when, the post (a post its title and words, with its film or picture; an article as an article card, its
- * cover, title and two lines), and reply, like, save and share under it. No boards or topics anywhere (River,
- * 2026-12-05: one more kind of thing to read through): a post's board is kept with it but never shown nor
- * chosen. Beside the column: a search of the posts, the Community highlights (the first picks, with the way to all of
- * them on their own page, never in time order, so new posts do not wash them away), people to follow, the rules, and
- * where to chat. The feed itself shows no picks of its own: a pick carries its mark where it is. Also the card the Community's first page shows a post by, and the row a maker's page lists them in. Every post is
- * read from the Community, OpenFilm's own as anyone's.
- */
+/** The article directory, reading recommendations, and shared cards for article and creator pages. */
 import * as React from 'react';
-import { ArrowUpRight, Bookmark, ChartNoAxesColumn, ChevronDown, ChevronLeft, Copy, Ellipsis, Flag, Heart, ImagePlus, LayoutGrid, Link2, Loader2, PenLine, Play, RefreshCw, Smile, Star, UserRound, X } from 'lucide-react';
+import { ArrowUpRight, Bookmark, ChartNoAxesColumn, ChevronDown, ChevronLeft, Copy, Ellipsis, Flag, Heart, LayoutGrid, Link2, PenLine, Play, RefreshCw, Star } from 'lucide-react';
 import { PostAct, PostShare } from './PostActs';
 import { ReplyIcon } from '../ReplyIcon';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName, useLibraryIndex } from '@/lib/library';
 import { commentsApi, exampleEntry, packEntry, setLiked, setSaved, skillEntry, useSocial } from '@/lib/community-social';
 import { authorOf, seenExamples, seenSkills } from '@/lib/project-sources';
-import { useIsMine, useMyName, useOwnProfileSeen, usePublicMaker } from '@/lib/community-profiles';
+import { useIsMine, useMyName, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { ReportDialog } from './ReportDialog';
 import { StoreTools } from '../CommunityFrame';
 import { workScore } from '@/lib/community-search';
 import { StoreSearch } from './StoreSearch';
 import { askPublishKind, shareApi } from '@/lib/community-share';
-import { ensureOwnProfile } from '@/lib/community-start';
-import { useOpenFilmAccount } from '@/lib/providers';
-import { articleSlug, docToMarkdown, type DocBlock } from '@/lib/article-doc';
 import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
 import { studioHost } from '@/lib/host';
 import { communityChannels, CREATOR_HANDLE } from '@/lib/product-links';
 import { workUrl } from '@/lib/work-links';
 import {
-  PICK_POINTS, PICKS_SUB, POST_MOST, articleAbout, articleEntry, articleSub, articleTitle, hasPicture, postKind, postMedia, postPlainWords, postPoints, postsInOrder, postsPicked, postWeight, refreshArticles, tutorialsApi, useArticles, usePins,
+  PICK_POINTS, PICKS_SUB, isListedArticle, articleAbout, articleEntry, articleSub, articleTitle, hasPicture, postKind, postMedia, postPlainWords, postPoints, postsInOrder, postsPicked, tutorialsApi, useArticles, usePins,
   type CommunityTutorial,
 } from '@/lib/community-tutorials';
 import { drawPeople, pastHead, useNearEnd, usePostPages } from '@/lib/community-feed';
@@ -46,13 +32,10 @@ import { ago, useSocialSaid } from './CommunitySocial';
 import { ContextMenu } from '../ContextMenu';
 import { SocialLogo } from '../SocialLogo';
 import { Toast, useToast } from '../Toast';
-import { useSaid, useSharing } from './CommunityShare';
 import { CardPicture } from './CardPicture';
 import { ARTICLE_ICON } from '../feature-kinds';
 import { useCoverShape } from '@/lib/cover-shape';
 import { useReply } from './ReplyDialog';
-import { EmojiPanel } from './CommentBox';
-import { rememberEmoji } from '@/lib/emoji';
 import styles from './ArticlesPage.module.css';
 
 const open = (a: CommunityTutorial) => showPluginsLine('tutorials', articleSub(a));
@@ -517,155 +500,6 @@ export function PostColumn({ articles, say }: { articles: readonly CommunityTuto
   );
 }
 
-/**
- * What was written in the box over the feed as a post: its first line its title (the Community's posts each have one,
- * 80 characters at most), the rest what it says; a first line longer than a title, its first sentence when that is short
- * enough, else its first words cut at a word with … (the post then says its words in full, FeedPost shows them once).
- */
-export function splitPost(text: string): { title: string; body: string } {
-  const lines = text.trim().split('\n');
-  const first = (lines[0] ?? '').trim();
-  const after = lines.slice(1).join('\n').trim();
-  if (first.length <= 80) return { title: first, body: after };
-  const ends = [...first.slice(0, 80).matchAll(/[。！？!?.](?=\s|$|[^.\d])/gu)].map((m) => m.index ?? -1).filter((i) => i >= 8);
-  const end = ends.length ? ends[ends.length - 1]! : -1;
-  if (end >= 0) return { title: first.slice(0, end + 1).trim(), body: [first.slice(end + 1).trim(), after].filter(Boolean).join('\n') };
-  const cut = first.slice(0, 79);
-  const at = cut.lastIndexOf(' ');
-  return { title: `${(at > 40 ? cut.slice(0, at) : cut).trimEnd()}…`, body: [first, after].filter(Boolean).join('\n') };
-}
-
-/** A post's words as the article editor's blocks: a paragraph a line, the empty lines between them left out. */
-function paragraphsOf(words: string): DocBlock[] {
-  return words.split('\n').map((line) => line.trim()).filter(Boolean)
-    .map((line) => ({ type: 'paragraph', props: {}, content: [{ type: 'text', text: line, styles: {} }], children: [] }));
-}
-
-/**
- * How much of a post's room is taken, a ring at the foot of its box, filling as it is written; with 20 or
- * fewer left, larger, the number left in it, amber; at the end and past it, red, how far past; ten past, the number alone.
- * Pointing at it says the limit (POST_MOST, and that longer is an article).
- */
-function PostRoom({ used }: { used: number }) {
-  const t = useT();
-  const left = POST_MOST - used;
-  const near = left <= 20;
-  const size = near ? 30 : 22, r = near ? 12.5 : 9, around = 2 * Math.PI * r;
-  const tone = left < 0 ? 'over' : near ? 'near' : 'room';
-  const said = left < 0 ? t('articles.postOver').replace('{n}', String(-left)) : t('articles.postLeft').replace('{n}', String(left));
-  return (
-    <span className={styles.room} data-tone={tone} title={t('articles.postLimit')} role="status" aria-label={said} data-posts-room={left}>
-      {left >= -9 ? (
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
-          <circle cx={size / 2} cy={size / 2} r={r} className={styles.roomTrack} />
-          <circle cx={size / 2} cy={size / 2} r={r} className={styles.roomFill}
-            strokeDasharray={around} strokeDashoffset={around * (1 - Math.min(1, used / POST_MOST))} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
-        </svg>
-      ) : null}
-      {near ? <b aria-hidden>{left}</b> : null}
-    </span>
-  );
-}
-
-/**
- * The box at the top of the feed: a post is written and posted here, where it is read (River, 2026-12-05: 帖子
- * 直接在发帖框里写); its picture (one) and 发帖, no topic to choose (it goes out under the board every post
- * had before boards were let go, discussion); emoji; as long as a post may be (POST_MOST, its ring filling at the
- * box's foot, PostRoom), past it not posted. An article (文章) is written on its own page: 写文章 opens the editor.
- * Posting says first that the post is the person's to share (the line under the box, CC0, as the Community's posts are
- * by default); the box keeps what was written until it is posted, and says why when it is not.
- */
-function Composer({ say }: { say: (text: string, error?: boolean) => void }) {
-  const t = useT();
-  const language = useLanguage();
-  const own = useOwnProfileSeen()?.profile ?? null;
-  const { own: account } = useOpenFilmAccount();
-  const sharing = useSharing(useSaid());
-  const [text, setText] = React.useState('');
-  const [picture, setPicture] = React.useState<string | null>(null);
-  const [pictureBusy, setPictureBusy] = React.useState(false);
-  const [emojiAt, setEmojiAt] = React.useState<DOMRect | null>(null);
-  const area = React.useRef<HTMLTextAreaElement>(null);
-  const file = React.useRef<HTMLInputElement>(null);
-  React.useLayoutEffect(() => { const el = area.current; if (el) { el.style.height = '0px'; el.style.height = `${el.scrollHeight}px`; } }, [text]);
-  const posting = sharing.busy;
-  /* how much of a post's room it takes (POST_MOST): past it, it is not posted */
-  const used = postWeight(text.trim());
-  const over = used > POST_MOST;
-  const ready = text.trim().length > 0 && !over && !pictureBusy && !posting;
-  /* an emoji put where the caret is, the caret after it */
-  const put = (words: string) => {
-    const el = area.current;
-    const from = el?.selectionStart ?? text.length, to = el?.selectionEnd ?? text.length;
-    setText(text.slice(0, from) + words + text.slice(to));
-    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(from + words.length, from + words.length); });
-  };
-  const addPicture = (f: File) => {
-    setPictureBusy(true);
-    void tutorialsApi.keepPicture(f).then((kept) => setPicture(kept.id), () => say(t('articleEditor.uploadFailed'), true)).finally(() => setPictureBusy(false));
-  };
-  const post = () => {
-    if (!ready) return;
-    if (!requireAccount('publish', post)) return;
-    const { title, body } = splitPost(text);
-    const blocks = paragraphsOf(body);
-    const send = async () => {
-      await ensureOwnProfile(account?.profile);
-      return tutorialsApi.share({
-        language, agreed: true, name: articleSlug(title), title, about: '', body: docToMarkdown(blocks), type: 'discussion', tags: [], license: 'CC0-1.0',
-        ...(picture ? { cover: picture } : {}), pictures: [], ...(blocks.length ? { doc: { v: 1, blocks } } : {}),
-      });
-    };
-    sharing.start(send(), () => {
-      setText(''); setPicture(null);
-      /* listed at once wherever posts show */
-      refreshArticles();
-      say(t('articles.posted'));
-    });
-  };
-  const written = text.trim().length > 0 || picture !== null;
-  return (
-    <section className={styles.composer} aria-label={t('articles.write')} data-posts-composer="" data-written={written || undefined}>
-      {own ? <MakerPicture name={own.name} size={40} avatar={own.avatar ?? null} fallback={<MakerMark name={own.name} size={40} />} />
-        : <span className={styles.composerNobody} aria-hidden><UserRound size={20} /></span>}
-      <div className={styles.composerMain}>
-        <textarea ref={area} rows={1} className={styles.composerField} value={text} maxLength={5000} disabled={posting} data-posts-text=""
-          placeholder={t('articles.composer')} aria-label={t('articles.write')}
-          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post(); } }} />
-        {picture ? (
-          <span className={styles.composerPicture} data-posts-picture-kept="">
-            <img src={tutorialsApi.pictureUrl(picture)} alt="" />
-            {posting ? null : <button type="button" onClick={() => setPicture(null)} aria-label={t('postComments.removePicture')} title={t('postComments.removePicture')}><X size={16} aria-hidden /></button>}
-          </span>
-        ) : null}
-        <div className={styles.composerTools}>
-          <button type="button" className={styles.composerTool} onClick={() => file.current?.click()} disabled={pictureBusy || posting || picture !== null}
-            aria-label={t('articles.addPicture')} title={t('articles.addPicture')} data-posts-add-picture="">
-            {pictureBusy ? <Loader2 size={18} className={styles.spin} aria-hidden /> : <ImagePlus size={19} aria-hidden />}
-          </button>
-          <button type="button" className={styles.composerTool} aria-pressed={Boolean(emojiAt)} disabled={posting}
-            onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget.getBoundingClientRect())} aria-label={t('postComments.emoji')} title={t('postComments.emoji')} data-posts-emoji="">
-            <Smile size={19} aria-hidden />
-          </button>
-          <span className={styles.composerGap} />
-          {text.trim() ? <><PostRoom used={used} /><i className={styles.composerRule} aria-hidden /></> : null}
-          <button type="button" className={styles.composerArticle} onClick={() => write()} data-posts-write="">
-            <PenLine size={15} aria-hidden />{t('articles.writeArticle')}
-          </button>
-          <button type="button" className={styles.composerPost} onClick={post} disabled={!ready} data-posts-post="">
-            {posting ? <><Loader2 size={15} className={styles.spin} aria-hidden />{t('articles.posting')}</> : t('articles.write')}
-          </button>
-        </div>
-        {sharing.error ? <p className={styles.composerError} role="alert">{t('articles.postFailed')} {sharing.error}</p>
-          : over ? <p className={styles.composerError} role="status" data-posts-too-long="">{t('articles.postTooLong')}</p>
-          : written ? <p className={styles.composerAgree}>{t('articles.postAgree')}</p> : null}
-      </div>
-      {emojiAt ? <EmojiPanel anchor={emojiAt} onClose={() => setEmojiAt(null)} onPick={(e) => { rememberEmoji(e); put(e); }} /> : null}
-      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) addPicture(f); }} />
-    </section>
-  );
-}
-
 /* ------------------------------------------------------------------------------------------- beside the feed */
 
 /**
@@ -943,11 +777,7 @@ function useStickyRail(): React.RefObject<HTMLDivElement | null> {
   return ref;
 }
 
-/**
- * The Posts as a timeline (River, 2026-12-05): For you and Following its only head, the box to
- * write in, the posts, no boards or topics; beside them a search over the posts, the Community highlights, people to
- * follow, the rules and where to chat live. Narrow, with no room beside the column, the highlights are over the posts.
- */
+/** Browse articles, search the directory or switch to writers you follow. */
 function PostsFeed() {
   const t = useT();
   const social = useSocial();
@@ -956,7 +786,8 @@ function PostsFeed() {
   const picks = usePicked();
   const [feed, setFeedNow] = React.useState<Feed>(feedNow);
   const setFeed = (f: Feed) => { feedNow = f; setFeedNow(f); };
-  const [query, setQuery] = React.useState('');
+  const { fromHome } = usePluginsWindow();
+  const [query, setQuery] = React.useState(fromHome?.query ?? '');
   const language = useLanguage();
   /* whom the person follows: the 关注 tab's posts, and none of them in 推荐关注; read again as a tab is chosen */
   const following = useFollowing(feed);
@@ -966,31 +797,37 @@ function PostsFeed() {
   /* 推荐: hot, more than the Community's index carries a page at a time as the end comes near (lib/community-feed) */
   const paged = feed === 'forYou' && articles !== null && pastHead('posts');
   const pages = usePostPages(paged, 'hot', 'week', null);
-  const forYou = paged ? pages.posts ?? [] : postsInOrder(articles ?? [], 'hot', social.counts);
+  const forYou = paged ? pages.posts?.filter(isListedArticle) ?? [] : postsInOrder(articles ?? [], 'hot', social.counts);
   /* 关注: the posts of those followed, newest first */
   const followed = following.names ? postsInOrder((articles ?? []).filter((a) => following.names!.has(a.owner.toLowerCase())), 'new', social.counts) : [];
   /* Search the same public post metadata as Community search, plus the author's handle. */
   const asked = query.trim().toLowerCase();
   const found = (a: CommunityTutorial, term: string) => !term || workScore(term, a) >= 0 || a.owner.toLowerCase().includes(term);
   const list = (feed === 'forYou' ? forYou : followed).filter(a => found(a, asked));
-  const nearEnd = useNearEnd(pages.more, paged && !pages.done, list.length);
+  // A page can contain only old forum messages. Keep paging even when no new article was added.
+  const hasNext = paged && !pages.done;
+  const nearEnd = useNearEnd(pages.more, hasNext && !pages.failed, pages.posts?.length ?? 0);
   const waiting = articles === null || (paged && pages.posts === null) || (feed === 'following' && !following.signedOut && !following.names);
   return (
     <div className={styles.page} data-community-scroll="" data-community-articles="" data-posts-feed={feed}>
       <div className={styles.frame}>
         <main className={styles.feed}>
           <div className={styles.feedHead}>
-            <div className={styles.feedTabs} role="tablist" aria-label={t('articles.title')}>
-              {(['forYou', 'following'] as const).map((f) => (
-                <button key={f} type="button" role="tab" aria-selected={feed === f} className={styles.feedTab} onClick={() => setFeed(f)} data-posts-tab={f}>
-                  <span>{t(f === 'forYou' ? 'articles.feedForYou' : 'articles.feedFollowing')}</span>
-                </button>
-              ))}
+            <div className={styles.articleBar}>
+              <div className={styles.feedTabs} role="tablist" aria-label={t('articles.title')}>
+                {(['forYou', 'following'] as const).map((f) => (
+                  <button key={f} type="button" role="tab" aria-selected={feed === f} className={styles.feedTab} onClick={() => setFeed(f)} data-posts-tab={f}>
+                    <span>{t(f === 'forYou' ? 'articles.feedForYou' : 'articles.feedFollowing')}</span>
+                  </button>
+                ))}
+              </div>
+              <button type="button" className={styles.writeArticle} onClick={write} data-posts-write="">
+                <PenLine size={15} aria-hidden />{t('articles.writeArticle')}
+              </button>
             </div>
           </div>
           {/* narrow, with no room beside the column: the highlights over the posts */}
           {picks?.length ? <div className={styles.narrowOnly}><Highlights picks={picks} /></div> : null}
-          <Composer say={say} />
 
           {feed === 'following' && following.signedOut ? (
             <div className={styles.empty} data-posts-following="signed-out">
@@ -1001,23 +838,21 @@ function PostsFeed() {
             failed ? <div className={styles.empty}><p>{t('articles.failed')}</p><button type="button" onClick={retry}>{t('articles.retry')}</button></div>
               : following.failed && feed === 'following' ? <div className={styles.empty}><p>{t('articles.failed')}</p><button type="button" onClick={() => setFeed('forYou')}>{t('articles.feedForYou')}</button></div>
               : <div className={styles.empty} role="status" aria-busy="true">…</div>
-          ) : !list.length ? (
+          ) : !list.length && !hasNext ? (
             asked ? <div className={styles.empty} data-posts-search="none"><p>{t('articles.searchNone')}</p></div>
             : feed === 'following' ? (
               <div className={styles.empty} data-posts-following="none">
                 <p>{t(following.names?.size ? 'articles.followingEmpty' : 'articles.followingNone')}</p>
                 <button type="button" onClick={() => setFeed('forYou')}>{t('articles.feedForYou')}</button>
               </div>
-            ) : (
-              <div className={styles.empty}>
-                <p>{t('articles.empty')}</p>
-                <button type="button" onClick={() => write()}>{t('articles.write')}</button>
-              </div>
-            )
+            ) : <div className={styles.empty}><p>{t('articles.empty')}</p></div>
           ) : (
             <div className={styles.posts}>
               {list.map((a) => <FeedPost key={articleSub(a)} article={a} picked={picked.has(articleEntry(a))} say={say} />)}
-              {paged && !pages.done ? <div ref={nearEnd} className={styles.more} aria-busy="true" data-posts-more="" /> : null}
+              {pages.failed ? <div className={styles.empty} role="status">
+                <p>{t('articles.failed')}</p>
+                <button type="button" onClick={pages.more}>{t('articles.retry')}</button>
+              </div> : hasNext ? <div ref={nearEnd} className={styles.more} aria-busy="true" data-posts-more="" /> : null}
             </div>
           )}
         </main>

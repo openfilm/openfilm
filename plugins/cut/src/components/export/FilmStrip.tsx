@@ -26,7 +26,7 @@ import { formatFilmTime, formatTimecode, snapToFrame, stepFrames, type FilmFrame
 import { useT } from 'openfilm/studio/react';
 import { filmFrames, type StageFrame } from '../../lib/export-frames';
 import { stripOrder, type StripPreview } from '../../lib/export-strip-preview';
-import { parseStripCell, stripCellStyle } from '../../lib/thumb-strips';
+import { parseStripCell, stripCellStyle } from '@openfilm/film/page';
 import { momentAt } from '../../lib/export-moments';
 
 /** A stretch on the strip, film ms. */

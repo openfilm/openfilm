@@ -9,7 +9,7 @@ import { Plus, Server } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useT } from '@/i18n';
 import type { OwnService, OwnServiceFields, ProvidersHook } from '@/lib/providers';
-import { SettingsButton, SettingsField, SettingsGroup, SettingsInset, SettingsItem, SettingsStatus, settingsError, settingsLink } from './ui';
+import { SettingsButton, SettingsField, SettingsGroup, SettingsInset, SettingsItem, SettingsStatus, settingsError, settingsLink, underMark } from './ui';
 
 /** Whether the last change that failed was to one of the person's own services (it is said under its form). */
 export const customProblem = (hook: ProvidersHook) => hook.problemFor === 'custom' || Boolean(hook.state?.custom.some((s) => s.id === hook.problemFor));
@@ -38,7 +38,7 @@ export function CustomServices({ hook, adding = 0 }: { hook: ProvidersHook; addi
         {services.map((service) => (
           <SettingsItem
             key={service.id}
-            mark={<Server size={16} />}
+            mark={<Server size={17} strokeWidth={1.75} />}
             title={service.name}
             badge={service.last4 ? <SettingsStatus tone="muted"><span className="font-mono tabular-nums">•••• {service.last4}</span></SettingsStatus> : null}
             description={(
@@ -61,7 +61,7 @@ export function CustomServices({ hook, adding = 0 }: { hook: ProvidersHook; addi
         {open === '' ? (
           <div className="py-4"><ServiceForm hook={hook} service={null} onDone={() => setOpen(null)} /></div>
         ) : (
-          <div className="py-4">
+          <div className="py-3">
             <SettingsButton onClick={() => setOpen('')}><Plus size={15} strokeWidth={2} />{t('settings.providers.own.add')}</SettingsButton>
           </div>
         )}
@@ -105,7 +105,7 @@ function ServiceForm({ hook, service, onDone }: { hook: ProvidersHook; service: 
   );
   return (
     /* under its row, it lines up with the row's words; a new one stands on its own */
-    <form className={service ? 'pl-[52px]' : ''} onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onDone(); } }}>
+    <form className={service ? underMark : ''} onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onDone(); } }}>
       <SettingsInset>
         {label(t('settings.providers.own.name'), <SettingsField autoFocus value={fields.name} onChange={set('name')} placeholder={t('settings.providers.own.namePlaceholder')} />)}
         {label(t('settings.providers.own.url'), <SettingsField value={fields.url} onChange={set('url')} placeholder="http://localhost:8000" spellCheck={false} className="font-mono placeholder:font-sans" />)}

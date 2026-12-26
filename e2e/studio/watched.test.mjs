@@ -92,23 +92,22 @@ async function open(t, { language = 'en' } = {}) {
     begun: () => page.evaluate(() => window.testOpened.length),
     first: async () => (await (await page.waitForFunction(() => window.testOpened[0])).jsonValue())[2],
     projects: async () => (await (await fetch(`${studio.origin}/api/projects`, { headers: { 'x-studio-key': studio.key } })).json()).projects.map((one) => one.name),
-    /** The window that makes one like it, from the panel of all tools. */
-    dialog: async () => {
-      await page.locator('[data-home-more]').click();
-      await page.locator('[data-home-tools] [data-see="scene:follow-video"]').first().click();
-      const card = page.locator('[data-scene-dialog="follow-video"]');
-      await card.waitFor();
-      return card;
+    /** The tool that makes one like it picked from its card on the home, and `words` written. */
+    async like(words) {
+      if (!await page.locator('[data-home-using="scene:follow-video"]').count()) await page.locator('[data-tool-rail] [data-home-starter="scene:follow-video"]').first().click();
+      await page.locator('[data-home-using="scene:follow-video"]').waitFor();
+      await page.evaluate((said) => window.testComposer.onDraft({ text: said, words: said, skills: [] }), words);
     },
+    send: () => page.evaluate(() => { void window.testComposer.onSend(window.testComposer.draft); }),
   };
 }
-const shape = (card, which) => card.locator(`input[value="${which}"]`).isChecked();
+const shape = async (page, which) => new RegExp(which).test(await page.locator('[data-tray-choice="shape"]').innerText());
 
-test('a link in its window is watched at once: what is seen of it, then its shots, its shape taken over, and the agent is told where it is', { skip }, async (t) => {
-  const { page, errors, played, tell, over, first, projects, dialog } = await open(t);
-  const card = await dialog();
+test('a link to a video is watched at once: what is seen of it, then its shots, its shape taken over, and the agent is told where it is', { skip }, async (t) => {
+  const { page, errors, played, tell, over, first, projects, like, send } = await open(t);
+  await like('');
   assert.equal(await page.locator('[data-watched]').count(), 0, 'nothing is watched before there is a link');
-  await card.locator('[data-scene-link]').fill(LINK);
+  await like(LINK);
   await played();
   assert.equal(await page.evaluate(() => window.testPlayed[0].address), LINK);
   const at = page.locator('[data-watched]');
@@ -116,21 +115,15 @@ test('a link in its window is watched at once: what is seen of it, then its shot
   await tell({ do: 'watching', at: 1000, length: 3000, still: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' });
   await page.locator('[data-watched="playing"] img').waitFor();
   assert.match(await at.innerText(), /0:01 \/ 0:03/);
-  assert.equal(await shape(card, 'wide'), false);
+  assert.equal(await shape(page, 'Wide'), false);
   await over();
   await page.locator('[data-watched-shots="3"]').waitFor();
   assert.match(await at.innerText(), /3 seconds?, 3 shots|3 s, 3 shots/);
-  assert.equal(await shape(card, 'wide'), true, 'as wide as the one it follows');
-  /* a shot pressed is where it plays */
-  await page.locator('[data-watched-shots] button').nth(1).click();
-  await page.waitForFunction(() => document.querySelector('[data-watched-film]').currentTime >= 0.95);
-  assert.equal(await page.locator('[data-watched-shots] button').nth(1).getAttribute('data-now'), 'true');
-  await card.locator('[data-scene-line]').first().fill('our bakery');
-  await card.locator('[data-scene-make]').click();
+  await page.locator('[data-tray-choice="shape"]', { hasText: 'Wide' }).waitFor();
+  await like(`${LINK} our bakery`);
+  await send();
   const { text, refs } = await first();
-  assert.match(text, /this video/);
   assert.match(text, /our bakery/);
-  assert.ok(!text.includes(LINK), 'it is pointed at');
   assert.deepEqual([refs.length, refs[0].id, refs[0].label, refs[0].card.rows], [1, LINK, 'Three days by the sea', [['Site', 'Web'], ['Length', '0:03'], ['Shots', '3']]]);
   assert.match(refs[0].facts, /is at .+film\.mp4 until 2\d{3}-.+begin at \(s\): 0, 1, 2/s);
   assert.equal((await fetch(`${studio.origin}${refs[0].image.src}`, { headers: { 'x-studio-key': studio.key } })).headers.get('content-type'), 'image/jpeg');
@@ -138,32 +131,31 @@ test('a link in its window is watched at once: what is seen of it, then its shot
   assert.deepEqual(errors, []);
   /* asked for again that day, it is known without being played */
   const again = await open(t);
-  await (await again.dialog()).locator('[data-scene-link]').fill(LINK);
+  await again.like(LINK);
   await again.page.locator('[data-watched-shots="3"]').waitFor();
   assert.equal(await again.page.evaluate(() => window.testPlayed.length), 0);
 });
 
 test('pressed while it is watched it begins by itself after that, or at once when one does not want to wait; where nothing came of it, that is said first', { skip }, async (t) => {
-  const { page, errors, played, tell, failed, begun, first, dialog } = await open(t);
-  const card = await dialog(), make = card.locator('[data-scene-make]');
-  await card.locator('[data-scene-link]').fill(`${LINK}?a`);
+  const { page, errors, played, tell, failed, begun, first, like, send } = await open(t), tray = page.locator('[data-home-tray]');
+  await like(`${LINK}?a`);
   await played();
   await tell({ do: 'watching', at: 500, length: 3000 });
-  await make.click();
-  await card.locator('[data-watched-skip]').waitFor();
-  assert.match(await make.innerText(), /Starts once it is watched/);
+  await send();
+  await tray.locator('[data-watched-skip]').waitFor();
+  assert.match(await tray.innerText(), /Starts once it is watched/);
   await failed('locked');
   await page.locator('[data-watched="failed"]').waitFor();
   assert.match(await page.locator('[data-watched]').innerText(), /copy protected/);
   assert.equal(await begun(), 0, 'one is told before it goes on');
   /* another link: what was watched before is let go of */
-  await card.locator('[data-scene-link]').fill(`${LINK}?b`);
+  await like(`${LINK}?b`);
   await played(2);
-  await card.locator('[data-scene-link]').fill(`${LINK}?c`);
+  await like(`${LINK}?c`);
   await played(3);
   assert.deepEqual(await page.evaluate(() => window.testPlayed.map((one) => one.left)), [false, true, false]);
-  await make.click();
-  await card.locator('[data-watched-skip]').click();
+  await send();
+  await tray.locator('[data-watched-skip]').click();
   const { text, refs = [] } = await first();
   assert.ok(text.includes(`${LINK}?c`), 'the link alone');
   assert.equal(refs.length, 0);
@@ -175,7 +167,7 @@ test('on Chat’s new page it stands in the drawer under the words, and what was
   const { page, errors, played, tell, over, begun, first } = await open(t);
   const link = 'https://www.youtube.com/watch?v=abc';
   await page.evaluate((said) => window.testComposer.onDraft({ text: said, words: said, skills: [] }), `Like ${link} but about our bakery`);
-  await page.locator('[data-home-hints] [data-hint="scene:follow-video"]').click();
+  await page.locator('[data-home-hints] [data-tool-rail] [data-home-starter="scene:follow-video"][data-hint]').click();
   await played();
   await tell({ do: 'seen', page: { url: link, title: 'Three days by the sea' } });
   await tell({ do: 'watching', at: 1000, length: 3000 });
@@ -192,15 +184,14 @@ test('on Chat’s new page it stands in the drawer under the words, and what was
 });
 
 test('the ways to it from the Library: a page of the web, a link pasted there, a clip of one’s own', { skip }, async (t) => {
-  const { page, errors, played, begun, first } = await open(t);
-  const card = page.locator('[data-scene-dialog="follow-video"]'), away = async () => { await page.keyboard.press('Escape'); await card.waitFor({ state: 'detached' }); };
-  /* pressed on a page in the app's browser, or in the person's own */
+  const { page, errors, played, begun, first, send } = await open(t);
+  const tool = page.locator('[data-home-using="scene:follow-video"]'), words = () => page.evaluate(() => window.testComposer.draft.words);
+  /* pressed on a page in the app's browser, or in the person's own: the home has it, in front already or not */
   await page.evaluate((link) => window.testFollow(link), `${LINK}?web`);
-  await card.waitFor();
-  assert.equal(await card.locator('[data-scene-link]').inputValue(), `${LINK}?web`);
+  await tool.waitFor();
+  assert.equal(await words(), `${LINK}?web`);
+  assert.equal(await page.locator('[aria-modal="true"]').count(), 0, 'in no window of its own');
   await played();
-  await away();
-  assert.equal(await page.evaluate(() => window.testPlayed[0].left), true, 'put away, it is not watched any longer');
   /* a clip: read where it is, and brought into the film as any file */
   await page.locator('[data-navigation-page="library"]').click();
   await page.locator('[data-library-kind="files"]').first().click();
@@ -208,22 +199,26 @@ test('the ways to it from the Library: a page of the web, a link pasted there, a
   await clip.waitFor();
   await clip.click({ button: 'right' });
   await page.locator('.of-menu button', { hasText: 'Make one like it' }).click();
-  await card.waitFor();
+  await page.locator('[data-chat-home-page]').waitFor();
+  await tool.waitFor();
   await page.locator('[data-watched-shots="3"]').waitFor();
   assert.equal(await page.evaluate(() => window.testPlayed.length), 1, 'nothing is played for it');
-  await away();
-  /* a link pasted in the Library */
+  assert.equal(await page.evaluate(() => window.testPlayed[0].left), true, 'the link before it is not watched any longer');
+  await page.locator('[data-chat-home-composer] [data-held-file] button').first().click();
+  /* a link pasted in the Library takes the place of the one before */
+  await page.locator('[data-navigation-page="library"]').click();
+  await clip.waitFor();
   await page.evaluate((link) => { const data = new DataTransfer(); data.setData('text/plain', link); document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })); }, `${LINK}?pasted`);
   await page.locator('[data-library-link="video"] [data-web-follow]').click();
-  await card.waitFor();
-  await played(2);
+  await tool.waitFor();
   assert.equal(await page.locator('[data-library-link]').count(), 0);
+  assert.equal(await words(), `${LINK}?pasted`);
   assert.equal(await begun(), 0);
-  await away();
+  await page.locator('[data-navigation-page="library"]').click();
   await clip.click({ button: 'right' });
   await page.locator('.of-menu button', { hasText: 'Make one like it' }).click();
   await page.locator('[data-watched-shots="3"]').waitFor();
-  await card.locator('[data-scene-make]').click();
+  await send();
   const { text, refs = [], paths = [] } = await first();
   assert.match(text, /this video|harbour walk/);
   assert.ok([...refs.map((one) => one.link ?? ''), ...paths].some((one) => /harbour walk\.mp4$/.test(one)), JSON.stringify([refs, paths]));

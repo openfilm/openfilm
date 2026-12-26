@@ -128,7 +128,7 @@ export function WorkMore({ items, label }: { items: readonly ContextMenuEntry[];
  * Liking and saving it, beside its main button: the heart with how many like it, the
  * bookmark. Nothing for a service with no Community.
  */
-export function WorkSocial({ entry, compact = false }: { entry: string; /** the bar's: the heart alone */ compact?: boolean }) {
+export function WorkSocial({ entry, compact = false, kept = true }: { entry: string; /** the bar's: the heart alone */ compact?: boolean; /** saved to come back to; not a skill or a plugin, which is installed */ kept?: boolean }) {
   const t = useT();
   const social = useSocial();
   const said = useSocialSaid();
@@ -147,7 +147,7 @@ export function WorkSocial({ entry, compact = false }: { entry: string; /** the 
         <Heart key={String(liked)} size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />
         {likes ? <span>{compactCount(likes, language)}</span> : null}
       </button>
-      {compact ? null : (
+      {compact || !kept ? null : (
         <button type="button" className={styles.square} aria-pressed={saved} data-save="" data-social-save={saved ? 'on' : 'off'}
           aria-label={t(saved ? 'social.saved' : 'social.save')} title={t(saved ? 'social.saved' : 'social.save')} onClick={() => act(() => setSaved(entry, !saved))}>
           <Bookmark key={String(saved)} size={17} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} aria-hidden />

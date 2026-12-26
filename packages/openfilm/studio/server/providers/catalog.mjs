@@ -29,7 +29,8 @@ import { kindOf, modelFor, providerKey } from '../keys.mjs';
  * @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb
  * @typedef {import('../keys.mjs').ProviderSettings} ProviderSettings
  * @typedef {'key' | 'credits' | 'free'} Pays
- * @typedef {{ via: string, model: string, pays: Pays, ready: boolean, spec?: import('./contract.mjs').ModelSpec }} Way
+ * @typedef {{ share: number, until: string }} Offer below its maker's price for a time: how much of it is paid, until when
+ * @typedef {{ via: string, model: string, pays: Pays, ready: boolean, spec?: import('./contract.mjs').ModelSpec, offer?: Offer | null }} Way
  * @typedef {{ key: string, name: string, maker: string, ways: Way[], recommended?: true, clones?: 'also' | 'only', dialogue?: true }} CatalogModel
  * @typedef {{ key: string, via: string | null, model: string, chosen: boolean }} Choice
  */
@@ -95,8 +96,8 @@ export function catalogOf(providers, settings, verb) {
       }
       /* the maker's own name for its model, when the maker is here too */
       else if (provider.id === maker && m.id) entry.name = m.name;
-      const spec = /** @type {{ spec?: import('./contract.mjs').ModelSpec }} */ (m).spec;
-      entry.ways.push({ via: provider.id, model: m.id, pays, ready, ...(spec ? { spec } : {}) });
+      const { spec, offer } = /** @type {{ spec?: import('./contract.mjs').ModelSpec, offer?: Offer | null }} */ (m);
+      entry.ways.push({ via: provider.id, model: m.id, pays, ready, ...(spec ? { spec } : {}), ...(offer !== undefined ? { offer } : {}) });
     });
   }
   const entries = [...byKey.values()];

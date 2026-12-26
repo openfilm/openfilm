@@ -33,7 +33,9 @@ import {
   PromptReferenceContext,
   PromptReferenceNode,
 } from './PromptReferenceNode';
+import { AskPlugin, takeAsk } from './AskPlugin';
 import { MentionMenuPlugin, type MentionMenuConfig } from './MentionMenuPlugin';
+import type { HostAsks } from 'openfilm/studio-ui/lib/host.ts';
 import { matchMentionTrigger } from './mention-menu';
 import { $edgeCharacter, MovePillsPlugin, placeAtPoint } from './MovePillsPlugin';
 import { spacesAroundPill } from './pill-spacing';
@@ -55,6 +57,8 @@ export interface PromptEditorHandle {
   focus: () => void;
   /** Inserts a reference at the caret, or at the end if the editor was never focused. */
   insertReference: (reference: PromptReference) => void;
+  /** Puts a reference in the place of the pill with this id; with none there, as `insertReference`. */
+  replaceReference: (id: string, reference: PromptReference) => void;
   /**
    * Inserts several, separated by spaces. With `point` (the drop position, in window
    * coordinates) they land at the text there; off the text, they go to the caret.
@@ -64,6 +68,8 @@ export interface PromptEditorHandle {
   removeReference: (id: string) => void;
   /** Inserts ready-made text at the caret, or at the end if the editor was never focused. */
   insertText: (text: string) => void;
+  /** Takes out the `/…` or `@…` being typed; the change is reported before this returns. */
+  takeAsk: () => void;
   /** Replaces everything with this text (with markers); pass an empty string to clear. */
   setText: (text: string, references?: readonly PromptReference[]) => void;
   clear: () => void;
@@ -107,6 +113,7 @@ export interface PromptEditorProps {
   showsDropCaret?: (data: DataTransfer) => boolean;
   removeLabel: string;
   placeholder: string;
+  placeholderContent?: React.ReactNode;
   /** The home composer reserves room for two lines even with an empty draft. */
   multilinePlaceholder?: boolean;
   ariaLabel?: string;
@@ -118,6 +125,8 @@ export interface PromptEditorProps {
   disabled?: boolean;
   /** What `@` can pick; without it there is no `@` menu. */
   mentions?: MentionMenuConfig;
+  /** What is typed after `/` or `@` goes to whoever draws a list of its own for it; beside `mentions`, after `/` alone. */
+  asks?: HostAsks | undefined;
 }
 
 /**
@@ -129,6 +138,8 @@ export interface PromptEditorProps {
  *
  * To the host it is still one string: a reference is an invisible marker in it.
  */
+/* what the tools' card is asked for by, where `@` has a list of its own */
+const SLASH = ['/'] as const;
 export const PromptEditor = React.forwardRef<PromptEditorHandle, PromptEditorProps>(
   function PromptEditor(props, ref) {
     const {
@@ -146,6 +157,7 @@ export const PromptEditor = React.forwardRef<PromptEditorHandle, PromptEditorPro
       showsDropCaret,
       removeLabel,
       placeholder,
+      placeholderContent,
       multilinePlaceholder,
       ariaLabel,
       minHeight,
@@ -154,6 +166,7 @@ export const PromptEditor = React.forwardRef<PromptEditorHandle, PromptEditorPro
       autoFocus,
       disabled,
       mentions,
+      asks,
     } = props;
 
     const lookup = React.useMemo(() => {
@@ -210,7 +223,7 @@ export const PromptEditor = React.forwardRef<PromptEditorHandle, PromptEditorPro
                     <div
                       className={`pointer-events-none absolute left-0 top-0 w-full select-none ${multilinePlaceholder ? 'line-clamp-2 whitespace-normal' : 'truncate'} text-[var(--text-faint)] ${contentClassName}`}
                     >
-                      {placeholder}
+                      {placeholderContent ?? placeholder}
                     </div>
                   }
                 />
@@ -226,6 +239,7 @@ export const PromptEditor = React.forwardRef<PromptEditorHandle, PromptEditorPro
           <EditablePlugin editable={!disabled} />
           <ChangePlugin onChange={onChange} lookup={lookup} />
           <HandlePlugin ref={ref} lookupRef={lookupRef} autoFocus={autoFocus} />
+          {asks ? <AskPlugin asks={asks} {...(mentions ? { chars: SLASH } : {})} /> : null}
           {mentions ? <MentionMenuPlugin {...mentions} /> : null}
         </PromptReferenceContext.Provider>
       </LexicalComposer>
@@ -453,6 +467,12 @@ const HandlePlugin = React.forwardRef<
   function HandlePlugin({ lookupRef, autoFocus }, ref) {
     const [editor] = useLexicalComposerContext();
 
+    // A hidden Activity keeps the editor state but detaches its editable root.
+    // A stale selection would focus and scroll to the editor when the root returns.
+    React.useLayoutEffect(() => () => {
+      if (!editor.getRootElement()) editor.update(() => $setSelection(null), { discrete: true });
+    }, [editor]);
+
     React.useImperativeHandle(ref, () => ({
       focus: () => editor.focus(),
       setText: (text, references) => {
@@ -466,6 +486,17 @@ const HandlePlugin = React.forwardRef<
          elsewhere. A space follows, so the pill and the next typed text stay apart. */
       insertReference: (reference) => insertReferencesAt(editor, [reference]),
       insertReferences: (references, point) => insertReferencesAt(editor, references, point),
+      replaceReference: (id, reference) => {
+        let there = false;
+        editor.update(() => {
+          for (const node of $nodesOfType(PromptReferenceNode)) {
+            if (node.getReference().id !== id) continue;
+            there = true;
+            node.replace($createPromptReferenceNode(reference));
+          }
+        }, { discrete: true });
+        if (!there) insertReferencesAt(editor, [reference]);
+      },
       removeReference: (id) => {
         editor.update(() => {
           for (const node of $nodesOfType(PromptReferenceNode)) {
@@ -494,6 +525,7 @@ const HandlePlugin = React.forwardRef<
         });
         editor.focus();
       },
+      takeAsk: () => takeAsk(editor),
     }), [editor, lookupRef]);
 
     React.useEffect(() => {

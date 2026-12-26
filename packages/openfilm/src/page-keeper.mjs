@@ -20,7 +20,7 @@
  */
 
 /**
- * @typedef {{ path: string, name: string, deep: number, kind?: 'liked' | 'loose' }} Place  a folder something can go to
+ * @typedef {{ path: string, name: string, deep: number, kind?: 'library' }} Place  a folder something can go to
  * @typedef {{ url: string, thumb: string, w?: number, h?: number, name?: string, had?: boolean }} Choice
  * @typedef {import('./page-finds.mjs').SeenPicture} SeenPicture
  * @typedef {'pictures' | 'part' | 'seen' | 'whole' | 'video' | 'follow'} Way
@@ -57,8 +57,6 @@ export function pageKeeper(ask) {
     part: 'M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16',
     seen: 'M3.5 6.5A1.5 1.5 0 0 1 5 5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5zM3.5 9.5h17',
     whole: 'M6.5 3.5h11A1.5 1.5 0 0 1 19 5v14a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5zM12 8v8M9 13l3 3 3-3',
-    liked: 'M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z',
-    loose: 'M4 13h4l1.5 3h5L16 13h4M4 13l2.5-7.5h11L20 13v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z',
     folder: 'M3.5 6.5A1.5 1.5 0 0 1 5 5h4.2l2 2.5H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z',
     down: 'm7 10 5 5 5-5', check: 'm5 12.5 4.5 4.5L19 7.5', close: 'M6 6l12 12M18 6 6 18', wait: 'M12 3a9 9 0 1 0 9 9', play: 'M8 5.5v13l11-6.5z', alert: 'M12 8v5M12 16.5h.01M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z',
   };
@@ -579,7 +577,7 @@ svg { flex: none; display: block; }
       const came = !mark || on?.seen.at !== seen.at;
       hide();
       on = { ...found, is };
-      const into = ask.places?.find((place) => place.path === ask.into)?.name ?? w.liked ?? '';
+      const into = ask.places?.find((place) => place.path === ask.into)?.name ?? w.library ?? '';
       const says = is === 'kept' ? w.hadLong : fill(w.mark, { name: into });
       mark = el('button', { class: is === 'busy' ? 'mark turns' : 'mark', 'data-kept': is === 'kept', 'data-come': came, disabled: is === 'busy', 'aria-label': says, click: () => { self.busy.add(seen.at); end({ do: 'one', picture: seen }); } }, icon(is === 'busy' ? 'wait' : is ? 'check' : 'library', 16, is ? 2.2 : 1.75), is !== 'busy' && el('span', { text: says }));
       mark.style.setProperty('left', `${Math.max(0, box.left) + 8}px`);

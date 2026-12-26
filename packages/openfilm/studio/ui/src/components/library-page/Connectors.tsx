@@ -125,13 +125,6 @@ const someOf = (room: number, place: 'page' | 'film'): number => (place === 'fil
 const wordsIn = (typed: string): string[] => typed.split(/\s+/).filter(Boolean);
 const found = (list: readonly Service[], words: readonly string[], gives: (service: Service) => string): readonly Service[] =>
   list.filter((one) => answers(words, `${one.title} ${one.id} ${one.summary} ${gives(one)}`));
-/** Those the words find, for the search over all there is. */
-export function useServicesFound(words: readonly string[]): readonly Service[] {
-  const all = useServices();
-  const gives = useGives();
-  return React.useMemo(() => found(all, words, gives), [all, words, gives]);
-}
-
 export function ConnectorsPage() {
   const t = useT();
   const { projectId } = useDesk();

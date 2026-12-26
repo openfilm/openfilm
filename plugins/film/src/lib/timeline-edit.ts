@@ -1662,9 +1662,7 @@ function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video
       const audioRepair = stream === 1 ? audioRepairOf(video) : null;
       const fade = stream === 1 ? clipFade(video) : null;
       const attrs: Record<string, string> = { 'data-link': link };
-      for (const key of ['data-sound-role', 'data-sound-mix']) {
-        if (stream === 1 && video.attrs?.[key]) attrs[key] = video.attrs[key];
-      }
+      if (stream === 1 && video.attrs?.['data-sound-role']) attrs['data-sound-role'] = video.attrs['data-sound-role'];
       inserts.push({
         op: 'insert',
         clip: {
