@@ -151,7 +151,7 @@ import type { LayerPropsActions } from './FilmInspector';
 import { deliveryGainDb, deliveryLoudness, onDeliveryLoudness } from '../lib/delivery-loudness';
 import { clipFactsOf, filmLength, groupFilm, groupInsertAt, groupInsertOps, keyframesOps, linksOf, PRESET_ATTR, tuneOf, WHITE_SRC } from '@openfilm/film/page';
 import { pageClips, pageMayHave, similarEdits } from '../lib/similar-layers';
-import { keyedBoxes, pieceMotion, piecesOf, wholeMotion, wholeShot, type BoxChange } from '../lib/whole-shot';
+import { keyedBoxes, pieceMotion, piecesOf, saidInPage, shotInHand as wholeInHand, wholeMotion, type BoxChange } from '../lib/whole-shot';
 import type { MaskSession } from '../lib/stage-mask';
 import type { EffectsHost } from './inspector-effects';
 import type { MaskShape } from '@openfilm/film/page';
@@ -975,7 +975,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* the clips of film.html among them: a caption track's cues are picked with them, and have their own inspector */
   const selectedClips = React.useMemo(() => selectedBlocks.filter((b) => !b.cue), [selectedBlocks]);
   /** The pieces of the shot in hand (a transition's head and its rest, two halves of a clip both picked), in time; null: no such. */
-  const shotInHand = React.useMemo(() => (selectedClips.length > 1 && wholeShot(selectedClips) ? [...selectedClips].sort((a, b) => a.startMs - b.startMs) : null), [selectedClips]);
+  const shotInHand = React.useMemo(() => {
+    const said = (b: TimelineBlock) => { const p = parseFilmDocLoc(b.loc ?? ''); return saidInPage(p && filmRef.current?.tracks[p.track]?.clips[p.clip]?.overrides); };
+    return selectedClips.length > 1 && wholeInHand(selectedClips, said) ? [...selectedClips].sort((a, b) => a.startMs - b.startMs) : null;
+  }, [selectedClips]);
   const shotInHandRef = React.useRef(shotInHand);
   shotInHandRef.current = shotInHand;
   /** The clip at `loc` with the other pieces of the shot it is one of: those a transition linked to it, or those in hand with it. */

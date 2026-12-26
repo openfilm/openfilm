@@ -106,7 +106,7 @@ import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } f
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
 import { mediaExportClip } from '../lib/export-media';
 import { canDetachAudio, clipKeys, copiedVolumeKey, curveAfter, hasSoundToDetach, hasVolume, keyLevelAt, keySec, movedKey, pastedVolumeKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withCurve, withKeyAt, withLevels, withoutKey, type CopiedVolumeKey, type VolumeCurve, type VolumeKeys } from '../lib/clip-volume';
-import { wholeShot } from '../lib/whole-shot';
+import { shotInHand } from '../lib/whole-shot';
 import { TriedOnTimeline } from './TriedOnTimeline';
 import { VolumeKeysLine } from './VolumeKeysLine';
 
@@ -3742,7 +3742,7 @@ export const Timeline = React.memo(function Timeline({
   const keysCopiedRef = React.useRef<'motion' | 'volume' | null>(null);
   pickedMotionKeyRef.current = pickedMotionKey;
   /* one clip in hand: one block, or the two a transition cut a clip in, picked together (lib/whole-shot) */
-  const oneInHand = React.useMemo(() => selected.length === 1 || (selected.length > 1 && Boolean(wholeShot(allBlocks.filter((b) => selectedIds.has(b.id))))), [selected, selectedIds, allBlocks]);
+  const oneInHand = React.useMemo(() => selected.length === 1 || (selected.length > 1 && Boolean(shotInHand(allBlocks.filter((b) => selectedIds.has(b.id))))), [selected, selectedIds, allBlocks]);
   const oneInHandRef = React.useRef(oneInHand);
   oneInHandRef.current = oneInHand;
   const [motionKeyDrag, setMotionKeyDrag] = React.useState<{ block: string; fromMs: number; toMs: number } | null>(null);
