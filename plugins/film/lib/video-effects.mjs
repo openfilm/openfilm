@@ -2,14 +2,18 @@ import { BEAUTY_KEYS, BODY_KEYS, hasVideoEffects, videoEffects, hasBeauty, VISIO
 import { adaptiveSide, analysisVariant, PREVIEW_MODES, previewPlan, keyOnly, decodedPicture, isStill, hasPicture, pictureSize } from './vision-preview.mjs';
 
 const states = new Map(), lanes = new Map(), pending = new Map(), identities = new Map();
-let nextId = 0, previewMode = 'auto', editorPreview = false;
+let nextId = 0, previewMode = 'auto', editorPreview = false, idle = 0;
+/** A cut clears one clip before the next is drawn: workers wait this long for it, with the models they loaded. */
+const IDLE_MS = 30_000;
 const now = () => window.filmHost?.now?.() ?? performance.now();
 function rejectLane(lane, error) {
   lanes.get(lane)?.terminate(); lanes.delete(lane);
   for (const [id, job] of pending) if (job.lane === lane) { clearTimeout(job.timer); job.reject(error); pending.delete(id); }
 }
 function rejectAll(error) { for (const lane of [...lanes.keys()]) rejectLane(lane, error); }
+function stopUnused() { clearTimeout(idle); idle = 0; if (!states.size) rejectAll(new DOMException('Video effects stopped.', 'AbortError')); }
 function processFrame(frame, options, progress = () => {}, lane = 'interactive') {
+  clearTimeout(idle); idle = 0;
   let worker = lanes.get(lane);
   if (!worker) {
     worker = new Worker(new URL('./vision-worker.mjs', import.meta.url), { type: 'module' }); lanes.set(lane, worker);
@@ -21,7 +25,7 @@ function processFrame(frame, options, progress = () => {}, lane = 'interactive')
       // A newer request may already be replacing this texture. Only the
       // final reply on the lane is safe to reuse without a new bitmap.
       if (data.id === worker.lastId) worker.texture = data.meta?.texture;
-      if (data.error) job.reject(new Error(data.error)); else job.resolve({ bitmap: data.bitmap, meta: data.meta });
+      if (data.error) { worker.failed = true; job.reject(new Error(data.error)); } else job.resolve({ bitmap: data.bitmap, meta: data.meta });
     };
     worker.onerror = (event) => { event.preventDefault(); rejectLane(lane, new Error(event.message || 'Video effects worker failed.')); };
     worker.onmessageerror = () => rejectLane(lane, new Error('Video effects returned an unreadable frame.'));
@@ -158,7 +162,9 @@ export function clearVideoEffects(c) {
   const s = states.get(c);
   if (s) { s.active = false; s.generation++; clearTimeout(s.stillTimer); s.canvas?.remove(); states.delete(c); }
   restoreVideo(c);
-  if (!states.size && lanes.size) rejectAll(new DOMException('Video effects stopped.', 'AbortError'));
+  if (states.size || !lanes.size) return;
+  if (pending.size || [...lanes.values()].some(worker => worker.failed)) stopUnused();
+  else idle ||= setTimeout(stopUnused, IDLE_MS);
 }
 export function retryVideoEffects(c) { clearVideoEffects(c); }
 export function setVideoPreview({ mode, editor } = {}) {
