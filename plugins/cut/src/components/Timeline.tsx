@@ -1732,7 +1732,10 @@ export const Timeline = React.memo(function Timeline({
         const delta = pixels(e, e.deltaY || e.deltaX);
         if (!delta) return;
         e.preventDefault();
-        factor *= Math.exp(-delta / 180);
+        /* Keep fine pinch deltas intact; count only a third of a coarse wheel step beyond 24 px. */
+        const amount = Math.abs(delta);
+        const step = amount <= 24 ? delta : Math.sign(delta) * (24 + (amount - 24) / 3);
+        factor *= Math.exp(-step / 180);
         anchorX = e.clientX;
         if (!raf) raf = requestAnimationFrame(flush);
         return;

@@ -353,6 +353,7 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
       const before = await blockWidth();
       assert.equal(await wheel(target, { altKey: true, deltaY: -80 }), false);
       await page.waitForFunction((width) => document.querySelector('[data-block-id]').getBoundingClientRect().width > width + 2, before);
+      assert.ok(await blockWidth() < before * 1.4, 'a single 80 px wheel step zooms in by less than 40%');
       assert.equal((await scrollAt())[1], 0, 'Alt zooms without moving vertically');
       await wheel(target, { altKey: true, deltaY: 80 });
       await page.waitForFunction((width) => Math.abs(document.querySelector('[data-block-id]').getBoundingClientRect().width - width) < 2, before);
