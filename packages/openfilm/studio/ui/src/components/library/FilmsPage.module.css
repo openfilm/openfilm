@@ -2,7 +2,7 @@
    come from, their order and Publish in a bar that stays at the top; the films 1 to 5 across, 16 between them and 32
    between rows; the page at most 2260 wide. */
 
-.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
 .column { width: 100%; max-width: 2260px; margin-inline: auto; padding: 0 24px 96px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

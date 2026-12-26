@@ -21,12 +21,11 @@ import { useLanguage, useT } from '@/i18n';
 import { hostPanelWidth, workspaceOrigin, type HostPanel } from '@/lib/host';
 import { chat } from '@/studio';
 import { BUILT_IN, fromLibrary, useLibraryIndex } from '@/lib/library';
-import type { Plugin } from '@/lib/plugins';
 import { inOwnPacks, OWN_PACKS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf } from '@/lib/library-meta';
 import { libraryFileItems } from '@/components/library/LibraryInspector';
-import { Star, Upload } from 'lucide-react';
+import { Folders, Star, Upload } from 'lucide-react';
 import { askShare } from '@/lib/community-share';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { fileRef, stillUrl } from '@/lib/file-refs';
@@ -39,7 +38,12 @@ import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { closePlugins, openYourSkills } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
+import type { ContextMenuEntry } from '@/components/ContextMenu';
+import { OtherProjectMedia } from '@/components/OtherProjectMedia';
+import { ownInHand } from '@/components/film-library/in-hand';
 import type { useToast } from '@/components/Toast';
+import { AssetViewer, type Viewed } from '@/components/viewer/AssetViewer';
+import { useOtherProjects } from '@/lib/other-projects';
 import { WorkspaceLibraryPane } from '@/components/WorkspaceLibraryPane';
 import { FilmLibraryPlace } from './film-library';
 import type { useProjectFrame } from './ProjectFrame';
@@ -108,12 +112,13 @@ export function useLibraryShown(projectId: string, of: {
   /* Each project opens on its own files, even if the previous project was browsing another film. */
   const [asked, switchMedia] = React.useState('project');
   const { ready: placesRead, folders } = useLibraryPlaces();
-  /* Removing a shared folder falls back to All files within Files. */
-  const mediaScope = asked === 'project' || asked.startsWith('library:') || !placesRead || folders.some((p) => p.path === asked) ? asked : 'library:all';
+  /* Removing a shared folder falls back to All files within Files. `other:<id>`: another project's files (`others`). */
+  const others = asked.startsWith('other:');
+  const mediaScope = asked === 'project' || others || asked.startsWith('library:') || !placesRead || folders.some((p) => p.path === asked) ? asked : 'library:all';
   /* the Library's own places are scopes too (`library:all`, `library:recent`, `library:collection:<id>`,
      `library:smart:<id>`: the drawer's 资源库, as the Library's page has them) */
   const libraryPlace = mediaScope.startsWith('library:') ? mediaScope.slice('library:'.length) : null;
-  const shelf = useLibraryShelf(mediaScope !== 'project');
+  const shelf = useLibraryShelf(mediaScope !== 'project' && !others);
   const smart = libraryPlace?.startsWith('smart:') ? shelf?.collections.find((c) => c.id === libraryPlace.slice('smart:'.length)) ?? null : null;
   const [revealMedia, setRevealMedia] = React.useState<{ path: string; seq: number; highlight: boolean; folder?: boolean; done?: boolean } | null>(null);
   const mediaRevealed = React.useCallback((seq: number) => {
@@ -132,7 +137,7 @@ export function useLibraryShown(projectId: string, of: {
   const libraryView = libraryPlace ? (libraryPlace === 'recent' ? 'recent' : libraryPlace === 'starred' ? 'starred' : libraryPlace.startsWith('collection:') ? libraryPlace : 'all') : '';
   /* a pack of the person's own (lib/own-packs), or one of its parts: every file in its folder */
   const ownPackAt = libraryPlace?.startsWith('ownpack:') ? libraryPlace.slice('ownpack:'.length) : null;
-  const savedRead = useSavedListing(mediaScope !== 'project', true, ownPackAt ? { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${ownPackAt}`, view: 'all' }
+  const savedRead = useSavedListing(mediaScope !== 'project' && !others, true, ownPackAt ? { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${ownPackAt}`, view: 'all' }
     : libraryPlace ? { view: libraryView } : { base: relOf(mediaScope), at: savedDirectory, query: savedQuery });
   const ownPacksAll = useOwnPacks();
   const lang = useLanguage();
@@ -217,13 +222,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const pickFile = React.useCallback((file: WorkspaceResource | null) => { wiringStore.get()?.library?.pick(file); }, []);
   const pickSavedFile = React.useCallback((file: WorkspaceResource | null) => { wiringStore.get()?.library?.pick(file, { saved: true }); }, []);
   const pauseWorkbench = React.useCallback(() => { wiringStore.get()?.pause?.(); }, []);
-  /* an editor turned on in the plugins' window is available in the top bar's switch */
   const { show: showToast } = toast;
-  const workbenchOn = React.useCallback((plugin: Plugin) => {
-    const workbench = plugin.workbench;
-    if (!workbench) return;
-    showToast(t('assetDrawer.workbenchAdded'), { label: t('assetDrawer.workbenchOpen'), run: () => showWorkbench(workbench) });
-  }, [showToast, showWorkbench, t]);
   /* a project that brings skills not allowed in it yet says so as it opens, once, with the way to look at them
      (src/skills.mjs projectSkillAllowed): nothing of them reaches an agent until then. They are looked at among the
      person's skills, each waiting one with its own 查看并允许 (lib/plugins-window openYourSkills: the Library's 插件和技能
@@ -269,6 +268,10 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const filmBadge = (file: WorkspaceResource) => film.fromLibrary.has(file.path) ? `${t('assetDrawer.railLibrary')} · ${kindWord(file)}` : undefined;
   const libraryPlaceName = ownPackName ? ownPackName : libraryPlace === 'all' ? t('desktopNavigation.libAllFiles') : libraryPlace === 'recent' ? t('desktopNavigation.libRecent') : libraryPlace === 'starred' ? t('desktopNavigation.libStarred')
     : shelf?.collections.find((c) => libraryPlace?.endsWith(`:${c.id}`))?.name;
+  const otherProjects = useOtherProjects(projectId, front && (paneOpen ? 'shown' : 'ready'));
+  /* another project's files opened (a double click): the asset viewer over the page, among the others of it */
+  const [viewing, setViewing] = React.useState<{ list: Viewed[]; at: number } | null>(null);
+  const language = useLanguage();
   /* where the drawer writes the way out of a try when no workbench has a place for it */
   const noDismiss = React.useRef<() => boolean>(() => false);
   if (!loaded || failure) return null;
@@ -287,7 +290,34 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   /* what of the files a category of the drawer shows (`kinds`, null: all of them) */
   const only = (kinds: readonly ResourceKind[] | null, of: MediaListing | null): MediaListing | null => (!of || !kinds ? of
     : { ...of, files: of.files.filter((f) => kinds.includes(f.kind)), pages: kinds.includes('mg') ? of.pages : [] });
-  const media = (kinds: readonly ResourceKind[] | null) => mediaScope !== 'project' ? (
+  /* a file of this project's used: by the editor shown, by the film that is only played there, or by another workbench
+     that takes files (an editor out of sight would put it into a film nobody sees) */
+  const addOwn = (file: WorkspaceResource) => {
+    const hand = libraryHere ? null : wiringStore.get()?.hand, held = hand && ownInHand(file);
+    if (held) void hand!.put(held);
+    else if (filesTo) void requestFiles(filesTo, file.path);
+    else library?.add(file, false);
+  };
+  /* a file of another project added here: copied into this one's assets, then added as one of its own */
+  const otherProject = mediaScope.startsWith('other:') ? mediaScope.slice('other:'.length) : null;
+  const addFromOther = (file: WorkspaceResource) => {
+    if (!otherProject) return;
+    void api.fromProject(projectId, otherProject, file.path).then(
+      (path) => addOwn({ ...file, path }),
+      (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
+  };
+  const otherImports: ContextMenuEntry[] = otherProjects?.length ? [{
+    id: 'other-projects', label: t('filmLibrary.otherFilms'), icon: <Folders size={14} />,
+    submenu: otherProjects.map(({ id, name }): ContextMenuEntry => ({ id, label: name, onSelect: () => switchMedia(`other:${id}`) })),
+  }] : [];
+  const media = (kinds: readonly ResourceKind[] | null) => otherProject ? (
+    <OtherProjectMedia projectId={otherProject} name={otherProjects?.find((p) => p.id === otherProject)?.name} kinds={kinds}
+      /* a click shows it in the viewer, from its project (placed from there, it is copied in); a double click opens it */
+      selectedPath={library?.pickedFrom === otherProject ? library.pickedPath : null}
+      onSelectFile={(file, sources) => library?.pick(file, file ? { from: { project: otherProject, sources } } : undefined)}
+      onOpen={(files, file, sources) => setViewing({ list: files.map((f): Viewed => ({ kind: 'file', file: f, sources })), at: Math.max(0, files.findIndex((f) => f.path === file.path)) })}
+      onAdd={addFromOther} />
+  ) : mediaScope !== 'project' ? (
     <MediaPool
       key={mediaScope}
       projectId={mediaScope}
@@ -345,7 +375,8 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       onRevealed={mediaRevealed}
       shown={paneOpen}
       litPath={library?.litPath ?? null}
-      onAdd={filesTo ? (file) => { void requestFiles(filesTo, file.path); } : library ? (file) => library.add(file, false) : undefined}
+      moreImports={otherImports}
+      onAdd={filesTo || library || !libraryHere ? addOwn : undefined}
     />
   );
   const docked: React.ComponentProps<typeof LibraryDrawer> = {
@@ -377,9 +408,10 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         {(pane.dock === 'chat' || pane.dock === 'top') && !docked.covers ? <FilmLibraryPlace frame={frame} front={front} open={paneOpen && front} files={media(null)} />
           : docked.covers ? <LibraryDrawer {...docked} /> : <LibraryPage projectId={projectId} docked={docked} />}
       </WorkspaceLibraryPane>
+      {viewing ? <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)} /> : null}
       {/* the plugins, in a window of their own (lib/plugins-window opens it): the window's one, drawn by the page in
           front only (lib/page-front; each kept page drew it, the Community twice, one under the other) */}
-      {front ? <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn}
+      {front ? <CommunityBoundary><PluginsWindow projectId={projectId}
         onShowWorkbench={(plugin) => { if (plugin.workbench) { closePlugins(); showWorkbench(plugin.workbench); } }} /></CommunityBoundary> : null}
     </>
   );

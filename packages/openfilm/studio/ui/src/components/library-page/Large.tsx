@@ -5,7 +5,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Images, Star, Undo2 } from 'lucide-react';
+import { Heart, Images } from 'lucide-react';
 import { lookup, useLanguage, useT } from '@/i18n';
 import { isWords } from '@/lib/file-words';
 import { useLibraryPlace } from '@/lib/library-place';
@@ -18,11 +18,12 @@ import { smallPicture } from './FileCell';
 import { useFolders } from './folders';
 import { looksLike, showLike } from './moments';
 import { Notice, windowsCell } from './Notice';
-import { nameIn, parentOf, putBack } from './own-files';
+import { nameIn, parentOf } from './own-files';
 import page from './page.module.css';
 import { showInFolder } from './reveal';
 import { stockLine } from './Stock';
 import { takeStretch, useStretch } from './stretch';
+import { videoAt } from './follow';
 import { fileThing, isMaterial, itemThing, type Thing, type ThingOf } from './things';
 import { wordsCell } from './tried';
 import { usedIn } from './used';
@@ -30,18 +31,22 @@ import { bytes, clock, feelOf, fillIn, listed } from './words';
 import { putWords } from './menu';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { useStockSites, type Stock } from '@/lib/library-stock';
+import { ownLookNow } from '@/lib/own-look';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 
 /* one of a free site, as it is there: its large picture, a clip's small file */
 interface Far extends WorkspaceResource { stock: Stock }
 const farOf = ({ key, name, stock }: ThingOf<'stock'>): Far => ({ path: key, name, dir: '', size: 0, mtimeMs: 0, kind: stock.kind, stock, ...(stock.w ? { w: stock.w } : {}), ...(stock.h ? { h: stock.h } : {}), ...(stock.durationMs ? { durationMs: stock.durationMs } : {}) });
 const farSources: MediaSources = { file: (file) => (file as Far).stock.preview ?? (file as Far).stock.thumb, poster: (file) => (file as Far).stock.thumb, wave: () => '' };
-/** The file it is, one's own: kept, saved to look at, or thrown away. */
-const fileOf = (thing: Thing): OwnFile | undefined => (thing.kind === 'file' || thing.kind === 'liked' ? thing.file : thing.kind === 'gone' && !thing.gone.folder ? thing.gone.file : undefined);
+/** The file it is, one's own: kept, or saved to look at. */
+const fileOf = (thing: Thing): OwnFile | undefined => (thing.kind === 'file' ? thing.file : undefined);
 const viewed = (thing: Thing, plain?: (file: OwnFile) => string): Viewed | null => {
   if (thing.kind === 'item') return { kind: 'item', item: thing.item };
   if (thing.kind === 'stock') return { kind: 'file', file: farOf(thing), sources: farSources, small: thing.stock.thumb };
   const file = fileOf(thing);
+  /* a filter, a look for words of one's own: as the ready-made ones are seen */
+  const look = file && ownLookNow(file)?.item;
+  if (look) return { kind: 'item', item: look };
   return file ? { kind: 'file', file, sources: savedSources, name: plain?.(file), small: file.kind === 'image' ? smallPicture(file)[0] : undefined } : null;
 };
 
@@ -99,7 +104,7 @@ function Opened({ list, at, from }: { list: readonly Thing[]; at: number; from?:
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [close, t]);
-  const thingOf = (one: Viewed): Thing => list.find((thing) => (one.kind === 'item' ? thing.kind === 'item' && thing.item.id === one.item.id : (thing.kind === 'stock' ? thing.key : fileOf(thing)?.path) === one.file.path)) ?? (one.kind === 'item' ? itemThing(one.item, lang) : fileThing(one.file as OwnFile));
+  const thingOf = (one: Viewed): Thing => list.find((thing) => (one.kind === 'item' ? (thing.kind === 'item' ? thing.item.id : thing.kind === 'file' ? ownLookNow(thing.file)?.item?.id : undefined) === one.item.id : (thing.kind === 'stock' ? thing.key : fileOf(thing)?.path) === one.file.path)) ?? (one.kind === 'item' ? itemThing(one.item, lang) : fileThing(one.file as OwnFile));
   return <>
     <AssetViewer list={shown} at={at} lang={lang} words={words} onAt={(next) => largeCell.set({ list, at: next })} onClose={close}
       about={(one) => {
@@ -112,10 +117,9 @@ function Opened({ list, at, from }: { list: readonly Thing[]; at: number; from?:
       actions={(one) => <Acts thing={thingOf(one)} />}
       work={(one): ClipWork | undefined => {
         const thing = thingOf(one);
-        if ((thing.kind !== 'file' && thing.kind !== 'liked') || thing.file.bundle) return undefined;
+        if (thing.kind !== 'file' || thing.file.bundle) return undefined;
         const { file } = thing;
-        /* what was only saved to look at goes into no film, and no part of it does */
-        return { keep: (moment) => keepFrame(file, moment, landing), ...(thing.kind === 'file' ? { part: { now: part, take: (next) => takeStretch(file.path, next) } } : {}) };
+        return { keep: (moment) => keepFrame(file, moment, landing), part: { now: part, take: (next) => takeStretch(file.path, next) } };
       }} />
     {createPortal(<div className={page.saidOver} data-clip={clip || undefined}><Notice of={id} /></div>, document.body)}
   </>;
@@ -131,16 +135,18 @@ function Acts({ thing }: { thing: Thing }) {
   /* what cannot be shown here is shown where it is, to be opened in its own app */
   const shut = own?.kind === 'other' && !isWords(own.name) ? own.path : null;
   const looks = own && looksLike(own) ? own : null;
+  /* kept by its cover: the video is where it was found */
+  const video = own ? videoAt(own) : '';
   const into = desk.beside ? desk.beside.putWords([thing])
-    : target && thing.kind !== 'liked' && !(thing.kind === 'item' && thing.item.cat === 'template') ? fillIn(putWords([thing], t, part), { film: target.name }) : null;
+    : target && !(thing.kind === 'item' && thing.item.cat === 'template') ? fillIn(putWords([thing], t, part), { film: target.name }) : null;
   const like = t(looks?.kind === 'video' ? 'libraryPage.likeClip' : 'libraryPage.likePhoto');
   const round = 'grid h-9 w-9 place-items-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white';
-  if (thing.kind === 'gone') return <button type="button" data-viewer-put-back="" className="mx-1 flex h-8 items-center gap-1.5 rounded-[8px] bg-white px-3 text-[13px] font-medium text-black transition hover:bg-white/85" onClick={() => { largeCell.set(null); void putBack([thing.gone]); }}><Undo2 size={14} strokeWidth={1.9} aria-hidden />{t('libraryPage.putBack')}</button>;
   return <>
     {shut ? <button type="button" className="mx-1 h-8 rounded-[8px] px-3 text-[13px] font-medium text-white/85 transition hover:bg-white/15 hover:text-white" onClick={() => savedActions.reveal(shut)}>{t('exportTray.reveal')}</button> : null}
+    {video ? <a className="mx-1 flex h-8 items-center rounded-[8px] px-3 text-[13px] font-medium text-white/85 transition hover:bg-white/15 hover:text-white" href={video} target="_blank" rel="noopener noreferrer" data-viewer-video="">{t('libraryPage.seeVideo')}</a> : null}
     {looks ? <button type="button" aria-label={like} title={like} className={round} onClick={() => { largeCell.set(null); showLike(looks.path); }}><Images size={17} strokeWidth={1.7} /></button> : null}
     <button type="button" aria-label={t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star')} title={t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star')} onClick={() => desk.star([thing])}
-      className={round} style={starred ? { color: '#ffc53d' } : undefined}><Star size={17} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.7} /></button>
+      className={round} style={starred ? { color: '#ffc53d' } : undefined}><Heart size={17} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.7} /></button>
     {into
       ? <button type="button" data-viewer-put="" className="mx-1 h-8 max-w-[260px] truncate rounded-[8px] bg-white px-3 text-[13px] font-medium text-black transition hover:bg-white/85"
         onClick={() => { /* a look is put on the film's own picture, in its editor; beside a film one sees it there */ if (desk.beside || !isMaterial(thing)) largeCell.set(null); void desk.put([thing]); }}>{into}</button> : null}

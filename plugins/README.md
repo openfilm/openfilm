@@ -2,8 +2,8 @@
 
 A plugin teaches OpenFilm one more kind of work. It is a folder: what an agent is taught (a skill), and what shows
 outside the conversation (a workbench in Studio, actions). The plugins that come with OpenFilm are the folders beside
-this file: Cut (`cut`), Canvas (`canvas`), Avatar (`avatar`) and Sound (`sound`), on from the start; Screening (`screening`), what the app's Chat shows of a
-project, with nothing to turn on; the Browser (`browser`), which the person installs from its page (it comes with the
+this file: Cut (`cut`), Canvas (`canvas`), Avatar (`avatar`), Screening (`screening`), which is also what the app's Chat
+shows of a project, and Sound (`sound`), on from the start; the Browser (`browser`), which the person installs from its page (it comes with the
 app, so nothing is downloaded); the connectors, an `mcp.json` each, to services' own MCP servers (Dropbox, Frame.io,
 Notion, Adobe, Canva, Vimeo, Figma, Miro, Gamma, Airtable, monday.com, ClickUp, Linear, Atlassian, Todoist, Granola,
 Fireflies, Cloudinary, Egnyte, Buffer, Mux, Webflow, Wix, WordPress.com, beehiiv, Zapier, Make, GitHub, Epidemic Sound,
@@ -662,7 +662,8 @@ export default class FileCount extends HTMLElement {
   while it is not the workbench shown (`shown`).
 
 **The app's chat** (the desktop app; in a browser each is `undefined`). Each takes references (References, above).
-`chat.refer(reference)` puts one in the message being written, `chat.unrefer(reference)` takes it out again;
+`chat.refer(reference)` puts one in the message being written (`chat.refer(reference, instead)` in the place of one there, as
+a box moved on the picture), `chat.unrefer(reference)` takes it out again;
 `chat.select({ projectId, refs, range, moment })` says what is selected, the stretch marked and where the person is
 (the chat's "@current selection", "@current range" and "@current time"); `chat.hover(reference)` says what the pointer
 is over (`null`: nothing); `chat.ask({ text, refs })` puts words and references in the message, sent when the person
@@ -740,13 +741,14 @@ put in the page then, and kept there for the project), and one without takes the
 | `"view": "<workbench>"` | It is a view of that workbench: drawn by that one's element (one element for both; a `browser` module that names the same `openfilm/workbench/<name>`), in an arrangement of its own (its `blocks`), and shown as that one to the rest of the page (`shown`, a link to a file both open) | Motion and Color, views of the edit |
 | `"kept": true` | Its element is put in a box of its own over the panes once the project has opened and the page is idle, and kept there, hidden, while another workbench is shown: showing it never loads it again, and the panes stay laid out under it. Its `blocks` (one main block) place the box. While it is shown, the library's "+" puts files into it (its `provide`'s `add`) | the canvas |
 | `"web": true` | Studio in a browser offers it too; without it, only the desktop app does | Cut, Canvas and Sound |
-| `"chat": true` | It is what the app's Chat shows of a project, beside the conversation: the film, and a way to point at what to change. Studio's bar has no tab for it, no list offers it and nothing turns it on or off; it is on while the libraries it `requires` are. OpenFilm's own only: the first that says so | Screening |
+| `"chat": true` | It is what the app's Chat shows of a project, beside the conversation: the film, and a way to point at what to change. Studio offers it among its editors as any other, and its switch is Studio's alone: Chat shows it on or off, while the libraries it `requires` are on. While it is shown the top bar has how it is used (a question mark), full screen and its own buttons, nothing else. OpenFilm's own only: the first that says so | Screening |
 | `"fixedLayout": true` | Its blocks stay where it declares them, never rearranged by hand: its layout menu offers them as declared, laid out for vertical films (the main block a full-height column), and the saved layouts; none for one block alone. Its panels still show, hide and resize | the canvas |
 | `"history": true` | While it is shown, the top bar has the project's Version history: the editor whose work the versions keep | Cut |
 
 A plugin that was renamed says the ids it had before in `"formerly"` (up to eight): wherever one was kept, it is read
 as this plugin (the person's order of the workbenches, the parts a shared film says it was made with). Cut says
-`["edit"]`.
+`["edit"]`. One of OpenFilm's own that was in the Community before says its uid there: a copy installed from there is
+listed no more, and its tabs open this one. Screening says `["riverisbuilding/screening"]`.
 
 **A plugin's own server code.** A plugin, OpenFilm's own or anyone's, may bring a `server.mjs`, whose routes answer
 under `/api/plugins/<id or uid>/…` while the plugin is on, in the plugin host (`studio/server/plugin-servers.mjs`
@@ -1010,7 +1012,9 @@ went wrong, said for the person, or null. `cut.seek(ms)` moves the playhead. Out
 and `cut.subscribe(listener)` read Cut, and `useCut()` follows it in React. A plugin changes the film only so, in the
 film's own terms, so the film plays and renders the same once the plugin is off or gone.
 
-Use `scope: 'film'` on an inspector section to keep its tab available with an empty selection. Its `CutState.audio`
+An inspector section is a tab of its own, or, with `within: 'speech'`, rows at the end of what Cut's inspector does to a
+clip's voice; Cut's own rows and controls (`ToggleRow`, `SliderField`, `Segmented`, `Fold`, `Note`, `Progress`) come from
+`openfilm/workbench/cut`, so they look like the ones around them. `CutState.audio`
 lists placed sounds, including a video's own audio, with source trims, playback direction, mute and lock state.
 `cut.play(ms?)`, `cut.pause()` and `CutState.playing` control and follow the transport. To audition a mix, pass
 an array of `volume`, `volumeKeys` and `voiceClean` changes to `cut.previewAudio(changes)`. Each call replaces the

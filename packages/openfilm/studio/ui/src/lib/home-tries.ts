@@ -36,6 +36,13 @@ export const TRIES: Readonly<Record<string, Readonly<Record<Language, readonly s
     ko: ['가장 재미있는 세 부분을 각각 30초 안으로', '하나하나 첫 3초에 눈길을 잡아 줘', '처음 시작한 이야기만 골라 줘'],
     es: ['Las tres partes más interesantes, de menos de 30 segundos', 'Que cada uno enganche en los tres primeros segundos', 'Solo las partes sobre cómo empezó todo'],
   },
+  'footage-to-film': {
+    'zh-CN': ['周末去海边拍的，剪成一分钟，轻松一点', '按一天的先后来，从出门到回家', '留下大家在笑的镜头，配一首安静的歌'],
+    en: ['Our weekend at the sea, one minute, easy-going', 'In the order of the day, from leaving to coming home', 'Keep the shots where people laugh, under a quiet song'],
+    ja: ['週末に海で撮ったものを、気楽な感じの 1 分に', '出かけてから帰るまで、その日の順番で', 'みんなが笑っている場面を残して、静かな曲をのせて'],
+    ko: ['주말에 바다에서 찍은 걸 편안한 느낌의 1분으로', '나갈 때부터 돌아올 때까지 하루 순서대로', '다들 웃는 장면을 남기고 조용한 노래를 깔아 줘'],
+    es: ['Nuestro fin de semana en el mar, un minuto, sin prisas', 'En el orden del día, desde que salimos hasta que volvemos', 'Deja las tomas en las que nos reímos, con una canción tranquila'],
+  },
   'product-ad': {
     'zh-CN': ['雨天也不滑的跑鞋，给每天通勤的人', '突出轻，一只只有 198 克', '高级一点，慢镜头，字要少'],
     en: ['Running shoes that grip in the rain, for people who commute', 'It is all about how light they are: 198 grams each', 'Quiet and premium: slow shots, very few words'],

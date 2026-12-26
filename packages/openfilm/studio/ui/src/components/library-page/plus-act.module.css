@@ -1,0 +1,4 @@
+/* ＋ at the corner of a card beside a film, there while the pointer is on the card or it is picked: as on a picture (tiles.module.css `.act`) */
+.plus { position: absolute; z-index: 2; right: 6px; bottom: 6px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgb(20 20 22 / .62); color: #fff; opacity: 0; backdrop-filter: blur(12px); }
+.plus:hover { background: rgb(20 20 22 / .82); }
+:is([data-thing], [data-media-path]):is(:hover, :focus-visible, [data-picked], [data-selected]) .plus, .plus:focus-visible { opacity: 1; }

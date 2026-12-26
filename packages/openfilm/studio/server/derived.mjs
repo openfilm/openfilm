@@ -416,6 +416,23 @@ export async function poster(/** @type {string} */ root, /** @type {string} */ r
   });
 }
 
+/**
+ * The first page of a PDF, small, as PNG, for a tile to show what one wrote and not only that it is a PDF. The Mac
+ * draws it itself; anywhere else there is none (404), and the tile stays a sheet with its type on it.
+ */
+export async function firstPage(/** @type {string} */ root, /** @type {string} */ rel) {
+  if (process.platform !== 'darwin' || !/\.pdf$/i.test(rel)) throw new MediaError('no picture of its first page', 404);
+  const { abs, key } = await source(root, rel);
+  return cached(root, 'posters', `${key}.page.png`, async () => {
+    const room = await mkdtemp(join(tmpdir(), 'openfilm-page-'));
+    try {
+      const to = join(room, 'page.png');
+      await new Promise((done, failed) => { execFile('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '640', abs, '--out', to], { timeout: 15_000 }, (error) => (error ? failed(error) : done(undefined))); });
+      return await readFile(to);
+    } finally { await rm(room, { recursive: true, force: true }).catch(() => {}); }
+  });
+}
+
 /** What turns a JPEG upright, by the orientation its Exif says (2 to 8), as ffmpeg filters before the next. */
 const TURNED = /** @type {Record<number, string>} */ ({ 2: 'hflip,', 3: 'hflip,vflip,', 4: 'vflip,', 5: 'transpose=0,', 6: 'transpose=1,', 7: 'transpose=3,', 8: 'transpose=2,' });
 

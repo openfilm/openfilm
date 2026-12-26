@@ -7,7 +7,7 @@ import * as React from 'react';
 import { useMediaImage } from '@/lib/media-queue';
 import type { OwnFile } from '@/lib/library-wall';
 import { useDesk } from './desk';
-import css from './dock.module.css';
+import css from './parts.module.css';
 import { momentsCell } from './moments';
 import { useStretch } from './stretch';
 import type { ThingOf } from './things';

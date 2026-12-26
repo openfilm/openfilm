@@ -63,10 +63,12 @@ export interface HostTab { id: string; projectId: string; title: string; active:
 /** Session names for navigation, separate from the much larger chat transcripts. */
 export interface HostConversationList {
   current: string | null;
+  /** something not sent yet was being written in `current`, which may be a new conversation, on no list */
+  writing?: boolean;
   /** `archived`: put away (the project's Archived page shows it); `state`: an agent working in it, or one waiting on the
       person's answer (a question, a permission); `unread`: answered since it was last read.
-      A session with `hasDraft` has unsent text. If `draftOnly`, it has no history to edit or move yet. */
-  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; hasDraft?: boolean; draftOnly?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
+      A new conversation is on no list until its first message. */
+  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
 }
 export interface HostProjectConversations extends HostConversationList { projectId: string }
 /**
@@ -132,7 +134,10 @@ export type HostConnectResult = { ok: true }
  */
 export type HostSkillLook =
   | { ok: true; id: string; skills: Array<{ name: string; description: string; scripts: string[]; size: number; replaces: boolean }> }
-  | { ok: false; error?: string; cancelled?: boolean };
+  /* `code`: why, where the page has words of its own for it (no-skill: none in it; already: among the person's own; zip; url, host, network, access) */
+  | { ok: false; error?: string; code?: string; cancelled?: boolean };
+/** A skill the person installed in one of their agents, where it is: added from its folder. */
+export interface HostSkillElsewhere { agent: string; name: string; description: string; folder: string }
 /** Kept: each one now the person's own, by its uid. */
 export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: string }> } | { ok: false; error: string };
 
@@ -148,6 +153,29 @@ export interface FirstMessage { text: string; skills?: NamedSkill[]; refs?: Refe
 /** What is written in the app's composer (`composer`): as a conversation is sent it, and its words alone. */
 export interface HostDraft { text: string; words: string; skills: NamedSkill[]; refs?: Reference[] | undefined }
 export type AddMode = 'copy' | 'link';
+/** What stands just before the caret: a `/` or an `@`, and what is typed after it. */
+export interface ComposerAsk { char: '/' | '@'; query: string }
+export type HostAskKey = 'up' | 'down' | 'use' | 'next' | 'previous' | 'close';
+export interface HostAsks {
+  /** as it is typed; null: nothing is asked any longer */
+  on: (ask: ComposerAsk | null) => void;
+  /** a key pressed while it is asked: whether it was for the list, else it does what it does in the words */
+  key: (key: HostAskKey) => boolean;
+  /** the skills the agent has of its own, which the page does not know of */
+  own: (skills: readonly NamedSkill[]) => void;
+}
+export interface HostComposerControl {
+  /** put the caret in it */
+  focus: () => void;
+  /** words in place of what it says */
+  say: (words: string) => void;
+  /** what is asked just now taken out of the words */
+  take?: () => void;
+  /** at the caret: words, things as pills, a skill named */
+  write?: (words: string) => void;
+  refer?: (refs: Reference[]) => void;
+  name?: (skill: NamedSkill) => void;
+}
 export interface HostComposerProps {
   /** what it says as it is first drawn, and each time that changes */
   draft: HostDraft;
@@ -160,18 +188,22 @@ export interface HostComposerProps {
   busy: boolean;
   /** it holds what can be sent with no words (`children`) */
   wordless?: boolean;
-  /** it is one line high while what it says is, its buttons at both ends of that line */
+  /** its words begin one line high: there is more to see under it */
   slim?: boolean;
-  /** beside the add button: what is to choose for what it is written for */
+  /** after the assets: the skills, connectors and voices to use, and how the film is to be made */
   tools?: React.ReactNode;
+  /** before the model: a recording under way */
+  actions?: React.ReactNode;
   /** A picker for existing media beside the add button, before there is a project. */
   assets?: React.ReactNode;
-  onFiles: (files: File[], mode?: AddMode) => void;
-  onFolder: (path: string, mode?: AddMode) => void;
+  /** `picked`: with the + button, which has a video or a document stay where it is (lib/held-files addModeOf) */
+  onFiles: (files: File[], picked?: boolean) => void;
+  onFolder: (path: string) => void;
   onAssets: (files: readonly HeldFile[]) => void;
   onSend: () => void;
-  /** put the caret in it; say words in place of what it says */
-  control?: React.Ref<{ focus: () => void; say: (words: string) => void }>;
+  control?: React.Ref<HostComposerControl>;
+  /** given: what is typed after a `/` or an `@` is asked of the page, which lists what there is (none: the app's own menu) */
+  asks?: HostAsks | undefined;
   /** over the words, in the same card: what is held for the message */
   children?: React.ReactNode;
 }
@@ -193,7 +225,24 @@ export type CreatorPost = { bvid: string; postId?: never } | { postId: string; b
 /** A work without a visible permalink. The temporary key expires with the manager page. */
 export type CreatorCard = { key: string; title: string; publishedAt: string; pending: boolean };
 
+export interface CreatorProfile {
+  name?: string;
+  handle?: string;
+  /** A thumbnail from the host, never a remote URL. */
+  avatar?: string;
+}
+export type AuthorizedProfile = CreatorProfile & { subject: string };
+type CreatorIdentity = {
+  (request: { op: 'providers' }): Promise<{ platforms: CreatorPlatform[] }>;
+  (request: { op: 'channel'; platform: 'youtube'; owner: string; requestId: string; link: string }): Promise<
+    { status: 'preview'; profile: CreatorProfile } | { status: 'cancelled' | 'failed' | 'unavailable' }>;
+  (request: { op: 'authorize'; platform: CreatorPlatform; owner: string; requestId: string }): Promise<
+    { status: 'connected'; profiles: AuthorizedProfile[] } | { status: 'cancelled' | 'failed' | 'unavailable' }>;
+  (request: { op: 'cancel'; owner: string; requestId: string }): Promise<unknown>;
+};
+
 type CreatorCommand =
+  | { op: 'connect'; owner: string; accountId: string; requestId: string; update?: true }
   | { op: 'leave'; owner: string }
   | { op: 'login' | 'clear' | 'focus'; owner: string; accountId: string }
   | { op: 'review'; owner: string; accountId: string; draftId: string }
@@ -210,15 +259,13 @@ export type CreatorRequest =
        | { platform: CreatorSite; cardKey: string; postId?: never }));
 
 export type CreatorResult =
+  | { status: 'connected'; profile?: CreatorProfile }
   | { status: 'approved'; batchId: string }
   | { status: 'manual' }
   | { status: 'listed'; posts: (CreatorPost & { title: string })[]; cards?: CreatorCard[] }
   | ({ status: 'read'; observedAt: number; values: Record<string, number>; cardKey?: string } & CreatorPost)
   | { status: 'partial' | 'prepared'; fields: Record<string, string> }
   | { status: 'cancelled' | 'busy' | 'changed' | 'unavailable' | 'unverified' | 'closed' | 'opened' | 'cleared' };
-
-/** The desktop app's connection when downloading skills and projects from GitHub or GitLab. */
-export type RepositoryProxy = { mode: 'system' | 'direct' } | { mode: 'manual'; url: string };
 
 export interface StudioHost {
   /** the version of this interface the app speaks */
@@ -228,6 +275,7 @@ export interface StudioHost {
   manyConnections?: true;
   /** Local video preparation in Creator Studio. An export receipt or the system picker grants access to one file. */
   social?: {
+    identity?: CreatorIdentity;
     bilibili: (request: CreatorRequest) => Promise<CreatorResult>;
     load: (owner: string) => Promise<Record<string, string>>;
     save: (owner: string, key: string, previous: number, json: string | null) => Promise<boolean>;
@@ -271,6 +319,28 @@ export interface StudioHost {
    * (`onFollow`).
    */
   library?: { onChanged: (listener: () => void) => () => void; onShow: (listener: (paths: string[]) => void) => () => void; onFollow?: (listener: (address: string) => void) => () => void };
+  /**
+   * The websites of the Library, open on the Library's own page as tabs of the app's browser. `address`: what is typed,
+   * when it is a web address; `open`: a website, in the tab in front when that one is new, else in one of its own (false: as
+   * many are open as there may be); `go`: what was typed in the address field, an address or words looked for; `about`:
+   * what a site calls itself and its mark; `marks`: the marks of these that are known, the rest told as they are found;
+   * `place`: where on the page the one in front goes, in the page's px (null: something of the page lies over it); `away`:
+   * gone on to another page, they wait as they are; `keep` asks over the page what of it goes into the Library.
+   */
+  sites?: {
+    address: (text: string) => string | null;
+    open: (address: string, behind?: boolean) => Promise<boolean>;
+    go: (text: string) => Promise<void>;
+    state: () => Promise<HostSites>;
+    onState: (listener: (sites: HostSites) => void) => () => void;
+    onAddress: (listener: () => void) => () => void;
+    act: (what: 'back' | 'forward' | 'reload' | 'stop' | 'keep' | 'outside' | 'select' | 'close' | 'new', id?: string) => Promise<void>;
+    marks: (addresses: readonly string[]) => Promise<Record<string, string>>;
+    onMarks: (listener: (found: Record<string, string>) => void) => () => void;
+    place: (bounds: { x: number; y: number; width: number; height: number } | null) => Promise<void>;
+    away: () => Promise<void>;
+    about: (address: string) => Promise<{ name: string | null; icon: string | null } | null>;
+  };
   /** The person's own browsers they let in, whose extension keeps what they see there in the Library: `part` cuts one off. */
   extension?: { list: () => Promise<{ id: string; name: string; since: number }[]>; part: (id: string) => Promise<void>; onChange: (listener: () => void) => () => void };
   /**
@@ -301,8 +371,9 @@ export interface StudioHost {
    * this from "Reference in chat" on its menus (clips, layers, tracks, media), from ⌘L (what is selected; the range
    * marked on the timeline; else the frame at the playhead) and from a box drawn on the picture with ⌘ held.
    * Studio's things can also be dragged into the app's composer: they carry STUDIO_REF_TYPE (see there).
+   * `instead`: one in the message whose place it takes (a box moved on the picture).
    */
-  refer?: (reference: Reference) => void;
+  refer?: (reference: Reference, instead?: Reference) => void;
   /** A reference taken out of the message being written again (the person closed what it marks in Studio). */
   unrefer?: (reference: Reference) => void;
   /**
@@ -411,11 +482,14 @@ export interface StudioHost {
   skills?: {
     add: () => void;
     /** read before it is added, from Studio's own page (publishing one, library/CodeSourcePage): an address on GitHub
-        or GitLab, or a folder (its path; null: picked in the system's dialog, with these words); then kept, or let go */
+        or GitLab, or a folder or a zip (its path; null: a folder picked in the system's dialog, with these words); then
+        kept, or let go */
     preview?: (url: string) => Promise<HostSkillLook>;
     previewFolder?: (path: string | null, words: { title: string; button: string }) => Promise<HostSkillLook>;
     commit?: (id: string) => Promise<HostSkillKept>;
     discard?: (id: string) => Promise<void>;
+    /** those the person installed in their agents (an older app tells of none) */
+    elsewhere?: () => Promise<HostSkillElsewhere[]>;
   };
   /** Let the app ask Studio to show something: Studio calls this once with its listener. */
   onCommand?: (listener: (command: StudioCommand) => void) => void;
@@ -525,13 +599,6 @@ export interface StudioHost {
     set: (next: Partial<HostDeveloper>) => Promise<unknown>;
     onChange: (listener: (prefs: HostDeveloper) => void) => () => void;
   };
-  /** The desktop owns validation and persistence. Testing a proposed address leaves the current setting alone. */
-  repositoryProxy?: {
-    get(): Promise<RepositoryProxy>;
-    set(value: RepositoryProxy): Promise<RepositoryProxy | null>;
-    test(value: RepositoryProxy): Promise<'ok' | 'invalid' | 'failed'>;
-    onChange(listener: (value: RepositoryProxy) => void): () => void;
-  };
   /**
    * The app's notifications, for Settings → Advanced: the system's notification of a chat's turn done, stopped by an
    * error, or waiting for an answer, while the window is not in front (off until enabled).
@@ -616,6 +683,16 @@ export interface StudioHost {
     pickFiles?: (options?: { title?: string; button?: string }) => Promise<string[]>;
     pathOf: (file: File) => string;
   };
+}
+
+/** The websites that are open (`sites`), and which is in front. */
+export interface HostSites { active: string | null; tabs: readonly HostSite[] }
+/** One of them: every word of it is the app's own reading of the page. `blank`: a new tab, which has been nowhere. */
+export interface HostSite {
+  id: string; blank: boolean; title: string; icon: string | null; address: string; host: string; loading: boolean; failed: boolean; crashed: boolean;
+  back: boolean; forward: boolean;
+  /** there is something of it to keep in the Library, and how far that is */
+  keepable: boolean; keeping: string | null;
 }
 
 /** A question about spending, worded for the person (see `asks`). */

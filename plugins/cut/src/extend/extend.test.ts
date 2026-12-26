@@ -116,11 +116,14 @@ test('words for people in the language shown, else English, else the first said'
   assert.equal(wordsIn({ ko: '색' }, 'ja'), '색');
 });
 
-test('whole-film sections work with no selection and offer the placed sounds, including the audio of videos', () => {
-  const section = { plugin: 'example', id: 'mix', title: 'Mix', Section };
-  assert.equal(showSection(section, []), false);
-  assert.equal(showSection({ ...section, scope: 'film' }, []), true);
-  assert.equal(showSection({ ...section, scope: 'film', when: (clips) => clips.length > 0 }, []), false);
+test('a section goes in a section Cut has, or is a tab, and is for clips in hand', () => {
+  assert.equal(showSection({ plugin: 'example', id: 'mix', title: 'Mix', Section, when: () => true }, []), false);
+  const mine = { plugin: 'example', id: 'mix', title: 'Mix', Section };
+  cut.inspector.add({ ...mine, within: 'speech' })();
+  assert.throws(() => cut.inspector.add({ ...mine, within: 'nowhere' as 'speech' }), /no section "nowhere"/);
+});
+
+test('the placed sounds are offered, including the audio of videos', () => {
   const film: FilmDoc = { stage: { w: 1280, h: 720 }, tracks: [
     { clips: [
       { id: 'face', src: 'talk.mp4', time: [1, 5], at: 2, speed: 2, reverse: true, volume: 0.5 },

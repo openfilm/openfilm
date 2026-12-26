@@ -125,3 +125,20 @@ test('in a film: its logo, a page for each part, and a note of what a film of it
   await assert.rejects(call('POST', [brand.id, 'into'], { project: 'nope' }), /no such project/);
   await dropBrand(brand.id);
 });
+
+test('a ready-made one comes whole, and is not worn for that; its logo waits in the library to be shared, a drawing as a picture', async () => {
+  const wore = (await listBrands()).worn;
+  const { brand } = await keepBrand({ name: '山行咖啡', line: '山里来的咖啡', inks: [{ hex: '#1d3b2f' }], title: { family: 'Songti SC', weight: 900 }, of: 'ready:shanxing' });
+  const kept = (await listBrands()).brands.find((one) => one.id === brand.id);
+  assert.deepEqual([kept?.of, kept?.line, kept?.title, kept?.mark], ['ready:shanxing', '山里来的咖啡', { family: 'Songti SC', weight: 900 }, undefined]);
+  assert.equal((await listBrands()).worn, wore);
+  await assert.rejects(call('POST', [brand.id, 'share'], {}), { status: 400 });
+  const picture = `data:image/png;base64,${Buffer.from('drawn').toString('base64')}`;
+  const { body } = await call('POST', [brand.id, 'share'], { picture });
+  assert.equal(body.path, `saved/.sharing/${brand.id}/01.png`);
+  assert.equal(readFileSync(join(base, 'saved', '.sharing', brand.id, '01.png'), 'utf8'), 'drawn');
+  await addBrandFile(brand.id, { of: 'mark', path: file('plain.png') });
+  await call('POST', [brand.id, 'share'], { picture });
+  assert.equal(readFileSync(join(base, 'saved', '.sharing', brand.id, '01.png'), 'utf8'), 'plain.png', 'its own file goes when it can');
+  await assert.rejects(keepBrand({ name: 'X', item: 'community/media/none.png' }), { status: 502 });
+});

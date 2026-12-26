@@ -54,9 +54,13 @@ const reconnect = { error: 'reconnect' };
 const changed = { error: 'changed' };
 const websiteOnly = { error: 'websiteOnly' };
 const lifetime = 30_000;
+const kept = 86_400_000;
 
-// Only filtered results live here, in the main process. The maximum reuse window is
-// the existing server revocation check interval. No disk or renderer storage.
+// Only filtered results live here, in the main process: no disk or renderer storage. For 30 s
+// (the server's revocation check interval) one is the answer. After that it is still what the
+// page opens with, `stale`, while the page asks again: nobody waits for a balance they saw a
+// minute ago. A revoked, changed, locked or signed-out account drops it at once; a network that
+// fails does not, and the page says from when it is.
 export function createAccountView({ readAccount, openExternal, fetchImpl = fetch, now = Date.now }) {
   let current = null;
   let credential;
@@ -115,6 +119,11 @@ export function createAccountView({ readAccount, openExternal, fetchImpl = fetch
     const age = now() - at;
     return age >= 0 && age < ttl;
   }
+  // Its 30 s, and the UTC day it was counted on.
+  function fresh(entry) {
+    return recent(entry.at, entry.ttl) &&
+      new Date(entry.at).toISOString().slice(0, 10) === new Date(now()).toISOString().slice(0, 10);
+  }
   async function fetchView(action, token, stamp, prefetch) {
     const probe = action === 'support';
     const check = action === 'check';
@@ -152,31 +161,25 @@ export function createAccountView({ readAccount, openExternal, fetchImpl = fetch
       // A background read must never extend the 90-day idle lease. When the
       // panel actually stays open, use its first check for a foreground read.
       if (!prefetch && validated !== -Infinity && !recent(viewed, 86_400_000)) {
-        const stamp = revision;
-        return Promise.resolve(obtain('summary', token, false)).then(result => {
-          if (result.data) return { ok: true };
-          if (stamp === revision) reset('unavailable');
-          return result;
-        });
+        return Promise.resolve(obtain('summary', token, false)).then(result => (result.data ? { ok: true } : result));
       }
       if (recent(validated)) return { ok: true };
     }
     const entry = cached.get(action);
-    if (reuse && entry && recent(entry.at, entry.ttl) &&
-        new Date(entry.at).toISOString().slice(0, 10) === new Date(now()).toISOString().slice(0, 10)) return entry;
+    if (reuse && entry && fresh(entry)) return entry;
     if (pending.has(action)) return pending.get(action);
-    forget(action);
+    if (action === 'support') forget(action);
     const stamp = revision;
     const request = fetchView(action, token, stamp, prefetch).catch(() => unavailable).then(result => {
       if (stamp !== revision) return result === reconnect ? reconnect : changed;
       pending.delete(action);
       if (result.data || (action === 'support' && [websiteOnly, reconnect].includes(result))) {
         const ttl = action === 'support' ? 120_000 : lifetime;
-        const item = { ...result, at: now(), ttl, timer: setTimeout(() => forget(action), ttl).unref() };
+        forget(action);
+        const item = { ...result, at: now(), ttl, timer: setTimeout(() => forget(action), action === 'support' ? ttl : kept).unref() };
         cached.set(action, item);
         return item;
       }
-      if (action === 'check' && !result.ok) reset('unavailable');
       return result;
     });
     pending.set(action, request);
@@ -204,16 +207,19 @@ export function createAccountView({ readAccount, openExternal, fetchImpl = fetch
     if (!active() || !session) return changed;
     if (session.error) return session;
     if (session.id !== id) return changed;
-    const result = await obtain(action, session.token, preferCache === true, frame.foreground?.() === false);
+    // The page opens with the last answer, whatever its age, of the same month, and then asks for a new one.
+    const last = preferCache === true && session.token && action !== 'check' ? cached.get(action) : undefined;
+    const shown = last?.data && recent(last.at, kept) && new Date(last.at).toISOString().slice(0, 7) === new Date(now()).toISOString().slice(0, 7) ? last : null;
+    const result = shown ?? await obtain(action, session.token, preferCache === true, frame.foreground?.() === false);
     if (result.error === 'reconnect' && frame.valid()) return reconnect;
     if (action === 'check' && result.error === 'unavailable' && frame.valid()) return unavailable;
     if (!active()) return changed;
     if (result.error) return { error: result.error };
     if (result.ok) return { ok: true };
     // Recheck the local binding even after a cache hit. An old or detached frame never gets another account's data.
-    const last = await local();
-    if (!active() || last?.id !== id || last.token !== session.token) return changed;
-    return preferCache === true ? { data: result.data, updatedAt: result.at } : { data: result.data };
+    const again = await local();
+    if (!active() || again?.id !== id || again.token !== session.token) return changed;
+    return preferCache === true ? { data: result.data, updatedAt: result.at, ...(fresh(result) ? {} : { stale: true }) } : { data: result.data };
   }
   return {
     observe, reset, warm, onReset: listener => listeners.add(listener),
@@ -358,7 +364,7 @@ export function accountProtocol(view, studioOrigin, inFront) {
       for (const [key, entry] of frames) if (entry.contents === contents) discard(key, entry);
     });
   }
-  const assets = new Map(['index.html', 'view.js', 'i18n/words.js', 'style.css'].map(name =>
+  const assets = new Map(['index.html', 'view.js', 'halo.js', 'i18n/words.js', 'style.css'].map(name =>
     ['/' + name, readFileSync(new URL('./account/' + name, import.meta.url), 'utf8')]));
   async function handle(req) {
     const url = new URL(req.url);

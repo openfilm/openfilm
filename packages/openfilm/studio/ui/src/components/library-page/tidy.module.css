@@ -55,7 +55,6 @@
 .bar i { flex: 1 1 0; min-width: 3px; }
 :is(.bar, .parts) i[data-of='used'] { background: var(--accent); }
 :is(.bar, .parts) i[data-of='unused'] { background: color-mix(in srgb, var(--text) 38%, var(--bg-panel)); }
-:is(.bar, .parts) i[data-of='bin'] { background: color-mix(in srgb, var(--text) 18%, var(--bg-panel)); }
 :is(.bar, .parts) i[data-of='cache'] { background: var(--found); }
 .parts { margin: 12px 0 0; padding: 0; list-style: none; }
 .parts li { display: flex; align-items: center; gap: 10px; height: 36px; }

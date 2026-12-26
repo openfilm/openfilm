@@ -38,6 +38,14 @@ function library(owner: string) {
   const listeners = new Set<() => void>();
   let state: State = { records: null, saving: false };
   let queue = Promise.resolve(true);
+  // The native reviewer reads a disk snapshot. Reconcile renamed/removed
+  // selections before opening review without rewriting every draft on a rename.
+  const staleTargets = new Set<string>();
+  function reconcile(draft: Draft, accounts: Account[]) {
+    const merged = withAccounts(draft, accounts);
+    if (draft.targets.some(t => t.selected && t.status === 'draft' && !merged.targets.includes(t))) staleTargets.add(draft.id);
+    return merged;
+  }
   let generation = 0;
   const changeKey = 'openfilm.studio.changed.' + owner;
   let typing: { draft: Draft; timer: ReturnType<typeof setTimeout> } | undefined;
@@ -52,7 +60,8 @@ function library(owner: string) {
       if (stamp !== generation) return;
       const saved = data.accounts ? JSON.parse(data.accounts) as Omit<Records, 'drafts'> : { accounts: [], reports: [], revision: 0 };
       const accounts = withDefaultAccounts(saved.accounts);
-      const drafts = Object.entries(data).filter(([id]) => id !== 'accounts').map(([, row]) => withAccounts(restoreVideos(JSON.parse(row) as Draft), accounts));
+      staleTargets.clear();
+      const drafts = Object.entries(data).filter(([id]) => id !== 'accounts').map(([, row]) => reconcile(restoreVideos(JSON.parse(row) as Draft), accounts));
       drafts.sort((a, b) => b.updatedAt - a.updatedAt);
       const records = { ...saved, accounts, reports: saved.reports ?? [], drafts };
       remember(records);
@@ -72,6 +81,7 @@ function library(owner: string) {
   // Advance locally for responsive typing. A stale revision stops the entire queue, including the open-site step.
   function write(records: Records, id: string, previous: number, row: unknown) {
     if (state.error) return Promise.resolve(false);
+    if (id !== 'accounts') staleTargets.delete(id);
     const stamp = ++generation;
     set({ records, saving: true });
     queue = queue.then(async ok => {
@@ -108,7 +118,8 @@ function library(owner: string) {
     flush();
     const records = state.records!;
     const next = { accounts: records.accounts, reports: records.reports, ...patch, revision: records.revision + 1 };
-    return write({ ...records, ...next }, 'accounts', records.revision, next);
+    const drafts = patch.accounts ? records.drafts.map(d => reconcile(d, next.accounts)) : records.drafts;
+    return write({ ...records, ...next, drafts }, 'accounts', records.revision, next);
   }
 
   function changed(event: StorageEvent) {
@@ -154,18 +165,34 @@ function library(owner: string) {
       set({ records: { ...records, drafts: [next, ...records.drafts.filter(d => d.id !== draft.id)] }, saving: true });
     },
     flush,
+    syncTargets(draft: Draft) {
+      const records = state.records;
+      if (!records || state.saving || state.error || !staleTargets.has(draft.id) || !records.drafts.includes(draft)) return;
+      const next = { ...draft, revision: draft.revision + 1 };
+      return write({ ...records, drafts: records.drafts.map(d => d === draft ? next : d) }, draft.id, draft.revision, next);
+    },
     save(draft: Draft, remove = false) {
       flush();
       const records = state.records!;
       const current = records.drafts.find(d => d.id === draft.id);
       if ((current?.revision ?? 0) !== draft.revision) return Promise.resolve(false);
-      const next = { ...draft, revision: draft.revision + 1, updatedAt: Date.now() };
+      const next = { ...withAccounts(draft, records.accounts), revision: draft.revision + 1, updatedAt: Date.now() };
       const drafts = records.drafts.filter(d => d.id !== draft.id);
       if (!remove) drafts.unshift(next);
       return write({ ...records, drafts }, draft.id, draft.revision, remove ? null : next);
     },
-    accounts(accounts: Account[]) {
-      return saveAccounts({ accounts });
+    async accounts(previous: Account[], accounts: Account[], select?: { draftId: string; accountId: string }) {
+      if (state.records?.accounts !== previous) {
+        set({ error: 'conflict' });
+        return false;
+      }
+      if (!await saveAccounts({ accounts })) return false;
+      // An explicit “add and use” is the only directory change that can select a new destination.
+      if (!select) return true;
+      const draft = state.records?.drafts.find(d => d.id === select.draftId);
+      const target = draft?.targets.find(t => t.account.id === select.accountId && !t.removed);
+      if (!draft || !target || target.status !== 'draft') return false;
+      return this.save({ ...draft, targets: draft.targets.map(t => t === target ? { ...t, selected: true } : t) });
     },
     reports(reports: PlatformReport[]) {
       return saveAccounts({ reports });

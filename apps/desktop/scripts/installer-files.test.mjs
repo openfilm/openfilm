@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ownNode } from '../src/node-runtime.mjs';
 import { execFileSync } from 'node:child_process';
-import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, countPackageFiles, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, addShaderCompiler, countPackageFiles, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES } from './node-programs.mjs';
 
 const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8');
@@ -241,3 +241,18 @@ test('electron-builder runs OpenFilm\'s installation in place of its own (patche
 function require_resolve_builder() {
   return createRequire(new URL('../package.json', import.meta.url)).resolve('electron-builder/package.json');
 }
+
+test('a packaged app has Electron\'s shader compiler beside its headless browser too', async (t) => {
+  const app = await mkdtemp(join(tmpdir(), 'of-shader-compiler-'));
+  t.after(() => rm(app, { recursive: true, force: true }));
+  const browsers = join(app, 'resources', 'runtime', 'ms-playwright');
+  await mkdir(join(browsers, 'ffmpeg-1013'), { recursive: true });
+  await writeFile(join(app, 'dxcompiler.dll'), 'compiler');
+  assert.throws(() => addShaderCompiler(app), /no headless browser/, 'a release never goes out without it');
+
+  const shell = join(browsers, 'chromium_headless_shell-1248', 'chrome-headless-shell-win64');
+  await mkdir(shell, { recursive: true });
+  addShaderCompiler(app);
+  assert.equal(await readFile(join(shell, 'dxcompiler.dll'), 'utf8'), 'compiler');
+  assert.equal(await readFile(join(app, 'dxcompiler.dll'), 'utf8'), 'compiler', 'the app\'s own window keeps its copy');
+});

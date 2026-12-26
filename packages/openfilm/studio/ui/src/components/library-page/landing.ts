@@ -8,17 +8,20 @@ import { studioHost } from '@/lib/host';
 import type { LibraryKind } from '@/lib/library-kinds';
 import { ownPacksNow } from '@/lib/own-packs';
 import { starSaved } from '@/lib/saved';
+import { isMaterialKind } from '@/i18n/materials';
 import { ownPackFor } from './adds';
+import { packOfKind } from './material-in';
 import { dropIn } from './own-files';
 import { showPart } from './parted';
 
 /** Which files a kind has of its own: by their type, which is all that is known of them while they are over it. */
 const FITS: Readonly<Partial<Record<LibraryKind, (type: string) => boolean>>> = {
   music: (type) => type.startsWith('audio/'), sound: (type) => type.startsWith('audio/'), sticker: (type) => type.startsWith('image/'),
+  effect: (type) => type === 'text/html', transition: (type) => type === 'text/html', template: (type) => type === 'text/html',
 };
 export const fits = (kind: LibraryKind, type: string): boolean => FITS[kind]?.(type) ?? false;
 /** One's own of a kind, kept in the pack of it. */
-export const packOf = async (kind: LibraryKind): Promise<string> => ownPackFor(kind, await ownPacksNow(), lookup(`libraryPage.mine_${kind}`));
+export const packOf = async (kind: LibraryKind): Promise<string> => (isMaterialKind(kind) ? packOfKind(kind) : ownPackFor(kind, await ownPacksNow(), lookup(`libraryPage.mine_${kind}`)));
 
 /** A picture that was copied and not a file is called `image.png`, as every other is: it is named by when it came. */
 export function named(file: File): File {

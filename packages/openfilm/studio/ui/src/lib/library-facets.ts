@@ -5,7 +5,7 @@
 import { groupOf, inGroups, meets, TONES, type Condition, type Group, type Known, type TakenIn } from './library-search.ts';
 import type { OwnFile } from './library-wall';
 
-export type FacetId = 'sees' | 'color' | 'shape' | 'day' | 'length' | 'by' | 'mine';
+export type FacetId = 'sees' | 'color' | 'shape' | 'day' | 'length' | 'by' | 'mine' | 'tag' | 'film';
 export interface FacetRow { id: Condition; /** how many there would be, with what else is asked */ n: number; on: boolean }
 export interface Facet { id: FacetId; rows: readonly FacetRow[] }
 
@@ -18,13 +18,15 @@ const FACETS: readonly { id: FacetId; of: readonly Condition[]; groups: readonly
   { id: 'length', of: ['short', 'mid', 'long'], groups: ['length'] },
   { id: 'by', of: ['phone', 'camera', 'drone', 'made', 'free'], groups: ['by'] },
   { id: 'mine', of: ['unused', 'used', 'starred', 'noted'], groups: ['use', 'star', 'note'] },
+  { id: 'tag', of: [], groups: ['tag'] },
+  { id: 'film', of: [], groups: ['film'] },
 ];
 
-/** `sees`: what their pictures show that is worth asking for, as `tellingThings` found it. */
-export function facetsOf(files: readonly OwnFile[], conditions: readonly Condition[], known: Known, sees: readonly Condition[] = []): { facets: readonly Facet[]; /** how many meet all of it */ found: number } {
+/** `sees`: what their pictures show that is worth asking for, as `tellingThings` found it; `more`: the tags there are, and the films. */
+export function facetsOf(files: readonly OwnFile[], conditions: readonly Condition[], known: Known, sees: readonly Condition[] = [], more: { tag?: readonly Condition[]; film?: readonly Condition[] } = {}): { facets: readonly Facet[]; /** how many meet all of it */ found: number } {
   const asked = [...inGroups(conditions)];
   const lists = FACETS.map((facet) => {
-    const of = facet.id === 'sees' ? sees : facet.of;
+    const of = facet.id === 'sees' ? sees : facet.id === 'tag' || facet.id === 'film' ? more[facet.id] ?? [] : facet.of;
     return { id: facet.id, rows: [...of, ...conditions.filter((id) => facet.groups.includes(groupOf(id)) && !of.includes(id))].map((id) => ({ id, group: groupOf(id), all: 0, n: 0 })) };
   });
   const rows = lists.flatMap((list) => list.rows);

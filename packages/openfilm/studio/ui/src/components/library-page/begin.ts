@@ -13,7 +13,8 @@ import type { Desk } from './desk';
 import { hush } from './listen';
 import { keepStock } from './stock-take';
 import { tellAgent } from './tell-agent';
-import { sortOf, type Thing, type ThingOf } from './things';
+import { ownRole } from './subject-ready';
+import { roleThing, sortOf, type Thing, type ThingOf } from './things';
 import { fillIn, listed } from './words';
 
 const HELD: Readonly<Record<string, HeldKind>> = { image: 'image', video: 'video', audio: 'audio' };
@@ -36,7 +37,9 @@ async function heldStock(stock: Stock, saved: string): Promise<HeldFile | null> 
  * music picked under it; without one, the place where one talks to the agent comes up with all of it in hand, to say
  * what is wanted.
  */
-export async function beginWith(desk: Desk, things: readonly Thing[]): Promise<void> {
+export async function beginWith(desk: Desk, picked: readonly Thing[]): Promise<void> {
+  /* a ready-made subject is put among one's own first: the agent finds it there by its name */
+  const things = await Promise.all(picked.map((thing) => (thing.kind === 'role' && thing.role.ready ? ownRole(thing.role).then(roleThing, () => thing) : thing)));
   /* a free photo is brought into the library first: a film is begun with files */
   const free = things.filter((thing): thing is ThingOf<'stock'> => thing.kind === 'stock');
   const got = await Promise.all(free.map((thing) => keepStock(thing.stock).then((path) => heldStock(thing.stock, path), () => null)));

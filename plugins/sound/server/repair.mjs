@@ -195,7 +195,7 @@ export function repairRoute(studio, pending, preview) {
     const body = (await studio.readJson(req, 16 << 10)) ?? {};
     const { src, stream = 1, settings, from, to } = body;
     if (preview ? !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from || to > 1e9 || to - from > 12.001
-      : typeof body.revision !== 'string') throw new studio.HttpError(400, 'Invalid sound repair request.');
+      : body.revision !== undefined && typeof body.revision !== 'string') throw new studio.HttpError(400, 'Invalid sound repair request.');
     const { path: root } = await studio.project(params.project);
     const controller = new AbortController();
     const stop = () => controller.abort();

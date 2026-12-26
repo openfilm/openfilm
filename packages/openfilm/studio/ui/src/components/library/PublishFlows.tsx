@@ -245,7 +245,7 @@ export function PublishWindow({ asked, onClose, onDone, renderTutorial }: {
     /* a pack is published on its own page (library/PackPublishPage), picked or made here first */
     if (now.pick === 'pack') return <PickPack sort={now.sort} onPicked={(paths) => { onClose(); askShare(paths); }} onClose={onClose} />;
     /* a film is published on its own page (library/FilmPublishPage) */
-    if (now.pick === 'film') return <PickFilm open={now.sort} onPicked={(film) => { onClose(); askShareFilm(film); }} onClose={onClose} />;
+    if (now.pick === 'film') return <PickFilm open={now.sort} onPicked={(film) => { onClose(); askShareFilm(film, now.tag); }} onClose={onClose} />;
     /* a plugin or a skill: its own page (askPublishKind opens it) */
     return null;
   }

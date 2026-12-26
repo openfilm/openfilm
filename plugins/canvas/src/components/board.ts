@@ -278,6 +278,22 @@ export function choicesFor(state: ProvidersState | null, kind: MakeKind): Choice
   return allChoicesFor(state, kind).filter((c) => c.connected);
 }
 
+/** The same check for a node's panel, context menu, keyboard shortcuts and group runs. A kind switched off in
+ * Settings stays off even if the node remembers a working model. Other services can run while OpenFilm loads. */
+export function modelIssue(state: ProvidersState | null, kind: MakeKind, via?: string, model?: string) {
+  if (!state) return 'loading';
+  const now = madeWithOf(state, kind);
+  if (now && 'off' in now) return 'off';
+  const pick = resolvePick(state, kind, via ? { via, model } : null);
+  if (pick?.way && !(via && model && pick.following)) return null;
+  if (modelsOf(state, kind).some((entry) => wayOf(entry))) return 'choose';
+  const own = state.providers.find((provider) => provider.id === 'openfilm');
+  return own?.source && own.modelsStatus ? own.modelsStatus : 'connect';
+}
+
+export const modelIssueHint = (issue: NonNullable<ReturnType<typeof modelIssue>>) =>
+  issue === 'connect' ? 'plugin.canvas.canvas.make.noService' : issue === 'choose' ? 'models.choose' : `plugin.canvas.canvas.panel.models.${issue}`;
+
 /**
  * The model a node makes with: the one it names (the way it names while that can run, else another way of the same
  * model: a board from someone with their own key, opened by someone with credits), else what its kind is made with now.

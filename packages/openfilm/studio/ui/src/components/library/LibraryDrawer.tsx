@@ -6,11 +6,12 @@
  * Enter or its "+" puts it in the film where the try showed it; a drag puts it where it is let go. A star keeps
  * it among the favorites, for every project.
  */
-import { BIN_DAYS } from '@/lib/library-binned';
 import type { Revealed } from '@/lib/library-reveal';
 import React from 'react';
-import { createPortal, flushSync } from 'react-dom';
-import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Folder, HardDrive, Info, RotateCcw, type LucideIcon } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { useSideways } from '@/lib/sideways';
+import { ArrowUpRight, AudioLines, BookmarkPlus, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Folder, HardDrive, Info, RotateCcw, type LucideIcon } from 'lucide-react';
+import { LibraryIcon } from '../LibraryIcon';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { carryLocalMedia } from '@/lib/local-media';
@@ -676,7 +677,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(`${OWN_PACKS}/${line.key.slice(OWN_LINE.length)}`) },
     { id: 'delete', label: t('libraryPage.trash'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(`${OWN_PACKS}/${line.key.slice(OWN_LINE.length)}`) },
   ] : line.kind === 'folder' ? [
-    ...(studioHost?.conversations ? [{ id: 'library', label: t('assetDrawer.manageInLibrary'), icon: <LibraryBig size={14} />, onSelect: () => sideHistory.open({ page: 'library', place: line.key, at: '' }) }] : []),
+    ...(studioHost?.conversations ? [{ id: 'library', label: t('assetDrawer.manageInLibrary'), icon: <LibraryIcon size={14} />, onSelect: () => sideHistory.open({ page: 'library', place: line.key, at: '' }) }] : []),
     { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(line.key) },
     { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(line.key, Boolean(line.link)) },
     /* a folder of the person's own: its media files, shared with the Community as a pack */
@@ -1146,7 +1147,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             {notice ? <div role="status" className="rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]" onClick={() => setNotice('')}>{notice}</div> : null}
             <ConfirmDialog open={Boolean(gone)} danger={!gone?.link}
               title={gone?.link ? t('resourceCenter.removeLink') : t('media.deleteFolderTitle').replace('{name}', gone?.name ?? '')}
-              description={gone?.link ? t('resourceCenter.removeLinkHint') : t('libraryPage.goesToBin').replace('{n}', String(BIN_DAYS))}
+              description={gone?.link ? t('resourceCenter.removeLinkHint') : t('assets.deleteConfirm')}
               confirmLabel={gone?.link ? t('resourceCenter.removeLink') : t('assets.delete')} cancelLabel={t('confirm.cancel')}
               onCancel={() => setGone(null)}
               onConfirm={() => { const line = gone; setGone(null); if (line) void savedActions.remove(line.key).then((result) => { if (result === 'ok' && current.key === line.key) pickLine(packsShown[0] ?? minePacks[0] ?? NO_LINE); }); }} />
@@ -1540,35 +1541,6 @@ function SavedCard({ file, picked, onPick, onAdd }: { file: WorkspaceResource; p
       <div className={`mt-1.5 truncate px-0.5 text-[11.5px] ${picked ? 'text-[var(--accent)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text)]'}`}>{file.name}</div>
     </div>
   );
-}
-
-/**
- * A row that scrolls sideways: whether it holds more than it shows (`over`) and is scrolled to its end, kept as it
- * scrolls and as it is sized; `toggle` takes it to its end, or from there back to its start.
- */
-function useSideways() {
-  const ref = React.useRef<HTMLElement>(null);
-  const [state, setState] = React.useState({ over: false, end: false });
-  const read = React.useCallback(() => {
-    const el = ref.current;
-    /* put away (the drawer hidden while the chat shows), it measures nothing: what it was stays, so the drawer opened
-       again is drawn as it was, not first without its » and then with it */
-    if (!el || !el.getClientRects().length) return;
-    const over = el.scrollWidth > el.clientWidth + 1;
-    const end = over && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
-    setState((s) => (s.over === over && s.end === end ? s : { over, end }));
-  }, []);
-  React.useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    read();
-    /* answered before the frame is painted (a ResizeObserver runs then; flushSync draws its answer in that frame) */
-    const seen = new ResizeObserver(() => flushSync(read));
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [read]);
-  const toggle = () => ref.current?.scrollTo({ left: state.end ? 0 : ref.current.scrollWidth, behavior: 'smooth' });
-  return { ref, read, toggle, ...state };
 }
 
 /* what is put on the film itself (a filter, an effect, a transition, a template): square cards, shown on the film's

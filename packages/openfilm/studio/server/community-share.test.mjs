@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, countedBody, put, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, setSave, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { shareKinds, addComment, countedBody, put, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, setSave, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -261,14 +261,14 @@ test('notifications: read with the person\'s key, how many unread, read one or a
   fixture(t);
   const note = { id: 'n1', kind: 'follow', createdAt: '2026-11-23T12:00:00.000Z', read: false, actor: { name: 'noor', displayName: 'Noor', avatar: null } };
   const cloud = service({
-    'GET /v1/community/notifications': { notifications: [note], unread: 1 },
-    'GET /v1/community/notifications/unread': { unread: 1 },
-    'POST /v1/community/notifications/read': (call) => ({ unread: call.body.ids ? 0 : 0 }),
+    'GET /v1/community/notifications?with=award': { notifications: [note], unread: 1 },
+    'GET /v1/community/notifications/unread?with=award': { unread: 1 },
+    'POST /v1/community/notifications/read?with=award': (call) => ({ unread: call.body.ids ? 0 : 0 }),
   });
   assert.deepEqual(await notifications({ fetch: cloud.get }), { signedIn: true, notifications: [note], unread: 1 });
   assert.deepEqual(await unreadNotifications({ fetch: cloud.get }), { signedIn: true, unread: 1 });
   assert.deepEqual(await readNotifications({ ids: ['n1', 7] }, { fetch: cloud.get }), { unread: 0 });
-  assert.deepEqual(cloud.calls.at(-1), { what: 'POST /v1/community/notifications/read', authorization: 'Bearer ofk_test_key', body: { ids: ['n1'] } });
+  assert.deepEqual(cloud.calls.at(-1), { what: 'POST /v1/community/notifications/read?with=award', authorization: 'Bearer ofk_test_key', body: { ids: ['n1'] } });
   /* the service not reached: none unread, not an error (asked every few minutes) */
   assert.deepEqual(await unreadNotifications({ fetch: async () => { throw new Error('offline'); } }), { signedIn: true, unread: 0 });
 });
@@ -350,6 +350,33 @@ test('a share is refused before anything is read when it is not well formed or n
   delete process.env.OPENFILM_API_KEY;
   await assert.rejects(startShare(lib, { language: 'en', agreed: true, items: [item] }, never), (e) => e.status === 409 && e.extra.code === 'sign-in');
   assert.equal(shareJob('no-such-job'), null);
+});
+
+test('signing up for an activity: with the account, once, and taken back; not signed in, one learns only that one has not', async (t) => {
+  const { accountKey, activityJoin } = await import('./community-share.mjs');
+  const before = [process.env.OPENFILM_API_KEY, process.env.OPENFILM_API_URL], put = (key, url) => { for (const [name, value] of [['OPENFILM_API_KEY', key], ['OPENFILM_API_URL', url]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } };
+  t.after(() => put(...before));
+  put('ofk_test_key', 'https://service.test');
+  const cloud = service({
+    'GET /v1/community/activities/walk/join': { joined: false, count: 4 }, 'POST /v1/community/activities/walk/join': { joined: true, count: 5 }, 'DELETE /v1/community/activities/walk/join': { joined: false, count: 4 },
+    'POST /v1/community/activities/tell/join': (call) => ({ joined: true, count: 1, ...call.body }),
+  });
+  assert.deepEqual(await activityJoin('walk', 'GET', undefined, { fetch: cloud.get }), { joined: false, count: 4, film: null, link: null });
+  assert.deepEqual(await activityJoin('walk', 'POST', {}, { fetch: cloud.get }), { joined: true, count: 5, film: null, link: null });
+  assert.deepEqual(await activityJoin('walk', 'DELETE', undefined, { fetch: cloud.get }), { joined: false, count: 4, film: null, link: null });
+  /* a film shared in the Community is handed in with its post elsewhere */
+  const both = { film: 'example:mika/rain', link: 'https://v.test/1' };
+  assert.deepEqual(await activityJoin('tell', 'POST', { ...both, more: 1 }, { fetch: cloud.get }), { joined: true, count: 1, ...both });
+  assert.deepEqual(cloud.calls.at(-1).body, both);
+  assert.ok(cloud.calls.every(({ authorization }) => authorization?.startsWith('Bearer ofk_')));
+  for (const bad of ['../x', '', null]) await assert.rejects(activityJoin(bad, 'POST', undefined, { fetch: cloud.get }), (e) => e.status === 404);
+  const asked = cloud.calls.length;
+  put(undefined, 'https://service.test');
+  if (await accountKey() === null) {
+    assert.deepEqual(await activityJoin('walk', 'GET', undefined, { fetch: cloud.get }), { joined: false, count: null, film: null, link: null });
+    await assert.rejects(activityJoin('walk', 'POST', undefined, { fetch: cloud.get }), (e) => e.status === 409 && e.extra.code === 'sign-in');
+    assert.equal(cloud.calls.length, asked);
+  }
 });
 
 test('what the person shared is read with their key; signed out, there is none', async (t) => {
@@ -673,4 +700,38 @@ test('a file whose upload is cut off half way, then answered at once with an err
   /* what fetch still read of the tries it gave up on, after: not counted either */
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(sent, size);
+});
+
+test('a look for words goes as its variables, from its file or kept with none; what the Community takes is asked of it', async (t) => {
+  const { lib } = fixture(t);
+  const asked = [];
+  const sub = { id: 'sub-9', state: 'approved', title: 'Neon', items: [], createdAt: '2026-12-25T12:00:00.000Z', updatedAt: '2026-12-25T12:00:00.000Z' };
+  const cloud = service({
+    'POST /v1/community/submissions': (call) => { asked.push(call.body); return { submission: { ...sub, state: 'uploading' }, uploads: call.body.items.map((it) => ({ sha256: it.file.sha256, url: `https://storage.test/${it.file.sha256}`, headers: {} })) }; },
+    'POST /v1/community/submissions/sub-9/commit': { submission: sub },
+    'GET /v1/community/share-kinds': { categories: ['media', 'text', 'something-new'] },
+  });
+  mkdirSync(join(lib, 'OpenFilm Packs', 'Looks'), { recursive: true });
+  const vars = { '--color': '#fff', '--shadow': '0 0 .3em #f0f' };
+  const path = 'saved/OpenFilm Packs/Looks/Neon.json';
+  writeFileSync(join(lib, 'OpenFilm Packs', 'Looks', 'Neon.json'), JSON.stringify({ vars }));
+  writeFileSync(join(lib, 'OpenFilm Packs', 'Looks', 'Ink.html'), '<p>no film</p>');
+  assert.deepEqual((await shareables(lib, [path], 'text')).items.map((it) => [it.media, it.problem]), [['style', undefined]]);
+  assert.deepEqual((await shareables(lib, ['saved/OpenFilm Packs/Looks/Ink.html'], 'effect')).items.map((it) => it.problem), ['no-film']);
+  const share = async (item, category = 'text') => done((await startShare(lib, { language: 'en', agreed: true, category, items: [{ name: 'neon', title: 'Neon', about: 'A look for words with a pink glow.', source: { kind: 'own' }, ...item }] }, { fetch: cloud.get })).job);
+  const sent = await share({ path });
+  assert.equal(sent.state, 'done', sent.error);
+  const [{ category, items: [look] }] = asked;
+  assert.deepEqual([category, look.media, look.ext, look.durationMs, look.vars, 'path' in look, 'abs' in look], ['text', 'style', 'json', 0, vars, false, false]);
+  assert.deepEqual(JSON.parse(cloud.puts.get(`https://storage.test/${look.file.sha256}`).bytes.toString('utf8')), { vars });
+  assert.equal((await shareables(lib, [path], 'text')).items[0].shared, 'neon');
+  /* kept on this computer, with no file of its own */
+  assert.equal((await share({ path: '', vars, name: 'look-a1' })).state, 'done');
+  assert.deepEqual([asked[1].items[0].vars, asked[1].items[0].name, asked[1].items[0].file], [vars, 'look-a1', look.file]);
+  assert.deepEqual([(await share({ path: 'saved/OpenFilm Packs/Looks/Ink.html' }, 'effect')).code, asked.length], ['format', 2]);
+  await assert.rejects(startShare(lib, { language: 'en', agreed: true, category: 'filter', items: [{ path: '', vars, name: 'a', title: 'A', about: 'Nothing with no file.', source: { kind: 'own' } }] }, { fetch: cloud.get }), { status: 400 });
+
+  assert.deepEqual(await shareKinds({ fetch: cloud.get }), { takes: ['media', 'text'] });
+  const before = service({ 'GET /v1/community/share-kinds': Response.json({ message: 'Cannot GET /v1/community/share-kinds' }, { status: 404 }) });
+  assert.deepEqual(await shareKinds({ fetch: before.get }), { takes: ['media', 'sticker', 'music', 'sound'] });
 });

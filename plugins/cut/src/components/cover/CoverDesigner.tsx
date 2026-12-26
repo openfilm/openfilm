@@ -8,7 +8,7 @@
  * (cover/CoverInspector), and at its foot Cancel (asked first once something changed; Esc too) and Set as cover.
  *
  * A cover is a film of one frame (plugins/film/server/covers.mjs), edited here with the edit's own parts: its film
- * (editor/use-film) on the cover's own project, drawn by the edit's Preview and picked by its FilmStageSelect.
+ * (the film library's use-film) on the cover's own project, drawn by the edit's Preview and picked by its FilmStageSelect.
  *
  * Quick because nothing is drawn again that the edit has: the picture the edit was showing is there at once
  * (`film.instant`); the strip's pictures are the timeline's (the clips' own where it has none); a moment being picked is
@@ -22,11 +22,10 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/studio/react';
-import { useFilm } from '../../editor/use-film';
 import {
   compactScale, coversApi, coverThumb, filmApi, filmDocLoc, frameMoment, isCoverLook, isCoverPicture, isLibrarySticker, isQuickFrame,
-  isTextClip, libraryLookPage, parseFilmDocLoc, Preview, restagedBoxes, shapeOf, inLook, withVars, withWords, coverSizeText, filmCoverSize,
-  type CoverInfo, type CoverList, type CoverLook, type FilmDoc, type FilmInfo, type FilmOverride, type PreviewHandle, type StageElement,
+  isTextClip, libraryLookPage, parseFilmDocLoc, Preview, restagedBoxes, useFilm, shapeOf, inLook, withVars, withWords, coverSizeText, filmCoverSize,
+  type CoverFilm, type CoverInfo, type CoverList, type CoverLook, type FilmDoc, type FilmInfo, type FilmOverride, type PreviewHandle, type StageElement,
 } from '@openfilm/film/page';
 import { type Clip, type Film, type Op, type ProjectFilm } from '@openfilm/film/page';
 import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageClipEdit } from '../FilmStageSelect';
@@ -64,50 +63,14 @@ type Rect = { left: number; top: number; width: number; height: number };
 /** How the design says what happened: its own toast, in its window (the edit's is under the windows over it). */
 export type CoverSay = { show: (message: string) => void; showError: (message: string) => void };
 
-/** Where the edit's player is shown over the cover while a moment is picked: its box on screen, and what of it is seen. */
-export type CoverLivePlace = Rect & { clip: string };
-
-/** The edit's own player, as the design uses it (components/ProjectView). */
-export interface CoverPlayer {
-  /** the film at a moment, quickly (a drag) */
-  show: (seconds: number) => void;
-  /** the film at a moment, drawn exactly */
-  exact: (seconds: number) => Promise<void>;
-  /** back at the edit's playhead */
-  back: () => void;
-  /** lifted over the cover at that place (null: back in the edit) */
-  place: (place: CoverLivePlace | null) => void;
-  /** the largest it may be lifted to while the design is open (null: none): loaded for that, so a lift loads nothing again */
-  serve: (box: { w: number; h: number } | null) => void;
-  /** a part of the window as it is on screen (the app's), as a data URL at the screen's pixels, lossless (it is the
-      cover's picture until the design is set), with the part of the page it is of (`rect` at the window's whole
-      pixels); null where it cannot be taken */
-  capture: ((rect: { x: number; y: number; width: number; height: number }) => Promise<{ still: string; rect: { x: number; y: number; width: number; height: number } } | null>) | null;
-}
-
-/** What the edit gives the design of its film. */
-export interface CoverFilm {
-  /** how long it is (ms) */
-  ms: number;
-  /** the playhead: a new cover's picture is the film there */
-  atMs: number;
-  stage: Stage;
-  /** the film's picture at a moment (ms), `w` px wide, standing for `stepMs` of it: the timeline's, else its clip's own */
-  frameAt: (ms: number, w: number, stepMs?: number) => string | null;
-  /** where the main track's shots start (ms) */
-  shots: readonly number[];
-  /** what the cover shows at once, while it is made or read: the picture the edit's viewer was showing, or the cover's own */
-  instant: string | null;
-  player: CoverPlayer;
-}
-
 export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
   /** the film the covers are of */
   projectId: string;
   filmTitle: string;
   film: CoverFilm;
-  /** closed; once set, the covers whose quick pictures are to be drawn again sharp */
-  onClose: (done?: { sharpen: string[] }) => void;
+  /** closed; once set, the covers whose quick pictures are to be drawn again sharp; `error`: it could not open, to be
+      said where it was opened (what is said in its window goes with it) */
+  onClose: (done?: { sharpen?: string[]; error?: unknown }) => void;
 }) {
   const t = useT();
   const [list, setList] = React.useState<CoverList | null>(null);
@@ -194,7 +157,7 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
       await reload();
       await openFolder(folder);
       setMaking(null);
-    })().catch((e) => { failed(e); onClose(); });
+    })().catch((error: unknown) => { if (live) onClose({ error }); });
     return () => { live = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

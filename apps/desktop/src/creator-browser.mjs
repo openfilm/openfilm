@@ -4,6 +4,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { profileRoute } from './creator-profile.mjs';
 import { networks } from './social-sites.mjs';
 import { CREATOR_WORDS, LEAVE_UPLOAD } from './i18n/creator-browser.mjs';
 import { isLocalHost, navigation, request, shownAddress } from './browser-policy.mjs';
@@ -64,18 +65,19 @@ function lock(session) {
   session.on('will-download', event => event.preventDefault());
 }
 
-function restrictPage(page, platform) {
+function restrictPage(page, platform, allowSpace = () => false) {
+  const allowed = (url, main) => (main && allowSpace(url)) || creatorRequest(url, main ? 'mainFrame' : 'subFrame', [], platform);
   page.setWebRTCIPHandlingPolicy('default_public_interface_only');
   page.on('certificate-error', (e, _url, _error, _cert, callback) => { e.preventDefault(); callback(false); });
   page.on('select-client-certificate', (e, _url, _list, callback) => { e.preventDefault(); callback(); });
   page.on('login', (e, _details, _auth, callback) => { e.preventDefault(); callback(); });
   page.on('select-bluetooth-device', (e, _list, callback) => { e.preventDefault(); callback(''); });
-  page.on('will-navigate', (e, url) => { if (!creatorPage(url, platform)) e.preventDefault(); });
+  page.on('will-navigate', (e, url) => { if (!allowed(url, true)) e.preventDefault(); });
   page.on('will-redirect', (e, url, _inPlace, main) => {
-    if (!creatorRequest(url, main ? 'mainFrame' : 'subFrame', [], platform)) e.preventDefault();
+    if (!allowed(url, main)) e.preventDefault();
   });
   page.on('will-frame-navigate', e => {
-    if (!creatorRequest(e.url, e.isMainFrame ? 'mainFrame' : 'subFrame', [], platform)) e.preventDefault();
+    if (!allowed(e.url, e.isMainFrame)) e.preventDefault();
   });
 }
 
@@ -139,14 +141,16 @@ async function reachedEntry(WebContentsView, site, target, signal) {
 const command = 'https://openfilm.invalid/';
 function stripHTML(words) {
   const button = (id, label, text = label) => `<a id="${id}" href="${command + id}" title="${label}" aria-label="${label}">${text}</a>`;
-  return `<!doctype html><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  return `<!doctype html><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <style>
 :root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;font:13px system-ui;user-select:none;color:CanvasText;background:Canvas}
 nav,footer{display:flex;align-items:center;gap:4px;padding:7px 10px;height:${stripHeight}px;border-bottom:1px solid #8884}
 footer{height:${progressHeight}px;background:#8881;padding:5px 14px;gap:12px}
 [hidden]{display:none!important}#status{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#photo{width:28px;height:28px;object-fit:cover;border-radius:50%}
+#pick{background:none;color:CanvasText;border:1px solid #8886;padding:5px 10px;border-radius:7px;font:inherit;cursor:pointer}
 #action{font:inherit;background:CanvasText;color:Canvas;border:none;border-radius:7px;padding:6px 14px;cursor:pointer}
-#action:hover{opacity:.82}
+#action:hover,#pick:hover{opacity:.82}
 a{display:flex;align-items:center;justify-content:center;min-width:30px;height:30px;border-radius:6px;padding:0 7px;text-decoration:none;color:inherit;white-space:nowrap}
 a:hover,a:focus-visible{background:#8882}a[aria-disabled=true]{opacity:.35;pointer-events:none}
 #back,#reload,#close{font:19px system-ui}#address{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
@@ -155,7 +159,7 @@ font-size:13px;line-height:30px;border-radius:7px;margin:0 6px;padding:0 10px;ba
 </style>
 <nav>${button('back', words[0], '←')}${button('reload', words[1], '↻')}<span id="address" dir="ltr"></span>
 <span id="failed" hidden>${words[4]}</span>${button('center', words[2])}${button('close', words[3], '×')}</nav>
-<footer hidden><span id="status" role="status"></span><button hidden id="action"></button></footer>`;
+<footer hidden><img id="photo" alt="" hidden><span id="status" role="status"></span><button hidden id="pick"></button><button hidden id="action"></button></footer>`;
 }
 
 function focus(win) {
@@ -199,12 +203,19 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     const chrome = session.fromPartition('openfilm-creator-strip-' + randomUUID());
     lock(site);
     lock(chrome);
-    site.webRequest.onBeforeRequest((d, reply) => reply({ cancel: !creatorRequest(d.url, d.resourceType, ownOrigins(), platform) }));
-    chrome.webRequest.onBeforeRequest((d, reply) => reply({ cancel: !d.url.startsWith('data:text/html') }));
+    chrome.webRequest.onBeforeRequest((d, reply) => reply({ cancel: !d.url.startsWith('data:text/html') && !d.url.startsWith('data:image/png;base64,') }));
     const body = new WebContentsView({ webPreferences: { ...prefs, session: site } });
     const bar = new WebContentsView({ webPreferences: { ...prefs, session: chrome } });
     const page = body.webContents;
     const controls = bar.webContents;
+    // The self-space redirect belongs only to this Bilibili account setup.
+    // Upload, reporting, login probes and other windows keep the original policy.
+    const allowSpace = url => current?.page === page && current.space &&
+      /^https:\/\/space\.bilibili\.com\/(?:[1-9]\d{0,19}\/?)?$/.test(url);
+    site.webRequest.onBeforeRequest((d, reply) => {
+      const space = d.resourceType === 'mainFrame' && d.webContentsId === page.id && allowSpace(d.url);
+      reply({ cancel: !space && !creatorRequest(d.url, d.resourceType, ownOrigins(), platform) });
+    });
     for (const view of [body, bar]) {
       win.contentView.addChildView(view);
       view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -305,6 +316,14 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
         document.getElementById('failed').hidden=${!state.failed};
         document.querySelector('footer').hidden=${!progress};
         document.getElementById('status').textContent=${JSON.stringify(progress?.text ?? '')};
+        document.getElementById('photo').hidden=${!progress?.photo};
+        document.getElementById('photo').src=${JSON.stringify(progress?.photo ?? '')};
+        document.getElementById('pick').hidden=${!progress?.pick};
+        document.getElementById('pick').textContent=${JSON.stringify(progress?.pick ?? '')};
+        document.getElementById('pick').onclick=event=>{
+          if(event.isTrusted && navigator.userActivation.isActive)
+            location.href=${JSON.stringify(command + 'pick/' + progress?.token)};
+        };
         document.getElementById('action').hidden=${!progress?.action};
         document.getElementById('action').textContent=${JSON.stringify(progress?.action ?? '')};
         document.getElementById('action').onclick=event=>{
@@ -316,8 +335,9 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     controls.on('will-navigate', (e, url) => {
       e.preventDefault();
       if (state !== current) return;
-      if (progress?.onAction && url === command + 'action/' + progress.token) {
-        const act = progress.onAction;
+      const act = progress?.token && (url === command + 'action/' + progress.token ? progress.onAction :
+        url === command + 'pick/' + progress.token ? progress.onPick : null);
+      if (act) {
         progress = { text: progress.text };
         update();
         void Promise.resolve().then(() => { if (state === current) return act(); }).catch(() => {});
@@ -332,10 +352,10 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     controls.on('did-finish-load', update);
     void controls.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(stripHTML(CREATOR_WORDS[lang] ?? CREATOR_WORDS.en))).catch(dispose);
 
-    restrictPage(page, platform);
+    restrictPage(page, platform, allowSpace);
     page.on('did-start-navigation', e => {
       // An attempted exit to the public site is blocked above, so it cannot replace this document.
-      if (!e.isMainFrame || !creatorPage(e.url, platform)) return;
+      if (!e.isMainFrame || (!creatorPage(e.url, platform) && !allowSpace(e.url))) return;
       state.stopReturn();
       state.failed = false;
       update();
@@ -362,14 +382,23 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
       if (enabled) current.stopReturn();
       else current.question?.abort();
     },
-    toolbar({ text = '', action, onAction } = {}) {
+    toolbar({ text = '', action, onAction, pick, onPick, photo } = {}) {
       const enabled = action && typeof onAction === 'function';
       progress = text || enabled ? {
         text: String(text).slice(0, 500),
+        ...(enabled && pick && typeof onPick === 'function' ? { pick, onPick, photo } : {}),
         ...(enabled ? { action: String(action).slice(0, 64), token: randomUUID(), onAction } : {}),
       } : null;
       if (!progress) current?.stopReturn();
       current?.refresh();
+    },
+    async openOwnSpace() {
+      const state = current;
+      if (platform !== 'bilibili' || !state || state.protected || state.space ||
+          profileRoute(state.page.getURL()) !== 'bilibili') throw new Error('Not on creator home');
+      state.space = true;
+      state.stopReturn();
+      await state.page.loadURL('https://space.bilibili.com/');
     },
     async open(url, { force = false, background = false } = {}) {
       if (!creatorPage(url, platform)) throw new Error('Invalid creator address');
@@ -379,6 +408,7 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
         if (version !== closed) throw new Error('Creator window closed');
       }
       const state = current ?? make();
+      state.space = false;
       // Keep the multi-account queue visible. Prepared editors stay alive
       // in this partition and are shown only when their review card is opened.
       if (!background) focus(state.win);

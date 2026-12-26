@@ -11,7 +11,7 @@ const film = (clip) => ({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 
 const problems = (audio, src = 'a.mp3') => readFilm(film({ src, overrides: [{ audio }] })).problems.join('\n');
 
 test('a video\'s or a sound\'s own entry says how its sound is changed; film.html keeps it, its fields in one order', () => {
-  const audio = { wet: 0.7, place: 'hall', denoise: 0.5, eq: [2, 0, -3], channels: 'left', balance: -0.2, voice: 'robot', pitch: 3, formant: -1, dereverb: 0.4, enhance: 0.5, preservesPitch: false };
+  const audio = { wet: 0.7, place: 'hall', denoise: 0.5, eq: [2, 0, -3], channels: 'left', balance: -0.2, voice: 'robot', pitch: 3, formant: -1, dereverb: 0.4, enhance: 0.5, preservesPitch: false, duck: 12 };
   assert.deepEqual([...Object.keys(audio)].sort(), [...AUDIO_FIELDS].sort(), 'every field there is');
   for (const src of ['a.mp3', 'b.mp4']) {
     const html = filmHtml(film({ src, overrides: [{ audio, fade: [0.5, 0] }] }));

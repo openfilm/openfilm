@@ -15,6 +15,7 @@
  *   POST   /api/library/brands { name?, path?, site?, inks? } → { brand, found?, trouble? }: of a picture of this
  *          computer, or of an address; `found`, the colors its site has, to be put together with its logo's
  *          (400 `not-an-address`; 502 `cannot-read`, the site does not answer, or not with a page)
+ *          `of`: the ready-made one it is added from, with its `line`, `title`, `text`, and `item`, its logo in the library
  *   GET    /api/library/brands/:id/files/:file    → its logo, or its own opening or ending
  *   PATCH  /api/library/brands/:id { name?, line?, inks?, title?, text?, ways?, voice?, music?, mark?, films?, seen? } → { brand }:
  *          null takes one out; `mark` and `films` name files of its own that are there still
@@ -22,6 +23,8 @@
  *   POST   /api/library/brands/worn { id }        → { worn }; null: new films wear none
  *   DELETE /api/library/brands/:id                → {}: put aside; it goes to the system's trash later
  *   POST   /api/library/brands/:id/back           → { brand }: as it was
+ *   POST   /api/library/brands/:id/share { picture? } → { path }: its logo in the library, where what is shared with the
+ *          Community is read from; `picture` (a `data:` address), in place of one that is a drawing, or of none
  *   POST   /api/library/brands/:id/into { project, parts?, says? } → { files, fresh }: put in that project, all of it or
  *          these parts; `fresh`, the files put there now
  */
@@ -32,7 +35,7 @@ import { basename, extname, isAbsolute, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { brandPage, gatherInks } from '../../src/brand-pages.mjs';
 import { BRAND_FILE, BRAND_FILMS, BRAND_ID, brandNote, brandsFolder, keptBrands, keptInks, keptLetters, keptMark, keptMusic, keptWays, readKeptBrand, wornBrand } from '../../src/brands.mjs';
-import { roleVoice } from '../../src/roles.mjs';
+import { roleOf, roleVoice } from '../../src/roles.mjs';
 import { existingLibraryAsset, sourceLine } from './asset-library.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { siteAddress, siteBrand } from './brand-site.mjs';
@@ -41,7 +44,9 @@ import { cleanName, importFile } from './files.mjs';
 import { HttpError, json, readJson } from './http.mjs';
 import { bringPicture, cleanText, keptThings, nextNumber, slug } from './kept-things.mjs';
 import { projectById } from './projects.mjs';
-import { takeSaved } from './saved.mjs';
+import { fetchLibrary } from './library.mjs';
+import { sentWhole, SHARING, sharingFolder } from './roles.mjs';
+import { LIBRARY, libraryRoot, takeSaved } from './saved.mjs';
 
 /**
  * @typedef {import('../../src/brands.mjs').KeptBrand} Kept @typedef {Kept & { id: string }} Brand
@@ -89,7 +94,7 @@ export async function keepBrand(body, { read = siteBrand } = {}) {
   const typed = cleanText(b.site, 2000);
   const address = typed ? siteAddress(typed) : null;
   if (typed && !address) throw new HttpError(400, 'that is not a web address', { code: 'not-an-address' });
-  const had = await listBrands();
+  const [had, of] = [await listBrands(), roleOf(b.of)];
   if (had.brands.length >= BRANDS_MAX) throw new HttpError(409, `there are ${BRANDS_MAX} brands: remove some first`);
   const site = address ? await read(address).catch((/** @type {unknown} */ e) => { throw new HttpError(502, e instanceof Error ? e.message : 'it cannot be read', { code: 'cannot-read' }); }) : null;
   const name = cleanText(b.name, 60) || site?.name || '';
@@ -100,21 +105,25 @@ export async function keepBrand(body, { read = siteBrand } = {}) {
   await mkdir(files, { recursive: true });
   /** @type {string | null} */
   let mark = null;
-  if (typeof b.path === 'string') {
-    mark = await bringPicture(b.path, files, 'mark-1', { svg: true }).catch(() => null);
+  const item = b.item === undefined ? null : await fetchLibrary(b.item).catch(() => null);
+  if (b.item !== undefined && !item) { await rm(dir, { recursive: true, force: true }); throw new HttpError(502, 'its logo cannot be fetched now', { code: 'offline' }); }
+  if (item || typeof b.path === 'string') {
+    mark = await bringPicture(item ?? String(b.path), files, 'mark-1', { svg: true }).catch(() => null);
     if (!mark) { await rm(dir, { recursive: true, force: true }); throw new HttpError(415, 'that picture cannot be read'); }
   } else if (site?.mark) { mark = `mark-1${site.mark.ext}`; await writeFile(join(files, mark), site.mark.bytes); }
   const found = site && { said: site.said, often: site.often, ...(site.ground ? { ground: site.ground } : {}), ...(site.words ? { words: site.words } : {}) };
   const given = keptInks(b.inks);
+  const [line, title, letters] = [cleanText(b.line, 200), keptLetters(b.title), keptLetters(b.text)];
   /** @type {Kept} */
   const kept = {
     name, inks: given.length ? given : keptInks((found ? gatherInks(found) : []).map((hex) => ({ hex }))),
-    ...(site?.line ? { line: site.line } : {}), ...(site ? { site: site.site } : {}), ...(mark ? { mark: { file: mark } } : {}),
+    ...(line || site?.line ? { line: line || site?.line } : {}), ...(title ? { title } : {}), ...(letters ? { text: letters } : {}), ...(of ? { of } : {}), ...(site ? { site: site.site } : {}), ...(mark ? { mark: { file: mark } } : {}),
     ...(site?.title ? { title: { family: site.title.family, weight: site.title.weight ?? 700 } } : {}), ...(site?.text ? { text: { family: site.text.family, weight: site.text.weight ?? 400 } } : {}),
     created: Date.now(),
   };
   await write(dir, kept);
-  if (!had.brands.length) await wearBrand(id);
+  /* one made here is worn; one only added is there to be chosen */
+  if (!had.brands.length && !of) await wearBrand(id);
   return { brand: /** @type {Brand} */ ({ ...kept, id }), ...(found ? { found } : {}) };
 }
 
@@ -228,6 +237,20 @@ export async function brandInto(root, id, { parts, says = {} } = {}) {
 
 /* ── the routes ── */
 
+/** Its logo put where a share is read from: its file, or `picture` where that is a drawing the Community does not take, or there is none. @param {string} id @param {string} library @param {unknown} [picture] */
+export async function shareBrand(id, library, picture) {
+  const { dir, kept } = await theBrand(id);
+  const file = kept.mark && !kept.mark.file.endsWith('.svg') ? kept.mark.file : null;
+  const sent = file ? null : await sentWhole([picture]);
+  if (!file && !sent) throw new HttpError(400, 'a brand is shared with a picture of it');
+  const at = await sharingFolder(library, id);
+  const from = file ? join(dir, 'files', file) : sent?.paths[0] ?? '';
+  const name = `01${extname(from)}`;
+  await copyFile(from, join(at, name));
+  if (sent) await rm(sent.dir, { recursive: true, force: true });
+  return `${LIBRARY}/${SHARING}/${id}/${name}`;
+}
+
 /**
  * `/api/library/brands…` (the list at the top). `made`: told of a project one was put in; `send`: answers with a file,
  * a part of it when a part is asked for.
@@ -267,6 +290,7 @@ export async function brandsRoute(req, res, parts, { made, send } = {}) {
   switch (what) {
     case 'file': return json(res, 200, { brand: await addBrandFile(id, await readJson(req)) });
     case 'back': return json(res, 200, { brand: await bringBrandBack(id) });
+    case 'share': return json(res, 200, { path: await shareBrand(id, await libraryRoot(), fields(await readJson(req)).picture) });
     case 'into': {
       const b = fields(await readJson(req));
       const project = await projectById(String(b.project ?? ''));

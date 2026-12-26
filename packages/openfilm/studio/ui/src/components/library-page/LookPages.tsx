@@ -16,13 +16,13 @@ import { openInAssets } from '../library/LibraryKind';
 import { useDesk, useTarget } from './desk';
 import { Frame, Section } from './Frame';
 import { useItems, useListAway } from './items';
-import { KeptTiles, useKeptFiles } from './kept';
+import { Mine, useOwnFirst } from './kept';
 import { useKeptLooks } from './kept-look';
 import { Stickers, Tiles } from './looks';
-import { OwnOf, useOwnFiles, useStarredOf } from './Own';
+import { NoneOfOwn, useStarredOf } from './Own';
+import { useOwnChips, useOwnPart } from './own-part';
 import page from './page.module.css';
-import { cellShape, FileCell } from './FileCell';
-import { partCell, partChips, showPart, useParted, useWithPack } from './parted';
+import { showPart, useParted, useWithPack } from './parted';
 import { columnsOf, roomCell, rowOf, type Grid } from './room';
 import { SeenOnButton } from './SeenOnButton';
 import { useFilmPicture } from './seen-on';
@@ -30,7 +30,6 @@ import { slotsOf } from './shelves';
 import type { ThingOf } from './things';
 import { useCaptionGround, wordsCell } from './tried';
 import { ListAway, Waiting } from './Waiting';
-import { Wall } from './Wall';
 import { fillIn } from './words';
 
 type Item = ThingOf<'item'>;
@@ -55,14 +54,12 @@ function WordsField({ of, placeholder, whole }: { of: 'text' | 'caption'; placeh
 function useLooks(kind: Exclude<PartedKind, 'music' | 'sound'>, grid: Grid, draw: (things: readonly Item[]) => React.ReactNode) {
   const t = useT();
   const lang = useLanguage();
-  const all = useItems()?.[kind];
-  const part = partCell.use()[kind] ?? '';
-  const starred = useStarredOf(all ?? NONE, idOf);
+  const { all, own, mine, part } = useOwnPart(kind);
   const shelves = useWithPack(part, all ?? NONE, React.useMemo(() => shelved(kind, all ?? NONE, (thing: Item) => thing.item, lang), [kind, all, lang]));
   const parted = useParted<Item>({ of: kind, all: all ?? NONE, shelves, part: part === 'mine' ? '' : part, grid, draw, onPart: (id) => showPart(kind, id) });
   return {
-    all, part, starred, parted,
-    frame: { at: `${kind}:${part}`, title: t(`libraryKinds.${kind}`), say: t(`libraryKinds.${kind}Say`), chips: partChips(t('libraryPage.everything'), t('libraryPage.mine'), shelves), chip: part, onChip: (id: string) => showPart(kind, id) },
+    all, own, mine, part, parted,
+    frame: { at: `${kind}:${part}`, title: t(`libraryKinds.${kind}`), chips: useOwnChips(kind, shelves), chip: part, onChip: (id: string) => showPart(kind, id), listed: true },
   };
 }
 
@@ -81,19 +78,17 @@ function TilesPage({ kind, wide, tools, small, top, also }: { /** over all of it
   const { tools: roomy } = useDesk();
   const words = wordsCell.use().text.trim();
   const draw = (things: readonly Item[]) => <Tiles things={things} {...(wide ? { wide } : {})} small={small} {...(kind === 'text' && words ? { words } : {})} />;
-  const { all, part, starred, parted, frame } = useLooks(kind, wide ? 'wide' : 'tiles', draw);
+  const { all, own, mine, part, parted, frame } = useLooks(kind, wide ? 'wide' : 'tiles', draw);
   const suiting = useSuiting(kind, part, all ?? NONE);
-  const looks = useKeptLooks();
-  const files = useKeptFiles(kind);
-  const mine = React.useMemo(() => [...(kind === 'text' ? looks : NONE), ...files, ...starred], [kind, looks, files, starred]);
-  const kept = mine.length > starred.length;
+  const tried = kind === 'text' && words ? words : undefined;
+  const first = useOwnFirst({ kind, own, grid: wide ? 'wide' : 'tiles', on: !part, words: tried, small });
   return (
-    <Frame {...frame} {...(also ? { chips: [...frame.chips, also], onChip: (id: string) => (id === also.id ? also.onGo() : frame.onChip(id)) } : {})} order={part === 'mine' ? mine : suiting.things.length ? [...suiting.things, ...parted.order] : parted.order} tools={!roomy || part === 'mine' ? undefined : tools?.(part)}>
+    <Frame {...frame} {...(also ? { chips: [...frame.chips, also], onChip: (id: string) => (id === also.id ? also.onGo() : frame.onChip(id)) } : {})} order={part === 'mine' ? mine : [...first.shown, ...suiting.things, ...parted.order]} tools={!roomy || part === 'mine' ? undefined : tools?.(part)}>
       {top}
-      {!all ? <Waiting /> : part === 'mine' ? <OwnOf starred={starred} starredDrawn={draw(starred)}
-        {...(kept ? { kept: <>{kind === 'text' && looks.length ? draw(looks) : null}{files.length ? <KeptTiles things={files} wide={Boolean(wide)} /> : null}</> } : {})}
-        how={kind === 'text' || kind === 'template' ? t('libraryPage.keptHow') : undefined} /> : <>
+      {!all ? <Waiting /> : part === 'mine' ? mine.length ? <Mine kind={kind} things={mine} words={tried} small={small} /> : <NoneOfOwn kind={kind} /> : <>
+        {first.head}
         {suiting.things.length ? <><Section name={fillIn(t('libraryPage.suits'), { film: suiting.film })} />{draw(suiting.things)}</> : null}
+        {parted.flat ? first.rest : null}
         {parted.body}
       </>}
     </Frame>
@@ -119,13 +114,12 @@ export function TemplatePage() {
 }
 
 export function StickerPage() {
-  const own = useOwnFiles('sticker');
   const draw = (things: readonly Item[]) => <Stickers things={things} />;
-  const { all, part, starred, parted, frame } = useLooks('sticker', 'stickers', draw);
-  const parts = React.useMemo(() => [{ id: 'own', things: own }], [own]);
+  const { all, own, mine, part, parted, frame } = useLooks('sticker', 'stickers', draw);
+  const first = useOwnFirst({ kind: 'sticker', own, grid: 'stickers', on: !part });
   return (
-    <Frame {...frame} order={part === 'mine' ? [...own, ...starred] : parted.order}>
-      {!all ? <Waiting /> : part === 'mine' ? <OwnOf kind="sticker" own={own} ownDrawn={<Wall parts={parts} shape={cellShape} size={0.7} draw={(thing, width) => <FileCell thing={thing} width={width} />} />} starred={starred} starredDrawn={draw(starred)} /> : parted.body}
+    <Frame {...frame} order={part === 'mine' ? mine : [...first.shown, ...parted.order]}>
+      {!all ? <Waiting /> : part === 'mine' ? mine.length ? <Mine kind="sticker" things={mine} /> : <NoneOfOwn kind="sticker" /> : <>{first.head}{parted.flat ? first.rest : null}{parted.body}</>}
     </Frame>
   );
 }
@@ -138,6 +132,7 @@ function CaptionPage() {
   const items = useItems();
   const all = items?.caption ?? NONE;
   const titles = React.useMemo(() => shelved('text', items?.text ?? NONE, (thing: Item) => thing.item, lang), [items, lang]);
+  const chips = useOwnChips('text', titles);
   const away = useListAway();
   const { target } = useTarget();
   const film = useFilmPicture();
@@ -155,9 +150,9 @@ function CaptionPage() {
     openProject(target.id);
   };
   return (
-    <Frame at="caption" title={t('libraryKinds.text')} order={things} chips={[...partChips(t('libraryPage.everything'), t('libraryPage.mine'), titles), { id: CAPTIONS, label: t('libraryKinds.caption') }]} chip={CAPTIONS}
+    <Frame at="caption" title={t('libraryKinds.text')} order={things} chips={[...chips, { id: CAPTIONS, label: t('libraryKinds.caption') }]} chip={CAPTIONS} listed
       onChip={(id) => { if (id !== CAPTIONS) { showPart('text', id); go({ kind: 'text', at: '' }); } }}
-      say={film ? fillIn(t('libraryPage.captionSay'), { film: film.name }) : t('libraryKinds.textSay')}>
+      say={film ? fillIn(t('libraryPage.captionSay'), { film: film.name }) : undefined}>
       {/* beside the film: whoever can make them there */}
       {target && (!beside || beside.caption) ? (
         <section className={page.offer} data-library-captions="">

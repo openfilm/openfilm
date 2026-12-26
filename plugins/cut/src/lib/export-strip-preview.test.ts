@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { stripOrder, stripPreview } from './export-strip-preview.ts';
-import { stripCell } from './thumb-strips.ts';
+import { stripCell } from '@openfilm/film/page';
 
 const src = 'assets/一 帧.mp4';
 const clip = { src, kind: 'video' as const, startMs: 100, endMs: 600, inMs: 1000 };

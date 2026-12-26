@@ -1,8 +1,9 @@
 /**
  * The film along a line, as a strip of its frames, the playhead a line on it: a click goes there, a drag runs the
- * picture along. What is pointed at is marked on it. Scrolling or pinching over it brings
- * the film closer (down to a second across the strip) or farther, around the pointer; sideways (or with ⇧) moves along
- * it, as does a drag held past either end.
+ * picture along. What is pointed at is marked on it. A pinch over it, or the
+ * wheel with ⌘, Ctrl or ⌥ held as over Cut's timeline, brings the film closer (down to a second across the strip) or
+ * farther, around the pointer. Closer in, the wheel alone moves along it, whichever way it turns (a mouse has but the
+ * one), as does a drag held past either end. The bar under it does both, with nothing to know or hold (ViewBar).
  *
  * While the pointer is on it, the marks row shows above it: a click there points at that moment, a drag picks a
  * stretch (the picture following the pointer; Esc lets go of it). What the message being written points at is
@@ -10,16 +11,15 @@
 import * as React from 'react';
 import { Plus, X } from 'lucide-react';
 import type { HandWhere } from 'openfilm/studio';
-import type { FilmRef as StudioRef } from '@openfilm/film/page';
-import { fitted, tickStep, tileStep, timeLabel, timeOf, zoomed, type Clock, type View } from './screening-model';
+import { stripCellStyle, type FilmRef as StudioRef } from '@openfilm/film/page';
+import { useStripPictures, type StripLayer, type StripSource } from './strip-pictures';
+import { ViewBar, VIEW_BAR_H } from './ViewBar';
+import { fitted, tickStep, tileStep, timeLabel, timeOf, zoomed, type Clock, type Mark, type View } from './screening-model';
 
 /** A value of a Clock, kept current in React. */
 export function useClock(source: Clock): number {
   return React.useSyncExternalStore(source.subscribe, source.get, source.get);
 }
-
-/** What the message being written points at, with its number there. */
-export interface Mark { n: number; ref: StudioRef }
 
 /**
  * How a mark is shown besides itself: `lit` while its pill in the chat is under the pointer, `flash` a moment after
@@ -33,21 +33,28 @@ export interface ScrubberHandle { zoomIn(): void; zoomOut(): void; whole(): void
 /** How far the pointer moves before a press on the marks row is a drag (a stretch), px. */
 const DRAG_PX = 4;
 /** The marks row's height, and its numbers' (a pin's head, a capsule's height). */
-const LANE_H = 22;
-const BADGE = 18;
-/** The strip's height, px; each picture on it is as wide as the film's shape makes it at that height. */
-const STRIP_H = 36;
+const LANE_H = 18;
+const BADGE = 16;
+/** The strip's height, px (the cover's tile beside it is as tall, as at the head of Cut's track); each picture on it is as wide as the film's shape makes it at that height. */
+export const STRIP_H = 44;
 /** A frame, s. */
 const FRAME = 1 / 30;
 /** The closest the bar comes: this many seconds across it. */
 const LEAST_S = 1;
+/** The most one turn of the wheel, or one step of a pinch, brings it closer (e to this). */
+const ZOOM_STEP = 0.3;
+/** How long the way to come closer is said after the wheel was turned with nothing to move along to, ms. */
+const NUDGE_MS = 1800;
+/** Playing on, it goes no faster than this many seconds a second, give or take `JUMP_S`; further on is a jump. */
+const FASTEST = 5;
+const JUMP_S = 0.5;
 
 export const Scrubber = React.forwardRef<ScrubberHandle, {
-  duration: number; clock: Clock;
+  duration: number; clock: Clock; playing: boolean;
   /** the film's width over its height */
   aspect: number;
-  /** the address of the film's picture at `t` s, `w` px wide, for a picture standing for `step` s; undefined: none */
-  frameAt: (t: number, w: number, step: number) => string | undefined;
+  /** what the pictures along it are drawn from */
+  pictures: StripSource;
   marks: readonly Mark[];
   /** where what is tried from the Library would go, or where it has just gone (`went`) */
   place: { where: HandWhere; went: boolean } | null;
@@ -55,16 +62,18 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   carry: { over: (t: number | null) => void; put: () => void } | null;
   /**
    * `lane`: said in the empty marks row (null: nothing); `laneHints`, `barHints`: how each is used, said under the time
-   * while the pointer is on it
+   * while the pointer is on it; `closer`: how it is brought closer, said when the wheel is turned over the whole film
    */
-  words: { go: string; remove: string; lane: string | null; laneHints: readonly string[]; barHints: readonly string[] };
+  words: { go: string; remove: string; lane: string | null; laneHints: readonly string[]; barHints: readonly string[]; viewHints: readonly string[]; closer: string };
   onSeek: (t: number) => void; onMoment: (t: number) => void; onRange: (a: number, b: number) => void;
   onGo: (mark: Mark) => void; onRemove: (ref: StudioRef) => void;
   /** how each mark is shown (its pill hovered or pressed in the chat); the pointer over a mark here (null: off it) */
   stateOf: (ref: StudioRef) => MarkState; onHoverMark: (ref: StudioRef | null) => void;
   /** the part of the film the bar shows now */
   onView: (view: View) => void;
-}>(function Scrubber({ duration, clock, aspect, frameAt, marks, place, carry, words, onSeek, onMoment, onRange, onGo, onRemove, stateOf, onHoverMark, onView }, handle) {
+  /** moved along the film by hand, closer in; the bar under it was used */
+  onAlong: () => void; onBar: () => void;
+}>(function Scrubber({ duration, clock, playing, aspect, pictures, marks, place, carry, words, onSeek, onMoment, onRange, onGo, onRemove, stateOf, onHoverMark, onView, onAlong, onBar }, handle) {
   const wrap = React.useRef<HTMLDivElement>(null);
   const strip = React.useRef<HTMLDivElement>(null);
   const width = useWidth(strip);
@@ -75,8 +84,10 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   const live = React.useRef({ v, duration });
   live.current = { v, duration };
   const show = React.useCallback((next: View | null) => {
-    const d = live.current.duration;
-    setShown(!next || next.span >= d - 1e-3 ? null : fitted(next, d));
+    const d = live.current.duration, to = !next || next.span >= d - 1e-3 ? null : fitted(next, d);
+    /* known at once: the wheel turns, and the film plays on, more than once before it is drawn there */
+    live.current = { v: to ?? { from: 0, span: d }, duration: d };
+    setShown(to);
   }, []);
   const zoomAt = React.useCallback((at: number, factor: number) => {
     const { v, duration } = live.current;
@@ -89,9 +100,9 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   }), [zoomAt, show, clock]);
   React.useEffect(() => { onView(v); }, [v.from, v.span, onView]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* the pointer on the bar (its rows come round it then), over which row, its time and place */
+  /* the pointer on the bar (its rows come round it then), over which row, and its place */
   const [inside, setInside] = React.useState(false);
-  const [hover, setHover] = React.useState<{ row: 'lane' | 'strip'; t: number; x: number } | null>(null);
+  const [hover, setHover] = React.useState<{ row: 'lane' | 'strip' | 'view'; x: number } | null>(null);
   const [span, setSpan] = React.useState<{ a: number; b: number } | null>(null);
   const press = React.useRef<{ row: 'lane' | 'strip'; x: number; t: number; moved: boolean } | null>(null);
   const [held, setHeld] = React.useState(false);
@@ -107,7 +118,20 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   /* the marks row: shown while the pointer is on the bar, or something on it is held */
   const rows = inside || held || Boolean(span);
 
-  /* scrolling or pinching over the bar: closer or farther around the pointer; sideways: along the film */
+  /* a pinch, or the wheel with ⌘, Ctrl or ⌥: closer or farther around the pointer; the wheel alone: along the film */
+  const [nudged, setNudged] = React.useState(0);
+  React.useEffect(() => {
+    if (!nudged) return undefined;
+    const timer = window.setTimeout(() => setNudged(0), NUDGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [nudged]);
+  /** moved along by hand: the playhead playing on out of sight is let go, until it is started again or jumps */
+  const away = React.useRef(false);
+  const plays = React.useRef(playing);
+  plays.current = playing;
+  React.useEffect(() => { if (playing) away.current = false; }, [playing]);
+  const along = React.useRef(onAlong);
+  along.current = onAlong;
   React.useEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -118,23 +142,36 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
       const line = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
       const dx = e.deltaX * line, dy = e.deltaY * line;
       const r = strip.current.getBoundingClientRect();
-      if (e.shiftKey && !e.ctrlKey && !e.metaKey) { if (v.span < duration) show({ from: v.from + ((dy || dx) / r.width) * v.span, span: v.span }); }
-      else if (e.ctrlKey || e.metaKey || Math.abs(dy) > Math.abs(dx)) {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
         const at = v.from + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * v.span;
         /* a pinch comes as small steps with Ctrl held; a wheel as large ones */
-        zoomAt(at, Math.exp(Math.max(-60, Math.min(60, dy)) * (e.ctrlKey ? 0.02 : 0.005)));
-      } else if (v.span < duration) show({ from: v.from + (dx / r.width) * v.span, span: v.span });
+        const by = (dy || dx) * (e.ctrlKey ? 0.02 : 0.005);
+        setNudged(0);
+        zoomAt(at, Math.exp(Math.max(-ZOOM_STEP, Math.min(ZOOM_STEP, by))));
+        return;
+      }
+      const by = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+      if (!by) return;
+      if (v.span >= duration - 1e-3) { setNudged((n) => n + 1); return; }
+      away.current = true;
+      show({ from: v.from + (by / r.width) * v.span, span: v.span });
+      along.current();
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
   }, [zoomAt, show]);
 
   /* closer in, the playhead is kept in sight: past the end the next part is shown, a jump puts it in the middle */
+  const last = React.useRef({ t: 0, at: 0 });
   React.useEffect(() => clock.subscribe(() => {
     const { v, duration } = live.current;
+    const t = clock.get(), end = v.from + v.span, before = last.current;
+    last.current = { t, at: performance.now() };
     if (!duration || v.span >= duration - 1e-3 || press.current) return;
-    const t = clock.get(), end = v.from + v.span;
-    if (t >= v.from && t <= end) return;
+    if (t >= v.from && t <= end) { away.current = false; return; }
+    const playsOn = plays.current && t >= before.t && t - before.t < ((last.current.at - before.at) / 1000) * FASTEST + JUMP_S;
+    if (away.current && playsOn) return;
+    away.current = false;
     show({ from: t > end && t - end < v.span * 0.25 ? t - v.span * 0.05 : t - v.span / 2, span: v.span });
   }), [clock, show]);
 
@@ -152,30 +189,14 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
     return () => window.removeEventListener('keydown', key, true);
   }, [span]);
 
-  /* the pictures along the strip: each stands for `step` s of film, placed where that film is; under each, the
-     picture the whole film's strip has there, shown until its own has come */
+  /* the pictures along the strip: each stands for `step` s of film, placed where that film is */
   const tile = Math.max(24, Math.round(STRIP_H * (aspect || 16 / 9)));
   const step = tileStep(v.span, width, tile, FRAME);
-  const wholeStep = tileStep(duration, width, tile, FRAME);
-  const drawn = React.useRef(new Map<number, { now?: string; was?: string }>());
-  const tiles = React.useMemo(() => {
-    if (!step || !duration) return [];
-    const out: { at: number; srcs: string[] }[] = [];
-    /* the picture that was there, until the changed film's has come: the strip never goes blank */
-    const before = (at: number, src: string | undefined) => {
-      const kept = drawn.current.get(at);
-      const next = kept && kept.now === src ? kept : { now: src, was: kept?.now };
-      drawn.current.set(at, next);
-      return next.was;
-    };
-    const picture = (t: number, each: number) => frameAt(Math.min(t, duration - 1e-3), 160, each);
-    for (let k = Math.floor(v.from / step); k * step < v.from + v.span; k++) {
-      const mid = k * step + step / 2;
-      const own = picture(mid, step);
-      out.push({ at: k * step, srcs: [own, picture((Math.floor(mid / wholeStep) + 0.5) * wholeStep, wholeStep), before(k * step, own)].filter((src): src is string => Boolean(src)) });
-    }
-    return out;
-  }, [step, wholeStep, v.from, v.span, duration, frameAt]);
+  const first = step ? Math.floor(v.from / step) : 0;
+  const count = step && duration ? Math.max(0, Math.ceil((v.from + v.span) / step - 1e-9) - first) : 0;
+  const times = React.useMemo(() => Array.from({ length: count }, (_, i) => Math.min((first + i) * step + step / 2, duration - 1e-3)), [first, count, step, duration]);
+  const layersAt = useStripPictures(pictures, times, step);
+  const tileW = v.span ? (step / v.span) * width : 0;
   const tick = close ? tickStep(v.span, width) : 0;
   const ticks = tick ? Array.from({ length: Math.floor((v.from + v.span) / tick) - Math.ceil(v.from / tick) + 1 }, (_, i) => (Math.ceil(v.from / tick) + i) * tick) : [];
 
@@ -189,7 +210,7 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   };
   const stripMove = (e: React.PointerEvent) => {
     const t = timeAt(e.clientX);
-    setHover({ row: 'strip', t, x: xAt(e.clientX) });
+    setHover({ row: 'strip', x: xAt(e.clientX) });
     if (press.current?.row !== 'strip') return;
     /* held past an end, closer in: the film moves along under it */
     const r = strip.current!.getBoundingClientRect();
@@ -206,7 +227,7 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   };
   const laneMove = (e: React.PointerEvent) => {
     const t = timeAt(e.clientX);
-    setHover({ row: 'lane', t, x: xAt(e.clientX) });
+    setHover({ row: 'lane', x: xAt(e.clientX) });
     const p = press.current;
     if (p?.row !== 'lane') return;
     if (!p.moved && Math.abs(e.clientX - p.x) < DRAG_PX) return;
@@ -222,7 +243,7 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
     onMoment(p.t);
   };
   const decimals = close ? (v.span <= 4 ? 2 : 1) : 0;
-  const hints = hover?.row === 'lane' ? words.laneHints : words.barHints;
+  const hints = nudged ? [words.closer] : hover?.row === 'lane' ? words.laneHints : hover?.row === 'view' ? words.viewHints : words.barHints;
   const fade = `transition-opacity duration-150 ${rows ? 'opacity-100' : 'pointer-events-none opacity-0'}`;
 
   return (
@@ -269,10 +290,7 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
         } : {})}
         onPointerDown={stripDown} onPointerMove={stripMove} onPointerUp={stripUp} onPointerCancel={stripUp} onPointerLeave={() => setHover(null)}>
         <div className="pointer-events-none absolute inset-0">
-          {tiles.map(({ at, srcs }) => (
-            <span key={at} className="absolute inset-y-0 bg-cover bg-[center_35%] shadow-[inset_-1px_0_0_rgb(0_0_0/.4)]"
-              style={{ left: x(at), width: (step / v.span) * width + 0.5, ...(srcs.length ? { backgroundImage: [...new Set(srcs)].map((src) => `url("${src}")`).join(', ') } : {}) }} />
-          ))}
+          {times.map((t, i) => <Picture key={(first + i) * step} layers={layersAt(t)} left={x((first + i) * step)} width={tileW + 0.5} aspect={aspect || 16 / 9} />)}
           <span className="absolute inset-0 rounded-[6px] shadow-[inset_0_0_0_1px_rgb(255_255_255/.08)]" />
           {/* closer in: a line every so often, so a second can be told */}
           {ticks.map((t) => <span key={t} className="absolute top-0 h-[5px] w-px bg-white/60" style={{ left: x(t) }} />)}
@@ -282,20 +300,26 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
             : null))}
           {span ? <span className="absolute inset-y-0 bg-[color-mix(in_srgb,var(--accent)_22%,transparent)]" style={{ left: left(Math.min(span.a, span.b)), width: across(Math.min(span.a, span.b), Math.max(span.a, span.b)) }} /> : null}
           {marks.map((m) => ((m.ref.kind === 'time' || m.ref.kind === 'region') && seen(m.ref.time) ? <span key={`t${m.n}`} className="absolute inset-y-0 w-[1.5px] -translate-x-1/2 bg-[var(--accent)]" style={{ left: left(m.ref.time) }} /> : null))}
-          {hover && !press.current ? <span className={`absolute inset-y-0 w-px ${hover.row === 'lane' ? 'bg-[var(--accent)]' : 'bg-white/50'}`} style={{ left: hover.x }} /> : null}
+          {hover && hover.row !== 'view' && !press.current ? <span className={`absolute inset-y-0 w-px ${hover.row === 'lane' ? 'bg-[var(--accent)]' : 'bg-white/50'}`} style={{ left: hover.x }} /> : null}
           {/* none on a film with nothing in it (its length is less than a frame) */}
           {duration > FRAME ? <Playhead clock={clock} at={(t) => (seen(t) ? left(t) : null)} /> : null}
         </div>
       </div>
       {place && duration > FRAME ? <Place {...place} seen={seen} left={left} across={across} from={v.from} /> : null}
       </div>
+      {/* the part of the film it shows, to be taken hold of: there while the pointer is about, and as long as it is closer */}
+      <div style={{ height: VIEW_BAR_H }} onPointerMove={(e) => setHover({ row: 'view', x: xAt(e.clientX) })} onPointerLeave={() => setHover(null)}>
+        {duration > LEAST_S ? <ViewBar view={v} duration={duration} width={width} least={LEAST_S} shown={rows || close}
+          onView={(next) => { away.current = true; show(next); onBar(); }} onHold={(grip) => setHeld(grip != null)} /> : null}
+      </div>
       {/* over the bar: the time under the pointer (or the stretch being picked), and how that row is used until it has been */}
       {hover && duration ? (
         <div className="pointer-events-none absolute bottom-full z-40 mb-1.5 flex -translate-x-1/2 flex-col items-center"
           style={{ left: Math.max(70, Math.min(hover.x, width - 70)) }}>
           <span className="flex flex-col items-center rounded-[6px] bg-black/75 px-1.5 py-[3px] text-white shadow-[0_4px_14px_rgb(0_0_0/.3)] backdrop-blur">
-            <span className="font-mono text-[11px] leading-[15px] tabular-nums">
-              {span ? `${timeLabel(Math.min(span.a, span.b), decimals)} – ${timeLabel(Math.max(span.a, span.b), decimals)}` : timeLabel(hover.t, decimals)}
+            <span data-strip-time="" className="font-mono text-[11px] leading-[15px] tabular-nums">
+              {span ? `${timeLabel(Math.min(span.a, span.b), decimals)} – ${timeLabel(Math.max(span.a, span.b), decimals)}`
+                : hover.row === 'view' ? `${timeLabel(v.from, decimals)} – ${timeLabel(v.from + v.span, decimals)}` : timeLabel(v.from + (width ? Math.max(0, Math.min(1, hover.x / width)) : 0) * v.span, decimals)}
             </span>
             {!span && hints.length ? <span className="whitespace-nowrap text-[10px] leading-[14px] text-white/55">{hints.join(' · ')}</span> : null}
           </span>
@@ -304,6 +328,28 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
     </div>
   );
 });
+
+/**
+ * A picture on the strip: the film's shape over its place, what of it does not fit cut (more of its foot than of its
+ * head), and each clip's part of it laid in it.
+ */
+const Picture = React.memo(function Picture({ layers, left, width, aspect }: { layers: readonly StripLayer[]; left: number; width: number; aspect: number }) {
+  const w = Math.max(width, STRIP_H * aspect), h = w / aspect;
+  return (
+    <span data-strip-picture={layers.length ? '' : 'none'} className="absolute inset-y-0 overflow-hidden" style={{ left, width }}>
+      <span className="absolute" style={{ width: w, height: h, left: (width - w) / 2, top: (STRIP_H - h) * 0.35 }}>
+        {layers.map(({ url, cell, box }, i) => (
+          <span key={i} className="absolute bg-cover bg-center" style={{
+            ...(box ? { left: `${box.left}%`, top: `${box.top}%`, width: `${box.width}%`, height: `${box.height}%` } : { inset: 0 }),
+            ...(cell ? stripCellStyle(cell, box ? (w * box.width) / 100 : w, box ? (h * box.height) / 100 : h) : { backgroundImage: `url(${JSON.stringify(url)})` }),
+          }} />
+        ))}
+      </span>
+      <span className="absolute inset-y-0 right-0 w-px bg-black/40" />
+    </span>
+  );
+}, (a, b) => a.left === b.left && a.width === b.width && a.aspect === b.aspect && a.layers.length === b.layers.length
+  && a.layers.every((l, i) => l.url === b.layers[i]!.url && l.box?.left === b.layers[i]!.box?.left && l.box?.top === b.layers[i]!.box?.top && l.box?.width === b.layers[i]!.box?.width && l.box?.height === b.layers[i]!.box?.height));
 
 /**
  * Where what is tried would go, over the strip and a little out of it: a stretch, or a line where two shots meet; lit once
@@ -324,12 +370,13 @@ function Place({ where, went, seen, left, across, from }: {
     style={{ left: left(Math.max(a, from)), width: `max(6px, ${across(a, b)})` }} />;
 }
 
+/** How wide it is, px; out of sight (full screen), as it was. */
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = React.useState(0);
   React.useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const fit = () => setWidth(el.clientWidth);
+    const fit = () => { if (el.clientWidth) setWidth(el.clientWidth); };
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(el);

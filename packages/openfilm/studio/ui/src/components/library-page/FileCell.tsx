@@ -1,6 +1,6 @@
 /** One of one's own files on the wall: its picture and nothing else; under the pointer its name, and what can be done. */
 import * as React from 'react';
-import { Copy, File as FileIcon, HardDrive, Play, Star, Unlink } from 'lucide-react';
+import { Copy, File as FileIcon, HardDrive, Heart, Play, Unlink } from 'lucide-react';
 import { useT } from '@/i18n';
 import { comesAndGoes } from '@/lib/library-away';
 import { useMediaImage } from '@/lib/media-queue';
@@ -14,9 +14,9 @@ import { CellActs } from './cell-acts';
 import { useStarred } from './desk';
 import { middleOf, momentsCell } from './moments';
 import css from './wall.module.css';
-import { clock, fillIn } from './words';
+import { bytes, clock, fillIn } from './words';
 import { useWait } from './wait';
-import { opens, type ThingOf } from './things';
+import { type ThingOf } from './things';
 
 /** How large a small picture is made: sharp on a wall whose rows are about two hundred high, on a screen of two dots a point. */
 const SMALL = 800;
@@ -88,9 +88,46 @@ export function barsOf(peaks: readonly number[], count: number): string {
   return heights.map((high, i) => { const h = Math.max(0.8, (high / loudest) * 14); return `M${i * 3 + 0.5} ${(15 - h).toFixed(2)}h1.7v${(h * 2).toFixed(2)}h-1.7z`; }).join('');
 }
 
-/** Something to read: a sheet with its name on it. */
-export function Sheet({ name }: { name: string }) {
-  return <div className={css.sheet} aria-hidden><div><b>{name.replace(/\.[a-z0-9]{1,8}$/i, '')}</b>{Array.from({ length: 9 }, (_, i) => <i key={i} />)}</div></div>;
+/** Something to read, as the page it is: a PDF's first page, the first lines of plain text, else a clean sheet; its type at the foot where nothing on it can be read. */
+export function Sheet({ name, file }: { name: string; file?: OwnFile | undefined }) {
+  const ext = name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toUpperCase();
+  const page = useMediaImage(file && ext === 'PDF' ? `/api/saved/media?what=page&path=${enc(file.path)}&v=${stamp(file)}` : undefined, true, 'visible');
+  const [drawn, setDrawn] = React.useState(false);
+  const lines = useFirstLines(file && !file.link?.missing && file.size < 400_000 && ext && PLAIN.has(ext) ? file : null);
+  return <div className={css.sheet} aria-hidden>
+    <span data-ext={ext}>
+      {lines ? <i>{lines}</i> : null}
+      {page ? <img src={page} alt="" draggable={false} style={{ opacity: drawn ? 1 : 0 }} onLoad={() => setDrawn(true)} onError={() => setDrawn(false)} /> : null}
+      {ext && !lines && !(page && drawn) ? <b>{ext}</b> : null}
+    </span>
+  </div>;
+}
+const PLAIN = new Set(['TXT', 'MD', 'SRT', 'VTT', 'CSV', 'FOUNTAIN', 'JSON']);
+/** The first lines of a plain text; kept, so that a tile that comes back into sight has them at once. */
+const firstLines = new Map<string, string>();
+function useFirstLines(file: OwnFile | null): string {
+  const key = file ? `${file.path}:${stamp(file)}` : '';
+  const [lines, setLines] = React.useState(() => firstLines.get(key) ?? '');
+  React.useEffect(() => {
+    if (!file) return undefined;
+    const had = firstLines.get(key);
+    if (had !== undefined) { setLines(had); return undefined; }
+    const stop = new AbortController();
+    void fetch(savedSources.file(file), { signal: stop.signal }).then((answer) => (answer.ok ? answer.text() : '')).then((all) => {
+      const first = all.slice(0, 1200).trim();
+      firstLines.set(key, first);
+      setLines(first);
+    }).catch(() => {});
+    return () => stop.abort();
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return lines;
+}
+
+/** A name with its end always seen: where there is no room it gives way before its last letters and its type. */
+export function EndSeen({ name }: { name: string }) {
+  const dot = name.lastIndexOf('.');
+  const end = Math.max(0, (dot > 0 && name.length - dot <= 6 ? dot : name.length) - 3);
+  return end < 8 ? <span>{name}</span> : <><span>{name.slice(0, end)}</span><span>{name.slice(end)}</span></>;
 }
 
 /** A clip looked through as the pointer goes along it: where the pointer is, that moment is shown. */
@@ -138,14 +175,18 @@ function From({ file, moment }: { file: OwnFile; moment: Moment }) {
   </>;
 }
 
+/** The kinds of file that move. */
+const MOVES = /\.(mp4|mov|m4v|webm|mkv|avi|mxf|gif)$/i;
+/** What is told under its name: how long it lasts, else how large its picture is, else the room it takes. */
+const measureOf = (file: OwnFile): string => (file.durationMs && (file.kind === 'video' || file.kind === 'audio') ? clock(file.durationMs) : file.w && file.h ? `${file.w} × ${file.h}` : file.size ? bytes(file.size) : '');
 /** How wide a file stands on the wall for its height. */
-const fileShape = (file: OwnFile): number => (file.kind === 'audio' ? 1.9 : file.kind === 'other' ? 1 : shapeOf(file.w, file.h, file.kind === 'image' ? 4 / 3 : 16 / 9));
-export const cellShape = ({ file }: ThingOf<'file' | 'liked'>): number => fileShape(file);
-/** And one that was thrown away (Bin). */
-export const goneShape = ({ gone: { folder, file } }: ThingOf<'gone'>): number => (folder ? 4 / 3 : file ? fileShape(file) : 1);
+const fileShape = (file: OwnFile): number => (file.kind === 'audio' ? 1.9 : file.kind === 'other' ? 0.78 : shapeOf(file.w, file.h, file.kind === 'image' ? 4 / 3 : 16 / 9));
+export const cellShape = ({ file }: ThingOf<'file'>): number => fileShape(file);
 
-export const FileCell = React.memo(function FileCell({ thing, width, named, heap = 0, spread, onHeap }: {
-  thing: ThingOf<'file' | 'liked'>; width: number;
+export const FileCell = React.memo(function FileCell({ thing, width, height, named, heap = 0, spread, onHeap }: {
+  thing: ThingOf<'file'>; width: number;
+  /** its picture's, where that is lower than the row it is in */
+  height?: number | undefined;
   /** its name stands under it (the wall leaves the room, `under`) */
   named?: boolean | undefined;
   /** how many there are of it, nearly the same, it among them; `spread`: the others stand beside it */
@@ -158,27 +199,27 @@ export const FileCell = React.memo(function FileCell({ thing, width, named, heap
   const box = React.useRef<HTMLDivElement>(null);
   const [over, setOver] = React.useState(false);
   const rests = useWait(over && file.kind === 'video' && !file.bundle && !file.link?.missing, 90);
-  /* saved to look at: it is opened by a press, so it has nothing to enlarge it with */
-  const aside = thing.kind === 'liked';
-  const name = aside ? thing.name : file.name;
+  const { name } = file;
   const reads = file.kind === 'other';
   const moment = momentsCell.use().get(file.path);
+  /* what moves is told apart from what does not, where its length is under it with its name */
+  const format = named && !file.link?.missing && !reads ? MOVES.exec(file.name)?.[1] : undefined;
   return (
-    <div ref={box} className={`${css.cell} ${heap && !spread ? css.heap : ''}`} data-heap={heap ? (spread ? 'open' : 'closed') : undefined} data-plain={reads || file.kind === 'audio' || undefined} style={{ width }} data-thing={thing.key} {...(moment ? { 'data-seen-at': moment.at / 1000 } : {})} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name}
+    <div ref={box} className={`${css.cell} ${heap && !spread ? css.heap : ''}`} data-heap={heap ? (spread ? 'open' : 'closed') : undefined} data-plain={reads || file.kind === 'audio' || undefined} data-document={reads || undefined} style={height === undefined ? { width } : { width, height: `calc(${height}px + var(--under, 0px))` }} data-thing={thing.key} {...(moment ? { 'data-seen-at': moment.at / 1000 } : {})} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name} title={reads ? name : undefined}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
       <div className={css.in}>
-        {file.kind === 'audio' && !file.link?.missing ? <span className={css.sound}><WaveOf file={file} /></span> : reads && !file.link?.missing ? <Sheet name={file.name} /> : <Small file={file} at={moment && middleOf(moment)} />}
+        {file.kind === 'audio' && !file.link?.missing ? <span className={css.sound}><WaveOf file={file} /></span> : reads && !file.link?.missing ? <Sheet name={file.name} file={file} /> : <Small file={file} at={moment && middleOf(moment)} />}
         {rests ? moment ? <From file={file} moment={moment} /> : <Along file={file} box={box} /> : null}
-        {reads || file.kind === 'audio' ? null : <span className={css.shade} />}
         {named ? null : <span className={`${css.name} ${reads || file.kind === 'audio' ? css.said : ''}`}><b>{name}</b></span>}
+        {format ? <span className={css.format}>{format}</span> : null}
         {file.from?.video !== undefined ? <span className={css.length}><Play size={10} fill="currentColor" strokeWidth={0} aria-hidden />{file.from.video ? clock(file.from.video) : null}</span> : null}
-        {file.durationMs && (file.kind === 'video' || file.kind === 'audio') ? <span className={css.length} style={file.kind === 'audio' ? { color: 'inherit', textShadow: 'none' } : undefined}>{moment ? <Play size={10} fill="currentColor" strokeWidth={0} aria-hidden /> : null}{clock(moment?.at ?? file.durationMs)}</span> : null}
+        {file.durationMs && (moment || !named) && (file.kind === 'video' || file.kind === 'audio') ? <span className={css.length} style={file.kind === 'audio' ? { color: 'inherit', textShadow: 'none' } : undefined}>{moment ? <Play size={10} fill="currentColor" strokeWidth={0} aria-hidden /> : null}{clock(moment?.at ?? file.durationMs)}</span> : null}
         {moment && file.durationMs ? <span className={css.found}>{moment.all.map(([from, until]) => <i key={from} style={{ left: `${(from / file.durationMs!) * 100}%`, width: `${((until - from) / file.durationMs!) * 100}%` }} />)}</span> : null}
       </div>
-      {named ? <span className={css.under} title={name}>{name}</span> : null}
-      {starred ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
+      {named ? <span className={css.under} title={name}><b><EndSeen name={name} />{starred ? <Heart size={11} fill="currentColor" strokeWidth={0} data-name-starred="" /> : null}</b><small>{measureOf(file)}</small></span> : null}
+      {starred && !named ? <span className={css.starred}><Heart size={14} fill="currentColor" strokeWidth={0} /></span> : null}
       {heap ? <button type="button" className={css.count} data-library-heap="" title={spread ? undefined : fillIn(t('libraryPage.nearSame'), { n: heap })} onClick={(event) => { event.stopPropagation(); onHeap?.(file.path); }}><Copy size={13} strokeWidth={1.8} />{spread ? t('libraryPage.foldBack') : heap}</button> : null}
-      <CellActs thing={thing} starred={starred} css={css} large={!opens(thing)} />
+      <CellActs thing={thing} starred={starred} css={css} large />
     </div>
   );
 });

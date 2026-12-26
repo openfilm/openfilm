@@ -22,14 +22,13 @@ import { mediaImportError, mediaImportMenu, mediaPickerTitle, type ImportMode } 
 import { ResourceDestinationDialog } from './ResourceDestinationDialog';
 import { setResourceClipboard, useResourceClipboard } from '@/lib/resource-clipboard';
 import {
+  ArrowUpRight,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   MoreHorizontal,
-  LibraryBig,
   Loader2,
   ArrowUpDown,
-  Bookmark,
   BookmarkPlus,
   Layers,
   Component as ComponentIcon,
@@ -37,6 +36,7 @@ import {
   ChevronRight,
   Clapperboard,
   Copy,
+  Check,
   Scissors,
   ClipboardPaste,
   ExternalLink,
@@ -61,8 +61,9 @@ import {
   MessageSquarePlus,
   X,
 } from 'lucide-react';
+import { LibraryIcon } from './LibraryIcon';
+import { PlusButton } from './library-page/PlusAct';
 import { useT } from '@/i18n';
-import { BIN_DAYS } from '@/lib/library-binned';
 import { saveToEntry, type OwnFolder } from '@/lib/library-places';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { FileViewControl } from './FileViewControl';
@@ -249,6 +250,8 @@ export interface MediaPoolProps {
    * picked; dragging it there is the usual way).
    */
   onAdd?: (file: WorkspaceResource) => void;
+  /** more ways to bring something in, after those from this computer: the person's other projects */
+  moreImports?: ContextMenuEntry[] | undefined;
   /** A tile's words of its own (the chat's Assets: "Library" on the film's files that came from it), else its kind. */
   badgeOf?: (file: WorkspaceResource) => string | undefined;
   /** The full library uses this same browser, with its own navigation and organization actions. */
@@ -307,16 +310,25 @@ export interface MediaPoolProps {
 }
 
 /**
- * Looked in from outside: whoever shows the pane has a search of its own over it (the Library beside a film), and the
- * pane draws none. `onClear`: the pane went somewhere the words do not hold (into a folder).
+ * What stands round the pane where it has more to do with what is picked in it than the pane itself (the Library beside a
+ * film that is only played): `onSelection`: the files picked, one after another; `used`: those the film plays; `put`:
+ * how they go into it, all of them in one go.
  */
-export const PoolSearch = React.createContext<{ query: string; onClear: () => void } | null>(null);
+export const PoolBeside = React.createContext<{
+  onSelection?: ((files: readonly WorkspaceResource[]) => void) | undefined;
+  used?: readonly string[] | undefined;
+  put?: ((files: readonly WorkspaceResource[]) => void) | undefined;
+  commands: React.RefObject<PoolCommands | null>;
+} | null>(null);
+export interface PoolCommands { /** nothing is picked any more */ letGo: () => void; /** where their pictures are */ sources: MediaSources }
+
+const NONE_USED: readonly string[] = [];
 
 export function MediaPool({
   projectId,
   listing: media,
   sources,
-  usedSrcs = [],
+  usedSrcs: usedHere,
   selectedPath,
   onSelectFile,
   onFolderChange, onSearchChange,
@@ -350,6 +362,7 @@ export function MediaPool({
   shown = true,
   litPath,
   onAdd,
+  moreImports,
   browser,
   badgeOf,
 }: MediaPoolProps) {
@@ -405,10 +418,9 @@ export function MediaPool({
   React.useLayoutEffect(() => { onFolderChange?.(at); }, [at, onFolderChange]);
   React.useEffect(() => { onSearchChange?.(query); }, [query, onSearchChange]);
   React.useEffect(() => { setQuery(''); }, [scope]);
-  const outside = React.useContext(PoolSearch);
-  React.useEffect(() => { if (outside) setQuery(outside.query); }, [outside?.query]);
-  /* only what the pane itself took away is told: the words come from outside */
-  React.useEffect(() => { if (outside?.query && !query) outside.onClear(); }, [query]);
+  const round = React.useContext(PoolBeside);
+  /* a film that is only played says none itself */
+  const usedSrcs = usedHere?.length ? usedHere : round?.used ?? NONE_USED;
   /* the top folder: All of the project's media, or Saved */
   const topName = rootName ?? (inSaved ? t('saved.title') : t('media.filter_all'));
 
@@ -598,6 +610,8 @@ export function MediaPool({
   /* a folder opened: in the pane, or where it is (a gathering place's: browser.openFolder) */
   const openFolder = (rel: string) => { setPicked([]); if (browser?.openFolder) browser.openFolder(rel); else setAt(rel); };
   const readOnly = Boolean(browser?.protectedPath?.(folderPath(at)));
+  /* another project's, looked through beside a film: its name stands over it, and nothing is brought into it */
+  const guest = Boolean(round) && readOnly;
   const keyOf = React.useCallback((item: Item) => (item.type === 'folder' ? folderPathOf(item.rel) : item.file.path), [folderPathOf]);
   /* the items as shown, by key: a ⇧-click's run goes along them */
   const order = React.useMemo(() => (items ?? []).map(keyOf), [items, keyOf]);
@@ -887,7 +901,15 @@ export function MediaPool({
       }),
     };
   };
+  /* beside a film: into it, from the card's corner, its menu, with Enter; of several picked, all of them */
+  const putIn = round && onAdd ? (keys: readonly string[]) => {
+    const files = keys.flatMap((key) => { const item = itemByKey.get(key); return item?.type === 'file' && canAdd(item.file) ? [item.file] : []; });
+    if (round.put) round.put(files); else for (const file of files) onAdd(file);
+  } : null;
+  const putEntries = (keys: readonly string[]): ContextMenuEntry[] => (putIn && keys.some((key) => { const item = itemByKey.get(key); return item?.type === 'file' && canAdd(item.file); }) ? [
+    { id: 'put', label: t('filmLibrary.put'), icon: <ArrowUpRight size={14} />, onSelect: () => putIn(keys) }, { id: 'put-sep', separator: true }] : []);
   const fileMenu = (file: WorkspaceResource): ContextMenuEntry[] => [
+    ...putEntries([file.path]),
     ...copyEntries([file.path]),
     ...(browser?.menu?.([file]) ?? []),
     ...(file.link?.missing ? [] : fileRef && onRefer ? [
@@ -933,6 +955,7 @@ export function MediaPool({
   ];
   /** Several picked: what can be done to all of them at once. */
   const manyMenu = (keys: readonly string[]): ContextMenuEntry[] => [
+    ...putEntries(keys),
     ...copyEntries([...keys]),
     ...(browser?.menu?.(keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'file' ? [item.file] : []; }), keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'folder' ? [item.rel] : []; })) ?? []),
     ...(onCollect && keys.some((key) => linkOf(key) && !linkOf(key)!.missing) ? [{
@@ -951,7 +974,10 @@ export function MediaPool({
   ];
   /* The browser's file picker cannot create local links. */
   const canChooseStorage = Boolean(onPick && onBring && links);
-  const importMenu = browser?.importItems ?? mediaImportMenu(t, browser?.transfer ? 'here' : inSaved ? 'library' : 'project', bringFrom);
+  const importMenu = browser?.importItems ?? [
+    ...mediaImportMenu(t, browser?.transfer ? 'here' : inSaved ? 'library' : 'project', bringFrom),
+    ...(moreImports?.length ? [{ id: 'more-imports', separator: true as const }, ...moreImports] : []),
+  ];
   const pickFiles = () => { if (onPick && onBring) void bringFrom('copy', false); else inputRef.current?.click(); };
   const blankMenu: ContextMenuEntry[] = readOnly ? [...(browser?.folderMenu?.(at) ?? []), ...commonEntries(folderPath(at))] : [
     ...pasteEntries(),
@@ -1098,6 +1124,7 @@ export function MediaPool({
     chooseFiles: () => inputRef.current?.click(),
     newFolder: () => { setQuery(''); setView(v => ({ ...v, filter: 'all' })); setCreating(true); },
   };
+  if (round) round.commands.current = { letGo: () => { setPicked([]); showFile(null); }, sources };
   const barMenu = (e: React.MouseEvent<HTMLElement>, items: ContextMenuEntry[]) => {
     const from = e.currentTarget;
     if (menu && menuFrom.current === from) { setMenu(null); menuFrom.current = null; return; }
@@ -1159,6 +1186,7 @@ export function MediaPool({
   const selectedFiles = chosen.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'file' ? [item.file] : []; });
   const selectionKey = selectedFiles.map(file => file.path).join('\n');
   React.useEffect(() => { browser?.onSelection?.(selectedFiles); }, [selectionKey, browser?.onSelection]);
+  React.useEffect(() => { round?.onSelection?.(selectedFiles); }, [selectionKey, round?.onSelection]);
   const layout = browser?.display ? browser.display.value === 'list' ? 'list' : 'grid' : view.layout;
   const rows = layout === 'list';
   /* results come from every folder: where a name shows more than once, each says which folder it is in */
@@ -1300,7 +1328,7 @@ export function MediaPool({
         if (e.key === 'Enter' && onAdd && plain && only?.type === 'file' && canAdd(only.file)) {
           e.preventDefault();
           e.stopPropagation();
-          onAdd(only.file);
+          if (putIn) putIn(chosen); else onAdd(only.file);
           return;
         }
         if (e.key !== 'Delete' && e.key !== 'Backspace') return;
@@ -1330,7 +1358,7 @@ export function MediaPool({
         <button type="button" className={resourceStyles.iconButton} aria-label={t('projectBrowser.forward')} disabled={browser.explorer.history ? !browser.explorer.history.canForward : folderHistory.index >= folderHistory.entries.length - 1} onClick={() => browser.explorer!.history ? browser.explorer!.history.go(1) : folderBack(1)}><ArrowRight size={16} /></button>
         <button type="button" className={resourceStyles.iconButton} data-explorer-up="" aria-label={t('projects.folderUp')} disabled={browser.explorer.canUp === false} onClick={() => { setPicked([]); setQuery(''); if (at && !browser.flat) setAt(at.split('/').slice(0, -1).join('/')); else browser.explorer!.onUp(); }}><ArrowUp size={16} /></button>
         <nav className={resourceStyles.path} aria-label={t('projectBrowser.path')}>
-          <button type="button" onClick={() => { if (!browser.flat) setAt(''); }} {...dropProps('')}>{browser.explorer.icon ?? <LibraryBig size={15} strokeWidth={1.75} />}<span>{browser.explorer.title ?? topName}</span></button>
+          <button type="button" onClick={() => { if (!browser.flat) setAt(''); }} {...dropProps('')}>{browser.explorer.icon ?? <LibraryIcon size={15} />}<span>{browser.explorer.title ?? topName}</span></button>
           {browser.explorer.rootMenu ? <button type="button" data-explorer-places="" aria-haspopup="menu" aria-label={browser.explorer.title ?? topName} onClick={e => barMenu(e, browser.explorer!.rootMenu!)}><ChevronDown size={13} /></button> : null}
           {!browser.flat ? crumbs.map((name, i) => { const rel = crumbs.slice(0, i + 1).join('/'); return <React.Fragment key={rel}><ChevronRight size={12} /><button type="button" onClick={() => setAt(rel)} {...dropProps(rel)}><span>{name.replace(/^:/, '')}</span></button></React.Fragment>; }) : null}
         </nav>
@@ -1355,7 +1383,7 @@ export function MediaPool({
       <div data-browser-toolbar="" className={`relative flex shrink-0 items-center pb-1.5 pt-2.5 ${tight ? 'gap-0.5 px-2' : 'gap-1 px-2.5'}`}>
         {/* one field throughout: opened over the bar it is restyled, not made again, so it keeps the focus; there, its
             see-through fill is laid on the pane's own, so the buttons under it do not show */}
-        {outside ? null : bar.field || searching ? (
+        {bar.field || searching ? (
           <label className={`flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-[var(--bg-hover)] px-2 text-[12.5px] text-[var(--text-muted)] ${searching ? `absolute top-2.5 z-10 ${tight ? 'inset-x-2' : 'inset-x-2.5'} [background:linear-gradient(var(--bg-hover),var(--bg-hover)),var(--bg-panel)]` : 'flex-1'}`}>
             <Search size={13} className="shrink-0" />
             <input autoFocus={!bar.field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={hint}
@@ -1369,29 +1397,28 @@ export function MediaPool({
             ) : null}
           </label>
         ) : null}
-        {outside || bar.field ? null : (
+        {bar.field ? null : (
           /* the field down to its icon, still filling the room: clicked, it opens over the bar */
           <Tooltip label={t('media.search')} side="bottom">
-            <button type="button" aria-label={t('media.search')} onClick={() => setSearchOpen(true)}
+            <button type="button" aria-label={t('media.search')} data-search-open="" onClick={() => setSearchOpen(true)}
               className="flex h-7 min-w-7 flex-1 items-center justify-center rounded-md bg-[var(--bg-hover)] text-[var(--text-muted)] transition hover:text-[var(--text)]">
               <Search size={13} />
             </button>
           </Tooltip>
         )}
         {/* bringing media in is what this pane is for: the one labeled button, right after the search */}
-        <Tooltip label={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} side="bottom">
+        {guest ? null : <Tooltip label={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} side="bottom">
           <button type="button" aria-label={t('media.import')} disabled={readOnly} aria-haspopup={canChooseStorage ? 'menu' : undefined}
             onClick={openImport}
             className={`flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md disabled:opacity-40 bg-[var(--bg-pressed)] text-[12.5px] font-medium text-[var(--text)] transition hover:bg-[var(--border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-strong)] ${bar.uploadWord ? 'px-2.5' : 'w-7'}`}>
             <Upload size={13} strokeWidth={2.2} />
-            {bar.uploadWord || outside ? uploadWord : null}
+            {bar.uploadWord ? uploadWord : null}
           </button>
-        </Tooltip>
-        {outside ? <span className="flex-1" /> : null}
+        </Tooltip>}
         {/* Saved, the person's own library for every project: the pane shows it in place of the project's media, and back */}
         {onScope ? (
           <BarButton label={t(inSaved ? 'saved.back' : 'saved.title')} on={inSaved} onClick={() => onScope(inSaved ? 'project' : 'saved')}>
-            <Bookmark size={14} {...(inSaved ? { fill: 'currentColor' } : {})} />
+            <LibraryIcon size={14} />
           </BarButton>
         ) : null}
         {browser?.display ? <FileViewControl value={browser.display.value} onChange={browser.display.onChange} /> : browser ? <span data-browser-views="" className="flex shrink-0 items-center gap-0.5">
@@ -1415,7 +1442,7 @@ export function MediaPool({
 
       </>}
       {/* where you are: All, then the folders you went into (drop a file on one to move it there) */}
-      {!browser?.explorer && (!browser?.flat || query.trim() || view.filter !== 'all') ? <div className="flex h-7 shrink-0 items-center gap-0.5 overflow-hidden px-2.5 text-[12.5px]">
+      {!browser?.explorer && !(guest && !at && !query.trim() && view.filter === 'all') && (!browser?.flat || query.trim() || view.filter !== 'all') ? <div className="flex h-7 shrink-0 items-center gap-0.5 overflow-hidden px-2.5 text-[12.5px]">
         {flat ? (
           <span className="truncate text-[var(--text-muted)]">
             {view.filter !== 'all' ? t(`media.filter_${view.filter}`) : t('media.results')}
@@ -1565,6 +1592,7 @@ export function MediaPool({
                 moving={() => dragKeys(item.file.path)}
                 dragFiles={() => inSaved || browser?.fromProject ? [] : dragKeys(item.file.path).flatMap(key => { const entry = itemByKey.get(key); return entry?.type === 'file' ? [entry.file] : []; })}
                 onPress={(e) => press(item, e)}
+                {...(putIn && canAdd(item.file) ? { put: { words: t('filmLibrary.put'), run: () => putIn(dragKeys(item.file.path)) } } : {})}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
                 typeText={browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
                 library={inSaved}
@@ -1611,8 +1639,7 @@ export function MediaPool({
           if (confirm.targets.every(target => browser?.isLinkEntry?.(target.path))) return t('resourceCenter.removeLinkHint');
           const many = confirm.targets.length > 1;
           const hits = usedSrcs.filter((src) => confirm.targets.some((x) => srcHitsAsset(src, x.path) || src.startsWith(`${x.path}/`))).length;
-          if (inSaved) return t(many ? 'libraryPage.goToBin' : 'libraryPage.goesToBin').replace('{n}', String(BIN_DAYS));
-          if (!hits) return t(many ? 'media.deleteManyConfirm' : 'assets.deleteConfirm');
+          if (inSaved || !hits) return t(many ? 'media.deleteManyConfirm' : 'assets.deleteConfirm');
           if (many) return t(hits === 1 ? 'media.deleteManyAlsoClip' : 'media.deleteManyAlsoClips').replace('{n}', String(hits));
           return t(hits === 1 ? 'assets.deleteAlsoClip' : 'assets.deleteAlsoClips').replace('{n}', String(hits));
         })()}
@@ -1780,6 +1807,8 @@ function FileTile(p: {
   /** Plain project files a multi-drag carries to the timeline (empty when not one multi-drop handles). */
   dragFiles: () => ResourceDragItem[];
   onOpen?: (() => void) | undefined;
+  /** beside a film: ＋ at its corner puts it in */
+  put?: { words: string; run: () => void };
   onPress: (e?: React.MouseEvent) => void; onMenu: (e: React.MouseEvent) => void; onRename: (name: string) => void; onCancelRename: () => void;
   /** A link to media kept elsewhere: what to say of it (where it is kept, or that it cannot be reached). */
   linkLabel?: string;
@@ -1807,7 +1836,9 @@ function FileTile(p: {
   const pictured = !p.deferPreview && !p.file.link?.missing && (p.file.kind === 'image' || p.file.kind === 'video' || p.file.kind === 'mg');
   const name = p.where ? p.file.path : p.file.name;
   const addedBadge = p.addedLabel ? (
-    <span data-media-added="" className="truncate rounded bg-black/65 px-1 text-[9.5px] font-semibold leading-[15px] text-white/90">{p.addedLabel}</span>
+    /* on a row's small picture there is no room for the word */
+    p.row ? <span data-media-added="" role="img" aria-label={p.addedLabel} title={p.addedLabel} className="flex h-[13px] w-[13px] items-center justify-center rounded-full bg-black/65 text-white/90"><Check size={9} strokeWidth={3} /></span>
+      : <span data-media-added="" className="truncate rounded bg-black/65 px-1 text-[9.5px] font-semibold leading-[15px] text-white/90">{p.addedLabel}</span>
   ) : null;
   return (
     <div
@@ -1900,6 +1931,7 @@ function FileTile(p: {
               {p.duration ? <span className="shrink-0 rounded bg-black/65 px-1 text-[10.5px] tabular-nums leading-[16px] text-white">{p.duration}</span> : null}
             </div>
           ) : null}
+          {p.put && !p.file.link?.missing ? <PlusButton words={p.put.words} onPress={p.put.run} /> : null}
           {bundle?.kind === 'group' && bundle.count ? (
             <span className="absolute bottom-1 left-1 z-10 flex items-center gap-0.5 rounded bg-black/65 px-1 text-[10.5px] tabular-nums leading-[16px] text-white"><Layers size={10} />{bundle.count}</span>
           ) : null}

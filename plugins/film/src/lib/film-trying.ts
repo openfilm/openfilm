@@ -5,11 +5,12 @@
  *
  * What a try does first, by kind:
  *   filter       seen at once; a film that plays goes on playing
- *   effect, sticker, text   the film stands, the thing goes by itself, round and round
- *   transition   the film plays over the joint again and again
+ *   effect, sticker, text   the film stands, the thing goes by itself, once
+ *   transition   the film plays over the joint, once
  *   captions     every caption in the look; none in sight, the film goes to the nearest
  *   music        the film plays with it
- *   picture      the film goes to where it is and plays it once
+ *   picture      looked at by itself where the workbench has a viewer of files, the film standing meanwhile; else the
+ *                film goes to where it is and plays it once
  *   template     its example, over the picture (whoever shows the film draws it)
  *   sound, recording   heard by themselves, by whoever asked
  *
@@ -52,10 +53,10 @@ export interface TryingHost {
   /** Write an edit of the film, of its captions: null, or why it could not be. */
   edit: (ops: Op[], captions: { src: string; next: Vtt }[], kind: HandKind) => Promise<string | null>;
   /**
-   * A picture looked at by itself, not in the film, where `of` says so (the editor has a viewer of files, their part marked
-   * there; a film with nothing in it has nothing to play): shown, and (null) no more. `part`: the part marked there.
+   * A file looked at by itself, not in the film: a picture, or whatever says where it is read from (`sources`). Shown, and
+   * (null) no more. `part`: the part marked there.
    */
-  view?: { of: (where: HandWhere) => boolean; show: (thing: HandThing | null) => void; part?: ((thing: HandThing) => { inMs: number; outMs: number } | null) | undefined } | undefined;
+  view?: { show: (thing: HandThing | null) => void; part?: ((thing: HandThing) => { inMs: number; outMs: number } | null) | undefined } | undefined;
   /** What went in: its clips. */
   went?: ((ids: string[], where: HandWhere) => void) | undefined;
   /** Whether a clip's way in or out is a transition's of the Library's. */
@@ -81,6 +82,8 @@ const JUMP_MS = 400;
 const RATE_MAX = 4;
 /** The film changed under a try: this long at most until the picture says where its clips are. */
 const TOLD_MS = 600;
+/** How long a press waits for the film of a project just opened, in looks 25 ms apart. */
+const FILM_WITHIN = 400;
 /** So far inside a thing its own picture is the one seen, and so far before it the one it comes after. */
 const INSIDE_MS = 40;
 /** What comes in by an entrance of its own is all there this long after it begins. */
@@ -133,9 +136,13 @@ export function tryIn(now: FilmNow, it: Brought, where: HandWhere, ownMotion?: (
 const sameWhere = (a: HandWhere | null, b: HandWhere | null) => JSON.stringify(a) === JSON.stringify(b);
 const fileOf = (file: FileInHand) => `${file.saved}\0${file.path}`;
 /** Whether something a clip of it needs is not known of a file: a video's or a sound's length, a picture's shape. */
-const untold = (thing: HandThing): thing is FileInHand => thing.of === 'file' && !thing.file?.bundle && (
+const untold = (thing: HandThing): thing is FileInHand => thing.of === 'file' && !thing.sources && !thing.file?.bundle && (
   ((thing.kind === 'video' || thing.kind === 'audio') && !thing.durationMs) || ((thing.kind === 'video' || thing.kind === 'image') && !(thing.w && thing.h)));
 const nameOf = (thing: HandThing) => (thing.of === 'item' ? `${thing.item.id}\0${thing.words ?? ''}` : JSON.stringify([thing.saved, thing.path, thing.range ?? null, thing.role ?? null]));
+
+type Timer = 'rest' | 'slow' | 'placed' | 'told' | 'once';
+/** How long a thing that says no length of its own goes by itself, ms. */
+const ONCE_MS = 4000;
 
 export class Trying {
   thing: HandThing | null = null;
@@ -147,7 +154,7 @@ export class Trying {
   putting = false;
   /** the film as it is written is looked at for a moment */
   held = false;
-  /** a picture looked at by itself, not in the film */
+  /** a file looked at by itself, not in the film */
   bare = false;
   /** it is on its way in the person's hand: only seen where it would go, the film standing there */
   private standing = false;
@@ -170,8 +177,10 @@ export class Trying {
   private at = 0;
   /** where the film stood, and whether it played, before the first of a row of tries */
   private before: { at: number; playing: boolean } | null = null;
-  /** the stretch played: again and again, or once */
-  private stretch: { from: number; to: number; again: boolean } | null = null;
+  /** the stretch played, once */
+  private stretch: { from: number; to: number } | null = null;
+  /** it has gone by itself, once: the film stands there with it */
+  private went = false;
   /** where this moved the playhead itself */
   private own: number | null = null;
   /** the film plays because of this */
@@ -185,7 +194,7 @@ export class Trying {
   private waiting = false;
   /** how often the picture loaded the film as it is written instead of taking the one given */
   private refused = 0;
-  private readonly timers = new Map<'rest' | 'slow' | 'placed' | 'told', () => void>();
+  private readonly timers = new Map<Timer, () => void>();
 
   constructor(host: TryingHost) {
     this.host = host;
@@ -195,11 +204,11 @@ export class Trying {
   private play(): void { this.plays = true; this.heard = null; this.host.play(); }
   private pause(): void { this.plays = false; this.heard = null; this.host.pause(); }
 
-  private soon(name: 'rest' | 'slow' | 'placed' | 'told', ms: number, fn: () => void): void {
+  private soon(name: Timer, ms: number, fn: () => void): void {
     this.timers.get(name)?.();
     this.timers.set(name, this.wait(() => { this.timers.delete(name); fn(); }, ms));
   }
-  private never(name: 'rest' | 'slow' | 'placed' | 'told'): void { this.timers.get(name)?.(); this.timers.delete(name); }
+  private never(name: Timer): void { this.timers.get(name)?.(); this.timers.delete(name); }
 
   /** Where a thing would go with the film as it stands. */
   whereOf(thing: HandThing, at = this.moment()): HandWhere {
@@ -250,13 +259,14 @@ export class Trying {
     this.then = null;
     this.never('rest');
     this.never('slow');
+    this.never('once');
+    this.went = false;
     this.where = kind ? this.whereOf(thing, this.at) : { on: 'none', why: 'not-here' };
-    const { view } = this.host;
-    this.look(!standing && kind === 'picture' && this.where.on !== 'none' && Boolean(view?.of(this.where)) ? thing : null);
+    this.look(!standing && this.host.view && thing.of === 'file' && (kind === 'picture' || thing.sources) ? thing : null);
     /* heard by itself, or seen in a picture of its own, or there is no picture of the film to be seen in yet: it is as it is written */
     if (!kind || kind === 'sound' || kind === 'recording' || kind === 'template' || this.bare || this.where.on === 'none' || (standing && this.where.on === 'start')) {
       this.clear();
-      if (kind === 'template' || kind === 'sound' || kind === 'recording') this.pause();
+      if (this.bare || kind === 'template' || kind === 'sound' || kind === 'recording') this.pause();
       this.host.changed();
       /* how long it is, once its file is read */
       if (untold(thing)) void this.measured(thing).then(() => { if (round === this.round && kind) { this.where = this.whereOf(thing, this.at); this.host.changed(); } });
@@ -282,7 +292,7 @@ export class Trying {
     this.host.changed();
   }
 
-  /** A picture by itself, or (null) no more. */
+  /** A file by itself, or (null) no more. */
   private look(thing: HandThing | null): void {
     if (!thing && !this.bare) return;
     this.bare = Boolean(thing);
@@ -339,7 +349,7 @@ export class Trying {
       then?.();
     } else {
       this.host.give(shown.film);
-      if (shown.alone) this.host.alone(shown.alone);
+      if (shown.alone) this.host.alone(this.went ? null : shown.alone);
     }
     this.host.changed();
   }
@@ -363,11 +373,12 @@ export class Trying {
         const from = host.calm?.() ? enteredAt(shown) : shown.from;
         if (at >= shown.to - 1 || at < from) this.move(from);
         else if (this.own != null) this.move(at);
+        if (shown.alone && !host.calm?.()) this.soon('once', Math.min(shown.to - shown.from, (this.thing && lengthOfHand(this.thing)) || ONCE_MS), () => this.stand(shown.alone));
         break;
       }
       case 'filter': this.back(); break;
       case 'transition':
-        this.stretch = { from: Math.max(0, shown.from - LEAD_MS), to: Math.min(last, shown.to + LEAD_MS), again: true };
+        this.stretch = { from: Math.max(0, shown.from - LEAD_MS), to: Math.min(last, shown.to + LEAD_MS) };
         this.move(this.stretch.from);
         this.play();
         break;
@@ -379,7 +390,7 @@ export class Trying {
         break;
       case 'picture':
         if (shown.alone || isStillSrc(this.brought?.clip?.src)) { this.pause(); this.move(Math.min(last, shown.from + INSIDE_MS)); break; }
-        this.stretch = { from: shown.from, to: Math.min(last, shown.to), again: false };
+        this.stretch = { from: shown.from, to: Math.min(last, shown.to) };
         this.move(shown.from);
         this.play();
         break;
@@ -394,6 +405,17 @@ export class Trying {
       }
       default: break;
     }
+  }
+
+  /** What went by itself has gone, once: it stands where the film does, or where it is all there when it is not yet. */
+  private stand(clip: string | null): void {
+    const { shown, host } = this;
+    if (!shown || shown.alone !== clip) return;
+    this.went = true;
+    host.alone(null);
+    if (host.playing()) return;
+    const from = enteredAt(shown);
+    if (host.head() < from) this.move(from);
   }
 
   /** Back where the person left the film, when an earlier try is why it is not there. */
@@ -438,7 +460,7 @@ export class Trying {
   }
 
   private forget(): void {
-    for (const name of ['rest', 'slow', 'told'] as const) this.never(name);
+    for (const name of ['rest', 'slow', 'told', 'once'] as const) this.never(name);
     this.thing = null;
     this.kind = null;
     this.where = null;
@@ -457,7 +479,7 @@ export class Trying {
     if (!shown || this.held === on) return;
     this.held = on;
     if (shown.cues) this.host.captions(on ? null : shown.cues);
-    else { this.host.give(on ? null : shown.film); this.host.alone(on ? null : shown.alone); }
+    else { this.host.give(on ? null : shown.film); this.host.alone(on || this.went ? null : shown.alone); }
     this.host.changed();
   }
 
@@ -535,10 +557,11 @@ export class Trying {
       /* put elsewhere while it plays: it goes on from there, as the person wants it */
       if (heard && (t < heard.ms - JUMP_MS || t - heard.ms > (at - heard.at) * RATE_MAX + JUMP_MS)) { this.theirs(); return; }
       if (!stretch || t < stretch.to - 1) return;
-      if (stretch.again) { this.move(stretch.from); return; }
       this.stretch = null;
       this.pause();
       this.move(stretch.from);
+      /* it stopped where this stopped it: the film is still where the person left it */
+      this.never('rest');
       return;
     }
     if (this.own != null && Math.abs(t - this.own) < 2) return;
@@ -587,8 +610,10 @@ export class Trying {
     });
   }
 
-  /** What went in last is in the film shown before another goes in after it. */
+  /** The film is there, and what went in last is in it, before another goes in after it. */
   private async caughtUp(): Promise<void> {
+    /* pressed as the project opens, before its film is there: it goes in as soon as it is */
+    for (let asked = 0; !this.host.now() && asked < FILM_WITHIN; asked += 1) await new Promise((done) => { setTimeout(done, 25); });
     for (let asked = 0; !this.has(this.fresh) && asked < 60; asked += 1) await new Promise((done) => { setTimeout(done, 25); });
     this.fresh = [];
   }

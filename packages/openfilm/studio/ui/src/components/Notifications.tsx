@@ -11,11 +11,12 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, CheckCheck, CircleAlert, CircleCheck, Download } from 'lucide-react';
+import { Bell, CheckCheck, CircleAlert, CircleCheck, Download, Trophy } from 'lucide-react';
 import { socialWords } from '@/i18n/social';
 import { extended, useOwner } from './library/social/store';
 import type { Draft } from './library/social/model';
 import { useLanguage, useT } from '@/i18n';
+import { inLanguage, openActivity } from '@/lib/activities';
 import { studioHost } from '@/lib/host';
 import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNotifications, type CommunityNotification, type Notice } from '@/lib/community-notifications';
 import { ago } from '@/lib/relative-time';
@@ -53,7 +54,9 @@ function openWhat(n: Notice) {
   if (n.kind === 'review') { showPluginsLine('publish', n.work ?? null); return; }
   if (n.kind === 'featured' && !n.entry) { showPluginsLine('me'); return; }
   if (n.kind === 'update') return;
+  if (n.kind === 'award') { if (n.award) openActivity(n.award.activity); return; }
   if (n.kind === 'news') {
+    if (n.news.activity) { openActivity(n.news.id); return; }
     const link = n.news.link;
     if (!link) return;
     if (n.news.popup && (!eventDestination(link) || !n.news.until || n.news.until < new Date().toISOString().slice(0, 10))) return;
@@ -168,11 +171,12 @@ export function NotificationsButton() {
         </li>
       );
     }
-    const mark = n.kind === 'update' || n.kind === 'featured' ? <span className={styles.mark}><BrandLogo size={16} /></span>
+    const mark = n.kind === 'award' ? <span className={styles.mark}><Trophy size={17} strokeWidth={1.8} aria-hidden /></span> : n.kind === 'update' || n.kind === 'featured' ? <span className={styles.mark}><BrandLogo size={16} /></span>
       : n.kind === 'review' ? <span className={styles.mark} data-tone={n.state === 'approved' ? 'good' : 'bad'}>{n.state === 'approved' ? <CircleCheck size={17} aria-hidden /> : <CircleAlert size={17} aria-hidden />}</span>
         : <span className={styles.face}><Face actor={n.actor} /></span>;
     const line = n.kind === 'update' ? sentence(n.update.manual ? 'update.cardTitle' : 'notifications.updateReady', { '{version}': n.update.version })
       : n.kind === 'review' ? sentence(`notifications.review_${n.state}`, { '{title}': n.title })
+        : n.kind === 'award' ? sentence('notifications.award', { '{title}': inLanguage(n.award?.title ?? {}, language), '{n}': new Intl.NumberFormat(language).format(n.award?.credits ?? 0) })
         : n.kind === 'featured' ? sentence(n.entry ? 'notifications.featured' : 'notifications.featuredMaker', { '{title}': n.entry?.title ?? '' })
           : sentence(n.kind === 'like' && row.others ? 'notifications.likeMore' : `notifications.${n.kind}`,
             { '{name}': n.actor.displayName || n.actor.name, '{title}': n.entry?.title ?? '', '{n}': new Intl.NumberFormat(language).format(row.others) });

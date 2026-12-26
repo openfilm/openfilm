@@ -12,7 +12,7 @@ import { useDesk } from './desk';
 import { kindOf, type ItemKind } from './items';
 import { Stickers, Tile } from './looks';
 import { columnsOf, roomCell, rowOf, type Grid } from './room';
-import { RoleTiles } from './Roles';
+import { RoleTiles } from './Subjects';
 import { useFilmPicture } from './seen-on';
 import { SkillTile } from './SkillTile';
 import css from './tiles.module.css';

@@ -1,37 +1,95 @@
 /**
- * What narrows one's files, unfolded over them: every thing they differ in with what there is of it and how many, all in
- * sight, one press each. Nothing opens over anything, and the files under it follow as one presses. What all of them are
- * the same in is not asked (lib/library-facets), so a folder of ten clips asks little.
+ * What narrows one's files. A button over them opens what they differ in, one press each, and the files follow as one
+ * presses; what all of them are the same in is not asked (lib/library-facets), so a folder of ten clips asks little.
  *
- * Folded away, what narrows them stays over them in a line, each to be taken off; there it is kept as a folder that
- * fills itself too.
+ * What narrows them now stays over them in a line, each to be taken off, with how many that leaves; there it is kept as
+ * a folder that fills itself too.
  */
 import * as React from 'react';
-import { ListFilter, WandSparkles, X } from 'lucide-react';
+import { ChevronRight, Filter, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { facetsOf, monthsOf, tellingThings } from '@/lib/library-facets';
-import { useLibraryPlaces } from '@/lib/library-places';
+import { facetsOf, monthsOf, tellingThings, type FacetId } from '@/lib/library-facets';
 import { shownAs } from '@/lib/library-colours';
-import { groupOf, type Asked, type Condition, type TakenIn } from '@/lib/library-search';
+import { groupOf, narrowed, type Asked, type Condition, type TakenIn } from '@/lib/library-search';
 import type { OwnFile } from '@/lib/library-wall';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { Popover } from '../Popover';
 import { Tooltip } from '../Tooltip';
-import { Unfold } from '../Unfold';
 import css from './band.module.css';
-import { bandCell, changingCell, dropConditions, labelOf, pressCondition, type KnownNow } from './narrow';
+import { useTarget } from './desk';
+import type { FileKind } from './here';
+import { bandCell, dropConditions, filmNames, labelOf, pressCondition, type KnownNow } from './narrow';
 import page from './page.module.css';
-import { changeSmart, keepAsSmart, leaveSmart } from './smart';
+import { useSpaceText } from '@/i18n/library-files';
 import { fillIn } from './words';
-
-/** What unfolds it; lit while it narrows. */
-export function FilterButton({ on }: { on: boolean }) {
-  const t = useT();
-  const open = bandCell.use();
-  return <button type="button" className={`${page.button} ${page.quietButton} ${page.small}`} aria-expanded={open} data-on={on || undefined} data-library-filter="" onClick={() => bandCell.set(!open)}><ListFilter size={14} strokeWidth={1.8} aria-hidden />{t('libraryPage.filter')}</button>;
-}
 
 /** How many months are listed before the years. */
 const MONTHS = 12;
+/** What people look for first stands first. */
+const ORDER: readonly FacetId[] = ['tag', 'color', 'shape', 'length', 'day', 'sees', 'mine', 'by', 'film'];
+
+/** The kinds there are, and the one shown alone. */
+export interface KindsNow { all: readonly FileKind[]; on: FileKind | ''; onPress: (kind: FileKind | '') => void }
+interface Narrows {
+  /** what is narrowed: those of the place, or that answer the words, before any condition */
+  files: readonly OwnFile[];
+  asked: Asked;
+  known: KnownNow;
+}
+
+/** What opens it, with how many things narrow the files now. */
+export function FilterButton({ files, asked, known, kinds }: Narrows & { kinds?: KindsNow | undefined }) {
+  const t = useT();
+  const open = bandCell.use();
+  const n = asked.conditions.length + (kinds?.on && !asked.conditions.some((id) => groupOf(id) === 'kind') ? 1 : 0);
+  return (
+    <Popover open={open} onOpenChange={bandCell.set} align="end" clampToViewport trigger={
+      <button type="button" className={`${page.icon} ${page.numbered}`} aria-expanded={open} aria-haspopup="dialog" data-on={n > 0 || undefined} data-library-filter="" title={t('libraryPage.filter')} aria-label={t('libraryPage.filter')}><Filter size={16} strokeWidth={1.6} aria-hidden />{n ? <b>{n}</b> : null}</button>
+    }><Panel files={files} asked={asked} known={known} kinds={kinds} /></Popover>
+  );
+}
+
+function Panel({ files, asked, known, kinds }: Narrows & { kinds?: KindsNow | undefined }) {
+  const t = useT();
+  const words = useSpaceText();
+  const lang = useLanguage();
+  const { list } = useTarget();
+  const { conditions } = asked;
+  const { seen } = known;
+  const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const telling = React.useMemo(() => (seen ? tellingThings(files, seen.things, seen.sees).map((id): Condition => `sees:${id}`) : []), [seen, files]);
+  const tag = React.useMemo((): Condition[] => { const all = [...new Set(files.flatMap((file) => file.tags ?? []))].sort((a, b) => a.localeCompare(b)); return all.length ? all.map((one): Condition => `tag:${one}`) : []; }, [files]);
+  const film = React.useMemo((): Condition[] => { const ids = new Set(files.flatMap((file) => file.used ?? [])); return (list ?? []).filter((one) => ids.has(one.id)).map((one): Condition => { filmNames.set(one.id, one.name); return `film:${one.id}`; }); }, [files, list]);
+  const { facets } = React.useMemo(() => facetsOf(files, conditions, known, telling, { tag, film }), [files, conditions, known, telling, tag, film]);
+  const months = React.useMemo(() => monthsOf(files, conditions, known), [files, conditions, known]);
+  const label = (id: Condition) => labelOf(id, lang, seen);
+  const nameOf = (id: FacetId) => (id === 'tag' ? words('tags') : id === 'film' ? words('films') : t(`libraryPage.facet_${id}`));
+  const typedKind = conditions.some((id) => groupOf(id) === 'kind');
+  const shown = ORDER.flatMap((id) => facets.find((facet) => facet.id === id) ?? []);
+  return (
+    <div className={css.panel} role="dialog" aria-label={t('libraryPage.filter')} data-library-filter-panel="">
+      {kinds && (kinds.all.length > 1 || kinds.on) && !typedKind ? <Facet name={words('kinds')} id="kind">
+        {kinds.all.map((one) => <button key={one} type="button" aria-pressed={kinds.on === one} data-kind={one} onClick={() => kinds.onPress(kinds.on === one ? '' : one)}>{t(`libraryPage.kind_${one}`)}</button>)}
+      </Facet> : null}
+      {shown.map((facet) => <Facet key={facet.id} name={nameOf(facet.id)} id={facet.id}>
+        {facet.rows.map((row) => {
+          const own = { type: 'button' as const, 'aria-pressed': row.on, 'data-condition': row.id, 'data-n': row.n, 'data-none': !row.n || undefined, onClick: () => pressCondition(row.id, lang) };
+          const says = `${label(row.id)} ${row.n.toLocaleString()}`;
+          if (facet.id !== 'color') return <button {...own} key={row.id} title={says}><span>{label(row.id)}</span></button>;
+          return <Tooltip key={row.id} label={says} side="top"><button {...own} className={css.color} aria-label={says}><i style={{ background: shownAs(row.id) }} /></button></Tooltip>;
+        })}
+        {facet.id === 'day' && months.length > 1 ? <button ref={trigger} type="button" className={css.other} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-library-months="" onClick={() => { const box = trigger.current!.getBoundingClientRect(); setMenu(menu ? null : { x: box.left, y: box.bottom + 4 }); }}><span>{t('libraryPage.whichMonth')}</span></button> : null}
+      </Facet>)}
+      {shown.length || (kinds && kinds.all.length > 1) ? null : <p>{t('libraryPage.allAlike')}</p>}
+      {menu ? <ContextMenu x={menu.x} y={menu.y} trigger={trigger} items={monthEntries(months, conditions, label, lang)} onClose={() => setMenu(null)} /> : null}
+    </div>
+  );
+}
+const Facet = ({ name, id, children }: { name: string; id: string; children: React.ReactNode }) => (
+  <div className={css.facet} role="group" aria-label={name} data-facet={id}><h3>{name}</h3><div>{children}</div></div>
+);
+
 /** The months there are, for who wants another than this one; the years before them. */
 function monthEntries(months: readonly { id: TakenIn; n: number }[], conditions: readonly Condition[], label: (id: Condition) => string, lang: string): ContextMenuEntry[] {
   const entry = ({ id, n }: { id: TakenIn; n: number }) => ({ id, label: label(id), shortcut: n.toLocaleString(), checked: conditions.includes(id), onSelect: () => pressCondition(id, lang) });
@@ -40,70 +98,38 @@ function monthEntries(months: readonly { id: TakenIn; n: number }[], conditions:
   return [...months.slice(0, MONTHS).map(entry), ...(years.size ? [{ id: 'line', separator: true as const }, ...[...years].map(([id, n]) => entry({ id, n }))] : [])];
 }
 
-export function FilterBand({ files, asked, known, kind = null, within, keeps = true }: {
-  /** what is narrowed: those of the place, or that answer the words, before any condition */
-  files: readonly OwnFile[];
-  asked: Asked;
-  known: KnownNow;
-  /** the kind of file shown, chosen over them: kept with the conditions */
+/** What narrows them now, in a line over them; nothing, while nothing does. */
+export function FilterBand({ files, asked, known, kind, kinds, all, onAll }: Narrows & {
+  /** the kind of file shown alone, chosen over them */
   kind?: Condition | null;
-  /** the folder one is in: what is kept is of it alone */
-  within?: string | undefined;
-  /** whether it can be kept as a folder that fills itself */
-  keeps?: boolean;
+  kinds?: KindsNow | undefined;
+  /** every file there is, where only a part of them is looked through; `onAll` goes to all of them */
+  all?: readonly OwnFile[] | undefined;
+  onAll?: (() => void) | undefined;
 }) {
   const t = useT();
+  const words = useSpaceText();
   const lang = useLanguage();
-  const open = bandCell.use();
-  const { smart } = useLibraryPlaces();
-  const changes = changingCell.use();
-  const changing = changes ? smart.find(({ id }) => id === changes.id) : undefined;
-  const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
-  const trigger = React.useRef<HTMLButtonElement>(null);
   const { conditions } = asked;
-  const words = asked.words.join(' ');
   const { seen } = known;
-  const telling = React.useMemo(() => (open && seen ? tellingThings(files, seen.things, seen.sees).map((id): Condition => `sees:${id}`) : []), [open, seen, files]);
-  const there = open || conditions.length > 0 || changing !== undefined;
-  const { facets, found } = React.useMemo(() => (there ? facetsOf(files, conditions, known, telling) : { facets: [], found: 0 }), [there, files, conditions, known, telling]);
-  const months = React.useMemo(() => (open ? monthsOf(files, conditions, known) : []), [open, files, conditions, known]);
+  const alone = kind && kinds?.on && !conditions.includes(kind) ? kinds.on : null;
+  const there = conditions.length > 0 || alone !== null;
+  const found = React.useMemo(() => (there ? narrowed(files, conditions, known).length : 0), [there, files, conditions, known]);
+  const everywhere = React.useMemo(() => (there && all ? narrowed(all, [...conditions, ...(kind && alone ? [kind] : [])], known).length : 0), [there, all, conditions, kind, alone, known]);
   const label = (id: Condition) => labelOf(id, lang, seen);
-  const some = conditions.length > 0 || Boolean(words) || kind !== null;
-  const kept = { conditions: [...conditions, ...(kind && !conditions.includes(kind) ? [kind] : [])], words, within };
+  const clear = () => { dropConditions(lang); if (alone) kinds?.onPress(''); };
   return (
-    <div className={css.band} data-library-band={open ? 'open' : there ? 'line' : ''}>
-      <Unfold open={open}>
-        <div className={css.facets} style={{ '--rows': Math.min(4, Math.max(1, ...facets.map((facet) => facet.rows.length + (facet.id === 'day' && months.length > 1 ? 1 : 0)))) } as React.CSSProperties} role="group" aria-label={t('libraryPage.filter')}>
-          {facets.map((facet) => (
-            <div key={facet.id} className={css.facet} role="group" aria-label={t(`libraryPage.facet_${facet.id}`)} data-facet={facet.id}>
-              <h3>{t(`libraryPage.facet_${facet.id}`)}</h3>
-              <div>
-                {facet.rows.map((row) => {
-                  const own = { type: 'button' as const, 'aria-pressed': row.on, 'data-condition': row.id, 'data-none': !row.n || undefined, onClick: () => pressCondition(row.id, lang) };
-                  if (facet.id !== 'color') return <button {...own} key={row.id}><span>{label(row.id)}</span><small>{row.n.toLocaleString()}</small></button>;
-                  const says = `${label(row.id)} ${row.n.toLocaleString()}`;
-                  return <Tooltip key={row.id} label={says} side="top"><button {...own} key={row.id} className={css.color} aria-label={says}><i style={{ background: shownAs(row.id) }} /></button></Tooltip>;
-                })}
-                {facet.id === 'day' && months.length > 1 ? <button ref={trigger} type="button" className={css.other} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-library-months="" onClick={() => { const box = trigger.current!.getBoundingClientRect(); setMenu(menu ? null : { x: box.left, y: box.bottom + 4 }); }}><span>{t('libraryPage.whichMonth')}</span></button> : null}
-              </div>
-            </div>
-          ))}
-          {facets.length ? null : <p>{t('libraryPage.allAlike')}</p>}
-        </div>
-      </Unfold>
+    <div className={css.band} data-library-band={there ? 'line' : ''}>
       {there ? (
         <div className={css.line}>
-          {open ? null : conditions.map((id) => <button key={id} type="button" className={css.one} title={t('libraryPage.dropCondition')} data-drop-condition={id} onClick={() => pressCondition(id, lang)}>{groupOf(id) === 'color' ? <i style={{ background: shownAs(id) }} /> : null}{label(id)}<X size={12} strokeWidth={2} aria-hidden /></button>)}
-          <span data-library-found="">{fillIn(t(conditions.length ? (found === 1 ? 'libraryPage.found_one' : 'libraryPage.found_many') : (found === 1 ? 'libraryPage.inFolder_one' : 'libraryPage.inFolder_many')), { n: found.toLocaleString() })}</span>
+          {alone ? <button type="button" className={css.one} title={t('libraryPage.dropCondition')} data-drop-kind="" onClick={() => kinds!.onPress('')}>{t(`libraryPage.kind_${alone}`)}<X size={12} strokeWidth={2} aria-hidden /></button> : null}
+          {conditions.map((id) => <button key={id} type="button" className={css.one} title={t('libraryPage.dropCondition')} data-drop-condition={id} onClick={() => pressCondition(id, lang)}>{groupOf(id) === 'color' ? <i style={{ background: shownAs(id) }} /> : null}{label(id)}<X size={12} strokeWidth={2} aria-hidden /></button>)}
+          <span data-library-found="">{fillIn(t(found === 1 ? 'libraryPage.found_one' : 'libraryPage.found_many'), { n: found.toLocaleString() })}</span>
+          {onAll && everywhere > found ? <button type="button" className={css.way} data-library-in-all="" onClick={onAll}>{fillIn(words('inAll'), { n: everywhere.toLocaleString() })}<ChevronRight size={12} strokeWidth={2} aria-hidden /></button> : null}
           <i />
-          {conditions.length && !changing ? <button type="button" className={`${page.button} ${page.quietButton} ${page.small}`} data-library-clear="" onClick={() => dropConditions(lang)}>{t('libraryPage.clear')}</button> : null}
-          {changing ? <>
-            <button type="button" className={`${page.button} ${page.quietButton} ${page.small}`} onClick={() => leaveSmart(changing.id)}>{t('libraryPage.cancel')}</button>
-            <button type="button" className={`${page.button} ${page.soft} ${page.small}`} disabled={!some} data-library-keep-smart="" onClick={() => void changeSmart(smart, changing.id, kept)}><WandSparkles size={14} strokeWidth={1.8} aria-hidden />{fillIn(t('libraryPage.keepInto'), { name: changing.name })}</button>
-          </> : keeps && some ? <button type="button" className={`${page.button} ${page.soft} ${page.small}`} data-library-keep-smart="" onClick={() => void keepAsSmart(smart, [...kept.conditions.map(label), ...(words ? [words] : [])].join(' '), kept)}><WandSparkles size={14} strokeWidth={1.8} aria-hidden />{t('libraryPage.keepSmart')}</button> : null}
+          <button type="button" className={css.way} data-library-clear="" onClick={clear}>{t('libraryPage.clear')}</button>
         </div>
       ) : null}
-      {menu ? <ContextMenu x={menu.x} y={menu.y} trigger={trigger} items={monthEntries(months, conditions, label, lang)} onClose={() => setMenu(null)} /> : null}
     </div>
   );
 }

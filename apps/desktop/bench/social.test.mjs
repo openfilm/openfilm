@@ -11,6 +11,10 @@ import { creatorPartition } from '../src/creator-browser.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 import { ffmpegDir } from '../src/ffmpeg-runtime.mjs';
 import { DESKTOP, prepare } from './app.mjs';
+import { biliProfile, douyinProfile, redProfile } from './fixtures/creator-profiles.mjs';
+import { domesticCases, domesticRejections } from './fixtures/creator-profiles-cn.mjs';
+import { globalCases, globalRejections } from './fixtures/creator-profiles-global.mjs';
+import { metaCases, metaRejections } from './fixtures/creator-profiles-meta.mjs';
 
 async function until(read, ms = 30_000) {
   const end = Date.now() + ms;
@@ -20,6 +24,12 @@ async function until(read, ms = 30_000) {
     await new Promise(done => setTimeout(done, 100));
   }
   throw new Error('Desktop did not become ready');
+}
+
+/** Pick a choice of a field that opens Studio's own menu, by the choice's value (data-value). */
+async function choose(field, value) {
+  await field.click();
+  await field.page().getByRole('listbox').locator('[data-value=' + JSON.stringify(String(value)) + ']').click();
 }
 
 async function verifyProjectVersions({ page, draft, capture, job, originalCover }) {
@@ -49,8 +59,8 @@ async function verifyProjectVersions({ page, draft, capture, job, originalCover 
   const modal = page.locator('[data-social-version-dialog]');
   await modal.locator('[data-social-version-project]').click();
   await modal.locator('[data-social-project-enable=xiaohongshu]').check();
-  await modal.locator('[data-social-project-frame=xiaohongshu]').selectOption('9:16');
-  await modal.locator('[data-social-project-size]').selectOption('360');
+  await choose(modal.locator('[data-social-project-frame=xiaohongshu]'), '9:16');
+  await choose(modal.locator('[data-social-project-size]'), '360');
   await modal.locator('[data-social-project-start]').click();
   await modal.locator('[data-social-project-apply]:enabled').waitFor({ timeout: 45_000 });
   await modal.locator('[data-social-version-preview] img').first().waitFor();
@@ -289,28 +299,48 @@ function douyinCardPage() {
 }
 
 async function installFixture(app, site) {
-  await app.evaluate(({ session, BaseWindow }, { partition, pages, name, origin }) => {
-    const profile = session.fromPartition(partition);
-    const posts = [], details = [];
-    profile.protocol.handle('https', req => {
+  await app.evaluate(({ app, session, BaseWindow }, { partition, pages, name, origin }) => {
+    let profile;
+    const posts = [], details = [], redirects = [];
+    const serve = req => {
       const url = new URL(req.url);
-      if (url.origin !== origin) return Response.error();
+      // Cross-origin pages (Bilibili's personal space) require an exact fixture URL.
+      const key = url.origin === origin ? url.pathname : url.href;
+      if (url.origin !== origin && !Object.hasOwn(pages, key)) return Response.error();
       if (url.pathname.startsWith('/creator-micro/work-management/work-detail/')) details.push(url.pathname);
       if (req.method === 'POST') {
         posts.push(url.pathname);
         return new Response(null, { status: ['/video', '/cover'].includes(url.pathname) ? 204 : 403 });
       }
-      if (!Object.hasOwn(pages, url.pathname)) return new Response(null, { status: 404 });
-      return new Response(pages[url.pathname], { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
-    });
+      if (!Object.hasOwn(pages, key)) return new Response(null, { status: 404 });
+      if (pages[key].redirect) {
+        redirects.push(url.href);
+        return Response.redirect(pages[key].redirect);
+      }
+      return new Response(pages[key], { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    };
+    if (partition) {
+      profile = session.fromPartition(partition);
+      profile.protocol.handle('https', serve);
+    } else {
+      // A new account gets a random partition on click. Catch only that new
+      // creator session, before its first navigation, without guessing its UUID.
+      const onCreated = candidate => {
+        if (!candidate.getStoragePath()?.includes('openfilm-creator-')) return;
+        app.removeListener('session-created', onCreated);
+        profile = candidate;
+        profile.protocol.handle('https', serve);
+      };
+      app.on('session-created', onCreated);
+    }
     globalThis[name] = {
-      posts, details, pages,
+      posts, details, pages, redirects,
       async view(path) {
         for (const win of BaseWindow.getAllWindows()) {
           const [body, strip] = win.contentView.children;
           const site = body?.webContents;
           const toolbar = strip?.webContents;
-          if (site?.session !== profile || site.getURL() !== origin + path || !toolbar?.getURL().startsWith('data:text/html')) continue;
+          if (site?.session !== profile || site.getURL() !== new URL(path, origin).href || !toolbar?.getURL().startsWith('data:text/html')) continue;
           if (await site.executeJavaScript('document.body?.dataset.fixture') !== path) continue;
           return { win, site, toolbar };
         }
@@ -513,15 +543,17 @@ async function readDouyin({ app, page, saved, capture }) {
   assert.ok(alias);
   await installDouyinSite(app, alias.id);
   await page.locator('[data-social-lookup-open]').click();
-  await page.locator('[data-social-lookup-platform]').selectOption('douyin');
   const account = page.locator('[data-social-lookup-account]');
+  assert.equal(await page.locator('[data-social-lookup-platform]').getAttribute('data-value'), 'douyin');
+  assert.equal(await account.getAttribute('data-value'), alias.id);
+  await choose(account, 'douyin');
   const input = page.locator('[data-social-lookup-id]');
   const list = page.locator('[data-social-lookup-list]');
   const posts = page.locator('[data-social-lookup-post]');
   const preview = page.locator('[data-social-douyin-preview]');
   await input.fill('BV1ab411c7XY');
   assert.ok(await page.locator('[data-social-lookup-read]').isDisabled());
-  await account.selectOption(alias.id);
+  await choose(account, alias.id);
   assert.equal(await input.inputValue(), '');
   await list.click();
   await pressStrip(app, dyManager, 'action', 'aliasFixture');
@@ -533,7 +565,7 @@ async function readDouyin({ app, page, saved, capture }) {
     return site.executeJavaScript("localStorage.getItem('benchProfile')");
   }, dyManager), null);
   await pressStrip(app, dyManager, 'close', 'aliasFixture');
-  await account.selectOption('douyin');
+  await choose(account, 'douyin');
   await list.click();
   await pressStrip(app, dyManager, 'action', 'douyinFixture');
   await posts.first().waitFor();
@@ -570,7 +602,7 @@ async function readDouyin({ app, page, saved, capture }) {
   assert.equal(result.observations.length, 1);
   assert.equal(result.observations[0].source, 'studio');
   assert.deepEqual(result.observations[0].values, dyValues);
-  await account.selectOption(alias.id);
+  await choose(account, alias.id);
   assert.equal(await page.locator('[data-social-lookup-result]').count(), 0);
   assert.equal(await page.locator('[data-social-lookup-export]').count(), 0);
   return after;
@@ -578,31 +610,35 @@ async function readDouyin({ app, page, saved, capture }) {
 
 async function reopenLatestReport(home, studio) {
   await home.reload();
-  await home.locator('[data-project-browser]').waitFor();
+  await home.locator('[data-chat-home-page]').waitFor();
   if (!await home.locator('[data-creator-studio]').isVisible()) {
     if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
     await studio(home);
   }
   await home.locator('[data-social-section="accounts"]').click();
   await home.locator('[data-social-lookup-open]').click();
-  await home.locator('[data-social-lookup-recent]').selectOption('0');
+  await choose(home.locator('[data-social-lookup-recent]'), '0');
 }
 
-async function revisitDouyin({ app, home, studio, saved, after, capture }) {
+async function revisitDouyin({ app, page, home, studio, saved, after, capture }) {
   // Reload the other Studio renderer to exclude prior picker state and a stale in-memory store.
-  // A hidden project-browser view can evaluate JS but cannot be captured. Return
+  // The hidden Home view can evaluate JS but cannot be captured. Return
   // to it through the same tab lifecycle as a person closing the exported project.
   await home.evaluate(async () => {
     const { tabs } = await window.openfilmNative.tabs.list();
     if (tabs.length !== 1) throw new Error('Expected only the isolated export project');
     await window.openfilmNative.tabs.close(tabs[0].id);
   });
+  // Home becomes visible while it still paints underneath the project. Reloading it
+  // during that frame can interrupt the native view switch and its next modal.
+  // The outgoing project only closes when Home has been presented.
+  if (!page.isClosed()) await page.waitForEvent('close');
   await home.waitForFunction(() => document.visibilityState === 'visible');
   await reopenLatestReport(home, studio);
   const result = home.locator('[data-social-lookup-result="' + dyId + '"]');
   await result.waitFor();
-  assert.equal(await home.locator('[data-social-lookup-platform]').inputValue(), 'douyin');
-  assert.equal(await home.locator('[data-social-lookup-account]').inputValue(), 'douyin');
+  assert.equal(await home.locator('[data-social-lookup-platform]').getAttribute('data-value'), 'douyin');
+  assert.equal(await home.locator('[data-social-lookup-account]').getAttribute('data-value'), 'douyin');
   assert.equal(await result.locator('h3').innerText(), 'After the rain');
   assert.match(await result.innerText(), /3,456/);
   assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), after);
@@ -642,8 +678,8 @@ async function readDouyinCards({ app, home, studio, capture }) {
   const before = await load();
   await home.locator('[data-social-section="accounts"]').click();
   await home.locator('[data-social-lookup-open]').click();
-  await home.locator('[data-social-lookup-platform]').selectOption('douyin');
-  await home.locator('[data-social-lookup-account]').selectOption('douyin');
+  await choose(home.locator('[data-social-lookup-platform]'), 'douyin');
+  await choose(home.locator('[data-social-lookup-account]'), 'douyin');
   await home.locator('[data-social-lookup-list]').click();
   await pressStrip(app, dyManager, 'action', 'douyinFixture');
   const cards = home.locator('[data-social-lookup-card]');
@@ -703,7 +739,7 @@ async function readXiaohongshu({ app, home, studio, saved, capture }) {
   const before = await load();
   await home.locator('[data-social-section="accounts"]').click();
   await home.locator('[data-social-lookup-open]').click();
-  await home.locator('[data-social-lookup-platform]').selectOption('xiaohongshu');
+  await choose(home.locator('[data-social-lookup-platform]'), 'xiaohongshu');
   const input = home.locator('[data-social-lookup-id]');
   await input.fill(dyId);
   assert.ok(await home.locator('[data-social-lookup-read]').isDisabled());
@@ -732,8 +768,11 @@ async function readXiaohongshu({ app, home, studio, saved, capture }) {
   const card = home.locator('[data-social-readings="xiaohongshu"]');
   await card.locator('[data-social-bind-xiaohongshu]').click();
   const choices = card.locator('[data-social-bind-saved]');
-  assert.equal(await choices.locator('option').count(), 2);
-  await choices.selectOption(redId);
+  await choices.click();
+  const offered = home.getByRole('listbox').locator('[data-value]');
+  await offered.first().waitFor();
+  assert.deepEqual(await offered.evaluateAll(all => all.map(el => el.dataset.value)), ['', redId]);
+  await offered.nth(1).click();
   assert.equal(await card.locator('[data-social-xiaohongshu-id]').inputValue(), redId);
   await card.locator('button[type="submit"]').click();
   const linked = card.locator('[data-social-linked-report="' + redId + '"]');
@@ -757,7 +796,7 @@ async function readXiaohongshuCards({ app, home, studio, capture }) {
   const before = await home.evaluate(() => window.openfilmNative.social.load('local'));
   await home.locator('[data-social-section="accounts"]').click();
   await home.locator('[data-social-lookup-open]').click();
-  await home.locator('[data-social-lookup-platform]').selectOption('xiaohongshu');
+  await choose(home.locator('[data-social-lookup-platform]'), 'xiaohongshu');
   await home.locator('[data-social-lookup-list]').click();
   await pressStrip(app, redManager, 'action', 'xiaohongshuFixture');
   const id = '64abcdef0000000012345004', title = 'Evening ferry';
@@ -818,14 +857,14 @@ async function saveXiaohongshuNote({ app, home, studio, before, selected, id, ti
   assert.deepEqual(report.observations[0].values, values);
   await reopenLatestReport(home, studio);
   await result.waitFor();
-  assert.equal(await home.locator('[data-social-lookup-platform]').inputValue(), 'xiaohongshu');
+  assert.equal(await home.locator('[data-social-lookup-platform]').getAttribute('data-value'), 'xiaohongshu');
   assert.equal(await result.locator('h3').innerText(), title);
   assert.deepEqual(await result.locator('dl dd').allTextContents(), numbers);
   assert.deepEqual(await load(), after);
   return { after, numbers };
 }
 
-test('Creator Studio: real timeline and export, manual and assisted handoffs, analytics, original timeline', { timeout: 270_000 }, async t => {
+async function startStudio(t) {
   const dir = await mkdtemp(join(tmpdir(), 'openfilm-social-'));
   prepare(dir);
   const shots = process.env.OPENFILM_WORKSPACE_SCREENSHOTS;
@@ -844,7 +883,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   }
   const { PATH } = await loginShellEnvironment();
   const app = await electron.launch({ executablePath, args: [DESKTOP, '--no-proxy-server',
-    '--host-resolver-rules=MAP *.bilibili.com ~NOTFOUND, MAP *.douyin.com ~NOTFOUND, MAP *.xiaohongshu.com ~NOTFOUND, MAP *.tiktok.com ~NOTFOUND, MAP *.instagram.com ~NOTFOUND'], env: {
+    '--host-resolver-rules=MAP *.bilibili.com ~NOTFOUND, MAP *.douyin.com ~NOTFOUND, MAP *.xiaohongshu.com ~NOTFOUND, MAP *.tiktok.com ~NOTFOUND, MAP *.instagram.com ~NOTFOUND, MAP *.qq.com ~NOTFOUND, MAP *.kuaishou.com ~NOTFOUND, MAP *.facebook.com ~NOTFOUND, MAP *.threads.com ~NOTFOUND, MAP x.com ~NOTFOUND, MAP *.linkedin.com ~NOTFOUND, MAP *.pinterest.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND'], env: {
     ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir,
   } });
   let current;
@@ -857,32 +896,344 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
     await rm(dir, { recursive: true, force: true });
   });
   assert.equal(await realpath(await app.evaluate(({app}) => app.getPath('userData'))), await realpath(join(dir, 'data')));
-  await installMemberSite(app);
-  await installDouyinSite(app);
-  await installXiaohongshuSite(app);
   await app.evaluate(({ shell }) => {
     globalThis.testOpened = [];
     shell.openExternal = async url => { globalThis.testOpened.push(url); };
   });
   const context = app.context();
   context.setDefaultTimeout(10_000);
-  await context.addInitScript(() => localStorage.setItem('openfilm.language','zh-CN'));
+  await context.addInitScript(() => {
+    localStorage.setItem('openfilm.language', 'zh-CN');
+    localStorage.setItem('openfilm.first-time', '{}');
+  });
   const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
   const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
   const home = await pageAt('/');
   current = home;
-  await home.locator('[data-project-browser]').waitFor();
-  const response = await fetch(run.origin+'/api/projects',{method:'POST',headers:{'content-type':'application/json','x-studio-key':run.key},body:JSON.stringify({ name: 'After the rain' })});
-  assert.ok(response.ok);
-  const id = (await response.json()).project.id;
-  await home.reload();
-  await home.locator('[data-project-browser]').waitFor();
-  if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
+  await home.locator('[data-chat-home-page]').waitFor();
   const studio = async page => {
     await page.locator('[data-sidebar-account]').first().click();
     await page.locator('[data-account-row="studio"]').click();
   };
+  return { app, dir, run, home, pageAt, studio, capture, shots, focus: page => { current = page; } };
+}
+
+async function savedAccounts(page) {
+  const { accounts } = await page.evaluate(() => window.openfilmNative.social.load('local'));
+  return accounts ? JSON.parse(accounts).accounts.filter(a => a.id !== a.platform) : [];
+}
+
+async function addLocalAccount(page, platform) {
+  const before = await savedAccounts(page);
+  await page.locator('[data-social-add]').click();
+  await page.locator('[data-social-local]').check();
+  await page.locator('[data-social-platform="' + platform + '"]').click();
+  await page.locator('[data-social-add-dialog]').waitFor({ state: 'detached' });
+  const after = await savedAccounts(page);
+  assert.equal(after.length, before.length + 1);
+  const added = after.find(a => !before.some(b => b.id === a.id));
+  assert.equal(added.platform, platform);
+  assert.match(added.id, /^[0-9a-f-]{36}$/);
+  await page.locator('[data-social-account-row="' + added.id + '"]').waitFor();
+  return added;
+}
+
+async function editNote(page, id, note) {
+  await page.locator('[data-social-account-row="' + id + '"] [data-social-more]').click();
+  await page.locator('#ctxmenu-note').click();
+  const input = page.locator('input[data-social-note]');
+  await input.fill(note);
+  await page.locator('form:has(input[data-social-note]) button[type="submit"]').click();
+  await input.waitFor({ state: 'detached' });
+  assert.equal((await savedAccounts(page)).find(a => a.id === id).profile.note, note);
+}
+
+async function pickProfile(app, home, action, fixture = 'profileFixture', path = '/', selector = '.avatar') {
+  const before = await savedAccounts(home);
+  const params = { fixture, path, selector };
+  await pressStrip(app, path, action, fixture);
+  await until(() => app.evaluate(async (_, { fixture, path }) => {
+    const view = await globalThis[fixture].view(path);
+    return view?.site.listenerCount('before-mouse-event') > 0;
+  }, params));
+  await app.evaluate(async (_, { fixture, path, selector }) => {
+    const { win, site } = await globalThis[fixture].view(path);
+    win.focus();
+    site.focus();
+    const [x, y] = await site.executeJavaScript(`(() => {
+      const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return [Math.round(rect.x + rect.width/2), Math.round(rect.y + rect.height/2)];
+    })()`);
+    for (const type of ['mouseDown', 'mouseUp']) site.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+  }, params);
+  await until(() => app.evaluate(async (_, { fixture, path }) => {
+    const view = await globalThis[fixture].view(path);
+    return view?.toolbar.executeJavaScript('!document.getElementById("photo").hidden');
+  }, params));
+  assert.deepEqual(await savedAccounts(home), before);
+  await pressStrip(app, path, 'action', fixture);
+  await home.locator('[data-social-add-dialog]').waitFor({ state: 'detached' });
+}
+
+test('Creator Studio: automatic profile previews, owner checks and manual fallback', { timeout: 145_000 }, async t => {
+  const { app, home, studio } = await startStudio(t);
+  await home.reload();
+  await home.locator('[data-chat-home-page]').waitFor();
+  if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
   await studio(home);
+  await home.locator('[data-social-section="accounts"]').click();
+  const dialog = home.locator('[data-social-add-dialog]');
+  const open = async site => {
+    await installFixture(app, { ...site, name: 'autoFixture' });
+    await home.locator('[data-social-add]').click();
+    await dialog.locator('[data-social-platform="' + site.platform + '"]').click();
+    if ((await savedAccounts(home)).some(a => a.platform === site.platform)) {
+      await dialog.locator('[data-social-connect="' + site.platform + '"]').click();
+    }
+  };
+  const preview = path => app.evaluate(async (_, path) => {
+    const view = await globalThis.autoFixture.view(path);
+    return view?.toolbar.executeJavaScript(`({
+      name: document.getElementById('status').textContent,
+      photo: !document.getElementById('photo').hidden,
+      manual: !document.getElementById('pick').hidden
+    })`);
+  }, path);
+  const cases = [{ ...douyinProfile(), name: '星河' }, { ...redProfile(), name: '山茶' }, { ...biliProfile(), name: '小舟' },
+    ...domesticCases, ...metaCases, ...globalCases];
+  assert.equal(new Set(cases.map(site => site.platform)).size, 12);
+  for (const site of cases) {
+    const { name } = site;
+    t.diagnostic('preview ' + site.platform);
+    const before = await savedAccounts(home);
+    await open(site);
+    const shown = await until(async () => {
+      const bar = await preview(site.path);
+      return bar?.photo && bar;
+    }, 15_000);
+    assert.equal(shown.name, name);
+    assert.deepEqual(await savedAccounts(home), before);
+    // No click on the site or the picker. Only the local confirmation persists the result.
+    await pressStrip(app, site.path, 'action', 'autoFixture');
+    await dialog.waitFor({ state: 'detached' });
+    const saved = await savedAccounts(home);
+    assert.equal(saved.length, before.length + 1);
+    const added = saved.find(a => a.platform === site.platform);
+    assert.equal(added.label, name);
+    assert.deepEqual(Object.keys(added.profile).sort(), ['avatar', 'name', 'number']);
+    assert.match(added.profile.avatar, /^data:image\/png;base64,/);
+    // A green feed avatar precedes the orange owner's photo on every page.
+    const pixel = await home.evaluate(async src => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.drawImage(image, 0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+    }, added.profile.avatar);
+    assert.ok(pixel[0] > 200 && pixel[1] > 120 && pixel[1] < 200 && pixel[2] < 50, 'Captured the visible owner avatar');
+    assert.deepEqual(await app.evaluate(() => globalThis.autoFixture.posts), []);
+
+    if (site.platform === 'douyin') {
+      // Refresh the same partition, then switch the displayed account without
+      // a navigation. A stale confirmation must not write either profile.
+      await home.locator('[data-social-account-row="' + added.id + '"] [data-social-more]').click();
+      await home.locator('#ctxmenu-refresh').click();
+      await dialog.locator('[data-social-connect="douyin"]').click();
+      await until(async () => (await preview(site.path))?.photo, 12_000);
+      await app.evaluate(async (_, path) => {
+        const { site } = await globalThis.autoFixture.view(path);
+        await site.executeJavaScript('document.querySelector(".name-example").textContent = "星河工作室"');
+      }, site.path);
+      await pressStrip(app, site.path, 'action', 'autoFixture');
+      await until(async () => (await preview(site.path))?.name === '星河工作室');
+      assert.deepEqual(await savedAccounts(home), saved);
+      // An animation changes the rendered frame, but not which avatar it is.
+      await app.evaluate(async (_, path) => {
+        const { site } = await globalThis.autoFixture.view(path);
+        await site.executeJavaScript('document.querySelector(".avatar-example img").style.filter = "invert(1)"');
+      }, site.path);
+      await pressStrip(app, site.path, 'action', 'autoFixture');
+      await dialog.waitFor({ state: 'detached', timeout: 8000 });
+      const refreshed = await savedAccounts(home);
+      assert.equal(refreshed.length, saved.length);
+      assert.equal(refreshed.find(a => a.id === added.id).label, '星河工作室');
+      assert.equal(refreshed.find(a => a.id === added.id).profile.avatar, added.profile.avatar);
+    }
+  }
+
+  for (const site of [...domesticRejections, ...metaRejections, ...globalRejections]) {
+    t.diagnostic('reject ambiguous ' + site.platform);
+    const before = await savedAccounts(home);
+    await open(site);
+    const state = await until(async () => {
+      const bar = await preview(site.path);
+      return (bar?.manual || bar?.photo) && bar;
+    }, 9500);
+    assert.equal(state.photo, false, site.platform);
+    assert.equal(state.name, '未能识别账号资料。可手动选取，也可直接添加。', site.platform);
+    await pressStrip(app, site.path, 'close', 'autoFixture');
+    await dialog.waitFor({ state: 'detached' });
+    assert.deepEqual(await savedAccounts(home), before);
+    assert.deepEqual(await app.evaluate(() => globalThis.autoFixture.posts), []);
+  }
+
+  // Conflicting nicknames require the user to pick their own badge.
+  const conflict = redProfile(true);
+  await open(conflict);
+  await until(async () => (await preview(conflict.path))?.manual, 12_000);
+  assert.equal((await preview(conflict.path)).photo, false);
+  await pickProfile(app, home, 'pick', 'autoFixture', conflict.path, '.user_avatar');
+  const saved = await savedAccounts(home);
+  assert.deepEqual(saved.filter(a => a.platform === conflict.platform).map(a => a.profile.name), ['山茶', '山茶']);
+
+  // The exact same editable layout is not enough when the signed-in owner link differs.
+  await open(biliProfile(true));
+  await until(() => app.evaluate(() => globalThis.autoFixture.redirects.length > 0), 12_000);
+  await until(async () => (await preview('/platform/home'))?.manual, 15_000);
+  assert.equal((await preview('/platform/home')).photo, false);
+  assert.deepEqual(await app.evaluate(() => globalThis.autoFixture.redirects), ['https://space.bilibili.com/']);
+  await pressStrip(app, '/platform/home', 'close', 'autoFixture');
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(await savedAccounts(home), saved);
+  assert.deepEqual(await app.evaluate(() => globalThis.testOpened), []);
+});
+
+test('Creator Studio: account directory, profile selection, local accounts and browser handoff', { timeout: 90_000 }, async t => {
+  const { app, home, studio, capture } = await startStudio(t);
+  const open = async () => {
+    await home.reload();
+    await home.locator('[data-chat-home-page]').waitFor();
+    if (await home.locator('[data-creator-studio]').isVisible()) return;
+    if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
+    await studio(home);
+  };
+  const add = home.locator('[data-social-add]');
+  const count = home.locator('[data-social-account-count]');
+  const dialog = home.locator('[data-social-add-dialog]');
+  const accountList = home.locator('[data-social-section="accounts"]');
+  await open();
+  await home.locator('[data-social-welcome]').waitFor();
+  assert.deepEqual(await home.locator('[data-social-section]').evaluateAll(items => items.map(el => el.dataset.socialSection)),
+    ['overview', 'accounts', 'works', 'analytics']);
+  assert.equal(await count.innerText(), '0');
+  await capture(home, 'account-welcome');
+  await add.click();
+  assert.equal(await dialog.locator('[data-social-platform]').count(), 13);
+  assert.equal(await dialog.getByRole('textbox').count(), 0);
+  await capture(home, 'account-picker');
+  await home.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(await savedAccounts(home), []);
+
+  await accountList.click();
+  await capture(home, 'account-empty');
+  await installFixture(app, {
+    name: 'profileFixture', origin: 'https://member.bilibili.com', pages: {
+      '/': `<!doctype html><body data-fixture="/">
+        <article><span class="nickname">Unrelated author</span></article>
+        <header class="user-info" style="width:240px">
+          <img class="avatar" width=48 height=48 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Ccircle cx='24' cy='24' r='24' fill='orange'/%3E%3C/svg%3E">
+          <span class="nickname">Blue Studio</span>
+        </header>`,
+    },
+  });
+  await add.click();
+  await dialog.locator('[data-social-platform="bilibili"]').click();
+  await pickProfile(app, home, 'pick');
+  const [first] = await savedAccounts(home);
+  assert.equal(first.label, 'Blue Studio');
+  assert.match(first.profile.avatar, /^data:image\/png;base64,/);
+  assert.equal(await count.innerText(), '1');
+  await home.locator('[data-social-account-row]').getByText('Blue Studio').waitFor();
+  await capture(home, 'account-one');
+  await add.click();
+  await dialog.locator('[data-social-platform="bilibili"]').click();
+  await dialog.locator('[data-social-connect="bilibili"]').waitFor();
+  assert.match(await dialog.innerText(), /Blue Studio/);
+  await home.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(await savedAccounts(home), [first]);
+  // Updating the same account retains its partition, without adding another entry.
+  const more = home.locator('[data-social-account-row="' + first.id + '"] [data-social-more]');
+  await app.evaluate(() => {
+    const { pages } = globalThis.profileFixture;
+    pages['/'] = pages['/'].replace('Blue Studio', 'Lake Studio').replace('orange', 'teal');
+  });
+  await more.click();
+  await home.locator('#ctxmenu-refresh').click();
+  await dialog.locator('[data-social-connect="bilibili"]').click();
+  await pickProfile(app, home, 'action');
+  const updated = await savedAccounts(home);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].id, first.id);
+  assert.equal(updated[0].label, 'Lake Studio');
+  assert.match(updated[0].profile.avatar, /^data:image\/png;base64,/);
+  assert.notEqual(updated[0].profile.avatar, first.profile.avatar);
+  await capture(home, 'account-updated');
+  const second = await addLocalAccount(home, 'bilibili');
+  assert.notEqual(first.id, second.id);
+  assert.equal(second.label, '账号 2');
+  assert.equal(await count.innerText(), '2');
+  await editNote(home, second.id, 'Studio B');
+  await capture(home, 'account-two');
+  await add.click();
+  await dialog.locator('[data-social-platform="youtube"]').click();
+  await dialog.locator('[data-social-add-confirm]').waitFor();
+  assert.deepEqual(await app.evaluate(() => globalThis.testOpened), ['https://studio.youtube.com/']);
+  assert.equal((await savedAccounts(home)).length, 2);
+  await dialog.locator('[data-social-add-confirm]').click();
+  await dialog.waitFor({ state: 'detached' });
+  const saved = await savedAccounts(home);
+  assert.equal(saved.length, 3);
+  assert.equal(saved.find(a => a.id === second.id).profile.note, 'Studio B');
+  assert.equal(saved.find(a => a.platform === 'youtube').label, '账号 1');
+  await open();
+  await accountList.click();
+  await home.locator('[data-social-account-row]').getByText('Studio B').waitFor();
+  assert.equal(await count.innerText(), '3');
+  assert.deepEqual(await savedAccounts(home), saved);
+  await home.locator('[data-social-account-row]').getByText('Lake Studio').waitFor();
+  assert.equal(await home.locator('[data-social-account-row="' + first.id + '"] img').getAttribute('src'), updated[0].profile.avatar);
+  await capture(home, 'account-restored');
+  await home.locator('[data-social-account-row="' + second.id + '"] [data-social-more]').click();
+  await home.locator('#ctxmenu-lookup').click();
+  assert.equal(await home.locator('[data-social-lookup-platform]').getAttribute('data-value'), 'bilibili');
+  assert.equal(await home.locator('[data-social-lookup-account]').getAttribute('data-value'), second.id);
+  await accountList.click();
+  await more.click();
+  await home.locator('#ctxmenu-clear').click();
+  const clear = home.getByRole('button', { name: /清除应用内登录|Clear app sign-in/ });
+  await clear.click();
+  await clear.waitFor({ state: 'detached' });
+  assert.deepEqual(await savedAccounts(home), saved);
+  await more.click();
+  await home.locator('#ctxmenu-remove').click();
+  await home.getByRole('button', { name: /从本机移除|Remove from this device/ }).click();
+  await more.waitFor({ state: 'detached' });
+  await home.locator('[data-social-add]:enabled').waitFor();
+  assert.equal(await count.innerText(), '2');
+  assert.deepEqual(await savedAccounts(home), saved.filter(a => a.id !== first.id));
+});
+
+test('Creator Studio: real timeline and export, manual and assisted handoffs, analytics, original timeline', { timeout: 270_000 }, async t => {
+  const { app, dir, run, home, pageAt, studio, capture, shots, focus } = await startStudio(t);
+  await installMemberSite(app);
+  await installDouyinSite(app);
+  await installXiaohongshuSite(app);
+  const response = await fetch(run.origin+'/api/projects',{method:'POST',headers:{'content-type':'application/json','x-studio-key':run.key},body:JSON.stringify({ name: 'After the rain' })});
+  assert.ok(response.ok);
+  const id = (await response.json()).project.id;
+  await home.reload();
+  await home.locator('[data-chat-home-page]').waitFor();
+  if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
+  // Only Studio mode provides the timeline and export queue in a project tab.
+  await home.locator('[data-app-mode-option="studio"]').first().click();
+  await home.locator('[data-app-mode="studio"]').first().waitFor();
+  await studio(home);
+  await home.locator('[data-social-welcome]').waitFor();
+  await capture(home, 'welcome');
+  await home.locator('[data-social-choose]').click();
   await home.locator('[data-social-picker]').waitFor();
   await capture(home, 'start');
   // A previously published BV can be read without importing a file or recording a fake submission.
@@ -927,15 +1278,20 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await capture(home, 'standalone-saved');
   // The fixture sets a non-sensitive marker on its own login origin. Only this account may see it again.
   await home.locator('[data-social-section="accounts"]').click();
-  await home.locator('[data-social-douyin-login]').click();
-  await pressStrip(app, '/', 'close', 'douyinFixture');
-  await home.locator('[data-social-xiaohongshu-login]').click();
-  await pressStrip(app, '/', 'close', 'xiaohongshuFixture');
+  for (const platform of ['douyin', 'xiaohongshu']) {
+    // Old drafts still use the default platform partition. Adding a new
+    // account via the directory always allocates its own, distinct partition.
+    const opened = await home.evaluate(platform => window.openfilmNative.social.bilibili({
+      op: 'login', owner: 'local', platform, accountId: platform,
+    }), platform);
+    assert.equal(opened.status, 'opened');
+    await pressStrip(app, '/', 'close', platform + 'Fixture');
+  }
   await home.locator('[data-creator-studio] [data-community-publish]').click();
   await home.locator('#ctxmenu-social').waitFor();
   await home.keyboard.press('Escape');
   const { page, job, chooseSocial } = await realExport({run,home,pageAt,dir,id});
-  current = page;
+  focus(page);
   await capture(page, 'export');
   await chooseSocial();
   page.setDefaultTimeout(9000);
@@ -1051,10 +1407,10 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await page.locator('[data-social-section="overview"]').click();
   await capture(page, 'home');
   await page.locator('[data-social-section="accounts"]').click();
-  await page.locator('[data-social-accounts] form input').fill('Second account');
-  await page.locator('[data-social-accounts] form button').click();
+  const alias = await addLocalAccount(page, 'douyin');
+  await editNote(page, alias.id, 'Second account');
   await page.locator('[data-social-accounts]').getByText('Second account').waitFor();
-  await page.locator('[data-social-saved=true]').waitFor();
+  assert.equal((await savedAccounts(page)).find(a => a.id === alias.id).label, 'Second account');
   await capture(page, 'accounts');
   const data = await page.evaluate(() => window.openfilmNative.social.load('local'));
   const saved = Object.values(data).map(v => JSON.parse(v)).find(d => d.source?.jobId === job.id);
@@ -1161,8 +1517,8 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await page.locator('[data-social-read-studio]:enabled').waitFor();
   assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), ['/video', '/cover']);
   const after = await readDouyin({ app, page, saved, capture });
-  current = home;
-  await revisitDouyin({ app, home, studio, saved, after, capture });
+  focus(home);
+  await revisitDouyin({ app, page, home, studio, saved, after, capture });
   await readDouyinCards({ app, home, studio, capture });
   await readXiaohongshu({ app, home, studio, saved, capture });
   await readXiaohongshuCards({ app, home, studio, capture });
@@ -1336,7 +1692,7 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
     .map(v => JSON.parse(v)).find(d => d.common?.title === 'Coast at dusk').targets.filter(t => t.selected).map(t => t.video));
   await draft.locator('[data-social-adapt]').click();
   const dialog = home.locator('[data-social-version-dialog]');
-  for (const {name} of sites) assert.equal(await dialog.locator('[data-social-version-for=' + name + ']').inputValue(), '9:16');
+  for (const {name} of sites) assert.equal(await dialog.locator('[data-social-version-for=' + name + ']').getAttribute('data-value'), '9:16');
   // A separately picked cut can disappear. Its account is blocked, never
   // silently handed the original. Another account can still use the original.
   const alternate = join(dir, 'alternate.mp4');
@@ -1344,8 +1700,8 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
   }, alternate);
-  await dialog.locator('[data-social-version-for=instagram]').selectOption('0');
-  await dialog.locator('[data-social-version-for=tiktok]').selectOption('pick');
+  await choose(dialog.locator('[data-social-version-for=instagram]'), '0');
+  await choose(dialog.locator('[data-social-version-for=tiktok]'), 'pick');
   await dialog.locator('[data-social-apply-versions]:enabled').click();
   await dialog.waitFor({state: 'hidden'});
   await home.locator('[data-social-saved=true]').waitFor();
@@ -1554,3 +1910,142 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
   await home.locator('[data-social-linked-report="A_12345-BcD"]').waitFor();
   await capture(home, 'global-linked');
 }
+
+test('Creator Studio: channel choice, reuse, rename and removal in a draft', { timeout: 70_000 }, async t => {
+  const { app, home, studio, capture } = await startStudio(t);
+  // Exercise the real renderer, preload, and local storage. Mock only the identity provider.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('desktop:social:identity');
+    ipcMain.handle('desktop:social:identity', (_event, { op }) => {
+      if (op === 'providers') return { platforms: ['youtube'] };
+      if (op === 'cancel') return { status: 'cancelled' };
+      return { status: 'connected', profiles: [
+        { subject: 'a'.repeat(64), name: 'North', handle: '@north' },
+        { subject: 'b'.repeat(64), name: 'South', handle: '@south' },
+      ] };
+    });
+  });
+  const id = await home.evaluate(async () => {
+    const id = crypto.randomUUID();
+    const draft = { id, revision: 1, createdAt: Date.now(), updatedAt: Date.now(), targets: [],
+      source: { name: 'Test.mp4', path: '/missing/test.mp4', bytes: 12, modified: 54, duration: 1 },
+      common: { title: 'Test', body: '', tags: '', cover: '', time: '' } };
+    return await window.openfilmNative.social.save('local', id, 0, JSON.stringify(draft)) && id;
+  });
+  assert.ok(id);
+  const selected = () => home.evaluate(async id => {
+    const rows = await window.openfilmNative.social.load('local');
+    return JSON.parse(rows[id]).targets.filter(t => t.selected).map(t => t.account);
+  }, id);
+  await home.reload();
+  await home.locator('[data-chat-home-page]').waitFor();
+  if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
+  await studio(home);
+  const video = home.locator('[data-social-video="' + id + '"]');
+  const dialog = home.locator('[data-social-add-dialog]');
+  const accounts = home.locator('[data-social-section="accounts"]');
+  const works = home.locator('[data-social-section="works"]');
+  const add = async () => {
+    await home.locator('[data-social-add]').click();
+    await dialog.locator('[data-social-platform="youtube"]').click();
+  };
+  await video.click();
+  await add();
+  await dialog.getByText('South', { exact: false }).waitFor();
+  assert.deepEqual(await savedAccounts(home), []);
+  await capture(home, 'account-channels');
+  await dialog.getByText('South', { exact: false }).click();
+  await dialog.waitFor({ state: 'detached' });
+  const [first] = await savedAccounts(home);
+  assert.equal(first.label, 'South');
+  assert.deepEqual(await selected(), [{ id: first.id, platform: 'youtube', label: 'South' }]);
+  assert.ok(await home.locator('[data-social-target="' + first.id + '"] input').isChecked());
+  await accounts.click();
+  await add();
+  await dialog.locator('[data-social-connect="youtube"]').click();
+  await dialog.getByText('South', { exact: false }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual((await savedAccounts(home)).map(a => a.id), [first.id]);
+  const more = home.locator('[data-social-account-row="' + first.id + '"] [data-social-more]');
+  await more.click();
+  await home.locator('#ctxmenu-refresh').click();
+  await dialog.locator('[data-social-connect="youtube"]').click();
+  await dialog.getByText('North', { exact: false }).click();
+  await dialog.locator('[role=alert]').waitFor();
+  assert.deepEqual((await savedAccounts(home)).map(a => a.label), ['South']);
+  await home.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await editNote(home, first.id, 'Notes');
+  await works.click();
+  await video.click();
+  await home.locator('[data-social-review]').click();
+  await home.locator('[data-social-checklist]').waitFor();
+  await until(async () => (await selected())[0]?.label === 'Notes');
+  await accounts.click();
+  await more.click();
+  await home.locator('#ctxmenu-remove').click();
+  await home.getByRole('button', { name: /从本机移除|Remove from this device/ }).click();
+  await more.waitFor({ state: 'detached' });
+  const replacement = await addLocalAccount(home, 'youtube');
+  await works.click();
+  await video.click();
+  const next = home.locator('[data-social-target="' + replacement.id + '"] input');
+  await next.waitFor();
+  assert.equal(await next.isChecked(), false);
+  assert.equal(await home.locator('[data-social-target="' + first.id + '"]').count(), 0);
+  assert.deepEqual(await app.evaluate(() => globalThis.testOpened), []);
+});
+
+// Simulate the public channel preview. No cookies, live Google sign-in or
+// outbound browser navigation are used in this test.
+test('Creator Studio: channel link preview, explicit confirmation and refresh without OAuth', { timeout: 65000 }, async t => {
+  const { app, home, studio } = await startStudio(t);
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('desktop:social:identity');
+    ipcMain.handle('desktop:social:identity', (_event, { op, platform, link }) => {
+      if (op === 'providers') return { platforms: [] };
+      if (op !== 'channel' || platform !== 'youtube' || !['@north', '@south'].includes(link)) return { status: 'unavailable' };
+      return { status: 'preview', profile: { name: link === '@north' ? 'North' : 'South', handle: link } };
+    });
+  });
+  await home.reload();
+  await home.locator('[data-chat-home-page]').waitFor();
+  if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
+  await studio(home);
+  await home.locator('[data-social-section="accounts"]').click();
+  const dialog = home.locator('[data-social-add-dialog]');
+  const link = dialog.locator('[data-social-channel-link]');
+  const confirm = dialog.locator('[data-social-add-confirm]');
+  const preview = async text => {
+    await link.fill(text);
+    await dialog.locator('[data-social-channel-preview]').click();
+  };
+  await home.locator('[data-social-add]').click();
+  await dialog.locator('[data-social-platform="youtube"]').click();
+  await preview('bad');
+  await dialog.locator('[role=alert]').waitFor();
+  await preview('@north');
+  await dialog.getByText('North', { exact: false }).first().waitFor();
+  assert.deepEqual(await savedAccounts(home), []);
+  await confirm.click();
+  await dialog.waitFor({ state: 'detached' });
+  const [first] = await savedAccounts(home);
+  assert.equal(first.label, 'North');
+  assert.equal(first.profile.subject, undefined);
+  await home.locator('[data-social-account-row="' + first.id + '"] [data-social-more]').click();
+  await home.locator('#ctxmenu-refresh').click();
+  await dialog.locator('[data-social-connect="youtube"]').click();
+  await link.waitFor();
+  assert.equal(await confirm.count(), 0);
+  await preview('@south');
+  await dialog.getByText('South', { exact: false }).first().waitFor();
+  await link.fill('@north');
+  assert.equal(await confirm.count(), 0);
+  assert.equal((await savedAccounts(home))[0].label, 'North');
+  await preview('@south');
+  await confirm.click();
+  await dialog.waitFor({ state: 'detached' });
+  const updated = await savedAccounts(home);
+  assert.deepEqual(updated.map(a => [a.id, a.label]), [[first.id, 'South']]);
+  assert.deepEqual(await app.evaluate(() => globalThis.testOpened), ['https://studio.youtube.com/', 'https://studio.youtube.com/']);
+});

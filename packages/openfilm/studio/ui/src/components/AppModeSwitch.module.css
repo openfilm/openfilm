@@ -31,12 +31,13 @@
   gap: 6px;
   min-width: 0;
   border-radius: 7px;
-  color: var(--text-muted);
+  color: var(--nav-secondary, var(--text-muted));
   font-size: 13px;
   font-weight: 500;
   transition: color 120ms ease;
 }
-.option:hover, .option[aria-checked='true'] { color: var(--text); }
+.option:hover { color: var(--text); }
+.option[aria-checked='true'] { color: var(--nav-current, var(--text)); }
 /* a narrow sidebar: the names alone */
 @container (max-width: 150px) { .option svg { display: none; } }
 .option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

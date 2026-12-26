@@ -63,8 +63,8 @@ function KeyList({ keys, none }: { keys: readonly string[]; none: string }) {
 export function PluginKeys({ plugin, titled = true }: { plugin: string; titled?: boolean }) {
   const t = useT();
   return (
-    <SettingsGroup title={titled ? t('pluginSettings.keys') : undefined}>
-      <div className="px-4 py-3"><KeysEditor owner={plugin} /></div>
+    <SettingsGroup plain title={titled ? t('pluginSettings.keys') : undefined}>
+      <KeysEditor owner={plugin} />
     </SettingsGroup>
   );
 }
@@ -245,7 +245,7 @@ function KeysEditor({ owner }: { owner: string }) {
     return (
       <div key={row.id} className="py-1">
         <div className="group flex min-h-[36px] items-center justify-between gap-4">
-          <span className="min-w-0 text-[14px] leading-snug text-[var(--text)]">{row.label}</span>
+          <span className="min-w-0 text-[13.5px] leading-snug text-[var(--text)]">{row.label}</span>
           {id ? (
             <span className="flex shrink-0 items-center gap-1">
               {custom && row.keys.length && !on ? (
@@ -310,7 +310,7 @@ function KeysEditor({ owner }: { owner: string }) {
         </div>
         {fixedRows.length ? (
           <>
-            <p className="mt-3 border-t border-[var(--border)] pt-3 text-[13px] text-[var(--text-faint)]">{t('settings.shortcuts.fixed')}</p>
+            <p className="mt-2 border-t border-[var(--border)] pt-3 text-[12.5px] text-[var(--text-faint)]">{t('settings.shortcuts.fixed')}</p>
             <div className="grid grid-cols-1 gap-x-8 @xl:grid-cols-2">
               {columns(fixedRows).map((rows, i) => (
                 <div key={i} className={`flex flex-col ${i === 1 ? '@xl:border-l @xl:border-[var(--border)] @xl:pl-8' : ''}`}>{rows.map(renderRow)}</div>

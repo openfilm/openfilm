@@ -1,0 +1,16 @@
+/* one of a list, under its button (PickList): over the card and the window it is asked for from */
+.button > span { overflow: hidden; max-width: 132px; text-overflow: ellipsis; }
+.button[data-chosen] { color: var(--text); font-weight: 500; }
+.list { position: fixed; z-index: 10060; display: flex; flex-direction: column; overflow: hidden; padding: 0; border-radius: 12px; outline: none; font-size: 13px; line-height: 20px; user-select: none; -webkit-app-region: no-drag; app-region: no-drag; }
+.list > label { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-bottom: 1px solid var(--menu-line); color: var(--text-faint); }
+.list > label > svg { flex: none; width: 14px; height: 14px; }
+.list > label > input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font-size: 13px; outline: 0; user-select: text; }
+.list > label > input::placeholder { color: var(--text-faint); }
+.list > div { flex: 1; min-height: 0; overflow: hidden auto; padding: 5px; overscroll-behavior: contain; scrollbar-width: none; }
+.list [role='option'] { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 7px; color: var(--text); cursor: default; }
+.list [data-here] { background: var(--menu-hover); }
+.list [role='option'] > span { flex: 1; overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.list [aria-selected='true'] > span { font-weight: 500; }
+.list small { flex: none; color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.list [role='option'] > :is(svg, i) { flex: none; width: 14px; height: 14px; }
+.list p { margin: 0; padding: 26px 12px; color: var(--menu-muted); text-align: center; }

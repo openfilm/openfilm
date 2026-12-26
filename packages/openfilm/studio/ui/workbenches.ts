@@ -121,6 +121,13 @@ const SHARED: Record<string, [string, string]> = {
   ...Object.fromEntries(['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'].map((name) => [name, [`shared-${name.replace('/', '-')}`, `${PAGE_COPY}${name}`]])),
 };
 
+/** A workbench's public module as another workbench built with it names it (`openfilm/workbench/cut`): its own entry. */
+const workbenchSource = (id: string): string | null => {
+  /* asked of every module of the build: the plugins are read for a workbench's name alone */
+  const name = /^openfilm\/workbench\/([a-z][a-z0-9-]{0,31})$/.exec(id)?.[1];
+  return name ? workbenches().get(name)?.src ?? null : null;
+};
+
 /** The build's entries for them, beside the page's own: `workbench-<name>` → its source, and the shared modules. */
 export const workbenchInputs = (): Record<string, string> => ({
   ...Object.fromEntries([...workbenches()].map(([name, { src }]) => [`workbench-${name}`, src])),
@@ -141,7 +148,7 @@ export function workbenchImportMap(): Plugin {
     enforce: 'pre',
     /* a workbench in its plugin's folder imports Studio by the names the import map has (`openfilm/studio`…): built
        with the page, each is the shared entry itself, so the page and the workbench share one */
-    resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : SHARED[id] && !SHARED[id][1].startsWith(PAGE_COPY) ? SHARED[id][1] : null),
+    resolveId: (id) => (id.startsWith(PAGE_COPY) ? `\0${id}` : SHARED[id] && !SHARED[id][1].startsWith(PAGE_COPY) ? SHARED[id][1] : workbenchSource(id)),
     load: (id) => (id.startsWith(`\0${PAGE_COPY}`) ? pageCopy(id.slice(PAGE_COPY.length + 1)) : null),
     transformIndexHtml: {
       order: 'post',

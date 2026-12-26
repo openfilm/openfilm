@@ -77,6 +77,18 @@ test('what there is to put in order: alike, twice, spoiled, by mistake; the wall
   assert.deepEqual((await libraryWall()).heaps, found.alike);
 });
 
+test('tidying one space never offers to remove a duplicate from another space', { skip }, async () => {
+  const { editFileSpaces } = await import('./file-spaces.mjs');
+  const index = await editFileSpaces(saved(''), { action: 'create', name: 'Other' });
+  const dir = index.spaces[1].location;
+  copyFileSync(saved('Cafe/IMG_0003.jpg'), join(dir, 'photo.jpg'));
+  try {
+    const other = await tidied();
+    assert.deepEqual([other.alike, other.same, other.poor], [[], [], []]);
+  } finally { await editFileSpaces(saved(''), { action: 'switch', id: 'default' }); }
+  assert.deepEqual((await tidied()).same[0].files, ['saved/a copy.jpg', 'saved/Cafe/IMG_0003.jpg']);
+});
+
 test('a linked folder that was moved is told where it is now; one that is nowhere has no place', { skip }, async () => {
   await shoot(join(home, 'disk', 'Trip', 'IMG_0100.jpg'), 2, NOW - 300);
   await shoot(join(home, 'disk', 'loose.jpg'), 3, NOW - 200, 'hue=s=0');

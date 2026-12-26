@@ -1,6 +1,5 @@
 /**
- * The cover design's own parts around the picture (lib/covers): the tile beside the edit's main track that opens it,
- * over the cover Design with AI and the design or the platforms' preview (the covers' sizes are cover/CoverSize),
+ * The cover design's own parts around the picture (lib/covers): over the cover Design with AI and the design or the platforms' preview (the covers' sizes are cover/CoverSize),
  * the right column's foot (Cancel, Set as cover) drawn as the export center's, and the few things done to what is
  * picked over it.
  */
@@ -17,40 +16,6 @@ const clock = (s: number, fine = false) => {
   return fine ? `${String(m).padStart(2, '0')}:${sec.toFixed(2).padStart(5, '0')}` : `${m}:${String(Math.floor(sec)).padStart(2, '0')}`;
 };
 export { clock as coverClock };
-
-/**
- * At the start of the scrolling timeline, beside the main track: the film's cover (its picture, or a
- * dashed box with a pen and "Cover" while it has none). A click opens the cover design; its menu opens it, exports the
- * covers or takes them away.
- */
-export function CoverTile({ thumb, size, leftGap, onOpen, onWarm, menu }: {
-  thumb: string | null; size: number; leftGap: number; onOpen: () => void; menu: () => ContextMenuEntry[];
-  /** the pointer came to it: what the design needs got ready ahead */
-  onWarm?: () => void;
-}) {
-  const t = useT();
-  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
-  return (
-    <>
-      <button type="button" data-cover-tile="" onClick={(e) => { e.stopPropagation(); onOpen(); }}
-        onPointerDown={(e) => e.stopPropagation()} onPointerEnter={onWarm} onFocus={onWarm}
-        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }); }}
-        title={thumb ? t('plugin.cut.covers.tileTip') : t('plugin.cut.covers.tileNewTip')}
-        className={`group absolute top-1/2 z-10 flex -translate-y-1/2 flex-col items-center justify-center overflow-hidden rounded-[5px] text-[10px] leading-none transition ${thumb
-          ? 'bg-black text-[#f0f0f0] shadow-[0_0_0_1px_var(--border-strong)] hover:shadow-[0_0_0_1.5px_var(--accent)]'
-          : 'gap-0.5 border border-dashed border-[var(--border-strong)] bg-[var(--bg-field)] text-[var(--editor-control)] hover:border-[var(--accent)]'}`}
-        style={{ width: size, height: size, left: leftGap }}>
-        {thumb ? (
-          <>
-            <img src={thumb} alt="" draggable={false} className="min-h-0 w-full flex-1 object-cover" />
-            <span className="flex h-[13px] w-full shrink-0 items-center justify-center bg-black/75">{t('plugin.cut.covers.title')}</span>
-          </>
-        ) : <><PenLine size={13} strokeWidth={1.8} /><span>{t('plugin.cut.covers.title')}</span></>}
-      </button>
-      {at ? <ContextMenu x={at.x} y={at.y} items={menu()} onClose={() => setAt(null)} /> : null}
-    </>
-  );
-}
 
 /* a quiet outlined button of the design's top bar */
 const topButton = 'flex h-[26px] shrink-0 items-center gap-1 rounded-[7px] px-2.5 text-[12.5px] font-medium text-[var(--text)] shadow-[inset_0_0_0_0.5px_var(--border)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40 dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.14)]';

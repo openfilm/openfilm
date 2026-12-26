@@ -12,10 +12,11 @@
  *   <ModelMenu …same… />   inside a popover of the caller's own
  */
 import React from 'react';
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronsUpDown, Search } from 'lucide-react';
 import { useT } from '@/i18n';
 import { Popover } from '@/components/Popover';
 import { ProviderMark } from '@/components/settings/ProviderMark';
+import { settingsPick } from '@/components/settings/ui';
 import type { ProvidersState } from '@/lib/providers';
 import { menuGroupsOf, shownPickOf, type MenuModel, type Pick } from '@/lib/models';
 
@@ -150,11 +151,11 @@ export function ModelMenu({ verb, state, pick, follow, onPick, onConnect, onSetD
 
 /**
  * The tag: the model a place makes with and the mark of its service, opening the menu. `compact`: the canvas's and
- * the editor's size; else Settings'.
+ * the editor's size; `bare`: at a row's end in Settings, no box round it.
  */
-export function ModelTag(props: ModelMenuProps & { label?: string; compact?: boolean; disabled?: boolean; layer?: number; shortName?: (name: string) => string }) {
+export function ModelTag(props: ModelMenuProps & { label?: string; compact?: boolean; bare?: boolean; disabled?: boolean; layer?: number; shortName?: (name: string) => string }) {
   const t = useT();
-  const { verb, state, pick, compact, disabled, layer, label, none, shortName } = props;
+  const { verb, state, pick, compact, bare, disabled, layer, label, none, shortName } = props;
   const [open, setOpen] = React.useState(false);
   const shown = none?.on ? null : shownPickOf(state, verb, pick);
   const close = <A extends unknown[]>(fn: ((...args: A) => void) | undefined) => (fn ? (...args: A) => { setOpen(false); fn(...args); } : undefined);
@@ -162,12 +163,12 @@ export function ModelTag(props: ModelMenuProps & { label?: string; compact?: boo
     <button type="button" aria-label={label ?? t('models.title')} aria-haspopup="listbox" aria-expanded={open} disabled={disabled} data-model-tag={verb}
       className={compact
         ? 'inline-flex h-7 max-w-full items-center gap-1.5 rounded-[7px] bg-[var(--bg-field)] px-2 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-60'
-        : `flex h-10 w-[300px] items-center gap-2.5 rounded-[9px] border px-3 text-left text-[14.5px] text-[var(--text)] transition disabled:opacity-60 ${open ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--border-strong)]'}`}>
+        : bare ? settingsPick(open) : `flex h-8 w-[240px] items-center gap-2 rounded-[8px] px-2.5 text-left text-[13px] text-[var(--text)] transition disabled:opacity-60 ${open ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)] hover:bg-[var(--bg-pressed)]'}`}>
       {shown ? <ProviderMark id={shown.via} size={compact ? 13 : 15} /> : null}
       <span title={shortName ? shown?.name : undefined} className={`min-w-0 flex-1 truncate ${shown ? '' : 'text-[var(--text-muted)]'}`}>
         {none?.on ? none.label : shown ? shortName?.(shown.name) ?? shown.name : t('models.choose')}
       </span>
-      <ChevronDown size={compact ? 12 : 15} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+      {bare ? <ChevronsUpDown size={13} className="shrink-0 text-[var(--text-faint)]" aria-hidden /> : <ChevronDown size={compact ? 12 : 15} className="shrink-0 text-[var(--text-muted)]" aria-hidden />}
     </button>
   );
   return (

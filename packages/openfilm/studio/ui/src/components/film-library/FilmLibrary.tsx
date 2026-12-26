@@ -1,23 +1,25 @@
 /**
- * The Library beside a film, in the place of the conversation and over what one writes: the same kinds and the same
- * pages as the Library's own (components/library-page), in a third of the room. One press picks a thing, and it is tried
- * on the film's picture at once; the bar at the foot says where it would go, and puts it there or takes it into what one
- * writes to the AI. Nothing of the film is changed before that, and one press takes it back.
+ * The Library beside a film, in the place of the conversation and over what one writes: what is in the project (导入),
+ * then the same kinds and the same pages as the Library's own (components/library-page), in a third of the room. One press picks a thing, and it is tried
+ * on the film's picture at once, a file looked at by itself in the film's place; pressed beside the things, the film is
+ * back. The ＋ on it puts it in. Nothing of the film is changed before that, and one press takes it back.
  */
 import * as React from 'react';
-import { Maximize2, Mic, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, MessageCircle, Mic, Sparkles, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { GENERATABLE, type GenerationCategory } from '@/lib/asset-generation';
+import { useBrands, type Brand } from '@/lib/library-brands';
+import { useRoles } from '@/lib/library-roles';
 import { filmOf, looksHere, useLibrarySpot, type LibrarySpot } from '@/lib/library-kinds';
 import { pickedNow } from '@/lib/library-picked';
 import { bringToFront, PlaceContext } from '@/lib/library-place';
 import { seesHere } from '@/lib/library-seen';
 import { Ask } from '../library-page/ask';
-import { BinAsk } from '../library-page/Bin';
+import { LeavingAsk } from '../library-page/Leaving';
 import { isTextField } from '../typing-target';
 import { BrandNew } from '../library-page/BrandNew';
 import { Corner } from '../library-page/Corner';
-import { DeskProvider } from '../library-page/desk';
+import { DeskProvider, useDesk } from '../library-page/desk';
 import { useDrops } from '../library-page/use-drops';
 import { FolderJump } from '../library-page/FolderJump';
 import { useFolders } from '../library-page/folders';
@@ -30,14 +32,14 @@ import { useAsked } from '../library-page/narrow';
 import { Notice } from '../library-page/Notice';
 import { KindPage, searches, useLeaving } from '../library-page/pages';
 import { RoleNew } from '../library-page/RoleNew';
-import { SkillDialog } from '../library-page/skill-dialog';
 import { HeadToolsContext } from '../library-page/SmallHead';
 import { useTakesIn } from '../library-page/take-in';
-import type { Thing } from '../library-page/things';
+import { roleThing, type Thing } from '../library-page/things';
 import { fillIn } from '../library-page/words';
-import { Bar } from './Bar';
 import { useCarried, useFilmDesk, useTrying } from './film-desk';
-import { FilmPage, filmPartCell } from './FilmPage';
+import { Foot, useHeardAsPicked } from './Foot';
+import { ImportPage, PoolContext } from './ImportPage';
+import type { PoolCommands } from '../MediaPool';
 import { KindList } from './List';
 import { PanePage } from './PanePage';
 import css from './room.module.css';
@@ -48,8 +50,9 @@ interface RoomProps {
   side: Side;
   /** it is seen, on the page in front */
   open: boolean;
-  /** how much of its foot what one writes in lies over (px) */
+  /** how much of its foot what one writes in lies over (px); `beside`: without the way back to the conversation, which stands over the things */
   under: number;
+  beside: number;
   /** its name and what closes it stand in it, and not in the bar over it */
   headed: boolean;
   onClose: () => void;
@@ -70,12 +73,22 @@ const Desked = React.memo(function Desked({ side, ...room }: RoomProps) {
 /* the page of a kind has nothing to do with the film going on beside it: it is drawn again when it is another one */
 const Page = React.memo(KindPage);
 
+/** The one thing the page in front is of. */
+function usePageOf(): readonly Thing[] | Brand | null {
+  const spot = useLibrarySpot();
+  const roles = useRoles();
+  const brands = useBrands();
+  if (spot.kind === 'brand') return brands?.list.find(({ id }) => id === spot.at) ?? null;
+  const role = spot.kind === 'role' && spot.at ? roles?.find(({ id }) => id === spot.at) : undefined;
+  return role ? [roleThing(role)] : null;
+}
+
 /** The kind a thing is made in, of what a model or the editor's own microphone makes. */
 const MADE_IN: Readonly<Partial<Record<LibrarySpot['kind'], GenerationCategory>>> = {
   files: 'media', voice: 'voice', template: 'template', sound: 'sound', music: 'music', text: 'text', sticker: 'sticker', filter: 'filter', effect: 'effect', transition: 'transition',
 };
 
-function Room({ side, voices, open, under, headed, onClose, onWhole }: RoomProps & { voices: Voices }) {
+function Room({ side, voices, open, under, beside, headed, onClose, onWhole }: RoomProps & { voices: Voices }) {
   const t = useT();
   const spot = useLibrarySpot();
   const asked = useAsked();
@@ -93,7 +106,10 @@ function Room({ side, voices, open, under, headed, onClose, onWhole }: RoomProps
   }, [open]);
   React.useEffect(() => () => stopHearing(), []);
   useLeaving(spot, asked);
-  useTrying(hand, open);
+  const pool = React.useRef<PoolCommands | null>(null);
+  useTrying(hand, open, { viewed: side.files.viewed, sources: () => pool.current?.sources, letGo: () => pool.current?.letGo() });
+  useHeardAsPicked();
+  const desk = useDesk();
   useCarried(hand);
   const { dropping, leave, over } = useTakesIn(spot, root);
   /* held over the name of a folder it goes into that one */
@@ -102,63 +118,64 @@ function Room({ side, voices, open, under, headed, onClose, onWhole }: RoomProps
   React.useEffect(() => { if (!open || !seesHere()) return undefined; const soon = setTimeout(() => { void fetch('/api/saved/seen').catch(() => {}); }, 1200); return () => clearTimeout(soon); }, [open]);
 
   const film = spot.kind === 'files' && filmOf(spot.at) !== null;
-  /* the project's own files are looked through in their pane: the one search there is looks in them */
-  const part = filmPartCell.use();
-  const files = film && (part === 'all' || !hand);
-  const sought = !files && searches(spot, asked);
+  /* the project's own files are looked through in their pane, which has its own line over them */
+  const sought = !film && searches(spot, asked);
   /* looked for, or gone to another kind: what was being made there is done with */
   React.useEffect(() => { if (sought) paneCell.set(null, 'film'); }, [sought]);
 
-  const keys = React.useRef({ hand, onClose });
-  keys.current = { hand, onClose };
+  const keys = React.useRef({ hand, onClose, desk });
+  keys.current = { hand, onClose, desk };
   const filmKeys = React.useMemo(() => ({
     space: () => { const { hand: now } = keys.current; if (now) now.toggle(); },
-    enter: () => root.current?.querySelector<HTMLElement>('[data-room-main]')?.click(),
+    enter: () => { const [first] = pickedNow<Thing>().list; if (first) keys.current.desk.beside?.plus(first)?.run(); },
     leave: () => keys.current.onClose(),
   }), []);
 
+  /* someone of one's films, a brand, looked at on its own page: said to the AI from there */
+  const page = usePageOf();
+  const tell = !pane && !sought && page ? desk.beside?.tell : undefined;
   const make = side.generation && GENERATABLE.find((one) => one === MADE_IN[spot.kind]);
-  const tools = !pane && !sought && !film && (make || (spot.kind === 'voice' && side.recorder)) ? <>
+  const tools = !pane && !sought && !film && (make || tell || (spot.kind === 'voice' && side.recorder)) ? <>
+    {tell && page ? <button type="button" aria-label={t('filmLibrary.tell')} title={t('filmLibrary.tell')} data-film-tell="" onClick={() => tell(page)}><MessageCircle size={15} strokeWidth={1.7} /></button> : null}
     {spot.kind === 'voice' && side.recorder ? <button type="button" aria-label={t('filmLibrary.record')} title={t('filmLibrary.record')} data-film-record="" onClick={() => paneCell.set({ as: 'record' })}><Mic size={15} strokeWidth={1.7} /></button> : null}
     {make ? <button type="button" aria-label={t('filmLibrary.makeOne')} title={t('filmLibrary.makeOne')} data-film-make={make} onClick={() => paneCell.set({ as: 'make', kind: make })}><Sparkles size={15} strokeWidth={1.7} /></button> : null}
   </> : null;
-  const placeholder = files ? t('filmLibrary.searchFiles') : film ? t('filmLibrary.searchHere') : spot.kind === 'files' || looksHere(spot) ? undefined : fillIn(t('filmLibrary.searchKind'), { kind: t(`libraryKinds.${spot.kind}`) });
+  const placeholder = spot.kind === 'files' || looksHere(spot) ? undefined : fillIn(t('filmLibrary.searchKind'), { kind: t(`libraryKinds.${spot.kind}`) });
   return (
-    <div ref={root} className={css.room} role="region" aria-label={t('desktopNavigation.library')} tabIndex={-1} data-film-library="" data-dropping={dropping || undefined} data-shown={open || undefined} style={{ bottom: under }}
+    <div ref={root} className={css.room} role="region" aria-label={t('desktopNavigation.library')} tabIndex={-1} data-film-library="" data-dropping={dropping || undefined} data-shown={open || undefined} style={{ bottom: beside, '--foot': `${under - beside}px`, '--under': `${under - beside}px` } as React.CSSProperties}
       {...over} onDragStart={() => { if (pickedNow<Thing>().list.length) hand?.tryOut(null); }}>
       {headed ? <LibraryHead onClose={onClose} onWhole={onWhole} /> : null}
-      <div ref={columns} className={css.columns} {...drops}>
+      <PoolContext.Provider value={pool}><div ref={columns} className={css.columns} {...drops}>
         <KindList />
-        <div className={css.search}><Corner field={field} placeholder={placeholder} bare={files} /></div>
+        {film && !pane ? null : <div className={css.search}><Corner field={field} placeholder={placeholder} bare /></div>}
         <HeadToolsContext.Provider value={tools}>
-          {pane ? <PanePage pane={pane} /> : film && !sought ? <FilmPage /> : <Page spot={spot} asked={asked} />}
+          {pane ? <PanePage pane={pane} /> : film ? <ImportPage /> : <Page spot={spot} asked={asked} />}
         </HeadToolsContext.Provider>
         <Notice />
       </div>
-      <Bar voices={voices} sought={sought || Boolean(pane)} />
+      <Foot voices={voices} sought={sought || Boolean(pane)} /></PoolContext.Provider>
       <Large />
       <ThingMenu />
-      <SkillDialog />
       <RoleNew />
       <BrandNew />
       <Ask />
       <LinkBox />
-      <BinAsk />
+      <LeavingAsk />
       <FolderJump />
       <Keys field={field} film={filmKeys} />
     </div>
   );
 }
 
-/** Its name, the way to the whole of it, and what closes it: in place of the conversation's name while it is open. */
-export function LibraryHead({ onClose, onWhole }: { onClose: () => void; onWhole: () => void }) {
+/** Its name and the way to the Library's own page, in place of the conversation's name while it is open; `onClose`: where no way back stands at its foot. */
+export function LibraryHead({ onClose, onWhole }: { onClose?: () => void; onWhole: () => void }) {
   const t = useT();
   const close = t('filmLibrary.close');
   return (
     <div className={css.head} data-film-library-head="">
       <b>{t('desktopNavigation.library')}</b>
-      <button type="button" aria-label={t('filmLibrary.whole')} title={t('filmLibrary.whole')} data-film-whole="" onClick={onWhole}><Maximize2 size={14} strokeWidth={1.8} /></button>
-      <button type="button" aria-label={close} title={`${close} · Esc`} data-film-close="" onClick={onClose}><X size={16} strokeWidth={1.8} /></button>
+      <button type="button" aria-label={t('filmLibrary.whole')} title={t('filmLibrary.whole')} data-film-whole="" onClick={onWhole}><ArrowUpRight size={16} strokeWidth={1.8} /></button>
+      {onClose ? <button type="button" aria-label={close} title={`${close} · Esc`} data-film-close="" onClick={onClose}><X size={16} strokeWidth={1.8} /></button> : null}
     </div>
   );
 }

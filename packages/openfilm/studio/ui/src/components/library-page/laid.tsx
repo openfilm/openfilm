@@ -15,8 +15,10 @@ import { useView, type FileSort } from './view';
 import { Wall, type WallPart } from './Wall';
 
 type File = ThingOf<'file'>;
-/** The room a name has under its picture. */
-const NAMED = 26;
+/** The room two lines have under a picture: its name, and how long or how large it is. */
+const NAMED = 45;
+/** With them the pictures are a little larger than on a wall without a word. */
+const LARGER = 1.16;
 const NO_HEAPS: readonly Heap[] = [];
 const NO_STACKS: ReadonlyMap<string, Stack> = new Map();
 
@@ -42,14 +44,16 @@ const ORDERS: Readonly<Record<FileSort, (a: OwnFile, b: OwnFile) => number>> = {
 const ordered = (files: readonly OwnFile[], sort: FileSort): OwnFile[] => [...files].sort(ORDERS[sort]);
 
 export interface Laid { parts: readonly WallPart<File>[]; /** all of them, as they are seen one after the other */ order: readonly File[]; of: ReadonlyMap<string, Stack> }
-/** One's files as the person has them laid out. `landing`: where what is brought in goes (its shoot is named by its day). */
-export function useLaid(files: readonly OwnFile[], landing = ''): Laid {
+/** One's files as the person has them laid out. `landing`: where what is brought in goes (its shoot is named by its day); `given`: they come in an order of their own. */
+export function useLaid(files: readonly OwnFile[], landing = '', given = false): Laid {
   const lang = useLanguage();
-  const view = useView(useDesk().tools);
+  const { tools } = useDesk();
+  const view = useView(tools);
   const stack = useStacks();
   return React.useMemo(() => {
+    if (given && view.as !== 'list') { const one = stack(files); const things = one.files.map(fileThing); return { parts: [{ id: 'all', things }], order: things, of: one.of }; }
     if (view.as === 'list') return { parts: [], order: ordered(files, view.sort).map(fileThing), of: NO_STACKS };
-    if (view.sort !== 'new' && view.sort !== 'old') { const one = stack(ordered(files, view.sort)); const things = one.files.map(fileThing); return { parts: [{ id: 'all', things }], order: things, of: one.of }; }
+    if ((tools && !view.grouped) || (view.sort !== 'new' && view.sort !== 'old')) { const one = stack(ordered(files, view.sort)); const things = one.files.map(fileThing); return { parts: [{ id: 'all', things }], order: things, of: one.of }; }
     const of = new Map<string, Stack>();
     const shoots = shootsOf(files, landing);
     /* the first there was first: the shoots, and in each its files, as it went */
@@ -60,11 +64,13 @@ export function useLaid(files: readonly OwnFile[], landing = ''): Laid {
       return { id: shoot.id, name: shoot.name ?? when, ...(shoot.name ? { note: when } : {}), things: one.files.map(fileThing) };
     });
     return { parts, order: parts.flatMap((part) => part.things), of };
-  }, [files, view.as, view.sort, landing, lang, stack]);
+  }, [files, view.as, view.sort, view.grouped, tools, landing, lang, stack, given]);
 }
 
 /** Files on the wall, in the parts given, with their stacks. */
 export function FilesWall({ parts, of, size }: { parts: readonly WallPart<File>[]; of: ReadonlyMap<string, Stack>; size?: number }) {
-  const { names } = useView(useDesk().tools);
-  return <Wall parts={parts} shape={cellShape} under={names ? NAMED : 0} {...(size === undefined ? {} : { size })} draw={(thing, width) => { const one = of.get(thing.file.path); return <FileCell thing={thing} width={width} named={names} heap={one?.n} spread={one?.open} onHeap={spread} />; }} />;
+  const { tools } = useDesk();
+  const { named } = useView(tools);
+  const larger = (size ?? 1) * (named && tools ? LARGER : 1);
+  return <Wall parts={parts} shape={cellShape} under={named ? NAMED : 0} size={larger} draw={(thing, width, height) => { const one = of.get(thing.file.path); return <FileCell thing={thing} width={width} height={height} named={named} heap={one?.n} spread={one?.open} onHeap={spread} />; }} />;
 }

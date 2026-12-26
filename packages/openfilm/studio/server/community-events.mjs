@@ -26,7 +26,7 @@ function raster(bytes, url) {
 }
 
 /** @param {typeof fetch} get @param {string} url @param {number} limit */
-async function download(get, url, limit) {
+export async function download(get, url, limit) {
   const response = await get(url, {
     redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(10_000),
     cache: 'no-store', headers: { 'cache-control': 'no-cache' },

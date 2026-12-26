@@ -229,3 +229,28 @@ export async function moveToTrash(path) {
     return;
   }
 }
+
+/** How many are given to macOS's `trash` at once: a command line has room for that many long paths. */
+const AT_ONCE = 100;
+/**
+ * Many at once, each for itself: one that can not go does not keep the others. Answers those that did not, and why.
+ * macOS takes many in one go; elsewhere they go a few at a time.
+ * @param {readonly string[]} paths absolute ones @returns {Promise<Map<string, unknown>>}
+ */
+export async function trashEach(paths) {
+  /** @type {Map<string, unknown>} */ const stayed = new Map();
+  const there = (/** @type {string} */ path) => Boolean(lstatSync(path, { throwIfNoEntry: false }));
+  if (process.platform === 'darwin' && !process.env.OPENFILM_TRASH_DIR && existsSync(MAC_TRASH)) {
+    for (let from = 0; from < paths.length; from += AT_ONCE) {
+      const some = paths.slice(from, from + AT_ONCE);
+      let trouble = /** @type {unknown} */ (null);
+      try { await run(MAC_TRASH, some); } catch (error) { trouble = error; }
+      for (const path of some) if (there(path)) stayed.set(path, trouble ?? new Error(`${basename(path)} is still there`));
+    }
+    return stayed;
+  }
+  const waiting = [...paths];
+  const next = async () => { for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) try { await moveToTrash(path); } catch (error) { stayed.set(path, error); } };
+  await Promise.all(Array.from({ length: process.platform === 'win32' ? 4 : 1 }, next));
+  return stayed;
+}

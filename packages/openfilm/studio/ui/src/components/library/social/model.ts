@@ -1,4 +1,4 @@
-import type { HostSocialVideo } from '../../../lib/host.ts'
+import type { CreatorProfile, HostSocialVideo } from '../../../lib/host.ts'
 import type { Observation } from './metrics.ts'
 import { composeCopy, creatorPages, postIdOf, profiles } from 'openfilm/kernel/social-profiles'
 import { platformLabel } from '../../../i18n/social.ts'
@@ -33,6 +33,16 @@ export interface Account {
   id: string
   platform: Platform
   label: string
+  /** Only the account directory holds profile data. Work and report snapshots keep a short label. */
+  profile?: CreatorProfile & { subject?: string; note?: string; number: number }
+}
+
+export function accountRef({ id, platform, label }: Account): Account {
+  return { id, platform, label }
+}
+
+export function isSavedAccount(a: Account) {
+  return a.id !== a.platform
 }
 
 export interface Copy {
@@ -51,6 +61,7 @@ export interface Source extends HostSocialVideo {
 
 export interface Target {
   account: Account
+  removed?: boolean
   selected: boolean
   /** Absent on older drafts and while using the original export. */
   video?: Source
@@ -138,7 +149,7 @@ export function validLink(platform: Platform, link: string) {
 }
 
 export function emptyTarget(account: Account): Target {
-  return { account, selected: false, overrides: {}, status: 'draft', link: '', observations: [] }
+  return { account: accountRef(account), selected: false, overrides: {}, status: 'draft', link: '', observations: [] }
 }
 
 /** Expand older stores in memory. The next intentional edit persists the additional defaults. */
@@ -159,9 +170,15 @@ export function sameFile(a: Source, b: Pick<Source, 'bytes' | 'modified' | 'stam
   return a.bytes === b.bytes && a.modified === b.modified && (!Object.hasOwn(a, 'stamp') || !!a.stamp && a.stamp === b.stamp)
 }
 
-/** New aliases are available to existing drafts. Preserve selected or completed tasks even if an alias was removed. */
+/** Keep draft edits and submitted receipts, without reselecting a removed destination. */
 export function withAccounts(draft: Draft, accounts: Account[]): Draft {
-  const keep = draft.targets.filter(t => t.selected || t.status !== 'draft' || t.observations.length || accounts.some(a => a.id === t.account.id))
+  const keep = draft.targets.flatMap(t => {
+    const account = accounts.find(a => a.id === t.account.id && a.platform === t.account.platform)
+    if (account) return [t.status === 'draft' && t.account.label !== account.label ? { ...t, account: accountRef(account) } : t]
+    // Never reassign a deleted destination by display name. Retain work and any in-flight receipt.
+    if (t.status !== 'draft' || (t.removed && !t.selected)) return [t]
+    return t.selected || t.video || t.placement || t.observations.length || Object.keys(t.overrides).length ? [{ ...t, selected: false, removed: true }] : []
+  })
   return { ...draft, targets: [...keep, ...accounts.filter(a => !keep.some(t => t.account.id === a.id)).map(emptyTarget)] }
 }
 

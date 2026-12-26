@@ -4,7 +4,7 @@
  */
 import * as React from 'react';
 import {
-  ArrowLeft, FolderX, Shapes, FileQuestion, Hash, Layers, ListFilter, Plus, Sparkles, Star, Trash2, Upload, X, PanelLeft, PanelRight, Info, FolderOpen, MoreHorizontal,
+  ArrowLeft, FolderX, Shapes, FileQuestion, Hash, Layers, Plus, Sparkles, Star, Trash2, Upload, X, PanelLeft, PanelRight, Info, FolderOpen, MoreHorizontal,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -41,7 +41,7 @@ import { LibraryFileEmpty, fileImportItems, useFileImport } from './library/File
 import { FileControls, type FileLayout, initialLayout } from './library/FileControls';
 import { FILE_COLORS, useFileColors } from '@/lib/file-colors';
 import {
-  SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch,
+  SidePageFrame, SidePageHead, SidePageSearch,
   useWheelZoom, type TileSize,
 } from './SidePage';
 
@@ -290,7 +290,6 @@ export function LibraryPage({ projectId, docked, home }: LibraryProps) {
   };
   const [filters, setFilters] = React.useState<LibraryRule>({});
   /* 插件和技能's filter: all of them, those on, those off */
-  const [toolState, setToolState] = React.useState<'all' | 'on' | 'off'>('all');
   const [zoom, setZoom] = useKeptWidth('openfilm.library-page.zoom', 180);
   const gridSize: TileSize = zoom < 150 ? 'small' : zoom > 220 ? 'large' : 'medium';
   const files = React.useRef<HTMLDivElement>(null);
@@ -344,7 +343,7 @@ export function LibraryPage({ projectId, docked, home }: LibraryProps) {
     if (docked && next === 'project') docked.onMediaScope('project');
     setOpened(null); setOpenedTitle(null); setAssetShown(null); setBarMenu(null);
     setPending(null); setCreatedId(null);
-    setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); setToolState('all'); smartLoaded.current = null;
+    setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); smartLoaded.current = null;
     if (next === 'all') go('');
     if (next === spot && collection?.rule) {
       const { query: savedSearch, ...rest } = collection.rule;
@@ -693,19 +692,13 @@ export function LibraryPage({ projectId, docked, home }: LibraryProps) {
           ) : paneSpot ? (
             /* the person's plugins and skills: managed as the Community's pane does, in the Library's margins */
             <>
-              {/* the toolbar as 文件's (no rule under it): the search at its left; at its right the filter (all, on, off), its
-                  mark only; a plugin's page opened: none, the page is a step further (its name in the bar) */}
+              {/* the toolbar as 文件's (no rule under it): the search at its left; a plugin's page opened: none, the page is a step further (its name in the bar) */}
               {opened ? null : <div className="files-commandbar files-commandbar-plain" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
                 <SidePageSearch value={query} onChange={setQuery} placeholder={paneSpot === 'tools' && !toolSort ? t('desktopNavigation.libSearchPlugins') : t('desktopNavigation.libSearchKind').replace('{name}', placeName)} />
-                <span className="side-page-fill" />
-                <SidePageMenuButton iconOnly icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />}
-                  label={toolState === 'all' ? t('desktopNavigation.libFilter') : `${t('desktopNavigation.libFilter')} · ${t(toolState === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff')}`}
-                  data={toolState === 'all' ? { 'data-library-tool-filter': 'all' } : { 'data-active': '', 'data-library-tool-filter': toolState }}
-                  items={(['all', 'on', 'off'] as const).map((id) => ({ id, label: t(id === 'all' ? 'desktopNavigation.libShowAll' : id === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff'), checked: toolState === id, onSelect: () => setToolState(id) }))} />
               </div>}
               <div className="library-pane" data-library-pane={paneSpot}>
                 <React.Suspense fallback={null}>
-                  <PluginsPane key={account ?? ''} line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} onPageTitle={setOpenedTitle} />
+                  <PluginsPane key={account ?? ''} line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare onPageTitle={setOpenedTitle} />
                 </React.Suspense>
               </div>
             </>

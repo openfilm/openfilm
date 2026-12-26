@@ -3,7 +3,7 @@
  * grades every layer under it, 0–100. Its strength is the grade's amount in the clip's `backdrop-filter` (lib/grade),
  * painted on the picture while dragged and written when let go.
  */
-import { useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
+import { useLanguage, useLibraryIndex, useOwnFilter, useT } from 'openfilm/studio/react';
 import { filterNamed, gradeFilter, gradeOf } from '@openfilm/film/page';
 import { nameOf } from 'openfilm/studio';
 import { Section, SliderField } from './inspector-fields';
@@ -27,7 +27,9 @@ export function FilterLayerSection({ css, onPreview, onCommit }: {
   const lang = useLanguage();
   const index = useLibraryIndex();
   const graded = gradeOf(BACKDROP.exec(css)?.[2]?.trim());
-  const item = graded ? filterNamed(graded.id, index?.items ?? []) : null;
+  /* one of the person's own is in no index: read from its file */
+  const own = useOwnFilter(graded?.id);
+  const item = graded ? filterNamed(graded.id, index?.items ?? []) ?? own : null;
   const at = (n: number) => (item?.grade ? withBackdrop(css, gradeFilter(item.id, item.grade, n / 100)) : null);
   return (
     <Section id="filter-layer" title={item ? nameOf(item.name, lang) : t('plugin.cut.filterLayer.title')}>

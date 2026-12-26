@@ -44,6 +44,8 @@ const connectorsLib = () => import(pathToFileURL(require.resolve('openfilm/conne
 export const FILTERED_AGENTS = Object.freeze(['claude', 'codex', 'opencode', 'qwen', 'openfilm', 'byok']);
 /** The agents whose own MCP servers can be hidden in OpenFilm. */
 export const MCP_AGENTS = Object.freeze(['claude', 'codex', 'opencode', 'qwen', 'copilot']);
+/** The agents a person can have installed skills of their own in (ownSkills), in the order they are looked through. */
+export const SKILL_AGENTS = MCP_AGENTS;
 
 
 /* ── what the person let in ──────────────────────────────────────────────── */

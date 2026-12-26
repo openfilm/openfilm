@@ -348,8 +348,7 @@ async function renderPass(args, opts, requestSurface) {
       void hardwareDecoding().catch(() => {});
     effects = /(?:clip-path|mask-image|mix-blend-mode|filter)\s*:/i.test(text);
     windowsGPU = canWarm && opts.metal !== false && (effects || (pages && footage && /\.mp4(?:[?#"'])/i.test(text)));
-    // Use Dawn's built-in compiler and paint CSS on the seek thread.
-    if (windowsGPU) launchArgs.push('--disable-dawn-features=use_dxc');
+    // Paint CSS on the seek thread.
     if (pages) launchArgs.push('--disable-threaded-animation');
     // Hide scale_cuda compilation behind startup. Hints alone never authorize a transform.
     if (canWarm && (text.match(/<video\b[^>]*\bsrc\s*=\s*["'][^"']*\.mov(?:[?#"'])/ig)?.length ?? 0) >= 2) {

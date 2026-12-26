@@ -1,11 +1,13 @@
 /**
  * The files brought into a message (dragged in, pasted, picked with +): each a pill in the sentence, with its
  * thumbnail (a picture's own, a video's frame) and name (lib/attachment-pills). A drop keeps its original path.
- * The + menu copies or links files and folders into the project. Pasted files without a path are kept in
+ * One picked with the + menu comes into the project: a picture as a file of its own, the rest by their address
+ * (lib/held-files addModeOf). Pasted files without a path are kept in
  * .openfilm/attachments/. Agents that take pictures receive them beside the text, in the order of their pills.
  */
 import React from 'react';
 import type { AddMode, HostProject } from 'openfilm/studio-ui/lib/host.ts';
+import { addModeOf } from 'openfilm/studio-ui/lib/held-files.ts';
 import { localMediaPaths } from 'openfilm/studio-ui/lib/resource-drag.ts';
 import type { TurnAttachment } from '@openfilm/shared';
 import { isImageAttachment, isVideoAttachment, makeAttachmentThumb, readFileDataUrl, videoFrameDataUrl } from '@/lib/composer-attachments';
@@ -91,7 +93,7 @@ export function useDesktopAttachments({ id, path: project }: HostProject, restor
   }, []);
 
   /** Takes the files in; their records come back at once, for their pills to go into the sentence. */
-  const add = React.useCallback((incoming: File[], mode?: AddMode): DesktopAttachment[] => {
+  const add = React.useCallback((incoming: File[], picked = false): DesktopAttachment[] => {
     const bridge = (window as unknown as { openfilmDesktop?: { pathForFile?: (f: File) => string } }).openfilmDesktop;
     const items = incoming.map((file) => {
       const image = isImageAttachment(file);
@@ -117,10 +119,10 @@ export function useDesktopAttachments({ id, path: project }: HostProject, restor
       }
     }
     /* Keep the pill pending until the project has accepted every import. */
-    const onDisk = items.filter(({ path }) => path);
-    if (onDisk.length) {
-      void describe(onDisk.map(({ path }) => path), mode)
-        .then((found) => onDisk.forEach(({ item }, i) => {
+    const bring = (some: typeof items, mode?: AddMode) => {
+      if (!some.length) return;
+      void describe(some.map(({ path }) => path), mode)
+        .then((found) => some.forEach(({ item }, i) => {
           const one = found[i];
           if (!one || 'error' in one) { patch(item.id, { state: 'failed', error: one?.error ?? 'That is not a file.' }); return; }
           if (one.folder) {
@@ -128,8 +130,16 @@ export function useDesktopAttachments({ id, path: project }: HostProject, restor
             patch(item.id, { state: 'ready', path: one.path, folder: true, kind: 'document', previewUrl: undefined, file: undefined, thumb: undefined });
           } else patch(item.id, { state: 'ready', path: one.path, size: one.size ?? item.size });
         }))
-        .catch((error: unknown) => onDisk.forEach(({ item }) => patch(item.id, { state: 'failed', error: error instanceof Error ? error.message : String(error) })));
-    }
+        .catch((error: unknown) => some.forEach(({ item }) => patch(item.id, { state: 'failed', error: error instanceof Error ? error.message : String(error) })));
+    };
+    const onDisk = items.filter(({ path }) => path);
+    /* one of the project's own is there already */
+    const within = (path: string) => path.startsWith(project) && /^[\\/]/.test(path.slice(project.length));
+    const comes = picked ? onDisk.filter(({ path }) => !within(path)) : [];
+    const goesBy = ({ item }: (typeof items)[number]) => addModeOf(item.kind === 'image' ? 'image' : 'file');
+    bring(onDisk.filter((one) => !comes.includes(one)));
+    bring(comes.filter((one) => goesBy(one) === 'copy'), 'copy');
+    bring(comes.filter((one) => goesBy(one) === 'link'), 'link');
     /* pasted: no path of its own, so its bytes are kept in the project */
     for (const { item, file, path } of items) {
       if (path) continue;

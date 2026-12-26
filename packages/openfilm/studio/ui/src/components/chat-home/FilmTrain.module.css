@@ -1,0 +1,56 @@
+/* It runs on the composer's top edge (ChatHome.module.css .stage), from one rounded corner to the other. */
+.track {
+  --ink: #1f3d47; --metal: #f7fbfc; --line: rgb(20 62 74 / .42); --steam: #a9c3cc;
+  position: absolute; z-index: 1; bottom: 100%; left: 0; right: 0; width: min(var(--col), var(--feed-width)); height: 54px; margin-inline: auto;
+  overflow: hidden; pointer-events: none; user-select: none; container-type: inline-size;
+  mask-image: linear-gradient(90deg, transparent 10px, #000 34px, #000 calc(100% - 34px), transparent calc(100% - 10px));
+}
+[data-tone='dark'] .track { --ink: #12262d; --metal: #e9f1f3; --line: rgb(233 241 243 / .3); --steam: #dcebf0; }
+.train { --stop: 72px; position: absolute; right: var(--stop); bottom: 0; display: flex; align-items: flex-end; gap: 4px; pointer-events: auto; }
+.train svg { display: block; flex: none; overflow: visible; }
+
+/* a car is a frame of the film on its perforated edge */
+.car { position: relative; flex: none; width: 48px; height: 33px; }
+.car::before {
+  content: ''; position: absolute; inset: auto 0 3px; height: 5px; border-radius: 1.5px;
+  background: repeating-linear-gradient(90deg, transparent 0 2px, var(--ink) 2px 4.6px, transparent 4.6px 6px) 0 50% / 100% 2px no-repeat, var(--metal);
+}
+.car > img { position: absolute; inset: 0 0 auto; width: 48px; height: 27px; object-fit: cover; border: 1.5px solid var(--metal); border-radius: 5px; box-shadow: 0 0 0 .5px var(--line); }
+.car > i { position: absolute; bottom: 0; width: 7px; height: 7px; border: 1.2px solid var(--metal); border-radius: 50%; background: linear-gradient(90deg, transparent 42%, var(--metal) 42% 58%, transparent 58%) var(--ink); }
+.car > i:nth-of-type(1) { left: 7px; } .car > i:nth-of-type(2) { right: 7px; }
+/* what holds it to the next one */
+.car::after { content: ''; position: absolute; left: 100%; bottom: 5px; width: 5px; height: 1.5px; background: var(--metal); box-shadow: 0 0 0 .4px var(--line); }
+
+.camera { position: relative; flex: none; }
+.camera > svg { position: relative; }
+.idle, .steam, .rec { position: absolute; }
+.train .reel { width: 100%; height: 100%; }
+.wheel { transform-box: fill-box; transform-origin: center; }
+.steam { left: 1.6px; top: 8.6px; width: 4.8px; height: 4.8px; border-radius: 50%; opacity: 0; background: var(--steam); }
+.beam { opacity: .55; }
+.rec { left: 28.2px; top: 17.7px; width: 3.6px; height: 3.6px; border-radius: 50%; opacity: .55; background: #ff5b4d; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .train[data-going='arriving'] { animation: arrive 5.4s cubic-bezier(.16, .6, .22, 1) both; }
+  .train[data-going='leaving'] { animation: leave 1.5s cubic-bezier(.55, 0, .85, .45) both; }
+  .train[data-going='arriving'] :is(.wheel, .car > i) { animation: spin 5.4s cubic-bezier(.16, .6, .22, 1); --turns: 9turn; }
+  .train[data-going='leaving'] :is(.wheel, .car > i) { animation: spin 1.5s cubic-bezier(.55, 0, .85, .45); --turns: 4turn; }
+  .idle { animation: spin 16s linear infinite; }
+  .reel { animation: spin 2.2s linear infinite paused; }
+  .track[data-rolling] .reel, .train:hover .reel, .train[data-going='leaving'] .reel { animation-play-state: running; }
+  .steam { animation: puff 4.2s ease-out infinite; }
+  .beam { transition: opacity .4s; }
+  .track[data-rolling] .beam { opacity: 1; }
+  .track[data-rolling] .rec { animation: rec 1.5s ease-in-out infinite; }
+  .track[data-paused] * { animation-play-state: paused !important; }
+}
+@keyframes arrive { from { transform: translate3d(calc(var(--stop) - 100cqw), 0, 0); } }
+@keyframes leave { to { transform: translate3d(calc(100% + var(--stop)), 0, 0); } }
+@keyframes spin { to { transform: rotate(var(--turns, 1turn)); } }
+@keyframes puff { 0% { opacity: 0; transform: scale(.5); } 12% { opacity: .5; } 46%, 100% { opacity: 0; transform: translate(-11px, -13px) scale(2); } }
+@keyframes rec { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+
+/* it stands between the tabs over the composer and the composer's corner: fewer cars where that is narrower, and none where there is no room */
+@container chat-home (max-width: 960px) { .train { --stop: 40px; } .car:nth-last-child(4) { display: none; } }
+@container chat-home (max-width: 790px) { .car:nth-last-child(3) { display: none; } }
+@container chat-home (max-width: 680px) { .track { display: none; } }

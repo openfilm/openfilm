@@ -2,7 +2,7 @@
  * What is heard in the Library: one thing at a time, from any page of it, going on as one looks at something else.
  *
  * One player for the window, outside React: a row asks only whether it is the one playing, so a song playing draws
- * again its own row and the bar at the foot, sixty times a second, and none of the others.
+ * again its own row, sixty times a second, and none of the others.
  *
  * A song tried on a film is heard from the film, which plays with it: its row shows that as if it were heard here
  * (`heardInFilm`).

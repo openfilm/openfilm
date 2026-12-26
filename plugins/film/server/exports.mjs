@@ -3208,8 +3208,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                own, which every editor plays (none picks a stream of a file the same way) */
             const stream = audio === path ? row.stream ?? 1 : 1;
             const own = stream > 1 && f.hasAudio ? await soundOfFile(path, stream, join(scratch, 'sounds'), signal) : null;
-            /* its volume over its time, at seconds into it on the film */
-            const levels = clipLevels(row, { from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { clock: curveClock(row.speedCurve, c.from, c.to, c.speed) } : {}) });
+            /* its volume over its time, at seconds into it on the film; where it gives way to speech, as the page worked it out */
+            const levels = clipAudio(row)?.duck ? nestedSounds.find((s) => s.clip === row.id)?.levels
+              : clipLevels(row, { from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { clock: curveClock(row.speedCurve, c.from, c.to, c.speed) } : {}) });
             /* how it is changed (its audio): its sound made as the film plays it, a file of its own */
             const settings = clipAudio(row), mix = clipMix(row);
             const chain = [...(mix.chain ?? []), ...audioSteps(settings)], retuned = settings?.preservesPitch === false && (c.speed !== 1 || Boolean(row.speedCurve));

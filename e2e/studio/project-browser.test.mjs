@@ -66,7 +66,7 @@ test(
         window.openedProjects = [];
         window.openfilmHost = {
           version: 1,
-          /* the app's chat: none here, so the window with no project open draws its projects and sidebar only */
+          /* The desktop window with no project open starts on Home. */
           conversations: {
             get: () => null,
             subscribe: () => () => {},
@@ -93,14 +93,20 @@ test(
       page.on('console', (message) => {
         if (message.type() === 'error' && !message.text().includes('404')) console.error(message.text());
       });
-      // Keep poster rendering out of these input tests.
-      await page.route('**/api/projects/*/poster*', (route) => route.fulfill({ status: 404, body: '' }));
+      // Use one landscape poster to check cropping without rendering any frames.
+      await page.route('**/api/projects/*/poster*', route =>
+        new URL(route.request().url()).pathname === `/api/projects/${projects[0].id}/poster`
+          ? route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="teal"/></svg>',
+          })
+          : route.fulfill({ status: 404, body: '' }));
       const services = Promise.withResolvers();
       const identity = { source: 'file', accountId: '0123456789abcdef', env: 'OPENFILM_API_KEY', account: 'editor@example.com', keysUrl: 'https://openfilm.dev/account' };
       const signingIn = { provider: null, error: null, errorFor: null };
       const other = { id: 'fixture-other', account: 'other@example.com', profile: { name: 'Other editor', avatar: null } };
       let others = [other];
-      const accountState = () => ({ providers: [{ id: 'openfilm', name: 'OpenFilm', ...identity, profile: { name: 'Studio editor', avatar: null }, others }], signingIn });
+      const accountState = () => ({ providers: [{ id: 'openfilm', name: 'OpenFilm', verbs: [], models: {}, ...identity, profile: { name: 'Studio editor', avatar: null }, others }], signingIn });
       const profile = { name: 'fixture-editor', displayName: 'Studio editor', bio: '', avatar: '/fixture-account-avatar.svg', since: '' };
       await page.route((url) => url.pathname === '/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile } }));
       await page.route((url) => url.pathname === profile.avatar, (route) => route.fulfill({
@@ -118,19 +124,21 @@ test(
         await route.fulfill({ json: accountState() });
       });
       await page.goto(`${studio.origin}/?key=${studio.key}`);
-      /* the window with no project open: its projects page (the Resource center's region), a press away in the sidebar; the account in Settings */
-      const toProjects = async () => {
-        const docked = await page.locator('[data-project-sidebar][data-docked]').count();
-        if (!docked) await page.locator('[data-project-sidebar-trigger]').click();
-        await page.locator('[data-project-sidebar] [data-navigation-page="projects"]').click();
-        if (!docked) await page.locator('[data-project-sidebar-trigger]').click();
+      const projectsPage = page.locator('[data-projects-page]');
+      const projectBrowser = projectsPage.locator('[data-project-browser]');
+      const sidebarToggle = page.locator('[data-project-sidebar-trigger]').first();
+      const showProjects = async () => {
+        const docked = await page.locator('[data-project-sidebar][data-docked]').isVisible();
+        if (!docked) await sidebarToggle.click();
+        await page.locator('[data-navigation-page="projects"]').click();
+        if (!docked) await sidebarToggle.click();
+        await projectBrowser.waitFor();
       };
-      await toProjects();
-      const dialog = page.getByRole('region', { name: /^(Resource center|资源中心)$/ });
       try {
-        await dialog.waitFor();
+        await showProjects();
         await page.evaluate(() => window.openAccountSettings());
-        const account = page.getByRole('heading', { name: 'Account', exact: true }).locator('..');
+        /* the page beside the side: its title's bar, and what is under it */
+        const account = page.getByRole('dialog').locator('nav + div').filter({ has: page.getByRole('heading', { name: 'Account', exact: true }) });
         await account.getByText('e••••@example.com').waitFor();
         assert.equal(await account.getByText(identity.account).count(), 0);
         await account.getByRole('button', { name: 'Show email' }).click();
@@ -173,6 +181,7 @@ test(
         assert.equal(await account.getByRole('button', { name: 'Add account', exact: true }).count(), 0);
         const settings = page.getByRole('dialog');
         const nav = settings.getByRole('navigation');
+        /* the account is the first of the places, and named as they are */
         assert.deepEqual((await nav.getByRole('button').allTextContents()).slice(0, 2), ['Account', 'General']);
         assert.equal(await nav.getByRole('button', { name: 'Usage and billing' }).count(), 0);
         const website = account.getByRole('link', { name: 'View usage on website' });
@@ -200,7 +209,6 @@ test(
         assert.equal(await nav.getByRole('textbox').inputValue(), '');
         await settings.getByRole('button', { name: 'Done', exact: true }).click();
       } finally { services.resolve(); }
-      const sidebarToggle = page.locator('[data-project-sidebar-trigger]');
       const accountMenu = page.locator('[data-sidebar-account]');
       await sidebarToggle.click();
       await accountMenu.locator(`img[src="${profile.avatar}"]`).waitFor();
@@ -220,21 +228,67 @@ test(
       await page.keyboard.press('Escape');
       if (await accountMenu.isVisible()) await sidebarToggle.click();
 
-      const item = (name) => dialog.getByRole('option', { name, exact: true });
+      const item = (name) => projectBrowser.getByRole('option', { name, exact: true });
       const chooseView = async (label, mode) => {
-        await dialog.getByRole('button', { name: /^(View|查看)( ·|$)/ }).click();
-        await page.getByRole('menuitem', { name: label, exact: true }).click();
-        await dialog.locator(`[data-project-browser][data-icon-size="${mode}"]`).waitFor();
+        await projectBrowser.getByRole('button', { name: /^(View|查看)$/ }).click();
+        const choice = page.getByRole('menuitem', { name: label, exact: true });
+        await choice.waitFor();
+        assert.equal(await page.getByRole('menuitem').count(), 4, 'three icon sizes and a list are offered');
+        await choice.click();
+        await projectsPage.locator(`[data-project-browser][data-icon-size="${mode}"]`).waitFor();
       };
-      const selected = () => dialog.locator('[data-browser-item][aria-selected=true]');
-      const surface = dialog.locator('[tabindex="0"][aria-label="Folder contents"]').first();
-      const projectPage = dialog.locator('[data-project-browser]');
-      const search = projectPage.getByRole('searchbox');
-      const currentFolder = projectPage.getByRole('navigation', { name: 'Folder path', exact: true }).locator('[aria-current="page"]');
-      const title = projectPage.getByRole('heading', { level: 1 });
+      const selected = () => projectBrowser.locator('[data-browser-item][aria-selected=true]');
+      const surface = projectBrowser.locator('[tabindex="0"][aria-label="Folder contents"]').first();
+      const search = projectBrowser.getByRole('searchbox');
+      const chooseSort = async name => {
+        await projectBrowser.locator('[data-projects-sort]').click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+      };
+      const currentFolder = projectBrowser.getByRole('navigation', { name: 'Folder path', exact: true }).locator('[aria-current="page"]');
+      const title = projectBrowser.getByRole('heading', { level: 1 });
       await item('Alpine launch').waitFor();
-      assert.equal(await dialog.getByRole('button', { name: 'Select', exact: true }).count(), 0);
-      assert.equal(await dialog.locator('[data-start="new"]').count(), 1, 'new project is the first way to start, at the top');
+      assert.equal(await projectBrowser.getByRole('button', { name: 'Select', exact: true }).count(), 0);
+      assert.equal(await title.textContent(), 'Projects');
+      assert.equal(await projectBrowser.getAttribute('data-icon-size'), 'small', 'projects start with small icons');
+      assert.equal(await page.locator('[data-chat-home-page]').count(), 0, 'Projects has its own page');
+      assert.equal(await search.isVisible(), true);
+      const starts = projectBrowser.locator('[data-projects-new]');
+      assert.equal(await starts.locator('[data-start="new"]').count(), 1);
+      const checkNewMenu = async () => {
+        await starts.locator('[aria-haspopup="menu"]').click();
+        for (const name of ['Open folder', 'Get from GitHub', 'Examples']) {
+          await page.getByRole('menuitem', { name, exact: true }).waitFor();
+        }
+        await page.keyboard.press('Escape');
+      };
+      await checkNewMenu();
+      const cards = projectBrowser.getByRole('option');
+      assert.equal(await cards.count(), 7);
+      await surface.dispatchEvent('wheel', { ctrlKey: true, deltaY: -120 });
+      await chooseSort('Name (A–Z)');
+      assert.equal(await cards.first().getAttribute('aria-label'), 'Archive');
+      await chooseSort('Recently opened');
+      assert.equal(await projectBrowser.getAttribute('data-icon-size'), 'small', 'zooming and sorting keep the small icon layout');
+      const poster = item('Alpine launch').locator('img');
+      assert.equal(await poster.evaluate(image => getComputedStyle(image).objectFit), 'cover');
+      const fallback = item('Brand story').locator('[data-project-placeholder] svg[aria-label="OpenFilm"][fill="currentColor"]');
+      const coverWidth = async () => {
+        const cover = await poster.locator('..').boundingBox();
+        assert.ok(cover.width > 0 && Math.abs(cover.width - cover.height) < 1, 'the project cover is square');
+        const mark = await fallback.boundingBox();
+        assert.ok(Math.abs(mark.width - cover.width * 0.4) < 1, 'a project without a poster uses the solid mark at 40% of the cover');
+        assert.equal(mark.height, mark.width);
+        return cover.width;
+      };
+      const small = await coverWidth();
+      assert.ok(small >= 120 && small < 168, 'small icons are more compact than the previous 168px minimum');
+      await chooseView('Medium icons', 'medium');
+      const medium = await coverWidth();
+      await chooseView('Large icons', 'large');
+      const large = await coverWidth();
+      assert.ok(small < medium && medium < large, 'each size produces larger square covers');
+      await chooseView('Small icons', 'small');
+      assert.equal(await coverWidth(), small);
       await item('Alpine launch').click();
       assert.equal(await selected().count(), 1);
       assert.deepEqual(await page.evaluate(() => window.openedProjects), [], 'a click selects without opening a tab');
@@ -242,7 +296,7 @@ test(
       assert.equal(await selected().count(), 2);
       await page.keyboard.press('Escape');
       assert.equal(await selected().count(), 0, 'Escape clears selection first');
-      assert.equal(await dialog.isVisible(), true);
+      assert.equal(await projectBrowser.isVisible(), true);
 
       const cardLayout = async (name) => {
         const card = item(name);
@@ -255,26 +309,61 @@ test(
       const projectLayout = await cardLayout('Alpine launch');
       assert.ok((await cardLayout('Clients')).every((offset, i) => Math.abs(offset - projectLayout[i]) < 1),
         'folder and project cards align their titles, metadata, and menus');
+      const editName = async name => {
+        await item(name).getByText(name, { exact: true }).dblclick();
+        return item(name).getByRole('textbox');
+      };
+      const projectName = await editName('Alpine launch');
+      await projectName.fill('Discard this change');
+      await projectName.press('Escape');
+      await projectName.waitFor({ state: 'detached' });
+      await item('Alpine launch').getByText('Alpine launch', { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.openedProjects), [], 'editing the name never opens the film');
       await item('Clients').click();
       assert.equal(await item('Clients').getAttribute('aria-selected'), 'true');
       assert.equal(await item('Campaigns').count(), 0, 'one click selects a folder without opening it');
       await item('Clients').getByRole('button', { name: 'More', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Move to folder', exact: true }).waitFor();
       await page.keyboard.press('Escape');
+      const toolbarLayout = () => Promise.all([
+        starts, search, projectBrowser.locator('[data-projects-sort]'), projectBrowser.getByRole('button', { name: 'View', exact: true }),
+        projectBrowser.locator('[data-projects-new-folder]'), projectBrowser.locator('[data-open-recycle-bin]'),
+      ].map(control => control.boundingBox()));
+      const rootLayout = await toolbarLayout();
       await item('Clients').press('Enter');
       await item('Campaigns').waitFor();
-      await dialog.getByRole('navigation', { name: 'Folder path', exact: true }).getByRole('button', { name: 'Projects', exact: true }).click();
+      assert.deepEqual(await toolbarLayout(), rootLayout, 'the new project button and toolbar stay in place in a folder');
+      await checkNewMenu();
+      const saveFolderName = async (input, value) => {
+        await input.fill(value);
+        const saved = page.waitForResponse(r => r.url().endsWith(`/api/projects/folders/${nested.id}`) && r.request().method() === 'PATCH');
+        await input.press('Enter');
+        assert.ok((await saved).ok());
+      };
+      await saveFolderName(await editName('Campaigns'), 'Campaign drafts');
+      await item('Campaign drafts').locator(':scope > :first-child').dblclick();
+      await item('Field notes').waitFor();
+      assert.equal(await title.textContent(), 'Campaign drafts', 'double-clicking the cover opens the renamed folder');
+      await title.dblclick({ position: { x: 12, y: 12 } });
+      const headingInput = projectBrowser.locator('[data-side-page-head]').getByRole('textbox');
+      await headingInput.waitFor();
+      assert.deepEqual(await toolbarLayout(), rootLayout, 'editing the folder title does not shift the controls');
+      await saveFolderName(headingInput, 'Campaigns');
+      assert.equal(await title.textContent(), 'Campaigns');
+      assert.equal(await currentFolder.textContent(), 'Campaigns');
+      await projectBrowser.getByRole('navigation', { name: 'Folder path', exact: true }).getByRole('button', { name: 'Projects', exact: true }).click();
 
-      await chooseView('Details', 'list');
-      await dialog.getByRole('button', { name: 'Name', exact: true }).click();
-      assert.equal(await dialog.getByRole('option').first().getAttribute('aria-label'), 'Archive');
-      await dialog.getByRole('button', { name: 'Name', exact: true }).click();
+      await chooseView('List', 'list');
+      await fallback.waitFor();
+      await projectBrowser.getByRole('button', { name: 'Name', exact: true }).click();
+      assert.equal(await projectBrowser.getByRole('option').first().getAttribute('aria-label'), 'Archive');
+      await projectBrowser.getByRole('button', { name: 'Name', exact: true }).click();
       assert.equal(
-        await dialog.getByRole('option').first().getAttribute('aria-label'),
+        await projectBrowser.getByRole('option').first().getAttribute('aria-label'),
         'Clients',
         'clicking the column again reverses its sort',
       );
-      await dialog.getByRole('button', { name: 'Name', exact: true }).click();
+      await projectBrowser.getByRole('button', { name: 'Name', exact: true }).click();
       await item('Alpine launch').click();
       await item('Design in motion').click({ modifiers: ['Shift'] });
       assert.equal(await selected().count(), 4, 'Shift selects the contiguous visible range');
@@ -284,13 +373,14 @@ test(
       await sidebarToggle.click();
       const sidebar = page.locator('[data-project-sidebar]');
       const sidebarName = (name) => sidebar.locator(`[data-navigation-project="${projects[1].id}"]`).getByText(name, { exact: true });
-      /* the projects under the places, with no search and no other button at their heading */
+      /* The Chats heading toggles the list. New project sits beside it. */
       assert.equal(await sidebar.getByRole('button', { name: 'Search projects', exact: true }).count(), 0);
-      const section = sidebar.getByRole('heading', { name: 'Projects' }).getByRole('button');
+      const section = sidebar.getByRole('heading', { name: 'Chats', exact: true }).getByRole('button');
       const treeState = () => sidebar.locator('[data-navigation-project]').evaluateAll(rows =>
         rows.map(row => [row.dataset.navigationProject, row.getAttribute('aria-expanded')]));
       await sidebarName('Brand story').click();
       await sidebar.locator('[data-navigation-page="projects"]').click();
+      await projectBrowser.waitFor();
       const treeBefore = await treeState();
       // The editor owns confirmation. Only an unchanged timeline drag from this page should reach it.
       const timelineDrop = (row, folder, mode = 'local') => row.evaluate(async (element, { projectId, folder, mode }) => {
@@ -338,6 +428,8 @@ test(
       await item('Brand story cut').click();
       await page.keyboard.press('F2');
       const rename = item('Brand story cut').getByRole('textbox');
+      await rename.press('Escape');
+      await editName('Brand story cut');
       await rename.fill('Brand story final');
       await page.keyboard.press('Enter');
       await item('Brand story final').waitFor();
@@ -355,7 +447,7 @@ test(
       assert.equal(await page.getByRole('menuitem', { name: 'Delete', exact: true }).count(), 1);
       assert.equal(await page.getByRole('menuitem', { name: 'Select', exact: true }).count(), 0);
       await page.keyboard.press('Escape');
-      await item('Brand story final').getByRole('button').focus();
+      await item('Brand story final').getByRole('button', { name: 'More', exact: true }).focus();
       await page.keyboard.press('Space');
       await removeFromList.waitFor();
       assert.deepEqual(await page.evaluate(() => window.openedProjects), [], 'Space on the menu button opens its menu');
@@ -373,15 +465,16 @@ test(
       await item('Campaigns').dblclick();
       await item('Field notes').waitFor();
       await search.fill('no such project');
-      assert.equal(await projectPage.getByRole('option').count(), 0);
+      assert.equal(await projectBrowser.getByRole('option').count(), 0);
       assert.equal(await title.textContent(), 'Campaigns');
       assert.equal(await currentFolder.textContent(), 'Campaigns');
       await search.press('Escape');
       await item('Field notes').waitFor();
+      assert.equal(await search.inputValue(), '', 'Escape clears the query');
       /* one level up: the folder before it on the path */
-      await dialog.getByRole('navigation', { name: 'Folder path', exact: true }).getByRole('button', { name: 'Clients', exact: true }).click();
+      await projectBrowser.getByRole('navigation', { name: 'Folder path', exact: true }).getByRole('button', { name: 'Clients', exact: true }).click();
       await item('Campaigns').waitFor();
-      await dialog
+      await projectBrowser
         .getByRole('navigation', { name: 'Folder path', exact: true })
         .getByRole('button', { name: 'Projects', exact: true })
         .click();
@@ -410,7 +503,7 @@ test(
       await item('Archive').dblclick();
       await item('Brand story final').waitFor();
       assert.equal((await api('projects')).projects.find((p) => p.id === projects[1].id).folderId, archive.id);
-      await dialog
+      await projectBrowser
         .getByRole('navigation', { name: 'Folder path', exact: true })
         .getByRole('button', { name: 'Projects', exact: true })
         .click();
@@ -425,17 +518,17 @@ test(
       const searchTop = (await search.boundingBox()).y;
       await search.fill('Field');
       await item('Field notes').waitFor();
-      assert.equal(await projectPage.getByRole('option').count(), 1);
+      assert.equal(await projectBrowser.getByRole('option').count(), 1);
       assert.equal(await title.textContent(), 'Projects');
       assert.equal(await currentFolder.textContent(), 'Projects');
-      assert.equal(await projectPage.getAttribute('data-icon-size'), 'list');
+      assert.equal(await projectBrowser.getAttribute('data-icon-size'), 'list');
       assert.equal((await search.boundingBox()).y, searchTop);
       await search.fill('Campaign');
       await item('Campaigns').waitFor();
-      await search.fill('');
+      await search.press('Escape');
       await item('Archive').waitFor();
 
-      // Empty-space marquee selects intersecting rows, and clearing it keeps the window open.
+      // Empty-space marquee selects intersecting rows, and clearing it leaves the browser focused.
       const first = await item('Archive').boundingBox();
       const third = await item('Coastal journal').boundingBox();
       const surfaceBox = await surface.boundingBox();
@@ -451,19 +544,19 @@ test(
       await page.keyboard.press('Enter');
       await item('Deliverables').waitFor();
 
-      await chooseView('Medium icons', 'medium');
+      await chooseView('Small icons', 'small');
       if (screenshotDir) {
         await mkdir(screenshotDir, { recursive: true });
         await page.screenshot({ path: join(screenshotDir, 'projects-grid.png') });
       }
       await page.mouse.move(10, 940);
-      await chooseView('Details', 'list');
+      await chooseView('List', 'list');
       if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'projects-list.png') });
       await page.reload();
-      await toProjects();
+      await showProjects();
       await item('Deliverables').waitFor();
       assert.equal(
-        await dialog.locator('[data-project-browser]').getAttribute('data-icon-size'),
+        await projectBrowser.getAttribute('data-icon-size'),
         'list',
         'view preference survives reopening',
       );
@@ -471,23 +564,24 @@ test(
       if (screenshotDir) {
         await page.evaluate(() => localStorage.setItem('openfilm.language', 'zh-CN'));
         await page.reload();
-        await toProjects();
+        await showProjects();
         await item('Clients').waitFor();
         await page.mouse.move(10, 940);
         await page.screenshot({ path: join(screenshotDir, 'projects-list-zh.png') });
-        await chooseView('中等图标', 'medium');
+        await chooseView('小图标', 'small');
         await page.mouse.move(10, 940);
         await page.screenshot({ path: join(screenshotDir, 'projects-grid-zh.png') });
         await page.setViewportSize({ width: 600, height: 780 });
         assert.equal(
-          await dialog.evaluate((el) => el.scrollWidth > el.clientWidth),
+          await projectsPage.evaluate((el) => el.scrollWidth > el.clientWidth),
           false,
-          'the dialog fits a narrow window',
+          'the projects page fits a narrow window',
         );
         await page.setViewportSize({ width: 1440, height: 960 });
+        await chooseView('列表', 'list');
         await page.evaluate(() => localStorage.setItem('openfilm.language', 'en'));
         await page.reload();
-        await toProjects();
+        await showProjects();
         await item('Clients').waitFor();
       }
 
@@ -525,7 +619,7 @@ test(
       await removeFromList.click();
       await item('Evening light').waitFor({ state: 'detached' });
       await page.reload();
-      await toProjects();
+      await showProjects();
       await item('Archive').waitFor();
       const listed = (await api('projects')).projects.map((p) => p.id);
       assert.ok(hidden.every((project) => !listed.includes(project.id)), 'removed projects stay off the list after a rescan');
@@ -533,8 +627,17 @@ test(
       const { project: reopened } = await api('projects', 'POST', { path: projects[4].path, create: false });
       assert.equal(reopened.id, projects[4].id);
       await page.reload();
-      await toProjects();
+      await showProjects();
 
+      /* The toolbar can also create folders. The bin shares the project browser’s history. */
+      await projectBrowser.locator('[data-projects-new-folder]').click();
+      await newFolder.fill('Final cuts');
+      await page.keyboard.press('Enter');
+      await item('Final cuts').waitFor();
+      await projectBrowser.locator('[data-open-recycle-bin]').click();
+      await projectsPage.locator('[data-recycle-bin]').waitFor();
+      assert.equal(await page.locator('[data-chat-home-page]').count(), 0);
+      await page.keyboard.press('Meta+[');
       await item('Evening light').dblclick();
       await page.waitForFunction(() => window.openedProjects.length === 1);
       assert.deepEqual(
@@ -542,6 +645,16 @@ test(
         [projects[4].id],
         'double click opens the project once',
       );
+      await page.reload();
+      await showProjects();
+      const destination = await item('Final cuts').getAttribute('data-browser-folder');
+      await item('Final cuts').dblclick();
+      await projectBrowser.getByRole('heading', { name: 'Final cuts', exact: true }).waitFor();
+      await starts.locator('[data-start="new"]').click();
+      await page.waitForFunction(() => window.openedProjects.length === 1);
+      const opened = await page.evaluate(() => window.openedProjects[0]);
+      assert.equal((await api('projects')).projects.find(p => p.id === opened).folderId, destination,
+        'the primary New project action creates the film inside the current folder');
       assert.deepEqual(errors, []);
     } finally {
       await browser?.close();

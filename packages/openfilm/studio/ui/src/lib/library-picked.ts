@@ -96,7 +96,7 @@ export function useIsPicked(key: string): boolean {
   const here = at[useLibraryPlace()];
   return React.useSyncExternalStore(subscribe, () => here.keys.has(key), () => false);
 }
-/** Whether anything is picked at all (the bar at the foot is there). */
+/** Whether anything is picked at all. */
 export function useAnyPicked(): boolean {
   const here = at[useLibraryPlace()];
   return React.useSyncExternalStore(subscribe, () => (here.told ?? here.picked).list.length > 0, () => false);

@@ -5,7 +5,7 @@
  * what is kept with it from then on (stock-take, studio/server/stock.mjs).
  */
 import * as React from 'react';
-import { Image, LoaderCircle, Star, Video } from 'lucide-react';
+import { Heart, Image, LoaderCircle, Video } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { connectService } from '@/studio';
 import { useIsPicked } from '@/lib/library-picked';
@@ -198,7 +198,8 @@ const StockCell = React.memo(function StockCell({ thing, width }: { thing: Tile;
   const [over, setOver] = React.useState(false);
   const [gone, setGone] = React.useState(false);
   const [here, setHere] = React.useState(false);
-  const rests = useWait(over && Boolean(stock.preview), 250);
+  const { beside } = useDesk();
+  const rests = useWait(over && Boolean(stock.preview) && !(beside && picked), 250);
   return (
     <div className={css.cell} style={{ width }} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={thing.name}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
@@ -206,12 +207,11 @@ const StockCell = React.memo(function StockCell({ thing, width }: { thing: Tile;
         {stock.tint && !gone ? <Tint colours={stock.tint} /> : null}
         {gone ? null : <img src={stock.thumb} alt="" draggable={false} decoding="async" referrerPolicy="no-referrer" data-waits={here ? undefined : ''} onLoad={() => setHere(true)} onError={() => setGone(true)} />}
         {rests ? <video src={stock.preview} muted autoPlay loop playsInline /> : null}
-        {gone ? null : <span className={css.shade} />}
         <span className={`${css.name} ${gone ? css.said : ''}`}><b>{thing.name}</b><small>{siteName(sites?.find((site) => site.id === stock.service), lang)}</small></span>
         {stock.kind === 'video' ? <span className={css.length}>{stock.durationMs ? clock(stock.durationMs) : <Video size={14} strokeWidth={1.8} />}</span> : null}
         {coming ? <span className={css.coming} role="status" aria-label={t('libraryPage.stockComing')}><LoaderCircle size={20} strokeWidth={1.8} /></span> : null}
       </div>
-      {starred ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
+      {starred ? <span className={css.starred}><Heart size={14} fill="currentColor" strokeWidth={0} /></span> : null}
       <CellActs thing={thing} starred={starred} css={css} />
     </div>
   );

@@ -22,6 +22,17 @@ const changed = (/** @type {string} */ name) => new HttpError(409, 'The project 
 const stamp = (/** @type {import('node:fs').Stats} */ s) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':');
 const asset = /\.(?:html?|m?js|cjs|json|css|svg|png|avif|webp|jpe?g|gif|bmp|woff2?|ttf|otf|wav|mp3|m4a|flac|ogg|opus|aac|mp4|mov|m4v|webm|mkv|vtt|srt|glb|gltf|wasm|bin|csv|exr|hdr|cube)$/i;
 
+/**
+ * A file:// address in a film as a path. One written on a Mac names no disk, which Windows refuses to read as a path of
+ * its own: there it is the path as it was written, and the file is looked for by its name in the project.
+ * @param {string} address @param {boolean} [windows]
+ */
+export function fileAddress(address, windows = process.platform === 'win32') {
+  const { host, pathname } = new URL(address);
+  if (windows && !host && !/^\/[a-z]:/i.test(pathname) && !/%(?:2f|5c)/i.test(pathname)) return decodeURIComponent(pathname);
+  return fileURLToPath(address, { windows });
+}
+
 /** @param {string} root @param {string[]} loaded */
 export async function publicationPlan(root, loaded = []) {
   const outer = outerProject(root);
@@ -92,7 +103,7 @@ export async function publicationPlan(root, loaded = []) {
     const [, path, tail] = /^([^?#]*)(.*)$/.exec(raw) ?? [];
     if (!asset.test(path)) return null;
     let decoded;
-    try { decoded = /^file:/i.test(path) ? fileURLToPath(path) : decodeURIComponent(path.replaceAll('&amp;', '&')); } catch { return null; }
+    try { decoded = /^file:/i.test(path) ? fileAddress(path) : decodeURIComponent(path.replaceAll('&amp;', '&')); } catch { return null; }
     decoded = decoded.replace(/\\+/g, '/');
     const base = dirname(all.get(from)?.file ?? join(root, from));
     const absolute = resolve(base, decoded);

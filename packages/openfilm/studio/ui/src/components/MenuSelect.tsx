@@ -121,6 +121,7 @@ export function MenuSelect({
         type="button"
         aria-label={label}
         aria-haspopup="listbox"
+        data-value={value}
         aria-expanded={open}
         disabled={disabled}
         /* the popover keeps focus where it was on a press: the keys need it here */
@@ -183,6 +184,7 @@ export function MenuSelect({
                   role="option"
                   aria-selected={chosen}
                   data-index={i}
+                  data-value={choice.value}
                   onMouseEnter={() => { setActive(i); show(choice); }}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(choice)}

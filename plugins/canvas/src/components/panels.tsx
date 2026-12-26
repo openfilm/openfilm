@@ -22,7 +22,7 @@ const PRESET_PICTURES: Record<string, string> = Object.fromEntries(Object.entrie
 import { frameOf } from './pixels';
 import { CLIP_TOOLS, clipModels, type ClipToolKey } from '../lib/canvas-clip';
 import { MENU } from './menu-style';
-import { isPick, keepLastModel, lastModel, useBoard, type MakeData } from './board';
+import { isPick, keepLastModel, lastModel, modelIssue, modelIssueHint, useBoard, type MakeData } from './board';
 import { useDraft } from './words';
 import { pictureRefs } from '../../picture-refs.mjs';
 import { canAddPicture, matchesPicture, pictureMentions } from '../lib/picture-mentions';
@@ -943,6 +943,10 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const every = board.allChoices(data.make);
   const fallback = board.fallback(data.make);
   const picked = choices.find((c) => isPick(c, data.via, data.model)) ?? null;
+  const issue = modelIssue(board.providers ?? null, data.make, data.via, data.model);
+  const blocked = data.preset !== 'cutout' && issue;
+  const openFilmPending = issue === 'loading' || issue === 'unavailable';
+  const modelLabel = issue === 'connect' ? t('plugin.canvas.canvas.panel.connect') : issue ? t(modelIssueHint(issue)) : (picked ?? fallback)?.name;
   /* what the model it makes with makes: only that is offered */
   const model = (picked ?? fallback)?.spec;
   /* a voice-over's voice: the library's voices of the service its model is at, or one named by its id */
@@ -1311,18 +1315,23 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
           ) : null}
         </div>
         <div className={COMPOSER_FOOTER}>
-          {every.length ? (
+          {every.length && issue !== 'off' ? (
             <Popover open={open === 'model'} onOpenChange={(v) => setOpen(v ? 'model' : null)} placement="top"
               trigger={(
                 <button type="button" data-model-tag={data.make} className={`${PICK} ${choices.length ? '' : 'text-amber-500 hover:text-amber-400'}`} onClick={() => setOpen(open === 'model' ? null : 'model')}>
                   {/* the mark of the service that runs it: the node's own pick, else the default's */}
-                  {picked ?? fallback ? <ProviderMark id={data.via ?? fallback!.via} size={16} /> : <Sparkles size={15} />}
-                  <span className="max-w-[200px] truncate">{(picked ?? fallback)?.name ?? t('plugin.canvas.canvas.panel.connect')}</span>
+                  {openFilmPending ? <ProviderMark id="openfilm" size={16} /> : picked ?? fallback ? <ProviderMark id={data.via ?? fallback!.via} size={16} /> : <Sparkles size={15} />}
+                  <span className="max-w-[200px] truncate">{modelLabel}</span>
                   <ChevronDown size={14} className="shrink-0 text-[var(--cv-ink-2)]" />
                 </button>
               )}>
               {/* the model menu every place that makes media shows (openfilm/studio/ui) */}
               <div className={`${MENU} p-0`}>
+                {openFilmPending ? (
+                  <button type="button" className="of-menu-item" onClick={() => { setOpen(null); connectService('openfilm'); }}>
+                    <span className="of-menu-icon"><ProviderMark id="openfilm" size={15} /></span>OpenFilm · {modelLabel}
+                  </button>
+                ) : null}
                 <ModelMenu verb={data.make} state={board.providers ?? null} follow
                   pick={data.via ? { via: data.via, ...(data.model ? { model: data.model } : {}) } : null}
                   onPick={(pick) => { keepLastModel(data.make, pick); set({ via: pick?.via, model: pick?.model }); setOpen(null); }}
@@ -1332,8 +1341,10 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               </div>
             </Popover>
           ) : (
-            <Tooltip label={t('plugin.canvas.canvas.make.noService')}>
-              <button type="button" onClick={board.openSettings} className={`${PICK} whitespace-nowrap text-amber-500 hover:text-amber-400`}>{t('plugin.canvas.canvas.panel.connect')}</button>
+            <Tooltip label={issue ? t(modelIssueHint(issue)) : ''}>
+              <button type="button" data-model-tag={data.make} disabled={!board.providers}
+                onClick={openFilmPending ? () => connectService('openfilm') : board.openSettings}
+                className={`${PICK} text-amber-500 hover:text-amber-400`}><span className="truncate">{modelLabel}</span></button>
             </Tooltip>
           )}
           {data.make === 'tts' && !model?.workflowAudio && every.length ? (
@@ -1466,8 +1477,8 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--cv-invert)] text-[var(--cv-on-invert)]"><Square size={11} fill="currentColor" /></button>
             </Tooltip>
           ) : (
-            <Tooltip label={data.versions?.length ? t('plugin.canvas.canvas.make.again') : t('plugin.canvas.canvas.make.run')} shortcut={`${MOD}↵`}>
-              <button type="button" aria-label={t('plugin.canvas.canvas.make.run')} disabled={!choices.length} onClick={() => board.make(id)}
+            <Tooltip label={blocked ? t(modelIssueHint(blocked)) : data.versions?.length ? t('plugin.canvas.canvas.make.again') : t('plugin.canvas.canvas.make.run')} shortcut={`${MOD}↵`}>
+              <button type="button" aria-label={t('plugin.canvas.canvas.make.run')} disabled={Boolean(blocked)} onClick={() => board.make(id)}
                 className={SEND}><ArrowUp size={17} /></button>
             </Tooltip>
           )}

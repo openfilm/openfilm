@@ -4,25 +4,25 @@ import { studioHost } from '@/lib/host';
 import { firstTime } from '@/lib/first-time';
 import { letGo } from '@/lib/library-picked';
 import { say, sayError } from '@/lib/library-undo';
-import { LIKED } from '@/lib/library-kept';
-import { folderPlace, showLibrarySpot } from '@/lib/library-kinds';
-import { throwOut, type Bin } from '@/lib/library-bin';
-import { leaveBin, type Gone } from '@/lib/library-binned';
-import { relOf } from '@/lib/library-places';
+import { diskOf } from '@/lib/library-away';
+import { throwOut, UNDO_MS, type Bin, type Thrown } from '@/lib/library-bin';
+import { recycleRefusalOf, recycleRefusalWords } from '@/lib/recycle';
+import { inOwnPacks } from '@/lib/own-packs';
 import { libraryWall, type OwnFile } from '@/lib/library-wall';
-import { importIntoSaved, pickFromComputer, SAVED, savedActions, type MovedMany, type NotIn } from '@/lib/saved';
+import { spaceRoot } from '@/lib/file-spaces';
+import { importIntoSaved, pickFromComputer, savedActions, type Bringing, type CameIn, type MovedMany, type NotIn } from '@/lib/saved';
 import { renameChangesKind, renamedPath, safeName } from '@/lib/workspace-resources';
 import { askCell } from './ask';
 import { cell } from './cell';
-import { arrived, showInFolder } from './reveal';
+import { arrived } from './reveal';
 import { stretchWent } from './stretch';
 import { awaySaid, fillIn, Told } from './words';
 
 const t = lookup;
 const nameIn = (path: string) => path.split('/').at(-1) ?? path;
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
-/** What files are picked under, whether as one's own footage or as something saved to look at (things.ts). */
-const keysOf = (paths: readonly string[]) => new Set(paths.flatMap((path) => [`f:${path}`, `r:${path}`]));
+/** What files are picked under (things.ts). */
+const keysOf = (paths: readonly string[]) => new Set(paths.map((path) => `f:${path}`));
 
 /** What takes longer than this (footage to another disk) is said while it is done (ms). */
 const SLOW = 600;
@@ -94,7 +94,7 @@ export async function moveFolder(path: string, into: string, name: string, done?
 }
 
 /** A folder made, and these put in it. `within`: the folder it is made in, the library's top when none is said; `done` hears where it is. */
-export function newFolderFor(files: readonly OwnFile[], within: string = SAVED, done?: (path: string) => void): void {
+export function newFolderFor(files: readonly OwnFile[], within: string = spaceRoot(), done?: (path: string) => void): void {
   askCell.set({
     title: t('libraryPage.newFolder'), placeholder: t('libraryPage.folderName'), action: t(files.length ? 'libraryPage.makeAndMove' : 'libraryPage.make'),
     run: async (value) => {
@@ -152,77 +152,77 @@ export function renameFolder(path: string, done?: (from: string, to: string) => 
   askCell.set({ title: t('libraryPage.renameFolder'), value: nameIn(path), action: t('libraryPage.save'), run: (value) => nameFolder(path, value, done) });
 }
 
-/** Into the Library's bin from here, and out of it again as this is undone (studio/server library-bin.mjs). */
+/** Into the system's trash, and back where they were as this is undone (studio/server library-bin.mjs). */
 const BIN: Bin = {
   send: (paths) => savedActions.throwAway(paths),
-  back: async (ids) => {
-    const stay = leaveBin(ids);
-    const failed = await savedActions.putBack(ids).then((answer) => answer.failed.map((one) => one.id), () => ids);
-    stay(failed);
-    if (failed.length) throw new Error('bin');
-  },
+  back: async (ids) => { if ((await savedActions.putBack(ids)).failed.length) throw new Error('bin'); },
 };
-/** These are shown nowhere any more but in the bin, which keeps them for a month. */
-function out(paths: readonly string[], words: string): void {
-  const back = throwOut(paths, BIN, (failed) => {
-    if (!failed) return;
-    forget();
-    if (failed < paths.length) say(fillIn(t('libraryPage.trashedSome'), { n: paths.length - failed, failed }), { undo: back });
-    else sayError(t('libraryPage.trashFailed'));
-  });
-  const forget = say(words, { undo: back });
+/** Out of the library, and left where they are on the disk. */
+const LEFT: Bin = {
+  send: async (paths) => {
+    const left = new Set(await savedActions.leaveOut(paths));
+    return { thrown: [...left].map((path) => ({ id: path, path })), failed: paths.filter((path) => !left.has(path)).map((path) => ({ path })), at: performance.now() };
+  },
+  back: (paths) => savedActions.leaveOut(paths, false),
+};
+/** What the system's trash did not take, and why: one is said by its name. */
+function sayStayed(failed: Thrown['failed']): void {
+  const refusal = failed.length === 1 ? recycleRefusalOf(failed[0]!.recycle) : null;
+  sayError(refusal ? recycleRefusalWords(t, refusal) : t('libraryPage.trashFailed'));
 }
-/** One's own files into the bin. The words said in a recording go with it. */
-export function trashFiles(files: readonly OwnFile[]): void {
+/** These are shown nowhere any more. `into`: the system's trash, or left where they are. */
+function out(paths: readonly string[], words: string, into: Bin = BIN): void {
+  const back = throwOut(paths, into, (failed) => {
+    /* after a while the way back is the system's own */
+    if (into === BIN) setTimeout(() => forget(), UNDO_MS);
+    if (!failed.length) return;
+    forget();
+    if (failed.length < paths.length) forget = say(fillIn(t('libraryPage.trashedSome'), { n: paths.length - failed.length, failed: failed.length }), { undo: back });
+    else sayStayed(failed);
+  });
+  let forget = say(words, { undo: back });
+}
+/** What lies in a folder kept elsewhere is the person's own file on their own disk: whether it is only taken out of the library or thrown away as well is theirs to say (Leaving.tsx). */
+export interface Leaving { name: string; n: number; /** what is said to be done to them, when only the list is meant and when the files are */ leave: () => void; bin: () => void }
+export const leavingCell = cell<Leaving | null>(null);
+/** The folder kept elsewhere that something lies in, if it does. */
+const keptIn = (path: string): string | undefined => { const { links } = libraryWall(); return Object.keys(links).find((link) => path.startsWith(`${link}/`)); };
+/** One's own files into the system's trash; one that is only pointed at (a link to a file elsewhere) is taken out, and stays where it is. The words said in a recording go with it. `sure`: it was asked already. */
+export function trashFiles(files: readonly OwnFile[], sure = false): void {
   if (!files.length) return;
+  const away = sure ? [] : files.filter((file) => keptIn(file.path));
+  if (away.length) {
+    const own = files.filter((file) => !away.includes(file));
+    const paths = away.map((file) => file.path);
+    leavingCell.set({
+      name: nameIn(paths[0]!), n: away.length,
+      bin: () => trashFiles(files, true),
+      leave: () => {
+        trashFiles(own, true);
+        letGo(keysOf(paths));
+        out(paths, fillIn(t(paths.length > 1 ? 'libraryPage.leftMany' : 'libraryPage.left'), { n: paths.length, name: nameIn(paths[0]!) }), LEFT);
+      },
+    });
+    return;
+  }
   const paths = files.map((file) => file.path);
   letGo(keysOf(paths));
-  out(paths, fillIn(t(files.length > 1 ? 'libraryPage.trashedMany' : 'libraryPage.trashed'), { n: files.length, name: nameIn(files[0]!.path) }));
+  const said = files.every((file) => file.link) ? ['left', 'leftMany'] : ['trashed', 'trashedMany'];
+  out(paths, fillIn(t(`libraryPage.${said[Number(files.length > 1)]}`), { n: files.length, name: nameIn(files[0]!.path) }));
 }
 /** A folder with all that is in it; one only pointed at is let go of, and stays where it is kept. */
-export function trashFolder(path: string): void {
+export function trashFolder(path: string, sure = false): void {
   const { links, byPath } = libraryWall();
   const inside = [...byPath.values()].filter((file) => file.path.startsWith(`${path}/`));
+  if (!sure && keptIn(path)) {
+    leavingCell.set({ name: nameIn(path), n: 1, bin: () => trashFolder(path, true), leave: () => { letGo(keysOf(inside.map((file) => file.path))); out([path], fillIn(t('libraryPage.left'), { name: nameIn(path) }), LEFT); } });
+    return;
+  }
   letGo(keysOf(inside.map((file) => file.path)));
   out([path], fillIn(t(links[path] ? 'libraryPage.folderLetGo' : inside.length > 1 ? 'libraryPage.trashedFolder' : 'libraryPage.trashed'), { name: nameIn(path), n: inside.length }));
 }
 /** Something pointed at that is nowhere any more: no longer listed. */
 export const letLost = (one: { path: string; name: string }): void => out([one.path], fillIn(t('libraryPage.letLostSaid'), { name: one.name }));
-
-/* ── out of the bin again ── */
-
-const goneKeys = (gone: readonly Gone[]) => new Set(gone.map((one) => `g:${one.id}`));
-/** Each back where it was, or all of them `into` another folder. What can not go is still in the bin. */
-export async function putBack(gone: readonly Gone[], into?: { path: string; name: string }): Promise<void> {
-  if (!gone.length) return;
-  const ids = gone.map((one) => one.id);
-  const stay = leaveBin(ids);
-  letGo(goneKeys(gone));
-  const { back, failed } = await saying(t('libraryPage.puttingBack'), () => savedActions.putBack(ids, into?.path)).catch(() => ({ back: [], failed: ids.map((id) => ({ id })) }));
-  stay(failed.map((one) => one.id));
-  const [first] = back;
-  if (!first) { sayError(t('libraryPage.putBackFailed')); return; }
-  const { from, folder } = gone.find((one) => one.id === first.id)!;
-  const home = parentOf(first.path);
-  /* where it was can not be reached: it is said where it is */
-  const words = failed.length ? 'putBackSome' : into ? (back.length > 1 ? 'movedMany' : 'moved') : back.length > 1 ? 'putBackMany' : home === parentOf(from) ? 'putBackOne' : 'putBackIn';
-  say(fillIn(t(`libraryPage.${words}`), { name: into?.name ?? nameIn(first.path), n: back.length, failed: failed.length, folder: nameIn(home) }), {
-    undo: async () => { if ((await savedActions.throwAway(back.map((one) => one.path))).failed.length) throw new Error('bin'); },
-    also: { label: t('libraryPage.look'), run: () => { if (folder) showLibrarySpot({ kind: 'files', at: folderPlace(relOf(first.path)) }); else showInFolder(first.path); } },
-  });
-}
-
-/** Asked before anything is deleted for good (Bin.tsx). `all`: it is all there is in the bin. */
-export const deletingCell = cell<{ gone: readonly Gone[]; all: boolean } | null>(null);
-export const askToDelete = (gone: readonly Gone[], all = false): void => { if (gone.length) deletingCell.set({ gone, all }); };
-export async function deleteForGood({ gone, all }: { gone: readonly Gone[]; all: boolean }): Promise<void> {
-  const ids = gone.map((one) => one.id);
-  const stay = leaveBin(ids);
-  letGo(goneKeys(gone));
-  const { failed } = await saying(t('libraryPage.deleting'), () => savedActions.deleteForGood(ids)).catch(() => ({ failed: ids.map((id) => ({ id })) }));
-  stay(failed.map((one) => one.id));
-  if (failed.length) sayError(t('libraryPage.deleteFailed')); else say(t(all ? 'libraryPage.emptied' : 'libraryPage.deleted'));
-}
 
 /* ── bringing things in ── */
 
@@ -238,50 +238,76 @@ const whyNot = (error: string): string => {
   const [why] = WHY.find(([, words]) => words.test(error)) ?? []; return why ? t(`libraryPage.why_${why}`) : '';
 };
 
-/** What came in, with a way back, and what did not, with why when that is one and the same. `linked`: folders, which stay where they are. */
-function sayBrought(landed: readonly string[], missed: readonly NotIn[], linked: boolean): void {
+/** Where what came in is now: in the library, or still where it was, or copied from a card, which can then be taken out. */
+function saidOfCame(landed: readonly string[], came: readonly CameIn[]): string {
+  const words = { n: landed.length, name: nameIn(landed[0]!) };
+  const cards = [...new Set(came.flatMap(({ card }) => card ?? []))];
+  if (cards.length === 1 && came.every(({ card }) => card)) return fillIn(t('libraryPage.fromCard'), { ...words, card: cards[0]! });
+  const stay = came.flatMap(({ stays }) => stays ?? []);
+  if (!stay.length) return fillIn(t(landed.length > 1 ? 'libraryPage.joinedMany' : 'libraryPage.joined'), words);
+  const disks = [...new Set(stay.map(diskOf))];
+  if (stay.length < landed.length) return fillIn(t('libraryPage.joinedStay'), { ...words, stay: stay.length });
+  if (landed.length > 1) return fillIn(t('libraryPage.joinedFolders'), words);
+  return fillIn(t(disks[0] ? 'libraryPage.joinedOn' : 'libraryPage.joinedFolder'), { ...words, disk: disks[0] ?? '' });
+}
+/** What came in, with a way back, and what did not, with why when that is one and the same. `there`: what of it was in the library before, and stays. */
+function sayBrought(landed: readonly string[], missed: readonly NotIn[], came: readonly CameIn[], there: ReadonlySet<string>): void {
   const whys = [...new Set(missed.map((one) => whyNot(one.error)))];
   const because = (what: string) => (whys.length === 1 && whys[0] ? fillIn(t('libraryPage.because'), { what, why: whys[0] }) : what);
   if (!landed.length) {
     if (missed.length) sayError(because(fillIn(t(missed.length > 1 ? 'libraryPage.joinFailedMany' : 'libraryPage.joinFailed'), { n: missed.length, name: nameIn(missed[0]!.name) })));
     return;
   }
-  const words = missed.length ? 'joinedSome' : landed.length > 1 ? 'joinedMany' : linked ? 'joinedFolder' : 'joined';
-  say(because(fillIn(t(`libraryPage.${words}`), { n: landed.length, failed: missed.length, name: nameIn(landed[0]!) })), {
+  const fresh = [...new Set(landed)].filter((path) => !there.has(path));
+  say(missed.length ? because(fillIn(t('libraryPage.joinedSome'), { n: landed.length, failed: missed.length })) : saidOfCame(landed, came), {
     /* what was only pointed at is let go of; what was kept goes to the system's trash */
-    undo: async () => { for (const path of landed) if (await savedActions.unmake(path) !== 'ok') throw new Error('remove'); },
+    ...(fresh.length ? { undo: async () => { for (const path of fresh) if (await savedActions.unmake(path) !== 'ok') throw new Error('remove'); } } : {}),
   });
 }
 
 /**
  * Folders, which stay where they are and are pointed at, and files, which are kept in the library (that takes no room
- * where the disk allows). Each comes for itself: one that can not does not keep the rest out. Answers where the files are.
+ * where the disk allows) or stay as well, as the person has it in Settings; what is on a camera's card is copied, and
+ * how far that is is said meanwhile. Each comes for itself: one that can not does not keep the rest out. Answers where
+ * the files are.
  */
-async function bringIn(folders: { paths: readonly string[]; into: string }, files: { names: readonly string[]; bring: (miss: (one: NotIn) => void) => Promise<string[]> }): Promise<{ linked: readonly string[]; kept: readonly string[] }> {
+async function bringIn(folders: { paths: readonly string[]; into: string }, files: { names: readonly string[]; bring: (told: Bringing) => Promise<string[]> }): Promise<{ linked: readonly string[]; kept: readonly string[] }> {
   const missed: NotIn[] = [];
+  const came: CameIn[] = [];
   const miss = (one: NotIn) => { missed.push(one); };
+  const there = new Set<string>();
+  const had = (path: string) => { there.add(path); };
   /* none of them came: the library is not there, or Studio itself did not answer */
   const none = (names: readonly string[]) => (error: unknown) => { for (const name of names) miss({ name, error: error instanceof Error ? error.message : '' }); return [] as string[]; };
+  let hush = () => {};
+  const told: Bringing = { failed: miss, there: had, came: (all) => { came.push(...all); }, card: (done, all) => { hush = say(fillIn(t('libraryPage.cardComing'), { done, all }), { busy: true }); } };
   const { linked, kept } = await saying(t('libraryPage.adding'), async () => ({
-    linked: folders.paths.length ? await savedActions.bring([...folders.paths], folders.into, 'link', miss).catch(none(folders.paths.map(nameIn))) : [],
-    kept: files.names.length ? await files.bring(miss).catch(none(files.names)) : [],
+    linked: folders.paths.length ? await savedActions.bring([...folders.paths], folders.into, 'link', told).catch(none(folders.paths.map(nameIn))) : [],
+    kept: files.names.length ? await files.bring(told).catch(none(files.names)) : [],
   }));
+  hush();
   arrived([...linked, ...kept]);
-  sayBrought([...linked, ...kept], missed, linked.length > 0);
+  sayBrought([...linked, ...kept], missed, came, there);
   if (linked.length || kept.length) firstTime.did('put');
   return { linked, kept };
 }
+/** What is in a pack of one's own is given to others with it, so it is kept there whatever the person has chosen for files. */
+const keepAs = (into: string) => (inOwnPacks(`${into}/`) ? 'auto' as const : 'own' as const);
 /** Files of this computer, or a folder pointed at where it is kept, chosen in the system's dialog. Answers where they are. */
 export async function chooseFiles(folder: boolean, into: string): Promise<readonly string[]> {
+  const root = spaceRoot();
   const paths = await pickFromComputer(t(folder ? 'libraryPage.pickFolder' : 'libraryPage.pickFiles'), folder).catch(() => []);
   if (paths === 'no-dialog') { sayError(t('media.noDialog')); return []; }
-  const { linked, kept } = folder ? await bringIn({ paths, into: SAVED }, { names: [], bring: async () => [] })
-    : await bringIn({ paths: [], into: SAVED }, { names: paths.map(nameIn), bring: (miss) => savedActions.bring(paths, into, 'auto', miss) });
+  const { linked, kept } = folder ? await bringIn({ paths, into: root }, { names: [], bring: async () => [] })
+    : await bringIn({ paths: [], into: root }, { names: paths.map(nameIn), bring: (told) => savedActions.bring(paths, into, keepAs(into), told) });
   return [...linked, ...kept];
 }
+/** Files of this computer, by where they are, kept in a folder of the library. Answers where they are now. */
+export const bringFiles = async (paths: readonly string[], into: string): Promise<readonly string[]> =>
+  (await bringIn({ paths: [], into: spaceRoot() }, { names: paths.map(nameIn), bring: (told) => savedActions.bring([...paths], into, keepAs(into), told) })).kept;
 /** What was dropped on the page: folders pointed at, files kept. Answers where the files are. */
 export async function dropIn(files: File[], folders: File[], into: string): Promise<readonly string[]> {
   const paths = folders.map((folder) => studioHost?.folders?.pathOf(folder) ?? '').filter(Boolean);
-  return (await bringIn({ paths, into: into === LIKED ? LIKED : SAVED }, { names: files.map((file) => file.name), bring: (miss) => importIntoSaved(files, into, () => {}, '', 'auto', miss) })).kept;
+  return (await bringIn({ paths, into: spaceRoot() }, { names: files.map((file) => file.name), bring: (told) => importIntoSaved(files, into, () => {}, '', keepAs(into), told) })).kept;
 }
 export { parentOf, nameIn };

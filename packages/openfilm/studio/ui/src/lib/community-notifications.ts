@@ -2,7 +2,7 @@
  * What the person is told about, in two kinds:
  *
  *   · activity: people and their own work in the Community. Someone followed them, commented on what they shared,
- *     answered their comment, liked what they shared; OpenFilm featured it, or them among the makers (told by the
+ *     answered their comment, liked what they shared; OpenFilm featured it, or them among the makers, or an activity they won (told by the
  *     Community, through Studio: community-share.mjs); and what became of what they shared, listed or not (read from
  *     their submissions here: a review whose outcome they have not seen yet).
  *   · updates: OpenFilm's own. Its news (the Community's, as the home page's banner has it) and a new version of the app
@@ -29,13 +29,15 @@ import { communityLive, onCommunityChange, onCommunityLive } from './community-l
 
 export interface CommunityNotification {
   id: string;
-  kind: 'follow' | 'comment' | 'reply' | 'like' | 'featured';
+  kind: 'follow' | 'comment' | 'reply' | 'like' | 'featured' | 'award';
   createdAt: string;
   read: boolean;
   /** who did it (a feature: OpenFilm, `openfilm`) */
   actor: { name: string; displayName: string; avatar: string | null };
   entry?: { id: string; title: string; hosted: boolean };
   comment?: { id: string; excerpt: string };
+  /** a prize won in an activity: its credits are in the account */
+  award?: { activity: string; title: Record<string, string>; credits: number };
 }
 /** A review of something the person shared, its outcome told once. */
 export interface ReviewNotice { id: string; kind: 'review'; createdAt: string; read: boolean; state: 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawn'; title: string; note?: string;

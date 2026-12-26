@@ -35,6 +35,7 @@
 import * as React from 'react';
 import { BookOpen, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Eye, FolderOpen, Loader2, Maximize2, PenLine, Undo2, X } from 'lucide-react';
 import { api, projectEvents } from '@/api';
+import { openActivity, useActivities } from '@/lib/activities';
 import { onProjectCoverChange } from '@/lib/projects-page';
 import { useLanguage, useT } from '@/i18n';
 import { usePart } from '@/studio/parts';
@@ -101,6 +102,9 @@ function readDraft(key: string): Partial<FilmDraft> | null {
 }
 function keepDraft(key: string, draft: FilmDraft) { try { localStorage.setItem(draftAt(key), JSON.stringify(draft)); } catch { /* storage full or off: not kept */ } }
 function clearDraft(key: string) { try { localStorage.removeItem(draftAt(key)); } catch { /* off */ } }
+
+/** With the tag of the activity it is published for, first of its tags. */
+const taggedFor = (draft: FilmDraft, entry: string | null): FilmDraft => (!entry || draft.tags.split(/[,，、#\s]+/).includes(entry) ? draft : { ...draft, tags: `${entry} ${draft.tags}`.trim() });
 
 /** How wide the project's cover is drawn to be seen large (FilmCoverPicker): as a film 1920 wide is drawn at that
  * width, its own size (the card's is drawn as at 480). */
@@ -222,11 +226,13 @@ function TagField({ tags, onChange, placeholder, hint }: { tags: string[]; onCha
   );
 }
 
-export function FilmPublishPage({ projectId, editing = null, suggested = null, onPick, onProject }: {
+export function FilmPublishPage({ projectId, editing = null, suggested = null, entry = null, onPick, onProject }: {
   /** the project it is made from; null: a film edited whose video stays as the Community plays it */
   projectId: string | null;
   /** the film edited (作品管理's 编辑), whatever the project was shared as */
   editing?: { owner: string; name: string } | null;
+  /** the tag of the activity it is published for: on it already */
+  entry?: string | null;
   /** the project here the film edited was shared from, offered beside its video */
   suggested?: { id: string; name: string } | null;
   /** a project to be picked to replace its video (its picker opened) */
@@ -290,7 +296,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const [start] = React.useState(() => readDraft(draftKey) ?? (editing && projectId ? readDraft(projectId) : null));
   const [d, setD] = React.useState<FilmDraft>(() => {
     const { kind: _kind, ...rest } = (start ?? {}) as Partial<FilmDraft> & { kind?: string };
-    return { ...BLANK, ...rest };
+    return taggedFor({ ...BLANK, ...rest }, entry);
   });
   /* written in here (or kept so): only then is it kept as a draft, and a film shared before no longer starts afresh */
   const [touched, setTouched] = React.useState(Boolean(start));
@@ -311,6 +317,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const videoOnly = playbackOnly || (keeps && listing?.videoOnly === true);
   /* the person's works: how the film stands (a change in review is taken back before another is sent), the names their films have */
   const mine = useMyWorks();
+  /* shared for an activity that asks for its post elsewhere as well: the way back, to hand both in */
+  const handOn = useActivities()?.find((one) => one.running && one.join?.by === 'post' && one.tag === entry);
   const works = mine.read && mine.read !== 'failed' ? mine.read.works : null;
   const work = of ? works?.find((w) => w.key === `films/${of.owner}/${of.name}`) : undefined;
   const inReview = Boolean(work && (work.state === 'reviewing' || work.pending === 'reviewing'));
@@ -324,7 +332,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
     const sent = readSent(of.owner, of.name);
     const pending = Boolean(work && (['reviewing', 'changes', 'uploading', 'interrupted'].includes(work.state) || work.pending === 'reviewing' || work.pending === 'changes' || work.pending === 'interrupted'));
     const from = (pending && sent) || (listing ? listedDraft(listing, film?.chapters ?? (projectId ? [] : listing.segments ?? [])) : null) || sent;
-    if (from) setD((now) => blanksFilled(now, from));
+    if (from) setD((now) => taggedFor(blanksFilled(entry ? { ...now, tags: start?.tags ?? '' } : now, from), entry));
     setSeeded(true);
   }, [seeded, film, filmError, ofKey, films, mine.read, work, you.who]); // eslint-disable-line react-hooks/exhaustive-deps
   /* a film of its own: titled as its project until the person writes one */
@@ -355,8 +363,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
 
   /* its chapters being changed, in their window (library/FilmChapters) */
   const [chaptersOpen, setChaptersOpen] = React.useState(false);
-  /* 更多, folded until opened */
-  const [moreOpen, setMoreOpen] = React.useState(false);
+  /* 更多, folded until opened; come to for an activity, its tag is in it and is seen */
+  const [moreOpen, setMoreOpen] = React.useState(Boolean(entry));
   const [preview, setPreview] = React.useState(false);
   const [agreed, setAgreed] = React.useState(false);
   const changeMode = (only: boolean) => {
@@ -623,6 +631,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
       <div className={page.page} data-community-scroll="">
         <div className={styles.reviewPage}>
           <h1>{sent?.title ?? shownFilm.title}</h1>
+          {handOn ? <button type="button" className={styles.handOn} onClick={() => openActivity(handOn.id)} data-publish-hand-on="">{t('activity.handOn')}</button> : null}
           {sent?.state === 'reviewing' && film ? (
             <FilmReview film={film} submission={sent.id} at={sent.createdAt} title={sent.title}>
               <button type="button" onClick={() => showPluginsLine('studio', 'guide:film')}><BookOpen size={14} aria-hidden />{t('filmPublish.guide')}</button>

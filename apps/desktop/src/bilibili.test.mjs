@@ -179,11 +179,15 @@ test('a shared UUID never shares windows, stop requests or clear actions across 
   const [click] = await ready;
   const [manager] = f.state.windows;
   assert.equal(manager.url, douyin.managementUrl);
-  assert.equal((await f.run('login', bilibili)).status, 'opened');
+  assert.equal((await f.run('login', bilibili)).status, 'changed');
+  const opened = once(f.state, 'action');
+  const adding = f.run('connect', bilibili);
+  await opened;
   const second = f.state.windows[1];
   assert.equal(second.platform, 'bilibili');
   assert.equal(manager.platform, 'douyin');
   await f.run('stop', bilibili);
+  assert.equal((await adding).status, 'cancelled');
   await f.run('clear', bilibili);
   assert.equal(second.isOpen(), false);
   assert.equal(manager.isOpen(), true);
@@ -1239,4 +1243,163 @@ test('a new batch never replaces an earlier editor until submission was recorded
   assert.equal(await attempt(), 'partial');
   assert.equal(f.state.force, true);
   assert.equal(f.state.calls.length, 2);
+});
+
+test('account setup waits for its own trusted confirmation, never infers profile data from an open window', async t => {
+  const f = await fixture(t);
+  const a = { accountId: randomUUID() };
+  const ready = once(f.state, 'action');
+  const pending = f.run('connect', a);
+  const [finish] = await ready;
+  assert.equal(f.state.title, 'Finish adding');
+  assert.equal(f.state.url, 'https://member.bilibili.com/');
+  assert.equal((await f.run('focus', a)).status, 'opened');
+  assert.equal((await f.run('connect', a)).status, 'busy');
+  assert.equal((await f.run('clear', a)).status, 'busy');
+  assert.equal((await f.run('stop', a, f.otherStudio)).status, 'cancelled');
+  assert.equal((await f.run('stop', { ...a, requestId: randomUUID() })).status, 'cancelled');
+  await finish();
+  assert.deepEqual(await pending, { status: 'connected' });
+  assert.ok(f.state.windows.every(w => !w.isOpen()));
+  assert.deepEqual(f.state.calls, []);
+  assert.deepEqual(f.state.listCalls, []);
+  assert.equal(f.sender.listenerCount('destroyed'), 0);
+  assert.equal((await f.run('connect', { requestId: null })).status, 'unavailable');
+  assert.equal((await f.run('connect', { platform: 'youtube', accountId: 'youtube' })).status, 'unavailable');
+});
+
+test('account setup cancels on close, scoped stop, Studio navigation, or owner change', async t => {
+  const f = await fixture(t);
+  for (const cancel of [() => f.close(), () => f.run('stop'), () => f.sender.emit('did-navigate'), () => f.run('leave')]) {
+    const ready = once(f.state, 'action');
+    const pending = f.run('connect');
+    const [finish] = await ready;
+    await cancel();
+    await finish();
+    assert.equal((await pending).status, 'cancelled');
+    assert.equal(f.state.windows.at(-1).isOpen(), false);
+    assert.equal(f.sender.listenerCount('did-navigate'), 0);
+  }
+});
+
+test('account setup cannot confirm a login page or replace an existing window', async t => {
+  const f = await fixture(t);
+  await f.run('login');
+  assert.equal((await f.run('connect')).status, 'busy');
+  assert.equal(f.state.windows.length, 1);
+  f.close();
+  f.state.redirect = 'https://passport.bilibili.com/login?code=private';
+  const ready = once(f.state, 'action');
+  const pending = f.run('connect');
+  const [finish] = await ready;
+  const retry = once(f.state, 'action');
+  await finish();
+  const [stale] = await retry;
+  assert.match(f.state.text, /Sign in/);
+  const returned = once(f.state, 'action');
+  f.state.visit('https://member.bilibili.com/platform/home');
+  const [complete] = await returned;
+  await stale();
+  await complete();
+  assert.deepEqual(await pending, { status: 'connected' });
+});
+
+test('account setup uses only the registered destination and a fresh account partition for every supported embedded platform', async t => {
+  const f = await fixture(t);
+  const sites = { bilibili: { homeUrl: 'https://member.bilibili.com/' }, douyin, xiaohongshu, ...profiles };
+  for (const [platform, { homeUrl }] of Object.entries(sites)) {
+    if (platform === 'youtube') continue;
+    const accountId = randomUUID();
+    const ready = once(f.state, 'action');
+    const pending = f.run('connect', { platform, accountId, requestId: randomUUID(), url: 'https://example.org/' });
+    let [finish] = await ready;
+    const opened = f.state.windows.at(-1);
+    assert.equal(opened.accountId, accountId);
+    assert.equal(opened.platform, platform);
+    assert.equal(f.state.url, homeUrl);
+    if (platform === 'douyin') {
+      const afterLogin = once(f.state, 'action');
+      f.state.visit(homeUrl + 'creator-micro/home');
+      [finish] = await afterLogin;
+    }
+    await finish();
+    assert.deepEqual(await pending, { status: 'connected' });
+    assert.equal(opened.isOpen(), false);
+  }
+});
+
+async function savedAlias(t, submitted = false) {
+  const f = await fixture(t, submitted);
+  const account = { id: randomUUID(), platform: 'bilibili', label: 'Studio One' };
+  const route = { accountId: account.id, revision: 2 };
+  assert.ok(await f.accounts([account], 0));
+  assert.ok(await f.save({ ...f.draft, revision: 2, targets: [{ ...f.draft.targets[0], account }] }, 1));
+  return { f, account, route };
+}
+
+test('old drafts and stale Studio tabs cannot reopen a removed partition or use a new account with the same label', async t => {
+  for (const submitted of [false, true]) {
+    const { f, account, route } = await savedAlias(t, submitted);
+    assert.equal((await f.run('login', route)).status, 'opened');
+    assert.equal((await f.run('clear', route)).status, 'cleared');
+    assert.ok(await f.accounts([{ ...account, id: randomUUID() }], 1));
+    assert.equal((await f.run('login', route)).status, 'changed');
+    assert.equal((await f.run(submitted ? 'report' : 'prepare', route)).status, 'changed');
+    assert.equal((await f.run('clear', route)).status, 'cleared');
+    assert.ok(f.state.windows.every(w => !w.isOpen()));
+    assert.deepEqual((await f.record()).targets[0].account, account);
+    assert.deepEqual(f.state.calls, []);
+  }
+});
+
+test('single prepare uses the current directory label and checks the account again before attaching', async t => {
+  const { f, account, route } = await savedAlias(t);
+  await f.accounts([{ ...account, label: 'Current' }], 1);
+  const { pending, click } = await f.start(route);
+  assert.match(f.state.text, /Current/);
+  f.state.onReserved = () => f.accounts([], 2);
+  await click();
+  assert.equal((await pending).status, 'partial');
+  assert.equal((await f.record()).targets[0].status, 'checking');
+  assert.equal((await f.run('review', route)).status, 'changed');
+  assert.deepEqual(f.state.calls, []);
+});
+
+test('removing a saved account while its confirmation is shown cancels file and report access', async t => {
+  for (const submitted of [false, true]) {
+    const { f, route } = await savedAlias(t, submitted);
+    const { pending, click } = await f.start(route);
+    await f.accounts([], 1);
+    await click();
+    assert.equal((await pending).status, 'changed');
+    assert.equal((await f.record()).revision, 2);
+    assert.deepEqual(f.state.calls, []);
+  }
+});
+
+test('a saved local profile update requires a fresh explicit page selection before it can be confirmed', async t => {
+  const { f, account, route } = await savedAlias(t);
+  const args = { ...route, update: true };
+  const ready = once(f.state, 'action');
+  const pending = f.run('connect', args);
+  const [choose] = await ready;
+  assert.equal(f.state.title, 'Pick photo and name');
+  f.page.getZoomFactor = () => 1;
+  f.page.executeJavaScriptInIsolatedWorld = async () => ({ name: '小河' });
+  await choose();
+  assert.equal(f.state.title, 'Cancel selection');
+  const picked = once(f.state, 'action');
+  f.page.emit('before-mouse-event', { preventDefault() {} }, { button: 'left', type: 'mouseUp', x: 8, y: 10 });
+  const [save] = await picked;
+  assert.equal(f.state.title, 'Save profile');
+  assert.equal(f.state.text, '小河');
+  await save();
+  assert.deepEqual(await pending, { status: 'connected', profile: { name: '小河' } });
+  assert.equal(f.state.windows[0].accountId, account.id);
+  assert.equal(f.state.windows[0].page.listenerCount('before-mouse-event'), 0);
+  await f.accounts([{ ...account, profile: { subject: 'authorized' } }], 1);
+  assert.equal((await f.run('connect', args)).status, 'changed');
+  await f.accounts([], 2);
+  assert.equal((await f.run('connect', args)).status, 'changed');
+  assert.ok(f.state.windows.every(w => !w.isOpen()));
 });

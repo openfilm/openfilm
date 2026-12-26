@@ -6,7 +6,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, Flag, Heart, Loader2, MessageCircle, Upload, UserPlus, X, type LucideIcon } from 'lucide-react';
+import { Bookmark, Flag, Heart, Loader2, MessageCircle, Trophy, Upload, UserPlus, X, type LucideIcon } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useProviders } from '@/lib/providers';
 import { currentAccount } from '@/lib/community-profiles';
@@ -17,7 +17,7 @@ import styles from './SignInDialog.module.css';
 /* until lib/providers tells which account is in use, the one kept from before */
 keptAccount(currentAccount());
 
-const MARKS: Record<SignInReason, LucideIcon> = { publish: Upload, like: Heart, save: Bookmark, comment: MessageCircle, follow: UserPlus, report: Flag };
+const MARKS: Record<SignInReason, LucideIcon> = { publish: Upload, like: Heart, save: Bookmark, comment: MessageCircle, follow: UserPlus, report: Flag, join: Trophy };
 /* asked while signed in already (this window had not heard yet): carried on with nothing shown, unless it takes this long */
 const QUIET_MS = 450;
 

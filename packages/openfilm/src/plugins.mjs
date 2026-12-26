@@ -55,7 +55,7 @@ import { pluginsDir } from './plugins-dir.mjs';
 import { setSharedPref, sharedPref } from './locations.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 import { readManifest, readMcpServers } from './plugin-manifest.mjs';
-import { NAME, namesOf } from './plugin-rules.mjs';
+import { NAME, namesOf, UID } from './plugin-rules.mjs';
 import { actionsOf } from './actions.mjs';
 import { serviceOf } from './service-manifest.mjs';
 import { localOf } from './local-connector.mjs';
@@ -73,7 +73,7 @@ export const pluginSkillDir = (id, skill, dir = pluginsDir()) => join(dir, id, '
 const WORKBENCH = NAME;
 
 /**
- * @typedef {{ start?: true, view?: string, kept?: true, web?: true, fixedLayout?: true, history?: true }} Placing
+ * @typedef {{ start?: true, view?: string, kept?: true, web?: true, fixedLayout?: true, history?: true, home?: true }} Placing
  *   where Studio's page has a workbench, as its manifest says (each optional; without any, it is laid out among the
  *   page's panels in its blocks once it is first shown, or takes the panes' place whole without blocks): `start`, a
  *   project opens on it when none was chosen there (the first on that says so, in the person's order; else the first
@@ -85,7 +85,8 @@ const WORKBENCH = NAME;
  *   arrangement places the box); `web`, Studio in a browser offers it too (without it, only the desktop app does);
  *   `fixedLayout`, its panels stay where it declares them, never rearranged by hand (its layout menu offers them as
  *   declared, the vertical films' shapes and the saved layouts; the canvas says so, Cut no longer does); `history`, the top bar has the
- *   project's Version history while it is shown (the editor whose work the versions keep)
+ *   project's Version history while it is shown (the editor whose work the versions keep); `home`, the app's home offers
+ *   a project started on it, beside starting with words (the canvas)
  */
 
 /**
@@ -111,6 +112,7 @@ export function placingOf(raw) {
   if (raw.web === true) out.web = true;
   if (raw.fixedLayout === true) out.fixedLayout = true;
   if (raw.history === true) out.history = true;
+  if (raw.home === true) out.home = true;
   return out;
 }
 
@@ -129,12 +131,13 @@ export function placingOf(raw) {
  *   `commandLine`: a connector with no server the app can sign in to works through the company's own command line on this
  *   computer, which its skill teaches; this is that program's name (read for OpenFilm's own only);
  *   `workbench`: the way of working it shows; `chat`: that one is what the app's Chat shows of
- *   a project in place of Studio's editors, so it is in no list of them and nobody turns it on or off (read for
+ *   a project, whether Studio offers it among its editors or not: its switch is Studio's alone (read for
  *   OpenFilm's own only); `blocks`: the blocks its workbench is laid out in
  *   (src/plugin-blocks.mjs); `tab`: the library's tab it shows; `opens`: the files its workbench shows, as patterns of
  *   paths in a project; `skills`: its own skills (by name), each a folder of its `skills/`; `requires`: the skills it
  *   builds on (by name); `on`: whether it is on until the person says; `formerly`: the ids it had before (its manifest's
- *   `formerly`), read as its own where one was kept (the person's order of the workbenches, a shared film's parts)
+ *   `formerly`), read as its own where one was kept (the person's order of the workbenches, a shared film's parts); the
+ *   uid of one from the Community (`owner/name`) too: OpenFilm's own took its place (`tookPlaceOf`)
  * @typedef {string | { say: string, does?: string }} Example
  *   what a person could say to use it, and what the agent then does (its page shows them as a conversation)
  * @typedef {{ highlights?: Record<string, { icon: string, title: string, text: string }[]>, keys?: (string | { keys: string[], label: Record<string, string> })[], video?: { src: string, poster?: string }, pictures?: string[] }} Showcase
@@ -417,7 +420,7 @@ function readPlugin(dir, id) {
     if ('service' in read) plugin.service = read.service;
   }
   if (profile) plugin.profile = profile;
-  const formerly = Array.isArray(raw.formerly) ? [...new Set(raw.formerly.filter((/** @type {unknown} */ w) => typeof w === 'string' && NAME.test(w) && w !== id))].slice(0, 8) : [];
+  const formerly = Array.isArray(raw.formerly) ? [...new Set(raw.formerly.filter((/** @type {unknown} */ w) => typeof w === 'string' && (NAME.test(w) || UID.test(w)) && w !== id))].slice(0, 8) : [];
   if (formerly.length) plugin.formerly = formerly;
   if (typeof raw.workbench === 'string' && WORKBENCH.test(raw.workbench)) plugin.workbench = raw.workbench;
   const blocks = plugin.workbench && !soon ? readBlocks(raw.blocks) : undefined;
@@ -427,7 +430,7 @@ function readPlugin(dir, id) {
   const opens = plugin.workbench && !soon ? opensOf(raw.opens) : [];
   if (opens.length) plugin.opens = opens;
   if (plugin.workbench && !soon) Object.assign(plugin, placingOf(raw));
-  if (plugin.workbench && !soon && raw.chat === true) { plugin.chat = true; plugin.on = false; }
+  if (plugin.workbench && !soon && raw.chat === true) plugin.chat = true;
   const extend = soon ? [] : extendsOf(raw);
   if (extend.length) plugin.extends = extend;
   const servers = soon ? null : readMcpServers(join(dir, id), { here: true });
@@ -461,7 +464,7 @@ function readPlugin(dir, id) {
   if (raw.library === true && !soon) {
     plugin.library = true;
     delete plugin.workbench; delete plugin.chat; delete plugin.blocks; delete plugin.tab; delete plugin.opens;
-    delete plugin.start; delete plugin.view; delete plugin.kept; delete plugin.web; delete plugin.fixedLayout; delete plugin.history;
+    delete plugin.start; delete plugin.view; delete plugin.kept; delete plugin.web; delete plugin.fixedLayout; delete plugin.history; delete plugin.home;
     plugin.on = false;
   }
   return plugin;
@@ -480,8 +483,15 @@ export function readPlugins(dir = pluginsDir()) {
 export const PLUGINS = readPlugins();
 
 const known = (/** @type {string} */ id) => PLUGINS.find((p) => p.id === id);
-/** One the person turns on and off: it is made, and neither a library (on while a plugin needs it) nor Chat's own. */
-const chosenBy = (/** @type {Plugin} */ p) => !p.soon && !p.library && !p.chat;
+/** One the person turns on and off: it is made, and no library (on while a plugin needs it). */
+const chosenBy = (/** @type {Plugin} */ p) => !p.soon && !p.library;
+
+/**
+ * Whether a plugin from the Community is one OpenFilm brings itself now (its manifest's `formerly`): a copy installed
+ * before is in no list any more, nor offered there, so there are never two of it.
+ * @param {string} uid
+ */
+export const tookPlaceOf = (uid) => PLUGINS.some((p) => p.formerly?.includes(uid));
 
 /** What the person chose, by id (only plugins they can turn, only true or false). @param {string} [home] @returns {Record<string, boolean>} */
 function chosen(home) {
@@ -506,9 +516,7 @@ export function pluginStates(home) {
     installed: chosenBy(p) && (p.on || said[p.id] !== undefined), builtIn: chosenBy(p) && p.on }));
   /* a library is on while a plugin on requires it, as a package is there while one needs it, and comes with OpenFilm */
   const needed = librariesNeeded(states.filter((p) => p.on));
-  /* Chat's own comes with OpenFilm and is on while the libraries it builds on are: it needs them, and turns none on */
-  return states.map((p) => (p.library ? { ...p, on: needed.has(p.id), installed: true, builtIn: true }
-    : p.chat ? { ...p, on: p.requires.every((id) => needed.has(id)), installed: true, builtIn: true } : p));
+  return states.map((p) => (p.library ? { ...p, on: needed.has(p.id), installed: true, builtIn: true } : p));
 }
 
 /**
@@ -541,7 +549,6 @@ export function setPluginOn(id, on, home) {
   if (!state) throw new Error(`There is no plugin "${id}".`);
   if (state.soon) throw new Error(`The ${id} plugin is not made yet.`);
   if (state.library) throw new Error(`The ${id} plugin is a library: it is on while a plugin that needs it is.`);
-  if (state.chat) throw new Error(`The ${id} plugin is what Chat shows of a project: it is never turned on or off.`);
   setSharedPref('plugins', { ...chosen(home), [id]: on }, home);
 }
 
@@ -554,7 +561,6 @@ export function removePlugin(id, home) {
   const state = pluginStates(home).find((p) => p.id === id);
   if (!state) throw new Error(`There is no plugin "${id}".`);
   if (state.library) throw new Error(`The ${id} plugin is a library: it goes when nothing needs it.`);
-  if (state.chat) throw new Error(`The ${id} plugin is what Chat shows of a project: it comes with OpenFilm.`);
   if (state.builtIn) throw new Error(`The ${id} plugin comes with OpenFilm: turn it off instead.`);
   const { [id]: _gone, ...rest } = chosen(home);
   setSharedPref('plugins', rest, home);
@@ -586,7 +592,7 @@ export function setWorkbenchOrder(ids, home) {
  * manifests' order, which is Cut (River, 2026-12-10: "make the first default plugin Cut again instead of none"). Read
  * from the manifests, as the kernel names no workbench (scripts/plugin-boundary.mjs).
  */
-export const WORKBENCH_START = PLUGINS.find((p) => p.workbench && !p.chat)?.workbench ?? null;
+export const WORKBENCH_START = PLUGINS.find((p) => p.workbench)?.workbench ?? null;
 
 /**
  * The editor to open when a project has no remembered choice: the one the person picked, null when they picked none
@@ -595,7 +601,9 @@ export const WORKBENCH_START = PLUGINS.find((p) => p.workbench && !p.chat)?.work
 export function workbenchStart(home) {
   const name = sharedPref('workbenchStart', home);
   if (name === undefined) return WORKBENCH_START;
-  return workbenchId(name) ? name : null;
+  if (!workbenchId(name)) return null;
+  /* one picked under an id its plugin had before is that plugin's */
+  return PLUGINS.find((p) => p.formerly?.includes(name))?.workbench ?? name;
 }
 
 /** @param {unknown} name @param {string} [home] */
@@ -616,8 +624,8 @@ export const inPersonsOrder = (list, order) => {
 /** The plugin one of OpenFilm's own skills goes with (its id), or undefined. @param {string} skill its name */
 export const pluginOfSkill = (skill) => PLUGINS.find((p) => p.skills.includes(skill))?.id;
 
-/** Studio's workbenches on, in the person's order (Chat's own is none of them). @param {string} [home] */
-export const workbenchesOn = (home) => inPersonsOrder(pluginStates(home), workbenchOrder(home)).flatMap((p) => (p.workbench && p.on && !p.chat ? [p.workbench] : []));
+/** Studio's workbenches on, in the person's order. @param {string} [home] */
+export const workbenchesOn = (home) => inPersonsOrder(pluginStates(home), workbenchOrder(home)).flatMap((p) => (p.workbench && p.on ? [p.workbench] : []));
 
 /**
  * The MCP servers of the connectors on, for an agent's session: each by its name (a second of a name, by its plugin's

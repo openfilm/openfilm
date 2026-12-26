@@ -120,8 +120,9 @@ body {
   overscroll-behavior: none;
 }
 
+/* selected words: a quiet grey, the same as a quoted passage whose box is open (shell.css) */
 ::selection {
-  background: var(--accent-soft);
+  background: var(--text-marked);
 }
 
 /* Thin scrollbars */
@@ -678,17 +679,29 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
   pointer-events: none;
 }
 
-/* the Library beside the film: a place, so it is named; open, its mark is lit */
-.openfilm-library-tool {
-  gap: 6px;
-  width: auto;
-  padding: 0 9px 0 8px;
-  font-size: 12.5px;
-  line-height: 20px;
-}
-
 .openfilm-library-tool[aria-pressed='true'] > svg {
   color: var(--accent);
+}
+
+/* the way back to the conversation, over the assets that lie on it: it stands on their ground, and stays readable over what goes by */
+.openfilm-chat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 13px 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .16);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.openfilm-chat-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 /* Entrance for chips: a small pop. */
@@ -1423,542 +1436,200 @@ body.tl-pinning, body.tl-pinning * { cursor: crosshair !important; }
 /* the desktop chat page: the column fills the view */
 #root { height: 100%; }
 
-/* ── Selection quote & comment (ChatSelectionQuote + sent bubbles) ── */
-.sent-quote {
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg-raised) 78%, transparent);
-  border-left: 2px solid var(--accent);
-  padding: 6px 8px;
-  cursor: pointer;
-  transition: background-color 120ms;
-}
-.sent-quote:hover {
-  background: var(--bg-raised);
-}
-.sent-quote-head {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10.5px;
-  color: var(--accent);
-  font-weight: 500;
-  margin-bottom: 2px;
-}
-.sent-quote-head .loc {
-  margin-left: auto;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  font: inherit;
-  font-weight: 400;
-  color: var(--text-faint);
-  cursor: pointer;
-}
-.sent-quote-head .loc:hover {
-  color: var(--accent);
-}
-.sent-quote-text {
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.sent-quote.expanded .sent-quote-text {
-  -webkit-line-clamp: unset;
-}
-.sent-quote-comment {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px dashed var(--border);
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.cmt-label {
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--accent);
-  margin-right: 6px;
-}
+/* ── Quoting what the agent said, with a comment (ChatSelectionQuote), and as sent (SentQuoteCards) ── */
 
-/* Composer draft quote pill & list popover */
-.draft-pill-wrap {
-  padding: 10px 10px 0;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-}
-.quote-pill {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  max-width: 100%;
-  height: 32px;
-  padding: 0 7px 0 10px;
-  border-radius: 9px;
+/* over selected words: Quote, Copy, as words alone; Quote pressed, the box comes in its place */
+.sel-bar,
+.quote-box {
+  position: fixed;
   border: 1px solid var(--border-strong);
   background: var(--bg-raised);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
-  transition: border-color 120ms, box-shadow 120ms;
+  box-shadow: var(--shadow-menu);
+  transition: opacity 120ms;
 }
-.quote-pill:hover,
-.quote-pill.active {
-  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+.sel-bar[data-away],
+.quote-box[data-away] {
+  opacity: 0;
+  pointer-events: none;
 }
-.quote-pill.pulse {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
-}
-.quote-pill-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-.quote-pill-main svg {
-  width: 16px;
-  height: 16px;
-  color: var(--text-muted);
-}
-.quote-pill-label {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text);
-  white-space: nowrap;
-}
-.quote-pill-x {
-  margin-left: 8px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 0;
-  padding: 0;
-  flex-shrink: 0;
-  background: rgba(0, 0, 0, 0.11);
-  color: #ffffff;
-  font-size: 12px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-.quote-pill-x:hover {
-  background: rgba(0, 0, 0, 0.24);
-  color: #ffffff;
-}
-[data-theme='dark'] .quote-pill-x {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-}
-[data-theme='dark'] .quote-pill-x:hover {
-  background: rgba(255, 255, 255, 0.3);
-  color: #ffffff;
-}
-
-.quote-list-pop {
-  position: fixed;
-  z-index: 85;
-  width: 444px;
-  max-width: calc(100vw - 32px);
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg-raised);
-  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.35), var(--shadow-lg);
-  padding: 10px 11px 11px;
-}
-.ql-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-  padding: 0 2px 8px 2px;
-}
-.ql-clear {
-  margin-left: auto;
-  border: 0;
-  background: transparent;
-  color: var(--text-faint);
-  font-size: 11.5px;
-  font-weight: 400;
-  padding: 2px 6px;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.ql-clear:hover {
-  background: var(--bg-hover);
-  color: #b92d28;
-}
-.ql-body {
-  max-height: min(360px, 44vh);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.draft-card {
-  position: relative;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  padding: 7px 10px 8px;
-  transition: border-color 120ms, box-shadow 120ms;
-}
-.draft-card:hover,
-.draft-card.active {
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-}
-.dc-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-.dc-num {
-  min-width: 18px;
-  height: 17px;
-  border-radius: 5px;
-  padding: 0 5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-.dc-src {
-  font-size: 11px;
-  color: var(--text-faint);
-}
-.dc-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.dc-btn {
-  height: 22px;
-  padding: 0 5px;
-  border-radius: 5px;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  cursor: pointer;
-}
-.dc-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.dc-btn svg {
-  width: 13px;
-  height: 13px;
-}
-.dc-btn.close {
-  padding: 0 4px;
-  font-size: 14px;
-  line-height: 1;
-  color: var(--text-faint);
-}
-.dc-quote {
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.dc-comment {
-  margin-top: 5px;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--text);
-  cursor: pointer;
-}
-.dc-comment .cmt-label {
-  margin-right: 0;
-  flex-shrink: 0;
-}
-.dc-comment:hover span:last-child {
-  color: var(--accent);
-}
-.dc-addcmt {
-  margin-top: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: 11px;
-  color: var(--accent);
-  opacity: 0.85;
-  cursor: pointer;
-}
-.dc-addcmt:hover {
-  opacity: 1;
-  text-decoration: underline;
-}
-
-/* Floating selection toolbar: [评论] [引用] | [复制] */
-.sel-toolbar {
-  position: fixed;
+.sel-bar {
   z-index: 70;
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 36px;
   padding: 3px;
-  border-radius: 11px;
-  border: 1px solid var(--border);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-menu);
+  border-radius: 10px;
   user-select: none;
 }
-.sel-btn {
+.sel-bar button {
   height: 28px;
-  padding: 0 9px;
+  padding: 0 12px;
   border-radius: 7px;
-  border: 0;
-  background: transparent;
   color: var(--text);
-  font-size: 12.5px;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  font-size: 13px;
   white-space: nowrap;
-  cursor: pointer;
 }
-.sel-btn svg {
-  width: 14px;
-  height: 14px;
-  color: var(--text-muted);
-}
-.sel-btn:hover {
+.sel-bar button:hover {
   background: var(--bg-hover);
 }
-.sel-btn.accent {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-.sel-btn.accent svg {
-  color: var(--accent);
-}
-.sel-btn.accent:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.sel-sep {
+.sel-bar i {
   width: 1px;
-  height: 16px;
-  background: var(--border);
-  margin: 0 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--border-strong);
 }
 
-/* Comment popover */
-.comment-pop {
-  position: fixed;
+/* the words beside a thin line, then a line to write on */
+.quote-box {
   z-index: 80;
-  width: 344px;
-  max-width: calc(100vw - 28px);
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg-raised);
-  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.35), var(--shadow-lg);
-  padding: 11px 12px 10px;
+  padding: 12px 8px 8px 14px;
+  border-radius: 14px;
 }
-.cp-head {
-  display: flex;
-  align-items: center;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  margin-bottom: 7px;
-}
-.cp-head span.tag {
-  font-weight: 400;
-  font-size: 11px;
-  color: var(--text-faint);
-  margin-left: 6px;
-}
-.cp-close {
-  margin-left: auto;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  border: 0;
-  background: transparent;
-  color: var(--text-faint);
-  font-size: 15px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-.cp-close:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.cp-quote {
-  border-left: 2px solid var(--accent);
-  padding: 2px 0 2px 8px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-muted);
+.quote-box p {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  white-space: pre-wrap;
+  margin: 0 6px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
-.quote-comment-input {
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: var(--bg-field);
-  padding: 7px 9px;
-  font-family: inherit;
+.quote-box div {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.quote-box textarea {
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  max-height: 128px;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
   font-size: 13.5px;
   line-height: 20px;
-  color: var(--text);
-  resize: none;
-  outline: none;
-  min-height: 62px;
-  max-height: 140px;
 }
-.quote-comment-input:focus {
-  background: var(--bg-raised);
-  border-color: var(--accent);
-}
-.quote-comment-input::placeholder {
+.quote-box textarea::placeholder {
   color: var(--text-faint);
 }
-.cp-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-top: 9px;
-}
-.cp-btn {
+.quote-box button {
+  flex-shrink: 0;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: 8px;
-  font-size: 12px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 12.5px;
   font-weight: 500;
-  border: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+}
+.quote-box button:hover {
+  background: var(--primary-hover);
+}
+
+/* underlined words open their comment */
+[data-over-comment] * {
   cursor: pointer;
 }
-.cp-btn.ghost {
-  background: transparent;
-  color: var(--text-muted);
+
+/* on the composer until sent: a capsule each, the words and what is said of them */
+.quote-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 104px;
+  overflow-y: auto;
+  padding: 10px 10px 0;
 }
-.cp-btn.ghost:hover {
+.quote-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg-field);
+  font-size: 12.5px;
+  transition: background-color 120ms;
+}
+.quote-chip:hover,
+.quote-chip[data-open] {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.quote-chip-open {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 2px 0 10px;
+}
+.quote-chip-words {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.quote-chip-words:last-child {
+  color: var(--text);
+}
+.quote-chip-said {
+  overflow: hidden;
+  max-width: 180px;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quote-chip-x {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border-radius: 5px;
+  color: var(--text-faint);
+}
+.quote-chip-x:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
-.cp-btn.secondary {
-  background: var(--bg-field);
-  color: var(--text);
-}
-.cp-btn.secondary:hover {
-  background: var(--bg-pressed);
-}
-.cp-btn.primary {
-  background: var(--primary);
-  color: var(--on-primary);
-}
-.cp-btn.primary:hover {
-  background: var(--primary-hover, color-mix(in srgb, var(--primary) 86%, var(--bg-raised)));
-}
-.cp-btn.danger {
-  background: transparent;
-  color: #b92d28;
-  margin-right: auto;
-  padding: 0 6px;
-}
-.cp-btn.danger:hover {
-  background: rgba(185, 45, 40, 0.08);
-}
 
-/* Quote badges */
-.badge-layer {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 45;
-}
-.quote-badge {
-  position: fixed;
-  pointer-events: auto;
-  width: 16px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0;
-  border-radius: 999px;
-  border: 1.5px solid var(--bg-panel);
-  background: var(--accent);
-  color: #ffffff;
-  font-size: 9.5px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+/* in the sent message: the words beside a thin line, what was said under them as any message */
+.sent-quote {
   cursor: pointer;
 }
-.quote-badge:hover {
-  background: #00575e;
-  box-shadow: 0 1px 5px rgba(0, 107, 115, 0.35);
+.sent-quote-words {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-left: 9px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-
-/* Toast */
-.quote-toast {
-  position: fixed;
-  left: 50%;
-  bottom: 128px;
-  transform: translateX(-50%) translateY(8px);
-  z-index: 120;
-  background: #1c1c1c;
-  color: #ffffff;
-  border-radius: 999px;
-  padding: 7px 14px;
-  font-size: 12px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms, transform 160ms;
-  box-shadow: var(--shadow-lg);
+.sent-quote:hover .sent-quote-words {
+  color: var(--text);
 }
-.quote-toast.show {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
+.sent-quote[data-whole] .sent-quote-words {
+  -webkit-line-clamp: unset;
+}
+.sent-quote-said {
+  margin-top: 3px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

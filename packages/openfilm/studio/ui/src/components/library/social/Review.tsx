@@ -147,7 +147,7 @@ function ReviewRow({ draft, target, ready, files, focus, visit, onRefresh, onSav
   return <fieldset className={ui.frame} disabled={!!activeId && activeId !== id}><section ref={row} tabIndex={-1} className={styles.card}
       data-social-youtube-materials={youtube ? id : undefined} data-social-row={id} data-status={target.status}>
     <header>
-      <h2 className={ui.platformTitle}><Channel platform={platform} />{placementName(target, w) || s(platform)} <small>{[label || s('verify'), internal && trial(platform) && f('experimental')].filter(Boolean).join(' · ')}</small></h2>
+      <h2 className={ui.platformTitle}><Channel platform={platform} />{placementName(target, w) || s(platform)} <small>{label || s('verify')}</small></h2>
       <span className={styles.badge} data-pending={checking}>{youtube && checking ? b('manual') : s(target.status)}{target.recordedAt ? ' · ' + new Date(target.recordedAt).toLocaleString(lang) : ''}</span>
     </header>
     {youtube && <div className={ui.youtube}>

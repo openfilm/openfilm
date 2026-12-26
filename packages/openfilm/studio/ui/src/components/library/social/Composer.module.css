@@ -82,7 +82,6 @@ textarea.input { resize: vertical; min-height: 98px; }
 /* The desktop model picker renders its menus in the chat portal, below PublishDialog by default. */
 :global(body):has(.ai [data-canvas-writing-model]) :global(#of-chat-layer) { position: relative; z-index: 10061; }
 .ai .secondary { max-width: 100%; }
-.ai select { background: var(--bg-panel); }
 .suggestion, .attach { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; color: var(--text); }
 .suggestion { white-space: pre-wrap; margin: 8px 0; padding: 12px; background: var(--bg-field); border-radius: 8px; }
 .suggestion b { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; }
@@ -107,6 +106,8 @@ textarea.input { resize: vertical; min-height: 98px; }
 .group button { color: var(--text-muted); padding: 4px 3px; font-size: 12px; font-weight: 500; border-radius: 6px; }
 .group button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .group button:disabled, .quiet:disabled { color: var(--text-faint); cursor: default; text-decoration: none; }
+.hint { grid-column: 1 / -1; padding: 8px 8px 0; font-size: 12px; }
+.hint b { font-weight: 500; }
 .groupTitle { margin: 7px 0 4px; font-size: 11px; color: var(--text-faint); padding-inline: 8px; }
 .groupTitle::after { content: ''; height: 1px; background: var(--frame-line); flex: 1; margin-left: 6px; }
 .channelList { max-height: clamp(285px, 44vh, 508px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }

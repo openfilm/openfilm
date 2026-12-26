@@ -161,9 +161,9 @@ test('one that shows the page itself is told where things can go, in the Library
   await takeFromWeb(lib, '海边', { kind: 'picture', url: `${web}/b.png`, name: '沙滩', page: `${web}/walk` }, now());
   await takeFromWeb(lib, REFS, { kind: 'video', url: `${web}/cover.jpg`, name: '风', page: `${web}/clip`, length: 1000 }, now());
   const shot = await takeFromWeb(lib, REFS, { kind: 'shot', url: `${web}/empty`, name: '一页', page: `${web}/empty`, site: 'walks' }, { ...now(), bytes: png });
-  const { liked, loose, folders, had } = await forPage(lib, [`${web}/b.png`, `${web}/clip`, `${web}/empty`, `${web}/walk`, `${web}/cover.jpg`]);
-  assert.deepEqual([liked, loose], ['saved/OpenFilm Inspiration', 'saved/我的文件']);
-  assert.deepEqual(folders.map(({ name, deep }) => `${'>'.repeat(deep)}${name}`), ['海边', '客户', ...['第二季', '第十季'].sort(new Intl.Collator().compare).flatMap((name) => (name === '第二季' ? ['>第二季', '>>片头'] : [`>${name}`])), '半成品']);
+  const { library, folders, had } = await forPage(lib, [`${web}/b.png`, `${web}/clip`, `${web}/empty`, `${web}/walk`, `${web}/cover.jpg`]);
+  assert.equal(library, 'saved/我的文件');
+  assert.deepEqual(folders.map(({ name, deep }) => `${'>'.repeat(deep)}${name}`), ['海边', '客户', ...['第二季', '第十季'].sort(new Intl.Collator().compare).flatMap((name) => (name === '第二季' ? ['>第二季', '>>片头'] : [`>${name}`])), REFS, '半成品']);
   /* a picture by its own address, a video by its page's; a picture taken of a page makes neither that page nor its pictures had */
   assert.deepEqual(had, { [`${web}/b.png`]: 'saved/海边/沙滩.png', [`${web}/clip`]: `saved/${REFS}/风.jpg` });
   const { catalog } = await catalogListing('saved', 'all');
