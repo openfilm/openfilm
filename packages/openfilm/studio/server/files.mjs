@@ -330,6 +330,8 @@ async function discardImport(/** @type {string} */ path, /** @type {unknown} */ 
  * @returns {Promise<{ path: string, reused: boolean }>}
  */
 export async function importFile(root, rel, body) {
+  /* one that fails before anything reads it: the import fails with it then, and not all of Studio */
+  body.on('error', () => {});
   const shared = partMedia(root, rel);
   if (shared) { const done = await importFile(shared.root, shared.rel, body); return { ...done, path: shared.named(done.path) }; }
   askedInside(root, rel);
