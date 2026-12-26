@@ -369,7 +369,8 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     describePaths: (paths) => ipcRenderer.invoke('desktop:chat:paths', { paths }),
     unsaved: (project, except) => ipcRenderer.invoke('desktop:chat:unsaved', { project, except }),
     snapshot: (project, turnId, recover, session) => ipcRenderer.invoke('desktop:chat:snapshot', { project, turnId, recover, session }),
-    changes: (project, turnId, by) => ipcRenderer.invoke('desktop:chat:changes', { project, turnId, agent: by?.agent, session: by?.session }),
+    handoffDigest: (project, turnId) => ipcRenderer.invoke('desktop:chat:handoff-digest', { project, turnId }),
+    changes: (project, turnId, by) => ipcRenderer.invoke('desktop:chat:changes', { project, turnId, agent: by?.agent, session: by?.session, expectedDigest: by?.expectedDigest }),
     undo: (project, turnId) => ipcRenderer.invoke('desktop:chat:undo', { project, turnId }),
   },
   /* the composer's Skills button (skills-ipc.mjs) */

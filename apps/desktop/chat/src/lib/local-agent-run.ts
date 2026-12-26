@@ -707,7 +707,7 @@ function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind:
 
 /** Recovered turns (see recoverLocalAgentTurns) wait on the shell's `done` for their key. */
 const doneWaiters = new Map<string, (result: { ok: true; stopReason: string } | LocalAgentFailure) => void>();
-/** what to do when a turn's first event comes: the agent has the message (runLocalAgentTurn's `onStarted`) */
+/** What to do when the agent first responds or works (runLocalAgentTurn's `onStarted`). */
 const startedHooks = new Map<LocalAgentTurn, () => void>();
 const started = (turn: LocalAgentTurn) => { const hook = startedHooks.get(turn); startedHooks.delete(turn); hook?.(); };
 
@@ -772,7 +772,8 @@ function listen(): void {
       if (event.kind === 'permission' || event.kind === 'question') void denyUnlessHeld(event);
       return;
     }
-    started(turn);
+    /* Match agents.mjs SPOKE for updates. Session metadata alone does not mean the prompt was accepted. */
+    if (event.kind !== 'update' || opensUnprompted(event.update) || event.update.sessionUpdate === 'tool_call_update') started(turn);
     dispatch(turn, event as Record<string, unknown> & { kind: string });
   });
 }
@@ -822,6 +823,7 @@ export async function runLocalAgentTurn({
   projectId,
   conversation,
   resume = null,
+  retryHandoff,
   renewForSources = false,
   localSources,
   agent,
@@ -842,6 +844,8 @@ export async function runLocalAgentTurn({
   conversation: string;
   /** the agent's own id of this conversation, from a turn before (ProjectSessionItem.agentSessions) */
   resume?: string | null;
+  /** A first text handoff rejected without progress. Only replay if the original session is gone. */
+  retryHandoff?: () => Promise<string | undefined>;
   /** Refresh legacy Codex instructions, carrying recent history into the replacement session. */
   renewForSources?: boolean;
   localSources?: string;
@@ -858,7 +862,7 @@ export async function runLocalAgentTurn({
   options?: Record<string, unknown>;
   onSessionInfo?: (info: LocalAgentSessionInfo) => void;
   onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
-  /** Called once the agent has the message: its first event of the turn, or the turn's end without one. */
+  /** Called on the agent's first work or interaction, or a successful end without one. */
   onStarted?: () => void;
   onDispatch?: () => void;
 }): Promise<{ stopReason: string; lastTurnId: string }> {
@@ -871,6 +875,7 @@ export async function runLocalAgentTurn({
 
   const sessionKey = `${projectId}:${conversation}:${agent}`;
   let session = sessions.get(sessionKey);
+  let pendingHandoff = false;
   if (!session || session.cwd !== cwd || renewForSources) {
     const started = await bridge.start(agent, cwd, renewForSources ? null : resume, meta);
     if (!started.ok) {
@@ -881,17 +886,13 @@ export async function runLocalAgentTurn({
     sessions.set(sessionKey, session);
     /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
     if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
-      if (meta?.recovery && !meta.handoff) {
-        sessions.delete(sessionKey);
-        await bridge.close(started.key).catch(() => {});
-        startedHooks.delete(turn);
-        if (current === turn) current = null;
-        throw new Error(translate('composer.recoveryUnavailable'));
+      pendingHandoff = Boolean(meta?.recovery && !meta.handoff);
+      if (!pendingHandoff) {
+        if (!meta?.handoff) text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
+        turn.notice(renewForSources ? 'agent.localSourcesReady' : 'agent.sessionNotResumed');
       }
-      if (!meta?.handoff) text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
-      turn.notice(renewForSources ? 'agent.localSourcesReady' : 'agent.sessionNotResumed');
     }
-    onSessionInfo?.(started.info);
+    if (!pendingHandoff) onSessionInfo?.(started.info);
   }
   /* a turn the agent was working on by itself ends as the person writes */
   endUnprompted(session.key);
@@ -908,6 +909,7 @@ export async function runLocalAgentTurn({
   let stall: LocalStall | undefined;
   try {
     if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
+    if (pendingHandoff && !retryHandoff) throw new Error(translate('composer.recoveryUnavailable'));
     const setOption = async ([configId, value]: [string, unknown]) => {
       const option = live.info.configOptions?.find((o) => o.id === configId);
       if (!option) return;
@@ -934,6 +936,17 @@ export async function runLocalAgentTurn({
     onOptions?.(live.info.configOptions);
     if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
 
+    // Setting the model can block. Check after all options, before adopting or prompting the new session.
+    if (pendingHandoff && meta) {
+      const replay = await retryHandoff?.();
+      if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
+      if (!replay || sessions.get(sessionKey) !== live) throw new Error(translate('composer.recoveryUnavailable'));
+      text = replay;
+      meta = { ...meta, handoff: true };
+      turn.notice(renewForSources ? 'agent.localSourcesReady' : 'agent.sessionNotResumed');
+      onSessionInfo?.(live.info);
+      pendingHandoff = false;
+    }
     /* where it is and how to work, the skills given and what changed since, the app tells it with the message (apps/desktop
        src/agent-context.mjs): the message goes as the person wrote it */
     onDispatch?.();
@@ -957,7 +970,10 @@ export async function runLocalAgentTurn({
     turnByKey.delete(key);
     turnEndedAt.set(key, Date.now());
     if (current === turn || current === ended) current = null;
-    if (meta) void bridge.ack?.(key, meta.turnId);
+    if (pendingHandoff) {
+      if (sessions.get(sessionKey) === live) sessions.delete(sessionKey);
+      await bridge.close(key).catch(() => {});
+    } else if (meta) void bridge.ack?.(key, meta.turnId);
   }
 }
 

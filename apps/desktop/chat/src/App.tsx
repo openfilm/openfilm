@@ -26,6 +26,8 @@ import { ModelPopover } from '@/components/ModelPopover';
 import { AddMenu, ComposerAction } from '@/components/ComposerTools';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
 import { useAppMode } from 'openfilm/studio-ui/lib/app-mode.ts';
+import { ConfirmDialog } from 'openfilm/studio-ui/components/ConfirmDialog.tsx';
+import { continueConversationView } from 'openfilm/studio-ui/lib/workbench-start.ts';
 import { setChatStart, useChatStart } from 'openfilm/studio-ui/lib/side-page.ts';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
 import { CardButton } from '@/components/ComposerCard';
@@ -68,7 +70,7 @@ import {
   type LocalTranscriptStore,
 } from '@/lib/local-agent-run';
 import { desktopBridge, type LocalAgentFailure, type LocalAgentId, type LocalAgentTurnMeta, type ModelConnectionFailure, type PromptImage } from '@/lib/desktop-bridge';
-import { withConversationSoFar, withInterruptedTask } from '@/lib/conversation-so-far';
+import { videoHandoff, withConversationSoFar, withInterruptedTask } from '@/lib/conversation-so-far';
 import { undoNotes } from '@/lib/undo-notes';
 import { forkConversation, forkTitle } from '../../src/conversation-fork.mjs';
 import { referencePictures } from '@/lib/ref-pictures';
@@ -122,6 +124,7 @@ interface ChatMessage {
   sessionId: string;
   agent: LocalAgentId;
   instruction: string;
+  continuedFromTurn?: string;
   display: Turn['promptDisplay'];
   refs: Reference[];
   files: Array<Omit<DesktopAttachment, 'file' | 'previewUrl'>>;
@@ -133,7 +136,7 @@ interface ChatMessage {
 }
 
 /** A stop during preparation leaves the original message ready to send when the task is continued. */
-type ChatTurn = Turn & TurnChatQuotes & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
+type ChatTurn = Turn & TurnChatQuotes & { unsent?: ChatMessage; retryHandoff?: { text: string; digest: string }; modelConnection?: ModelConnectionFailure };
 
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
@@ -912,7 +915,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   React.useEffect(() => () => { app.draftRefsInStudio([]); app.highlightInStudio(null); }, []);
 
   /** Each open turn's way to settle, and a stop requested while its message was still being prepared. */
-  const settlers = React.useRef(new Map<string, (patch: Partial<ChatTurn & TurnBalance>) => void>());
+  const settlers = React.useRef(new Map<string, (patch: Partial<ChatTurn & TurnBalance>, retryHandoff?: string) => void>());
   const fileComparisons = React.useRef(new Map<string, Promise<void>>());
   const stopRequests = React.useRef(new Set<string>());
   function afterStop(id: string) {
@@ -986,7 +989,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     { conversation = sessionId, by = agent, origin, recovery, message, handoff = false }: {
       conversation?: string; by?: LocalAgentId; origin?: 'background'; recovery?: ChatTurn; message?: ChatMessage; handoff?: boolean;
     } = {},
-  ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; markSent: () => void } {
+  ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; retryHandoff?: ChatTurn['retryHandoff']; markSent: () => void } {
     /* a turn running in this conversation stops; another conversation's goes on, both writing the project at once
        (Studio's journal tells whose each write is). Stopping every turn of the project, a message in a new
        conversation stopped the other's turn under it (a real Codex run, 2026-12-04) */
@@ -1005,7 +1008,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const turnNo = recovery ? Math.max(0, ordered.findIndex((entry) => entry.id === id)) : shown ? ordered.length : history.length;
     const turn = createLocalAgentTurn(id, agent, turnNo, prior);
     const agentStore = useLocalAgents.getState();
-    const own = conversationAgentOverrides(sessions.find((s) => s.id === sessionId))?.agentPrefs;
+    const own = message?.continuedFromTurn && !recovery ? overrides?.agentPrefs
+      : conversationAgentOverrides(sessions.find((s) => s.id === sessionId))?.agentPrefs;
     const picked = conversationPrefs(agentStore.prefs, own);
     const options = agentOptions({ ...agentStore, prefs: picked }, agent);
     const prefs = effectivePrefs(picked, agent, agentStore.roster, options);
@@ -1024,7 +1028,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       : null;
     if (resumedWith) turn.notice('composer.resumedWith', resumedWith);
     const started: ChatTurn = recovery ? {
-      ...recovery, status: 'generating', error: null, cancelReason: null, unsent: undefined, modelConnection: undefined, localAgent,
+      ...recovery, status: 'generating', error: null, cancelReason: null, unsent: undefined, retryHandoff: undefined, modelConnection: undefined, localAgent,
       updatedAt: new Date().toISOString(),
     } : {
       ...makePlaceholder(id, 'video', instruction, { projectId: projectKey, sessionId }),
@@ -1044,6 +1048,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
        A turn the agent started by itself keeps no options: the person chose none there */
     /* one archived, talked in again, is back on the list */
     touchSession(sessionId, (s) => ({
+      ...(message?.continuedFromTurn ? { continuedFromTurn: message.continuedFromTurn } : {}),
       title: s.title || title, turns: s.turns + (recovery ? 0 : 1), agent, ...(s.archived ? { archived: false } : {}),
       agentPrefs: conversationPrefsAfterTurn(s, agent, origin ? undefined : keptPrefs(options, prefs)),
     }));
@@ -1058,8 +1063,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     /* the project's files as the turn found them (read before the agent is sent anything); once the turn settles,
        what it changed in them is kept with it and shown under its reply. The turn settles first: comparing the files
        is not worth keeping the person waiting for */
+    let digest = recovery?.retryHandoff?.digest;
     const ready = Promise.all([...stopped, fileComparisons.current.get(id)])
-      .then(() => app.chat.snapshot(project.path, id, Boolean(recovery), sessionId)).then(() => true, () => false);
+      .then(() => app.chat.snapshot(project.path, id, Boolean(recovery), sessionId)).then(async () => {
+        if (message?.continuedFromTurn) digest = await app.chat.handoffDigest?.(project.path, id).catch(() => null) ?? undefined;
+        return true;
+      }, () => false);
     /* kept as it goes, not only once it ends: the app closed (or crashed) on a turn, it is still there, read back as
        interrupted, what it did so far shown and the next message going on from there */
     let keeping: ReturnType<typeof setTimeout> | null = null;
@@ -1072,15 +1081,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       saveLocalAgentTurn(meta.projectId, snapshot, restingItems(turn.items));
     };
     const stopKeeping = turn.store.subscribe(() => { keeping ??= setTimeout(keep, KEEP_RUNNING_MS); });
-    settlers.current.set(id, (patch) => {
+    settlers.current.set(id, (patch, retryHandoff) => {
       settlers.current.delete(id);
       if (keeping) clearTimeout(keeping);
       stopKeeping();
       const done = settleLocalTurn(meta, turn, patch);
       const comparison = ready.then(async (taken) => {
-        const found = taken ? await app.chat.changes(project.path, id, { agent: meta.agent, session: meta.sessionId }).catch(() => null) : null;
+        const found = taken ? await app.chat.changes(project.path, id, {
+          agent: meta.agent, session: meta.sessionId, expectedDigest: retryHandoff ? digest : undefined,
+        }).catch(() => null) : null;
         const fileChanges = found?.files ?? [];
-        if (!fileChanges.length || runningLocalTurns(meta.projectId).some((entry) => entry.id === id)) return;
+        if (runningLocalTurns(meta.projectId).some((entry) => entry.id === id)) return;
+        /* A rejected text handoff can be replayed only after the project confirms it changed nothing. */
+        if (retryHandoff && digest && found?.projectUnchanged === true && found.cut === false && Array.isArray(found.files) && !found.files.length
+          && !(done as TurnFileChanges).fileChanges?.length) {
+          const retryable: ChatTurn = { ...done, retryHandoff: { text: retryHandoff, digest } };
+          saveLocalAgentTurn(meta.projectId, retryable, turn.items);
+        }
+        if (!fileChanges.length) return;
         const kept: Turn & TurnFileChanges = { ...done, fileChanges };
         saveLocalAgentTurn(meta.projectId, kept, turn.items);
         /* the files as the turn found them, kept by Studio in the project's history: its footer's Undo. Not kept with
@@ -1092,7 +1110,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       void comparison.finally(() => { if (fileComparisons.current.get(id) === comparison) fileComparisons.current.delete(id); });
     });
     keep();
-    return { turn, meta, prefs, ready, markSent: () => {
+    const retryHandoff = shownSessionItem?.continuedFromTurn && history.length === 1 && recovery?.localAgent?.id === agent
+      ? recovery.retryHandoff : undefined;
+    return { turn, meta, prefs, ready, retryHandoff, markSent: () => {
       unsent = undefined;
       if (keeping) clearTimeout(keeping);
       keep();
@@ -1104,15 +1124,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
    * Settles and saves the result before releasing any send waiting for this request to stop.
    */
   function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; said?: () => void; renewForSources?: boolean; localSources?: string }>, message?: ChatMessage, files?: DesktopAttachment[]): Promise<void> {
-    const { turn, meta, prefs, ready, markSent } = opened;
+    const { turn, meta, prefs, ready, markSent, retryHandoff } = opened;
     const { agent, sessionId } = meta;
     const id = meta.turnId;
     let sent = false;
+    let handoffText = retryHandoff?.text;
     const finish = (lastTurnId: string | undefined, patch: Partial<ChatTurn & TurnBalance>) => {
       const saved = message && !sent && (patch.status === 'cancelled' || patch.status === 'error')
         ? { ...patch, unsent: message }
         : patch;
-      settlers.current.get(lastTurnId ?? id)?.(saved);
+      const retry = handoffText && patch.status === 'error' && lastTurnId === id && turn.items.every(item => item.kind === 'notice');
+      settlers.current.get(lastTurnId ?? id)?.(saved, retry ? handoffText : undefined);
       settlers.current.get(id)?.(saved);
       /* answered while another conversation was shown: unread until it is opened (the sidebar's dot) */
       if (sessionId !== shownSession.current) editSession(sessionId, { unread: true });
@@ -1120,12 +1142,18 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
     const resume = loadSessions(projectKey).find((s) => s.id === sessionId)?.agentSessions?.[agent] ?? null;
     const stopped = () => turn.interrupted || stopRequests.current.has(id);
-    return Promise.all([prepared, ready]).then(([{ text, images, skills, said, renewForSources, localSources }]) => stopped()
+    return Promise.all([prepared, ready]).then(([{ text, images, skills, said, renewForSources, localSources }, taken]) => stopped()
       ? { stopReason: 'cancelled', lastTurnId: id }
       : runLocalAgentTurn({
           projectId: projectKey,
           conversation: sessionId,
           resume,
+          retryHandoff: taken && retryHandoff?.digest ? async () => {
+            // The project can change after the disconnect, even while the agent tries to resume.
+            const current = await app.chat.handoffDigest?.(project.path).catch(() => null);
+            if (current !== retryHandoff.digest) handoffText = undefined;
+            return handoffText;
+          } : undefined,
           renewForSources,
           localSources,
           agent,
@@ -1137,8 +1165,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           meta,
           onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
           /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
-          onStarted: said,
-          onDispatch: () => { sent = true; markSent(); },
+          onStarted: () => { handoffText = undefined; said?.(); },
+          onDispatch: () => {
+            sent = true;
+            if (message?.continuedFromTurn && !images.length) handoffText = text;
+            markSent();
+          },
           isStopped: stopped,
           onSessionInfo: (info) => {
             /* a session it could not take up again has none of the skills' pages from before: those of this message only */
@@ -1390,10 +1422,37 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
   const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
   const canSend = followUpFilled && chatRestored && online;
+  const [videoAsk, setVideoAsk] = React.useState<{ id: string; ready: boolean } | null>(null);
+  /* A failed first handoff already has a fresh chat. Retry there instead of creating another. */
+  const firstHandoff = shownSessionItem?.continuedFromTurn && ordered.length === 1;
+  const rateLimited = /\b(?:429|rate[\s_-]*limit(?:s|ed|ing|[_-]?(?:error|exceeded))?|too many requests)\b/i.test(turnError ?? '');
+  const videoLimit = !firstHandoff && !asset?.unsent && !rateLimited
+    && /(?:^|:\s*|\b400\s+)(?:the amount of videos you provided exceeds the model['’]s limitation|too many videos|video count limit exceeded)\.?\s*$/i.test(turnError ?? '');
+  /* A failure may be visible before its file changes are saved. Never queue a send across a chat switch. */
+  React.useEffect(() => {
+    if (!videoAsk || videoAsk.ready || running.has(sessionId)) return;
+    void Promise.resolve(fileComparisons.current.get(videoAsk.id)).then(() => {
+      setVideoAsk(current => current === videoAsk ? { ...videoAsk, ready: true } : current);
+    });
+  }, [videoAsk, running, sessionId]);
   const continueTask = () => {
     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
+    if (videoLimit) { setVideoAsk({ id: asset.id, ready: false }); return; }
     const restart = () => {
+      const comparison = firstHandoff && fileComparisons.current.get(asset.id);
+      if (comparison) {
+        resumeRequests.current.set(asset.id, restart);
+        renderResume();
+        void comparison.then(() => {
+          if (resumeRequests.current.get(asset.id) !== restart) return;
+          resumeRequests.current.delete(asset.id);
+          renderResume();
+          if (shownSession.current === sessionId && !latestDraft.current.trim()) restart();
+        });
+        return;
+      }
       const history = loadLocalAgentTurns(projectKey, sessionId);
+      if (firstHandoff && history.length !== 1) return;
       const saved = history.find(({ turn }) => turn.id === asset.id);
       if (!saved || (saved.turn.status !== 'cancelled' && saved.turn.status !== 'error')) return;
       const stopped: ChatTurn = saved.turn;
@@ -1432,8 +1491,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     setSkillRefs(draft?.skills ?? []);
     setFollowUpError(null);
     setUndoAsk(null);
+    setVideoAsk(null);
     setOpenedFile(null);
     setSessionId(id);
+  };
+  const continueInNewChat = () => {
+    setVideoAsk(null);
+    if (!asset || !videoAsk?.ready || videoAsk.id !== asset.id || !videoLimit || !canContinue || shownSession.current !== sessionId) return;
+    const existing = loadSessions(projectKey).find(s => s.continuedFromTurn === asset.id);
+    if (existing) { switchSession(existing.id); return; }
+    const history = loadLocalAgentTurns(projectKey, sessionId).sort((a, b) => Date.parse(a.turn.createdAt) - Date.parse(b.turn.createdAt));
+    const saved = history.at(-1);
+    if (saved?.turn.id !== asset.id || saved.turn.status !== 'error' || runningLocalTurns(projectKey).some(r => r.sessionId === sessionId)) return;
+    const next = newSession().id;
+    continueConversationView(project.id, sessionId, next);
+    void sendMessage({ id: makeLocalAgentTurnId(), sessionId: next, agent, continuedFromTurn: asset.id,
+      instruction: videoHandoff(history, t('composer.videoHandoff')), display: null,
+      refs: [], skills: [], files: [], parts: parts?.tabs.filter(tab => tab.aim).map(tab => tab.id) });
+    switchSession(next);
   };
   /* what a timeline's tab asks of the chat (lib/part-tabs askChat): name it in the message being written, show the
      conversation of a turn that wrote it, or take that turn's changes back, asked on the composer as its footer's Undo
@@ -1789,6 +1864,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       <PromptPillHoverContext.Provider value={pillHover.hover}>
         <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
           <StickToBottomContext.Provider value={thread}>
+            <ConfirmDialog open={Boolean(videoAsk && videoAsk.id === asset?.id && videoLimit && canContinue)}
+              title={t('composer.videoLimit')} initialFocus="cancel" confirmDisabled={!videoAsk?.ready || running.has(sessionId)}
+              cancelLabel={t('projectMenu.cancel')} confirmLabel={t('composer.continueInNewChat')}
+              onCancel={() => setVideoAsk(null)} onConfirm={continueInNewChat} />
             {/* with the assets open only the composer shows, at the bottom, floating over Studio's drawer: the drawer
                 runs on under it, fading out behind it so the words under the composer stay clear */}
             <aside data-chat-drop="" data-studio-start={studioStart || undefined} onDragOver={onChatDragOver} onDropCapture={onLocalMediaDrop} onDrop={onChatDrop}

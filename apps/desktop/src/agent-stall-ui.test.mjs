@@ -1,6 +1,10 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { registerChatIpc } from './chat-ipc.mjs';
+import { keepTurn } from '../../../packages/openfilm/studio/server/history-turns.mjs';
+import { createTurnJournal } from '../../../packages/openfilm/studio/server/turn-journal.mjs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
@@ -81,6 +85,379 @@ async function withChat(run) {
     await run(page, mount);
     assert.deepEqual(errors, []);
   } finally { await browser?.close(); await server.close(); }
+}
+
+test('video count limit: Continue asks before starting a text-only chat in the same project', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(async () => {
+      (await import('/chat/src/i18n/index.ts')).setLanguage('zh-CN');
+      const app = window.openfilmDesktop;
+      localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'byok', prefs: {}, options: {} }));
+      app.agents.list = async () => [{ id: 'byok', name: 'Own key', shown: true, status: 'ready' }];
+      app.switchingConversation = () => {};
+      app.onSelectConversation = (_, f) => { window.select = f; return () => {}; };
+      app.publishConversations = data => { window.current = data?.current; };
+      window.addEventListener('openfilm:continue-conversation', e => { window.continued = e.detail; });
+      app.chat.changes = async () => {
+        if (window.sent.length === 1) await new Promise(resolve => { window.compared = resolve; });
+        return { files: [{ path: 'cuts/river.html', change: 'changed' }] };
+      };
+      app.localAgents.start = async (_, cwd, resume, meta) => {
+        window.calls.push({ cwd, resume, id: meta.sessionId });
+        return { ok: true, key: 'k' + window.calls.length, info: { sessionId: 'runtime-' + window.calls.length, configOptions: [] } };
+      };
+      app.localAgents.prompt = async (key, text, meta, images) => {
+        (window.sent ??= []).push({ key, text, meta, images });
+        if (window.sent.length > 1) return { ok: true, stopReason: 'end_turn' };
+        window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Adjusted ripples.' } } });
+        window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'plan', entries: [{ content: 'Check sound', status: 'pending' }] } });
+        return { ok: false, error: "BYOK provider upstream error: 400 The amount of videos you provided exceeds the model's limitation." };
+      };
+    });
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Finish the river cut');
+    const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 32, height: 32 } });
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer });
+    await editor.locator('[data-pill-kind="file"]:not([data-pill-state])').waitFor();
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.last === 'error');
+    const original = await page.evaluate(() => {
+      localStorage.setItem('openfilm.workbench:demo:' + window.current, 'cut');
+      localStorage.setItem('openfilm.workbench-page:demo:' + window.current, 'river-timeline');
+      localStorage.setItem('openfilm.workbench-tabs:demo:' + window.current, '["cut","canvas"]');
+      return window.current;
+    });
+    const action = page.locator('[data-composer-action]');
+    const dialog = page.getByRole('dialog');
+    await action.click();
+    await page.waitForFunction(() => document.querySelector('[role=dialog]') || window.sent.length > 1);
+    assert.deepEqual(await page.evaluate(() => window.sent.map(m => m.key)), ['k1']);
+    assert.equal(await dialog.getByRole('heading').innerText(), '这条聊天带的视频太多，已完成的修改会保留。要在新聊天里继续吗？');
+    assert.ok(await dialog.getByRole('button', { name: '在新聊天里继续' }).isDisabled());
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => [window.current, window.calls.length, window.sent.length]), [original, 1, 1]);
+    await action.click();
+    await page.evaluate(() => window.compared());
+    await dialog.getByRole('button', { name: '在新聊天里继续' }).click();
+    await page.waitForFunction(() => window.last === 'ready');
+    const { calls, sent, current } = await page.evaluate(() => ({ calls: window.calls, sent: window.sent, current: window.current }));
+    assert.notEqual(current, original);
+    assert.deepEqual(calls, [{ cwd: '/demo', resume: null, id: original }, { cwd: '/demo', resume: null, id: current }]);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].images[0].data, buffer.toString('base64'));
+    assert.deepEqual(await page.evaluate(() => ['workbench', 'workbench-page', 'workbench-tabs'].map(key => localStorage.getItem('openfilm.' + key + ':demo:' + window.current))),
+      ['cut', 'river-timeline', '["cut","canvas"]']);
+    assert.deepEqual(await page.evaluate(() => window.continued), { from: original, to: current });
+    const next = sent[1];
+    assert.equal(next.key, 'k2');
+    assert.equal(next.meta.agent, 'byok');
+    assert.equal(next.meta.sessionId, current);
+    assert.notEqual(next.meta.turnId, sent[0].meta.turnId);
+    assert.ok(!next.meta.recovery && !next.images && !next.meta.turn.attachments?.length);
+    for (const part of ['Finish the river cut', 'Adjusted ripples.', 'cuts/river.html', 'Check sound']) assert.ok(next.text.includes(part), part);
+    await page.evaluate(id => window.select(id), original);
+    await page.getByText(/The amount of videos/).first().waitFor();
+    await action.click();
+    await dialog.getByRole('button', { name: '在新聊天里继续' }).click();
+    await page.waitForFunction(id => window.current === id, current);
+    assert.deepEqual(await page.evaluate(() => [window.calls.length, window.sent.length]), [2, 2]);
+  }));
+
+test('video count limit: a failed start retries the same text and keeps the earlier task', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      const app = window.openfilmDesktop;
+      app.switchingConversation = () => {};
+      app.chat.changes = async () => ({ files: window.sent.length === 1 ? [{ path: 'opening.html', change: 'added' }] : [] });
+      app.localAgents.start = async (_, cwd, resume, meta) => {
+        window.calls.push({ session: meta.sessionId, turn: meta.turnId, resume });
+        if (window.calls.length === 2) return { ok: false, error: 'Test start failed' };
+        return { ok: true, key: 'k' + window.calls.length, info: { sessionId: 'run-' + window.calls.length, configOptions: [] } };
+      };
+      app.localAgents.prompt = async (key, text, meta, images) => {
+        (window.sent ??= []).push({ key, text, images });
+        if (window.sent.length === 2 || window.sent.length === 3) return { ok: false, error: 'Too many videos' };
+        window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Opening edited. data:video/mp4;base64,' + 'a'.repeat(9000) + 'MEDIA_SENTINEL' } } });
+        return { ok: true, stopReason: 'end_turn' };
+      };
+    });
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Shorten the opening and mix the sound');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.last === 'ready');
+    await editor.fill('Continue');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.last === 'error');
+    const action = page.locator('[data-composer-action]');
+    await action.click();
+    const confirm = page.getByRole('dialog').getByRole('button').last();
+    await confirm.click({ trial: true });
+    await confirm.evaluate(button => { button.click(); button.click(); });
+    await page.getByText('Test start failed', { exact: false }).first().waitFor();
+    assert.deepEqual(await page.evaluate(() => [window.calls.length, window.sent.length]), [2, 2]);
+    await action.click();
+    await page.waitForFunction(() => window.sent.length === 3 && window.last === 'error');
+    const { calls, sent } = await page.evaluate(() => ({ calls: window.calls, sent: window.sent }));
+    assert.equal(calls.length, 3);
+    assert.notEqual(calls[1].session, calls[0].session);
+    assert.deepEqual(calls[2], calls[1]);
+    assert.equal(sent.length, 3);
+    assert.ok(!sent[2].images);
+    assert.doesNotMatch(sent[2].text, /MEDIA_SENTINEL/);
+    // A second limit on the text handoff must not start an endless chain of chats.
+    await action.click();
+    await page.waitForFunction(() => document.querySelector('[role=dialog]') || window.sent.length > 3);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    await page.waitForFunction(() => window.last === 'ready');
+    assert.deepEqual(await page.evaluate(() => [window.calls.length, window.sent.length, window.sent[3].key]), [3, 4, sent[2].key]);
+    for (const part of ['Shorten the opening and mix the sound', 'Opening edited.', 'opening.html', 'Continue']) assert.ok(sent[2].text.includes(part), part);
+  }));
+
+for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files', 'resumed', 'start failed', 'incomplete',
+  'disk unchanged', 'disk changed', 'disk EACCES', 'disk concurrent', 'disk concurrent command',
+  'disk media unchanged', 'disk media overwritten', 'disk media retimed', 'disk media during resume', 'disk media unreadable',
+  'disk media during options', 'disk media stop during options',
+  'unknown completeness', 'unknown files', 'unknown project changes', 'unknown digest', 'disconnect twice']) {
+  const media = progress.startsWith('disk media');
+  const unchanged = progress === 'disk unchanged' || progress === 'disk media unchanged';
+  const duringOptions = progress.endsWith('during options');
+  const late = progress === 'disk media during resume' || duringOptions;
+  const original = media ? 'original................' : 'original';
+  const disk = progress.startsWith('disk ');
+  const locked = progress === 'disk EACCES';
+  const unreadable = progress === 'disk media unreadable';
+  test(`video handoff after MiniMax prompt failure: ${progress}`, {
+    timeout: 60_000, skip: (locked || unreadable) && (process.platform === 'win32' || process.getuid?.() === 0),
+  }, t =>
+    withChat(async (page, mount) => {
+      let comparison;
+      if (disk) {
+        const dir = mkdtempSync(join(cacheDir, 'project-'));
+        const shots = join(dir, 'shots');
+        const file = join(shots, media ? 'cut.mp4' : 'cut.html');
+        mkdirSync(shots);
+        writeFileSync(file, original);
+        const when = 1_700_000_000;
+        if (media) utimesSync(file, when, when);
+        if (locked) {
+          t.after(() => chmodSync(shots, 0o700));
+          chmodSync(shots, 0o300);
+          assert.throws(() => readdirSync(shots), { code: 'EACCES' });
+        }
+        const journal = createTurnJournal({ subscribe: () => () => {} });
+        t.after(() => journal.close());
+        const handlers = new Map();
+        let own;
+        registerChatIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
+          trusted: () => true, projects: async () => [dir], dataDir: join(dir, '.app'), log: () => {},
+          turns: {
+            start: async (...args) => journal.start(...args), end: async (...args) => journal.end(...args),
+            keep: async (root, id, body) => {
+              const record = await keepTurn(root, id, { ...body, own: path => journal.own(root, id, path) });
+              own = record.own;
+              journal.end(root, id);
+              return record;
+            },
+          },
+        });
+        await page.exposeFunction('handoffDigest', (_, turnId) => handlers.get('desktop:chat:handoff-digest')({}, { project: dir, turnId }));
+        await page.exposeFunction('takeSnapshot', async (turnId, session) => {
+          await handlers.get('desktop:chat:snapshot')({}, { project: dir, turnId, session });
+          if (media || progress.startsWith('disk concurrent')) await journal.start(dir, 'local:other', 'other');
+          if (progress === 'disk concurrent command') journal.touch(dir, 'local:other', ['*'], { call: 'command' });
+        });
+        await page.exposeFunction('editShot', (resuming = false) => {
+          if (unreadable) {
+            t.after(() => chmodSync(file, 0o600));
+            chmodSync(file, 0o200);
+            assert.throws(() => readFileSync(file), { code: 'EACCES' });
+            return;
+          }
+          if (unchanged || resuming !== late) return;
+          writeFileSync(file, 'updated by first attempt');
+          if (media) {
+            const time = progress === 'disk media retimed' ? when + 1 : when;
+            utimesSync(file, time, time);
+            assert.deepEqual([statSync(file).size, statSync(file).mtimeMs], [24, time * 1000]);
+            assert.equal(readFileSync(file, 'utf8'), 'updated by first attempt');
+          }
+        });
+        await page.exposeFunction('compareShots', async (turnId, by) => {
+          const found = await handlers.get('desktop:chat:changes')({}, { project: dir, turnId, ...by });
+          if (unreadable) chmodSync(file, 0o600);
+          const text = readFileSync(file, 'utf8');
+          comparison = { text, cut: found.cut, paths: found.files.map(f => f.path) };
+          if (media) comparison.unchanged = found.projectUnchanged;
+          if (progress === 'disk concurrent command') comparison.own = own;
+          return found;
+        });
+      }
+      await page.evaluate(progress => {
+        const configOptions = progress.endsWith('during options')
+          ? [{ id: 'model', name: 'Model', category: 'model', currentValue: 'm1', options: [{ name: 'M1', value: 'm1' }, { name: 'M2', value: 'm2' }] }]
+          : [];
+        localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'minimax',
+          prefs: configOptions.length ? { minimax: { model: 'm2' } } : {}, options: { minimax: configOptions } }));
+        const app = window.openfilmDesktop;
+        app.agents.list = async () => [{ id: 'minimax', name: 'MiniMax', shown: true, status: 'ready' }];
+        app.switchingConversation = () => {};
+        window.closedKeys = [];
+        app.localAgents.close = async key => { window.closedKeys.push(key); };
+        app.localAgents.cancel = async () => {};
+        app.localAgents.probe = async () => ({ ok: true, info: { sessionId: 'probe', configOptions } });
+        app.localAgents.setOption = async (key, id, value) => {
+          if (key === 'key-3') await new Promise(resolve => { window.finishOption = resolve; });
+          return { ok: true, result: { configOptions: configOptions.map(o => ({ ...o, currentValue: value })) } };
+        };
+        window.sent = [];
+        app.chat.saveTurn = async (_, turn) => { window.last = turn.status; window.saved = turn; };
+        window.digestCalls = [];
+        if (progress !== 'unknown digest') app.chat.handoffDigest = async (project, id) => {
+          window.digestCalls.push(id);
+          return window.handoffDigest ? window.handoffDigest(project, id) : 'unchanged';
+        };
+        if (window.takeSnapshot) app.chat.snapshot = async (_, id, recover, session) => { if (window.sent.length === 1) await window.takeSnapshot(id, session); };
+        app.chat.changes = async (_, id, by) => {
+          if (window.calls.length === 2 && window.compareShots) return window.compareShots(id, by);
+          if (progress === 'unknown project changes') return { files: [], cut: false };
+          if (progress === 'unknown completeness') return { files: [] };
+          if (progress === 'unknown files') return { cut: false };
+          if (window.sent.length === 2 && progress === 'files' && !window.finishComparison) await new Promise(resolve => { window.finishComparison = resolve; });
+          if (progress === 'incomplete' && window.sent.length === 2) return { files: [], cut: true };
+          const files = progress === 'files' && window.sent.length === 2 ? [{ path: 'cut.html', change: 'changed' }] : [];
+          return { files, cut: false, projectUnchanged: !files.length };
+        };
+        app.localAgents.start = async (agent, cwd, resume, meta) => {
+          const n = window.calls.push({ agent, resume, chat: meta.sessionId, turn: meta.turnId });
+          if (progress === 'disk media during resume' && n === 3) await window.editShot(true);
+          if (progress === 'start failed' && n === 3) return { ok: false, error: 'Test start failed' };
+          const resumed = progress === 'resumed' && n === 3;
+          return { ok: true, key: `key-${n}`, info: { sessionId: resumed ? resume : `runtime-${n}`, resumed, configOptions: structuredClone(configOptions) } };
+        };
+        app.localAgents.prompt = async (key, text, meta, images) => {
+          window.sent.push({ key, text, images, meta });
+          if (window.sent.length === 1) return { ok: false, error: "MiniMax Code Runtime failed: BYOK provider upstream error: 400 The amount of videos you provided exceeds the model's limitation." };
+          if (window.sent.length === 2 || window.sent.length === (progress === 'disconnect twice' ? 3 : 4)) {
+            if (window.editShot) await window.editShot();
+            if (progress === 'metadata' || window.editShot) window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'session_info_update', title: 'Demo' } });
+            if (progress === 'commands') window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'available_commands_update', availableCommands: [] } });
+            if (progress === 'tool') window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'tool_call_update', toolCallId: 'edit', status: 'in_progress' } });
+            if (progress === 'reply') window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Already edited' } } });
+            return { ok: false, error: 'Connection error.' };
+          }
+          return { ok: true, stopReason: 'end_turn' };
+        };
+      }, progress);
+      await mount();
+      const editor = page.locator('[contenteditable="true"]').first();
+      const action = page.locator('[data-composer-action]');
+      await editor.fill('Finish the sound mix');
+      await editor.press('Enter');
+      await page.waitForFunction(() => window.last === 'error');
+      await action.click();
+      await page.getByRole('dialog').getByRole('button').last().click();
+      await page.waitForFunction(() => window.sent.length === 2 && window.saved.error === 'Connection error.');
+      await page.evaluate(() => window.sendEvent({ kind: 'exit', key: 'key-2' }));
+      assert.equal(await page.evaluate(() => window.calls.length), 2);
+      for (let n = 3; n <= (disk ? 3 : 4); n++) {
+        await action.click();
+        if (duringOptions) {
+          await page.waitForFunction(() => !!window.finishOption);
+          assert.equal(await page.evaluate(() => window.sent.length), 2);
+          const stop = progress === 'disk media stop during options';
+          if (stop) await action.click();
+          else await page.evaluate(() => window.editShot(true));
+          await page.evaluate(() => window.finishOption());
+          if (stop) {
+            await page.waitForFunction(() => window.last === 'cancelled');
+            assert.deepEqual(await page.evaluate(() => [window.sent.length, window.closedKeys]), [2, ['key-3']]);
+            return;
+          }
+        }
+        if (progress === 'files' && n === 3) {
+          assert.equal(await page.evaluate(() => window.calls.length), 2);
+          await page.evaluate(() => window.finishComparison());
+        }
+        await page.waitForFunction(n => window.calls.length === n && ['ready', 'error'].includes(window.last), n);
+        if (await page.evaluate(() => window.last === 'ready')) break;
+        if (progress === 'disconnect twice' && n === 3) {
+          await page.evaluate(() => window.sendEvent({ kind: 'exit', key: 'key-3' }));
+          assert.deepEqual(await page.evaluate(() => [window.calls.length, window.sent.length]), [3, 3]);
+        }
+      }
+      const { calls, sent, last } = await page.evaluate(() => ({ calls: window.calls, sent: window.sent, last: window.last }));
+      assert.equal(calls[1].agent, 'minimax');
+      assert.notEqual(calls[0].chat, calls[1].chat);
+      for (const call of calls.slice(2)) assert.deepEqual([call.chat, call.turn], [calls[1].chat, calls[1].turn]);
+      if (disk) t.diagnostic(JSON.stringify({ progress, comparison, starts: calls.length, sends: sent.length, last, identical: sent[2]?.text === sent[1].text }));
+      if (progress === 'disconnect twice') {
+        assert.deepEqual([calls.length, sent.length, last], [4, 4, 'ready']);
+        assert.deepEqual(sent.slice(2).map(s => s.text), [sent[1].text, sent[1].text]);
+        return;
+      }
+      const retryable = unchanged || ['none', 'metadata', 'commands', 'start failed'].includes(progress);
+      const expected = progress === 'start failed' ? [4, 3, 'ready'] : retryable || progress === 'resumed' ? [3, 3, 'ready'] : [disk ? 3 : 4, 2, 'error'];
+      assert.deepEqual([calls.length, sent.length, last], expected, JSON.stringify(calls.map(c => c.resume)));
+      if (duringOptions) assert.deepEqual(await page.evaluate(() => window.closedKeys), ['key-3']);
+      if (disk) assert.deepEqual(comparison, {
+        text: unchanged || unreadable || late ? original : 'updated by first attempt',
+        ...(media ? { unchanged: progress === 'disk media retimed' ? undefined : unchanged || late } : {}),
+        cut: locked, paths: progress === 'disk media retimed' ? ['shots/cut.mp4']
+          : ['disk changed', 'disk concurrent'].includes(progress) ? ['shots/cut.html'] : [],
+        ...(progress === 'disk concurrent command' ? { own: [{ path: 'shots/cut.html', as: 'none' }] } : {}),
+      });
+      if (progress === 'resumed') {
+        assert.deepEqual(await page.evaluate(() => window.digestCalls), [calls[1].turn]);
+        assert.equal(calls[2].resume, 'runtime-2');
+        assert.ok(sent[2].meta.recovery && !sent[2].meta.handoff);
+        assert.equal(JSON.parse(sent[2].text).originalRequest, sent[1].meta.prompt);
+      }
+      if (!retryable) return;
+      assert.equal(sent[2].text, sent[1].text);
+      if (media) assert.deepEqual(await page.evaluate(() => window.digestCalls), [calls[1].turn, undefined]);
+      assert.match(sent[2].text, /Finish the sound mix/);
+      assert.ok(!sent[2].images && !sent[2].meta.turn.attachments?.length && (!sent[2].meta.recovery || sent[2].meta.handoff));
+      if (progress !== 'none') return;
+      // A later ordinary turn in this chat must not inherit permission to replay the handoff.
+      await editor.fill('Another request');
+      await editor.press('Enter');
+      await page.waitForFunction(() => window.sent.length === 4 && window.last === 'error');
+      await page.evaluate(() => window.sendEvent({ kind: 'exit', key: 'key-3' }));
+      await action.click();
+      await page.waitForFunction(() => window.calls.length === 4 && window.last === 'error');
+      assert.deepEqual(await page.evaluate(() => [window.calls[3].resume, window.sent.length]), ['runtime-3', 4]);
+    }));
+}
+
+const ordinaryErrors = ['The model service took too long to respond. Try again or switch models.', 'Video size limit exceeded', 'Too many videos per second requested',
+  '429 Rate limit exceeded: Too many videos', 'Rate limit exceeded: Too many videos', 'HTTP 429: Too many videos', 'Too many requests: Too many videos'];
+for (const errors of [ordinaryErrors, ['Rate limits exceeded: Too many videos'], ['rate_limit_exceeded: Too many videos'],
+  ['rate_limit_error: Too many videos'], ['RateLimitError: Too many videos']]) {
+  const name = 'only video count errors ask for another chat' + (errors === ordinaryErrors ? '' : `: ${errors[0]}`);
+  test(name, { timeout: 60_000 }, () => withChat(async (page, mount) => {
+    await page.evaluate(errors => {
+      window.openfilmDesktop.localAgents.prompt = async (key, text, meta) => {
+        window.calls.push([key, meta.sessionId, meta.turnId]);
+        const error = errors.shift();
+        return error ? { ok: false, error } : { ok: true, stopReason: 'end_turn' };
+      };
+    }, errors);
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Finish the opening');
+    await editor.press('Enter');
+    for (let i = 1; i <= errors.length; i++) {
+      await page.waitForFunction(n => window.calls.length === n && window.last === 'error', i);
+      await page.locator('[data-composer-action]').click();
+      await page.waitForFunction(n => document.querySelector('[role=dialog]') || window.calls.length > n, i);
+      assert.equal(await page.getByRole('dialog').count(), 0, errors[i - 1]);
+    }
+    await page.waitForFunction(() => window.last === 'ready');
+    const calls = await page.evaluate(() => window.calls);
+    assert.deepEqual(calls, Array(errors.length + 1).fill(calls[0]));
+  }));
 }
 
 test('retry sends the picture, Studio reference and skill again, and a late answer clears the stopping row', { timeout: 60_000 }, () =>

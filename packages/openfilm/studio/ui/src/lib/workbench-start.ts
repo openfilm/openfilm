@@ -94,6 +94,17 @@ export function useShownConversation(projectId: string): string | null {
 const pageKey = (projectId: string, conversation: string) => `openfilm.workbench-page:${projectId}:${conversation}`;
 const lastShown = new Map<string, string>();
 
+/** Start a continuation on the same page, with independent tabs and playhead from then on. */
+export function continueConversationView(projectId: string, from: string, to: string) {
+  try {
+    for (const makeKey of [key, workbenchTabsKey, pageKey]) {
+      const value = localStorage.getItem(makeKey(projectId, from));
+      if (value !== null) localStorage.setItem(makeKey(projectId, to), value);
+    }
+  } catch { /* storage unavailable, as in conversationStart */ }
+  window.dispatchEvent(new CustomEvent('openfilm:continue-conversation', { detail: { from, to } }));
+}
+
 /**
  * Each conversation of the app's chat on a page of its own (River, 2026-12-08: "会话1做时间线1，会话2做时间线2"):
  * another conversation shown goes to the page it was left on, a new one to the project's own (as a project opens);

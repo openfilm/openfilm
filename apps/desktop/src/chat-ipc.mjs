@@ -20,7 +20,8 @@
  *   desktop:chat:paths     { paths } → [{ path, folder, size? } | { path, error }]   files and folders dragged in
  *   desktop:chat:unsaved   { project, except? } → [{ turnId, events }]   turns with a log and no saved record
  *   desktop:chat:snapshot  { project, turnId }     the project's files as a turn starts (file-changes.mjs), kept here
- *   desktop:chat:changes   { project, turnId, agent?, session? } → { files, cut, undoable? } | null   what the turn
+ *   desktop:chat:handoff-digest { project, turnId? }  a text handoff's initial or current project digest, or null
+ *   desktop:chat:changes   { project, turnId, agent?, session?, expectedDigest? } → { files, cut, projectUnchanged?, undoable? } | null   what the turn
  *                          changed in them since; those it changed are handed to Studio as they were (`turns.keep`),
  *                          which keeps them in the project's history: `undoable`, kept
  *   desktop:chat:undo      { project, turnId } → { ok, restored, missed, kept } | { ok: false, code: 'gone' | 'failed',
@@ -37,7 +38,7 @@ import { PROJECT_DIR } from 'openfilm/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
 import { chatDir, deleteConversation, describePaths, flushRunningTurn, keepSessions, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveRunningTurn, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
-import { changes, dropHold, holdDir, ownChanges, snapshot, turnBefore } from './file-changes.mjs';
+import { changes, dropHold, handoffDigest, holdDir, ownChanges, snapshot, turnBefore } from './file-changes.mjs';
 
 /** a turn's requests are those its agent's record has from a moment before it began to a moment after it ended */
 const RECORD_MARGIN_MS = 1000;
@@ -207,15 +208,28 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     await turns.start?.(dir, turnId, conversation).catch((e) => log(`desktop:chat:snapshot: Studio's journal did not start: ${e.message}\n`));
     return { ok: true };
   });
-  handle('desktop:chat:changes', async ({ project: path, turnId, agent, session }) => {
+  handle('desktop:chat:handoff-digest', async ({ project: path, turnId }) => {
+    const dir = await project(path);
+    // Before the initial send use the turn's snapshot. After a failed resume take a fresh one.
+    if (turnId == null) return handoffDigest(dir, await snapshot(dir, { kept: true }));
+    const kept = snapshots.get(turnId);
+    return kept?.dir === dir ? handoffDigest(dir, kept.taken) : null;
+  });
+  handle('desktop:chat:changes', async ({ project: path, turnId, agent, session, expectedDigest }) => {
     const dir = await project(path);
     const kept = snapshots.get(turnId);
     snapshots.delete(turnId);
     const ended = () => { void turns.end?.(dir, turnId).catch(() => {}); };
     if (!kept || kept.dir !== dir) { void dropHold(kept?.hold ?? null); ended(); return null; }
-    let found = await changes(dir, kept.taken);
+    let found = await changes(dir, kept.taken, expectedDigest);
     /* a folder too large to read whole is never undone: what lies past the reading would look added */
-    if (!found.files.length || found.cut) { void dropHold(kept.hold); ended(); return found; }
+    if (!found.files.length || found.cut) {
+      const dropped = dropHold(kept.hold);
+      ended();
+      // Unlinking updates ctime. Finish before a retry can mistake our own cleanup for a write.
+      if (found.projectUnchanged) await dropped;
+      return found;
+    }
     /* handed to Studio as the files were, kept in the project's history: undone whenever, after a restart too. What
        others wrote meanwhile (the person in Studio, another conversation) is theirs: Studio keeps the turn's own, and
        says which files those are, as they are its own */
