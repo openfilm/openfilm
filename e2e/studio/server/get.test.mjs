@@ -889,6 +889,39 @@ test('OpenFilm: a recording the lips follow (--audio) is refused before the pers
   }
 });
 
+test('a service chosen with the person\'s own key that makes the kind no more: the run stops, and no credits are used', async () => {
+  const { default: openfilm } = await import('../../../packages/openfilm/studio/server/providers/openfilm.mjs');
+  const original = process.env.OPENFILM_API_URL;
+  const root = project();
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', join(root, 'assets/talk.wav')]);
+  const sent = [];
+  refuse = (call) => {
+    if (call.path === '/v1/media/models') return [200, { models: { asr: [{ id: 'elevenlabs/scribe_v2', name: 'Scribe v2' }] } }];
+    sent.push(call.path);
+    return call.path === '/v1/media/uploads' ? [404, {}] : [500, {}];
+  };
+  try {
+    process.env.OPENFILM_API_URL = base;
+    await openfilm.refresh({ force: true });
+    /* as 0.5.8 kept it: OpenAI picked for transcripts in Settings, with a key; OpenFilm signed in to as well */
+    await changeSettings((s) => { s.keys = { openai: 'sk-test0123456789', openfilm: 'ofk_test0123456789' }; s.use.asr = 'openai'; s.pin = ['asr']; });
+    const error = await runGet(root, 'asr', { src: 'assets/talk.wav' }).then(() => null, (e) => e);
+    assert.deepEqual(sent, [], 'nothing was sent to OpenFilm');
+    assert.match(String(error?.message), /The person chose OpenAI for transcripts, and it does not make that now\. Nothing is sent.* choose another model/);
+    /* what an agent reads first says it as well */
+    const { note } = await catalog();
+    assert.match(String(note), /The person chose OpenAI for transcripts/);
+    assert.doesNotMatch(String(note), /Not connected here:[^.]*\basr\b/);
+  } finally {
+    refuse = null;
+    if (original === undefined) delete process.env.OPENFILM_API_URL;
+    else process.env.OPENFILM_API_URL = original;
+    await openfilm.refresh({ force: true }).catch(() => {});
+    await changeSettings((s) => { delete s.keys.openfilm; delete s.keys.openai; delete s.use.asr; s.pin = []; });
+  }
+});
+
 test('OpenFilm video uploads real first and last frames unchanged and saves a result with special characters', async () => {
   const { default: openfilm } = await import('../../../packages/openfilm/studio/server/providers/openfilm.mjs');
   const original = process.env.OPENFILM_API_URL;

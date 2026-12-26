@@ -77,3 +77,12 @@ test('a chosen model: its first ready way unless the way was chosen too; never s
   assert.equal(/** @type {{ via: string }} */ (defaultOf(ALL, settings({ ...v4, pin: ['tts'], keys: { openfilm: 'k', elevenlabs: 'e' } }), 'tts')).via, 'openfilm');
   assert.deepEqual(defaultOf(ALL, settings({ use: { music: '' } }), 'music'), { off: true }, 'turned off');
 });
+
+test('a service chosen for a kind it makes no more stays chosen: nothing is made with credits in its place', () => {
+  const keys = { openfilm: 'k', elevenlabs: 'e' };
+  for (const pin of [[], ['video']]) {
+    assert.deepEqual(defaultOf(ALL, settings({ keys, use: { video: 'elevenlabs' }, pin }), 'video'), { key: 'elevenlabs', via: null, model: '', chosen: true });
+    /* nor with another key of theirs */
+    assert.deepEqual(defaultOf(ALL, settings({ keys, use: { tts: 'local' }, pin }), 'tts'), { key: 'local', via: null, model: '', chosen: true });
+  }
+});
