@@ -1,6 +1,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { registerChatIpc } from './chat-ipc.mjs';
 import { keepTurn } from '../../../packages/openfilm/studio/server/history-turns.mjs';
@@ -217,20 +217,30 @@ test('video count limit: a failed start retries the same text and keeps the earl
 
 for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files', 'resumed', 'start failed', 'incomplete',
   'disk unchanged', 'disk changed', 'disk EACCES', 'disk concurrent', 'disk concurrent command',
-  'unknown completeness', 'unknown files', 'unknown project changes', 'disconnect twice']) {
+  'disk media unchanged', 'disk media overwritten', 'disk media retimed', 'disk media during resume', 'disk media unreadable',
+  'disk media during options', 'disk media stop during options',
+  'unknown completeness', 'unknown files', 'unknown project changes', 'unknown digest', 'disconnect twice']) {
+  const media = progress.startsWith('disk media');
+  const unchanged = progress === 'disk unchanged' || progress === 'disk media unchanged';
+  const duringOptions = progress.endsWith('during options');
+  const late = progress === 'disk media during resume' || duringOptions;
+  const original = media ? 'original................' : 'original';
   const disk = progress.startsWith('disk ');
   const locked = progress === 'disk EACCES';
+  const unreadable = progress === 'disk media unreadable';
   test(`video handoff after MiniMax prompt failure: ${progress}`, {
-    timeout: 60_000, skip: locked && (process.platform === 'win32' || process.getuid?.() === 0),
+    timeout: 60_000, skip: (locked || unreadable) && (process.platform === 'win32' || process.getuid?.() === 0),
   }, t =>
     withChat(async (page, mount) => {
       let comparison;
       if (disk) {
         const dir = mkdtempSync(join(cacheDir, 'project-'));
         const shots = join(dir, 'shots');
-        const file = join(shots, 'cut.html');
+        const file = join(shots, media ? 'cut.mp4' : 'cut.html');
         mkdirSync(shots);
-        writeFileSync(file, 'original');
+        writeFileSync(file, original);
+        const when = 1_700_000_000;
+        if (media) utimesSync(file, when, when);
         if (locked) {
           t.after(() => chmodSync(shots, 0o700));
           chmodSync(shots, 0o300);
@@ -252,30 +262,62 @@ for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files'
             },
           },
         });
+        await page.exposeFunction('handoffDigest', (_, turnId) => handlers.get('desktop:chat:handoff-digest')({}, { project: dir, turnId }));
         await page.exposeFunction('takeSnapshot', async (turnId, session) => {
           await handlers.get('desktop:chat:snapshot')({}, { project: dir, turnId, session });
-          if (progress.startsWith('disk concurrent')) await journal.start(dir, 'local:other', 'other');
+          if (media || progress.startsWith('disk concurrent')) await journal.start(dir, 'local:other', 'other');
           if (progress === 'disk concurrent command') journal.touch(dir, 'local:other', ['*'], { call: 'command' });
         });
-        await page.exposeFunction('editShot', () => {
-          if (progress !== 'disk unchanged') writeFileSync(file, 'updated by first attempt');
+        await page.exposeFunction('editShot', (resuming = false) => {
+          if (unreadable) {
+            t.after(() => chmodSync(file, 0o600));
+            chmodSync(file, 0o200);
+            assert.throws(() => readFileSync(file), { code: 'EACCES' });
+            return;
+          }
+          if (unchanged || resuming !== late) return;
+          writeFileSync(file, 'updated by first attempt');
+          if (media) {
+            const time = progress === 'disk media retimed' ? when + 1 : when;
+            utimesSync(file, time, time);
+            assert.deepEqual([statSync(file).size, statSync(file).mtimeMs], [24, time * 1000]);
+            assert.equal(readFileSync(file, 'utf8'), 'updated by first attempt');
+          }
         });
         await page.exposeFunction('compareShots', async (turnId, by) => {
           const found = await handlers.get('desktop:chat:changes')({}, { project: dir, turnId, ...by });
+          if (unreadable) chmodSync(file, 0o600);
           const text = readFileSync(file, 'utf8');
           comparison = { text, cut: found.cut, paths: found.files.map(f => f.path) };
+          if (media) comparison.unchanged = found.projectUnchanged;
           if (progress === 'disk concurrent command') comparison.own = own;
           return found;
         });
       }
       await page.evaluate(progress => {
-        localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'minimax', prefs: {}, options: {} }));
+        const configOptions = progress.endsWith('during options')
+          ? [{ id: 'model', name: 'Model', category: 'model', currentValue: 'm1', options: [{ name: 'M1', value: 'm1' }, { name: 'M2', value: 'm2' }] }]
+          : [];
+        localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'minimax',
+          prefs: configOptions.length ? { minimax: { model: 'm2' } } : {}, options: { minimax: configOptions } }));
         const app = window.openfilmDesktop;
         app.agents.list = async () => [{ id: 'minimax', name: 'MiniMax', shown: true, status: 'ready' }];
         app.switchingConversation = () => {};
-        app.localAgents.close = async () => {};
+        window.closedKeys = [];
+        app.localAgents.close = async key => { window.closedKeys.push(key); };
+        app.localAgents.cancel = async () => {};
+        app.localAgents.probe = async () => ({ ok: true, info: { sessionId: 'probe', configOptions } });
+        app.localAgents.setOption = async (key, id, value) => {
+          if (key === 'key-3') await new Promise(resolve => { window.finishOption = resolve; });
+          return { ok: true, result: { configOptions: configOptions.map(o => ({ ...o, currentValue: value })) } };
+        };
         window.sent = [];
         app.chat.saveTurn = async (_, turn) => { window.last = turn.status; window.saved = turn; };
+        window.digestCalls = [];
+        if (progress !== 'unknown digest') app.chat.handoffDigest = async (project, id) => {
+          window.digestCalls.push(id);
+          return window.handoffDigest ? window.handoffDigest(project, id) : 'unchanged';
+        };
         if (window.takeSnapshot) app.chat.snapshot = async (_, id, recover, session) => { if (window.sent.length === 1) await window.takeSnapshot(id, session); };
         app.chat.changes = async (_, id, by) => {
           if (window.calls.length === 2 && window.compareShots) return window.compareShots(id, by);
@@ -289,9 +331,10 @@ for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files'
         };
         app.localAgents.start = async (agent, cwd, resume, meta) => {
           const n = window.calls.push({ agent, resume, chat: meta.sessionId, turn: meta.turnId });
+          if (progress === 'disk media during resume' && n === 3) await window.editShot(true);
           if (progress === 'start failed' && n === 3) return { ok: false, error: 'Test start failed' };
           const resumed = progress === 'resumed' && n === 3;
-          return { ok: true, key: `key-${n}`, info: { sessionId: resumed ? resume : `runtime-${n}`, resumed, configOptions: [] } };
+          return { ok: true, key: `key-${n}`, info: { sessionId: resumed ? resume : `runtime-${n}`, resumed, configOptions: structuredClone(configOptions) } };
         };
         app.localAgents.prompt = async (key, text, meta, images) => {
           window.sent.push({ key, text, images, meta });
@@ -320,6 +363,19 @@ for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files'
       assert.equal(await page.evaluate(() => window.calls.length), 2);
       for (let n = 3; n <= (disk ? 3 : 4); n++) {
         await action.click();
+        if (duringOptions) {
+          await page.waitForFunction(() => !!window.finishOption);
+          assert.equal(await page.evaluate(() => window.sent.length), 2);
+          const stop = progress === 'disk media stop during options';
+          if (stop) await action.click();
+          else await page.evaluate(() => window.editShot(true));
+          await page.evaluate(() => window.finishOption());
+          if (stop) {
+            await page.waitForFunction(() => window.last === 'cancelled');
+            assert.deepEqual(await page.evaluate(() => [window.sent.length, window.closedKeys]), [2, ['key-3']]);
+            return;
+          }
+        }
         if (progress === 'files' && n === 3) {
           assert.equal(await page.evaluate(() => window.calls.length), 2);
           await page.evaluate(() => window.finishComparison());
@@ -341,21 +397,26 @@ for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files'
         assert.deepEqual(sent.slice(2).map(s => s.text), [sent[1].text, sent[1].text]);
         return;
       }
-      const retryable = ['none', 'metadata', 'commands', 'start failed', 'disk unchanged'].includes(progress);
+      const retryable = unchanged || ['none', 'metadata', 'commands', 'start failed'].includes(progress);
       const expected = progress === 'start failed' ? [4, 3, 'ready'] : retryable || progress === 'resumed' ? [3, 3, 'ready'] : [disk ? 3 : 4, 2, 'error'];
       assert.deepEqual([calls.length, sent.length, last], expected, JSON.stringify(calls.map(c => c.resume)));
+      if (duringOptions) assert.deepEqual(await page.evaluate(() => window.closedKeys), ['key-3']);
       if (disk) assert.deepEqual(comparison, {
-        text: progress === 'disk unchanged' ? 'original' : 'updated by first attempt',
-        cut: locked, paths: ['disk changed', 'disk concurrent'].includes(progress) ? ['shots/cut.html'] : [],
+        text: unchanged || unreadable || late ? original : 'updated by first attempt',
+        ...(media ? { unchanged: progress === 'disk media retimed' ? undefined : unchanged || late } : {}),
+        cut: locked, paths: progress === 'disk media retimed' ? ['shots/cut.mp4']
+          : ['disk changed', 'disk concurrent'].includes(progress) ? ['shots/cut.html'] : [],
         ...(progress === 'disk concurrent command' ? { own: [{ path: 'shots/cut.html', as: 'none' }] } : {}),
       });
       if (progress === 'resumed') {
+        assert.deepEqual(await page.evaluate(() => window.digestCalls), [calls[1].turn]);
         assert.equal(calls[2].resume, 'runtime-2');
         assert.ok(sent[2].meta.recovery && !sent[2].meta.handoff);
         assert.equal(JSON.parse(sent[2].text).originalRequest, sent[1].meta.prompt);
       }
       if (!retryable) return;
       assert.equal(sent[2].text, sent[1].text);
+      if (media) assert.deepEqual(await page.evaluate(() => window.digestCalls), [calls[1].turn, undefined]);
       assert.match(sent[2].text, /Finish the sound mix/);
       assert.ok(!sent[2].images && !sent[2].meta.turn.attachments?.length && (!sent[2].meta.recovery || sent[2].meta.handoff));
       if (progress !== 'none') return;

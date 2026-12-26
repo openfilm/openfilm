@@ -17,6 +17,8 @@
  *
  * Reads no Electron module, so `node --test` can use it.
  */
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { link, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { structuredPatch } from 'diff';
@@ -132,6 +134,60 @@ export async function snapshot(root, { hold = null, kept: withKept = false } = {
   return { files, cut, ...(withKept ? { kept: true } : {}) };
 }
 
+async function readMedia(abs, size, hash) {
+  const stream = createReadStream(abs, { highWaterMark: 256 * 1024, end: size });
+  for await (const chunk of stream) hash.update(chunk);
+  return stream.bytesRead === size;
+}
+
+/** Extra evidence only for replaying a video handoff. A hard link sees in-place writes too, so hash
+    the bytes while they are current. Never use this comparison for history, attribution or undo. */
+export async function handoffDigest(root, taken) {
+  if (taken?.cut !== false) return null;
+  const hash = createHash('sha256');
+  const media = new Map();
+  try {
+    for (const [path, file] of taken.files) {
+      hash.update(JSON.stringify([path, file.size, file.text == null ? file.mtimeMs : null]));
+      if (file.text != null) {
+        if (file.text.includes('\uFFFD')) return null; // decoding may have lost bytes
+        hash.update(file.text);
+        continue;
+      }
+      const abs = join(root, path);
+      const start = await lstat(abs, { bigint: true });
+      if (!start.isFile() || start.size !== BigInt(file.size)) return null;
+      const prefix = hash.copy();
+      if (!await readMedia(abs, file.size, hash)) return null;
+      media.set(path, { start, prefix, digest: hash.copy().digest('hex') });
+    }
+    // A snapshot link changes ctime without changing bytes. Recheck only affected files once,
+    // then check the whole file set again in case another write happened during those reads.
+    for (let pass = 0; media.size && pass < 2; pass++) {
+      const last = await snapshot(root, { kept: taken.kept });
+      if (last.cut || last.files.size !== taken.files.size) return null;
+      let reread = false;
+      for (const [path, file] of last.files) {
+        const first = taken.files.get(path);
+        if (!first || file.text !== first.text) return null;
+        const entry = media.get(path);
+        if (!entry) continue;
+        const { start } = entry;
+        const abs = join(root, path);
+        const end = await lstat(abs, { bigint: true });
+        if (start.dev !== end.dev || start.ino !== end.ino || start.mode !== end.mode ||
+          start.mtimeNs !== end.mtimeNs || start.size !== end.size || file.mtimeMs !== first.mtimeMs) return null;
+        if (start.ctimeNs === end.ctimeNs && start.nlink === end.nlink) continue;
+        if (pass || !await readMedia(abs, file.size, entry.prefix) || entry.prefix.digest('hex') !== entry.digest) return null;
+        entry.start = end;
+        reread = true;
+      }
+      if (!reread) break;
+    }
+    return hash.digest('hex');
+  } catch { return null; }
+}
+
 /** A text's lines that changed, in hunks with three lines around each, or null when the diff gave up. */
 function hunksOf(path, before, after) {
   const patch = structuredPatch(path, path, before, after, undefined, undefined, { context: 3, timeout: DIFF_MS });
@@ -157,9 +213,10 @@ function clip(hunks, max) {
  *
  * @param {string} root
  * @param {Snapshot} before
- * @returns {Promise<{ files: FileChange[], cut: boolean }>}
+ * @param {string} [expectedDigest] Only a failed handoff with no progress asks for a byte comparison.
+ * @returns {Promise<{ files: FileChange[], cut: boolean, projectUnchanged?: boolean }>}
  */
-export async function changes(root, before) {
+export async function changes(root, before, expectedDigest) {
   const after = await snapshot(root, { kept: before.kept });
   const paths = [...new Set([...before.files.keys(), ...after.files.keys()])].sort();
   /** @type {FileChange[]} */
@@ -187,7 +244,11 @@ export async function changes(root, before) {
     lines -= kept.reduce((n, hunk) => n + hunk.lines.length, 0);
     out.push({ path, change, added, removed, hunks: kept, ...(dropped ? { cut: true } : {}) });
   }
-  return { files: out, cut: before.cut !== false || after.cut !== false };
+  const cut = before.cut !== false || after.cut !== false;
+  if (expectedDigest && !cut && !out.length) {
+    return { files: out, cut, projectUnchanged: await handoffDigest(root, after) === expectedDigest };
+  }
+  return { files: out, cut };
 }
 
 /**

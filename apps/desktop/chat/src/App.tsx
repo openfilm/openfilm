@@ -133,7 +133,7 @@ interface ChatMessage {
 }
 
 /** A stop during preparation leaves the original message ready to send when the task is continued. */
-type ChatTurn = Turn & TurnChatQuotes & { unsent?: ChatMessage; retryHandoff?: string; modelConnection?: ModelConnectionFailure };
+type ChatTurn = Turn & TurnChatQuotes & { unsent?: ChatMessage; retryHandoff?: { text: string; digest: string }; modelConnection?: ModelConnectionFailure };
 
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
@@ -968,7 +968,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     { conversation = sessionId, by = agent, origin, recovery, message, handoff = false }: {
       conversation?: string; by?: LocalAgentId; origin?: 'background'; recovery?: ChatTurn; message?: ChatMessage; handoff?: boolean;
     } = {},
-  ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; retryHandoff?: string; markSent: () => void } {
+  ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; retryHandoff?: ChatTurn['retryHandoff']; markSent: () => void } {
     /* a turn running in this conversation stops; another conversation's goes on, both writing the project at once
        (Studio's journal tells whose each write is). Stopping every turn of the project, a message in a new
        conversation stopped the other's turn under it (a real Codex run, 2026-12-04) */
@@ -1042,8 +1042,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     /* the project's files as the turn found them (read before the agent is sent anything); once the turn settles,
        what it changed in them is kept with it and shown under its reply. The turn settles first: comparing the files
        is not worth keeping the person waiting for */
+    let digest = recovery?.retryHandoff?.digest;
     const ready = Promise.all([...stopped, fileComparisons.current.get(id)])
-      .then(() => app.chat.snapshot(project.path, id, Boolean(recovery), sessionId)).then(() => true, () => false);
+      .then(() => app.chat.snapshot(project.path, id, Boolean(recovery), sessionId)).then(async () => {
+        if (message?.continuedFromTurn) digest = await app.chat.handoffDigest?.(project.path, id).catch(() => null) ?? undefined;
+        return true;
+      }, () => false);
     /* kept as it goes, not only once it ends: the app closed (or crashed) on a turn, it is still there, read back as
        interrupted, what it did so far shown and the next message going on from there */
     let keeping: ReturnType<typeof setTimeout> | null = null;
@@ -1062,13 +1066,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       stopKeeping();
       const done = settleLocalTurn(meta, turn, patch);
       const comparison = ready.then(async (taken) => {
-        const found = taken ? await app.chat.changes(project.path, id, { agent: meta.agent, session: meta.sessionId }).catch(() => null) : null;
+        const found = taken ? await app.chat.changes(project.path, id, {
+          agent: meta.agent, session: meta.sessionId, expectedDigest: retryHandoff ? digest : undefined,
+        }).catch(() => null) : null;
         const fileChanges = found?.files ?? [];
         if (runningLocalTurns(meta.projectId).some((entry) => entry.id === id)) return;
         /* A rejected text handoff can be replayed only after the project confirms it changed nothing. */
-        if (retryHandoff && found?.projectUnchanged === true && found.cut === false && Array.isArray(found.files) && !found.files.length
+        if (retryHandoff && digest && found?.projectUnchanged === true && found.cut === false && Array.isArray(found.files) && !found.files.length
           && !(done as TurnFileChanges).fileChanges?.length) {
-          const retryable: ChatTurn = { ...done, retryHandoff };
+          const retryable: ChatTurn = { ...done, retryHandoff: { text: retryHandoff, digest } };
           saveLocalAgentTurn(meta.projectId, retryable, turn.items);
         }
         if (!fileChanges.length) return;
@@ -1101,7 +1107,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const { agent, sessionId } = meta;
     const id = meta.turnId;
     let sent = false;
-    let handoffText = retryHandoff;
+    let handoffText = retryHandoff?.text;
     const finish = (lastTurnId: string | undefined, patch: Partial<ChatTurn & TurnBalance>) => {
       const saved = message && !sent && (patch.status === 'cancelled' || patch.status === 'error')
         ? { ...patch, unsent: message }
@@ -1115,13 +1121,18 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
     const resume = loadSessions(projectKey).find((s) => s.id === sessionId)?.agentSessions?.[agent] ?? null;
     const stopped = () => turn.interrupted || stopRequests.current.has(id);
-    return Promise.all([prepared, ready]).then(([{ text, images, skills, said, renewForSources, localSources }]) => stopped()
+    return Promise.all([prepared, ready]).then(([{ text, images, skills, said, renewForSources, localSources }, taken]) => stopped()
       ? { stopReason: 'cancelled', lastTurnId: id }
       : runLocalAgentTurn({
           projectId: projectKey,
           conversation: sessionId,
           resume,
-          retryHandoff,
+          retryHandoff: taken && retryHandoff?.digest ? async () => {
+            // The project can change after the disconnect, even while the agent tries to resume.
+            const current = await app.chat.handoffDigest?.(project.path).catch(() => null);
+            if (current !== retryHandoff.digest) handoffText = undefined;
+            return handoffText;
+          } : undefined,
           renewForSources,
           localSources,
           agent,

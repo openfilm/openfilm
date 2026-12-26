@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { changes, snapshot, turnBefore } from './file-changes.mjs';
+import { changes, handoffDigest, snapshot, turnBefore } from './file-changes.mjs';
 import { readFileChanges } from '../chat/src/lib/file-changes.ts';
 
 const project = () => mkdtempSync(join(tmpdir(), 'openfilm-file-changes-'));
@@ -14,6 +14,52 @@ test('nothing written: no changes', async () => {
     writeFileSync(join(dir, 'film.html'), '<div>\n</div>\n');
     const before = await snapshot(dir);
     assert.deepEqual(await changes(dir, before), { files: [], cut: false });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('handoff evidence is incomplete if an earlier file changes while checking later media', async () => {
+  const dir = project();
+  try {
+    const first = join(dir, 'a.mp4');
+    writeFileSync(first, 'before');
+    utimesSync(first, 1_700_000_000, 1_700_000_000);
+    writeFileSync(join(dir, 'b.mp4'), 'second');
+    const taken = await snapshot(dir);
+    const entries = [...taken.files];
+    // Interleave the write between the two reads, without a timer or a large fixture.
+    taken.files[Symbol.iterator] = function* () {
+      yield entries[0];
+      const replacement = join(dir, 'replacement');
+      writeFileSync(replacement, 'after!');
+      utimesSync(replacement, 1_700_000_000, 1_700_000_000);
+      renameSync(replacement, first);
+      yield entries[1];
+    };
+    assert.equal(await handoffDigest(dir, taken), null);
+    assert.deepEqual(await changes(dir, { ...taken, files: new Map(entries) }), { files: [], cut: false });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a concurrent snapshot link is harmless only if the media still match', async () => {
+  const dir = project();
+  try {
+    const first = join(dir, 'a.mp4');
+    const write = text => { writeFileSync(first, text); utimesSync(first, 1_700_000_000, 1_700_000_000); };
+    write('before');
+    writeFileSync(join(dir, 'b.mp4'), 'second');
+    const taken = await snapshot(dir);
+    const expected = await handoffDigest(dir, taken);
+    assert.ok(expected);
+    const entries = [...taken.files];
+    for (const change of [false, true]) {
+      taken.files[Symbol.iterator] = function* () {
+        yield entries[0];
+        linkSync(first, join(dir, `.hold-${change}`));
+        if (change) write('after!');
+        yield entries[1];
+      };
+      assert.equal(await handoffDigest(dir, taken), change ? null : expected);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
