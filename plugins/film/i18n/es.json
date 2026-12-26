@@ -78,7 +78,16 @@
     "noShots": "El vídeo aún no tiene imágenes.",
     "shot": "Plano {n}",
     "shotsNote": "Un fotograma de cada plano del vídeo; haz clic para usarlo. Para un fotograma exacto, usa la tira bajo la imagen.",
-    "working": "Procesando…"
+    "working": "Procesando…",
+    "title": "Portada",
+    "tileTip": "Abrir el diseño de portada",
+    "tileNewTip": "Hacer una portada",
+    "menuOpen": "Abrir el diseño de portada",
+    "menuExport": "Exportar imágenes de portada",
+    "remove": "Quitar portada",
+    "removed": "Portada quitada",
+    "exported": "{n} portadas exportadas",
+    "failed": "No se pudo crear la portada: {error}"
   },
   "exportTray": {
     "cancelledAll": "Se cancelaron las exportaciones",
@@ -178,5 +187,9 @@
     "track": "Pista",
     "language": "Idioma",
     "words": "Texto"
+  },
+  "source": {
+    "cannotPreview": "Este archivo no se puede previsualizar aquí.",
+    "transcriptEmpty": "No tiene líneas."
   }
 }

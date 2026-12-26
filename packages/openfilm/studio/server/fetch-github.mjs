@@ -12,7 +12,6 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, join, relative, isAbsolute, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { repositoryNetwork } from './repository-network.mjs';
 import { FetchError } from './fetch-error.mjs';
 
 export const GITHUB_API = 'https://api.github.com';
@@ -50,8 +49,7 @@ const pause = (ms, signal) => new Promise((done) => {
 async function request(url, { signal, accept }) {
   for (let tries = 1; ; tries++) {
     try {
-      const get = repositoryNetwork()?.fetch ?? fetch;
-      return await get(url, { signal, headers: { accept: accept ?? 'application/vnd.github+json', 'user-agent': 'OpenFilm-Studio' } });
+      return await fetch(url, { signal, headers: { accept: accept ?? 'application/vnd.github+json', 'user-agent': 'OpenFilm-Studio' } });
     } catch (e) {
       if (signal?.aborted) throw e;
       if (tries >= TRIES) throw new FetchError('Could not reach GitHub: check your internet connection.', 502, 'network');

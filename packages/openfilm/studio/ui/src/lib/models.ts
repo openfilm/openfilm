@@ -11,7 +11,7 @@ import { providerOrder, type OwnProvider, type ProviderVerb, type ProvidersState
 
 export type Pays = 'key' | 'credits' | 'free';
 /** One way a model can be run: who runs it (`via`), its id there, who pays, whether it can run now. */
-export interface Way { via: string; model: string; pays: Pays; ready: boolean; spec?: import('./make').ModelSpec }
+export interface Way { via: string; model: string; pays: Pays; ready: boolean; spec?: import('./make').ModelSpec; /** below its maker's price for a time; null: it is not; undefined: the service does not say */ offer?: import('./home-cards').Offer | null }
 /** A model, one per model whoever runs it: `key` is `<maker>/<its id there>`; its ways, the person's own key first. */
 export interface CatalogModel { key: string; name: string; maker: string; ways: Way[]; recommended?: true; clones?: 'also' | 'only'; dialogue?: true }
 /** What a kind of media is made with now: a model and the way it runs (`via` null: it cannot run now), turned off, or nothing. */

@@ -1,8 +1,8 @@
 /* The Community's pages in the desktop sidebar (CommunityHome, ModelBenchmark): one column, the window's lines and
    the text's own shades; the pictures carry the colour. */
-/* the scrollbar's room kept whether or not the page is long enough to scroll: what is shown never moves sideways
-   (a tab with fewer works, a page that loads) */
-.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* the scrollbar lies over the page (ScrollThumb): what is shown never moves sideways, long enough to scroll or not (a tab
+   with fewer works, a page that loads) */
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; }
 /* the page filled (River, 2026-12-06: the first page filled too, no wide margins at its sides):
    32 round it, the shelves' cards growing with it, up to 2260 wide and beyond it in the middle */
 .column { width: 100%; max-width: 2260px; margin-inline: auto; padding: 4px 32px 72px; container: community / inline-size; }
@@ -102,7 +102,7 @@
 .searchTabCount { color: var(--text-muted); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .searchPanel { min-width: 0; }
 .searchElsewhere { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; margin: 44px 0 0; color: var(--text-muted); font-size: 13px; }
-.searchElsewhere button { height: 30px; padding: 0 14px; border-radius: 99px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); font-weight: 500; }
+.searchElsewhere button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border-radius: 99px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); font-weight: 500; }
 .searchElsewhere button:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .searchElsewhere button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .searchPanel:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
@@ -120,189 +120,6 @@
 .filmCardMark { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 12%, var(--bg-field)); color: var(--accent); }
 .filmCardTitle { display: block; color: var(--text); font-size: 13.5px; line-height: 19px; font-weight: 600; }
 .filmCardMeta { display: flex; align-items: center; gap: 7px; min-width: 0; margin-top: 2px; color: var(--text-muted); font-size: 12px; line-height: 17px; }
-
-/* The first page's banner: a turn at a time. */
-.banner { position: relative; height: 204px; margin-top: 18px; }
-
-/* One turn: the words stand on the lead cover's own ground, which the cover fades into, as on one poster. `--ground` is
-   read from the cover (lib/cover-tone); without one, a quiet violet. The words are dark on a light ground. */
-.hero {
-  --ground: #342c55;
-  --words: #fff;
-  --quiet: rgb(255 255 255 / .74);
-  --act: #fff;
-  --act-hover: #e3e4e7;
-  --act-words: #111;
-  --also: rgb(255 255 255 / .16);
-  --also-hover: rgb(255 255 255 / .26);
-  --line: rgb(255 255 255 / .09);
-  --inset: clamp(20px, 2.3cqw, 38px);
-  position: relative;
-  isolation: isolate;
-  overflow: clip;
-  display: grid;
-  grid-template: 1fr auto / max(37%, min(50%, 400px)) 1fr;
-  height: 100%;
-  border-radius: 16px;
-  background: var(--ground);
-  color: var(--words);
-}
-.hero[data-tone='light'] {
-  --words: #16171a;
-  --quiet: rgb(0 0 0 / .62);
-  --act: #16171a;
-  --act-hover: #34363c;
-  --act-words: #fff;
-  --also: rgb(0 0 0 / .08);
-  --also-hover: rgb(0 0 0 / .14);
-  --line: rgb(0 0 0 / .07);
-}
-.banner[aria-busy] .hero { background: var(--bg-field); }
-.hero::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--line);
-  pointer-events: none;
-}
-.hero button:focus-visible { outline: 2px solid var(--words); outline-offset: 3px; }
-.heroLeaving { position: absolute; inset: 0; pointer-events: none; animation: hero-leave .32s ease both; }
-@keyframes hero-leave { to { opacity: 0; } }
-.heroStory, .heroActions { position: relative; z-index: 1; margin-inline: var(--inset) 8px; min-width: 0; }
-.heroStory { display: flex; flex-direction: column; justify-content: center; grid-area: 1 / 1; padding-top: 6px; }
-.heroMeta { display: flex; align-items: center; gap: 7px; color: var(--quiet); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
-.heroStory h1 { margin: 8px 0 0; font-size: clamp(20px, 1.63cqw, 27px); line-height: 1.22; font-weight: 650; letter-spacing: -.022em; }
-.heroStory h1 button {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  text-align: start;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-.heroStory h1 button:hover { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
-.heroByline { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 9px; font-size: 12px; line-height: 18px; color: var(--quiet); }
-.heroByline > span + span::before { content: '·'; margin-inline-end: 8px; }
-
-/* What to do with it, then its page, whose words give way where there is no room. The first is the one to press. */
-.heroActions { display: flex; align-items: center; gap: 8px; grid-area: 2 / 1; padding-bottom: 23px; }
-.heroActions > button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding-inline: 15px;
-  border-radius: 999px;
-  background: var(--also);
-  font-size: 13px;
-  font-weight: 620;
-  white-space: nowrap;
-  transition: background .15s ease;
-}
-.heroActions > button:has(> svg) { padding-inline-start: 12px; }
-.heroActions > button:hover { background: var(--also-hover); }
-.heroActions > button:first-child { background: var(--act); color: var(--act-words); }
-.heroActions > button:first-child:hover { background: var(--act-hover); }
-.heroActions > [data-hero-open] { flex: 0 1 auto; min-width: 0; }
-
-/* Back, on, and stop, whose ring runs out as the turn does. */
-.heroSteps { display: flex; flex: none; gap: 8px; margin-inline-start: 12px; }
-.heroSteps button {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid color-mix(in srgb, var(--words) 25%, transparent);
-  border-radius: 50%;
-  transition: background .15s ease, border-color .15s ease;
-}
-.heroSteps button:hover { background: var(--also); border-color: color-mix(in srgb, var(--words) 50%, transparent); }
-.heroSteps button:active { background: var(--also-hover); }
-.heroProgress { position: absolute; inset: -1px; width: 32px; height: 32px; transform: rotate(-90deg); pointer-events: none; }
-.heroProgress circle { fill: none; stroke: currentColor; stroke-width: 1.55; stroke-dasharray: 1; }
-@media (prefers-reduced-motion: no-preference) {
-  .heroProgress circle { animation: hero-progress linear forwards; }
-}
-@keyframes hero-progress { to { stroke-dashoffset: -1; } }
-
-/* The stills meet at a single diagonal. Clipping the buttons keeps the hit areas on the same seam. */
-.heroArt {
-  --cut: 36px;
-  grid-area: 1 / 2 / -1 / 3;
-  position: relative;
-  min-width: 0;
-  display: flex;
-  margin-inline-start: -3cqw;
-  container: reel / inline-size;
-}
-.heroFrame { position: relative; flex: 1; min-width: 0; }
-.heroFrame:first-child { flex: 1.46; }
-.heroFrame + .heroFrame {
-  margin-inline-start: calc(-1 * var(--cut));
-  clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%);
-  background: rgb(255 255 255 / .45);
-}
-.heroArtwork { position: absolute; inset: 0; overflow: clip; isolation: isolate; background: #18191d; pointer-events: none; }
-.heroFrame:first-child .heroArtwork { background: transparent; mask-image: linear-gradient(to right, transparent, #000 15%); }
-.heroFrame + .heroFrame .heroArtwork { clip-path: polygon(calc(var(--cut) + 1px) 0, 100% 0, 100% 100%, 1px 100%); }
-.heroArtwork > img, .heroArtwork > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.heroArtwork > .heroBlur { filter: blur(24px) saturate(1.2); opacity: .85; transform: scale(1.22); }
-.heroArtwork[data-contain] > img:not(.heroBlur), .heroFrame:only-child .heroArtwork > img:not(.heroBlur) { object-fit: contain; }
-.heroCaption {
-  --quiet: rgb(255 255 255 / .75);
-  position: absolute;
-  inset: auto 0 0;
-  display: flex;
-  flex-direction: column;
-  padding: 44px calc(var(--cut) + 10px) 17px 24px;
-  background: linear-gradient(transparent, rgb(0 0 0 / .8));
-  color: #fff;
-  text-align: start;
-  font-size: 14px;
-  font-weight: 600;
-  opacity: 0;
-  transition: opacity .18s;
-}
-.heroCaption .heroByline { margin-top: 4px; font-weight: 400; }
-.heroFrame:is(:hover, :focus-visible) .heroCaption { opacity: 1; }
-.hero .heroFrame:focus-visible { outline-offset: -4px; }
-@media (prefers-reduced-motion: no-preference) {
-  .heroFrame:hover .heroArtwork > img:not(.heroBlur) { transform: scale(1.025); }
-}
-.heroMark { position: absolute; inset: 0; display: grid; place-items: center; isolation: isolate; color: rgb(255 255 255 / .8); }
-@container reel (max-width: 1180px) { .heroFrame:nth-child(n+5) { display: none; } }
-@container reel (max-width: 935px) { .heroFrame:nth-child(n+4) { display: none; } }
-@container reel (max-width: 675px) { .heroFrame:nth-child(n+3) { display: none; } }
-@container reel (max-width: 446px) { .heroFrame:nth-child(n+2) { display: none; } }
-
-@container community (max-width: 760px) {
-  .heroActions, .heroSteps { gap: 6px; }
-  .heroSteps { margin-inline-start: 6px; }
-}
-@container community (max-width: 650px) {
-  .hero { grid-template-columns: 56% 1fr; --inset: 16px; }
-  .heroStory h1 { font-size: 18px; }
-  .heroStory h1 button { -webkit-line-clamp: 3; }
-  .heroActions { grid-column: 1 / -1; padding-bottom: 16px; }
-}
-@container community (max-width: 480px) {
-  .heroStory { grid-column: 1 / -1; pointer-events: none; }
-  .heroStory h1 button { pointer-events: auto; }
-  .hero .heroArt { grid-column: 1 / -1; margin-inline: 0; opacity: .25; }
-  .heroFrame:nth-child(n+2) { display: none; }
-}
-
-/* the other kinds, named at the page's foot: a quiet line in the middle, nothing over it (River, 2026-12-22) */
-.homeMore { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; margin-top: 48px; }
-.homeMore button { display: inline-flex; align-items: center; gap: 3px; height: 34px; padding: 0 11px 0 14px; border-radius: 999px; color: var(--text-muted); font-size: 13px; transition: background .12s ease, color .12s ease; }
-.homeMore svg { color: var(--text-faint); transition: transform .15s ease; }
-.homeMore button:hover { background: var(--bg-hover); color: var(--text); }
-.homeMore button:hover svg { transform: translateX(2px); }
-.homeMore button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* Tutorial covers */
 .tutorial { display: flex; flex-direction: column; gap: 10px; min-width: 0; text-align: start; color: inherit; text-decoration: none; }

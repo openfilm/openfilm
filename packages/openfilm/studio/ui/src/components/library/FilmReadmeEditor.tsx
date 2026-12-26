@@ -14,7 +14,7 @@ import * as React from 'react';
 import { Check, FileText, Link2, Loader2, PenLine } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { docToMarkdown, type DocBlock } from '@/lib/article-doc';
-import { articleFromLink, articleTitle, postKind, tutorialsApi, useArticles } from '@/lib/community-tutorials';
+import { articleFromLink, articleTitle, postKind, tutorialsApi, useTutorialIndex } from '@/lib/community-tutorials';
 import { useIsMine } from '@/lib/community-profiles';
 import { isRichReadme, joinReadme, splitReadme, type ReadmePost } from '@/lib/film-readme';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -215,7 +215,7 @@ function LinkArticle({ onPick, onClose }: { onPick: (post: Pick<ReadmePost, 'tit
   const t = useT();
   const language = useLanguage();
   const isMine = useIsMine();
-  const { articles } = useArticles();
+  const { articles } = useTutorialIndex();
   const mine = React.useMemo(() => (articles ?? [])
     .filter((a) => isMine(a.owner))
     .sort((a, b) => Number(postKind(b) === 'article') - Number(postKind(a) === 'article') || (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0)), [articles, isMine]);

@@ -1,73 +1,79 @@
-/* The Library's row among the places, and the list under it (components/LibraryNavigation): the sidebar's own colours
-   (globals.css --nav-*), the row as the places' (DesktopNavigation.module.css .place). */
+/* Match the other destinations in DesktopNavigation. Only one row is current, even with the branch folded. */
 .hub { position: relative; display: flex; align-items: center; border-radius: 8px; }
-.hub:hover, .hub:has(:focus-visible) { background: var(--nav-hover); }
-.hub[data-lit] { background: var(--nav-selected); }
+.hub:hover, .hub:has(:focus-visible) { background: var(--nav-hover); color: var(--text); }
+.hub[data-lit] { background: var(--nav-selected); color: var(--nav-current); }
 .hub[data-lit]:hover { background: var(--nav-selected-hover); }
-.hubName { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 32px 0 10px; border-radius: 8px; color: var(--text); text-align: start; }
-.hubName span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hubName svg { color: var(--text-muted); }
-.hub[data-lit] .hubName svg { color: var(--accent); }
+.hubName { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; text-align: start; }
+.hubName span, .rowName span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub[data-open] .hubName { font-weight: 500; }
 
-/* folds and unfolds: comes as its row is pointed at, or reached by the keys */
-.fold { position: absolute; right: 4px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); opacity: 0; }
-.hub:hover .fold, .fold:focus-visible { opacity: 1; }
-.fold:hover { background: var(--nav-action); color: var(--text); }
-.fold svg { transition: transform 240ms cubic-bezier(.32, .12, .12, 1); }
-.fold[aria-expanded='false'] svg { transform: rotate(-90deg); }
+/* A tree of three levels, each stepped in under the mark of the one above, all measured from the list's own edge. The
+   marks' middles: Assets 18 px in (the places' marks), a group 42, what is in it 67. The line of a level hangs from the
+   middle of the mark above it. The colours are mixed with what is behind, not see-through: lines that meet do not add up. */
+.list {
+  --group: 28px;
+  --thing: 52px;
+  --hub-line: 17.5px;
+  --group-line: 41.5px;
+  --gap: 6px;
+  --above: 6px;
+  --heading: 30px;
+  --bend: 7px;
+  --wire: color-mix(in srgb, var(--text) 19%, var(--bg-titlebar));
+  --wire-lit: color-mix(in srgb, var(--text) 46%, var(--bg-titlebar));
+  position: relative;
+  isolation: isolate;
+  padding: 2px 0 12px;
+}
+.group { position: relative; min-width: 0; }
+.group:first-child { --above: 2px; }
+.group + .group { margin-top: var(--gap); }
+.heading { position: relative; display: flex; align-items: center; height: var(--heading); margin-left: var(--group); border-radius: 8px; }
+.heading:hover { background: var(--nav-hover); color: var(--text); }
+.heading[data-lit] { background: var(--nav-selected); color: var(--nav-current); }
+.heading[data-lit]:hover { background: var(--nav-selected-hover); }
+.heading h3 { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; }
+.rowName { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--heading); padding: 0 6px; text-align: start; border-radius: 8px; }
+.rowName small { overflow: hidden; min-width: 0; margin-left: auto; color: var(--text-muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 
-/* the list, a step in, on a line from the middle of its row's mark (8 + 10 + 8 px in): the marks stand under the row's
-   name */
-.list { position: relative; margin-left: 28px; padding: 2px 0; }
-.list::before { content: ''; position: absolute; top: 3px; bottom: 8px; left: -10.5px; width: 1px; background: color-mix(in srgb, var(--text) 13%, transparent); }
+/* The lines: down along a level, and a bend into each group; of what is in a group, into the last and the one shown alone. */
+.group:not(:last-child)::after, .heading::before, .items > :is(:last-child, [aria-current], :has(> [aria-current]))::before, .items > :not(:last-child)::after { content: ''; position: absolute; box-sizing: border-box; border: 0 solid var(--wire); pointer-events: none; }
+.group:not(:last-child)::after { left: var(--hub-line); top: calc(var(--above) * -1); bottom: calc(var(--gap) * -1); border-left-width: 1px; }
+.heading::before { left: calc(var(--hub-line) - var(--group)); top: calc(var(--above) * -1); width: 8px; height: calc(var(--heading) / 2 + var(--above)); border-width: 0 0 1px 1px; border-bottom-left-radius: var(--bend); }
+.items > :is(:last-child, [aria-current], :has(> [aria-current]))::before { left: calc(var(--group-line) - var(--thing)); top: 0; width: 9px; height: 50%; border-width: 0 0 1px 1px; border-bottom-left-radius: var(--bend); }
+.items > :not(:last-child)::after { left: calc(var(--group-line) - var(--thing)); top: 0; height: 100%; border-left-width: 1px; }
+/* the way to the one shown */
+.group[data-way='past']::after, .items > :has(~ [aria-current], ~ .library > [aria-current])::after { border-color: var(--wire-lit); z-index: 1; }
+.group[data-way='here'] > .heading::before, .items > :is([aria-current], :has(> [aria-current]))::before { border-color: var(--wire-lit); z-index: 2; }
 
-/* a class: its name, said quietly, which folds its rows */
-.name { display: flex; align-items: center; gap: 4px; width: 100%; height: 34px; padding: 13px 8px 5px; border-radius: 6px; color: var(--text-muted); font-size: 11px; line-height: 16px; text-align: start; white-space: nowrap; }
-.list > :first-child > .name { height: 26px; padding-top: 5px; }
-.name > span { overflow: hidden; text-overflow: ellipsis; }
-.name svg { flex: none; opacity: 0; transition: transform 200ms cubic-bezier(.32, .12, .12, 1), opacity .1s; }
-.name:hover { color: var(--text); }
-.name:is(:hover, :focus-visible, [aria-expanded='false']) svg { opacity: 1; }
-.name[aria-expanded='false'] svg { transform: rotate(-90deg); }
-.name small { margin-left: auto; color: var(--text-faint); font-size: 11px; }
+/* dragged into order: faint where it was, a line where it would land */
+.group[data-dragging], .items > [data-dragging] { opacity: .4; }
+.landing { position: absolute; z-index: 3; inset-inline: 0; top: -1px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.landing[data-edge='after'] { top: auto; bottom: -1px; }
+.group > .landing { left: var(--group); top: -4px; }
+/* over the first, inside the column's edge */
+.group:first-child > .landing[data-edge='before'] { top: -2px; }
+.group > .landing[data-edge='after'] { top: auto; bottom: -4px; }
 
-/* a hair between two rows, as between the places: one lit beside one pointed at are two */
-.row { position: relative; display: flex; align-items: center; height: 28px; margin-bottom: 1px; border-radius: 8px; color: color-mix(in srgb, var(--text) 88%, transparent); scroll-margin: 8px; }
-.row:is(:hover, [data-asked]) { background: var(--nav-hover); color: var(--text); }
-.row[data-lit] { background: var(--nav-selected); color: var(--text); }
-.row[data-lit]:hover { background: var(--nav-selected-hover); }
-.rowName, .more { display: flex; flex: 1; align-items: center; gap: 9px; width: 100%; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px; color: inherit; font-size: 13px; line-height: 20px; text-align: start; white-space: nowrap; }
-.row:is(:hover, :focus-within) .rowName { padding-right: 30px; }
-.rowName span { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
-.rowName svg, .more svg { flex: none; width: 17px; color: var(--text-muted); }
-.row:hover .rowName svg { color: var(--text); }
-/* the one shown: its mark solid, in the app's colour */
-.row[data-lit] .rowName svg { color: var(--accent); }
-/* said when the library itself can not be reached: it gives way to the name where there is no room for both */
-.rowName small { flex: 0 1000 auto; overflow: hidden; min-width: 0; margin-left: auto; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; }
+/* A hidden action must remain a tab stop while focus moves off its adjacent heading. */
+.create, .rename { display: grid; opacity: 0; pointer-events: none; flex: none; place-items: center; height: 22px; width: 22px; margin-inline-end: 4px; border-radius: 6px; color: var(--text-muted); transition: opacity .12s; }
+.heading:is(:hover, :has(:focus-visible)) .create, .library:is(:hover, :has(:focus-visible)) .rename, :is(.create, .rename)[aria-expanded=true] { opacity: 1; pointer-events: auto; }
+:is(.create, .rename):is(:hover, [aria-expanded=true]) { color: var(--text); background: var(--nav-action); }
+.library { position: relative; }
+:is(.create, .rename) { position: absolute; inset-inline-end: 0; top: 50%; transform: translateY(-50%); }
+.heading:has(.create):is(:hover, :has(:focus-visible)) .rowName { padding-inline-end: 30px; }
+.library:is(:hover, :has(:focus-visible)) .child { padding-inline-end: 30px; }
+.library:has(.rename:hover) .child:not([aria-current]) { background: var(--nav-hover); }
+.library .child[data-drop-over] + .rename { pointer-events: none; opacity: 0; }
 
-/* puts the row away, or takes it out again: where it is pointed at */
-.eye { position: absolute; right: 3px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); opacity: 0; }
-.row:hover .eye, .eye:focus-visible { opacity: 1; }
-.eye:hover { background: var(--nav-action); color: var(--text); }
-/* one put away, seen because More is open */
-.row[data-away]:not([data-lit]) :is(.rowName span, .rowName svg) { opacity: .5; }
-.row[data-away] .eye { opacity: .6; }
-.row[data-away]:hover :is(.rowName span, .rowName svg, .eye) { opacity: 1; }
-
-.more { color: var(--text-muted); }
-.more:hover { background: var(--nav-hover); color: var(--text); }
-.more small { margin-left: auto; color: var(--text-faint); font-size: 12px; }
-
-/* carried up or down: it is lifted, the others make room */
-[data-carrying] .row { transition: transform .18s cubic-bezier(.2, 0, 0, 1); }
-[data-carrying] .row:not([data-lifted], [data-lit]) { background: none; }
-[data-carrying] .eye { opacity: 0 !important; }
-.row[data-lifted] { z-index: 3; background: var(--nav-lifted, color-mix(in srgb, var(--text) 14%, var(--bg-sidebar, var(--bg-panel)))); box-shadow: 0 6px 18px rgba(0, 0, 0, .3); color: var(--text); transition: none !important; }
-
-/* where what is dragged would go */
-.row[data-drop-over], .hub[data-drop-over] { background: var(--nav-selected); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
-.hubName:focus-visible, .rowName:focus-visible, .more:focus-visible, .name:focus-visible { outline-offset: -2px; }
-
-@media (prefers-reduced-motion: reduce) { .fold svg, .name svg, [data-carrying] .row { transition: none; } }
-@media (hover: none) { .fold, .eye { opacity: 1; } }
+.items { display: grid; grid-template-columns: minmax(0, 1fr); }
+.items > * { position: relative; margin-left: var(--thing); }
+.child { display: flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 8px 0 7px; border-radius: 7px; font-size: 13px; text-align: start; color: var(--nav-secondary); }
+.library > .child { width: 100%; }
+.child span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.child:hover { background: var(--nav-hover); color: var(--text); }
+.child[aria-current] { background: var(--nav-selected); color: var(--nav-current); font-weight: 500; }
+.child[aria-current]:hover { background: var(--nav-selected-hover); }
+.child[data-drop-over], .heading:has(h3[data-drop-over]), .hub[data-drop-over] { background: var(--nav-selected); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+.retry { color: var(--text-muted); font-size: 12px; padding: 4px 7px; text-align: start; }
+.hubName:focus-visible, .rowName:focus-visible, .child:focus-visible, .create:focus-visible, .rename:focus-visible { outline-offset: -2px; }

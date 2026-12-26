@@ -63,7 +63,7 @@ export function useWithPack<T extends ThingOf<'item'>>(part: string, all: readon
   }, [part, all, shelves, groups, lang]);
 }
 
-export interface Parted<T extends Thing> { order: readonly T[]; body: React.ReactNode }
+export interface Parted<T extends Thing> { order: readonly T[]; body: React.ReactNode; /** drawn as one list, with no name over it */ flat: boolean }
 /**
  * `shelves`: the kind's parts, each whole; `all`: everything of it, once. `part`: the one chosen ('' none).
  * What it answers is drawn by the page, and `order` is what is on it, one after the other.
@@ -81,10 +81,11 @@ export function useParted<T extends Thing>({ of, all, shelves, part, grid, draw,
   const order = React.useMemo(() => (chosen ? chosen.things : rows ? rows.flatMap((one) => one.shown) : all), [chosen, rows, all]);
   const sent = sentCell.use();
   const reach = React.useMemo(() => (sent ? order.findIndex(({ key }) => key === sent) + AT_A_GLANCE : 0), [sent, order]);
-  if (away && !all.length) return { order, body: <ListAway /> };
-  if (!rows) return { order, body: <Grown key={part} things={order} of={`${of}:${part}`} reach={reach} draw={draw} /> };
+  if (away && !all.length) return { order, flat: false, body: <ListAway /> };
+  if (!rows) return { order, flat: true, body: <Grown key={part} things={order} of={`${of}:${part}`} reach={reach} draw={draw} /> };
   return {
     order,
+    flat: false,
     body: rows.map(({ shelf, shown }) => (
       <React.Fragment key={shelf.id}>
         <Section name={shelf.name} {...(shelf.things.length > shown.length ? { more: shelf.things.length, onMore: () => onPart(shelf.id) } : {})} />

@@ -1,11 +1,9 @@
 /**
  * What is let go of out of a browser over any part of the Library, or pasted from one. A picture is kept at once, with
- * where it is from: among what one learns from, or in the folder it is let go of on. What is behind a link is shown
- * first (LinkBox).
+ * where it is from, in the library or in the folder it is let go of on. What is behind a link is shown first (LinkBox).
  */
 import { lookup } from '@/i18n';
 import type { LibraryKind } from '@/lib/library-kinds';
-import { LIKED } from '@/lib/library-kept';
 import { starSaved } from '@/lib/saved';
 import { fromWeb, type FromWeb } from '@/lib/web-links';
 import { packOf } from './landing';
@@ -33,7 +31,7 @@ export async function landWeb(kind: LibraryKind, web: FromBrowser, { into, landi
   if ('link' in web) { if (kind === 'brand') newBrand({ site: web.link }); else openLink(web.link, into?.path); return []; }
   if (made) { const kept = await keepDragged(web.picture, web.held, { path: landing, name: '' }, true); if (kept[0]) made(kept[0]); return []; }
   if (kind === 'sticker') { showPart(kind, 'mine'); return keepDragged(web.picture, web.held, { path: await packOf(kind), name: lookup('libraryPage.mine_sticker') }); }
-  const kept = await keepDragged(web.picture, web.held, into ?? { path: LIKED, name: lookup('libraryKinds.ref') });
+  const kept = await keepDragged(web.picture, web.held, into ?? { path: landing, name: lookup('libraryKinds.files') });
   if (kind === 'fav') for (const path of kept) await starSaved(path, true);
   return kept;
 }

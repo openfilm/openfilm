@@ -7,7 +7,7 @@
  */
 import * as React from 'react';
 import { AudioLines, Eye, EyeOff, Loader2, Play, Plus } from 'lucide-react';
-import { hideDragPicture, prepareTemplatePreview, previewUrl, project, savedSources, templatePreviewUrl, type HandCarried, type HandThing, type LibraryItem } from 'openfilm/studio';
+import { hideDragPicture, prepareTemplatePreview, previewUrl, templatePreviewUrl, type HandCarried, type LibraryItem } from 'openfilm/studio';
 import { useAssetPlaybackKey, useT } from 'openfilm/studio/react';
 import { kindOfHand } from '../lib/film-hand.ts';
 import type { StageBox, Trying } from '../lib/film-trying.ts';
@@ -26,19 +26,18 @@ export function Tried({ here, preview, stage }: {
   stage: { w: number; h: number };
 }) {
   const t = useT();
-  const { trying, bare } = here;
+  const { trying } = here;
   const { thing, kind, where, held, getting, shown } = trying;
   if (here.carried) return <LetGoHere here={here} carried={here.carried} preview={preview} stage={stage} />;
   if (!thing || where?.on === 'none') return null;
   const heard = kind === 'sound' || kind === 'recording' || kind === 'music';
-  /* a file looked at in the editor's own viewer is named there */
-  if (kind === 'picture' && !shown && !getting && !bare) return null;
+  /* a file looked at by itself is in a viewer of its own */
+  if (trying.bare || (kind === 'picture' && !shown && !getting)) return null;
   const said = getting ? 'getting' : held ? 'isOriginal' : kind === 'music' ? 'scoring' : heard ? 'hearing' : 'seeing';
   const placed = shown && !held && (kind === 'sticker' || kind === 'text') ? shown.film.tracks.flatMap((track) => track.clips).find((c) => c.id === shown.ids[0]) : undefined;
   const box = placed?.box;
   return (
     <div className="pointer-events-none absolute inset-0 z-[6]" data-film-tried={kind ?? ''} data-held={held || undefined} data-getting={getting || undefined}>
-      {bare?.of === 'file' ? <Alone key={bare.path} file={bare} projectId={here.hand.projectId} /> : null}
       {kind === 'template' ? thing.of === 'item' ? <Example key={thing.item.id} item={thing.item} />
         : thing.still ? <img alt="" src={thing.still} className="absolute inset-0 h-full w-full bg-black object-contain" /> : null : null}
       {placed && box?.w && box.h ? <Held key={placed.id} clip={placed.id} box={{ x: box.x ?? 0, y: box.y ?? 0, w: box.w, h: box.h }} stage={stage} preview={preview} trying={trying} sized={kind === 'sticker'} /> : null}
@@ -207,19 +206,6 @@ function Example({ item }: { item: LibraryItem }) {
   return <Plays id={item.id} srcs={srcs} />;
 }
 
-/** A file in the place of a film that has nothing in it yet: what the film would begin with. */
-function Alone({ file, projectId }: { file: HandThing & { of: 'file' }; projectId: string }) {
-  const [broken, setBroken] = React.useState(false);
-  const srcs = React.useMemo(() => {
-    const folder = project(projectId).get()?.film;
-    const own = file.saved ? savedSources.file({ path: file.path, name: file.name, dir: '', size: 0, mtimeMs: 0, kind: file.kind === 'image' ? 'image' : 'video' }) : folder ? `${folder}${file.path.split('/').map(encodeURIComponent).join('/')}` : null;
-    return own ? [own] : [];
-  }, [file, projectId]);
-  if (file.kind === 'video') return <Plays id={file.path} srcs={srcs} />;
-  const picture = file.kind === 'image' && srcs[0] && !broken ? srcs[0] : file.still;
-  return picture ? <img alt="" src={picture} className="absolute inset-0 h-full w-full bg-black object-contain" onError={() => setBroken(true)} /> : null;
-}
-
 /** What plays by itself in the film's place, with its sound: a press stops it and plays it on. `srcs`: the first of them that can be played; null: being got. */
 function Plays({ id, srcs }: { id: string; srcs: readonly string[] | null }) {
   const t = useT();
@@ -237,7 +223,7 @@ function Plays({ id, srcs }: { id: string; srcs: readonly string[] | null }) {
   return (
     <button type="button" data-film-example={id} data-asset-preview-control="" aria-label={t(`plugin.film.hand.${plays ? 'pauseExample' : 'playExample'}`)}
       className="pointer-events-auto absolute inset-0 grid cursor-default place-items-center overflow-hidden bg-black" onPointerDown={(e) => e.stopPropagation()} onClick={toggle}>
-      {src ? <video ref={video} src={src} autoPlay loop playsInline className="block h-full w-full object-contain"
+      {src ? <video ref={video} src={src} autoPlay playsInline className="block h-full w-full object-contain"
         onPlay={() => setPlays(true)} onPause={() => setPlays(false)}
         onError={() => setTries((n) => n + 1)} /> : null}
       {failed ? <span className="absolute text-[13px] text-white/80">{t('plugin.film.hand.noExample')}</span>

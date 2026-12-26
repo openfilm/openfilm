@@ -124,6 +124,8 @@
       if (editor()) {
         editor().learned = pageOpened;
         editor().appeared = () => post({ type: 'shown' });
+        /* music gives way to speech once it is found where someone speaks (timeline.mjs giveWay): the sounds again */
+        editor().heard = () => post({ type: 'sounds', sounds: window.__filmSounds?.() ?? [] });
         /* the preview may have taken the files from its players for it, which Play then has to wait for */
         editor().redrawn = (t) => {
           const seek = currentSeek;

@@ -20,25 +20,27 @@ import { BrandLoadingScreen } from './components/BrandLoadingScreen';
 import { PageLoadFailure } from './components/PageLoadFailure';
 import { lazyPage } from './lib/lazy-page';
 import { ProjectsPopover } from './components/ProjectsLibrary';
+import { ScrollThumb } from './components/ScrollThumb';
 import { DesktopHome } from './shell/desktop-home';
 import { studioHost } from './lib/host';
 import { go, KEEP_MAX, keepPages, keptPages } from './lib/navigate';
 import { pageFront } from './lib/page-front';
 import { WhatsNew } from './components/WhatsNew';
 import { First } from './components/first/First';
-import { FollowDialog } from './components/library-page/follow';
 import { useKeptOfPages } from './components/library-page/reveal';
 import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-page';
 import { useLibraries } from './lib/plugins';
 import { activatePlugin } from './components/surfaces';
 import { heardFromStudio } from '@/lib/community-live';
+import { useHeldCursor } from './lib/held-cursor';
 
 const ProjectPage = lazyPage(() => import('./components/ProjectPage').then((m) => m.ProjectPage),
   (_, retry) => <PageLoadFailure retry={retry} />);
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
 
 export function App() {
+  useHeldCursor();
   /* the app's tabs, when Studio is a tab of an app's window */
   const tabs = studioHost?.tabs ?? null;
   /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
@@ -131,7 +133,7 @@ export function App() {
           <ProjectsPopover open currentProjectId="" onOpen={(next) => go(`/projects/${next}`)} onCurrentRemoved={() => {}} />
         </div>
       );
-  return <>{page}<ConnectionNotice /><WhatsNew /><FollowDialog /><First projectId={id} /></>;
+  return <>{page}<ConnectionNotice /><WhatsNew /><First projectId={id} /><ScrollThumb /></>;
 }
 
 /**

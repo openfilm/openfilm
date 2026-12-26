@@ -78,7 +78,16 @@
     "noShots": "動画にまだ画面がありません。",
     "shot": "ショット {n}",
     "shotsNote": "動画の各ショットの一コマ。クリックで使います。正確なフレームは画面下のストリップで。",
-    "working": "処理中…"
+    "working": "処理中…",
+    "title": "カバー",
+    "tileTip": "カバーデザインを開く",
+    "tileNewTip": "カバーを作る",
+    "menuOpen": "カバーデザインを開く",
+    "menuExport": "カバー画像を書き出す",
+    "remove": "カバーを削除",
+    "removed": "カバーを削除しました",
+    "exported": "カバーを {n} 枚書き出しました",
+    "failed": "カバーを作れませんでした：{error}"
   },
   "exportTray": {
     "cancelledAll": "書き出しはキャンセルされました",
@@ -178,5 +187,9 @@
     "track": "トラック",
     "language": "言語",
     "words": "テキスト"
+  },
+  "source": {
+    "cannotPreview": "このファイルはここではプレビューできません。",
+    "transcriptEmpty": "セリフがありません。"
   }
 }

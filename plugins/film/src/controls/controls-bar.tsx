@@ -112,6 +112,7 @@ export function PlayerControlsBar({
         pointerEvents: shown ? 'auto' : 'none',
       }}
       onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
       onMouseEnter={onShow}
       onMouseMove={onShow}
       onPointerDown={(e) => { e.stopPropagation(); onShow?.(); }}

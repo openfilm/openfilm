@@ -325,8 +325,20 @@ if (typeof window !== 'undefined') {
   });
 }
 
-/** The articles the Community lists (null while they are first read), and whether reading them failed. */
-export function useArticles(): { articles: CommunityTutorial[] | null; failed: boolean; retry: () => void } {
+/**
+ * Older indexes include forum messages alongside articles. Plain discussion threads can be long, too.
+ * The full index remains available for direct links and the author's existing work.
+ */
+export const isListedArticle = (item: CommunityTutorial): boolean =>
+  postKind(item) === 'article' && (item.type !== 'discussion' || hasCover(item) || item.pictures > 0);
+
+export function useArticles() {
+  const { articles, failed, retry } = useTutorialIndex();
+  const visible = React.useMemo(() => articles?.filter(isListedArticle) ?? null, [articles]);
+  return { articles: visible, failed, retry };
+}
+
+export function useTutorialIndex(): { articles: CommunityTutorial[] | null; failed: boolean; retry: () => void } {
   const [, heard] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { hearers.add(heard); readArticles(); return () => { hearers.delete(heard); }; }, []);
   /* with those read past what the Community's index carries (lib/community-feed), as they come */
@@ -352,7 +364,7 @@ export function usePins(): string[] {
 
 /** One listed article by its sub-level (`<owner>/<name>`), when the list has been read. */
 export function useArticle(sub: string | null | undefined): CommunityTutorial | null {
-  const { articles } = useArticles();
+  const { articles } = useTutorialIndex();
   return sub ? articles?.find((a) => articleSub(a).toLowerCase() === sub.toLowerCase()) ?? null : null;
 }
 

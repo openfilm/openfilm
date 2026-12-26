@@ -18,7 +18,7 @@ const POINTED: Readonly<Record<Point, () => readonly About[]>> = {
   /* nothing in the Library yet: its page offers where to begin; else the button that adds */
   put: () => {
     const { ready, files } = libraryWall();
-    return !ready ? [] : files.length ? [{ at: '[data-library-page] [data-library-add]', side: 'under', words: 'put' }] : [{ at: '[data-library-hello] [data-first-from]', side: 'under', words: 'hello' }];
+    return !ready ? [] : files.length ? [{ at: '[data-library-page] [data-library-column] [data-library-add]', side: 'over', words: 'put' }, { at: '[data-library-page] [data-library-add]', side: 'under', words: 'put' }] : [{ at: '[data-library-hello] [data-first-from]', side: 'under', words: 'hello' }];
   },
   send: () => [{ at: '[data-home-send]:not(:disabled), [data-composer-action]:not(:disabled)', side: 'over', words: 'send' }],
   ring: () => [{ at: '[data-film-picture]', side: 'in', words: 'ring' }, { at: '[data-film-select]', side: 'in', words: 'ringStudio' }],

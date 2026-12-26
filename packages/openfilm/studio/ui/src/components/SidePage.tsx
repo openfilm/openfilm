@@ -29,12 +29,6 @@ export const InSidePage = React.createContext(false);
 /** Whether this is drawn in a side page, whose frame names it already. */
 export const useInSidePage = () => React.useContext(InSidePage);
 
-/**
- * What a page's frame puts at the top of the page's own scrolling column, so it goes up with what is read (the
- * Community's banner and its places, components/CommunityFrame): a page that scrolls itself draws it first.
- */
-export const SidePageLead = React.createContext<React.ReactNode>(null);
-export const useSidePageLead = () => React.useContext(SidePageLead);
 /** What the frame adds at the right of a page's own head (the Community's Saved: adding from a folder or a link). */
 export const SidePageActions = React.createContext<React.ReactNode>(null);
 export const useSidePageActions = () => React.useContext(SidePageActions);

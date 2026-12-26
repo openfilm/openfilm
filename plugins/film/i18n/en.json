@@ -78,7 +78,16 @@
     "noShots": "The film has no pictures yet.",
     "shot": "Shot {n}",
     "shotsNote": "A frame of each shot of the film; click to use it. For an exact frame, use the strip under the picture.",
-    "working": "Working…"
+    "working": "Working…",
+    "title": "Cover",
+    "tileTip": "Open the cover design",
+    "tileNewTip": "Make a cover",
+    "menuOpen": "Open the cover design",
+    "menuExport": "Export cover pictures",
+    "remove": "Remove cover",
+    "removed": "Cover removed",
+    "exported": "{n} covers exported",
+    "failed": "The cover could not be made: {error}"
   },
   "exportTray": {
     "cancelledAll": "The exports were cancelled",
@@ -178,5 +187,9 @@
     "track": "Track",
     "language": "Language",
     "words": "Words"
+  },
+  "source": {
+    "cannotPreview": "This file cannot be previewed here.",
+    "transcriptEmpty": "No lines in it."
   }
 }

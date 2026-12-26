@@ -16,11 +16,10 @@ import { isTextField } from '../typing-target';
 import { alikeCell } from './alike';
 import { likeCell } from './moments';
 import { largeCell, queryCell, useDesk } from './desk';
-import { turnInfo } from './info-open';
 import { jumpCell } from './jump';
 import { hear } from './listen';
 import { narrowCell } from './narrow';
-import { askToDelete, trashFiles } from './own-files';
+import { trashFiles } from './own-files';
 import { isHeard, opens, type Thing, type ThingOf } from './things';
 
 /** What the keys are of: the Library's page, or the Library beside a film. Where the keyboard may be for them to be heard. */
@@ -28,12 +27,10 @@ const ROOTS: Record<Place, { root: string; hands: string }> = {
   page: { root: '[data-library-page]', hands: '[data-side-page-host], [data-project-sidebar][data-docked]' },
   film: { root: '[data-film-library]', hands: '[data-film-library]' },
 };
-/** The files picked are thrown away, when that is all that is picked; what was thrown away already is deleted, once that was asked. False: there is something else among them. */
+/** The files picked are thrown away, when that is all that is picked. False: there is something else among them. */
 function throwAway(): boolean {
   const { list } = pickedNow<Thing>();
-  const gone = list.flatMap((one) => (one.kind === 'gone' ? [one.gone] : []));
-  if (gone.length && gone.length === list.length) { askToDelete(gone); return true; }
-  const files = list.filter((one): one is ThingOf<'file' | 'liked'> => one.kind === 'file' || one.kind === 'liked');
+  const files = list.filter((one): one is ThingOf<'file'> => one.kind === 'file');
   if (!files.length || files.length !== list.length) return false;
   trashFiles(files.map((one) => one.file));
   return true;
@@ -43,11 +40,14 @@ function throwAway(): boolean {
 export interface FilmKeys {
   /** Space: the film plays, or stops */
   space: () => void;
-  /** Enter: what the bar at the foot does with what is picked */
+  /** Enter: what the ＋ of what is picked does */
   enter: () => void;
   /** Esc, with nothing left to go back from: the Library is put away */
   leave: () => void;
 }
+
+/* the line over the project's own files beside a film: its search is their own, and only a button where there is little room */
+const FILES_BAR = '[data-film-library][data-shown] [data-film-import] [data-browser-toolbar]';
 
 export function Keys({ field, film }: { field: React.RefObject<HTMLInputElement | null>; film?: FilmKeys | undefined }) {
   const t = useT();
@@ -72,15 +72,19 @@ export function Keys({ field, film }: { field: React.RefObject<HTMLInputElement 
       if (placeInFront() !== place) return;
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key;
-      if (event.isComposing) return;
+      // A popover handles Escape at window capture. It must not also take us out of the library.
+      if (event.defaultPrevented || event.isComposing) return;
       if (largeCell.get() || document.querySelector('[role="dialog"][aria-modal="true"], .of-menu')) return;
-      if (mod && !event.altKey && !event.shiftKey && key.toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); field.current?.focus(); field.current?.select(); return; }
+      if (mod && !event.altKey && !event.shiftKey && key.toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); const at = document.querySelector<HTMLInputElement>(`[data-library-page] [data-site-address], ${FILES_BAR} input:not([type="file"])`) ?? field.current; if (at) { at.focus(); at.select(); } else document.querySelector<HTMLElement>(`${FILES_BAR} [data-search-open]`)?.click(); return; }
       if (!late && own(event)) return;
       /* the page's own, and those pressed with the column beside it in hand (a category was just pressed there), or nothing;
          the column floating over the page has its own Esc */
       const from = event.target as Element | null;
+      /* a mood board that is open has all but these for itself: what is picked on it is not thrown away with a key */
+      if (document.querySelector(`${root} [data-board]`) && key !== 'Escape' && !(mod && !event.altKey && ['i', 'j'].includes(key.toLowerCase()))) return;
       /* beside a film nothing in hand is the film's: its arrows go from frame to frame */
       if (from?.closest && (from === document.body ? place === 'film' && (!held || held.isConnected) : !from.closest(hands))) return;
+      if (from?.matches?.('input[type="range"]') && key.startsWith('Arrow')) return;
       if (isTextField(from) || (key === 'Escape' && document.querySelector('[data-project-sidebar]:not([data-docked])'))) return;
       const take = () => { event.preventDefault(); event.stopPropagation(); };
       /* one's folders, with the keyboard in them, have the arrows and Enter for themselves (FolderColumn) */
@@ -91,7 +95,6 @@ export function Keys({ field, film }: { field: React.RefObject<HTMLInputElement 
         if (letter === 'a' && all.length) { take(); setPicked({ list: together(all), anchor: all[0]!.key }); }
         /* beside a film: what has just been said here, else the film's own last step (its editor's key) */
         else if (letter === 'z' && !event.shiftKey && (place === 'page' || canUndoSaid())) { take(); void undoLast({ undone: t('libraryPage.undone'), failed: t('libraryPage.undoFailed') }); }
-        else if (letter === 'i' && desk.tools) { take(); turnInfo(); }
         else if (letter === 'j') {
           /* to a folder; with ⇧, what is picked into one */
           const files = pickedNow<Thing>().list.flatMap((one) => (one.kind === 'file' ? [one.file] : []));
@@ -134,7 +137,7 @@ export function Keys({ field, film }: { field: React.RefObject<HTMLInputElement 
         return;
       }
       if (!thing) return;
-      if (key === ' ') { take(); if (isHeard(thing)) hear(thing); else desk.enlarge(thing); } else if (key === 'Enter') { take(); if (opens(thing)) desk.open(thing); else if (thing.kind !== 'gone') void desk.put(pickedNow<Thing>().list.length ? pickedNow<Thing>().list : [thing]); } else if ((key === 'Delete' || key === 'Backspace') && throwAway()) take();
+      if (key === ' ') { take(); if (isHeard(thing)) hear(thing); else desk.enlarge(thing); } else if (key === 'Enter') { take(); if (opens(thing)) desk.open(thing); else void desk.put(pickedNow<Thing>().list.length ? pickedNow<Thing>().list : [thing]); } else if ((key === 'Delete' || key === 'Backspace') && throwAway()) take();
     };
     const first = (event: KeyboardEvent) => down(event);
     const after = (event: KeyboardEvent) => { if (own(event) && !event.defaultPrevented) down(event, true); };

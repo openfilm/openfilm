@@ -2,8 +2,8 @@
  * The app shown round, once (components/first): the few things asked of someone new as it opens for the first time, and
  * after them the short list at the sidebar's foot, each line of which is ticked by doing it.
  *
- * Only the app has it, and says so (lib/host.ts `firstTime`). Whoever used the app before sees nothing of it unless they
- * ask (the account's menu). One for the whole app, kept in browser storage: every tab goes by the same, and what was
+ * Only the app has it, and says so (lib/host.ts `firstTime`). Whoever used the app before sees nothing of it. One for the
+ * whole app, kept in browser storage: every tab goes by the same, and what was
  * begun goes on after a restart.
  */
 import * as React from 'react';
@@ -32,10 +32,6 @@ export const useFirstTime = (): FirstTime => React.useSyncExternalStore(store.su
 
 const change = (next: Partial<FirstTime>): void => { if (here()) store.set({ ...now(), ...next }); };
 export const firstTime = {
-  /** whether this window can be shown round at all */
-  can: here,
-  /** From the start, asked for: the list with it. */
-  again: () => change(BEGUN),
   go: (step: Step) => change({ step }),
   /** Through with what is asked: the list stays. */
   end: () => change({ step: null }),

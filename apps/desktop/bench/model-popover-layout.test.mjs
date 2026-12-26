@@ -41,11 +41,15 @@ test('agent submenus stay inside the viewport as options and window dimensions c
       assert.ok(rect.x >= 7 && rect.y >= 7 && rect.x + rect.width <= width - 7 && rect.y + rect.height <= height - 7,
         `${message}: ${JSON.stringify(rect)} in ${width} × ${height}`);
       const card = await effort.locator('..').boundingBox();
-      assert.ok(rect.x >= card.x + card.width + 1, 'the submenu stays beside its parent card');
+      assert.ok(rect.x >= card.x + card.width + 1 || rect.x + rect.width <= card.x - 1, 'the submenu stays beside its parent card');
+      return { rect, card };
     };
     await settle();
+    const { x: stood } = await effort.locator('..').boundingBox();
     await effort.hover();
-    await assertInside('initial menu near the bottom and right edges');
+    const { rect, card } = await assertInside('initial menu near the bottom and right edges');
+    assert.ok(rect.x + rect.width < card.x, 'no room at the right: it opens at the left');
+    assert.equal(card.x, stood, 'and the card stays under its button');
     await page.evaluate(() => window.modelPopoverFixture.grow(3));
     await assertInside('an open effort menu grows when new options arrive');
     await page.setViewportSize({ width: 900, height: 360 });
@@ -56,7 +60,8 @@ test('agent submenus stay inside the viewport as options and window dimensions c
     await page.getByRole('button', { name: 'Extra effort 30', exact: true }).click();
     assert.equal(await effort.getAttribute('aria-expanded'), 'true', 'the last choice remains selectable');
     await page.setViewportSize({ width: 340, height: 360 });
-    await assertInside('narrow window after choosing the last effort');
+    const narrow = await assertInside('narrow window after choosing the last effort');
+    assert.ok(narrow.rect.x > narrow.card.x + narrow.card.width, 'neither side has room: the card makes it');
     await page.locator('[data-agent-option="model"]').hover();
     const modelMenu = page.getByRole('button', { name: 'A model with a much longer display name', exact: true }).locator('..');
     await settle();

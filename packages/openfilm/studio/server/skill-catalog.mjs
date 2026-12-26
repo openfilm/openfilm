@@ -48,7 +48,7 @@ import { moveToTrash } from './trash.mjs';
 import { recycle } from './recycle-bin.mjs';
 import { countInstall } from './community-stats.mjs';
 import { serviceFetch } from './service-fetch.mjs';
-import { PLUGINS } from '../../src/plugins.mjs';
+import { PLUGINS, tookPlaceOf } from '../../src/plugins.mjs';
 
 /**
  * OpenFilm's own index, the one Discover reads, from OpenFilm's service (community-index.mjs). This word names it where
@@ -547,7 +547,8 @@ function safeList(dir) {
  */
 export function catalogSkills(catalog = readCatalog()) {
   return (catalog?.entries ?? []).flatMap((entry) => {
-    const skill = readSkill(catalogFolder(entry), 'official');
+    /* one OpenFilm brings itself now is not offered beside it (src/plugins.mjs tookPlaceOf) */
+    const skill = tookPlaceOf(uidOf(entry)) ? null : readSkill(catalogFolder(entry), 'official');
     return skill ? [{ ...skill, entry }] : [];
   });
 }

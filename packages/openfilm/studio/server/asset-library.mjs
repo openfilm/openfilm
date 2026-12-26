@@ -23,7 +23,9 @@ import { playedByPlugins } from './plugin-hooks.mjs';
 /** @typedef {Awaited<ReturnType<typeof listLibrary>>} Listing */
 /** `folderIds`: a folder's identity by its place, given the first time it is starred (its star is kept by it, as a
  * file's is by its item's), following it as it moves.
- * @typedef {{ version: 1, items: Record<string, AssetMeta>, snapshot: Listing | null, collections?: Collection[], folderIds?: Record<string, string> }} Catalog */
+ * `leftOut`: files and folders in a folder kept elsewhere that the person took out of the library and left on the disk:
+ * nothing lists them, until that folder is connected again.
+ * @typedef {{ version: 1, items: Record<string, AssetMeta>, snapshot: Listing | null, collections?: Collection[], folderIds?: Record<string, string>, leftOut?: string[] }} Catalog */
 /** @returns {Catalog} */
 const empty = () => ({ version: 1, items: {}, snapshot: null });
 const beneath = (/** @type {string} */ path, /** @type {string} */ parent) =>
@@ -104,6 +106,7 @@ export async function registerLibraryLinks(paths) {
     const snapshot = catalog.snapshot ?? emptyListing();
     for (const entry of entries) {
       if (!entry) continue;
+      if (catalog.leftOut) catalog.leftOut = catalog.leftOut.filter(path => !beneath(path, entry.path));
       if (entry.to) snapshot.links[entry.path] = { to: entry.to, ...(entry.info ? {} : { missing: true }) };
       if (entry.info?.isDirectory() && !entry.bundle) {
         if (!snapshot.folders.includes(entry.path)) snapshot.folders.push(entry.path);
@@ -126,7 +129,8 @@ export async function registerLibraryFolder(path) {
 /** The library as it is known, its top folder read now and none below it: every folder, the links among them, and what is on record of its files. */
 export async function libraryKnown() {
   await catalogListing('saved');
-  const { snapshot, items } = await readCatalog();
+  const { items, ...catalog } = await readCatalog();
+  const snapshot = listed({ items, ...catalog });
   return { folders: snapshot?.folders ?? [], links: snapshot?.links ?? {}, items };
 }
 
@@ -197,6 +201,27 @@ export function underAny(path, roots) {
   for (let at = path; at && at !== 'saved'; at = parentOf(at)) if (roots.has(at)) return true;
   return false;
 }
+
+/** What is known of the library without what was taken out of it. @param {Catalog} catalog @returns {Listing | null} */
+function listed({ snapshot, leftOut }) {
+  if (!snapshot || !leftOut?.length) return snapshot;
+  const out = new Set(leftOut);
+  return { ...snapshot, files: snapshot.files.filter(file => !underAny(file.path, out)), folders: snapshot.folders.filter(path => !underAny(path, out)) };
+}
+
+/**
+ * Take files or folders out of the library and leave them on the disk where they are (`out`), or list them again. Only
+ * what lies in a folder kept elsewhere is left so: anything else is the library's own, and is thrown away.
+ * @param {readonly string[]} paths @param {boolean} out
+ */
+export const leaveOut = (paths, out) => update(async catalog => {
+  const links = new Set(Object.keys(catalog.snapshot?.links ?? {}));
+  const those = paths.filter(path => underAny(parentOf(path), links));
+  const now = new Set(catalog.leftOut);
+  for (const path of those) if (out) now.add(path); else now.delete(path);
+  if (now.size) catalog.leftOut = [...now]; else delete catalog.leftOut;
+  return { left: those };
+});
 
 /** `skipped`: a folder the scan did not open; what is known of its contents stays.
  * @param {Catalog} catalog @param {Listing} live @param {string} scope @param {boolean} recursive @param {string} [skipped] */
@@ -275,7 +300,7 @@ export async function catalogListing(at = '', view = '', query = '', { snapshot:
   const cached = indexed || reuse ? await readCatalog() : null;
   const { catalog, missing: currentMissing } = cached && (indexed || cached.snapshot)
     ? { catalog: cached, missing: false } : await scanCatalog(scope, Boolean(query.trim()) || all, globalFiles ? PACKS : undefined);
-  const snapshot = catalog.snapshot ?? emptyListing();
+  const snapshot = listed(catalog) ?? emptyListing();
   const folderLinks = new Set(snapshot.folders.filter(path => snapshot.links[path]));
   const sourceRoots = new Set([...folderLinks].filter(path => !underAny(parentOf(path), folderLinks)));
   const inScope = (/** @type {string} */ path) => query.trim() ? beneath(path, scope) : parentOf(path) === scope;
@@ -544,6 +569,26 @@ export async function savedStarKey(path) {
   const meta = catalog.items[path];
   if (!meta) throw new HttpError(404, 'Asset not found.');
   return `saved:${meta.id}`;
+}
+
+/**
+ * Who these files of the person's library are (`saved/…` → identity), for what names them and is to find them again once
+ * they are moved; one not known yet is given its identity as its folder is listed. What is not there is not in the answer.
+ * @param {readonly string[]} paths @returns {Promise<Map<string, string>>}
+ */
+export async function identitiesOf(paths) {
+  const own = paths.filter((path) => path.startsWith('saved/'));
+  let { items } = await readCatalog();
+  const late = new Set(own.filter((path) => !items[path]).map(parentOf));
+  for (const dir of late) await catalogListing(dir).catch(() => {});
+  if (late.size) ({ items } = await readCatalog());
+  return new Map(own.flatMap((path) => { const id = items[path]?.id; return id ? [[path, id]] : []; }));
+}
+/** Where these are now, by their identities; one gone for good is not in the answer. @param {readonly string[]} ids @returns {Promise<Map<string, string>>} */
+export async function placesOf(ids) {
+  if (!ids.length) return new Map();
+  const wanted = new Set(ids);
+  return new Map(Object.entries((await readCatalog()).items).flatMap(([path, { id }]) => (wanted.has(id) ? [[id, path]] : [])));
 }
 
 /** The places of the person's own folders and files starred (the folders first). @param {readonly string[]} favorites */

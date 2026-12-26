@@ -46,3 +46,10 @@ export const listed = (words: readonly string[], lang: Language): string => word
 /** What a thing feels like or is for, in the words its page is parted by. */
 export const feelOf = (item: LibraryItem, lang: Language): string[] => partsOf(item).map((part) => nameIn(part.name, lang));
 export const partOf = (item: LibraryItem, lang: Language): string => feelOf(item, lang)[0] ?? nameIn(OTHER, lang);
+
+/** A moment in figures, as a file's date is read: 2026/12/23 10:46. */
+export function stampOf(ms: number): string {
+  const at = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}/${two(at.getMonth() + 1)}/${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+}

@@ -13,6 +13,7 @@
  *   projects/<p>/characters[/<id>]       one kept from a project's pictures, one's pictures brought into it
  *   templates[/<id>]                     the person's templates (templates.mjs);
  *   projects/<p>/templates[/<id>]        one kept from a project's board, one laid down on it
+ *   projects/<p>/samples                 a finished template's board, its files (samples/) copied into the project
  *   projects/<p>/examples/<example>      an example's board laid on the project's: its files copied into
  *                                        assets/examples/<example>/, the board naming them
  *   agent                                an agent's steps on its conversation's board (`openfilm canvas`, canvas.mjs),
@@ -28,6 +29,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { listProjects, readJson } from 'openfilm/plugin-server';
 import { adoptPartBoards } from './adopt.mjs';
 import { mergeBoard } from './board-merge.mjs';
@@ -36,6 +38,9 @@ import { charactersRoute, projectCharactersRoute } from './characters.mjs';
 import { filesOf, homeOf, named, namingOf } from './home.mjs';
 import { canvasMadeRoute, madeFor } from './made.mjs';
 import { copyBoardInto, projectTemplatesRoute, templatesRoute } from './templates.mjs';
+
+/** the files of the templates that come finished (lib/canvas-templates `made`) */
+const SAMPLES = fileURLToPath(new URL('./samples', import.meta.url));
 
 /** @type {import('openfilm/plugin-server').HistoryHooks} */
 export const history = {
@@ -91,6 +96,12 @@ export default (studio) => {
     'DELETE /templates/:id': ({ req, res, params }) => templatesRoute(req, res, [params.id]),
     'POST /projects/:project/templates': ({ req, res, params }) => answer(params.project, (at) => projectTemplatesRoute(req, res, at.root, 'canvas-templates', at)),
     'POST /projects/:project/templates/:id': ({ req, res, params }) => answer(params.project, (at) => projectTemplatesRoute(req, res, at.root, `canvas-templates/${encodeURIComponent(params.id)}`, at)),
+
+    /* a finished template of OpenFilm's: the page has its board, in the person's words; its files are copied in here */
+    'POST /projects/:project/samples': async ({ req, params }) => {
+      const at = await home(params.project);
+      return named(await copyBoardInto(at.root, SAMPLES, await readJson(req), 'assets/samples'), namingOf(at).out);
+    },
 
     'POST /projects/:project/examples/:example': async ({ params }) => {
       const folder = await studio.exampleFolder(params.example);

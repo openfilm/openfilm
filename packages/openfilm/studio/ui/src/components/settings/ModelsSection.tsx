@@ -2,8 +2,8 @@
  * Settings → Services: every service, then what each kind of media is made with. Services and models are Settings'
  * alone (River 11-29: not the Community's); each service is still a plugin of its own underneath.
  *
- * First the services as chips (ServicesBar): OpenFilm's account (credits), the connected ones, the recommended ones,
- * this computer's models (LocalModels) and the person's ComfyUI (ComfyUI), and the rest behind "N more". A chip opens its card (a key pasted, changed or
+ * First the services (ServicesBar): OpenFilm's account (credits) and the connected ones, a row each; then those that can be
+ * added, this computer's models (LocalModels) and the person's ComfyUI (ComfyUI) among them. One opens its card (a key pasted, changed or
  * taken away; an account signed in to).
  * Then the defaults, one line per kind (Default models): the model tag every place that makes media shows
  * (components/models/ModelMenu), here setting what the kind is made with (Settings, or a place's "Set as default").
@@ -17,7 +17,7 @@
  * Under them, the person's custom services, which their agent calls itself (CustomServices).
  */
 import React from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, FolderSearch, Globe, KeyRound, Languages, Search } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ChevronsUpDown, FolderSearch, Globe, KeyRound, Languages, Search } from 'lucide-react';
 import { studioHost, type HostWritingMenu, type HostWritingModel } from '@/lib/host';
 import { agentMark } from '@/lib/provider-marks';
 import { openSettings } from '@/studio';
@@ -30,10 +30,10 @@ import { Popover } from '@/components/Popover';
 import { ModelTag } from '@/components/models/ModelMenu';
 import { ProviderMark } from './ProviderMark';
 import { KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
-import { SettingsGroup, SettingsItem, SettingsPage } from './ui';
+import { SettingsGroup, SettingsItem, SettingsPage, settingsPick } from './ui';
 import { CustomServices } from './CustomServices';
-import { LocalModelsChip, LocalModelsDialog } from './LocalModels';
-import { ComfyUIChip, ComfyUIDialog } from './ComfyUI';
+import { localEntry, LocalModelsDialog } from './LocalModels';
+import { comfyEntry, ComfyUIDialog } from './ComfyUI';
 import { useLocalModels } from '@/lib/local-models';
 
 /** One thing a kind of media can be made with: a provider and its model (the library's search line). */
@@ -64,16 +64,11 @@ export function ModelsSection() {
   const connect = (provider: string) => setCard(groupLead(provider));
 
   return (
-    <SettingsPage note={t('settings.models.desc')}>
+    <SettingsPage>
       {state ? (
         <>
-          <ServicesBar hook={hook} onOpen={setCard} local={(
-            <>
-              <LocalModelsChip hook={local} onOpen={() => setCard('local')} />
-              <ComfyUIChip provider={state.providers.find((p) => p.id === 'comfyui')} onOpen={() => setCard('comfyui')} />
-            </>
-          )} />
-          <SettingsGroup title={t('settings.models.defaults')}>
+          <ServicesBar hook={hook} onOpen={setCard} local={[localEntry(t, local), comfyEntry(t, state.providers.find((p) => p.id === 'comfyui'))]} />
+          <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.desc')}>
             {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
             <LibraryRow hook={hook} />
             <TranslateRow hook={hook} />
@@ -101,7 +96,7 @@ function DefaultRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provi
       title={label}
       description={t(`settings.models.about.${verb}`)}
       control={(
-        <ModelTag verb={verb} state={state} pick={null} label={label} disabled={hook.busy === verb}
+        <ModelTag bare verb={verb} state={state} pick={null} label={label} disabled={hook.busy === verb}
           onPick={(pick) => { if (pick) void hook.chooseModel(verb, keyOf(pick.via, pick.model), pick.via); }}
           onConnect={onConnect}
           none={{ label: t('settings.models.none'), on: Boolean(now && 'off' in now), pick: () => void hook.turnOff(verb) }} />
@@ -143,13 +138,13 @@ function TranslateRow({ hook }: { hook: ProvidersHook }) {
   const turnOff = () => { setOpen(false); if (!off) void hook.turnTranslateOff(); };
   const trigger = (
     <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} disabled={hook.busy === 'translate-with'} data-translate-with={off ? 'off' : saved?.agent ?? 'chat'}
-      className={`flex h-10 w-[300px] items-center gap-2.5 rounded-[9px] border px-3 text-left text-[14.5px] text-[var(--text)] transition disabled:opacity-60 ${open ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--border-strong)]'}`}>
+      className={settingsPick(open)}>
       {off ? null : <AgentMark id={menu.agent} />}
       <span className="min-w-0 flex-1 truncate">
         {off ? t('settings.models.none') : menu.model ?? (now ? agentName(t, now) : t('models.choose'))}
         {!off && menu.effort ? <span className="text-[var(--text-muted)]"> · {menu.effort}</span> : null}
       </span>
-      <ChevronDown size={15} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+      <ChevronsUpDown size={13} className="shrink-0 text-[var(--text-faint)]" aria-hidden />
     </button>
   );
   return (
@@ -406,12 +401,12 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
 
   const trigger = (
     <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} disabled={busy}
-      className={`flex h-10 w-[300px] items-center gap-2.5 rounded-[9px] border px-3 text-left text-[14.5px] text-[var(--text)] transition disabled:opacity-60 ${open ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--border-strong)]'}`}>
+      className={settingsPick(open)}>
       {current ? <ProviderMark id={current.provider} size={15} /> : null}
       <span className={`min-w-0 flex-1 truncate ${current ? '' : 'text-[var(--text-muted)]'}`}>
         {current ? current.name : empty ?? t('settings.models.choose')}
       </span>
-      <ChevronDown size={15} className="shrink-0 text-[var(--text-muted)]" />
+      <ChevronsUpDown size={13} className="shrink-0 text-[var(--text-faint)]" />
     </button>
   );
 

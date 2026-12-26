@@ -1,8 +1,8 @@
-/** What stands over the place to write (lib/home-page `top`), where the season has nothing of its own there: a question, words of one's own, or the time. */
+/** What stands over the place to write (lib/home-page `top`): a question, words of one's own, or the time. */
 import * as React from 'react';
 import { useLanguage, useT } from '@/i18n';
 import type { HomeLook } from '@/lib/home-page';
-import styles from './Home.module.css';
+import styles from './ChatHome.module.css';
 
 function Clock({ halves }: { halves: boolean }) {
   const language = useLanguage();
@@ -22,9 +22,14 @@ function Clock({ halves }: { halves: boolean }) {
   );
 }
 
-export function HomeTop({ look: { top, words, halves } }: { look: Pick<HomeLook, 'top' | 'words' | 'halves'> }) {
+export const HomeTop = React.memo(function HomeTop({ top, words, halves }: Pick<HomeLook, 'top' | 'words' | 'halves'>) {
   const t = useT();
-  if (top === 'clock') return <Clock halves={halves} />;
-  /* none written yet: the question stands in for them, so that one sees where they go */
-  return top === 'none' ? null : <span data-home-words="">{(top === 'words' && words.trim()) || t('chatHome.title')}</span>;
-}
+  /* the page is named for who does not see it whatever stands there; no words written yet: the question stands in for
+     them, so that one sees where they go */
+  return (
+    <>
+      {top === 'clock' ? <Clock halves={halves} /> : null}
+      <h1 className={top === 'clock' || top === 'none' ? 'sr-only' : undefined} data-home-words="">{(top === 'words' && words.trim()) || t('chatHome.title')}</h1>
+    </>
+  );
+});

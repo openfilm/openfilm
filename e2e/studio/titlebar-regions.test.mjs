@@ -82,7 +82,8 @@ test('the way on a page beside the docked sidebar takes its clicks, on Windows a
       await page.locator('[data-project-sidebar-trigger]').click();
       await page.locator('[data-project-sidebar][data-docked]').waitFor();
       await page.locator('[data-project-sidebar]').getByRole('button', { name: /^Projects$/ }).first().click();
-      await page.getByText('Clients', { exact: true }).first().dblclick();
+      /* on its tile: twice on its name is a new name for it */
+      await page.locator('[data-browser-folder]', { hasText: 'Clients' }).dblclick({ position: { x: 60, y: 60 } });
       await page.locator('.side-page-way > button').first().waitFor();
       const way = await page.evaluate(wayRegions);
       assert.ok(way.length >= 1, `${system}: the way has a level to go back up to`);

@@ -34,6 +34,8 @@ const MEASURES = {
   page: { head: 66, first: 42, apart: 32, top: 8, gap: 8 },
   film: { head: 48, first: 32, apart: 18, top: 0, gap: 6 },
 } as const satisfies Record<Place, unknown>;
+/** With their names under them: the room between two, and between two rows; how wide one in a row that is not full is at the most, for its height. */
+const NAMED = { gap: 8, down: 22, widest: 1.62 };
 /** How far outside the window rows are drawn already: a turn of the wheel never meets an empty one. */
 const AHEAD = 900;
 
@@ -64,13 +66,16 @@ export function Wall<T extends Thing>({ parts, shape, size = 1, under = 0, draw,
   size?: number;
   /** the room under each of them, for its name */
   under?: number;
-  draw: (thing: T, width: number) => React.ReactNode;
+  /** `height`: its picture's, where that is lower than its row */
+  draw: (thing: T, width: number, height?: number) => React.ReactNode;
   /** more of the last part is to come: its last row waits until it is full, so that none seen moves */
   open?: boolean;
 }) {
   const body = React.useContext(BodyContext);
   const place = useLibraryPlace();
-  const { head: HEAD, first: FIRST, apart, top: clear, gap } = MEASURES[place];
+  const { head: HEAD, first: FIRST, apart, top: clear, gap: close } = MEASURES[place];
+  const gap = under ? NAMED.gap : close;
+  const down = under ? NAMED.down : gap;
   const holder = React.useRef<HTMLDivElement | null>(null);
   const [measure, width] = useWidth();
   const { lines, height } = React.useMemo(() => {
@@ -79,12 +84,12 @@ export function Wall<T extends Thing>({ parts, shape, size = 1, under = 0, draw,
     let top = parts[0]?.name ? 0 : clear;
     if (width) parts.forEach((part, index) => {
       if (part.name) { const head = lines.length ? HEAD : FIRST; lines.push({ top, height: head, part: index, row: null }); top += head; } else if (lines.length) top += apart;
-      const all = wallRows(part.things.map(shape), width, rowHeight(width, size, place === 'film'), gap);
-      for (const row of part.rows ? all.slice(0, part.rows) : open && index === parts.length - 1 && all.length > 1 ? all.slice(0, -1) : all) { lines.push({ top, height: row.height + under, part: index, row }); top += row.height + under + gap; }
-      if (part.things.length) top -= gap;
+      const all = wallRows(part.things.map(shape), width, rowHeight(width, size, place === 'film', under > 0), gap, under ? NAMED.widest : undefined);
+      for (const row of part.rows ? all.slice(0, part.rows) : open && index === parts.length - 1 && all.length > 1 ? all.slice(0, -1) : all) { lines.push({ top, height: row.height + under, part: index, row }); top += row.height + under + down; }
+      if (part.things.length) top -= down;
     });
     return { lines, height: top };
-  }, [parts, shape, width, size, under, open, place, HEAD, FIRST, apart, clear, gap]);
+  }, [parts, shape, width, size, under, open, place, HEAD, FIRST, apart, clear, gap, down]);
 
   /* the lines near the window: the first and the last of them */
   const [seen, setSeen] = React.useState<readonly [number, number]>([0, 0]);
@@ -162,10 +167,10 @@ export function Wall<T extends Thing>({ parts, shape, size = 1, under = 0, draw,
       {drawn.map((line) => {
         const part = parts[line.part]!;
         if (!line.row) return <div key={`${part.id}:name`} style={{ position: 'absolute', left: 0, right: 0, top: line.top + line.height - FIRST, height: FIRST }}><Section name={part.name} note={part.note} all={part.all} onAll={part.onAll} more={part.more} onMore={part.onMore} onLess={part.onLess} /></div>;
-        const { from, to, widths } = line.row;
+        const { from, to, widths, height: high } = line.row;
         return (
-          <div key={`${part.id}:${part.things[from]?.key}`} className={css.row} style={{ top: line.top, height: line.height, ...(under ? { '--under': `${under}px` } : {}) } as React.CSSProperties}>
-            {part.things.slice(from, to).map((thing, i) => <React.Fragment key={thing.key}>{draw(thing, widths[i]!)}</React.Fragment>)}
+          <div key={`${part.id}:${part.things[from]?.key}`} className={css.row} style={{ top: line.top, height: line.height, ...(under ? { gap, '--under': `${under}px` } : {}) } as React.CSSProperties}>
+            {part.things.slice(from, to).map((thing, i) => { const own = widths[i]! / shape(thing); return <React.Fragment key={thing.key}>{own < high - 0.5 ? draw(thing, widths[i]!, own) : draw(thing, widths[i]!)}</React.Fragment>; })}
           </div>
         );
       })}

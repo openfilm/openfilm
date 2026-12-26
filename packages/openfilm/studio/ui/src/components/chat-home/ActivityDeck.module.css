@@ -1,0 +1,54 @@
+.deck {
+  position: relative; isolation: isolate; width: 100%; height: 100%; min-width: 0;
+  container: activity / inline-size; border-radius: calc(var(--round, 24px) * 2 / 3); color: white;
+}
+/* A narrow neutral edge keeps the next picture from showing through the stack. */
+.deck:has(.controls)::before {
+  content: ''; position: absolute; inset: 5% -1.8% 5% 30%; border-radius: inherit;
+  background: color-mix(in srgb, var(--on) 8%, transparent); pointer-events: none;
+}
+.deck button { color: inherit; }
+.deck button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.poster {
+  position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; text-align: left;
+  overflow: clip; background: #12242c; isolation: isolate;
+  box-shadow: 0 2px 5px rgb(4 10 18 / .12), 0 12px 26px -14px rgb(4 10 18 / .32);
+}
+[data-tone="dark"] .poster {
+  box-shadow: 0 2px 6px rgb(0 0 0 / .24), 0 14px 28px -15px rgb(0 0 0 / .58);
+}
+.slide { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.slide img { width: 100%; height: 100%; object-fit: cover; }
+.slide::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(130deg, rgb(4 12 23 / .36), transparent 52%),
+              linear-gradient(0deg, rgb(3 10 15 / .76), transparent 55%);
+}
+.tag, .copy { position: absolute; z-index: 1; left: 5.6%; text-shadow: 0 1px 6px rgb(0 0 0 / .35); }
+.tag {
+  top: 10%; display: flex; align-items: center; gap: 7px; letter-spacing: .09em;
+  font-weight: 600; font-size: clamp(11px, 3.2cqw, 13px); line-height: 1.35;
+}
+.tag::before { content: ''; width: 1.3em; height: 2px; background: currentColor; }
+.copy {
+  bottom: 8%; display: grid; gap: 5px; right: 72px;
+  font-size: clamp(11px, 3.45cqw, 14px); line-height: 1.4;
+}
+.copy strong { font-size: clamp(18px, 6.1cqw, 25px); font-weight: 600; line-height: 1.2; }
+.copy span { color: rgb(255 255 255 / .8); }
+.controls {
+  position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px;
+  pointer-events: none; opacity: 0;
+}
+.deck:hover .controls, .deck:has(:focus-visible) .controls { opacity: 1; pointer-events: auto; }
+.controls button {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px;
+  background: rgb(0 0 0 / .2); backdrop-filter: blur(6px);
+}
+.controls button:hover { background: rgb(0 0 0 / .36); }
+.controls button:active { background: rgb(0 0 0 / .48); }
+@media (prefers-reduced-motion: no-preference) {
+  .controls { transition: opacity .16s ease-out; }
+  .controls button { transition: background-color .16s; }
+  .slide { transition: transform .48s cubic-bezier(.25,.78,.2,1); }
+}

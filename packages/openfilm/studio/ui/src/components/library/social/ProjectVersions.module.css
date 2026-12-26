@@ -1,5 +1,4 @@
 .control { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:12px; align-items:center; }
-.control select { font:inherit; background:var(--dialog-bg); color:var(--text); border:1px solid var(--border); min-width:0; text-overflow:ellipsis; padding:6px 7px; border-radius:7px; }
 .account { display:flex; align-items:center; gap:8px; min-width:0; text-align:start; line-height:1.5; overflow-wrap:anywhere; }
 .account input { flex:none; accent-color:var(--accent); }
 .path { overflow-wrap:anywhere; user-select:text; }

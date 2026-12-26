@@ -213,8 +213,7 @@ test('the browser switches directly between Cut and Canvas and leaves the deskto
     const prefs = await page.evaluate(async () => (await fetch('/api/plugins')).json());
     assert.equal(prefs.start, 'avatar');
     const enabled = prefs.plugins.filter((p) => p.on && p.workbench);
-    assert.deepEqual(enabled.filter((p) => !p.chat).map((p) => p.workbench).sort(), ['avatar', 'browser', 'canvas', 'cut']);
-    assert.deepEqual(enabled.filter((p) => p.chat).map((p) => p.workbench), ['screening']);
+    assert.deepEqual(enabled.map((p) => p.workbench).sort(), ['avatar', 'browser', 'canvas', 'cut', 'screening']);
     await page.locator('[data-project-title-arrow]').click();
     await page.getByRole('button', { name: 'All projects…' }).click();
     const starts = page.locator('[data-projects-start]');
@@ -237,7 +236,7 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
     await add.click();
     await launcher.waitFor();
     assert.equal(await history.count(), 0);
-    assert.deepEqual(await modes(), ['cut', 'canvas', 'avatar', 'browser']);
+    assert.deepEqual(await modes(), ['cut', 'canvas', 'avatar', 'screening', 'browser']);
     await search.fill('can');
     assert.deepEqual(await modes(), ['canvas']);
     await search.press('Enter');
@@ -274,7 +273,7 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
     const orderSaved = page.waitForResponse((res) => res.url().endsWith('/api/plugin-order'));
     await prefs.getByRole('button', { name: 'Reorder Canvas' }).press('ArrowUp');
     assert.ok((await orderSaved).ok());
-    assert.deepEqual(await modes(), ['canvas', 'cut', 'avatar', 'browser']);
+    assert.deepEqual(await modes(), ['canvas', 'cut', 'avatar', 'screening', 'browser']);
     await page.keyboard.press('Escape');
     await launcher.waitFor();
 
@@ -291,7 +290,7 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
     assert.equal(await page.locator('[data-workbench-tab]').count(), 1);
     await add.click();
     await launcher.waitFor();
-    assert.deepEqual(await modes(), ['canvas', 'cut', 'avatar', 'browser']);
+    assert.deepEqual(await modes(), ['canvas', 'cut', 'avatar', 'screening', 'browser']);
     await launcher.locator('[data-mode-option="cut"]').click();
     await history.waitFor();
   }, { launcher: true, plugins: { browser: true } });
@@ -501,8 +500,8 @@ test('Cut playback statistics are configured in Developer and visible only while
     const general = nav.getByRole('button', { name: 'General', exact: true });
     const developer = nav.getByRole('button', { name: 'Developer', exact: true });
     const stats = settings.getByRole('switch', { name: 'Show playback stats' });
-    await nav.getByText('Settings', { exact: true }).locator('..').getByRole('button', { name: 'Keyboard shortcuts' }).waitFor();
-    await nav.getByText('Help', { exact: true }).locator('..').getByRole('button', { name: 'Developer' }).waitFor();
+    await nav.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).waitFor();
+    await developer.waitFor();
     await nav.locator('input:focus').waitFor();
     assert.equal(await nav.getByRole('button', { name: 'Layout', exact: true }).count(), 0);
     assert.equal(await stats.count(), 0);

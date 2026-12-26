@@ -372,7 +372,7 @@ async function gapOf(root, { abs, key }) {
 }
 
 /** A path as an ffmpeg filter's option takes it: its own signs passed by the option, then by the chain it is in. */
-const inFilter = (/** @type {string} */ path) => path.replaceAll('\\', '/').replace(/[:']/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&');
+const inFilter = (/** @type {string} */ path) => path.replaceAll('\\', '/').replace(/[:'[\],;]/g, (sign) => (sign === ':' ? '\\\\:' : sign === "'" ? "\\\\\\'" : `\\${sign}`));
 
 /**
  * What turns a frame of HDR footage into one for the screen, as ffmpeg filters after the one that sizes it ('' for any
@@ -413,6 +413,23 @@ export async function poster(/** @type {string} */ root, /** @type {string} */ r
     const grab = (/** @type {string[]} */ reading) => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', `${nonSquare ? 'scale=480:2*round(240/dar),setsar=1' : 'scale=480:-2'}${turned}`, '-f', 'image2pipe', ...as, '-']);
     const frame = await grab(['-ss', '1']).catch(() => Buffer.alloc(0));
     return frame.length ? frame : grab(['-ss', '0']);
+  });
+}
+
+/**
+ * The first page of a PDF, small, as PNG, for a tile to show what one wrote and not only that it is a PDF. The Mac
+ * draws it itself; anywhere else there is none (404), and the tile stays a sheet with its type on it.
+ */
+export async function firstPage(/** @type {string} */ root, /** @type {string} */ rel) {
+  if (process.platform !== 'darwin' || !/\.pdf$/i.test(rel)) throw new MediaError('no picture of its first page', 404);
+  const { abs, key } = await source(root, rel);
+  return cached(root, 'posters', `${key}.page.png`, async () => {
+    const room = await mkdtemp(join(tmpdir(), 'openfilm-page-'));
+    try {
+      const to = join(room, 'page.png');
+      await new Promise((done, failed) => { execFile('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '640', abs, '--out', to], { timeout: 15_000 }, (error) => (error ? failed(error) : done(undefined))); });
+      return await readFile(to);
+    } finally { await rm(room, { recursive: true, force: true }).catch(() => {}); }
   });
 }
 

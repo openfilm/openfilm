@@ -174,7 +174,8 @@ for (const format of ['sha1', 'sha256']) {
     assert.equal(text(dir, ['rev-parse', 'HEAD@{1}']), first);
     /* the same tree git makes of the same files */
     const index = join(dir, 'scratch-index');
-    git(dir, ['update-index', '-z', '--index-info'], { input: files.map(([p, f]) => `${f.mode} ${f.oid}\t${p}\0`).join(''), env: { GIT_INDEX_FILE: index } });
+    /* git for Windows leaves out a name Windows cannot have (a line in it), unless told that nothing is written there */
+    git(dir, ['-c', 'core.protectNTFS=false', 'update-index', '-z', '--index-info'], { input: files.map(([p, f]) => `${f.mode} ${f.oid}\t${p}\0`).join(''), env: { GIT_INDEX_FILE: index } });
     assert.equal(text(dir, ['write-tree'], { env: { GIT_INDEX_FILE: index } }), tree);
 
     /* many at once: one pack, which git reads, checks and takes into its own */

@@ -12,15 +12,14 @@
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0;
 }
 .head { justify-content: space-between; gap: 8px; }
-.panel .action, .panel .save, .pages button, .panel select {
+.panel .action, .panel .save, .pages button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   max-width: 100%; min-height: 31px; border: 1px solid var(--frame-line); border-radius: 20px;
   color: var(--text); font-size: 12.5px; font-weight: 500; line-height: 1.25; padding: 5px 11px; cursor: pointer;
 }
-.panel select { border-radius: 7px; padding-inline: 7px; background: var(--bg-field); }
 .panel button:hover, .action:hover { background: var(--bg-hover); }
 .panel button:disabled { opacity: .45; cursor: default; }
-.panel :is(button, a, select, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.panel :is(button, a, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pages { color: var(--text-muted); font-size: 12px; }
 .pages button { min-height: 26px; padding: 4px; }
 .grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }

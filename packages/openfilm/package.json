@@ -1,6 +1,6 @@
 {
   "name": "openfilm",
-  "version": "0.5.8",
+  "version": "0.6.0",
   "description": "The open source AI video agent: films as web pages, the skills that teach your coding agent to make them, the `openfilm` command, and Studio, the editor to change anything in them.",
   "license": "MIT",
   "homepage": "https://openfilm.dev",
@@ -35,7 +35,6 @@
     "./user-config": "./src/user-config.mjs",
     "./skills": "./src/skills.mjs",
     "./skills-cli": "./src/skills-cli.mjs",
-    "./repository-network": "./studio/server/repository-network.mjs",
     "./system-prompt": "./src/system-prompt.mjs",
     "./studio": "./studio/ui/src/studio/model.ts",
     "./server": "./studio/server/server.mjs",
@@ -65,6 +64,7 @@
     "./kernel/heic-picture": "./src/heic-picture.mjs",
     "./kernel/macos-metal": "./src/macos-metal.mjs",
     "./kernel/media-kind": "./src/media-kind.mjs",
+    "./kernel/speech": "./src/speech.mjs",
     "./kernel/speed-curve": "./src/speed-curve.mjs",
     "./kernel/media-links": "./src/media-links.mjs",
     "./kernel/media-tools": "./src/media-tools.mjs",

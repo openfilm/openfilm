@@ -60,12 +60,14 @@ const AT_ONCE = 4;
 const LASTS = 450;
 /** A page is captured to here, however long it goes on: in its own pixels, and in screenfuls. */
 const LONGEST = 24_000, MOST_SCREENS = 32;
+/** The folder that what was saved to look at went into once: one of the person's now, still under a word for it. */
+const LIKED = 'saved/OpenFilm Inspiration';
 /** The folders are asked for again after this (ms). */
 const KNOWN_MS = 20_000;
 
 /** What was chosen, read out of something kept: only what can be so. @param {any} said @returns {Settings} */
 export function settingsOf(said) {
-  const folder = (/** @type {unknown} */ path) => typeof path === 'string' && path.startsWith('saved/') && path.length < 2000;
+  const folder = (/** @type {unknown} */ path) => typeof path === 'string' && /^saved(?:\/|$)/.test(path) && path.length < 2000;
   return {
     ...(folder(said?.into) ? { into: said.into } : {}),
     ...(Array.isArray(said?.late) ? { late: said.late.filter(folder).slice(0, 4) } : {}),
@@ -83,9 +85,9 @@ export function pageKeeping(can) {
 
   /** What it can go to, and which of these addresses are in the Library already. @param {string[]} [addresses] @returns {Promise<Map<string, string>>} */
   async function look(addresses = []) {
-    const { liked, loose, folders, had } = await can.ask('/api/saved/web/page', { body: { addresses } });
+    const { library, folders, had } = await can.ask('/api/saved/web/page', { body: { addresses } });
     const w = can.words();
-    known = { places: [{ path: liked, name: w.liked ?? '', deep: 0, kind: 'liked' }, ...(loose ? [{ path: loose, name: w.loose ?? '', deep: 0, kind: /** @type {const} */ ('loose') }] : []), ...folders], at: Date.now() };
+    known = { places: [{ path: library, name: w.library ?? '', deep: 0, kind: 'library' }, ...folders.map((one) => (one.path === LIKED ? { ...one, name: w.liked ?? one.name } : one))], at: Date.now() };
     can.heard?.(known.places);
     return new Map(Object.entries(had));
   }

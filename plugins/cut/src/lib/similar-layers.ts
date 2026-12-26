@@ -29,7 +29,7 @@ export function pageMayHave(source: string, selector: string): boolean {
 /** The page clips of the film (its place in film.html, its page) in film order. */
 export function pageClips(doc: FilmDoc): { loc: string; src: string; overrides: FilmDoc['tracks'][number]['clips'][number]['overrides'] }[] {
   return doc.tracks.flatMap((track, ti) => track.clips.flatMap((clip, ci) => (
-    filmSrcIsPage(clip.src) ? [{ loc: filmDocLoc(ti, ci), src: clip.src.replace(/#.*$/, ''), overrides: clip.overrides }] : []
+    filmSrcIsPage(clip.src) ? [{ loc: filmDocLoc(ti, ci), src: clip.src.split('#')[0]!, overrides: clip.overrides }] : []
   )));
 }
 

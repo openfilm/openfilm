@@ -1,17 +1,16 @@
 import * as React from 'react';
-import { ArrowUpRight, ChevronRight, Film, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Film, FolderOpen, Trash2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { socialWords } from '@/i18n/social';
 import { api as studio } from '@/api';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { studioHost, type HostSocialExport } from '@/lib/host';
-import { Channel, trial } from './Channel';
+import { Choose } from './Choose';
+import { Channel } from './Channel';
 import { videoFor, videoKey } from './versions';
 import { versionWords } from '@/i18n/social-versions';
-import { flowWords } from '@/i18n/social-flow';
 import ui from './Flow.module.css';
-import { CreatorLogin } from './CreatorBrowser';
-import { counts, overseas, platforms, supportsCreator, type Account, type Draft, type Platform } from './model';
+import { counts, platforms, type Draft } from './model';
 import base from '../CreatorStudio.module.css';
 import styles from './Social.module.css';
 
@@ -45,7 +44,6 @@ export function Picker({ projectId, onPick, onError, busy }: {
   return <div className={styles.stack} data-social-picker="">
     <div className={styles.start}>
       <FolderOpen size={32} strokeWidth={1.45} />
-      <div className={ui.startChannels} aria-hidden>{platforms.map(p => <Channel key={p} platform={p} />)}</div>
       <h2>{s('start')}</h2><p>{s('startHint')}</p>
       <button className={styles.primary} disabled={busy} onClick={async () => {
         const path = await api.pickVideo();
@@ -60,44 +58,6 @@ export function Picker({ projectId, onPick, onError, busy }: {
       </button>)}
     </section>}
     <p>{s('privacy')}</p>
-  </div>;
-}
-
-export function Accounts({ accounts, onChange, onOpen }: {
-  accounts: Account[]; onChange: (accounts: Account[]) => void; onOpen: (platform: Platform) => void;
-}) {
-  const lang = useLanguage();
-  const s = socialWords(lang);
-  const f = flowWords(lang);
-  const [platform, setPlatform] = React.useState<Platform>('douyin');
-  const [label, setLabel] = React.useState('');
-  const taken = accounts.some(a => a.platform === platform && a.label === label.trim());
-  return <div className={styles.stack} data-social-accounts="">
-    <p>{s('aliasInfo')}</p>
-    <form className={styles.row} onSubmit={event => {
-      event.preventDefault();
-      if (taken) return;
-      onChange([...accounts, { platform, id: crypto.randomUUID(), label: label.trim() }]);
-      setLabel('');
-    }}>
-      <select aria-label={s('accounts')} value={platform} onChange={e => setPlatform(e.target.value as Platform)}>
-        {platforms.map(p => <option value={p} key={p}>{s(p)}</option>)}
-      </select>
-      <input aria-label={s('alias')} maxLength={50} placeholder={s('alias')} value={label} onChange={e => setLabel(e.target.value)} />
-      <button className={styles.primary} disabled={taken}><Plus size={15} />{s('add')}</button>
-    </form>
-    <p>{f('newSites')}</p>
-    {(lang === 'zh-CN' ? [false, true] : [true, false]).map(world => <section key={String(world)} className={styles.card}>
-      <h2>{f(world ? 'global' : 'domestic')}</h2>
-      {platforms.filter(p => overseas.includes(p) === world).flatMap(p => accounts.filter(a => a.platform === p).map(a =>
-        <div className={ui.account} data-social-account-row={a.id} key={a.id}>
-          <b className={styles.flex}><Channel platform={p} /> {s(p)} <small>{a.label || (p === 'youtube' ? f('manual') : trial(p) ? f('experimental') : f('verified'))}</small></b>
-          {p !== 'youtube' && supportsCreator(p) && studioHost?.social?.bilibili
-            ? <CreatorLogin accountId={a.id} platform={p} onRemove={a.label ? () => onChange(accounts.filter(item => a !== item)) : undefined} />
-            : a.label && <button className={styles.button} onClick={() => onChange(accounts.filter(item => a !== item))}>{s('remove')}</button>}
-          <button title={s('open')} className={styles.button} onClick={() => onOpen(p)}>{f('manual')}<ArrowUpRight size={14} /></button>
-        </div>))}
-    </section>)}
   </div>;
 }
 
@@ -120,13 +80,8 @@ export function Library({ drafts, works, onDelete, owner }: {
         <b>{s('videos')}</b>
         <button className={styles.button} onClick={() => showPluginsLine('publish')}>{s('communityWorks')}</button>
       </>}
-      <select className={styles.scope} aria-label={s('all')} value={scope} onChange={event => {
-        localStorage.setItem(key, event.target.value);
-        setScope(event.target.value);
-      }}>
-        <option value="">{s('all')}</option>
-        {platforms.map(p => <option key={p} value={p}>{s(p)}</option>)}
-      </select>
+      <div className={styles.scope}><Choose label={s('all')} data-social-scope="" value={scope} onPick={next => { localStorage.setItem(key, next); setScope(next); }}
+        choices={[{ value: '', label: s('all') }, ...platforms.map(p => ({ value: p, label: s(p) }))]} /></div>
     </div>
     {!works && <div className={base.metrics}>
       <button className={base.metric} onClick={() => go('works')}><span>{s('work')}</span><b>{filtered.length}</b><small>{summary.platforms} {s('platformCount')} · {summary.selected} {s('tasks')}</small></button>

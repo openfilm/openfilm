@@ -16,8 +16,6 @@ import { queryCell } from './desk';
 export const narrowCell = cell<readonly Condition[]>([]);
 /** Whether the filter is unfolded over the files: for as long as the window is open. */
 export const bandCell = cell(false);
-/** A folder that fills itself whose conditions are being changed: which one, and the place that is done at. */
-export const changingCell = cell<{ id: string; at: string } | null>(null);
 
 /** What is known of one's files beside the files. */
 export interface KnownNow extends Known { seen: SeenThings | null; colours: Colours | null }
@@ -58,5 +56,7 @@ export function dropConditions(lang: string): void {
   const { conditions, words } = parseSearch(queryCell.get(), lang);
   if (conditions.length) queryCell.set(words.join(' '));
 }
+/** The films by their ids, as the filter last had them: one is asked for by its id and said by its name. */
+export const filmNames = new Map<string, string>();
 /** A condition's word for the page, what is seen in pictures by its name in the app's language. */
-export const labelOf = (id: Condition, lang: string, seen: SeenThings | null): string => conditionWord(id, lang, seen?.word);
+export const labelOf = (id: Condition, lang: string, seen: SeenThings | null): string => (id.startsWith('film:') ? filmNames.get(id.slice(5)) ?? '' : conditionWord(id, lang, seen?.word));

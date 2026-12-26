@@ -3,7 +3,7 @@
 // the agent's way to it are not there (404); turned on again, they answer.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,6 +18,7 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 const film = join(process.env.OPENFILM_LIBRARY, 'Board');
 mkdirSync(film, { recursive: true });
 writeFileSync(join(film, 'film.html'), '<!doctype html><html><head></head><body></body></html>\n');
+const { builtInTemplates } = await import('../src/lib/canvas-templates.ts');
 const { setPluginOn } = await import('openfilm/plugins');
 const { startStudio } = await import('openfilm/server');
 
@@ -61,4 +62,22 @@ test('the canvas\'s routes answer while its plugin is on', { timeout: 60_000 }, 
   const afterTimeout = await (await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, base: busyBoard.rev, ops: [{ op: 'add', kind: 'note', text: 'after timeout' }] } })).json();
   assert.equal(afterTimeout.ok, true, 'next write after timeout is not held up by the dead viewer');
   assert.equal((await (await call(pagesUrl, { method: 'POST', body: { board: 'main', viewerId: 'http-test-page', leave: true } })).json()).ok, true);
+});
+
+test('a finished template is laid down with its files in the project, and nothing else can be asked for with it', { timeout: 60_000 }, async (t) => {
+  const studio = await startStudio({ port: 0, openBrowser: () => {} });
+  t.after(() => studio.close());
+  const headers = { 'x-studio-key': studio.key, 'content-type': 'application/json' };
+  const { projects } = await (await fetch(`${studio.origin}/api/projects`, { headers })).json();
+  const { id } = projects.find((p) => p.path === film);
+  const lay = async (board) => (await fetch(`${studio.origin}/api/plugins/canvas/projects/${id}/samples`, { method: 'POST', headers, body: JSON.stringify(board) })).json();
+  const { doc } = builtInTemplates((key) => key).find((one) => one.id === 'builtin:clip');
+  const laid = await lay(doc);
+  assert.equal(laid.nodes.length, doc.nodes.length);
+  assert.equal(laid.edges.length, doc.edges.length);
+  const paths = laid.nodes.flatMap((n) => n.versions ?? []);
+  assert.equal(paths.length, doc.nodes.flatMap((n) => n.versions ?? []).length);
+  for (const path of paths) assert.ok(path.startsWith('assets/samples/') && existsSync(join(film, path)), path);
+  const other = await lay({ nodes: ['../plugin.json', '../screen.jpg', 'README.md', 'nothing.webp'].map((path, i) => ({ id: `n${i}`, x: 0, y: i, path })), edges: [] });
+  assert.deepEqual(other.nodes, []);
 });

@@ -15,7 +15,7 @@ import { usePartsBy } from '@/studio/parts';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
 import { inLanguage } from '../PluginWords';
 import { PluginKeys, useHasKeys } from './PluginKeys';
-import { SettingsPage } from './ui';
+import { SettingsGroup, SettingsPage } from './ui';
 
 /** The plugins its settings come from: the plugin itself, and the libraries it builds on. */
 const sourcesOf = (plugin: Plugin) => [plugin.id, ...(plugin.requires ?? [])];
@@ -56,24 +56,24 @@ export function PluginSettingsDialog({ plugin, onClose }: { plugin: Plugin; onCl
   const active = found.find(({ id }) => id === section) ?? found[0];
   const sidebar = sections.length > 1;
   return (
-    <LargeDialog label={title} closeLabel={t('settings.done')} onClose={onClose} focusFirst={search} side={sidebar ? (
+    <LargeDialog label={title} closeLabel={t('settings.done')} onClose={onClose} focusFirst={search} compact side={sidebar ? (
       <>
         <LargeDialogSearch ref={search} value={query} onChange={setQuery} placeholder={t('settings.search')} />
         {(['settings', 'help'] as const).map((group) => {
           const places = found.filter((item) => item.group === group);
           if (!places.length) return null;
           return (
-            <LargeDialogGroup key={group} title={t(group === 'help' ? 'settings.groups.help' : 'settings.title')}>
+            <LargeDialogGroup key={group}>
               {places.map(({ id, label, icon: Icon }) => (
-                <LargeDialogPlace key={id} active={active?.id === id} icon={<Icon size={18} strokeWidth={1.75} aria-hidden />} onClick={() => setSection(id)}>
+                <LargeDialogPlace key={id} active={active?.id === id} icon={<Icon size={16} strokeWidth={1.6} aria-hidden />} onClick={() => setSection(id)}>
                   {t(label)}
                 </LargeDialogPlace>
               ))}
             </LargeDialogGroup>
           );
         })}
-        {found.length === 0 ? <p role="status" className="px-2.5 pt-4 text-[14px] text-[var(--text-faint)]">{t('settings.noResults')}</p> : null}
-        <div className="mt-auto px-2.5 pt-6 text-[13px] text-[var(--text-faint)]">
+        {found.length === 0 ? <p role="status" className="px-2.5 pt-4 text-[13px] text-[var(--text-faint)]">{t('settings.noResults')}</p> : null}
+        <div className="mt-auto px-2.5 pt-6 text-[12px] text-[var(--text-faint)]">
           <button type="button" data-openfilm-settings="" onClick={() => { onClose(); openSettings('account'); }}
             className="inline-flex items-center gap-0.5 rounded-[4px] transition hover:text-[var(--text)]">
             {t('pluginSettings.openfilm')}<ChevronRight size={14} aria-hidden />
@@ -85,7 +85,7 @@ export function PluginSettingsDialog({ plugin, onClose }: { plugin: Plugin; onCl
         <SettingsPage>
           {active?.id === 'general' && own.map(({ id, Part }) => <Part key={id} />)}
           {active?.id === 'keys' && <PluginKeys plugin={plugin.id} titled={!sidebar} />}
-          {active?.id === 'developer' && developer.map(({ id, Part }) => <Part key={id} />)}
+          {active?.id === 'developer' && <SettingsGroup>{developer.map(({ id, Part }) => <Part key={id} />)}</SettingsGroup>}
         </SettingsPage>
       </LargeDialogPage>
     </LargeDialog>

@@ -2,13 +2,8 @@
  * The Library's kinds of things: what the sidebar lists under 资源库 (components/LibraryNavigation) and what its page
  * shows (components/library-page).
  *
- * Sixteen, in three classes, each told in one sentence (River, 2026-12-23):
- *   mine    one's own, put here by oneself: files, the people in one's films, brands, what was starred
- *   ready   ready-made, to go into a film: whole films to begin from, sound, words, looks
- *   help    what does work for one: skills, voices, plugins, and the services that are connected
- * What a thing is told by is who made it and what it is for, never what it is made of or where it is kept. A new look
- * is a part of a kind there is; another place to find footage is a part of one's files' search; only what is neither is
- * a kind of its own, and it comes last in its class.
+ * The two lists contain the person's own files and assets and the ready-made material for a film.
+ * Home owns tools. Commands such as reading selected captions can still open a picker directly.
  *
  * Each class has its order, which is the person's to change, and any kind can be put away behind More
  * (lib/library-rows). Which one is shown, whether the list is open and what is open in it are one for the whole window:
@@ -23,12 +18,14 @@ import { kept } from './sidebar-state.ts';
 export const LIBRARY_GROUPS = [
   { name: 'mine', kinds: ['files', 'role', 'brand', 'fav'] },
   { name: 'ready', kinds: ['template', 'music', 'sound', 'text', 'sticker', 'effect', 'transition', 'filter'] },
-  { name: 'help', kinds: ['skill', 'voice', 'plugin', 'connector'] },
 ] as const;
 export type LibraryGroup = (typeof LIBRARY_GROUPS)[number]['name'];
-export type LibraryKind = (typeof LIBRARY_GROUPS)[number]['kinds'][number];
-export const LIBRARY_KINDS: readonly LibraryKind[] = LIBRARY_GROUPS.flatMap((group): readonly LibraryKind[] => group.kinds);
-export const isKind = (value: unknown): value is LibraryKind => LIBRARY_KINDS.includes(value as LibraryKind);
+export type LibraryRowKind = (typeof LIBRARY_GROUPS)[number]['kinds'][number];
+export const LIBRARY_KINDS: readonly LibraryRowKind[] = LIBRARY_GROUPS.flatMap((group): readonly LibraryRowKind[] => group.kinds);
+const TOOL_KINDS = ['skill', 'voice', 'plugin', 'connector'] as const;
+export type LibraryKind = LibraryRowKind | (typeof TOOL_KINDS)[number];
+const isLibraryRow = (value: unknown): value is LibraryRowKind => LIBRARY_KINDS.includes(value as LibraryRowKind);
+export const isKind = (value: unknown): value is LibraryKind => isLibraryRow(value) || TOOL_KINDS.includes(value as (typeof TOOL_KINDS)[number]);
 
 /**
  * Where one is in the Library: a kind, and `at`, a place inside it ('' for the kind itself): of one's own files, a
@@ -42,33 +39,43 @@ export const sameSpot = (a: LibrarySpot, b: LibrarySpot): boolean => a.kind === 
 /* ── places inside one's own files ── */
 /** Where they are put in order. */
 export const TIDY = 'tidy';
-/** What was thrown away, for as long as it is kept (lib/library-binned). */
-export const BIN = 'bin';
 /** What free sites have: looked for from here, and one's own once it is taken. */
 export const FREE = 'free';
-/** What one saved to look at and learn from, and one of them on its own (`ref:<path>`). */
-export const REFS = 'ref';
-export const refPlace = (path: string): string => (path ? `${REFS}:${path}` : REFS);
+/** The mood boards, and one of them opened (`board:<id>`). */
+export const BOARDS = 'board';
+export const boardPlace = (id: string): string => (id ? `${BOARDS}:${id}` : BOARDS);
 /** The one opened there ('' none of them: all); null: another place. */
-export const refOf = (at: string): string | null => (at === REFS ? '' : at.startsWith(`${REFS}:`) ? at.slice(REFS.length + 1) : null);
+export const boardOf = (at: string): string | null => (at === BOARDS ? '' : at.startsWith(`${BOARDS}:`) ? at.slice(BOARDS.length + 1) : null);
 export const folderPlace = (dir: string): string => (dir ? `dir:${dir}` : '');
 export const folderOf = (at: string): string | null => (at.startsWith('dir:') ? at.slice('dir:'.length) : null);
-/** Those that were put in no folder yet, and those a model made. */
-export const LOOSE = 'loose';
+/** Those a model made. */
 export const MADE = 'made';
+/** Those in the films worked on last, and those starred. */
+export const RECENT = 'recent';
+export const STARRED = 'starred';
+/** All the words of one's own there are, and those with one of them. */
+export const TAGS = 'tags';
+export const tagPlace = (tag: string): string => `tag:${tag}`;
+export const tagOf = (at: string): string | null => (at.startsWith('tag:') ? at.slice('tag:'.length) : null);
+/** The websites one goes to for material: each opens in the app's own browser. */
+export const SITES = 'sites';
+/** A page of its own there, not a wall of one's files. */
+export const pageOfItsOwn = (at: string): boolean => at === TIDY || at === FREE || at === SITES || at === TAGS || boardOf(at) !== null;
+/** All that is linked on a disk or a card, by the name one knows it by (lib/library-away `diskOf`). */
+export const diskPlace = (name: string): string => `disk:${name}`;
+export const diskAt = (at: string): string | null => (at.startsWith('disk:') ? at.slice('disk:'.length) : null);
 /** Those that are in a film, by the film's id. */
 export const filmPlace = (id: string): string => `film:${id}`;
 export const filmOf = (at: string): string | null => (at.startsWith('film:') ? at.slice('film:'.length) : null);
-/** A folder that fills itself (lib/library-places `smart`), by its id. */
-export const smartPlace = (id: string): string => `smart:${id}`;
-export const smartOf = (at: string): string | null => (at.startsWith('smart:') ? at.slice('smart:'.length) : null);
+/** What an older version had as a place of its own, and is found among all of them now. */
+const among = (at: string): string => (/^(?:loose|untagged|random|ref|bin)$|^(?:smart|ref):/.test(at) ? '' : at);
 
 /** The looks of a film's captions: a part of 文字. */
 export const CAPTIONS = 'caption';
 /** One's own skills, where each is looked at, turned off or taken away: a page of 技能. */
 export const OWN_SKILLS = 'own';
-/** Whether what is typed is looked for in this place alone: the free sites, the bin, what is installed or connected. */
-export const looksHere = ({ kind, at }: LibrarySpot): boolean => at === FREE || at === BIN || at === OWN_SKILLS || kind === 'plugin' || kind === 'connector';
+/** Whether what is typed is looked for in this place alone: the free sites, the websites, the tags, what is installed or connected, one's subjects and brands. */
+export const looksHere = ({ kind, at }: LibrarySpot): boolean => at === FREE || at === SITES || at === TAGS || at === OWN_SKILLS || boardOf(at) !== null || kind === 'plugin' || kind === 'connector' || kind === 'role' || kind === 'brand';
 
 /** The kinds as the chat's Assets and the library's index name them (lib/library `cat`), those that are kinds here too. */
 const BY_CATEGORY: Readonly<Record<string, LibrarySpot>> = {
@@ -76,7 +83,7 @@ const BY_CATEGORY: Readonly<Record<string, LibrarySpot>> = {
 };
 /** What was a kind of its own, and is a place in another now. */
 const MOVED: Readonly<Record<string, (at: string) => LibrarySpot>> = {
-  ref: (at) => ({ kind: 'files', at: refPlace(at) }),
+  ref: () => FIRST_SPOT,
   stock: () => ({ kind: 'files', at: FREE }),
   caption: () => ({ kind: 'text', at: CAPTIONS }),
 };
@@ -91,7 +98,7 @@ const TOOLS: Readonly<Record<string, LibrarySpot>> = {
  */
 export function spotNamed(place: string | null | undefined, at = ''): LibrarySpot {
   if (!place) return FIRST_SPOT;
-  if (isKind(place)) return TOOLS[at] ?? { kind: place, at };
+  if (isKind(place)) return TOOLS[at] ?? { kind: place, at: place === 'files' ? among(at) : at };
   if (MOVED[place]) return MOVED[place](at);
   if (place === 'starred') return { kind: 'fav', at: '' };
   if (place === 'unused' || place === 'duplicates' || place === 'missing') return { kind: 'files', at: TIDY };
@@ -108,14 +115,22 @@ export function parseSpot(raw: string | null): LibrarySpot {
     const value: unknown = raw ? JSON.parse(raw) : null;
     if (!value || typeof value !== 'object') return FIRST_SPOT;
     const { kind, at } = value as Record<string, unknown>;
-    return typeof kind === 'string' && (isKind(kind) || MOVED[kind]) ? spotNamed(kind, typeof at === 'string' ? at : '') : FIRST_SPOT;
+    if (typeof kind !== 'string' || !(isLibraryRow(kind) || MOVED[kind])) return FIRST_SPOT;
+    const spot = spotNamed(kind, typeof at === 'string' ? at : '');
+    return isLibraryRow(spot.kind) ? spot : FIRST_SPOT;
   } catch { return FIRST_SPOT; }
 }
 
+/** Beside a film it begins at what is in that film's project; what one liked is among one's files there. */
+export const FIRST_BESIDE: LibrarySpot = { kind: 'files', at: filmPlace('') };
+export function parseBeside(raw: string | null): LibrarySpot {
+  const spot = raw ? parseSpot(raw) : FIRST_BESIDE;
+  return spot.kind === 'fav' ? { kind: 'files', at: STARRED } : spot;
+}
 /* where one is in it, on its page and beside a film (lib/library-place): the one never moves the other */
 const spots = {
   page: kept('openfilm.library.spot', parseSpot, (spot) => JSON.stringify(spot)),
-  film: kept('openfilm.library.spot-film', parseSpot, (spot) => JSON.stringify(spot)),
+  film: kept('openfilm.library.spot-film', parseBeside, (spot) => JSON.stringify(spot)),
 };
 export function useLibrarySpot(at?: Place): LibrarySpot {
   const here = useLibraryPlace();
@@ -123,8 +138,19 @@ export function useLibrarySpot(at?: Place): LibrarySpot {
   return React.useSyncExternalStore(store.subscribe, store.get, () => FIRST_SPOT);
 }
 export const librarySpot = (place = placeInFront()): LibrarySpot => spots[place].get();
+/* A tool opened by a command is temporary. Remember the last material while the picker is open. */
+const beforePicker: Partial<Record<Place, LibrarySpot>> = {};
 export function showLibrarySpot(spot: LibrarySpot, place = placeInFront()): void {
-  if (!sameSpot(spots[place].get(), spot)) spots[place].set(spot);
+  const previous = librarySpot(place);
+  if (sameSpot(previous, spot)) return;
+  const keep = isLibraryRow(spot.kind);
+  if (keep) delete beforePicker[place];
+  else if (isLibraryRow(previous.kind)) beforePicker[place] = previous;
+  spots[place].set(spot, keep);
+}
+export function leaveLibraryPicker(place: Place): void {
+  if (!isLibraryRow(librarySpot(place).kind)) spots[place].set(beforePicker[place] ?? FIRST_SPOT, false);
+  delete beforePicker[place];
 }
 
 /* what is open in the sidebar: the list itself (`list`) and its More (`more`). None at first: the list opens as the

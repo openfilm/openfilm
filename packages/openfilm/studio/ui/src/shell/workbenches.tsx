@@ -70,11 +70,11 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   const studioModes = useWorkModes(windowProjectId);
   const studioPlugins = usePluginsOf(windowProjectId);
   /* Chat (lib/app-mode) shows one workbench, its own, and offers no other: what Studio was left on, its tabs and each
-     conversation's choice stay as they were until the person is back. It is among the plugins in Studio too, though
-     never offered there, so its element is ready as they switch */
+     conversation's choice stay as they were until the person is back. It is among the plugins in Studio even while Studio
+     does not offer it, so its element is ready as they switch */
   const chatBench = useChatHere();
   const inChat = useAppMode().mode === 'chat' && chatBench != null;
-  const plugins = React.useMemo(() => (chatBench ? [...studioPlugins, chatBench] : studioPlugins), [studioPlugins, chatBench]);
+  const plugins = React.useMemo(() => (chatBench ? [...studioPlugins.filter((p) => p.workbench !== chatBench.workbench), chatBench] : studioPlugins), [studioPlugins, chatBench]);
   const workModes = React.useMemo(() => (inChat ? [chatBench.workbench!] : studioModes), [inChat, chatBench, studioModes]);
   const inChatRef = React.useRef(inChat);
   inChatRef.current = inChat;
@@ -370,12 +370,17 @@ function useKeptConversations(projectId: string, conversation: string | null, sh
   }, [projectId, conversation, shown]);
 }
 
+/* the class says it is told of another conversation, and stays (PluginElement) */
+const observesConversation = (tag: string): boolean => (customElements.get(tag) as { observedAttributes?: readonly string[] } | undefined)?.observedAttributes?.includes('conversation') ?? false;
+
 /**
  * A plugin's element in the page: its module (`url`) loaded (components/surfaces elementTag) once the frame is told
  * with its places (`ready`), and one element of it put in a place that takes no room, told the project by
  * `project-id`. Before it while the module loads: `loading`; if it cannot be loaded: `failed`. Another module whose
  * element has the same tag (two plugins that bring one workbench, as the edit's and Motion's do) keeps the element
- * there; it is taken out when this is.
+ * there; it is taken out when this is. Another conversation shown (`conversation`) has an element of its own, unless its
+ * class observes that attribute (`static observedAttributes = ['conversation']`): what it shows is the project's, not a
+ * conversation's (Screening), so it stays as it is, playing on, and is only told.
  */
 function PluginElement({ url, projectId, plugin, conversation, behind = false, ready, loading, failed }: {
   url: string; projectId: string; plugin?: string; conversation?: string | null;
@@ -384,7 +389,7 @@ function PluginElement({ url, projectId, plugin, conversation, behind = false, r
   ready: boolean; loading: React.ReactNode; failed: (error: string) => React.ReactNode;
 }) {
   const host = React.useRef<HTMLDivElement>(null);
-  const put = React.useRef<{ tag: string; projectId: string; element: HTMLElement } | null>(null);
+  const put = React.useRef<{ tag: string; projectId: string; conversation: string | null; element: HTMLElement } | null>(null);
   /* a module loaded already (the canvas warmed): its element is put in at once, with nothing said meanwhile */
   const [state, setState] = React.useState<'loading' | 'shown' | { error: string }>(() => (elementTagNow(url) ? 'shown' : 'loading'));
   React.useEffect(() => {
@@ -392,14 +397,19 @@ function PluginElement({ url, projectId, plugin, conversation, behind = false, r
     let live = true;
     elementTag(url).then((tag) => {
       if (!live || !host.current) return;
-      if (put.current?.tag !== tag || put.current.projectId !== projectId) {
-        put.current?.element.remove();
+      const now = put.current, of = conversation ?? null;
+      const same = now?.tag === tag && now.projectId === projectId;
+      if (same && now.conversation !== of && observesConversation(tag)) {
+        now.conversation = of;
+        if (of == null) now.element.removeAttribute('conversation'); else now.element.setAttribute('conversation', of);
+      } else if (!same || now.conversation !== of) {
+        now?.element.remove();
         const element = document.createElement(tag);
         element.setAttribute('project-id', projectId);
         if (plugin) element.setAttribute('plugin', plugin);
         if (conversation) element.setAttribute('conversation', conversation);
         host.current.append(element);
-        put.current = { tag, projectId, element };
+        put.current = { tag, projectId, conversation: of, element };
       }
       setState('shown');
     }, (e) => { if (live) setState({ error: e instanceof Error ? e.message : String(e) }); });
@@ -461,8 +471,9 @@ export function AmongPanes({ frame }: { frame: ReturnType<typeof useProjectFrame
       })}
       {/* the elements of other plugins laid out among the panels: each draws its blocks into their slots. Only the
           conversation in front's: they draw with useBlock in the places of the page, most naming no conversation
-          (no ConversationScope round their own root), so one kept behind would draw into the slots of the one shown */}
-      {unopened ? null : amongElements.map(({ name, element: url }) => <PluginElement key={`${name}\n${conversation ?? ''}`} url={url} projectId={projectId} plugin={name} conversation={conversation} ready loading={null} failed={failed} />)}
+          (no ConversationScope round their own root), so one kept behind would draw into the slots of the one shown.
+          Not keyed by the conversation: PluginElement says whether going to another makes it again */}
+      {unopened ? null : amongElements.map(({ name, element: url }) => <PluginElement key={name} url={url} projectId={projectId} plugin={name} conversation={conversation} ready loading={null} failed={failed} />)}
     </>
   );
 }

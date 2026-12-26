@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fsPromises from 'node:fs/promises';
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
@@ -737,6 +737,20 @@ test('a library that is not where it was is used where it is once pointed at, or
     assert.equal(await readFile(join(scratch, 'Photos', 'mine.jpg'), 'utf8'), 'mine');
     assert.equal(await readFile(join(scratch, 'Old disk', 'logo.svg'), 'utf8').then((svg) => svg.includes('teal')), true);
   }, { followProjects: true }));
+
+test('what was in the library before is told apart from what comes in, so Undo leaves it', async () =>
+  fixture(async ({ call, scratch, studio }) => {
+    const external = join(scratch, 'Footage');
+    await mkdir(external);
+    const bring = () => call('saved/files/bring', 'POST', { into: 'saved', paths: [external], mode: 'link', each: true });
+    const came = [{ stays: await realpath(external) }];
+    assert.deepEqual(await bring(), { landed: ['saved/Footage'], came });
+    assert.deepEqual(await bring(), { landed: ['saved/Footage'], came, there: ['saved/Footage'] });
+    const send = async (words) => (await fetch(`${studio.origin}/api/saved/files?path=saved/note.txt`, { method: 'PUT', headers: { 'x-studio-key': studio.key }, body: words })).json();
+    assert.deepEqual(await send('one'), { path: 'saved/note.txt' });
+    assert.deepEqual(await send('one'), { path: 'saved/note.txt', there: true });
+    assert.deepEqual(await send('two'), { path: 'saved/note 2.txt' });
+  }));
 
 test('of several brought in at once, one that can not come is answered for by its name and keeps none of the rest out', async () =>
   fixture(async ({ call, scratch, saved }) => {

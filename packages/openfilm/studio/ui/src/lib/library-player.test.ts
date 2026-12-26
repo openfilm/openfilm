@@ -56,6 +56,18 @@ test('preview is loading immediately and becomes playing only when audio can act
   assert.equal(state().time, 3);
 });
 
+test('put away it is quiet and empty, and the next is heard from its beginning', (t) => {
+  const { player, samples, state } = setup(t);
+  player.toggle(voice, '/one.mp3');
+  samples[0]!.onplaying?.();
+  player.drop();
+  assert.equal(samples[0]!.released, true);
+  assert.deepEqual([state().item, state().status, state().time], [null, 'idle', 0]);
+  player.toggle(voice, '/one.mp3');
+  assert.equal(samples.length, 2);
+  assert.equal(state().status, 'loading');
+});
+
 test('slow loading explains the wait, times out and can retry the same voice sample URL', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { player, samples, state } = setup(t);

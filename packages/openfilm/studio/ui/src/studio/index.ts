@@ -17,7 +17,7 @@
  * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
 import { askToConnect } from '@/lib/service-connect';
-import { openPlugins } from '@/lib/plugins-window';
+import { FIRST_LINE, openPlugins } from '@/lib/plugins-window';
 import { api, projectEvents, type MediaMade } from '@/api';
 import { refreshSaved } from '@/lib/saved';
 import { assetLibrary } from '@/lib/asset-library';
@@ -219,7 +219,7 @@ export function connectService(provider: string): void {
  * make media with the person's own key; `models`, the models that run on this computer). In Studio in a browser it
  * says what the desktop app adds instead.
  */
-export function openCommunity(line = 'featured', sub: string | null = null): void {
+export function openCommunity(line: string = FIRST_LINE, sub: string | null = null): void {
   openPlugins({ line, sub });
 }
 
@@ -256,13 +256,14 @@ function asSelection(given: ReferenceSelection): ReferenceSelection {
 /**
  * The app's chat, in an app that has one (the desktop app); in a browser each is undefined. A thing is given to it as
  * a reference (lib/references, plugins/README.md References): its link, its pill's words and mark, its card, what the
- * agent is told of it. `refer`: put in the message being written; `unrefer`: taken out of it again. `select`: what is
+ * agent is told of it. `refer`: put in the message being written (`instead` of one there: in its place, as a box moved on
+ * the picture); `unrefer`: taken out of it again. `select`: what is
  * selected now, the stretch marked and where the person is (the chat's "@current selection", "@current range",
  * "@current time"). `hover`: what the pointer is over (null: nothing), whose pills the chat lights. `ask`: words for the
  * chat with references, sent when the person sends them.
  */
 export const chat: {
-  readonly refer: ((reference: Reference | Ref) => void) | undefined;
+  readonly refer: ((reference: Reference | Ref, instead?: Reference | Ref) => void) | undefined;
   readonly unrefer: ((reference: Reference | Ref) => void) | undefined;
   readonly select: ((selection: ReferenceSelection) => void) | undefined;
   readonly hover: ((reference: Reference | Ref | null) => void) | undefined;
@@ -270,7 +271,10 @@ export const chat: {
 } = {
   get refer() {
     const refer = studioHost?.refer;
-    return refer && ((value: Reference | Ref) => { const reference = asReference(value); if (reference) refer(reference); });
+    return refer && ((value: Reference | Ref, instead?: Reference | Ref) => {
+      const reference = asReference(value), was = instead ? asReference(instead) : null;
+      if (reference) refer(reference, ...(was ? [was] : []));
+    });
   },
   get unrefer() {
     const unrefer = studioHost?.unrefer;

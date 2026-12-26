@@ -679,6 +679,12 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
           frameInfo.current.set(key, info);
           if (!managed || frame.ready) onInfo(info);
         } else if (!frame.revision) reload();
+      } else if (m.type === 'sounds') {
+        const info = frameInfo.current.get(key);
+        if (!info || !Array.isArray(m.sounds)) return;
+        const next: FilmInfo = { ...info, sounds: m.sounds as Sound[] };
+        frameInfo.current.set(key, next);
+        if (!managed || frame.ready) onInfo(next);
       } else if (m.type === 'spans') {
         const info = frameInfo.current.get(key);
         if (!info) return;

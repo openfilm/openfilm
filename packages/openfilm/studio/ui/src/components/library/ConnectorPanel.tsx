@@ -72,13 +72,12 @@ export function ConnectorMark({ state, onConnect }: { state: HostConnector | und
 }
 
 /**
- * The top of a connector's page: what to do now. Not got: Get and connect (`onGet` does both, the sign-in once it is
- * got). Got: Connect (or, waiting for the browser, Cancel), then Disconnect once connected; turning it off and
- * uninstalling beside, as for any plugin.
+ * The top of a connector's page: what to do now. Not the person's: Get and connect (`onGet` does both, the sign-in once
+ * it is got). Theirs: Connect (or, waiting for the browser, Cancel), and Disconnect, which lets it go (`onLeave`).
  */
-export function ConnectorActions({ plugin, title, state, got, onGet, onTurn, onRemove }: {
+export function ConnectorActions({ plugin, title, state, got, onGet, onLeave, leave }: {
   plugin: Plugin; title: string; state: HostConnector | undefined; got: boolean;
-  onGet: () => void; onTurn: (on: boolean) => void; onRemove?: (() => void) | undefined;
+  onGet: () => void; onLeave?: (() => void) | undefined; /** its word: one of the person's own goes to the trash */ leave?: string | undefined;
 }) {
   const t = useT();
   const host = studioHost?.connectors;
@@ -90,17 +89,14 @@ export function ConnectorActions({ plugin, title, state, got, onGet, onTurn, onR
       <PageButton kind="main" disabled busy>{t(state.local || state.key || state.open ? 'assetDrawer.connectorSettingUp' : 'assetDrawer.connectorSigning').replace('{name}', title)}</PageButton>
       <PageButton onClick={() => { void host.cancel(id); }}>{t('assetDrawer.connectorCancel')}</PageButton>
     </>
-    : state?.connected
-      ? <PageButton onClick={() => { void host.disconnect(id); }}><Unplug size={13} aria-hidden />{t('assetDrawer.connectorDisconnect')}</PageButton>
-      : <PageButton kind="main" onClick={() => { void connectConnector(id); }}>{state?.key ? <KeyRound size={14} aria-hidden /> : <Plug size={14} aria-hidden />}{t(state?.expired ? 'assetDrawer.connectorReconnect' : 'assetDrawer.connectorConnect')}</PageButton>;
+    : state?.connected && plugin.on ? null
+      : <PageButton kind="main" onClick={plugin.on ? () => { void connectConnector(id); } : onGet}>{state?.key ? <KeyRound size={14} aria-hidden /> : <Plug size={14} aria-hidden />}{t(state?.expired ? 'assetDrawer.connectorReconnect' : 'assetDrawer.connectorConnect')}</PageButton>;
   return (
     <>
       {signIn}
-      {plugin.on ? <PageButton onClick={() => onTurn(false)}>{t('assetDrawer.manageOff')}</PageButton>
-        : <PageButton onClick={() => onTurn(true)}>{t('assetDrawer.manageOn')}</PageButton>}
-      {onRemove ? <PageButton kind="danger" onClick={onRemove}>{t('assetDrawer.manageRemove')}</PageButton> : null}
+      {onLeave ? <PageButton onClick={onLeave}><Unplug size={13} aria-hidden />{leave ?? t('assetDrawer.connectorDisconnect')}</PageButton> : null}
       <span className="ml-1 inline-flex items-center gap-1 text-[13px] text-[var(--text-faint)]" data-connector-state={state?.connected ? 'connected' : 'not'}>
-        {state?.connected ? <><Check size={13} aria-hidden />{t('assetDrawer.connectorConnected')}</> : t(plugin.on ? 'assetDrawer.connectorNotConnected' : 'assetDrawer.stateOff')}
+        {state?.connected ? <><Check size={13} aria-hidden />{t('assetDrawer.connectorConnected')}</> : t('assetDrawer.connectorNotConnected')}
       </span>
       {state?.local || state?.here ? (
         <span className="inline-flex items-center gap-1 text-[13px] text-[var(--text-faint)]" data-connector-local="">
@@ -121,7 +117,7 @@ export function ConnectorBody({ plugin, title, state }: { plugin: Plugin; title:
   const steps = how.flatMap((line) => sentencesOf(line, plugin.details?.[lang] ? lang : 'en'));
   const read = state?.tools.filter((tool) => tool.readOnly) ?? [];
   const write = state?.tools.filter((tool) => !tool.readOnly) ?? [];
-  /* laid out as every editor's and skill's page: what it does, with the agent, how to use it, then what turning it off does */
+  /* laid out as every editor's and skill's page: what it does, with the agent, how to use it, then what letting it go does */
   return (
     <div data-connector-body={plugin.id}>
       {state?.error ? (
@@ -175,12 +171,19 @@ export function ConnectorBody({ plugin, title, state }: { plugin: Plugin; title:
   );
 }
 
-/**
- * A connector of the person's own, added by its MCP server's address (the desktop app; openfilm/src/connector-list.mjs
- * addConnector): on this computer alone, then signed in to at once. Closed by its × (Esc too while nothing is typed in
- * it); the page under it is not a way out (one look with the app's other dialogs).
- */
-export function AddConnectorDialog({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => void }) {
+/** What a pasted address is: an MCP server's, or the one in a service's settings for it (JSON, `mcpServers`), with its name. */
+export function serverIn(pasted: string): { url: string; name?: string } {
+  const text = pasted.trim();
+  if (!text.startsWith('{')) return { url: text };
+  try {
+    const all = JSON.parse(text) as { mcpServers?: Record<string, { url?: unknown }>; url?: unknown };
+    const [name, server] = Object.entries(all.mcpServers ?? { '': all }).find(([, one]) => typeof one?.url === 'string') ?? [];
+    return server ? { url: String(server.url), ...(name ? { name } : {}) } : { url: text };
+  } catch { return { url: text }; }
+}
+
+/** One of the person's own put in by its server's address, then signed in to: the fields, and what came of it. */
+export function useAddConnector(onAdded: (id: string) => void) {
   const t = useT();
   const host = studioHost?.connectors;
   const [url, setUrl] = React.useState('');
@@ -188,23 +191,13 @@ export function AddConnectorDialog({ open, onClose, onAdded }: { open: boolean; 
   const [key, setKey] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  React.useEffect(() => { if (open) { setUrl(''); setName(''); setKey(''); setError(null); setBusy(false); } }, [open]);
-  const typed = Boolean(url.trim() || name.trim() || key.trim());
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !typed && !e.defaultPrevented) { e.preventDefault(); onClose(); } };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, typed, onClose]);
-  if (!open || !host?.add || typeof document === 'undefined') return null;
   const add = () => {
-    if (!url.trim() || busy) return;
+    if (!host?.add || !url.trim() || busy) return;
     setBusy(true);
     setError(null);
     const given = key.trim();
-    void host.add!(url.trim(), name.trim() || undefined, Boolean(given)).then(({ id }) => {
-      onAdded();
-      onClose();
+    void host.add(url.trim(), name.trim() || undefined, Boolean(given)).then(({ id }) => {
+      onAdded(id);
       if (!given) { void connectConnector(id); return; }
       /* connected with the key given; one its service refuses is asked for again, saying why */
       void host.connect(id, { token: given }).then((result) => {
@@ -215,6 +208,30 @@ export function AddConnectorDialog({ open, onClose, onAdded }: { open: boolean; 
       setError((e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
     }).finally(() => setBusy(false));
   };
+  return {
+    can: Boolean(host?.add), url, name, key, busy, error, add, setName, setKey,
+    setUrl: (next: string) => { const server = serverIn(next); setUrl(server.url); if (server.name) setName((now) => now || server.name!); },
+    clear: () => { setUrl(''); setName(''); setKey(''); setError(null); setBusy(false); },
+  };
+}
+
+/**
+ * A connector of the person's own, added by its MCP server's address (the desktop app; openfilm/src/connector-list.mjs
+ * addConnector): on this computer alone, then signed in to at once. Closed by its × (Esc too while nothing is typed in
+ * it); the page under it is not a way out (one look with the app's other dialogs).
+ */
+export function AddConnectorDialog({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => void }) {
+  const t = useT();
+  const { can, url, setUrl, name, setName, key, setKey, busy, error, add, clear } = useAddConnector(() => { onAdded(); onClose(); });
+  React.useEffect(() => { if (open) clear(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const typed = Boolean(url.trim() || name.trim() || key.trim());
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !typed && !e.defaultPrevented) { e.preventDefault(); onClose(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, typed, onClose]);
+  if (!open || !can || typeof document === 'undefined') return null;
   return createPortal(
     <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-[var(--dialog-shade)] p-4" style={{ animation: 'openfilm-rise 0.16s ease-out both' }}>
       <div className="w-full max-w-[440px] rounded-[12px] shadow-[var(--dialog-shadow)]" role="dialog" aria-modal="true" aria-label={t('assetDrawer.connectorAddTitle')} data-add-connector="">

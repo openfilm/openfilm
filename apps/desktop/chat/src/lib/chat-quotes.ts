@@ -90,6 +90,18 @@ export function addOrGetDraftQuote(
   return { items: [...list, item], item, existed: false };
 }
 
+/** Quoted words in quotation marks, on one line, cut to `width` half-width characters (a Chinese one is two). */
+export function quoteLabel(anchors: readonly Pick<ChatQuoteAnchor, 'quotedText'>[], width: number): string {
+  let left = width;
+  let label = '';
+  for (const char of anchors.map((a) => a.quotedText).join(' ').replace(/\s+/g, ' ').trim()) {
+    left -= char.codePointAt(0)! > 0x2e7f ? 2 : 1;
+    if (left < 0) return `“${label.trimEnd()}…”`;
+    label += char;
+  }
+  return `“${label}”`;
+}
+
 /** Purely removes one draft quote by id. */
 export function removeDraftQuote(list: readonly ChatQuoteDraftItem[], id: string): ChatQuoteDraftItem[] {
   return list.filter((it) => it.id !== id);

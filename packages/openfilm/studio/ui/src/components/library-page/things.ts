@@ -1,46 +1,43 @@
 /**
  * What the Library's pages are made of, whatever kind it is: a thing with a key and a name, whole, so that what is
- * picked on one page is still there on the next, and the bar at the foot, the large view, a drag and the search all
+ * picked on one page is still there on the next, and the large view, a drag and the search all
  * know it the same way.
  */
 import type { LibraryItem } from '@/lib/library';
 import { nameOf, posterUrl } from '@/lib/library';
 import type { Pickable } from '@/lib/library-picked';
 import { voiceKey, type LibraryVoice } from '@/lib/library-voices';
-import type { Gone } from '@/lib/library-binned';
 import type { OwnFile } from '@/lib/library-wall';
 import { packKindOf } from '@/lib/own-packs';
 import type { Language } from '@/i18n';
+import { isMaterialKind, type Material } from '@/i18n/materials';
 import type { PrivateVoice } from '@/lib/private-voices';
+import type { Brand } from '@/lib/library-brands';
 import type { Role } from '@/lib/library-roles';
 import type { Stock } from '@/lib/library-stock';
 import type { LibrarySkill } from '@/lib/library-skills';
 
 export type Thing = Pickable & { name: string } & (
   | { kind: 'file'; file: OwnFile }
-  /* one saved to look at (灵感): a file too, but none to put into a film */
-  | { kind: 'liked'; file: OwnFile }
-  /* one thrown away, for as long as it is kept: a file, or a folder with all that was in it */
-  | { kind: 'gone'; gone: Gone }
   | { kind: 'item'; item: LibraryItem }
   | { kind: 'voice'; voice: LibraryVoice }
   /* a voice of one's own, made at the service it is with */
   | { kind: 'own-voice'; voice: PrivateVoice }
   | { kind: 'skill'; skill: LibrarySkill }
   | { kind: 'role'; role: Role }
+  | { kind: 'brand'; brand: Brand }
   | { kind: 'stock'; stock: Stock }
 );
 export type ThingOf<K extends Thing['kind']> = Extract<Thing, { kind: K }>;
 
 /* the same thing is the same object from one drawing to the next, so a tile whose thing did not change is not drawn again */
 const files = new WeakMap<OwnFile, ThingOf<'file'>>();
-const liked = new WeakMap<OwnFile, ThingOf<'liked'>>();
-const gone = new WeakMap<Gone, ThingOf<'gone'>>();
 const items = new WeakMap<LibraryItem, Map<Language, ThingOf<'item'>>>();
 const voices = new WeakMap<LibraryVoice, ThingOf<'voice'>>();
 const own = new WeakMap<PrivateVoice, ThingOf<'own-voice'>>();
 const skills = new WeakMap<LibrarySkill, ThingOf<'skill'>>();
 const roles = new WeakMap<Role, ThingOf<'role'>>();
+const brands = new WeakMap<Brand, ThingOf<'brand'>>();
 const stock = new WeakMap<Stock, ThingOf<'stock'>>();
 function once<K extends object, V>(known: WeakMap<K, V>, of: K, make: () => V): V {
   let one = known.get(of);
@@ -49,8 +46,6 @@ function once<K extends object, V>(known: WeakMap<K, V>, of: K, make: () => V): 
 }
 
 export const fileThing = (file: OwnFile): ThingOf<'file'> => once(files, file, () => ({ kind: 'file', key: `f:${file.path}`, name: file.name, file }));
-export const likedThing = (file: OwnFile): ThingOf<'liked'> => once(liked, file, () => ({ kind: 'liked', key: `r:${file.path}`, name: bareName(file.name), file }));
-export const goneThing = (one: Gone): ThingOf<'gone'> => once(gone, one, () => ({ kind: 'gone', key: `g:${one.id}`, name: one.name, gone: one }));
 /** Among several picked, a film has one of these at a time. */
 const SINGLE: ReadonlySet<string> = new Set(['template', 'music', 'filter', 'transition']);
 /* what someone shared as a file still has the file's name: `Bell ( gun ) @someone` is Bell (gun), `Camera   Shutter (3)` is Camera · Shutter (3) */
@@ -70,6 +65,7 @@ export const voiceThing = (voice: LibraryVoice): ThingOf<'voice'> => once(voices
 export const ownVoiceThing = (voice: PrivateVoice): ThingOf<'own-voice'> => once(own, voice, () => ({ kind: 'own-voice', key: `o:${voice.uid}`, name: voice.name, voice, single: 'voice' }));
 export const skillThing = (skill: LibrarySkill): ThingOf<'skill'> => once(skills, skill, () => ({ kind: 'skill', key: `k:${skill.id}`, name: skill.title, skill, single: 'skill' }));
 export const roleThing = (role: Role): ThingOf<'role'> => once(roles, role, () => ({ kind: 'role', key: `a:${role.id}`, name: role.name, role }));
+export const brandThing = (brand: Brand): ThingOf<'brand'> => once(brands, brand, () => ({ kind: 'brand', key: `b:${brand.id}`, name: brand.name, brand }));
 export const stockThing = (one: Stock): ThingOf<'stock'> => once(stock, one, () => ({ kind: 'stock', key: `s:${one.uid}`, name: one.title, stock: one }));
 
 /** What sort of thing it is, for a count of several (`2 张照片、1 首音乐`) and a word under a name. */
@@ -77,24 +73,30 @@ export type Sort = 'image' | 'video' | 'audio' | 'page' | 'file' | 'music' | 'so
 const sortOfFile = ({ kind }: OwnFile): Sort => (kind === 'mg' ? 'page' : kind === 'other' ? 'file' : kind);
 export function sortOf(thing: Thing): Sort {
   switch (thing.kind) {
-    case 'file': case 'liked': {
+    case 'file': {
       /* one's own song is a song, not a recording: it was put among them */
       const own = packKindOf(thing.file.path);
-      if (own === 'music' || own === 'sound' || own === 'sticker') return own;
+      if (own && isMaterialKind(own)) return own;
       return sortOfFile(thing.file);
     }
-    case 'gone': return thing.gone.folder ? 'folder' : thing.gone.file ? sortOfFile(thing.gone.file) : 'file';
     case 'item': {
       const { cat, media } = thing.item;
       return cat === ('media' as string) ? media ?? 'video' : cat;
     }
     case 'voice': case 'own-voice': return 'voice';
     case 'stock': return thing.stock.kind;
+    case 'brand': return 'role';
     default: return thing.kind;
   }
 }
+/** The kind of ready-made things it is one of one's own of: brought in, made, or kept from a film; null: it is none. */
+export function materialOf(thing: Thing): Material | null {
+  if (thing.kind === 'item') return thing.item.id.startsWith('kept-look/') && !thing.item.id.startsWith('kept-look/captions/') ? 'text' : null;
+  const own = thing.kind === 'file' ? packKindOf(thing.file.path) : undefined;
+  return own && isMaterialKind(own) ? own : null;
+}
 /** Whether a press on it is to see what is known of it: it has a page of its own. */
-export const opens = (thing: Thing): boolean => thing.kind === 'role' || (thing.kind === 'liked' && (thing.file.kind === 'video' || thing.file.kind === 'image'));
+export const opens = (thing: Thing): boolean => thing.kind === 'role' || thing.kind === 'brand';
 /** Whether a press on it is to hear it. */
 export const isHeard = (thing: Thing): boolean => {
   if (thing.kind === 'voice' || thing.kind === 'own-voice') return true;

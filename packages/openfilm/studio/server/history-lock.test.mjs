@@ -12,9 +12,11 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const busy = () => Object.assign(new Error('busy'), { code: 'busy' });
 const folder = (t) => { const root = mkdtempSync(join(tmpdir(), 'of-lock-')); t.after(() => rmSync(root, { recursive: true, force: true })); return root; };
 const MODULE = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'history-lock.mjs')).href;
+/** A value as it is written into code. */
+const inCode = (value) => JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 /** Another program: `code` with the lock's functions, its first line of output awaited. */
 async function program(t, code) {
-  const child = spawn(process.execPath, ['--input-type=module', '-e', `import { lockPath, withHistoryLock } from ${JSON.stringify(MODULE)}; const busy = () => new Error('busy'); ${code}`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `import { lockPath, withHistoryLock } from ${inCode(MODULE)}; const busy = () => new Error('busy'); ${code}`], { stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(() => child.kill('SIGKILL'));
   let said = '';
   child.stdout.on('data', (d) => { said += d; });
@@ -35,7 +37,7 @@ test('one at a time, whoever asks; the file goes when the work is done, or fails
 
 test('another program at work is waited for, and told after `wait`', async (t) => {
   const root = folder(t);
-  const other = await program(t, `await withHistoryLock(${JSON.stringify(root)}, async () => { console.log('in'); await new Promise((r) => setTimeout(r, 700)); }, { busy });`);
+  const other = await program(t, `await withHistoryLock(${inCode(root)}, async () => { console.log('in'); await new Promise((r) => setTimeout(r, 700)); }, { busy });`);
   await assert.rejects(withHistoryLock(root, async () => {}, { wait: 200, busy }), { code: 'busy' });
   assert.equal(await withHistoryLock(root, async () => 'after', { busy }), 'after');
   await other.ended;
@@ -44,7 +46,7 @@ test('another program at work is waited for, and told after `wait`', async (t) =
 
 test('a program that stopped leaves its lock: passed over at once', async (t) => {
   const root = folder(t);
-  const other = await program(t, `await withHistoryLock(${JSON.stringify(root)}, async () => { console.log('in'); await new Promise((r) => setTimeout(r, 60_000)); }, { busy });`);
+  const other = await program(t, `await withHistoryLock(${inCode(root)}, async () => { console.log('in'); await new Promise((r) => setTimeout(r, 60_000)); }, { busy });`);
   assert.equal(JSON.parse(readFileSync(lockPath(root), 'utf8')).pid, other.child.pid);
   other.child.kill('SIGKILL');
   await other.ended;
@@ -105,7 +107,7 @@ test('programs stopped again and again while they hold it: the next takes it ove
   await dead.ended;
   /* each now and then leaves a lock of a program that is gone behind, as one killed does */
   const code = `import { appendFileSync, closeSync, openSync, unlinkSync, writeFileSync } from 'node:fs'; import { hostname, uptime } from 'node:os'; console.log('up');
-    const root = ${JSON.stringify(root)}, log = ${JSON.stringify(log)}, until = Date.now() + 4000;
+    const root = ${inCode(root)}, log = ${inCode(log)}, until = Date.now() + 4000;
     while (Date.now() < until) {
       await withHistoryLock(root, async () => {
         let fd; try { fd = openSync(log + '.in', 'wx'); } catch { appendFileSync(log, 'TWO\\n'); return; }
@@ -124,7 +126,7 @@ test('six programs at once: none is inside with another, none is refused', async
   const root = folder(t);
   const log = join(root, 'log');
   const code = `import { appendFileSync } from 'node:fs'; console.log('up');
-    for (let i = 0; i < 8; i++) await withHistoryLock(${JSON.stringify(root)}, async () => { appendFileSync(${JSON.stringify(log)}, 'in ' + process.pid + '\\n'); await new Promise((r) => setTimeout(r, 4)); appendFileSync(${JSON.stringify(log)}, 'out ' + process.pid + '\\n'); }, { busy });`;
+    for (let i = 0; i < 8; i++) await withHistoryLock(${inCode(root)}, async () => { appendFileSync(${inCode(log)}, 'in ' + process.pid + '\\n'); await new Promise((r) => setTimeout(r, 4)); appendFileSync(${inCode(log)}, 'out ' + process.pid + '\\n'); }, { busy });`;
   const all = await Promise.all(Array.from({ length: 6 }, () => program(t, code)));
   assert.deepEqual(await Promise.all(all.map((p) => p.ended)), [0, 0, 0, 0, 0, 0]);
   const lines = readFileSync(log, 'utf8').trim().split('\n');

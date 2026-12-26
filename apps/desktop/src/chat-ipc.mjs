@@ -37,7 +37,6 @@ import { join, resolve } from 'node:path';
 import { PROJECT_DIR } from 'openfilm/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
 import { chatDir, deleteConversation, describePaths, flushRunningTurn, keepSessions, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveRunningTurn, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
-import { repositoryProxy } from './repository-proxy.mjs';
 import { loginShellVariables } from './environment.mjs';
 import { changes, dropHold, handoffDigest, holdDir, ownChanges, snapshot, turnBefore } from './file-changes.mjs';
 
@@ -73,11 +72,9 @@ export async function withAgentRecord(found, prompt = null) {
 export function readPreferences(dataDir) {
   try {
     const raw = JSON.parse(readFileSync(join(dataDir, 'preferences.json'), 'utf8'));
-    const network = repositoryProxy(raw.repositoryProxy);
     return {
       developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true,
       notifyExports: raw.notifyExports === true, tray: raw.tray !== false, trayTold: raw.trayTold === true, closeAsked: raw.closeAsked === true,
-      ...(network ? { repositoryProxy: network } : {}),
     };
   } catch { return { developer: false, changes: true, notify: false, notifyExports: false, tray: true, trayTold: false, closeAsked: false }; }
 }

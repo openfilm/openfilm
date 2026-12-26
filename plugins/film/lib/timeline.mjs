@@ -5,6 +5,7 @@
 import { LOOP_ATTR, MEDIA_RATE_MAX, MEDIA_RATE_MIN, MediaTrimError, registerEffects, audioRepairOf, clipEnd, clipAudio, clipMix, clipFade, clipLevels, audioSteps, joinSounds, clipOutsideRanges, clipSpan, clipSpeed, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lastMediaSeek, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref, treatAsk, treatOf, flipOf, playedAt, speedAt } from './film-doc.mjs';
 import { macHeic } from './media-kind.mjs';
 import { scrubWindows } from './scrub-window.mjs';
+import { duckedLevels, maySpeak, meets, spokenAt } from './ducking.mjs';
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, indexCues, readVtt, regionBox, subtitleLayout } from './captions.mjs';
 import { followVideo, captureBeautyPortrait, clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsHeld, videoEffectsOn, videoEffectsShown, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
@@ -2149,7 +2150,7 @@ function wakePage(c) {
        (blank) is not the page's, and its window.film, if any, is gone once the page commits */
     const target = url(c.row.src);
     // A compound clip is another timeline. Its missing tracks should not prevent this editor from opening.
-    if (RECOVER_PREVIEW && nestedFilm(c.row.src) && target.origin === location.origin) target.searchParams.set('film-missing', 'skip');
+    if (SKIP_MISSING && nestedFilm(c.row.src) && target.origin === location.origin) target.searchParams.set('film-missing', 'skip');
     const href = target.href;
     const before = el.getAttribute('src') === href ? null : el.contentDocument;
     // Scripts can read innerWidth before reporting a different native width. Give them their
@@ -3433,6 +3434,95 @@ function holding(src) {
 /** The mix's samples a second (the kernel's sound-engine RATE, which the page cannot import). */
 const MIX_RATE = 48000;
 
+/** Where someone speaks is asked of the host so many seconds of a file at a time, a file's in one question. */
+const SPEECH_PART = 30;
+/** So many files are asked about at once. */
+const SPEECH_AT_ONCE = 3;
+/** A film inside this one waits this long (ms) for it in a preview: what opens it takes its sound as it is then. */
+const SPEECH_WAIT = 8000;
+/** @type {Map<string, Map<number, [number, number][]>>} what the host said of each sound of a file, part by part */
+const speechOf = new Map();
+/** @type {Map<string, Promise<unknown>>} the parts it is being asked about */
+const speechAsked = new Map();
+const speechKey = (s) => `${s.src}\0${s.stream ?? 1}`;
+const speechParts = (s) => Array.from({ length: Math.max(0, Math.ceil(s.to / SPEECH_PART) - Math.floor(s.from / SPEECH_PART)) }, (_, i) => Math.floor(s.from / SPEECH_PART) + i);
+
+/**
+ * Where someone speaks in these sounds, asked of the host (`__film/speech`, see host.mjs), which finds it in the files
+ * themselves and says `making` until it has. A host that does not know it leaves them silent: nothing gives way to them.
+ * @param {{ src: string, stream?: number, from: number, to: number }[]} list @returns {Promise<boolean>} whether any of it is new
+ */
+async function learnSpeech(list) {
+  /** @type {Map<string, { src: string, stream: number, parts: Set<number> }>} */
+  const wanted = new Map();
+  const under = [];
+  for (const s of list) {
+    const key = speechKey(s);
+    for (const part of speechParts(s)) {
+      if (speechOf.get(key)?.has(part)) continue;
+      const asked = speechAsked.get(`${key}\0${part}`);
+      if (asked) { under.push(asked); continue; }
+      if (!wanted.has(key)) wanted.set(key, { src: s.src, stream: s.stream ?? 1, parts: new Set() });
+      wanted.get(key).parts.add(part);
+    }
+  }
+  const ask = async ([key, { src, stream, parts }]) => {
+    const ranges = [];
+    for (const part of [...parts].sort((a, b) => a - b)) {
+      const last = ranges.at(-1);
+      if (last && last[1] === part * SPEECH_PART) last[1] += SPEECH_PART; else ranges.push([part * SPEECH_PART, (part + 1) * SPEECH_PART]);
+    }
+    const href = new URL(src, location.origin);
+    let said = null;
+    if (href.origin === location.origin) {
+      const question = new URL(`__film/speech?of=${encodeURIComponent(fromFilm(href))}&stream=${stream}&at=${ranges.map((r) => r.join(',')).join(';')}`, location.href);
+      do {
+        said = await fetch(question).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        window.filmHost?.progress?.();
+      } while (said?.making);
+    }
+    const found = speechOf.get(key) ?? new Map();
+    for (const part of parts) {
+      const lo = part * SPEECH_PART, hi = lo + SPEECH_PART;
+      found.set(part, (said?.speech ?? []).flatMap(([a, b]) => (Math.min(b, hi) > Math.max(a, lo) ? [[Math.max(a, lo), Math.min(b, hi)]] : [])));
+      speechAsked.delete(`${key}\0${part}`);
+    }
+    speechOf.set(key, found);
+  };
+  const queue = [...wanted];
+  const work = Promise.all(Array.from({ length: Math.min(SPEECH_AT_ONCE, queue.length) }, async () => { for (let one = queue.shift(); one; one = queue.shift()) await ask(one); }));
+  for (const [key, { parts }] of wanted) for (const part of parts) speechAsked.set(`${key}\0${part}`, work);
+  await Promise.all([work, ...under]);
+  return wanted.size > 0;
+}
+
+/**
+ * The sounds that give way to speech (clip-audio.mjs `duck`) turned down where someone speaks in the others. A person
+ * watching does not wait for the host to find where: the film plays without it, and is heard with it once it is known.
+ * @param {{ sound: Record<string, any>, duck?: number, file: { src: string, stream?: number, from: number, to: number } }[]} list
+ *   each sound, how far it gives way, and the file speech is looked for in (its clip's own, not one made of it)
+ */
+async function giveWay(list) {
+  const down = list.filter((one) => one.duck > 0);
+  if (!down.length) return;
+  const voices = list.filter((one) => !one.duck && maySpeak(one.sound, one.file.src) && down.some((d) => meets(one.sound, d.sound)));
+  const unknown = voices.map((v) => v.file).filter((f) => speechParts(f).some((part) => !speechOf.get(speechKey(f))?.has(part)));
+  if (unknown.length) {
+    const learnt = learnSpeech(unknown);
+    if (!LIVE_PREVIEW()) await learnt;
+    else if (INSIDE) await Promise.race([learnt, new Promise((done) => setTimeout(done, SPEECH_WAIT))]);
+    else void learnt.then(async (fresh) => { if (fresh) { await hear(); window.__filmEditor?.heard?.(); } });
+  }
+  const spoken = voices.map(({ sound, file }) => {
+    const known = speechOf.get(speechKey(file));
+    return { sound, words: known ? spokenAt(sound, speechParts(file).flatMap((part) => known.get(part) ?? [])) : [] };
+  });
+  for (const { sound, duck } of down) {
+    const levels = duckedLevels(sound, spoken.flatMap((v) => (meets(v.sound, sound) ? v.words : [])), duck);
+    if (levels) sound.levels = levels;
+  }
+}
+
 /**
  * The film's sound: each sound clip's and each video's own, placed where its clip sits (`clip`: whose), and a film's in
  * the film: each of its sounds, cut to the part of it the clip plays, where that part sits here, as loud as it is
@@ -3456,7 +3546,8 @@ async function hear() {
     const res = await fetch(url(src), { method: 'HEAD', cache: 'no-store', headers: { 'x-openfilm-repair': 'optional' } }).catch(() => null);
     if (!res?.ok) repairs.delete(src);
   }));
-  sounds.length = 0;
+  /* each sound, with how far it gives way to speech and the file its speech is looked for in (giveWay) */
+  const list = [];
   for (const c of clips) {
     if (c.inner && c.volume > 0) {
       const from = c.span.from, to = c.span.to;
@@ -3476,10 +3567,10 @@ async function hear() {
         const sourceTo = playedAt(span, (s.reverse ? lo : hi) - s.at, s.reverse);
         /* its volume over its time from where this part of it starts */
         const levels = s.levels?.map(([u, v, ease]) => (ease ? [here(u - (lo - s.at)), v, ease] : [here(u - (lo - s.at)), v]));
-        sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.audioOnly ? { audioOnly: true } : {}), ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from) / k,
+        list.push({ file: { src: s.src, stream: s.stream, from: sourceFrom, to: sourceTo }, sound: { clip: `${c.id}/${s.clip}`, src: s.src, ...(s.audioOnly ? { audioOnly: true } : {}), ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from) / k,
           from: sourceFrom, to: sourceTo, volume: s.volume * c.volume, speed: s.curve ? ((sourceTo - sourceFrom) / (hi - lo)) * k : s.speed * k,
           ...(s.curve ? { curve: s.curve } : {}), ...(s.reverse ? { reverse: true } : {}), ...(s.preservesPitch === false ? { preservesPitch: false } : {}),
-          ...(fade[0] || fade[1] ? { fade } : {}), ...(levels?.length ? { levels } : {}), ...(s.role ? { role: s.role } : {}), ...(s.chain ? { chain: s.chain } : {}) });
+          ...(fade[0] || fade[1] ? { fade } : {}), ...(levels?.length ? { levels } : {}), ...(s.role ? { role: s.role } : {}), ...(s.chain ? { chain: s.chain } : {}) } });
       }
       continue;
     }
@@ -3487,12 +3578,15 @@ async function hear() {
     /* `stream`: which of its file's sounds (film.html's #track=); the first without one, as a video's own */
     const wav = audioRepairOf(c.row)?.src;
     const repaired = wav && repairs.has(wav);
-    sounds.push({ clip: c.id, ...(c.role ? { role: c.role } : {}), src: url(repaired ? wav : c.row.src).pathname, ...(c.kind === 'sound' || repaired ? { audioOnly: true } : {}), ...(!repaired && c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
+    list.push({ duck: c.audio?.duck, file: { src: url(c.row.src).pathname, stream: c.row.stream, from: c.span.from, to: c.span.to }, sound: { clip: c.id, ...(c.role ? { role: c.role } : {}), src: url(repaired ? wav : c.row.src).pathname, ...(c.kind === 'sound' || repaired ? { audioOnly: true } : {}), ...(!repaired && c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
       ...(c.span.clock ? { curve: c.row.speedCurve } : {}), ...(c.row.reverse ? { reverse: true } : {}), ...(c.audio?.preservesPitch === false ? { preservesPitch: false } : {}),
-      ...(c.fade ? { fade: c.fade } : {}), ...(c.levels ? { levels: c.levels } : {}), ...(c.chain?.length ? { chain: c.chain } : {}) });
+      ...(c.fade ? { fade: c.fade } : {}), ...(c.levels ? { levels: c.levels } : {}), ...(c.chain?.length ? { chain: c.chain } : {}) } });
   }
+  await giveWay(list);
   /* one cut in two and left where it was goes on through the cut */
-  if (sounds.some((s) => s.chain)) joinSounds(sounds).forEach((s, i) => { sounds[i] = s; });
+  const heard = list.map((one) => one.sound);
+  sounds.length = 0;
+  for (const s of heard.some((one) => one.chain) ? joinSounds(heard) : heard) sounds.push(s);
 }
 
 /**
@@ -4410,6 +4504,8 @@ function cueElement(layer, cue) {
     words.append(over, under);
     words.dataset.layers = '';
   }
+  /* a region is as high as its lines at the usual size: one drawn taller is not cut off at its top */
+  if (at.mode === 'region' && text.getBoundingClientRect().top < into.getBoundingClientRect().top - 1) into.dataset.tall = '';
   /* one its place would leave partly out of the picture is at its edge, as WebVTT has it (a second line at `line:90%`) */
   if (at.mode === 'placed') {
     const [cue, all] = [box.getBoundingClientRect(), layer.el.getBoundingClientRect()];

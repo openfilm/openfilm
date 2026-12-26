@@ -189,6 +189,14 @@ const send = (method: string, url: string, body: unknown) => fetch(url, { method
 export interface MovedMany { moved: { from: string; path: string; copied?: true }[]; failed: { from: string; taken: boolean }[] }
 /** What could not come in, by its name, and the server's word for why. */
 export interface NotIn { name: string; error: string }
+/** How something came in: it `stays` where it was (its path there) and is only pointed at, or was copied from the `card` of that name. */
+export interface CameIn { stays?: string; card?: string }
+/** What is said while things come in: of each that can not come, which then does not keep the rest out; of each that was `there` already; how each came, in the order they landed; and how far a card is copied. */
+export interface Bringing { failed?: (one: NotIn) => void; there?: (path: string) => void; came?: (all: readonly CameIn[]) => void; card?: (done: number, all: number) => void }
+/** `own`: files as the person has it in Settings, kept in the library or where they are. */
+export type BringMode = 'auto' | 'link' | 'copy' | 'own';
+/** How often it is asked how far a card is (ms). */
+const CARD_ASKED = 700;
 
 /** The media pane's changes, made in the library; each reads it again. */
 export const savedActions = {
@@ -210,7 +218,7 @@ export const savedActions = {
     return answer;
   },
   /**
-   * Into the Library's bin (studio/server library-bin.mjs), a folder with all that is in it, a recording with what is
+   * Into the system's trash (studio/server library-bin.mjs), a folder with all that is in it, a recording with what is
    * said in it; a folder that is only pointed at is let go of. What can not go does not keep the rest.
    */
   throwAway: async (paths: readonly string[]): Promise<Thrown> => {
@@ -221,19 +229,19 @@ export const savedActions = {
     if (!response.ok || !answer) throw new Error('bin');
     return { ...answer, at };
   },
-  remove: async (path: string): Promise<MediaResult> => savedActions.throwAway([path]).then(({ thrown }) => (thrown.length ? 'ok' : 'failed'), () => 'failed'),
-  /** Out of the bin again, by the ids they have there: where they were, or into another folder. Answers where each is. */
-  putBack: async (ids: readonly string[], into?: string): Promise<{ back: { id: string; path: string }[]; failed: { id: string }[] }> => {
-    const response = await send('POST', '/api/saved/bin/restore', { ids, ...(into ? { into } : {}) });
-    const answer = await response.json().catch(() => null) as { back: { id: string; path: string }[]; failed: { id: string }[] } | null;
+  /** Out of the library and left on the disk where they are, for what lies in a folder kept elsewhere; `out` false: listed again. */
+  leaveOut: async (paths: readonly string[], out = true): Promise<readonly string[]> => {
+    const response = await send('POST', '/api/saved/left', { paths, out });
+    const answer = await response.json().catch(() => null) as { left?: string[] } | null;
     refreshSaved();
-    if (!response.ok || !answer) throw new Error('bin');
-    return answer;
+    if (!response.ok || !answer?.left) throw new Error('left');
+    return answer.left;
   },
-  /** These of what is in the bin deleted, with no way back. */
-  deleteForGood: async (ids: readonly string[]): Promise<{ gone: number; failed: { id: string }[] }> => {
-    const response = await send('POST', '/api/saved/bin/delete', { ids });
-    const answer = await response.json().catch(() => null) as { gone: number; failed: { id: string }[] } | null;
+  remove: async (path: string): Promise<MediaResult> => savedActions.throwAway([path]).then(({ thrown }) => (thrown.length ? 'ok' : 'failed'), () => 'failed'),
+  /** Undone, by the ids they are kept by for it: where they were. Answers where each is. */
+  putBack: async (ids: readonly string[]): Promise<{ back: { id: string; path: string }[]; failed: { id: string }[] }> => {
+    const response = await send('POST', '/api/saved/bin/restore', { ids });
+    const answer = await response.json().catch(() => null) as { back: { id: string; path: string }[]; failed: { id: string }[] } | null;
     refreshSaved();
     if (!response.ok || !answer) throw new Error('bin');
     return answer;
@@ -251,16 +259,26 @@ export const savedActions = {
     return path;
   },
   reveal: (path: string, original = false) => { void send('POST', '/api/saved/reveal', { path, original }); },
+  /** Copied out into a folder of this computer, as they are: how many are there now, and the names of those that are not. */
+  copyOut: async (paths: readonly string[], to: string): Promise<{ done: string[]; failed: string[] }> => {
+    const response = await send('POST', '/api/saved/export', { paths, to });
+    const answer = await response.json().catch(() => null) as { done?: string[]; failed?: string[] } | null;
+    if (!response.ok || !answer?.done) throw new Error('export');
+    return { done: answer.done, failed: answer.failed ?? [] };
+  },
   relink: async (path: string, to: string) => { const res = await send('POST', '/api/saved/relink', { path, to }); if (!res.ok) throw new Error(String((await res.json()).error)); refreshSaved(); },
   /** Files or folders of this computer (their paths) brought in, taking no room where the disk allows (`auto`), or
-   linked where they are kept (`link`). Resolves with where each landed. `onFailed`: told of each that can not come,
-   which then does not keep the rest out. */
-  bring: async (paths: string[], into: string, mode: 'auto' | 'link' | 'copy' = 'auto', onFailed?: (one: NotIn) => void): Promise<string[]> => {
-    const r = await send('POST', '/api/saved/files/bring', { paths, into, mode, ...(onFailed ? { each: true } : {}) });
-    const body = await r.json().catch(() => ({})) as { landed?: string[]; failed?: NotIn[]; error?: string };
+   linked where they are kept (`link`); what is on a camera's card is copied either way. Resolves with where each landed. */
+  bring: async (paths: string[], into: string, mode: BringMode = 'auto', { failed, there, came, card }: Bringing = {}): Promise<string[]> => {
+    const ticket = card ? crypto.randomUUID() : '';
+    const asking = card ? setInterval(() => { void fetch(`/api/saved/files/bring?ticket=${ticket}`).then((r) => r.json()).then((far: { done?: number; all?: number }) => { if (far.all) card(far.done ?? 0, far.all); }, () => {}); }, CARD_ASKED) : undefined;
+    const r = await send('POST', '/api/saved/files/bring', { paths, into, mode, ...(failed ? { each: true } : {}), ...(ticket ? { ticket } : {}) }).finally(() => clearInterval(asking));
+    const body = await r.json().catch(() => ({})) as { landed?: string[]; there?: string[]; came?: CameIn[]; failed?: NotIn[]; error?: string };
     refreshSaved();
     if (!r.ok) throw new Error(body.error ?? 'failed');
-    if (onFailed) body.failed?.forEach(onFailed);
+    if (failed) body.failed?.forEach(failed);
+    if (there) for (const path of body.there ?? []) there(path);
+    came?.(body.came ?? []);
     return body.landed ?? [];
   },
   folders: async (at: string): Promise<string[]> => { const response = await fetch(`/api/saved/files?at=${enc(at ? `${SAVED}/${at}` : SAVED)}`); if (!response.ok) throw new Error('Could not read this folder.'); const body = await response.json() as FilesListing; return body.folders.map(path => path.slice(SAVED.length + 1)); },
@@ -271,12 +289,12 @@ export const savedActions = {
     if (!r.ok) throw new Error(body.error ?? 'failed');
     return body.landed ?? [];
   },
-  /** Files sent from the page, one at a time, each one's bytes sent reported as it goes. `onFailed`: as in bring. */
-  upload: async (files: File[], into: string, onProgress: ImportProgress, failed: string, onFailed?: (one: NotIn) => void): Promise<string[]> => {
+  /** Files sent from the page, one at a time, each one's bytes sent reported as it goes. `onFailed`, `onThere`: as in bring. */
+  upload: async (files: File[], into: string, onProgress: ImportProgress, failed: string, onFailed?: (one: NotIn) => void, onThere?: (path: string) => void): Promise<string[]> => {
     const landed: string[] = [];
     for (const [i, file] of files.entries()) {
       // eslint-disable-next-line no-await-in-loop
-      const { ok, body } = await new Promise<{ ok: boolean; body: { path?: string; error?: string } }>((done) => {
+      const { ok, body } = await new Promise<{ ok: boolean; body: { path?: string; there?: true; error?: string } }>((done) => {
         const xhr = new XMLHttpRequest();
         xhr.open('PUT', `/api/saved/files?path=${enc(`${into}/${file.name}`)}`);
         xhr.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onProgress(i, Math.min(0.99, e.loaded / e.total)); };
@@ -286,7 +304,7 @@ export const savedActions = {
       });
       if (!ok && onFailed) { onFailed({ name: file.name, error: String(body.error ?? failed) }); continue; }
       if (!ok) { refreshSaved(); throw new Error(String(body.error ?? failed)); }
-      if (body.path) landed.push(body.path);
+      if (body.path) { if (body.there && !landed.includes(body.path)) onThere?.(body.path); landed.push(body.path); }
       onProgress(i, 1, body.path);
     }
     refreshSaved();
@@ -296,15 +314,15 @@ export const savedActions = {
 
 /**
  * Files dropped or picked into Mine, into `into`: in the app a dropped file's path is known, so it is brought in on
- * this computer (each card giving way to it as it lands); in a browser it is sent through the page. `onFailed`: as in
+ * this computer (each card giving way to it as it lands); in a browser it is sent through the page. `told`: as in
  * savedActions.bring.
  */
-export function importIntoSaved(files: File[], into: string, onProgress: ImportProgress, failed: string, mode: 'auto' | 'copy' | 'link' = 'auto', onFailed?: (one: NotIn) => void): Promise<string[]> {
+export function importIntoSaved(files: File[], into: string, onProgress: ImportProgress, failed: string, mode: BringMode = 'auto', told: Bringing = {}): Promise<string[]> {
   const paths = files.map((file) => studioHost?.folders?.pathOf(file) ?? '');
-  if (paths.length && paths.every(Boolean)) return savedActions.bring(paths, into, mode, onFailed).then((landed) => { landed.forEach((path, i) => onProgress(i, 1, path)); return landed; });
+  if (paths.length && paths.every(Boolean)) return savedActions.bring(paths, into, mode, told).then((landed) => { landed.forEach((path, i) => onProgress(i, 1, path)); return landed; });
   // Browser drops without absolute paths cannot be linked. Never silently copy instead.
   if (mode === 'link') return Promise.reject(new Error(failed));
-  return savedActions.upload(files, into, onProgress, failed, onFailed);
+  return savedActions.upload(files, into, onProgress, failed, told.failed, told.there);
 }
 
 /** Media of this computer picked in the system's dialog (a folder by the app's own, where there is one): its paths. */

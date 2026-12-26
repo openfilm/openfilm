@@ -1,28 +1,27 @@
 /**
  * What is let go of over the folders beside one's files (FolderColumn). Things of the Library go into the folder they
- * are over, among what one learns from, or into a film; files of the computer are brought in there. A folder goes into
+ * are over, onto a mood board, or into a film; files of the computer are brought in there. A folder goes into
  * the one it is over, or, let go of between two that stand first, there among them.
  */
 import type * as React from 'react';
 import { dropped } from '@/lib/held-files';
-import { BIN, folderPlace, filmPlace, LOOSE, REFS, showLibrarySpot } from '@/lib/library-kinds';
-import type { Gone } from '@/lib/library-binned';
-import { isLiked, LIKED } from '@/lib/library-kept';
+import { boardOf, folderPlace, filmPlace, showLibrarySpot } from '@/lib/library-kinds';
 import { relOf, shelfActions, type OwnFolder } from '@/lib/library-places';
 import { filmNow, putInto, takeOut } from '@/lib/library-put';
 import { say, sayError } from '@/lib/library-undo';
 import { isMediaFileDrop, isWebDrop } from '@/lib/media-drop';
 import { inOwnPacks } from '@/lib/own-packs';
-import { SAVED } from '@/lib/saved';
+import { spaceRoot } from '@/lib/file-spaces';
 import { moveInList } from '@/lib/sidebar-state';
 import type { Project } from '@/api';
+import { isPicture, knownFiles, putOnBoard } from './board-put';
 import { cell } from './cell';
 import { queryCell } from './desk';
 import { heldCell } from './drag';
-import { follow, throwFolder } from './folder-menu';
+import { follow } from './folder-menu';
 import { folderName, type Folders } from './folders';
 import { landFiles } from './landing';
-import { moveFiles, moveFolder, parentOf, putBack, trashFiles } from './own-files';
+import { moveFiles, moveFolder, parentOf } from './own-files';
 import { keepAll, stockPath } from './stock-take';
 import type { ThingOf } from './things';
 import { fromBrowser, landWeb } from './web-in';
@@ -54,7 +53,7 @@ export function dropOver(event: React.DragEvent<HTMLElement>, now: Now): { row: 
   const folder = heldFolderCell.get();
   const heading = (event.target as Element).closest<HTMLElement>('[data-folders-top]');
   /* onto the word over them: out of the folder it is in, to those that stand first */
-  if (heading) return folder && !folder.link && parentOf(folder.path) !== SAVED ? { row: heading, drop: { side: 'into', move: true, run: () => moveFolder(folder.path, SAVED, now.t('libraryKinds.files'), follow) } } : null;
+  if (heading) return folder && !folder.link && parentOf(folder.path) !== spaceRoot() ? { row: heading, drop: { side: 'into', move: true, run: () => moveFolder(folder.path, spaceRoot(), now.t('libraryKinds.files'), follow) } } : null;
   const row = (event.target as Element).closest<HTMLElement>('[data-place]');
   if (!row) return null;
   const held = heldCell.get();
@@ -62,39 +61,35 @@ export function dropOver(event: React.DragEvent<HTMLElement>, now: Now): { row: 
   return drop ? { row, drop } : null;
 }
 
-/** What was thrown away, out of the bin again: where it was, or in the folder it is let go of over. */
-function ofGone(row: Row, gone: readonly Gone[], { folders, t }: Now): Drop | null {
-  const back = (into?: { path: string; name: string }): Drop => ({ side: 'into', move: true, run: () => putBack(gone, into) });
-  if (row.film || row.away) return null;
-  if (row.path) return back({ path: row.path, name: row.name });
-  if (row.at === LOOSE) return back({ path: folders.landing, name: t('libraryKinds.loose') });
-  if (row.at === REFS) return gone.every(({ folder, file }) => !folder && (file?.kind === 'image' || file?.kind === 'video')) ? back({ path: LIKED, name: t('libraryKinds.ref') }) : null;
-  return row.at ? null : back();
-}
-
 function ofThings(row: Row, { things, desk }: NonNullable<ReturnType<typeof heldCell.get>>, { folders, t }: Now): Drop | null {
-  const gone = things.flatMap((thing) => (thing.kind === 'gone' ? [thing.gone] : []));
-  if (gone.length) return ofGone(row, gone, { folders, t });
   if (row.film) {
     const film = filmNow(row.film);
-    return film && things.some((thing) => thing.kind !== 'skill' && thing.kind !== 'liked') ? { side: 'into', run: () => desk.put(things, film) } : null;
+    return film && things.some((thing) => thing.kind !== 'skill') ? { side: 'into', run: () => desk.put(things, film) } : null;
   }
-  const own = things.flatMap((thing) => (thing.kind === 'file' || thing.kind === 'liked' ? [thing.file] : []));
+  const own = things.flatMap((thing) => (thing.kind === 'file' ? [thing.file] : []));
   const to = (files: typeof own, into: string, name: string): Drop | null => (files.length ? { side: 'into', move: true, run: () => moveFiles(files, into, name) } : null);
-  if (row.at === BIN) return own.length ? { side: 'into', move: true, run: () => trashFiles(own) } : null;
-  if (row.at === REFS) return to(own.filter((file) => !isLiked(file.path) && (file.kind === 'image' || file.kind === 'video')), LIKED, t('libraryKinds.ref'));
+  /* onto one of the boards, or the row over them: one is made for them */
+  const board = boardOf(row.at);
+  if (board !== null) return own.some(isPicture) ? { side: 'into', run: () => putOnBoard(own, board ? { id: board, name: row.name } : null) } : null;
   if (row.path) return row.away ? null : to(own.filter((file) => parentOf(file.path) !== row.path), row.path, row.name);
-  if (row.at === LOOSE) return to(own.filter((file) => isLiked(file.path) || inOwnPacks(file.path) || !folders.loose(file)), folders.landing, t('libraryKinds.loose'));
   if (row.at) return null;
   /* onto all of them: what is not among them yet */
   const free = things.filter((thing): thing is ThingOf<'stock'> => thing.kind === 'stock' && !stockPath(thing.stock));
-  return to(own.filter((file) => isLiked(file.path) || inOwnPacks(file.path)), folders.landing, t('libraryKinds.files')) ?? (free.length ? { side: 'into', run: () => keepAll(free) } : null);
+  return to(own.filter((file) => inOwnPacks(file.path)), folders.landing, t('libraryKinds.files')) ?? (free.length ? { side: 'into', run: () => keepAll(free) } : null);
 }
 
 function ofFiles(row: Row, data: DataTransfer, { folders, t }: Now): Drop | null {
   const film = row.film ? filmNow(row.film) : undefined;
-  if (row.away || (row.at && row.at !== LOOSE && row.at !== REFS && !row.path && !film)) return null;
-  if (row.at === REFS && !isWebDrop(data) && ![...data.items].some((item) => /^(image|video)\//.test(item.type))) return null;
+  const board = boardOf(row.at);
+  if (board !== null) return {
+    side: 'into',
+    run: async () => {
+      const [web, got] = [fromBrowser(data), dropped(data)];
+      const landed = await (web ? landWeb('files', web, { landing: folders.landing }) : landFiles('files', got.files, got.folders.map((one) => one.file), folders.landing));
+      if (landed.length) await putOnBoard(await knownFiles(landed), board ? { id: board, name: row.name } : null);
+    },
+  };
+  if (row.away || (row.at && !row.path && !film)) return null;
   return {
     side: 'into',
     run: async () => {
@@ -102,8 +97,8 @@ function ofFiles(row: Row, data: DataTransfer, { folders, t }: Now): Drop | null
       /* where they land is where one looks next */
       queryCell.set('');
       const at = film ? filmPlace(film.id) : row.path ? folderPlace(relOf(row.path)) : row.at;
-      showLibrarySpot({ kind: 'files', at: at || !web || 'link' in web ? at : REFS });
-      const into = row.at === REFS ? LIKED : row.path || folders.landing;
+      showLibrarySpot({ kind: 'files', at });
+      const into = row.path || folders.landing;
       await landInFilm(film, web ? landWeb('files', web, { ...(at ? { into: { path: into, name: folderName(into, folders, t) } } : {}), landing: folders.landing })
         : landFiles('files', got.files, got.folders.map((one) => one.file), into), t);
     },
@@ -120,7 +115,6 @@ export async function landInFilm(film: Project | undefined, landing: Promise<rea
 
 function ofFolder(row: HTMLElement, y: number, held: NonNullable<ReturnType<typeof heldFolderCell.get>>, { folders, t }: Now): Drop | null {
   const to = rowOf(row);
-  if (to.at === BIN) return { side: 'into', move: true, run: () => throwFolder(held.path) };
   if (!to.path || to.path === held.path || to.path.startsWith(`${held.path}/`)) return null;
   const { top, height } = row.getBoundingClientRect();
   const part = (y - top) / height;
@@ -135,7 +129,7 @@ function ofFolder(row: HTMLElement, y: number, held: NonNullable<ReturnType<type
 }
 /** Among those that stand first, beside `target`: one that was in another folder comes out of it. */
 async function stand(held: { path: string; name: string; own: boolean }, target: string, side: 'before' | 'after', own: readonly OwnFolder[], inbox: string | null, t: (key: string) => string): Promise<void> {
-  if (!held.own && !await moveFolder(held.path, SAVED, t('libraryKinds.files'), follow)) return;
-  const path = held.own ? held.path : `${SAVED}/${held.path.split('/').at(-1)!}`;
+  if (!held.own && !await moveFolder(held.path, spaceRoot(), t('libraryKinds.files'), follow)) return;
+  const path = held.own ? held.path : `${spaceRoot()}/${held.path.split('/').at(-1)!}`;
   await shelfActions.arrange([...(inbox ? [inbox] : []), ...moveInList(own.map((one) => one.path), path, target, side)]);
 }

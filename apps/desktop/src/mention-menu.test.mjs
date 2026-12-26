@@ -51,7 +51,7 @@ test('each group is cut on its own: many files keep the skills after them, each 
 test('the skills menu ends in Manage skills while something matches, a row that names nothing and drops what was typed', () => {
   let managed = 0;
   const skills = {
-    id: 'skills', groupLabel: 'Skills', trigger: '/', detailed: true, search: 'Type to find a skill',
+    id: 'skills', groupLabel: 'Skills', trigger: '/', detailed: true, search: 'Type to find a tool',
     footer: { id: 'skills:manage', label: 'Manage skills', run: () => { managed += 1; } },
     items: [{ id: 'skill:cut', kind: 'skill', label: 'Cut to the beat', select: () => null }, { id: 'skill:dub', kind: 'skill', label: 'Dub', select: () => null }],
   };

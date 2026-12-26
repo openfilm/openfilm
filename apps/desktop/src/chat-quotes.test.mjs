@@ -9,6 +9,7 @@ import {
   anchorsInOneMessage,
   chatReferencesText,
   quoteDraftKey,
+  quoteLabel,
   readChatQuotes,
   removeDraftQuote,
   setDraftQuoteComment,
@@ -164,4 +165,11 @@ test('turn persistence: chatQuotes survive saveTurn -> loadChat on disk and deri
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a capsule says its words in quotation marks, on one line, cut to its width', () => {
+  assert.equal(quoteLabel([{ quotedText: 'two\n  lines' }], 36), '“two lines”');
+  assert.equal(quoteLabel([{ quotedText: '停顿两秒' }, { quotedText: '再眨眼' }], 36), '“停顿两秒 再眨眼”');
+  assert.equal(quoteLabel([{ quotedText: '一二三四五六七八九十' }], 16), '“一二三四五六七八…”');
+  assert.equal(quoteLabel([{ quotedText: 'Ready whenever you are' }], 6), '“Ready…”');
 });

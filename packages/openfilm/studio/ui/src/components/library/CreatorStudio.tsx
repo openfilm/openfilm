@@ -1,10 +1,7 @@
 /**
  * 创作者中心: the person's own place for what they publish, apart from their public
- * profile. A side of its own at the left: who they are at its top (their picture beside their name and @name: the way
- * to their public page), Publish as one wide button under it (each kind
- * of work in its menu), then its sections, the works' with how many: the dashboard, the works (作品管理,
- * library/MyWorks), the collections of their films (library/FilmCollections), the comments on them, the followers,
- * the guide. Each section a column at the right, its name large
+ * profile. On desktop, local publishing and Community have separate destinations under one dashboard.
+ * On the web the studio belongs to the Community alone. Each section a column at the right, its name large
  * over it and what one does with it at its right; every section starts at the same line and keeps one grid.
  *
  * The dashboard reads as a studio's first page does: four numbers (works live, and how many more are in review;
@@ -17,7 +14,8 @@ import { reviewNote } from '@/lib/community-review';
 import React from 'react';
 import { studioHost } from '@/lib/host';
 import { socialWords } from '@/i18n/social';
-import { BarChart3, Share2, UsersRound, ArrowUpRight, BookOpen, ChevronRight, FileText, LayoutDashboard, Link2, ListVideo, Loader2, Search, SquareLibrary, UserRound, Users } from 'lucide-react';
+import { studioHomeWords } from '@/i18n/studio-home';
+import { BarChart3, Share2, UsersRound, ArrowUpRight, BookOpen, ChevronRight, FileText, Film, LayoutDashboard, Link2, ListVideo, Loader2, MessagesSquare, Search, SquareLibrary, UserRound, Users } from 'lucide-react';
 import { ReplyIcon, type IconComponent } from '../ReplyIcon';
 import { useLanguage, useT } from '@/i18n';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -35,75 +33,106 @@ import { GUIDE_KINDS } from './PublishGuide';
 import styles from './CreatorStudio.module.css';
 
 export type StudioSection = 'overview' | 'works' | 'collections' | 'comments' | 'followers' | 'guide';
-const SECTIONS: ReadonlyArray<{ id: StudioSection; icon: IconComponent; go: () => void }> = [
-  { id: 'overview', icon: LayoutDashboard, go: () => showPluginsLine('studio') },
-  { id: 'works', icon: SquareLibrary, go: () => showPluginsLine('publish') },
-  /* the person's collections of their films (library/FilmCollections StudioCollections) */
-  { id: 'collections', icon: ListVideo, go: () => showPluginsLine('studio', 'collections') },
-  { id: 'comments', icon: ReplyIcon, go: () => showPluginsLine('studio', 'comments') },
-  { id: 'followers', icon: Users, go: () => showPluginsLine('studio', 'followers') },
-  { id: 'guide', icon: BookOpen, go: () => showPluginsLine('studio', 'guide') },
-];
+const communityIcons: Record<StudioSection, IconComponent> = {
+  overview: LayoutDashboard, works: SquareLibrary, collections: ListVideo, comments: ReplyIcon, followers: Users, guide: BookOpen,
+};
+const webSections: StudioSection[] = ['overview', 'works', 'collections', 'comments', 'followers', 'guide'];
+const desktopSections: StudioSection[] = ['works', 'comments', 'collections', 'followers', 'overview'];
 /* how a work stands, as 作品管理 writes it (its dot in its colour) */
 const STATE = 'inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] before:h-1.5 before:w-1.5 before:shrink-0 before:rounded-full';
 /* the person's page in the Community, as its link is shared */
 const profileLink = (name: string) => `https://openfilm.dev/@${name}`;
 
-/** The studio's frame: its side (who, Publish, the sections), then the section shown, its name over it and its `actions` at its right (`noHead`: a work's own page, which has its own). */
-export function CreatorStudio({ section, profile, title, note, actions, noHead = false, children, social }: {
+/** The studio's navigation and section heading. An individual work can supply its own heading with noHead. */
+export function CreatorStudio({ section, profile, title, note, actions, noHead = false, children, social, accountCount }: {
   social?: 'overview' | 'works' | 'accounts' | 'analytics';
+  accountCount?: number;
   section: StudioSection; profile: CommunityProfile | null; title?: string; note?: string | undefined; actions?: React.ReactNode; noHead?: boolean; children: React.ReactNode;
 }) {
   const t = useT();
-  const s = socialWords(useLanguage());
+  const language = useLanguage();
+  const s = socialWords(language);
+  const home = studioHomeWords(language);
   const multi = Boolean(studioHost?.social);
   const publish = usePublishItems(false);
   if (studioHost?.social) publish.unshift({ id: 'social', label: s('distribute') + '…', icon: <Share2 size={17} />, onPick: () => showPluginsLine('studio', 'social:choose') }, { rule: true });
   const links = [
-    { id: 'overview', label: t('studio.overview'), icon: LayoutDashboard },
-    { id: 'works', label: t('studio.works'), icon: SquareLibrary },
-    { id: 'analytics', label: s('analytics'), icon: BarChart3 },
+    { id: 'overview', label: home('home'), icon: LayoutDashboard },
     { id: 'accounts', label: s('accounts'), icon: UsersRound },
+    { id: 'works', label: t('studio.works'), icon: Film },
+    { id: 'analytics', label: s('analytics'), icon: BarChart3 },
   ] as const;
   const read = useMyWorks().read;
   const works = read && read !== 'failed' ? read.works.length : 0;
+  const sectionTitle = (id: StudioSection) => {
+    if (multi && id === 'overview') return home('activity');
+    if (multi && id === 'works') return s('communityWorks');
+    return t(`studio.${id}`);
+  };
+  function communityLink(id: StudioSection) {
+    const Icon = multi && id === 'overview' ? MessagesSquare : communityIcons[id];
+    const label = sectionTitle(id);
+    const go = () => {
+      if (id === 'works') showPluginsLine('publish');
+      else if (id === 'overview') showPluginsLine('studio', multi ? 'community' : null);
+      else showPluginsLine('studio', id);
+    };
+    return <li key={id}>
+      <button type="button" aria-label={label} title={label} aria-current={!social && section === id ? 'page' : undefined}
+        onClick={go} data-studio-section={id}>
+        <Icon size={18} strokeWidth={1.7} aria-hidden /><span>{label}</span>
+        {id === 'works' && works ? <i>{works}</i> : null}
+      </button>
+    </li>;
+  }
+  const profileButton = (
+    <button type="button" className={styles.who} onClick={() => showPluginsLine('me')} title={t('studio.yourProfile')}
+      aria-label={s('profile')} data-studio-profile="">
+      <span className={styles.face}>
+        {profile?.avatar ? <img src={profile.avatar} alt="" referrerPolicy="no-referrer" /> : profile ? <MakerMark name={profile.name} size={40} /> : <UserRound size={20} aria-hidden />}
+      </span>
+      <span className={styles.whoWords}>
+        <b>{profile ? profile.displayName || profile.name : s('local')}</b>
+        {profile ? <small>@{profile.name}</small> : <small>{s('profile')}</small>}
+      </span>
+    </button>
+  );
   return (
     <div className={styles.studio} data-creator-studio={social ?? section}>
-      <nav className={styles.side} aria-label={t('studio.title')}>
-        <button type="button" className={styles.who} onClick={() => showPluginsLine('me')} title={t('studio.yourProfile')} data-studio-profile="">
-          <span className={styles.face}>
-            {profile?.avatar ? <img src={profile.avatar} alt="" referrerPolicy="no-referrer" /> : profile ? <MakerMark name={profile.name} size={40} /> : <UserRound size={20} aria-hidden />}
-          </span>
-          <span className={styles.whoWords}>
-            <b>{profile ? profile.displayName || profile.name : s('local')}</b>
-            {profile ? <small>@{profile.name}</small> : <small>{s('profile')}</small>}
-          </span>
-        </button>
-        <PublishMenu wide local={Boolean(studioHost?.social)} label={t('communityHome.publishShort')} items={publish} />
+      <nav className={styles.side} aria-label={t('studio.title')} data-multi={multi || undefined}>
+        {!multi && profileButton}
+        <PublishMenu wide local={multi} label={multi ? home('publish') : t('communityHome.publishShort')} items={publish} />
         <ul className={styles.places}>
-          {multi && links.map(({ id, label, icon: Icon }) => <li key={id}>
-            <button type="button" aria-label={label} title={label} aria-current={social === id ? 'page' : undefined} data-social-section={id}
-              onClick={() => showPluginsLine('studio', id === 'overview' ? null : 'social:' + id)}>
-              <Icon size={18} strokeWidth={1.7} aria-hidden /><span>{label}</span>
-            </button>
-          </li>)}
-          {multi && <li className={styles.group}>{s('community')}</li>}
-          {SECTIONS.filter(({ id }) => !multi || profile || id === 'guide').map(({ id, icon: Icon, go }) => (
-            <li key={id}>
-              <button type="button" aria-label={multi && id === 'works' ? s('communityWorks') : t(`studio.${id}`)} aria-current={!social && section === id ? 'page' : undefined} onClick={multi && id === 'overview' ? () => showPluginsLine('studio', 'community') : go} data-studio-section={id}>
-                <Icon size={18} strokeWidth={1.7} aria-hidden /><span>{multi && id === 'works' ? s('communityWorks') : t(`studio.${id}`)}</span>
-                {id === 'works' && works ? <i>{works}</i> : null}
+          {multi && links.map(({ id, label, icon: Icon }) => <React.Fragment key={id}>
+            {id === 'accounts' && <li className={styles.group}>{home('platforms')}</li>}
+            <li>
+              <button type="button" title={label} aria-label={label} aria-current={social === id ? 'page' : undefined} data-social-section={id}
+                onClick={() => showPluginsLine('studio', id === 'overview' ? null : 'social:' + id)}>
+                <Icon size={18} strokeWidth={1.7} aria-hidden /><span>{label}</span>
+                {id === 'accounts' && accountCount != null && <i data-social-account-count="">{accountCount}</i>}
               </button>
             </li>
-          ))}
+          </React.Fragment>)}
+          {multi ? <>
+            <li className={styles.group}>{s('community')}</li>
+            {profile ? desktopSections.map(communityLink) : (
+              <li>
+                <button type="button" title={s('profile')} aria-label={s('profile')} onClick={() => showPluginsLine('me')} data-studio-profile="">
+                  <UserRound size={18} strokeWidth={1.7} aria-hidden /><span>{s('profile')}</span>
+                </button>
+              </li>
+            )}
+          </> : webSections.map(communityLink)}
         </ul>
+        {multi && <ul className={`${styles.places} ${styles.bottom}`}>{communityLink('guide')}</ul>}
+        {multi && profile && profileButton}
       </nav>
       <div className={styles.main} data-community-scroll="" key={social ?? section}>
         <div className={styles.column}>
           {noHead ? <div className="h-2" /> : (
             <header className={styles.head}>
               <div className={styles.headWords}>
-                <h1>{title ?? t(`studio.${section}`)}</h1>
+                <h1>{title ?? sectionTitle(section)}</h1>
                 {note ? <p>{note}</p> : null}
               </div>
               {actions ? <div className={styles.headActions}>{actions}</div> : null}

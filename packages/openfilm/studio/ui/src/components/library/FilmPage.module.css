@@ -4,7 +4,7 @@
    column of 402 at its right (under it in a page narrower than 1000), 24 between and round them. In the window's own
    shades; the film and the pictures carry the colour. */
 
-.page { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
+.page { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
 .layout { --film-max: max(640px, calc((100dvh - 212px) * 16 / 9)); display: grid; grid-template-columns: minmax(0, var(--film-max)) 402px; justify-content: center; align-items: start; gap: 24px; width: 100%; padding: 24px 24px 96px; }
 .main { min-width: 0; }
 .rail { min-width: 0; }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
+import { selectProfile } from './creator-account.mjs';
 import { createCreatorBrowser, creatorPage, creatorPartition, creatorRequest } from './creator-browser.mjs';
 
 const upload = 'https://member.bilibili.com/platform/upload/video/frame';
@@ -584,4 +585,113 @@ test('creator: background preparation leaves Studio focused until the original e
   assert.deepEqual(page.history, [upload]);
   b.close();
   assert.equal(b.address(), null);
+});
+
+test('creator: profile selection button is bound to one action on the native strip', async () => {
+  const { create } = fixture();
+  const b = create('personal');
+  const page = await b.open(home);
+  let choices = 0, finished = 0;
+  const show = () => b.toolbar({ text: 'Confirm your profile', action: 'Finish adding', onAction: () => { finished++; },
+    pick: 'Pick photo', onPick: () => { choices++; } });
+  show();
+  const choice = () => strip(b).script.match(/https:\/\/openfilm\.invalid\/pick\/[a-f0-9-]+/)[0];
+  const stale = choice();
+  show();
+  const current = choice();
+  assert.ok(prevented(strip(b), 'will-navigate', stale));
+  assert.ok(prevented(page, 'will-navigate', current));
+  await Promise.resolve();
+  assert.equal(choices, 0);
+  assert.ok(prevented(strip(b), 'will-navigate', current));
+  assert.ok(prevented(strip(b), 'will-navigate', current));
+  await Promise.resolve();
+  assert.equal(choices, 1);
+  assert.equal(finished, 0);
+  b.close();
+});
+
+test('creator: selection returns only a bounded local thumbnail and name, tolerates a failed capture', async () => {
+  const site = { homeUrl: home, login: () => false };
+  const rect = { x: 12, y: 5, width: 56, height: 56 };
+  const badge = { name: '  南山  ', rect, subject: 'untrusted', avatar: 'https://example.org/image.jpg' };
+  const page = {
+    isDestroyed: () => false, getURL: () => home, getZoomFactor: () => 1,
+    async executeJavaScriptInIsolatedWorld(world, [{ code }]) {
+      assert.ok(world > 999);
+      assert.match(code, /\(24,33\)$/);
+      return badge;
+    },
+    async capturePage(area) {
+      assert.deepEqual(area, rect);
+      return { isEmpty: () => false, resize(size) {
+        assert.deepEqual(size, { width: 64, height: 64 });
+        return { toPNG: () => Buffer.from('thumb') };
+      } };
+    },
+  };
+  const pick = () => selectProfile(site, page, 24, 33, () => true);
+  assert.deepEqual(await pick(), { name: '南山', avatar: 'data:image/png;base64,dGh1bWI=' });
+  page.capturePage = async () => { throw new Error('capture failed'); };
+  assert.deepEqual(await pick(), { name: '南山' });
+  page.capturePage = async () => { page.getURL = () => login; };
+  assert.equal(await pick(), undefined);
+});
+
+test('creator: selection refuses sensitive contexts, stale picks, untrusted URLs and oversized crops', async () => {
+  const site = { homeUrl: home, login: url => url === login };
+  let reads = 0, captures = 0;
+  const page = {
+    isDestroyed: () => false, getURL: () => home, getZoomFactor: () => 1,
+    async executeJavaScriptInIsolatedWorld() {
+      reads++;
+      return { name: 'a\u202eb', avatar: 'https://example.org', rect: { x: 0, y: 0, width: 200, height: 200 } };
+    },
+    async capturePage() { captures++; },
+  };
+  const pick = () => selectProfile(site, page, 20, 30, () => true);
+  await selectProfile(site, page, 'alert(1)', 30, () => true);
+  await selectProfile(site, page, 20, 30, () => false);
+  for (const url of [login, 'invalid', douyin, home + '/oauth', home + '?token=hidden', home + '#/verify']) {
+    page.getURL = () => url;
+    assert.equal(await pick(), undefined);
+  }
+  assert.equal(reads, 0);
+  page.getURL = () => home;
+  assert.equal(await pick(), undefined);
+  assert.equal(reads, 1);
+  assert.equal(captures, 0);
+});
+
+test('creator: self-space navigation belongs only to the active Bilibili setup window', async () => {
+  const { create } = fixture();
+  const root = 'https://space.bilibili.com/';
+  const b = create('profile');
+  const page = await b.open(home);
+  page.id = 17;
+  const blocked = (url, webContentsId = page.id) => {
+    let result;
+    page.prefs.session.before({ resourceType: 'mainFrame', url, webContentsId }, response => { result = response.cancel; });
+    return result;
+  };
+  assert.ok(blocked(root));
+  assert.ok(prevented(page, 'will-navigate', root));
+  await assert.rejects(b.open(root));
+  await b.openOwnSpace();
+  assert.equal(page.getURL(), root);
+  assert.equal(blocked(root + '123'), false);
+  assert.equal(prevented(page, 'will-redirect', root + '123', false, true), false);
+  assert.ok(blocked(root + '123', 19));
+  for (const url of [root + '123/favlist', root + '123?token=x', root + '0', 'https://space.bilibili.com.evil.test/123', 'http://space.bilibili.com/123']) {
+    assert.ok(blocked(url), url);
+    assert.ok(prevented(page, 'will-navigate', url), url);
+  }
+  await b.open(upload);
+  assert.ok(blocked(root));
+  await assert.rejects(b.openOwnSpace());
+  b.close();
+  const other = create('profile', 'douyin');
+  await other.open(douyin + 'creator-micro/home');
+  await assert.rejects(other.openOwnSpace());
+  other.close();
 });

@@ -21,7 +21,10 @@ export const filmSrcIsStill: (src: string) => boolean = isStill;
  * project: taken from the library, with something the person kept and put in again (`saved/<its place>/saved/openfilm/…`),
  * or named by a compound clip's film from its own folder (`../../saved/openfilm/…`). Null: nothing of the library's.
  */
-export const filmLibraryPath = (src: string | undefined): string | null => /(?:^|\/)(saved\/openfilm\/.+)$/.exec(src?.split('#')[0] ?? '')?.[1] ?? null;
+export const filmLibraryPath = (src: string | undefined): string | null => {
+  const path = src?.split('#')[0] ?? '', at = `/${path}`.indexOf('/saved/openfilm/');
+  return at < 0 || path.length === at + 'saved/openfilm/'.length ? null : path.slice(at);
+};
 /**
  * A thing of OpenFilm's library (a sticker, a text, an effect): a page with no source of its own to trim into. As a
  * still's, its left edge changes its length (its way in stays at its start).

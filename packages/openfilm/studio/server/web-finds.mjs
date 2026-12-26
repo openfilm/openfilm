@@ -9,12 +9,12 @@
  *   GET  /api/saved/web/picture   ?at=&page=   a picture of a page, for a site that shows its pictures only on its own pages
  *   POST /api/saved/web/take      { kind, url, or?, name, page, site?, by?, length?, into }  →  { path }
  *   PUT  /api/saved/web/take      the same in the address, the picture itself sent; `kind=shot`: it was taken of the page
- *   POST /api/saved/web/page      { addresses }  →  { liked, loose, folders, had }: the folders it can go to, and which
+ *   POST /api/saved/web/page      { addresses }  →  { library, folders, had }: where it goes and the folders it can go to, and which
  *                                 of these are in the library already, for one that shows the page itself
  */
 import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import { basename, extname, join } from 'node:path';
+import { basename, extname, posix } from 'node:path';
 import { findsOf, plainAddress, videoAddress } from '../../src/page-finds.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { FIRST_FOLDERS } from '../../src/i18n/page-keep.mjs';
@@ -215,12 +215,12 @@ export async function takeFromWeb(lib, into, { kind, url, or, name, page, site =
     const body = Readable.fromWeb(/** @type {any} */ (res.body));
     /* cut before anything reads it: the import fails with it then, and not all of Studio */
     body.on('error', () => {});
-    landed = await importLibraryFile(lib, join(into, extname(called) ? called : `${called}${extname(is.name)}`), body);
+    landed = await importLibraryFile(lib, posix.join(into, extname(called) ? called : `${called}${extname(is.name)}`), body);
   } else {
     const got = bytes ? { bytes, end: endOf(bytes), at: url } : await pictureAt({ url, ...(or ? { or } : {}), ...(page ? { page } : {}) }, signal);
     if (!got.end) throw new HttpError(502, 'it is not a picture.');
     file = got.at;
-    landed = await importLibraryFile(lib, join(into, `${called}${got.end}`), Readable.from([got.bytes]));
+    landed = await importLibraryFile(lib, posix.join(into, `${called}${got.end}`), Readable.from([got.bytes]));
   }
   const path = libraryPath(landed);
   await markSource(readable(lib, landed), { file: kind === 'shot' ? page ?? url : file, page: page ?? '' }).catch(() => {});
@@ -230,22 +230,20 @@ export async function takeFromWeb(lib, into, { kind, url, or, name, page, site =
 
 /* ── where it can go, and what is there already ── */
 
-/** What is kept to look at and learn from (studio/ui lib/library-kept LIKED). */
-const LIKED = `${LIBRARY}/OpenFilm Inspiration`;
 /** How deep the folders are listed, and how many of them. */
 const DEEPEST = 4, MOST_FOLDERS = 400;
 const sorted = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 /**
- * The folders something of the web can be put in, as the Library shows them: what is kept to look at first (`liked`),
- * what lies in no folder yet (`loose`), then the person's own in their order, each with those in it. One whose disk is
+ * The folders something of the web can be put in, as the Library shows them: the library itself first (`library`),
+ * then the person's own in their order, each with those in it. One whose disk is
  * away is left out. `had`: of these addresses those that are kept already, with where.
- * @param {string} lib @param {string[]} addresses @returns {Promise<{ liked: string, loose: string | null, folders: { path: string, name: string, deep: number }[], had: Record<string, string> }>}
+ * @param {string} lib @param {string[]} addresses @returns {Promise<{ library: string, folders: { path: string, name: string, deep: number }[], had: Record<string, string> }>}
  */
 export async function forPage(lib, addresses) {
   const { folders: all, links, items } = await libraryKnown();
   /** @type {Map<string, string[]>} */
   const inside = new Map();
-  for (const one of all) if (!/\/(?:\.|OpenFilm (?:Inspiration|Brands|Packs)$)/.test(one) && !links[one]?.missing) { const above = one.slice(0, one.lastIndexOf('/')); inside.set(above, [...(inside.get(above) ?? []), one]); }
+  for (const one of all) if (!/\/(?:\.|OpenFilm (?:Brands|Packs)$)/.test(one) && !links[one]?.missing) { const above = one.slice(0, one.lastIndexOf('/')); inside.set(above, [...(inside.get(above) ?? []), one]); }
   const within = (/** @type {string} */ path) => inside.get(path) ?? [];
   const nameOf = (/** @type {string} */ path) => path.slice(path.lastIndexOf('/') + 1);
   const shelf = readShelf() ?? [];
@@ -274,7 +272,7 @@ export async function forPage(lib, addresses) {
   /** @type {Record<string, string>} */
   const had = {};
   for (const { at, path, since } of there.sort((a, b) => Number(b.since ?? 0) - Number(a.since ?? 0))) if (since !== undefined) had[at] ??= path;
-  return { liked: LIKED, loose, folders, had };
+  return { library: loose ?? LIBRARY, folders, had };
 }
 
 /* ── its routes ── */

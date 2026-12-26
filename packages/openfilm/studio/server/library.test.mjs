@@ -152,6 +152,9 @@ test('the voices are the voice-over services\' own, each once, said as `openfilm
   try {
     assert.deepEqual(setLibraryFavorites([voiceKey(voices[0]), 'voice:nobody/none']), [voiceKey(voices[0])]);
     assert.deepEqual(libraryFavorites(), [voiceKey(voices[0])]);
+    /* a connector and a voice of one's own, which no list of the library has */
+    const tools = ['connector:pexels', 'connector:mira/notes', 'own-voice:0f3c-1'];
+    assert.deepEqual(setLibraryFavorites([...tools, 'connector:../x/y', 'own-voice:a b']), tools);
   } finally {
     if (was === undefined) delete process.env.OPENFILM_SHARED_HOME; else process.env.OPENFILM_SHARED_HOME = was;
   }

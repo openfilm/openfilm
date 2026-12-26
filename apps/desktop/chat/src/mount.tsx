@@ -8,8 +8,11 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { app } from './app-bridge';
 import { setLanguage } from './i18n';
+import { parts, type ChatParts } from './lib/parts';
 
-export async function mountChat(root: HTMLElement) {
+/** `given`: what Studio draws in the chat. */
+export async function mountChat(root: HTMLElement, given: ChatParts) {
+  Object.assign(parts, given);
   const hello = await app.hello();
   setLanguage(hello.language);
   app.onLanguage(setLanguage);

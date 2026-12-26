@@ -6,7 +6,7 @@ import { ContextMenu, Popover } from 'openfilm/studio/ui';
 import { usePageInFront, useT } from 'openfilm/studio/react';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
-  basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, openExport,
+  basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, listTimelineExports, openExport,
   revealExport, type ExportJob,
 } from '@openfilm/film/page';
 import { capCutDraftHints } from '../../lib/nle-settings';
@@ -16,19 +16,30 @@ import { destinationAccessKey } from '../../lib/destination-access';
    Closed, the tray is gone until the next export, under whose card the earlier ones are listed (kept by the film
    library, server/export-history.mjs); a project with only earlier exports shows none. It stayed as "Export history"
    (River, 2026-12-12: "I closed the export history, how is it still there", then "closing makes it go").
-   Session storage remembers which current cards were dismissed when the project tab is reopened. */
-const closedByProject = new Map<string, Set<string>>();
+   Session storage remembers which cards were closed when the project tab is reopened: by the export, not the project, as
+   a project's timelines show the same cards, each in its own tray (several kept in the window at once). */
 const CLOSED_KEY = 'openfilm.exportTray.closed';
-function closedOf(projectId: string): Set<string> {
-  const known = closedByProject.get(projectId);
-  if (known) return known;
-  let ids: string[] = [];
-  try { ids = JSON.parse(sessionStorage.getItem(`${CLOSED_KEY}.${projectId}`) ?? '[]'); } catch { /* nothing kept */ }
-  return new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+const CLOSED_MAX = 500;
+let closedJobs: ReadonlySet<string> = readClosed();
+const closedHeard = new Set<() => void>();
+function readClosed(): ReadonlySet<string> {
+  try {
+    const ids: unknown = JSON.parse(sessionStorage.getItem(CLOSED_KEY) ?? '[]');
+    return new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+  } catch { return new Set(); }
 }
-function keepClosed(projectId: string, ids: Set<string>) {
-  closedByProject.set(projectId, ids);
-  try { sessionStorage.setItem(`${CLOSED_KEY}.${projectId}`, JSON.stringify([...ids])); } catch { /* kept for this page only */ }
+function closeCards(ids: readonly string[]) {
+  closedJobs = new Set([...new Set([...closedJobs, ...ids])].slice(-CLOSED_MAX));
+  try { sessionStorage.setItem(CLOSED_KEY, JSON.stringify([...closedJobs])); } catch { /* kept for this page only */ }
+  for (const told of closedHeard) told();
+}
+const subscribeClosed = (told: () => void) => { closedHeard.add(told); return () => { closedHeard.delete(told); }; };
+
+/** The exports as they go out: the one running, those waiting in their turn, then the ended ones, the last first. */
+function inTurn(jobs: readonly ExportJob[]): ExportJob[] {
+  const rank = (job: ExportJob) => (job.status === 'running' ? 0 : job.status === 'waiting' ? 1 : 2);
+  /* the server lists the last asked first */
+  return [...jobs].reverse().sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? b.at - a.at : a.at - b.at));
 }
 
 export interface ExportTrayHandle {
@@ -38,9 +49,11 @@ export interface ExportTrayHandle {
 
 
 /**
+ * The exports of the whole project: those of the timeline shown and of its others (`timelines`), so going to another
+ * timeline while they run still shows how far they have got.
  * `onError`: a finished export that could not be opened or shown (its file moved or deleted since), in a sentence.
  */
-export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void; follows?: readonly string[] }>(function ExportTray({ projectId, onError, follows }, ref) {
+export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void; timelines?: ReadonlyArray<{ id: string; label: string }> }>(function ExportTray({ projectId, onError, timelines }, ref) {
   const t = useT();
   const fileAction = (run: Promise<void>) => {
     void run.catch((error) => onError?.(t(error?.code === 'export-open-failed' ? 'plugin.cut.exportTray.openFailed' : 'plugin.cut.exportTray.fileGone')));
@@ -51,7 +64,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   const id = React.useId();
   const trigger = React.useRef<HTMLButtonElement>(null);
   const panel = React.useCallback((node: HTMLElement | null) => { node?.focus({ preventScroll: true }); }, []);
-  const [dismissed, setDismissed] = React.useState<Set<string>>(() => closedOf(projectId));
+  const dismissed = React.useSyncExternalStore(subscribeClosed, () => closedJobs);
   /* Cancel was pressed: said at once, before the server's word that it is stopping arrives */
   const [cancelAsked, setCancelAsked] = React.useState<Set<string>>(() => new Set());
   const cancelling = (job: ExportJob) => jobIsActive(job) && (job.cancelling || cancelAsked.has(job.id));
@@ -62,7 +75,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     setAgainAsked((s) => new Set(s).add(job.id));
     void exportAgain(job.project || projectId, job.id).then((queued) => {
       merge([queued], true);
-      setDismissed((was) => { const closed = new Set(was).add(job.id); keepClosed(projectId, closed); return closed; });
+      closeCards([job.id]);
     }).catch(() => {
       setAgainAsked((s) => { const next = new Set(s); next.delete(job.id); return next; });
       onError?.(t('plugin.cut.exportTray.againFailed'));
@@ -92,20 +105,20 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
 
   const merge = React.useCallback((incoming: readonly ExportJob[], seed = false) => {
     setJobs((prev) => {
-      /* Queue responses can arrive after live progress for the same job. */
-      const known = new Map(prev.map((j) => [j.id, j]));
-      const next = incoming.map((j) => {
-        const prior = known.get(j.id);
-        return prior && (seed || (!jobIsActive(prior) && jobIsActive(j))) ? prior : j;
-      });
-      const ids = new Set(next.map((j) => j.id));
-      return [...next, ...prev.filter((j) => !ids.has(j.id))];
+      const told = new Map(incoming.map((j) => [j.id, j]));
+      const known = new Set(prev.map((j) => j.id));
+      /* each stays where it is in the list, the new ones before them, as the server lists them */
+      return [...incoming.filter((j) => !known.has(j.id)), ...prev.map((prior) => {
+        const j = told.get(prior.id);
+        /* Queue responses can arrive after live progress for the same job. */
+        return !j || seed || (!jobIsActive(prior) && jobIsActive(j)) ? prior : j;
+      })];
     });
   }, []);
 
   React.useImperativeHandle(ref, () => ({
     push: (queued) => {
-      merge(queued, true);
+      merge([...queued].reverse(), true);
       if (queued.length) setOpen(true);
     },
   }), [merge]);
@@ -114,16 +127,17 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   React.useEffect(() => {
     setJobs([]);
     setOpen(false);
-    setDismissed(closedOf(projectId));
     setCancelAsked(new Set());
     let live = true;
-    void listExports(projectId, true).then((r) => {
+    const add = (r: { exports: ExportJob[] }) => {
       if (!live) return;
       setJobs((prev) => {
         const known = new Set(prev.map((j) => j.id));
         return [...prev, ...r.exports.filter((j) => !known.has(j.id))];
       });
-    }).catch(() => {});
+    };
+    void listExports(projectId, true).then(add).catch(() => {});
+    void listTimelineExports(projectId).then(add).catch(() => {});
     /* the film library tells its pages of each export as it goes (plugins/film/server.mjs) */
     const stop = projectEvents(projectId, (event) => {
       if (event.type !== 'plugin' || event.plugin !== 'film') return;
@@ -133,19 +147,18 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     });
     return () => { live = false; stop(); };
   }, [projectId, merge]);
-  /* the project's other timelines, whose exports were queued from here (Export's timelines): followed too */
-  const followed = (follows ?? []).join('\n');
+  /* the project's other timelines: their exports as they go too, whichever of its pages queued them */
+  const followed = (timelines ?? []).map((x) => x.id).filter((id) => id !== projectId).join('\n');
   React.useEffect(() => {
     if (!followed) return undefined;
     const stops = followed.split('\n').map((id) => projectEvents(id, (event) => {
       if (event.type !== 'plugin' || event.plugin !== 'film') return;
       const said = event.data as { type?: string; job?: ExportJob } | null;
       if (said?.type !== 'export' || !said.job || said.job.project !== id) return;
-      /* only one this tray shows already (queued from here): another page's exports are its own */
-      setJobs((prev) => (prev.some((j) => j.id === said.job!.id) ? prev.map((j) => (j.id === said.job!.id ? said.job! : j)) : prev));
+      merge([said.job]);
     }));
     return () => { for (const stop of stops) stop(); };
-  }, [followed]);
+  }, [followed, merge]);
 
   /* Studio back after it was away: what it says now, and an export it no longer knows (it stopped while that ran, and
      its exports went with it) ended, said so, instead of "preparing" for ever */
@@ -156,11 +169,10 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
       const back = now === 'up' && was !== 'up';
       was = now;
       if (!back) return;
-      void listExports(projectId).then((r) => {
-        const there = new Map(r.exports.map((j) => [j.id, j]));
+      void Promise.all([listExports(projectId), listTimelineExports(projectId)]).then((lists) => {
+        const there = new Map(lists.flatMap((r) => r.exports).map((j) => [j.id, j]));
         setJobs((prev) => prev.map((j) => {
-          /* another timeline's (queued from here) is in that one's list, not this one's */
-          if (!jobIsActive(j) || (j.project && j.project !== projectId)) return j;
+          if (!jobIsActive(j)) return j;
           const known = there.get(j.id);
           if (known) return known;
           return { ...j, status: 'failed', phase: null, etaMs: null, cancelling: false, error: t('plugin.cut.exportTray.studioStopped'), finishedAt: Date.now() };
@@ -169,10 +181,13 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     });
   }, [projectId, t]);
 
-  const visible = jobs.filter((job) => !job.previousSession && !dismissed.has(job.id));
+  const visible = inTurn(jobs.filter((job) => !job.previousSession && !dismissed.has(job.id)));
   if (!visible.length) return null;
-  const historical = jobs.filter((job) => job.previousSession || dismissed.has(job.id));
+  const historical = inTurn(jobs.filter((job) => job.previousSession || dismissed.has(job.id)));
   const active = visible.filter(jobIsActive);
+  /* which timeline a card is of, while the project has several; an export of the project, or of several of them, is none's */
+  const timelineOf = (job: ExportJob) => ((timelines?.length ?? 0) > 1 && job.kind !== 'project' && !job.ask?.timelines
+    ? timelines!.find((x) => x.id === (job.project || projectId))?.label : undefined);
   const stopping = active.filter(cancelling).length;
   const canEdit = active.length > stopping && active.every((job) => job.timelineCaptured);
   const ended = active.length ? null : endedHeadline(visible, t);
@@ -216,7 +231,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
           {!active.length && (
             <button
               type="button"
-              onClick={() => { const closed = new Set(jobs.map((j) => j.id)); keepClosed(projectId, closed); setDismissed(closed); setOpen(false); }}
+              onClick={() => { closeCards(jobs.map((j) => j.id)); setOpen(false); }}
               aria-label={t('plugin.cut.exportTray.close')}
               className="rounded-md p-1 text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
             >
@@ -230,10 +245,12 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
           </p>
         )}
         <ul className="min-h-0 max-h-[320px] overflow-y-auto">
-          {[...visible, ...historical].map((job) => (
-            <li key={job.id} className="border-b border-[var(--border)] px-3.5 py-2.5 last:border-b-0">
+          {[...visible, ...historical].map((job) => { const timeline = timelineOf(job); return (
+            <li key={job.id} data-export-job={job.id} className="border-b border-[var(--border)] px-3.5 py-2.5 last:border-b-0">
               <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--text)]">{job.label || job.kind}</span>
+                <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--text)]" title={timeline}>
+                  {timeline ? <>{timeline}<span className="font-normal text-[var(--text-muted)]"> · {job.label || job.kind}</span></> : job.label || job.kind}
+                </span>
                 {jobIsActive(job) ? (
                   <button
                     type="button"
@@ -291,7 +308,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
               </div>
               <JobLine job={job} cancelling={cancelling(job)} t={t} />
             </li>
-          ))}
+          ); })}
         </ul>
         {more ? <ContextMenu x={more.x} y={more.y} align="end" trigger={{ current: more.trigger }} onClose={(event) => {
           setMore(null);

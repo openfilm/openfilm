@@ -109,3 +109,14 @@ test('a folder made since is one of those they go to; what is put away is though
   const { homes } = await sorted();
   assert.ok(!homes.some(([, files]) => String(files).includes('IMG_02')), JSON.stringify(homes));
 });
+
+test('sort suggestions stay in the selected file space, including an empty one', async () => {
+  const { editFileSpaces } = await import('./file-spaces.mjs');
+  const root = join(home, 'saved');
+  const before = await sorted();
+  assert.ok(before.homes.length && Object.keys(before.names).length);
+  await editFileSpaces(root, { action: 'create', name: 'Fresh' });
+  try { assert.deepEqual(await sorted(), { homes: [], names: {} }); }
+  finally { await editFileSpaces(root, { action: 'switch', id: 'default' }); }
+  assert.deepEqual(await sorted(), before);
+});

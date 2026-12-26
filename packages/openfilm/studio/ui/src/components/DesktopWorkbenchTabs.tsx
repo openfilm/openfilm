@@ -11,7 +11,7 @@ import { menuStep } from '@/lib/menu-position';
 import { workbenchTabsKey } from '@/lib/workbench-start';
 import { canOwnWindow, useAway } from '@/lib/workbench-windows';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
-import type { Plugin } from '@/lib/plugins';
+import { workbenchNow, type Plugin } from '@/lib/plugins';
 import { usePluginWords } from './PluginWords';
 import { PLUGIN_ICONS } from './WorkbenchMark';
 import tabStyles from './ProjectTabs.module.css';
@@ -23,7 +23,7 @@ function readTabs(key: string): string[] | null {
     const raw = localStorage.getItem(key);
     if (raw === null) return null;
     const names: unknown = JSON.parse(raw);
-    return Array.isArray(names) ? [...new Set(names.filter((n): n is string => typeof n === 'string' && n.length > 0))] : null;
+    return Array.isArray(names) ? [...new Set(names.filter((n): n is string => typeof n === 'string' && n.length > 0).map(workbenchNow))] : null;
   } catch { return null; }
 }
 

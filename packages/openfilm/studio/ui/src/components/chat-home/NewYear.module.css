@@ -1,0 +1,59 @@
+/* It stands on the composer's top edge (ChatHome.module.css .stage), at the right, clear of the title and the tabs. */
+.track {
+  --gold: #e2a540; --bark: #6d5349; --wool: #fffaf1; --edge: #b4c5cc; --face: #4a3d42; --glow: 255 138 62;
+  position: absolute; z-index: 1; bottom: 100%; left: 0; right: 0; width: min(var(--col), var(--feed-width)); height: 80px; margin-inline: auto;
+  pointer-events: none; user-select: none;
+}
+[data-tone='dark'] .track { --gold: #f0bd62; --bark: #947b6f; --wool: #fbf4e8; --edge: #8fa1a8; --face: #3b3036; --glow: 255 150 74; }
+.scene { position: absolute; right: 36px; bottom: 0; width: 220px; height: 80px; transform-origin: 100% 100%; pointer-events: auto; }
+.scene svg { display: block; overflow: visible; }
+.scene :is(span, i, b), .branch { position: absolute; }
+.branch { inset: 0; }
+/* it moves about the foot of its trunk */
+.hangs { position: absolute; inset: 0; transform-origin: 190px 100%; }
+
+.lantern { width: 28px; height: 44px; transform-origin: 50% 0; }
+.halo { left: -19px; top: -14px; width: 66px; height: 66px; opacity: .6; background: radial-gradient(closest-side, rgb(var(--glow) / .42), rgb(var(--glow) / .13) 52%, transparent); }
+.lit { inset: 8.6px 1px 14.6px; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 206 120 / .82), rgb(255 160 80 / .36) 62%, transparent); }
+.lantern > b { inset: 8.4px 0 auto; height: 21.2px; color: #fff6de; text-align: center; font-size: 15px; font-weight: 700; line-height: 21.2px; text-shadow: 0 0 2px rgb(150 24 12 / .75); }
+.scene .reel { position: absolute; left: 5.5px; top: 10.5px; width: 17px; height: 17px; filter: drop-shadow(0 0 1px rgb(150 24 12 / .7)); }
+
+/* their feet are in the snow */
+.sheep { left: 139px; bottom: 3.5px; width: 47px; height: 40px; }
+.lamb { left: 82px; bottom: 3.5px; width: 30px; height: 25.5px; }
+.hop { inset: 0; transform-origin: 50% 96%; }
+/* two eyes in one box, shut together */
+.eyes { left: 17.4%; top: 42.6%; width: 16.2%; height: 7%; background: radial-gradient(circle closest-side, #fff 88%, transparent) 0 50% / 38% 100% no-repeat, radial-gradient(circle closest-side, #fff 88%, transparent) 100% 50% / 38% 100% no-repeat; }
+.scarf { left: 17px; top: 26px; width: 5.4px; height: 11px; border-radius: 1.5px 1.5px 2px 2px; background: linear-gradient(transparent 62%, #ffd88c 62% 76%, transparent 76%) #dc3c2b; transform: rotate(9deg); transform-origin: 50% 0; }
+.stick { left: -6.4px; top: 7px; width: 13px; height: 1.1px; background: var(--bark); transform: rotate(38deg); }
+/* a small live light, no more */
+.spark { left: -12px; top: -3px; width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle, #fff6d8 0 9%, rgb(255 190 84 / .85) 20%, rgb(255 160 64 / .28) 48%, transparent 70%); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .lantern { animation: sway 4.4s ease-in-out calc(var(--n) * -1.7s) infinite alternate; }
+  .halo { transition: opacity .6s; }
+  .track[data-rolling] .halo { opacity: 1; }
+  .reel { animation: turn 5s linear infinite paused; }
+  .track[data-rolling] .reel, .scene:hover .reel { animation-play-state: running; }
+  .eyes { animation: blink 5.6s linear infinite; } .lamb .eyes { animation-delay: -2.4s; }
+  .scarf { animation: flutter 2.6s ease-in-out infinite alternate; }
+  .spark { animation: sparkle .55s ease-in-out infinite alternate; }
+  /* the sheep hops in, then one lantern after another is lit */
+  .track[data-arriving] .sheep { animation: come 1.5s linear both; }
+  .track[data-arriving] .sheep .hop { animation: hop .5s ease-in-out 3; }
+  .track[data-arriving] .lit { animation: light .5s ease-out calc(1.5s + var(--n) * .32s) backwards; }
+  .track[data-arriving] .halo { animation: light .7s ease-out calc(1.5s + var(--n) * .32s) backwards; }
+  .track[data-paused] * { animation-play-state: paused !important; }
+}
+@keyframes sway { from { transform: rotate(-3.4deg); } to { transform: rotate(3.4deg); } }
+@keyframes turn { to { transform: rotate(1turn); } }
+@keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(.1); } }
+@keyframes flutter { from { transform: rotate(3deg); } to { transform: rotate(17deg); } }
+@keyframes sparkle { from { opacity: .7; transform: scale(.8); } to { opacity: 1; transform: scale(1.12); } }
+@keyframes come { from { opacity: 0; transform: translate3d(66px, 0, 0); } 18% { opacity: 1; } }
+@keyframes hop { 50% { transform: translate3d(0, -7px, 0); } }
+@keyframes light { from { opacity: 0; } }
+/* beside the tabs there is less room in a narrower window, and in the narrowest none */
+@container chat-home (max-width: 920px) { .scene { right: 24px; transform: scale(.78); } }
+@container chat-home (max-width: 780px) { .scene { right: 20px; transform: scale(.6); } }
+@container chat-home (max-width: 680px) { .track { display: none; } }

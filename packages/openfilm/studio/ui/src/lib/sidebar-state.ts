@@ -90,11 +90,52 @@ export function useCollapsedSidebarSections(): [readonly SidebarSection[], (sect
   return [collapsed, set];
 }
 
-/** A project resumes its conversation. An open tab may hold an unsent draft absent from the list.
+/**
+ * The conversations under each project as a page last read them. Every project's page draws its own sidebar and starts
+ * with nothing read: it starts from these, so going to another project never shows the tree empty and filling up again.
+ * Read anew at once, as anything may have changed since.
+ */
+const CHATS_KEY = 'openfilm.sidebar.chats';
+/** at most this many projects' lists are kept, those read last */
+const CHATS_LIMIT = 200;
+type Lists = Record<string, HostConversationList>;
+
+export function parseChats(raw: string | null): Lists {
+  try {
+    const kept: unknown = raw ? JSON.parse(raw) : null;
+    if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return {};
+    return Object.fromEntries(Object.entries(kept as Record<string, HostConversationList | null>).flatMap(([id, list]) =>
+      Array.isArray(list?.sessions) && list.sessions.every(session => typeof session?.id === 'string' && typeof session.title === 'string')
+        ? [[id, { current: typeof list.current === 'string' ? list.current : null, sessions: list.sessions }]] : []));
+  } catch {
+    return {};
+  }
+}
+
+/** `kept` with what was read now: a list replaces its project's, null (it could not be read) leaves it as it was. */
+export function withChats(kept: Lists, read: Record<string, HostConversationList | null>): Lists {
+  const next = { ...kept };
+  for (const [id, list] of Object.entries(read)) {
+    if (!list) continue;
+    delete next[id];
+    next[id] = { current: list.current, sessions: list.sessions };
+  }
+  return Object.fromEntries(Object.entries(next).slice(-CHATS_LIMIT));
+}
+
+export const keptChats = (): Lists => {
+  try { return parseChats(localStorage.getItem(CHATS_KEY)); } catch { return {}; }
+};
+export const keepChats = (read: Record<string, HostConversationList | null>): void => {
+  try { localStorage.setItem(CHATS_KEY, JSON.stringify(withChats(keptChats(), read))); } catch { /* read again, then */ }
+};
+
+/** A project resumes its conversation. A new one with something being written in it (`writing`), or shown in an open tab,
+ * is resumed too, though it is on no list yet.
  * The host puts pinned conversations first, so use the date when the last conversation is gone. */
-export function recentSession({ current, sessions }: HostConversationList, open: boolean): string | null {
+export function recentSession({ current, sessions, writing }: HostConversationList, open: boolean): string | null {
   const last = sessions.find(session => session.id === current);
-  if (current && (last ? !last.archived : open)) return current;
+  if (current && (last ? !last.archived : open || writing)) return current;
   let latest: (typeof sessions)[number] | undefined;
   for (const session of sessions) {
     if (!session.archived && (!latest || (session.updatedAt ?? '') > (latest.updatedAt ?? ''))) latest = session;

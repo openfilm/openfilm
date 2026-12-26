@@ -78,7 +78,16 @@
     "noShots": "影片里还没有画面。",
     "shot": "镜头 {n}",
     "shotsNote": "影片每个镜头的一帧，点一下用它；要精确到某一帧，用画面下面的选帧条。",
-    "working": "处理中…"
+    "working": "处理中…",
+    "title": "封面",
+    "tileTip": "打开封面设计",
+    "tileNewTip": "做封面",
+    "menuOpen": "打开封面设计",
+    "menuExport": "导出封面图片",
+    "remove": "移除封面",
+    "removed": "已移除封面",
+    "exported": "已导出 {n} 张封面",
+    "failed": "封面没做成：{error}"
   },
   "exportTray": {
     "cancelledAll": "导出已全部取消",
@@ -178,5 +187,9 @@
     "track": "轨道",
     "language": "语言",
     "words": "文字"
+  },
+  "source": {
+    "cannotPreview": "此文件无法在这里预览。",
+    "transcriptEmpty": "没有读到台词。"
   }
 }
