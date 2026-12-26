@@ -388,10 +388,14 @@ const withStyleShown = (value: Film, id: string, style: string): Film => ({
   ...value, tracks: value.tracks.map((tr) => ({ ...tr, clips: tr.clips.map((c) => (c.id === id ? { ...c, style } : c)) })),
 });
 
+/** A style without some of what it says, the rest as it is written. */
+const styleWithout = (style: string | undefined, gone: (name: string, value: string) => boolean): string =>
+  (style ?? '').split(';').filter((said) => { const at = said.indexOf(':'); return at < 0 || !gone(said.slice(0, at).trim(), said.slice(at + 1).trim()); }).join(';').trim();
 /** A quick picture's style without the stretch that laid it over its cover (covers.mjs stillClip), null when nothing is left. */
-const withoutQuickFit = (style: string | undefined): string | null => (style ?? '').replace(/\s*object-fit:\s*fill\s*;?/g, '').trim() || null;
+const withoutQuickFit = (style: string | undefined): string | null => styleWithout(style, (name, value) => name === 'object-fit' && value === 'fill') || null;
+/** Without how a picture fills its box, and what is behind it. */
+const withoutFit = (style: string | undefined): string => styleWithout(style, (name) => name === 'object-fit' || name === 'background' || name === 'background-color');
 
-const FILTER = /\s*filter:\s*[^;]*;?/;
 /** A picture's brightness, contrast, saturation (−100…100) and blur (px), as its CSS has them. */
 function pictureLook(style: string | undefined): PictureLook {
   const f = /filter:\s*([^;]*)/.exec(style ?? '')?.[1] ?? '';
@@ -400,7 +404,7 @@ function pictureLook(style: string | undefined): PictureLook {
   return { brightness: of('brightness'), contrast: of('contrast'), saturation: of('saturate'), blur: blur != null ? Math.round(Number(blur)) : 0 };
 }
 function withPictureLook(style: string | undefined, look: PictureLook): string | null {
-  const rest = (style ?? '').replace(FILTER, '').trim();
+  const rest = styleWithout(style, (name) => name === 'filter');
   const k = (n: number) => Math.round((1 + n / 100) * 100) / 100;
   const parts = [look.brightness ? `brightness(${k(look.brightness)})` : '', look.contrast ? `contrast(${k(look.contrast)})` : '',
     look.saturation ? `saturate(${k(look.saturation)})` : '', look.blur ? `blur(${look.blur}px)` : ''].filter(Boolean);
@@ -828,7 +832,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     if (!had || /^color-/.test(had.src)) return;
     const at = isQuickFrame(had.src) ? frameMoment(had.src) : null;
     const whole = at != null ? (await coversApi.frame(projectId, here, at)).clip : null;
-    const rest = (had.style ?? '').replace(/\s*object-fit:[^;]*;?/g, '').replace(/\s*background(-color)?:[^;]*;?/g, '').trim();
+    const rest = withoutFit(had.style);
     const color = how === 'fit' ? backdrop ?? backdropOf(had.style) : null;
     const style = `object-fit: ${how === 'fit' ? 'contain' : 'cover'};${color ? ` background-color: ${color};` : ''}${rest ? ` ${rest}` : ''}`;
     await edit([
@@ -895,7 +899,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     const c = crop;
     if (!c) return;
     setCrop(null);
-    const style = (c.style ?? '').replace(/\s*object-fit:[^;]*;?/g, '').replace(/\s*background(-color)?:[^;]*;?/g, '').trim() || null;
+    const style = withoutFit(c.style) || null;
     const placed = boxOfCrop(c.rect, stage, c.img);
     const box = { x: Math.round(placed.x), y: Math.round(placed.y), w: Math.round(placed.w), h: Math.round(placed.h) };
     void edit([{ op: 'fields', clip: c.id, fields: { box, style } } as never], 'plugin.cut.covers.stepCrop');

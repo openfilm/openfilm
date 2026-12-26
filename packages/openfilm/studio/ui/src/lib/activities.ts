@@ -37,6 +37,8 @@ export interface Activity {
 /** The words in a language; English is always there. */
 export const inLanguage = (said: Said, language: Language): string => said[language] ?? said[language.split('-')[0]!] ?? said.en ?? '';
 export const activityPicture = (activity: Activity): string => `/api/activities/${encodeURIComponent(activity.id)}/picture`;
+/** A picture that could not be read is not drawn: what is under it stands, and never the browser's broken sign. */
+export const withoutPicture = (event: React.SyntheticEvent<HTMLImageElement>): void => { event.currentTarget.style.visibility = 'hidden'; };
 /** One's page in the Community; `fromHome`: come to from Chat's home, and left for it. */
 export const openActivity = (id: string, fromHome = false): void => openPlugins({ line: `activity:${id}`, ...(fromHome ? { fromHome: { query: '', category: null } } : {}) });
 /** Its films: those with its tag. */

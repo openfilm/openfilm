@@ -33,6 +33,8 @@ test('a video in pieces and one that is a file are played or fetched, their shot
     '/file': page('A file', ' src="/whole.mp4" controls></video></div>'),
     '/none': page('Nothing', ' hidden></video></div>'),
   };
+  /* the films there are, by the address a page has them at */
+  const films = new Map(['whole.mp4', 'pieces.mp4'].map((name) => [`/${name}`, join(scratch, name)]));
   const asked = [];
   const server = createServer(async (req, res) => {
     const at = req.url.split('?')[0];
@@ -42,8 +44,8 @@ test('a video in pieces and one that is a file are played or fetched, their shot
       asked.push(JSON.parse(body));
       const said = await takeApart(asked.at(-1)).catch((error) => ({ error: String(error?.message ?? error) }));
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(said));
-    } else if (/\.mp4$/.test(at)) {
-      const all = await readFile(join(scratch, at)), range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? ''), from = Number(range?.[1] ?? 0), to = Number(range?.[2] || all.length - 1);
+    } else if (films.has(at)) {
+      const all = await readFile(films.get(at)), range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? ''), from = Number(range?.[1] ?? 0), to = Number(range?.[2] || all.length - 1);
       res.writeHead(range ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': to - from + 1, ...(range ? { 'content-range': `bytes ${from}-${to}/${all.length}` } : {}) }).end(all.subarray(from, to + 1));
     } else res.writeHead(pages[at] ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' }).end(pages[at] ?? '');
   });

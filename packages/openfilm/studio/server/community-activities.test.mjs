@@ -1,13 +1,15 @@
 /** The Community's activities as Studio reads them from the index: which are told of, in what order, and their pictures. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { communityActivities, readActivities } from './community-activities.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const at = `https://openfilm.dev/library/community/v1/blobs/${'a'.repeat(64)}`;
+const at = `https://openfilm.dev/library/community/v1/blobs/${createHash('sha256').update(PNG).digest('hex')}`;
 const one = (id, from, until, more = {}, activity = {}) => ({ id, title: { en: id }, from, ...(until ? { until } : {}), ...more, activity });
 
 test('those running are first, then those that ended; one still to come and plain news are left out', () => {
@@ -65,6 +67,23 @@ test('a picture is read here from the Community\'s own files alone, once; what i
   assert.deepEqual(asked, [at]);
   body = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
   assert.equal(await communityActivities({ get, home, news, today: () => '2026-11-12' }).picture('walk'), null);
+});
+
+test('a picture is followed to the host openfilm.dev sends it on to, and taken only with the bytes its address names', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'activities-'));
+  let kept = PNG;
+  /* as openfilm.dev answers for /library/: elsewhere, by a redirect */
+  const server = createServer((req, res) => (req.url?.startsWith('/kept/')
+    ? res.writeHead(200, { 'content-type': 'image/png' }).end(kept) : res.writeHead(302, { location: `/kept${req.url}` }).end()));
+  await new Promise((ready) => server.listen(0, '127.0.0.1', () => ready(undefined)));
+  t.after(async () => { server.close(); await rm(home, { recursive: true, force: true }); });
+  const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+  const get = (url, init) => fetch(String(url).replace('https://openfilm.dev', `http://127.0.0.1:${port}`), init);
+  const read = (image) => communityActivities({ get, home, news: async () => [one('walk', '2026-11-01', null, { image })], today: () => '2026-11-12' }).picture('walk');
+  assert.deepEqual(await read(at), PNG);
+  await assert.rejects(read('https://openfilm.dev/assets/media/cover.png'), 'one not named by its sum is not followed anywhere');
+  kept = Buffer.concat([PNG, Buffer.from('more')]);
+  assert.equal(await read(at), null, 'other bytes than its address names');
 });
 
 test('one written on this computer is seen before it is published, its picture beside it, and an index that cannot be read leaves it', async (t) => {

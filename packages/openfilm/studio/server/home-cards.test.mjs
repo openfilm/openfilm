@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +7,7 @@ import { test } from 'node:test';
 import { homeCards, readHomeCards } from './home-cards.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const BLOB = `https://openfilm.dev/library/community/v1/blobs/${'a'.repeat(64)}`;
+const BLOB = `https://openfilm.dev/library/community/v1/blobs/${createHash('sha256').update(PNG).digest('hex')}`;
 
 test('the rows are read as they are written, and what is no card is left out', () => {
   const read = readHomeCards({

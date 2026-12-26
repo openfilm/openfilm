@@ -3,7 +3,7 @@ import * as React from 'react';
 import { BookOpen, Clapperboard, CopyPlus, Heart, Search, Trophy, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { homeFirst, type Featured } from '@/lib/community-featured';
-import { activityPicture, entered, inLanguage, openActivity, useActivities, useActivityDays } from '@/lib/activities';
+import { activityPicture, entered, inLanguage, openActivity, useActivities, useActivityDays, withoutPicture } from '@/lib/activities';
 import { useCommunityIndexEra } from '@/lib/community-live';
 import { matchesMaker } from '@/lib/community-profiles';
 import { exampleEntry, setLiked, useSocial } from '@/lib/community-social';
@@ -243,7 +243,7 @@ function Activities({ videos }: { videos: readonly Idea[] }) {
     return <div key={activity.id} className={styles.tile} data-inspiration-item={'activity:' + activity.id}>
       <button type="button" className={styles.open} data-inspiration-open="" aria-label={title} onClick={() => openActivity(activity.id, true)}>
         <span className={styles.cover}>
-          {activity.picture ? <img src={activityPicture(activity)} alt="" loading="lazy" decoding="async" draggable={false} /> : <Trophy aria-hidden className={styles.missing} size={34} strokeWidth={1.4} />}
+          {activity.picture ? <img src={activityPicture(activity)} alt="" loading="lazy" decoding="async" draggable={false} onError={withoutPicture} /> : <Trophy aria-hidden className={styles.missing} size={34} strokeWidth={1.4} />}
           <span className={styles.stands} data-over={activity.running ? undefined : ''}>{stands}</span>
         </span>
         <span className={styles.caption}><span className={styles.byline}><strong>{title}</strong><span>{[days, inLanguage(activity.reward, language) || (films ? t('activity.count').replace('{n}', String(films)) : '')].filter(Boolean).join(' · ')}</span></span></span>

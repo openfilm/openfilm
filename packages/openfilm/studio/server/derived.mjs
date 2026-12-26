@@ -372,7 +372,7 @@ async function gapOf(root, { abs, key }) {
 }
 
 /** A path as an ffmpeg filter's option takes it: its own signs passed by the option, then by the chain it is in. */
-const inFilter = (/** @type {string} */ path) => path.replaceAll('\\', '/').replace(/[:']/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&');
+const inFilter = (/** @type {string} */ path) => path.replaceAll('\\', '/').replace(/[:'[\],;]/g, (sign) => (sign === ':' ? '\\\\:' : sign === "'" ? "\\\\\\'" : `\\${sign}`));
 
 /**
  * What turns a frame of HDR footage into one for the screen, as ffmpeg filters after the one that sizes it ('' for any

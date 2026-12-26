@@ -8,6 +8,7 @@
  * `activities.json` in OpenFilm's folder on this computer stands before those of the index, written the same way with
  * its pictures beside it: how one looks is seen there before it is published.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { studioHomeDir } from '../../src/locations.mjs';
@@ -105,6 +106,8 @@ export function pictureKind(bytes) {
 /**
  * Reads the pictures the console put up, a few of them kept. Its answer: the bytes of the one at `address`, null when
  * there is none, or none that is right; `folder`: the one it is in, by its name, for one written on this computer.
+ * openfilm.dev sends a file of the Community on to the host it is kept at: it is followed there, and taken only when its
+ * bytes have the sum its address names.
  * @param {typeof fetch} get @returns {(address: string | null | undefined, folder?: string | null) => Promise<Buffer | null>}
  */
 export function consolePictures(get = serviceFetch) {
@@ -116,8 +119,9 @@ export function consolePictures(get = serviceFetch) {
     if (!PICTURES.test(address) || address.includes('..')) return null;
     const had = pictures.get(address);
     if (had) return had;
-    const bytes = checked(await download(get, address, PICTURE_MOST));
-    if (!bytes) return null;
+    const sum = /\/blobs\/([a-f0-9]{64})$/.exec(address)?.[1];
+    const bytes = checked(await download(get, address, PICTURE_MOST, Boolean(sum)));
+    if (!bytes || (sum && createHash('sha256').update(bytes).digest('hex') !== sum)) return null;
     if (pictures.size >= KEPT) pictures.delete(/** @type {string} */ (pictures.keys().next().value));
     pictures.set(address, bytes);
     return bytes;

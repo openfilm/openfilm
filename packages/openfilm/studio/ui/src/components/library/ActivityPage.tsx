@@ -7,7 +7,7 @@
 import * as React from 'react';
 import { ArrowUpRight, Check, Gift, Hash, Loader2, Trophy } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { activityPicture, entered, inLanguage, openJoin, prizeName, useActivities, useActivityDays, useJoined, type Activity } from '@/lib/activities';
+import { activityPicture, entered, inLanguage, openJoin, prizeName, useActivities, useActivityDays, useJoined, withoutPicture, type Activity } from '@/lib/activities';
 import { askEntry } from '@/lib/community-share';
 import { filmEntry, useFilms } from '@/lib/film-pages';
 import { PickList } from '../chat-home/tools/PickList';
@@ -109,7 +109,7 @@ export function ActivityPage({ id }: { id: string }) {
     <div className={styles.page} data-community-scroll="" data-activity-page={id} data-activity-state={activity.state}>
       <div className={styles.column}>
         <header className={styles.head} data-plain={activity.picture ? undefined : ''}>
-          {activity.picture ? <img src={activityPicture(activity)} alt="" draggable={false} /> : null}
+          {activity.picture ? <img src={activityPicture(activity)} alt="" draggable={false} onError={withoutPicture} /> : null}
           <div>
             <p className={styles.when}><b data-running={activity.running || undefined}>{stands}</b>{days}</p>
             <h1>{title}</h1>

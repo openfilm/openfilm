@@ -6,7 +6,7 @@
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { activityPicture, inLanguage, openActivity, type Activity } from '@/lib/activities';
+import { activityPicture, inLanguage, openActivity, withoutPicture, type Activity } from '@/lib/activities';
 import styles from './ActivityDeck.module.css';
 
 const ROTATION_MS = 6000, MOST = 5, ENDED = 3;
@@ -106,7 +106,7 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
           return (
             <span key={position + offset} aria-hidden={offset !== 0} className={styles.slide} data-over={card.running ? undefined : ''}
               style={{ transform: `translateX(${offset * 100}%)` }}>
-              {card.picture ? <img src={activityPicture(card)} alt="" draggable={false} /> : null}
+              {card.picture ? <img src={activityPicture(card)} alt="" draggable={false} onError={withoutPicture} /> : null}
               <span className={styles.tag}>{t(card.running ? 'activity.title' : card.state === 'judging' ? 'activity.judging' : 'activity.over')}</span>
               <span className={styles.copy}><strong>{inLanguage(card.title, language)}</strong>{note ? <span>{note}</span> : null}</span>
             </span>

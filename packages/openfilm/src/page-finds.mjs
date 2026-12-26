@@ -174,14 +174,34 @@ const LEAST = 120;
 /** The most a page's pictures are listed. */
 const MOST_PICTURES = 400;
 
+/** Each address a `srcset` names, with the size said behind it ('' for none), read once from its start to its end: an
+ * address may have commas in it, and ends at the space before its size, or at a comma with a space behind it. @param {string} set */
+function* sourcesOf(set) {
+  let at = '';
+  for (const word of set.split(/\s+/)) {
+    let from = 0, to = word.length;
+    if (at) {
+      const comma = word.indexOf(',');
+      yield { at, size: comma < 0 ? word : word.slice(0, comma) };
+      at = '';
+      from = comma < 0 ? to : comma;
+    }
+    while (from < to && word[from] === ',') from += 1;
+    while (to > from && word[to - 1] === ',') to -= 1;
+    if (from === to) continue;
+    if (to < word.length) yield { at: word.slice(from, to), size: '' };
+    else at = word.slice(from);
+  }
+  if (at) yield { at, size: '' };
+}
+
 /** The largest of those a `srcset` names. @param {string | undefined} set @returns {{ at: string, w?: number } | undefined} */
 export function largestOf(set) {
   /** @type {{ at: string, w?: number, times: number } | undefined} */
   let best;
-  /* an address may have commas in it: each ends at the space before its size, or at a comma with a space behind it */
-  for (const found of (set ?? '').matchAll(/([^\s,][^\s]*[^\s,])(?:\s+([\d.]+)([wx]))?\s*(?:,|$)/g)) {
-    const size = Number(found[2]) || 0;
-    const one = { at: found[1], ...(found[3] === 'w' ? { w: size } : {}), times: found[3] === 'w' ? size : size || 1 };
+  for (const { at, size: said } of sourcesOf(set ?? '')) {
+    const unit = /^[\d.]+[wx]$/.test(said) ? said.at(-1) : '', size = unit ? Number(said.slice(0, -1)) || 0 : 0;
+    const one = { at, ...(unit === 'w' ? { w: size } : {}), times: unit === 'w' ? size : size || 1 };
     if (!best || one.times > best.times) best = one;
   }
   return best && { at: best.at, ...(best.w ? { w: best.w } : {}) };
@@ -283,16 +303,18 @@ export function titleOf(title, site, host) {
   const name = plain(site);
   const address = plain(host);
   for (let i = 0; i < 3; i += 1) {
-    const cut = /^(.+?)(?:\s*[|｜_]\s*|\s+[-–—·•/]\s+)([^|｜_]{1,40})$/.exec(line);
-    /* the last mark there is parts them */
-    const at = cut ? Math.max(...['|', '｜', '_', ' - ', ' – ', ' — ', ' · ', ' • ', ' / '].map((mark) => line.lastIndexOf(mark))) : -1;
-    if (at <= 0) break;
+    /* the last mark there is parts them, when what is behind it is short enough for a name */
+    const at = Math.max(...['|', '｜', '_', ' - ', ' – ', ' — ', ' · ', ' • ', ' / '].map((mark) => line.lastIndexOf(mark)));
+    const behind = line.slice(at + (line[at] === ' ' ? 3 : 1)).trim();
+    if (at <= 0 || !behind || behind.length > 40) break;
     const tail = line.slice(at).replace(/^[\s|｜_–—·•/-]+/, '').trim();
     const said = plain(tail);
     if (!said || !(said === name || (said.length > 2 && address.includes(said)) || SITE_NAMES.some(([of, is]) => of.test(host) && is.test(tail)))) break;
     line = line.slice(0, at).trim();
   }
-  const untagged = line.replace(/(?:\s*#[^\s#]+)+\s*$/, '').trim();
+  /* the tags at its end, one after the other */
+  let untagged = line;
+  for (let at = untagged.lastIndexOf('#'); at >= 0 && /^#\S+$/.test(untagged.slice(at)); at = untagged.lastIndexOf('#')) untagged = untagged.slice(0, at).trimEnd();
   return (untagged || line).slice(0, 160);
 }
 

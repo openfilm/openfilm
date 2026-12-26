@@ -1372,7 +1372,7 @@ export function flipOf(style) {
 export function stageFill(value) {
   const v = (value ?? '').trim();
   if (!v || v === 'none') return null;
-  const blur = /^blur(?:\s+(\d*\.?\d+))?$/i.exec(v);
+  const blur = /^blur(?:\s+(\d+(?:\.\d+)?|\.\d+))?$/i.exec(v);
   return blur ? { blur: Math.min(100, blur[1] == null ? 50 : Number(blur[1])) } : { color: v };
 }
 
