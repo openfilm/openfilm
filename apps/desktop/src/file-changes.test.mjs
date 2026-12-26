@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { changes, snapshot, turnBefore } from './file-changes.mjs';
@@ -15,6 +15,36 @@ test('nothing written: no changes', async () => {
     const before = await snapshot(dir);
     assert.deepEqual(await changes(dir, before), { files: [], cut: false });
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an incomplete snapshot on either side cannot certify an unchanged project', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, async () => {
+  const dir = project();
+  const shots = join(dir, 'shots');
+  const file = join(shots, 'cut.html');
+  mkdirSync(shots);
+  try {
+    // An empty directory keeps the file list identical even when just one scan fails.
+    const readable = await snapshot(dir);
+    chmodSync(shots, 0o300);
+    const blocked = await snapshot(dir);
+    const after = await changes(dir, readable);
+    chmodSync(shots, 0o700);
+    const before = await changes(dir, blocked);
+    const unknown = await changes(dir, { files: readable.files });
+    writeFileSync(file, 'original');
+    chmodSync(shots, 0o400); // can list names but not stat their files
+    const noStat = await snapshot(dir);
+    chmodSync(shots, 0o700);
+    chmodSync(file, 0o200); // can stat the file but not read its text
+    const noText = await snapshot(dir);
+    assert.deepEqual({ before: before.cut, after: after.cut, unknown: unknown.cut, stat: noStat.cut, text: noText.cut },
+      { before: true, after: true, unknown: true, stat: true, text: true });
+  } finally {
+    chmodSync(shots, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a text file added, changed and removed: each with its lines, in path order', async () => {

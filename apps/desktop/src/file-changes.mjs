@@ -69,7 +69,7 @@ export async function snapshot(root, { hold = null, kept: withKept = false } = {
   let cut = false;
   const walk = async (dir, depth) => {
     let entries;
-    try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { cut = true; return; }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (files.size >= FILES_MAX) { cut = true; return; }
@@ -82,12 +82,12 @@ export async function snapshot(root, { hold = null, kept: withKept = false } = {
       }
       if (!entry.isFile()) continue;
       let info;
-      try { info = await stat(abs); } catch { continue; }
+      try { info = await stat(abs); } catch { cut = true; continue; }
       /** @type {Seen} */
       const seen = { size: info.size, mtimeMs: info.mtimeMs };
       const path = relative(root, abs).split(sep).join('/');
       if (marks.has(path) ? info.size <= MARK_MAX : TEXT.test(entry.name) && info.size <= TEXT_MAX && kept + info.size <= KEEP_MAX) {
-        try { seen.text = await readFile(abs, 'utf8'); kept += info.size; } catch { /* gone meanwhile */ }
+        try { seen.text = await readFile(abs, 'utf8'); kept += info.size; } catch { cut = true; }
       }
       if (hold && seen.text == null) {
         const to = join(hold, ...path.split('/'));
@@ -152,8 +152,8 @@ function clip(hunks, max) {
 }
 
 /**
- * What changed between a snapshot and the folder now: the files added, removed and changed, in path order (an
- * empty list: nothing changed). `cut`: the folder was too large to read whole.
+ * Files added, removed and changed, in path order. An empty list means no changes only when both scans
+ * were complete. A read failure or a scan limit sets `cut`.
  *
  * @param {string} root
  * @param {Snapshot} before
@@ -187,7 +187,7 @@ export async function changes(root, before) {
     lines -= kept.reduce((n, hunk) => n + hunk.lines.length, 0);
     out.push({ path, change, added, removed, hunks: kept, ...(dropped ? { cut: true } : {}) });
   }
-  return { files: out, cut: before.cut || after.cut };
+  return { files: out, cut: before.cut !== false || after.cut !== false };
 }
 
 /**

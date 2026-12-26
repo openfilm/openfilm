@@ -157,7 +157,7 @@ interface AppBridge {
         made since stand) */
     /** `session`: the conversation the turn is in, so Studio knows whose each write is while several work at once */
     snapshot(project: string, turnId: string, recover?: boolean, session?: string): Promise<unknown>;
-    changes(project: string, turnId: string, by?: { agent?: string; session?: string }): Promise<{ files: FileChange[]; cut: boolean; undoable?: boolean } | null>;
+    changes(project: string, turnId: string, by?: { agent?: string; session?: string }): Promise<{ files: FileChange[]; cut: boolean; projectUnchanged?: boolean; undoable?: boolean } | null>;
     undo?(project: string, turnId: string): Promise<{ ok: true; restored: number; missed: string[]; kept: string[]; shared?: string[]; used?: string[] } | { ok: false; code: 'gone' | 'failed'; error?: string }>;
   };
   /** what an agent's command asks before it spends (a video clip), and what it tells the person (a provider with no

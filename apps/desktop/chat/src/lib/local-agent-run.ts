@@ -707,7 +707,7 @@ function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind:
 
 /** Recovered turns (see recoverLocalAgentTurns) wait on the shell's `done` for their key. */
 const doneWaiters = new Map<string, (result: { ok: true; stopReason: string } | LocalAgentFailure) => void>();
-/** what to do when a turn's first event comes: the agent has the message (runLocalAgentTurn's `onStarted`) */
+/** What to do when the agent first responds or works (runLocalAgentTurn's `onStarted`). */
 const startedHooks = new Map<LocalAgentTurn, () => void>();
 const started = (turn: LocalAgentTurn) => { const hook = startedHooks.get(turn); startedHooks.delete(turn); hook?.(); };
 
@@ -772,7 +772,8 @@ function listen(): void {
       if (event.kind === 'permission' || event.kind === 'question') void denyUnlessHeld(event);
       return;
     }
-    started(turn);
+    /* Match agents.mjs SPOKE for updates. Session metadata alone does not mean the prompt was accepted. */
+    if (event.kind !== 'update' || opensUnprompted(event.update) || event.update.sessionUpdate === 'tool_call_update') started(turn);
     dispatch(turn, event as Record<string, unknown> & { kind: string });
   });
 }
@@ -822,6 +823,7 @@ export async function runLocalAgentTurn({
   projectId,
   conversation,
   resume = null,
+  retryHandoff,
   renewForSources = false,
   localSources,
   agent,
@@ -842,6 +844,8 @@ export async function runLocalAgentTurn({
   conversation: string;
   /** the agent's own id of this conversation, from a turn before (ProjectSessionItem.agentSessions) */
   resume?: string | null;
+  /** A first text handoff rejected without progress. Only replay if the original session is gone. */
+  retryHandoff?: string;
   /** Refresh legacy Codex instructions, carrying recent history into the replacement session. */
   renewForSources?: boolean;
   localSources?: string;
@@ -858,7 +862,7 @@ export async function runLocalAgentTurn({
   options?: Record<string, unknown>;
   onSessionInfo?: (info: LocalAgentSessionInfo) => void;
   onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
-  /** Called once the agent has the message: its first event of the turn, or the turn's end without one. */
+  /** Called on the agent's first work or interaction, or a successful end without one. */
   onStarted?: () => void;
   onDispatch?: () => void;
 }): Promise<{ stopReason: string; lastTurnId: string }> {
@@ -881,6 +885,10 @@ export async function runLocalAgentTurn({
     sessions.set(sessionKey, session);
     /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
     if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
+      if (meta?.recovery && !meta.handoff && retryHandoff) {
+        text = retryHandoff;
+        meta = { ...meta, handoff: true };
+      }
       if (meta?.recovery && !meta.handoff) {
         sessions.delete(sessionKey);
         await bridge.close(started.key).catch(() => {});
