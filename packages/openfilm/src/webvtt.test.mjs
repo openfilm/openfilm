@@ -69,3 +69,13 @@ test('a cue sits at its position, no wider than fits about it, as WebVTT lays it
   /* no position of WebVTT's: as without one */
   for (const position of ['120%', '-5%', '20', '10%,start']) assert.deepEqual(box(`position:${position} size:80% align:start`), [0, 80], position);
 });
+
+test('ignore an invalid position as a whole without collapsing the cue or erasing a valid position', () => {
+  const layout = (settings) => cueLayout(readVtt(`WEBVTT\n\n00:00.000 --> 00:01.000 ${settings}\nHello\n`).cues[0].settings);
+  for (const bad of ['%', '1e1%', '0x10%', '+5%', '.5%', '5.%', '20%,center,foo', '20%,', '20%,line-left,', '101%']) {
+    assert.deepEqual(layout(`position:${bad}`), layout(''), bad);
+    assert.deepEqual(layout(`position:20%,line-left position:${bad}`), layout('position:20%,line-left'), bad);
+  }
+  assert.deepEqual(layout('position:20% position:002.50%,line-right'), { mode: 'auto', left: 0, width: 2.5, align: 'center' });
+  assert.deepEqual(layout('position:0%'), { mode: 'auto', left: 0, width: 0, align: 'center' });
+});

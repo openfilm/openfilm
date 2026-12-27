@@ -95,11 +95,22 @@ export function writeVtt(vtt) {
 
 /** A cue's settings as name → value (`line:40% align:center` → { line: '40%', align: 'center' }). */
 export function cueSettings(/** @type {string} */ settings) {
+  return settingsOf(settings, false);
+}
+
+function settingsOf(/** @type {string} */ settings, /** @type {boolean} */ layout) {
   /** @type {Record<string, string>} */
   const out = {};
   for (const part of settings.split(/[ \t]+/)) {
     const k = part.indexOf(':');
-    if (k > 0) out[part.slice(0, k)] = part.slice(k + 1);
+    if (k <= 0) continue;
+    const name = part.slice(0, k), value = part.slice(k + 1);
+    /* Keep raw settings for editing. In layout a malformed position is ignored, even after a valid one. */
+    if (layout && name === 'position') {
+      const position = /^(\d+(?:\.\d+)?)%(?:,(?:line-left|center|line-right))?$/.exec(value);
+      if (!position || Number(position[1]) > 100) continue;
+    }
+    out[name] = value;
   }
   return out;
 }
@@ -383,14 +394,11 @@ const pct = (/** @type {string | undefined} */ v) => { const n = Number(String(v
  * @returns {{ mode: 'auto' | 'region' | 'placed', region?: string, left: number, width: number, align: string, top?: number, bottom?: number, shift?: number }}
  */
 export function cueLayout(settings, regions = new Set()) {
-  const s = cueSettings(settings);
+  const s = settingsOf(settings, true);
   const align = ['start', 'center', 'end', 'left', 'right'].includes(s.align) ? s.align : 'center';
   const [posValue, posAlignGiven] = (s.position ?? '').split(',');
-  const given = pct(posValue);
-  /* a position WebVTT has no meaning for (past the frame, or an old draft's `10%,start`) is none, as browsers read it */
-  const placed = given != null && given >= 0 && given <= 100 && (posAlignGiven == null || ['line-left', 'center', 'line-right'].includes(posAlignGiven));
-  const pos = placed ? given : align === 'left' || align === 'start' ? 0 : align === 'right' || align === 'end' ? 100 : 50;
-  const posAlign = (placed ? posAlignGiven : null) ?? (align === 'left' || align === 'start' ? 'line-left' : align === 'right' || align === 'end' ? 'line-right' : 'center');
+  const pos = pct(posValue) ?? (align === 'left' || align === 'start' ? 0 : align === 'right' || align === 'end' ? 100 : 50);
+  const posAlign = posAlignGiven ?? (align === 'left' || align === 'start' ? 'line-left' : align === 'right' || align === 'end' ? 'line-right' : 'center');
   /* as wide as it can be about its position and stay on the frame: without a `size` too, or a position would say nothing */
   const most = posAlign === 'line-left' ? 100 - pos : posAlign === 'line-right' ? pos : 2 * Math.min(pos, 100 - pos);
   const width = Math.min(most, Math.max(0, pct(s.size) ?? 100));
