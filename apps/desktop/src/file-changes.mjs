@@ -39,6 +39,8 @@ const TURN_LINES_MAX = 2000;
 const DIFF_MS = 1500;
 /** how large a file a plugin opens (the film, a board) is kept whole to put back */
 const MARK_MAX = 32 * 1024 * 1024;
+/** Replay is optional. Do not delay even the first send to stream a whole video project. */
+const HANDOFF_BYTES = 32 * 1024 * 1024;
 
 /** Where a turn's links to the files as it began are kept (`hold`): null for an id that names no folder. Studio reads
     them there by the same name (history-turns.mjs turnHold). */
@@ -51,7 +53,7 @@ export const dropHold = (/** @type {string | null} */ hold) => (hold ? rm(hold, 
 
 /**
  * @typedef {{ size: number, mtimeMs: number, text?: string, held?: true }} Seen
- * @typedef {{ files: Map<string, Seen>, cut: boolean, kept?: true }} Snapshot
+ * @typedef {{ files: Map<string, Seen>, cut: boolean, kept?: true, unreadable?: Set<string> }} Snapshot
  * @typedef {{ oldStart: number, oldLines: number, newStart: number, newLines: number, lines: string[] }} Hunk
  * @typedef {{ path: string, change: 'added' | 'removed' | 'changed', added?: number, removed?: number,
  *   hunks?: Hunk[], cut?: boolean }} FileChange
@@ -60,21 +62,25 @@ export const dropHold = (/** @type {string | null} */ hold) => (hold ? rm(hold, 
 /**
  * The project's files now: each one's size and time, and a text file's text. With `hold`, each other file is linked
  * there too (`held`), to be put back if it goes. `kept`: what plugins keep of the project in Studio's folder too.
- * @param {string} root @param {{ hold?: string | null, kept?: boolean }} [opts]
+ * @param {string} root @param {{ hold?: string | null, kept?: boolean, signal?: AbortSignal }} [opts]
  */
-export async function snapshot(root, { hold = null, kept: withKept = false } = {}) {
+export async function snapshot(root, { hold = null, kept: withKept = false, signal } = {}) {
   /* the files plugins open (their marks: film.html, a board), kept whole */
   const marks = new Set(projectMarks());
   /** @type {Map<string, Seen>} */
   const files = new Map();
+  // A path lost mid-scan is unsafe to replay or undo. Still keep the rest of the turn undoable.
+  const unreadable = new Set();
   let kept = 0;
   let cut = false;
   const walk = async (dir, depth) => {
+    signal?.throwIfAborted();
     let entries;
-    try { entries = await readdir(dir, { withFileTypes: true }); } catch { cut = true; return; }
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { unreadable.add(relative(root, dir).split(sep).join('/')); return; }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (files.size >= FILES_MAX) { cut = true; return; }
+      signal?.throwIfAborted();
+      if (files.size + unreadable.size >= FILES_MAX) { cut = true; return; }
       if (entry.name.startsWith('.') || SKIP.has(entry.name)) continue;
       const abs = join(dir, entry.name);
       if (entry.isDirectory()) {
@@ -83,13 +89,14 @@ export async function snapshot(root, { hold = null, kept: withKept = false } = {
         continue;
       }
       if (!entry.isFile()) continue;
+      const path = relative(root, abs).split(sep).join('/');
       let info;
-      try { info = await stat(abs); } catch { cut = true; continue; }
+      try { info = await stat(abs); } catch { unreadable.add(path); continue; }
       /** @type {Seen} */
       const seen = { size: info.size, mtimeMs: info.mtimeMs };
-      const path = relative(root, abs).split(sep).join('/');
       if (marks.has(path) ? info.size <= MARK_MAX : TEXT.test(entry.name) && info.size <= TEXT_MAX && kept + info.size <= KEEP_MAX) {
-        try { seen.text = await readFile(abs, 'utf8'); kept += info.size; } catch { cut = true; }
+        try { seen.text = await readFile(abs, { encoding: 'utf8', signal }); kept += info.size; }
+        catch { unreadable.add(path); continue; }
       }
       if (hold && seen.text == null) {
         const to = join(hold, ...path.split('/'));
@@ -99,6 +106,7 @@ export async function snapshot(root, { hold = null, kept: withKept = false } = {
     }
   };
   await walk(root, 0);
+  signal?.throwIfAborted();
   /* What plugins keep as their state in Studio's folder (the files they open there: the canvas's boards, projectState)
      is the project's content too: those files alone, never caches, credentials or logs. Text snapshots, so a rewrite in place
      can be undone without a hard link to the same file. A link out of the folder is not followed. */
@@ -119,35 +127,46 @@ export async function snapshot(root, { hold = null, kept: withKept = false } = {
       for (const e of entries) if (e.isFile() && namesPath(pattern, `${folder}/${e.name}`)) paths.push(`${folder}/${e.name}`);
     }
     for (const path of paths) {
+      signal?.throwIfAborted();
       const abs = join(root, ...path.split('/'));
       let info;
       try { info = await lstat(abs); } catch (e) { if (e.code !== 'ENOENT') cut = true; continue; }
       if (!info.isFile()) { cut = true; continue; }
       if (files.size >= FILES_MAX || info.size > MARK_MAX || kept + info.size > KEEP_MAX) { cut = true; continue; }
       try {
-        const text = await readFile(abs, 'utf8');
+        const text = await readFile(abs, { encoding: 'utf8', signal });
         files.set(path, { size: info.size, mtimeMs: info.mtimeMs, text });
         kept += info.size;
       } catch { cut = true; }
     }
   }
-  return { files, cut, ...(withKept ? { kept: true } : {}) };
+  signal?.throwIfAborted();
+  return { files, cut, ...(withKept ? { kept: true } : {}), ...(unreadable.size ? { unreadable } : {}) };
 }
 
-async function readMedia(abs, size, hash) {
-  const stream = createReadStream(abs, { highWaterMark: 256 * 1024, end: size });
+async function readMedia(abs, size, hash, signal) {
+  signal?.throwIfAborted();
+  // Open empty files too. An unreadable path cannot certify replay.
+  const stream = createReadStream(abs, { highWaterMark: 256 * 1024, end: Math.max(0, size - 1), signal });
   for await (const chunk of stream) hash.update(chunk);
   return stream.bytesRead === size;
 }
 
 /** Extra evidence only for replaying a video handoff. A hard link sees in-place writes too, so hash
     the bytes while they are current. Never use this comparison for history, attribution or undo. */
-export async function handoffDigest(root, taken) {
-  if (taken?.cut !== false) return null;
+export async function handoffDigest(root, taken, signal) {
+  if (taken?.cut !== false || taken.unreadable?.size || signal?.aborted) return null;
+  // Check the aggregate before opening the first media file. Never substitute a partial digest.
+  let remaining = HANDOFF_BYTES;
+  for (const { size } of taken.files.values()) {
+    if (!Number.isSafeInteger(size) || size < 0 || size > remaining) return null;
+    remaining -= size;
+  }
   const hash = createHash('sha256');
   const media = new Map();
   try {
     for (const [path, file] of taken.files) {
+      signal?.throwIfAborted();
       hash.update(JSON.stringify([path, file.size, file.text == null ? file.mtimeMs : null]));
       if (file.text != null) {
         if (file.text.includes('\uFFFD')) return null; // decoding may have lost bytes
@@ -158,16 +177,17 @@ export async function handoffDigest(root, taken) {
       const start = await lstat(abs, { bigint: true });
       if (!start.isFile() || start.size !== BigInt(file.size)) return null;
       const prefix = hash.copy();
-      if (!await readMedia(abs, file.size, hash)) return null;
+      if (!await readMedia(abs, file.size, hash, signal)) return null;
       media.set(path, { start, prefix, digest: hash.copy().digest('hex') });
     }
-    // A snapshot link changes ctime without changing bytes. Recheck only affected files once,
-    // then check the whole file set again in case another write happened during those reads.
-    for (let pass = 0; media.size && pass < 2; pass++) {
-      const last = await snapshot(root, { kept: taken.kept });
-      if (last.cut || last.files.size !== taken.files.size) return null;
+    // Recheck text and membership even in projects with no local media. A snapshot link
+    // can change ctime without changing bytes, so allow one bounded reread of affected media.
+    for (let pass = 0; pass < 2; pass++) {
+      const last = await snapshot(root, { kept: taken.kept, signal });
+      if (last.cut || last.unreadable?.size || last.files.size !== taken.files.size) return null;
       let reread = false;
       for (const [path, file] of last.files) {
+        signal?.throwIfAborted();
         const first = taken.files.get(path);
         if (!first || file.text !== first.text) return null;
         const entry = media.get(path);
@@ -178,13 +198,15 @@ export async function handoffDigest(root, taken) {
         if (start.dev !== end.dev || start.ino !== end.ino || start.mode !== end.mode ||
           start.mtimeNs !== end.mtimeNs || start.size !== end.size || file.mtimeMs !== first.mtimeMs) return null;
         if (start.ctimeNs === end.ctimeNs && start.nlink === end.nlink) continue;
-        if (pass || !await readMedia(abs, file.size, entry.prefix) || entry.prefix.digest('hex') !== entry.digest) return null;
+        if (pass || file.size > remaining) return null;
+        remaining -= file.size;
+        if (!await readMedia(abs, file.size, entry.prefix, signal) || entry.prefix.digest('hex') !== entry.digest) return null;
         entry.start = end;
         reread = true;
       }
       if (!reread) break;
     }
-    return hash.digest('hex');
+    return signal?.aborted ? null : hash.digest('hex');
   } catch { return null; }
 }
 
@@ -208,21 +230,28 @@ function clip(hunks, max) {
 }
 
 /**
- * Files added, removed and changed, in path order. An empty list means no changes only when both scans
- * were complete. A read failure or a scan limit sets `cut`.
+ * Files added, removed and changed, in path order. Scan limits set `cut`. A transient read failure
+ * excludes only the affected subtree from undo, but disqualifies the whole project from replay.
  *
  * @param {string} root
  * @param {Snapshot} before
  * @param {string} [expectedDigest] Only a failed handoff with no progress asks for a byte comparison.
+ * @param {AbortSignal} [signal] Cancels only the extra handoff verification, never the normal turn history.
  * @returns {Promise<{ files: FileChange[], cut: boolean, projectUnchanged?: boolean }>}
  */
-export async function changes(root, before, expectedDigest) {
+export async function changes(root, before, expectedDigest, signal) {
   const after = await snapshot(root, { kept: before.kept });
   const paths = [...new Set([...before.files.keys(), ...after.files.keys()])].sort();
+  const unreadable = new Set([...(before.unreadable ?? []), ...(after.unreadable ?? [])]);
+  const uncertain = (path) => {
+    while (path && !unreadable.has(path)) path = path.slice(0, Math.max(0, path.lastIndexOf('/')));
+    return unreadable.has(path);
+  };
   /** @type {FileChange[]} */
   const out = [];
   let lines = TURN_LINES_MAX;
   for (const path of paths) {
+    if (unreadable.size && uncertain(path)) continue;
     const was = before.files.get(path);
     const now = after.files.get(path);
     if (was && now) {
@@ -245,8 +274,8 @@ export async function changes(root, before, expectedDigest) {
     out.push({ path, change, added, removed, hunks: kept, ...(dropped ? { cut: true } : {}) });
   }
   const cut = before.cut !== false || after.cut !== false;
-  if (expectedDigest && !cut && !out.length) {
-    return { files: out, cut, projectUnchanged: await handoffDigest(root, after) === expectedDigest };
+  if (expectedDigest && !cut && !unreadable.size && !out.length) {
+    return { files: out, cut, projectUnchanged: await handoffDigest(root, after, signal) === expectedDigest };
   }
   return { files: out, cut };
 }

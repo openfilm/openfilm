@@ -20,7 +20,8 @@
  *   desktop:chat:paths     { paths } → [{ path, folder, size? } | { path, error }]   files and folders dragged in
  *   desktop:chat:unsaved   { project, except? } → [{ turnId, events }]   turns with a log and no saved record
  *   desktop:chat:snapshot  { project, turnId }     the project's files as a turn starts (file-changes.mjs), kept here
- *   desktop:chat:handoff-digest { project, turnId? }  a text handoff's initial or current project digest, or null
+ *   desktop:chat:handoff-digest { project, turnId, fresh? }  a text handoff's initial or current project digest, or null
+ *   desktop:chat:cancel-handoff-digest { project, turnId }  stop optional verification without dropping undo
  *   desktop:chat:changes   { project, turnId, agent?, session?, expectedDigest? } → { files, cut, projectUnchanged?, undoable? } | null   what the turn
  *                          changed in them since; those it changed are handed to Studio as they were (`turns.keep`),
  *                          which keeps them in the project's history: `undoable`, kept
@@ -208,12 +209,30 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     await turns.start?.(dir, turnId, conversation).catch((e) => log(`desktop:chat:snapshot: Studio's journal did not start: ${e.message}\n`));
     return { ok: true };
   });
-  handle('desktop:chat:handoff-digest', async ({ project: path, turnId }) => {
+  // Optional replay checks never outlive Stop or tie up the next send on a slow drive.
+  const verifying = new Map();
+  const verify = async (dir, turnId, read) => {
+    const key = JSON.stringify([dir, turnId]);
+    const controller = new AbortController();
+    verifying.get(key)?.abort();
+    verifying.set(key, controller);
+    try { return await read(AbortSignal.any([controller.signal, AbortSignal.timeout(3000)])); }
+    finally { if (verifying.get(key) === controller) verifying.delete(key); }
+  };
+  handle('desktop:chat:cancel-handoff-digest', async ({ project: path, turnId }) => {
+    verifying.get(JSON.stringify([await project(path), turnId]))?.abort();
+  });
+  handle('desktop:chat:handoff-digest', async ({ project: path, turnId, fresh }) => {
     const dir = await project(path);
-    // Before the initial send use the turn's snapshot. After a failed resume take a fresh one.
-    if (turnId == null) return handoffDigest(dir, await snapshot(dir, { kept: true }));
-    const kept = snapshots.get(turnId);
-    return kept?.dir === dir ? handoffDigest(dir, kept.taken) : null;
+    return verify(dir, turnId, async (signal) => {
+      // Before the initial send use the turn's snapshot. After a failed resume take a fresh one.
+      if (fresh) {
+        try { return await handoffDigest(dir, await snapshot(dir, { kept: true, signal }), signal); }
+        catch { return null; }
+      }
+      const kept = snapshots.get(turnId);
+      return kept?.dir === dir ? handoffDigest(dir, kept.taken, signal) : null;
+    });
   });
   handle('desktop:chat:changes', async ({ project: path, turnId, agent, session, expectedDigest }) => {
     const dir = await project(path);
@@ -221,7 +240,9 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     snapshots.delete(turnId);
     const ended = () => { void turns.end?.(dir, turnId).catch(() => {}); };
     if (!kept || kept.dir !== dir) { void dropHold(kept?.hold ?? null); ended(); return null; }
-    let found = await changes(dir, kept.taken, expectedDigest);
+    let found = expectedDigest
+      ? await verify(dir, turnId, signal => changes(dir, kept.taken, expectedDigest, signal))
+      : await changes(dir, kept.taken);
     /* a folder too large to read whole is never undone: what lies past the reading would look added */
     if (!found.files.length || found.cut) {
       const dropped = dropHold(kept.hold);

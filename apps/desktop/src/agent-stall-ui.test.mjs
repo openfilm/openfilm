@@ -215,7 +215,7 @@ test('video count limit: a failed start retries the same text and keeps the earl
     for (const part of ['Shorten the opening and mix the sound', 'Opening edited.', 'opening.html', 'Continue']) assert.ok(sent[2].text.includes(part), part);
   }));
 
-for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files', 'resumed', 'start failed', 'incomplete',
+for (const progress of ['stop verifying', 'stop rechecking', 'none', 'metadata', 'commands', 'reply', 'tool', 'files', 'resumed', 'start failed', 'incomplete',
   'disk unchanged', 'disk changed', 'disk EACCES', 'disk concurrent', 'disk concurrent command',
   'disk media unchanged', 'disk media overwritten', 'disk media retimed', 'disk media during resume', 'disk media unreadable',
   'disk media during options', 'disk media stop during options',
@@ -262,7 +262,7 @@ for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files'
             },
           },
         });
-        await page.exposeFunction('handoffDigest', (_, turnId) => handlers.get('desktop:chat:handoff-digest')({}, { project: dir, turnId }));
+        await page.exposeFunction('handoffDigest', (_, turnId, fresh) => handlers.get('desktop:chat:handoff-digest')({}, { project: dir, turnId, fresh }));
         await page.exposeFunction('takeSnapshot', async (turnId, session) => {
           await handlers.get('desktop:chat:snapshot')({}, { project: dir, turnId, session });
           if (media || progress.startsWith('disk concurrent')) await journal.start(dir, 'local:other', 'other');
@@ -314,9 +314,16 @@ for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files'
         window.sent = [];
         app.chat.saveTurn = async (_, turn) => { window.last = turn.status; window.saved = turn; };
         window.digestCalls = [];
-        if (progress !== 'unknown digest') app.chat.handoffDigest = async (project, id) => {
-          window.digestCalls.push(id);
-          return window.handoffDigest ? window.handoffDigest(project, id) : 'unchanged';
+        if (progress !== 'unknown digest') app.chat.handoffDigest = async (project, id, fresh) => {
+          window.digestCalls.push([id, !!fresh]);
+          if (progress === 'stop verifying' || (progress === 'stop rechecking' && fresh)) {
+            return new Promise(resolve => {
+              app.chat.cancelHandoffDigest = async (path, turn) => {
+                if (path === project && turn === id) { window.aborted = true; resolve(null); }
+              };
+            });
+          }
+          return window.handoffDigest ? window.handoffDigest(project, id, fresh) : 'unchanged';
         };
         if (window.takeSnapshot) app.chat.snapshot = async (_, id, recover, session) => { if (window.sent.length === 1) await window.takeSnapshot(id, session); };
         app.chat.changes = async (_, id, by) => {
@@ -358,11 +365,19 @@ for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files'
       await page.waitForFunction(() => window.last === 'error');
       await action.click();
       await page.getByRole('dialog').getByRole('button').last().click();
+      const stopVerifying = async (sent) => {
+        await page.waitForFunction(() => !!window.openfilmDesktop.chat.cancelHandoffDigest);
+        await action.click();
+        await page.waitForFunction(() => window.aborted && window.last === 'cancelled');
+        assert.equal(await page.evaluate(() => window.sent.length), sent);
+      };
+      if (progress === 'stop verifying') return stopVerifying(1);
       await page.waitForFunction(() => window.sent.length === 2 && window.saved.error === 'Connection error.');
       await page.evaluate(() => window.sendEvent({ kind: 'exit', key: 'key-2' }));
       assert.equal(await page.evaluate(() => window.calls.length), 2);
       for (let n = 3; n <= (disk ? 3 : 4); n++) {
         await action.click();
+        if (progress === 'stop rechecking') return stopVerifying(2);
         if (duringOptions) {
           await page.waitForFunction(() => !!window.finishOption);
           assert.equal(await page.evaluate(() => window.sent.length), 2);
@@ -404,19 +419,19 @@ for (const progress of ['none', 'metadata', 'commands', 'reply', 'tool', 'files'
       if (disk) assert.deepEqual(comparison, {
         text: unchanged || unreadable || late ? original : 'updated by first attempt',
         ...(media ? { unchanged: progress === 'disk media retimed' ? undefined : unchanged || late } : {}),
-        cut: locked, paths: progress === 'disk media retimed' ? ['shots/cut.mp4']
+        cut: false, paths: progress === 'disk media retimed' ? ['shots/cut.mp4']
           : ['disk changed', 'disk concurrent'].includes(progress) ? ['shots/cut.html'] : [],
         ...(progress === 'disk concurrent command' ? { own: [{ path: 'shots/cut.html', as: 'none' }] } : {}),
       });
       if (progress === 'resumed') {
-        assert.deepEqual(await page.evaluate(() => window.digestCalls), [calls[1].turn]);
+        assert.deepEqual(await page.evaluate(() => window.digestCalls), [[calls[1].turn, false]]);
         assert.equal(calls[2].resume, 'runtime-2');
         assert.ok(sent[2].meta.recovery && !sent[2].meta.handoff);
         assert.equal(JSON.parse(sent[2].text).originalRequest, sent[1].meta.prompt);
       }
       if (!retryable) return;
       assert.equal(sent[2].text, sent[1].text);
-      if (media) assert.deepEqual(await page.evaluate(() => window.digestCalls), [calls[1].turn, undefined]);
+      if (media) assert.deepEqual(await page.evaluate(() => window.digestCalls), [[calls[1].turn, false], [calls[1].turn, true]]);
       assert.match(sent[2].text, /Finish the sound mix/);
       assert.ok(!sent[2].images && !sent[2].meta.turn.attachments?.length && (!sent[2].meta.recovery || sent[2].meta.handoff));
       if (progress !== 'none') return;

@@ -950,6 +950,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     } : undefined;
 
   const stopTurn = React.useCallback((id: string) => {
+    void app.chat.cancelHandoffDigest?.(project.path, id).catch(() => {});
     if (resumeRequests.current.delete(id)) { renderResume(); return; }
     if (stopRequests.current.has(id)) return;
     stopRequests.current.add(id);
@@ -959,7 +960,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const live = runningLocalTurns().find((entry) => entry.id === id);
     if (live) registerRunningLocalTurn({ ...live, turn: { ...live.turn, ...STOPPED } });
     setTurns((all) => all.map((turn) => turn.id === id ? { ...turn, ...STOPPED } : turn));
-  }, []);
+  }, [project.path]);
   /* the agent working with nobody having written, in a conversation of this project: a background task of its own came
      back, and it takes it up, as in its own chat. A turn of its own, under a line saying so */
   const openTurnNow = React.useRef(openTurn);
@@ -1066,7 +1067,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     let digest = recovery?.retryHandoff?.digest;
     const ready = Promise.all([...stopped, fileComparisons.current.get(id)])
       .then(() => app.chat.snapshot(project.path, id, Boolean(recovery), sessionId)).then(async () => {
-        if (message?.continuedFromTurn) digest = await app.chat.handoffDigest?.(project.path, id).catch(() => null) ?? undefined;
+        if (message?.continuedFromTurn && !turn.interrupted && !stopRequests.current.has(id)) {
+          digest = await app.chat.handoffDigest?.(project.path, id).catch(() => null) ?? undefined;
+        }
         return true;
       }, () => false);
     /* kept as it goes, not only once it ends: the app closed (or crashed) on a turn, it is still there, read back as
@@ -1150,7 +1153,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           resume,
           retryHandoff: taken && retryHandoff?.digest ? async () => {
             // The project can change after the disconnect, even while the agent tries to resume.
-            const current = await app.chat.handoffDigest?.(project.path).catch(() => null);
+            const current = await app.chat.handoffDigest?.(project.path, id, true).catch(() => null);
             if (current !== retryHandoff.digest) handoffText = undefined;
             return handoffText;
           } : undefined,

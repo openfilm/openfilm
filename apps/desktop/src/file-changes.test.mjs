@@ -17,6 +17,21 @@ test('nothing written: no changes', async () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('text-only projects are rechecked before allowing a handoff replay', async () => {
+  const dir = project();
+  try {
+    const film = join(dir, 'film.html');
+    writeFileSync(film, 'before');
+    const taken = await snapshot(dir);
+    assert.ok(await handoffDigest(dir, taken));
+    writeFileSync(film, 'after!');
+    assert.equal(await handoffDigest(dir, taken), null);
+    writeFileSync(film, 'before');
+    writeFileSync(join(dir, 'notes.md'), 'new');
+    assert.equal(await handoffDigest(dir, taken), null);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('handoff evidence is incomplete if an earlier file changes while checking later media', async () => {
   const dir = project();
   try {
@@ -73,11 +88,15 @@ test('an incomplete snapshot on either side cannot certify an unchanged project'
   try {
     // An empty directory keeps the file list identical even when just one scan fails.
     const readable = await snapshot(dir);
+    const expected = await handoffDigest(dir, readable);
+    assert.ok(expected);
     chmodSync(shots, 0o300);
     const blocked = await snapshot(dir);
-    const after = await changes(dir, readable);
+    const after = await changes(dir, readable, expected);
     chmodSync(shots, 0o700);
-    const before = await changes(dir, blocked);
+    const before = await changes(dir, blocked, expected);
+    for (const result of [before, after]) assert.notEqual(result.projectUnchanged, true);
+    assert.equal(await handoffDigest(dir, blocked), null);
     const unknown = await changes(dir, { files: readable.files });
     writeFileSync(file, 'original');
     chmodSync(shots, 0o400); // can list names but not stat their files
@@ -85,8 +104,13 @@ test('an incomplete snapshot on either side cannot certify an unchanged project'
     chmodSync(shots, 0o700);
     chmodSync(file, 0o200); // can stat the file but not read its text
     const noText = await snapshot(dir);
-    assert.deepEqual({ before: before.cut, after: after.cut, unknown: unknown.cut, stat: noStat.cut, text: noText.cut },
-      { before: true, after: true, unknown: true, stat: true, text: true });
+    assert.equal(unknown.cut, true);
+    chmodSync(file, 0o600);
+    for (const incomplete of [blocked, noStat, noText]) {
+      assert.ok(incomplete.unreadable.size);
+      assert.equal(await handoffDigest(dir, incomplete), null);
+      assert.deepEqual((await changes(dir, incomplete)).files, [], 'do not mistake an unreadable path for an addition');
+    }
   } finally {
     chmodSync(shots, 0o700);
     rmSync(dir, { recursive: true, force: true });
