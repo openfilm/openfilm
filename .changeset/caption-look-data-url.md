@@ -2,4 +2,4 @@
 "openfilm": patch
 ---
 
-Captions: changing the look in Studio keeps a background picture written as `url(data:…;base64,…)`, and any other value with a semicolon inside quotes or brackets.
+Captions: changing a style in Studio keeps background images such as `url(data:image/png;base64,...)` and other values with semicolons inside quotes or parentheses.

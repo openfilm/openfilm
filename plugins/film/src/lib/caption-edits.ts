@@ -576,7 +576,7 @@ const norm = (prelude: string) => prelude.replace(/\s+/g, ' ').trim();
 /** A one-line block with one space inside each brace: the spaces at its ends made one, in one pass (no expression going back over them). */
 const spacedBlock = (block: string) => { const t = block.trim(); return t ? ` ${t} ` : ' '; };
 
-/** A block's parts between its semicolons, not those inside quotes or brackets (`url(data:image/png;base64,…)`). */
+/** A block's parts between its semicolons, not those inside quotes or parentheses (`url(data:image/png;base64,…)`). */
 function declarationParts(block: string): string[] {
   const out: string[] = [];
   let depth = 0, from = 0, quote = '';
