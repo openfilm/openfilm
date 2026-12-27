@@ -606,6 +606,10 @@ interface LiveSession {
   /** the project and the conversation it is the session of */
   projectId: string;
   conversation: string;
+  /** no message has left in it yet: the page is told of it with the first one that does */
+  unused?: boolean;
+  /** it took the place of one that could not be taken up again: the message that opens it says what was said so far */
+  replaces?: boolean;
 }
 
 const sessions = new Map<string, LiveSession>();
@@ -832,6 +836,7 @@ export async function runLocalAgentTurn({
   onSessionInfo,
   onOptions,
   onStarted,
+  restoreSkills,
   onDispatch,
   meta,
   images,
@@ -856,10 +861,13 @@ export async function runLocalAgentTurn({
   meta?: LocalAgentTurnMeta;
   /** Options the user picked in the model menu (configId → value), set one by one once the session is open. */
   options?: Record<string, unknown>;
+  /** Called as the first message of a session just opened leaves, before `onDispatch`. */
   onSessionInfo?: (info: LocalAgentSessionInfo) => void;
   onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
   /** Called once the agent has the message: its first event of the turn, or the turn's end without one. */
   onStarted?: () => void;
+  /** Pages omitted because the saved session already knew them. */
+  restoreSkills?: () => Promise<string>;
   onDispatch?: () => void;
 }): Promise<{ stopReason: string; lastTurnId: string }> {
   const bridge = desktopBridge()?.localAgents;
@@ -877,7 +885,7 @@ export async function runLocalAgentTurn({
       throw Object.assign(new Error(started.error), { code: started.code, install: started.install });
     }
     if (renewForSources && session && session.key !== started.key) await bridge.close(session.key).catch(() => {});
-    session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
+    session = { key: started.key, agent, cwd, info: started.info, projectId, conversation, unused: true };
     sessions.set(sessionKey, session);
     /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
     if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
@@ -888,11 +896,11 @@ export async function runLocalAgentTurn({
         if (current === turn) current = null;
         throw new Error(translate('composer.recoveryUnavailable'));
       }
-      if (!meta?.handoff) text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
+      session.replaces = true;
       turn.notice(renewForSources ? 'agent.localSourcesReady' : 'agent.sessionNotResumed');
     }
-    onSessionInfo?.(started.info);
   }
+  if (session.replaces && !meta?.handoff) text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
   /* a turn the agent was working on by itself ends as the person writes */
   endUnprompted(session.key);
   turnByKey.set(session.key, turn);
@@ -936,6 +944,12 @@ export async function runLocalAgentTurn({
 
     /* where it is and how to work, the skills given and what changed since, the app tells it with the message (apps/desktop
        src/agent-context.mjs): the message goes as the person wrote it */
+    if (live.replaces && restoreSkills) {
+      text += await restoreSkills();
+      if (isStopped?.() || sessions.get(sessionKey) !== live) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
+    }
+    if (live.unused) onSessionInfo?.(live.info);
+    live.unused = live.replaces = false;
     onDispatch?.();
     const r = await bridge.prompt(key, withLocalReferences(text, localSources), meta, images?.length ? images : undefined);
     /* The answer to the prompt can overtake its last updates (the closing words of its reply): stop
