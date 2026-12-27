@@ -2317,6 +2317,10 @@ export const es: Words = {
       tray: "Seguir en la esquina de la barra de tareas al cerrar",
       trayHint: "× deja OpenFilm en el extremo derecho de la barra de tareas, donde los agentes y las exportaciones continúan. Haz clic allí para volver a abrirlo; haz clic derecho para salir.",
     },
+    agentWait: {
+      group: "Agentes externos", label: "Detener por inactividad", hint: "Tras 5 minutos sin avances, podrás elegir si quieres seguir esperando en el chat. Se aplica a partir del próximo turno.",
+      minutes: "{n} minutos", never: "Nunca",
+    },
     notifications: {
       group: 'Notificaciones',
       turns: 'Avisar cuando el agente termine',

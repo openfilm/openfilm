@@ -48,7 +48,7 @@
             "ko": "영상 확인",
             "es": "Mirar el vídeo"
           },
-          "description": "Check the film and draw it: what it looks like and what is wrong. A time (4.5): that frame, full size. Several (0.3 2.6 8.4-8.8): one sheet, a frame for each time and three across each stretch. A stretch alone (3-6): a sheet of twelve frames across it. No time: a contact sheet of the whole film, twelve frames, with its sound and loudness. Twelve frames take about twice as long as a few. Every look checks that the same t draws the same picture. What is looked at is the project's film unless a web page (.html) or a media file is named first. Writes pictures under the project's .openfilm/cache/look/ and says their paths: read them to see. A project Studio has not shown yet is shown first, so the person watches.",
+          "description": "Check the film and draw it: what it looks like and what is wrong. A time (4.5): one detailed frame, up to 1568 px on its long edge. Several (0.3 2.6 8.4-8.8): one sheet, a frame for each time and three across each stretch. A stretch alone (3-6): a sheet of twelve frames across it. No time: a contact sheet of the whole film, twelve frames, with its sound and loudness. Twelve frames take about twice as long as a few. Every look checks that the same t draws the same picture. What is looked at is the project's film unless a web page (.html) or a media file is named first. Prints frame times and paths under .openfilm/cache/look/. Reuse prior observations for an unchanged source sheet. A project Studio has not shown yet is shown first, so the person watches.",
           "effects": "read",
           "args": [
             "target"
@@ -71,7 +71,7 @@
                 "type": "boolean"
               },
               "count": {
-                "description": "Frames in a sheet (12), or across each stretch of several (3).",
+                "description": "Frames in a sheet (12), or across each stretch of several (3). Up to 200 frames in total.",
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 200

@@ -53,6 +53,7 @@ async function home(t, day = '2026-11-12', init, activities = ACTIVITIES, cards 
       version: 1,
       /* the app's own composer: what the page gives it is kept, and what it shows over the words is shown */
       composer: (given) => { window.testComposer = given; window.testSend = given.onSend; return [given.children ?? null, given.assets ?? null, given.tools ?? null, given.actions ?? null]; },
+      ...(window.testAgentWait ? { agentWait: window.testAgentWait } : {}),
       ...(window.testConnectors ? { connectors: window.testConnectors } : {}),
       conversations: {
         get: () => null, subscribe: () => () => {}, list: async () => ({ current: null, sessions: [] }),
@@ -749,6 +750,25 @@ test('each person says what stands on the home: a part put away takes no room, i
   await page.locator('[data-home-reset]').click();
   await waitForRows(page);
   await page.locator('[data-home-activity]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('General settings lets a desktop user change or disable the idle deadline (#888)', async (t) => {
+  const { page, errors } = await home(t, undefined, () => {
+    const listeners = new Set();
+    window.testAgentWait = {
+      get: async () => 15,
+      onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+      set: async minutes => { window.minutes = minutes; listeners.forEach(listener => listener(minutes)); },
+    };
+  });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:open-settings', { detail: 'general' })));
+  await page.getByRole('button', { name: 'Stop after inactivity: 15 minutes' }).click();
+  await page.getByRole('option', { name: 'Never', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.minutes), 0);
+  await page.getByRole('button', { name: 'Stop after inactivity: Never' }).click();
+  await page.getByRole('option', { name: '30 minutes', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.minutes), 30);
   assert.deepEqual(errors, []);
 });
 

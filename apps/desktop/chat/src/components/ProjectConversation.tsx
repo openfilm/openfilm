@@ -73,6 +73,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
   stall = null,
   stallTurnId = null,
   onStallRetry,
+  onStallStop,
   lastTurnRef,
 }: {
   turns: ProjectVersion[];
@@ -94,6 +95,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
   stall?: LocalStall | null;
   stallTurnId?: string | null;
   onStallRetry?: () => void;
+  onStallStop?: (id: string) => void;
   /** Measures the last turn's height, which a running reply holds so it never shrinks (see useLiveTurnHold). */
   lastTurnRef?: (node: HTMLDivElement | null) => void;
 }) {
@@ -125,6 +127,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
             isLast={index === turns.length - 1}
             liveActivity={live ? liveActivity : null}
             stall={stallTurnId && entry.assetId === stallTurnId ? stall : null}
+            onStallStop={onStallStop}
             onStallRetry={stallTurnId && entry.assetId === stallTurnId ? onStallRetry : undefined}
             {...(rootRef ? { rootRef } : {})}
           />
@@ -141,7 +144,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
       </React.Fragment>
     );
   }), [
-    turns, keyOf, liveKey, liveActive, liveActivity, stall, stallTurnId, onStallRetry,
+    turns, keyOf, liveKey, liveActive, liveActivity, stall, stallTurnId, onStallRetry, onStallStop,
     sessionBreakAt, sessionBreakLabel, lastTurnRef,
     ...(BENCH_REBUILD_LIST ? [liveTranscript] : []),
   ]);
@@ -246,6 +249,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
   liveActivity,
   stall = null,
   onStallRetry,
+  onStallStop,
   rootRef,
   isLast,
 }: {
@@ -256,6 +260,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
   liveActivity: string | null;
   stall?: LocalStall | null;
   onStallRetry?: () => void;
+  onStallStop?: (id: string) => void;
   rootRef?: (node: HTMLDivElement | null) => void;
 }) {
   const t = useT();
@@ -402,7 +407,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
         <TurnBody rows={rows} collapsed={collapsed} {...(entry.durationMs ? { durationMs: entry.durationMs } : {})}
           status={running && !stall ? <StatusLine items={rows ?? NO_ROWS} fallback={liveActivity} ownAgent={entry.agent === 'byok' || entry.agent === 'openfilm'} /> : null} />
       </ChatTurnAnchorContext.Provider>
-      {stall ? <StallLine stall={stall} turnId={entry.assetId} onRetry={onStallRetry} /> : null}
+      {stall ? <StallLine stall={stall} turnId={entry.assetId} onRetry={onStallRetry} onStop={onStallStop} /> : null}
       {/* Only for older turns you didn't watch (after a reload, scrolling back). The turn you watched has its
           process in hand, even with no rows (stopped right after sending), and never says "loading": that line
           appearing and vanishing made the conversation jump on send and on finish. */}

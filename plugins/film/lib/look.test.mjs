@@ -2,13 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { WORDS_AFTER_S, captureSheet, look, towards, watchLines, wordsLine } from './look.mjs';
+import { SHEET_BYTES, SHEET_PIXELS, sheetLayout, videoSheet } from './look-sheets.mjs';
 import { watch } from './watch.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { chromium } from 'playwright-core';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 test('a frozen sheet retries only missing compositor pictures and bounds the total attempts', async () => {
   const missing = new Error('Page.captureScreenshot: Unable to capture screenshot');
@@ -56,6 +57,82 @@ const encode = (file, input, ...out) => {
   assert.equal(r.status, 0, String(r.stderr));
   return file;
 };
+
+test('sheets keep space for labels and waveforms under one pixel budget, including portrait cuts (#888)', async () => {
+  for (const n of [1, 4, 12, 24, 50, 100, 200]) for (const [width, height] of [[1920, 1080], [1080, 1920], [640, 640], [160, 2400], [1000, 100]]) {
+    const { cols, cellW, cellH } = sheetLayout(n, { width, height }, true);
+    const w = cols * (cellW + 6) + 6, h = Math.ceil(n / cols) * (cellH + 6) + 6 + 112;
+    assert.ok(w * h <= SHEET_PIXELS && cellW >= 96 && cellH > 0, JSON.stringify({ width, height, n, w, h, cellW, cellH }));
+  }
+  await assert.rejects(look(['a.mp4', '0-1', '1-2'], { count: 120 }), /200 frames/);
+});
+
+test('source sheets are bounded, project-local, and never reused if the video changes during extraction (#888)', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-cache-limit-'));
+  const other = mkdtempSync(join(tmpdir(), 'of-look-other-'));
+  t.after(() => { for (const path of [dir, other]) rmSync(path, { recursive: true, force: true }); });
+  let draws = 0;
+  const take = (where, n, current = 'one') => videoSheet(where, 'clip', { revision: 'one', times: [n], from: 0, to: 100, decoder: [] },
+    async () => ({ ext: 'jpg', data: Buffer.from(String(++draws)) }), () => current);
+  await take(dir, 0, 'two');
+  assert.equal((await take(dir, 0)).reused, false);
+  assert.equal((await take(dir, 0)).reused, true);
+  assert.equal((await take(other, 0)).reused, false);
+  for (let n = 1; n < 68; n++) await take(dir, n);
+  assert.equal(readdirSync(join(dir, 'sheets')).length, 64);
+  assert.equal((await take(dir, 67)).reused, true);
+  assert.equal(draws, 70);
+});
+
+test('a high-entropy portrait sheet is compact, indexed locally and reused until its samples or source change (#888)', { timeout: 90_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-cache-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = encode(join(dir, 'noisy.mkv'), 'testsrc2=s=540x960:r=12:d=1,noise=alls=80:allf=t+u:all_seed=12345', '-c:v', 'ffv1');
+  const cells = sheetCells(t);
+  const first = await look([file]);
+  const picture = readFileSync(first.files[0]);
+  const { width, height } = jpegSize(picture);
+  assert.ok(width * height <= SHEET_PIXELS);
+  assert.ok(picture.length <= SHEET_BYTES);
+  assert.match(first.lines.join('\n'), /frames  #1 0s .* #12 /);
+  const index = readFileSync(join(dirname(first.files[0]), 'frames.json'), 'utf8');
+  assert.ok(!index.includes(dir));
+  assert.equal(JSON.parse(index).times.length, 12);
+  assert.equal(cells.length, 12);
+  const again = await look([file], { full: true });
+  assert.deepEqual(again.files, first.files);
+  assert.equal(cells.length, 12, 'no new frames sent to the browser');
+  assert.ok(again.lines.some(line => line.includes('Reused the same source frames')));
+  assert.ok(again.lines.some(line => line.includes('every frame watched') || line.startsWith('! ')), '--full still runs its check');
+  writeFileSync(first.files[0], 'interrupted');
+  const repaired = await look([file]);
+  assert.equal(cells.length, 24);
+  assert.deepEqual(jpegSize(readFileSync(repaired.files[0])), { width, height });
+  const a = await look([file, '0', '0.2', '0.5']);
+  const b = await look([file, '0', '0.3', '0.5']);
+  assert.notEqual(a.files[0], b.files[0], 'same endpoints and number of frames, different middle');
+  utimesSync(file, 1234, 1234);
+  const changed = await look([file]);
+  assert.notEqual(changed.files[0], first.files[0]);
+  assert.equal(cells.length, 42, 'a new file revision always generates fresh frames');
+});
+
+test('timeline checks use compact sheets but redraw every time (#888)', { timeout: 60_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-compact-film-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  encode(join(dir, 'still.png'), 'testsrc2=s=800x450,noise=alls=80:allf=u:all_seed=849', '-frames:v', '1');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 800, h: 450 }, tracks: [{ clips: [{ src: 'still.png', time: [0, 1] }] }] }));
+  const cells = sheetCells(t);
+  for (let i = 1; i <= 2; i++) {
+    const r = await look([dir], { count: 4 });
+    assert.notEqual(r.ok, false, r.lines.join('\n'));
+    const jpg = readFileSync(r.files[0]);
+    assert.equal(jpg.readUInt16BE(0), 0xffd8);
+    assert.ok(jpg.length <= SHEET_BYTES);
+    assert.equal(cells.length, i * 4);
+    assert.match(r.lines.join('\n'), /frames  #1 0s .* #4 /);
+  }
+});
 
 test('high-bit-depth media sheets embed thumbnails; a single frame is a JPEG of its size', { timeout: 60_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-look-media-'));
@@ -174,7 +251,7 @@ test("several moments of a film are one sheet, drawn twice in one opening of the
   const r = await look([dir, '1-2', '4', '9'], {});
   assert.notEqual(r.ok, false, r.lines.join('\n'));
   assert.equal(r.files.length, 1, 'one sheet');
-  assert.match(basename(r.files[0]), /-5-moments\.png$/);
+  assert.match(basename(r.files[0]), /-5-moments\.(?:jpg|png)$/);
   assert.equal(cells.length, 5, '1, 1.5, 2, 4, and the last frame for 9');
   assert.match(r.lines.join('\n'), /5 frames drawn twice/);
   assert.match(r.lines.join('\n'), /9s is past the film's end/);
@@ -518,10 +595,10 @@ test('several moments of a video are one sheet, in one look: a time is a frame, 
   const r = await look([file, '1-2', '4.5', '0.5'], {});
   assert.equal(r.ok, true);
   assert.equal(r.files.length, 1, 'one sheet');
-  assert.match(basename(r.files[0]), /^take-0\.5-4\.5s-5-moments\.png$/);
+  assert.match(basename(r.files[0]), /^take-0\.5-4\.5s-5-moments\.(?:jpg|png)$/);
   assert.equal(cells.length, 5, '1, 1.5, 2, then 4.5 and 0.5');
   const counted = await look([file, '1-2', '4.5'], { count: 2 });
-  assert.match(basename(counted.files[0]), /-3-moments\.png$/, '--count frames across each range');
+  assert.match(basename(counted.files[0]), /-3-moments\.(?:jpg|png)$/, '--count frames across each range');
 });
 
 test("a long video with sound and no transcript beside it is pointed at its words, in one command; one with a transcript names it", (t) => {

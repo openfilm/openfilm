@@ -344,6 +344,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     prompt: (key, text, meta, images) => invoke('desktop:local-agents:prompt')({ key, text, meta, images }),
     running: () => ipcRenderer.invoke('desktop:local-agents:running'),
     ack: (key, turnId) => invoke('desktop:local-agents:ack')({ key, turnId }),
+    keepWaiting: (key, waitId) => invoke('desktop:local-agents:wait')({ key, waitId }),
     steer: (key, text, images, turnId) => invoke('desktop:local-agents:steer')({ key, text, images, turnId }),
     adopt: (key, turnId, meta) => invoke('desktop:local-agents:adopt')({ key, turnId, meta }),
     cancel: (key, turnId) => invoke('desktop:local-agents:cancel')({ key, turnId }),

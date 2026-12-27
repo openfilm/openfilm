@@ -608,6 +608,12 @@ export interface StudioHost {
     set: (on: boolean) => Promise<unknown>;
     onChange: (listener: (on: boolean) => void) => () => void;
   };
+  /** Desktop agent idle deadline, in minutes. Zero only warns. */
+  agentWait?: {
+    get: () => Promise<number>;
+    set: (minutes: number) => Promise<unknown>;
+    onChange: (listener: (minutes: number) => void) => () => void;
+  };
   /** macOS: a notification when a live background export finishes. */
   exportNotifications?: StudioHost['notifications'];
   /** Windows: whether × puts the window in the notification area (on until turned off), for Settings › General. */

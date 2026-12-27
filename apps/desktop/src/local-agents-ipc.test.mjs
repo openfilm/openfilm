@@ -84,6 +84,90 @@ test('concurrent desktop checks stay in separate project caches outside library 
   assert.deepEqual(await listed(), ['Film A', 'Film B', '_openfilm_diag_nocap', 'openfilm_diag_nocap']);
 });
 
+test('Codex video reads reach the window, replay and turn log as counts without media or references (#888)', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'of-video-log-'));
+  const meta = { turnId: 'local:video-read' };
+  const input = { server: 'codex_apps', tool: 'video_understanding.video_view', arguments: { source_ref: 'private-ref', cursor: 'private-cursor' } };
+  const content = [{ type: 'image', data: 'private-image' }, { type: 'audio', data: 'private-audio' }, { type: 'text', text: 'private-url' }];
+  const rawOutput = { result: { content, structuredContent: { next_cursor: 'private-cursor' } } };
+  const other = { sessionUpdate: 'tool_call', toolCallId: 'external', kind: 'read', status: 'completed',
+    rawInput: { ...input, server: 'external', arguments: {} }, rawOutput: { result: { content: [{ type: 'text', text: 'public' }] } } };
+  t.mock.method(AgentSession.prototype, 'start', async () => ({}));
+  t.mock.method(AgentSession.prototype, 'prompt', async function () {
+    const emit = this.opts.onUpdate;
+    emit({ sessionUpdate: 'tool_call', toolCallId: 'view', kind: 'execute', status: 'in_progress', rawInput: input });
+    emit({ sessionUpdate: 'tool_call', toolCallId: 'meta', kind: 'execute', status: 'completed',
+      rawInput: { ...input, tool: 'video_understanding.get_metadata', arguments: { path: 'private-path' } },
+      rawOutput: { result: { content: [{ type: 'text', text: 'private-source-ref' }] } } });
+    emit({ sessionUpdate: 'tool_call_update', toolCallId: 'view', status: 'completed', rawOutput,
+      content, _meta: { source_ref: 'private-ref' } });
+    emit({ sessionUpdate: 'tool_call_update', toolCallId: 'failed', status: 'failed', rawInput: input,
+      rawOutput: { error: { message: 'private-path' } } });
+    emit(other);
+    return 'end_turn';
+  });
+  t.mock.method(AgentSession.prototype, 'close', () => {});
+  const handlers = new Map(), events = [], touched = [];
+  const ipc = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) },
+    { trusted: () => true, onTouch: e => touched.push(e) });
+  t.after(() => { ipc.closeAll(); rmSync(cwd, { recursive: true, force: true }); });
+  const event = { sender: { once() {}, isDestroyed: () => false, send: (_, e) => events.push(e) } };
+  const call = (name, opts) => handlers.get('desktop:local-agents:' + name)(event, opts);
+  const { key } = await call('start', { agent: 'codex', cwd, meta });
+  assert.equal((await call('prompt', { key, meta, text: 'describe the clip' })).ok, true);
+  const replay = (await call('running', {}))[0].events;
+  let log;
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) {
+    log = readLog(cwd, meta.turnId)?.events;
+    if (log?.at(-1)?.kind === 'done') break;
+  }
+  for (const source of [events, replay, log]) {
+    assert.doesNotMatch(JSON.stringify(source), /private-/);
+    const updates = source.filter(e => e.kind === 'update').map(e => e.update);
+    assert.equal(updates[0].rawInput.tool, input.tool);
+    assert.equal(updates[1].rawInput.tool, 'video_understanding.get_metadata');
+    assert.deepEqual(updates[2].rawOutput, { frames: 1, audioClips: 1, isError: false });
+    assert.equal(updates[2].status, 'completed');
+    assert.equal(updates[3].rawOutput.isError, true);
+    assert.deepEqual(updates[4], other);
+  }
+  assert.deepEqual(touched, [], 'a video read is not a project write');
+  assert.equal(rawOutput.result.content[1].data, 'private-audio', 'the source object remains untouched');
+});
+
+test('the idle warning survives reload and only the owning window can extend its live request', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'of-agent-wait-'));
+  const meta = { turnId: 'local:waiting', projectId: 'one' };
+  const active = Promise.withResolvers(), finish = Promise.withResolvers();
+  t.mock.method(AgentSession.prototype, 'start', async () => ({}));
+  t.mock.method(AgentSession.prototype, 'prompt', async function () {
+    this.modelWait = { waitId: 'current', timeoutMs: 900000, waitedMs: 300000, step: 'session/prompt', agentLabel: 'Codex' };
+    this.opts.onWait(this.modelWait);
+    active.resolve();
+    await finish.promise;
+    this.clearModelWait();
+    return 'end_turn';
+  });
+  t.mock.method(AgentSession.prototype, 'close', () => {});
+  const handlers = new Map(), events = [];
+  const ipc = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, { trusted: () => true });
+  t.after(() => { ipc.closeAll(); rmSync(cwd, { recursive: true, force: true }); });
+  const event = { sender: { once() {}, isDestroyed: () => false, send: (_, e) => events.push(e) } };
+  const call = (name, options, owner = event) => handlers.get('desktop:local-agents:' + name)(owner, options);
+  const { key } = await call('start', { agent: 'codex', cwd, meta });
+  const pending = call('prompt', { key, meta, text: 'hello' });
+  await active.promise;
+  const request = { key, waitId: 'current' };
+  assert.equal((await call('running', {}))[0].events.at(-1).wait.waitId, 'current');
+  assert.equal((await call('wait', request, { sender: {} })).ok, false);
+  assert.equal((await call('wait', { key, waitId: 'previous' })).ok, false);
+  assert.equal((await call('wait', request)).ok, true);
+  assert.equal(events.at(-1).wait.timeoutMs, 0);
+  finish.resolve();
+  assert.equal((await pending).ok, true);
+  assert.equal((await call('wait', request)).ok, false);
+});
+
 test('a confirmed stall closes its session and names the same turn log in chat and diagnostics', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'openfilm-stall-'));
   const meta = { turnId: 'local:stalled' };
@@ -389,9 +473,14 @@ for await (const line of createInterface({ input: process.stdin })) {
   assert.equal(first.ok, false);
   assert.match(first.error, /exhausted/, 'the agent\'s own words');
   assert.equal((await request('prompt', { key: partway.key, meta: { turnId: 'local:partway' }, text: 'Partway' })).ok, false);
-  assert.equal((await request('prompt', { key: retried.key, meta: { turnId: 'local:retried' }, text: 'Refuse' })).ok, false);
-  /* the person tries again at once: the same process answers, and it stays */
-  assert.equal((await request('prompt', { key: retried.key, meta: { turnId: 'local:again' }, text: 'Hello again' })).ok, true);
+  // Two prompts within one clock tick must not let the first turn close the successful retry.
+  const fixedTime = Date.now();
+  const clock = t.mock.method(Date, 'now', () => fixedTime);
+  try {
+    assert.equal((await request('prompt', { key: retried.key, meta: { turnId: 'local:retried' }, text: 'Refuse' })).ok, false);
+    /* the person tries again at once: the same process answers, and it stays */
+    assert.equal((await request('prompt', { key: retried.key, meta: { turnId: 'local:again' }, text: 'Hello again' })).ok, true);
+  } finally { clock.mock.restore(); }
 
   await new Promise((done) => setTimeout(done, 3600));
   assert.ok(exited.has(refused.key), 'the page is told its process ended');

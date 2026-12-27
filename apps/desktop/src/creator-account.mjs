@@ -1,4 +1,4 @@
-import { ACCOUNT_PREVIEW, ADD_ACCOUNT, UPDATE_ACCOUNT } from './i18n/creator-browser.mjs';
+import { ACCOUNT_PREVIEW, ADD_ACCOUNT, BILIBILI_SIGN_IN, UPDATE_ACCOUNT } from './i18n/creator-browser.mjs';
 import { profileBadge, profileRoute } from './creator-profile.mjs';
 import { domesticBadge } from './creator-profile-cn.mjs';
 import { metaBadge } from './creator-profile-meta.mjs';
@@ -93,6 +93,23 @@ export async function connectCreator({ site, browser, task, language, live, upda
   };
   const detect = (current, previous) => readProfile(site, page, current, undefined, undefined, previous).catch(() => undefined);
 
+  function waitForSignIn(current, retrying = false) {
+    if (site.homeUrl !== member || !site.login(page.getURL()) || !browser.recheckBilibili) return browser.toolbar({ text: waiting });
+    const [hint, action, checkingLogin, retryHint] = BILIBILI_SIGN_IN[language] ?? BILIBILI_SIGN_IN.en;
+    browser.toolbar({
+      text: retrying ? retryHint : hint, action,
+      async onAction() {
+        if (!current()) return;
+        const active = begin();
+        browser.toolbar({ text: checkingLogin });
+        const returned = await browser.recheckBilibili().catch(() => false);
+        if (!active()) return;
+        if (returned) discover();
+        else waitForSignIn(active, true);
+      },
+    });
+  }
+
   function prompt(text = intro, profile, preview = false, retryLate = false) {
     const current = begin();
     if (!current()) return;
@@ -130,6 +147,13 @@ export async function connectCreator({ site, browser, task, language, live, upda
         if (!current()) return;
         if (!eligible(site, page)) return prompt(signIn);
         const active = begin();
+        if (!preview && auto && site.homeUrl === member && profileRoute(page.getURL()) === 'bilibili') {
+          // A verification dialog can replace the underlying dashboard without a new navigation.
+          deadline = setTimeout(discover, 3000);
+          const latest = await detect(active);
+          if (!active()) return;
+          if (latest?.waiting || !eligible(site, page)) return discover();
+        }
         if (preview) {
           // The SPA may have switched accounts without navigating. Only save
           // what the person actually saw, and ask again if the badge changed.
@@ -200,7 +224,7 @@ export async function connectCreator({ site, browser, task, language, live, upda
     const address = page.getURL();
     const inSpace = address.startsWith(space);
     const route = URL.canParse(address) && profileRoute(address);
-    if (!inSpace && !eligible(site, page)) return browser.toolbar({ text: waiting });
+    if (!inSpace && !eligible(site, page)) return waitForSignIn(current);
     if (visitedSpace && !inSpace) return prompt(unavailable);
     if (!route && !inSpace && address !== site.homeUrl) return prompt();
     browser.toolbar({ text: inSpace ? opening : checking });

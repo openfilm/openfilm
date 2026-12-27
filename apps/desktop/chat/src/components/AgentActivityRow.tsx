@@ -12,7 +12,7 @@ import { AttachmentPreview } from './AttachmentPreview';
 import { elapsedLabel, useTick } from './useTicker';
 import { useT } from '@/i18n';
 import type { LocalStall } from '@/lib/desktop-bridge';
-import { disconnectStalledSession } from '@/lib/local-agent-run';
+import { disconnectStalledSession, keepWaitingForModel } from '@/lib/local-agent-run';
 import { CopyDiagnostics } from './CopyDiagnostics';
 import { actGroupParts, buildRuns, EPHEMERAL_ACT_LABELS, idleStatus, pendingWork } from '@/lib/agent-activity-runs';
 import { StickToBottomContext } from './useStickToBottom';
@@ -644,7 +644,7 @@ function togglePlayer(url: string, owner: string): void {
 }
 
 /** A timed-out turn's one-line status, replacing StatusLine (not a card above the composer): details on demand. */
-export function StallLine({ stall, turnId, onRetry }: { stall: LocalStall; turnId: string; onRetry?: () => void }) {
+export function StallLine({ stall, turnId, onRetry, onStop }: { stall: LocalStall; turnId: string; onRetry?: () => void; onStop?: (id: string) => void }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
   const stopping = stall.phase === 'stopping';
@@ -654,6 +654,26 @@ export function StallLine({ stall, turnId, onRetry }: { stall: LocalStall; turnI
   const clock = `${Math.floor(ms / 60_000)}m ${String(Math.round(ms / 1000) % 60).padStart(2, '0')}s`;
   const agent = stall.agentLabel || 'Codex';
   const fill = (key: string) => t(key).replace('{agent}', agent).replace('{m}', String(m));
+  if (stall.phase === 'waiting') {
+    const waitId = stall.waitId;
+    return (
+      <div data-model-wait className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-5 text-[var(--text-muted)]">
+        <span role="status" className="min-w-0 flex-[1_1_200px]">
+          {fill(stall.timeoutMs ? 'act.stall.waiting' : 'act.stall.ongoing')}
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          {waitId && stall.timeoutMs > 0 ? (
+            <button type="button" data-keep-waiting onClick={() => { void keepWaitingForModel(turnId, waitId); }}
+              className="rounded-md bg-[var(--primary)] px-2 py-0.5 font-medium text-[var(--on-primary)] hover:bg-[var(--primary-hover)]">
+              {t('act.stall.keepWaiting')}
+            </button>
+          ) : null}
+          {onStop ? <button type="button" data-stop-waiting onClick={() => onStop(turnId)}
+            className="rounded-md px-2 py-0.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">{t('act.stall.stopNow')}</button> : null}
+        </div>
+      </div>
+    );
+  }
   const cause = fill(stopping ? 'act.stall.stopping' : stall.manualStopped ? 'act.stall.manual' : 'act.stall.stopped');
   return (
     <div data-stall-row className="min-w-0">

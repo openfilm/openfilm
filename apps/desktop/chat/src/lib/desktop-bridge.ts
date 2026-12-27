@@ -82,7 +82,8 @@ export interface ModelConnectionFailure {
 }
 
 export interface LocalStall {
-  phase: 'stopping' | 'stopped';
+  phase: 'waiting' | 'stopping' | 'stopped';
+  waitId?: string;
   /** ACP step that did not answer (session/prompt), for the on-demand detail. */
   step: string;
   waitedMs: number;
@@ -101,6 +102,7 @@ export type LocalAgentEvent =
   | { key: string; kind: 'update'; update: { sessionUpdate: string } & Record<string, unknown> }
   | { key: string; kind: 'permission'; requestId: string; params: { toolCall?: { title?: string }; options: Array<{ optionId: string; name: string; kind: string }> } }
   | { key: string; kind: 'question'; requestId: string; message: string; toolCallId: string | null; questions: LocalAgentQuestion[] }
+  | { key: string; kind: 'model-wait'; wait: (Omit<LocalStall, 'phase'> & { waitId: string }) | null }
   | { key: string; kind: 'stalled'; step: string; waitedMs: number; timeoutMs: number; agentLabel?: string }
   | { key: string; kind: 'exit'; code: number | null; stderr: string }
   /* the turn settled — also said on the channel, for a page that was reloaded while it ran */
@@ -264,6 +266,7 @@ export interface DesktopBridge {
     steer?(key: string, text: string, images?: PromptImage[], turnId?: string): Promise<{ ok: boolean; outcome: string }>;
     /** What the agent does with nobody having written is the turn `turnId` (null: no longer), in its log. */
     adopt?(key: string, turnId: string | null, meta?: LocalAgentTurnMeta): Promise<{ ok: boolean }>;
+    keepWaiting?(key: string, waitId: string): Promise<{ ok: boolean }>;
     cancel(key: string, turnId?: string): Promise<{ ok: true }>;
     setOption(key: string, configId: string, value: unknown): Promise<{ ok: boolean; error?: string; result?: { configOptions?: LocalAgentSessionInfo['configOptions'] } }>;
     answerPermission(key: string, requestId: string, optionId: string | null): Promise<{ ok: boolean }>;
