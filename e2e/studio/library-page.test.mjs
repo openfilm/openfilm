@@ -170,3 +170,37 @@ test('a tag, a line of one\'s own and the name find a file, also together; stars
     assert.equal(await info.locator('[aria-pressed="true"]').filter({ has: page.locator('svg') }).count(), 4);
   });
 });
+
+test('music and sound effects can add more files after the first import and select a nested folder (#870)', { timeout: 120_000 }, async () => {
+  await withAssets(async ({ page, computer }) => {
+    await mkdir(computer('Footage', 'More'));
+    await writeFile(computer('Footage', 'More', 'Tune.WAV'), 'tune');
+    await writeFile(computer('Click.wav'), 'click');
+    const materials = page.locator('[data-library-list] [data-asset-section="materials"]');
+    if (await materials.getAttribute('aria-expanded') === 'false') await materials.click();
+    const pick = async (button, path) => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator(button).click()]);
+      await chooser.setFiles(path);
+    };
+    for (const kind of ['music', 'sound']) {
+      await page.locator('[data-library-list] [data-asset-kind="' + kind + '"]').click();
+      // Browser file uploads for music, desktop webUtils.getPathForFile for sound effects.
+      const desktop = kind === 'sound';
+      if (desktop) await page.evaluate(root => {
+        window.openfilmHost.folders.pathOf = file => root + '/' + (file.webkitRelativePath || file.name);
+      }, computer());
+      const files = '[data-material-files="' + kind + '"]';
+      const body = page.locator('[data-library-kind-shown="' + kind + '"] [data-library-body]');
+      await pick(files, computer('Click.wav'));
+      await body.locator('[data-thing$="/Click.wav"]').waitFor();
+      const uploaded = page.waitForResponse(response => desktop
+        ? response.request().method() === 'POST' && response.url().endsWith('/api/saved/files/bring')
+        : response.request().method() === 'PUT' && response.url().includes('Click.wav'));
+      await pick(files, computer('Click.wav'));
+      assert.ok((await uploaded).ok());
+      await pick('[data-material-folder="' + kind + '"]', computer('Footage'));
+      await body.locator('[data-thing$="/Tune.WAV"]').waitFor();
+      assert.equal(await body.locator('[data-thing$="/River.svg"]').count(), 0);
+    }
+  });
+});

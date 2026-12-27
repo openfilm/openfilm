@@ -17,8 +17,12 @@
 [data-tone="dark"] .poster {
   box-shadow: 0 2px 6px rgb(0 0 0 / .24), 0 14px 28px -15px rgb(0 0 0 / .58);
 }
-.slide { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.slide img { width: 100%; height: 100%; object-fit: cover; }
+.slide {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  background: radial-gradient(ellipse at 85% 14%, #ad6841, transparent 50%),
+              linear-gradient(120deg, #17354a 10%, #235564 63%, #394259);
+}
+.picture { position: absolute; inset: 0; background: center / cover no-repeat; }
 .slide::after {
   content: ''; position: absolute; inset: 0;
   background: linear-gradient(130deg, rgb(4 12 23 / .36), transparent 52%),

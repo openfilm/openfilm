@@ -99,6 +99,19 @@ test('the last readable version is cached and restored over a broken file only, 
   const snapFile = join(root, '.openfilm', 'cache', 'film-last-good.json');
   assert.ok(existsSync(snapFile), 'good read saved its snapshot');
 
+  // A redundant image end tag must not hide other errors or let the broken edit replace the snapshot (#887).
+  const still = '<img id="still" src="still.png#t=0,1"></img>';
+  assert.equal(validateTextFile('film.html', `<section>${still}</section>`), null);
+  const mixed = `<section>${still}\n<audio src="bed.wav" reverse></audio>\n<video src="a.mp4" style="scale: 2"></video></section>`;
+  const refused = validateTextFile('film.html', mixed);
+  assert.equal(refused.status, 422);
+  assert.match(refused.message, /film\.html:2: .*reverse applies/);
+  assert.match(refused.message, /film\.html:3: .*scale would move/);
+  writeFileSync(filmPath, mixed);
+  await settleProjectFilm(root, { stable: true });
+  assert.equal(readFileSync(filmPath, 'utf8'), mixed);
+  assert.equal((await lastGoodInfo(root)).rev, first.rev);
+
   writeFileSync(filmPath, BROKEN);
   await settleProjectFilm(root, { stable: true });
   assert.equal(readFileSync(filmPath, 'utf8'), BROKEN, 'settle never writes over broken film.html');

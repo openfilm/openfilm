@@ -621,7 +621,7 @@ export function LibraryPage({ projectId, docked, home }: LibraryProps) {
                 </button>
               ) : null}
               <button type="button" className="side-page-primary" onClick={() => openPlugins(toolSort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: toolSort })}>
-                <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
+                <Shapes size={15} strokeWidth={1.8} aria-hidden />{t(toolSort === 'skills' ? 'libraryPage.communitySkills' : 'assetDrawer.getMore')}
               </button>
             </> : null} />}
           {kindSpot ? (

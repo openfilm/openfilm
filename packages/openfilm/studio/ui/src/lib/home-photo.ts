@@ -1,7 +1,7 @@
 /**
  * What a person puts behind Chat's home themself (lib/home-page `own`): pictures and films, kept in this browser's
  * database. A picture is made no larger than a screen; a film stays as it is. With each go a small one, to pick it by, and
- * how light it is (what is written on it goes by that). As many as a dozen, one shown at a time, or another by itself.
+ * how light it is (what is written on it goes by that). Only the selected background plays at full size.
  */
 import * as React from 'react';
 import type { HomeLook } from './home-page.ts';
@@ -11,7 +11,7 @@ const DATABASE = 'openfilm-chat-home', STORE = 'pictures';
 const LARGEST = 2880, SMALL = 360;
 /* a film's most bytes */
 export const LARGEST_FILM = 300 * 1024 * 1024;
-export const MOST_PHOTOS = 12;
+export const MOST_PHOTOS = 48;
 /** What is offered to be picked. */
 export const PICKED = 'image/*,.heic,.heif,video/mp4,video/webm,video/quicktime';
 
@@ -86,9 +86,15 @@ const read = () => {
 /** Keep `picture` among them, and what it is known by. `drawn`: another way to a picture this page cannot read (a HEIC photo). Throws when it cannot be read or kept. */
 export async function keepPhoto(picture: Blob, drawn?: () => Promise<Blob | null>): Promise<string> {
   await read();
+  if ((shown?.length ?? 0) >= MOST_PHOTOS) throw new DOMException('Too many backgrounds', 'QuotaExceededError');
   const film = picture.type.startsWith('video/');
   if (film && picture.size > LARGEST_FILM) throw new Error('The film is too large.');
   const next = film ? await filmed(picture) : await made(picture).catch(async (error: unknown) => { const other = await drawn?.(); if (!other) throw error; return made(other); });
+  /* Measure the resized file and its thumbnail. Estimates may be unavailable; the transaction still checks quota. */
+  const space = await navigator.storage?.estimate?.().catch(() => undefined);
+  if (space?.quota != null && space.usage != null && next.picture.size + (next.small?.size ?? 0) > space.quota - space.usage) {
+    throw new DOMException('Insufficient storage for this background', 'QuotaExceededError');
+  }
   const id = `${Date.now().toString(36)}-${(shown?.length ?? 0).toString(36)}`;
   await store('readwrite', (pictures) => pictures.put(next, id));
   show([...(shown ?? []), shownAs(id, next)]);

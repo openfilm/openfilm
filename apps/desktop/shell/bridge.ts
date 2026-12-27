@@ -61,7 +61,7 @@ interface Native {
   skills: Record<string, (...args: never[]) => Promise<unknown>>;
   prefs: { get(): Promise<AppPrefs>; set(next: Partial<AppPrefs>): Promise<unknown>; onChange(listener: Listener<AppPrefs>): Stop };
   saveLayout(layout: { chatOpen: boolean; chatWidth: number }): void;
-  setTheme(theme: Theme): void;
+  setTheme(theme: Theme | 'system'): void;
   setLanguage(language: string): void;
   onFullScreen(listener: Listener<boolean>): Stop;
   zoomFactor(): number;
@@ -214,13 +214,15 @@ const root = document.documentElement;
 const themeOf = (): Theme => (root.dataset.theme === 'dark' ? 'dark' : 'light');
 const theme = signal<Theme>(themeOf());
 const language = signal(root.lang || 'en');
+/* A choice of System must reach Electron even when it currently resolves to the same colour. */
+const sendTheme = () => native.setTheme(root.dataset.themeMode === 'system' ? 'system' : themeOf());
 new MutationObserver(() => {
   if (themeOf() !== theme.get()) theme.set(themeOf());
+  sendTheme();
   if ((root.lang || 'en') !== language.get()) language.set(root.lang || 'en');
-}).observe(root, { attributes: true, attributeFilter: ['data-theme', 'lang'] });
+}).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-theme-mode', 'lang'] });
 /* the window behind the page, and the system's menus and dialogs, take the same theme */
-native.setTheme(theme.get());
-theme.on((next) => native.setTheme(next));
+sendTheme();
 /* and the app keeps the language, for the window it shows before the page (an update installed at launch) */
 native.setLanguage(language.get());
 language.on((next) => native.setLanguage(next));

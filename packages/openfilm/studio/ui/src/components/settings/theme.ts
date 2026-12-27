@@ -18,6 +18,7 @@ function saved(): ThemeMode {
 }
 
 function apply(mode: ThemeMode) {
+  document.documentElement.dataset.themeMode = mode;
   document.documentElement.dataset.theme = mode === 'system' ? (dark().matches ? 'dark' : 'light') : mode;
 }
 

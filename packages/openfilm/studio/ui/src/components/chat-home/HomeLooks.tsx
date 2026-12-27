@@ -80,21 +80,25 @@ export function HomeLooks({ dressed, there, season, onLook }: {
   const [tab, setTab] = React.useState(at);
   at = tab;
   const [theme, setTheme] = useThemeMode();
-  const [busy, setBusy] = React.useState(false), [failed, setFailed] = React.useState<'photoFailed' | 'filmLarge' | null>(null);
+  const [busy, setBusy] = React.useState(false), [failed, setFailed] = React.useState<'photoFailed' | 'filmLarge' | 'photoSpace' | null>(null);
   const [over, setOver] = React.useState(false);
   const body = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [tab]);
 
   /* ── one's own pictures and films ── */
   const take = (picked: readonly File[]) => {
-    const given = picked.filter(isSeen).slice(0, MOST_PHOTOS - photos.length);
+    const given = picked.filter(isSeen);
     if (!given.length || busy) return;
-    setTab('wall'); setBusy(true); setFailed(null);
+    const room = Math.max(0, MOST_PHOTOS - photos.length);
+    setTab('wall'); setBusy(true); setFailed(given.length > room ? 'photoSpace' : null);
     void (async () => {
       let last = '';
-      for (const one of given) {
+      for (const one of given.slice(0, room)) {
         if (one.type.startsWith('video/') && one.size > LARGEST_FILM) { setFailed('filmLarge'); continue; }
-        try { last = await keepPhoto(one, () => api.pictureOf(one)); } catch { setFailed('photoFailed'); }
+        try { last = await keepPhoto(one, () => api.pictureOf(one)); } catch (error) {
+          if (error instanceof DOMException && error.name === 'QuotaExceededError') { setFailed('photoSpace'); break; }
+          setFailed('photoFailed');
+        }
       }
       if (last) onLook({ wall: 'own', photo: last });
       setBusy(false);
@@ -120,13 +124,13 @@ export function HomeLooks({ dressed, there, season, onLook }: {
         </div>
         {wall === 'colour' || wall === 'mix' ? <Colours label={named('colour')} value={look.colour} options={COLOURS} onPick={(colour) => onLook({ colour })} /> : null}
         {wall === 'mix' ? <Colours label={named('second')} value={look.second} options={COLOURS} onPick={(second) => onLook({ second })} /> : null}
-        <h3>{named('mine')}</h3>
+        <h3>{named('mine')}<span className="text-[var(--text-muted)] font-normal tabular-nums">{photos.length} / {MOST_PHOTOS}</span></h3>
         {photos.length || busy ? (
           <div role="radiogroup" aria-label={named('mine')} className={styles.walls} data-photos="">
             {photos.map((one) => (
               <span key={one.id}>
-                <button type="button" role="radio" aria-checked={wall === 'own' && one.id === photo?.id} aria-label={named('wall_own')} onClick={() => onLook({ wall: 'own', photo: one.id, ...(look.turn === 'off' ? {} : { turn: 'off' as const }) })} data-photo={one.id}><img src={one.small} alt="" draggable={false} />{one.film ? <Clapperboard size={13} strokeWidth={2} aria-hidden /> : null}</button>
-                <button type="button" className={styles.gone} aria-label={named('dropPhoto')} title={named('dropPhoto')} onClick={() => void dropPhoto(one.id)} data-photo-drop=""><X size={11} strokeWidth={2.8} aria-hidden /></button>
+                <button type="button" role="radio" aria-checked={wall === 'own' && one.id === photo?.id} aria-label={named('wall_own')} onClick={() => onLook({ wall: 'own', photo: one.id, ...(look.turn === 'off' ? {} : { turn: 'off' as const }) })} data-photo={one.id}><img src={one.small} alt="" loading="lazy" draggable={false} />{one.film ? <Clapperboard size={13} strokeWidth={2} aria-hidden /> : null}</button>
+                <button type="button" className={styles.gone} aria-label={named('dropPhoto')} title={named('dropPhoto')} onClick={() => { setFailed(null); void dropPhoto(one.id); }} data-photo-drop=""><X size={11} strokeWidth={2.8} aria-hidden /></button>
               </span>
             ))}
             {photos.length < MOST_PHOTOS ? <button type="button" aria-label={named('wall_pick')} title={named('wall_pick')} disabled={busy} onClick={add} data-photo-add="">{busy ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <Plus size={19} strokeWidth={1.7} aria-hidden />}</button> : null}

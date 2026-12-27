@@ -292,7 +292,10 @@ export function createRoster(deps) {
           ...(live.installing[id] ? { installing: true } : live.installIssues[id] ? { installIssue: live.installIssues[id] } : {}), ...where };
       }
       if (choices.disconnected.includes(id) || !choices.shown[id]) return { status: 'off', ...where };
-      if (found.signedIn === false) return { status: live.waiting[id] ? 'waiting' : 'sign-in', ...where };
+      // A CodeBuddy session must actually open. A timeout cannot certify that its terminal login worked.
+      if (found.signedIn === false || (id === 'codebuddy' && found.signedIn == null)) {
+        return { status: live.waiting[id] ? 'waiting' : 'sign-in', ...where };
+      }
       return { status: 'ready', ...where, ...(found.account ? { account: { ...found.account } } : {}), ...(found.problem ? { problem: found.problem } : {}),
         ...(found.outdated ? { outdated: { ...found.outdated } } : {}),
         ...(found.signOut && deps.signOut ? { signOut: true } : {}), ...(!found.signOut && found.switchIn ? { switchIn: found.switchIn } : {}) };
@@ -448,7 +451,7 @@ export function createRoster(deps) {
   // A managed QR window belongs to this attempt. Close it on cancel, restart or timeout,
   // and wait for a positive status instead of discarding the code on a transient probe failure.
   const waitForSignIn = (id, opened) => waitFor(id, 'waiting',
-    (a) => opened.close ? a?.signedIn === true : a?.signedIn !== false, opened.isOpen, opened.completion)
+    (a) => opened.close || id === 'codebuddy' ? a?.signedIn === true : a?.signedIn !== false, opened.isOpen, opened.completion)
     .finally(() => opened.close?.());
 
   function cancelSignIn(id) {
@@ -469,7 +472,12 @@ export function createRoster(deps) {
     /** An actual model request failed or succeeded. Refreshing discovery does not erase a model failure. */
     recordConnectionResult(id, error) {
       if (!isOwn(id)) return;
-      if (error == null) delete live.connectionIssues[id];
+      if (id === 'codebuddy' && error?.code === 'sign-in') {
+        // An older discovery scan must not put the refused account back in the model picker.
+        revision.set(id, (revision.get(id) ?? 0) + 1);
+        local = (local ?? []).map((agent) => agent.id === id ? { ...agent, signedIn: false, account: null } : agent);
+        delete live.connectionIssues[id];
+      } else if (error == null) delete live.connectionIssues[id];
       else {
         const issue = agentConnectionIssue(error);
         if (!issue) return;

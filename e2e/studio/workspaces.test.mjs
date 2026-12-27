@@ -39,7 +39,7 @@ async function withWorkspace(run, {hasChat=true, clips=[], plugins=null, start=n
       await writeFile(join(process.env.OPENFILM_SHARED_HOME, 'prefs.json'), JSON.stringify({ ...(plugins ? { plugins } : {}), ...(start ? { workbenchStart: start } : {}) }));
     }
     const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1800, height: 1100 }, locale: 'en-US', reducedMotion: 'reduce' });
     page.setDefaultTimeout(8000);
@@ -467,6 +467,25 @@ test('each conversation keeps its own Cut layout, and a new one opens in the sav
     assert.deepEqual(Object.keys(kept.contexts).map(key => key.split('#')[1]).sort(), ['c1', 'c2', 'c3', 'c4']);
   /* Cut the person's startup editor: each new conversation opens on it (none set, on the new tab) */
   }, { conversations: true, start: 'cut' });
+});
+
+test('Chat shows one screening room when multiple timelines are kept in the window', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    const front = page.locator('[data-page-front]');
+    await front.locator('[data-timeline-tabs]').getByRole('tab', { name: 'Vertical', exact: true }).click();
+    await front.locator('[data-timeline-tabs]').getByRole('tab', { name: 'Vertical', selected: true }).waitFor();
+    /* The mode is switched in another tab, as it is when the desktop sidebar is there. */
+    await page.evaluate(() => {
+      localStorage.setItem('openfilm.mode', 'chat');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'openfilm.mode', newValue: 'chat' }));
+    });
+    await front.locator('[data-screening-brand]').waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('[data-page-layer] [data-screening]').length >= 2);
+    assert.equal(await front.locator('[data-screening]').count(), 1);
+    assert.equal(await front.locator('[data-screening-controls]').count(), 1);
+    assert.equal(await front.locator('[data-screening-brand]').innerText(), 'OpenFilm');
+    assert.equal(await page.locator('[data-page-layer]:not([data-page-front]) [data-screening-brand]').count(), 0, 'no logo over the main timeline’s footage');
+  }, { conversations: true, start: 'cut', timelines: ['Vertical'], clips: [{ id: 'one', src: 'assets/sample.svg', time: [0, 5] }] });
 });
 
 test('each timeline keeps its own Cut layout, one never shown opening as the one in front', { timeout: 60_000 }, async () => {

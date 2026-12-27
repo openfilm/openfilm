@@ -1,5 +1,6 @@
 /** 「我的」 on a ready-made kind's page: what one brought in, made, kept from a film and added, in one list, the newest first; where there is none yet, the two ways to have one. */
 import * as React from 'react';
+import { FilePlus2, FolderDown } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { materialWords, type Material } from '@/i18n/materials';
 import { useLibraryFavorites } from '@/lib/library';
@@ -34,6 +35,20 @@ export function useStarredOf<T extends Thing>(things: readonly T[], idOf: (thing
     const at = new Map(favorites.map((id, i) => [id, i]));
     return things.filter((thing) => at.has(idOf(thing))).sort((a, b) => at.get(idOf(a))! - at.get(idOf(b))!);
   }, [things, favorites, idOf]);
+}
+
+export function MaterialImports({ kind }: { kind: Material }) {
+  const t = useT();
+  const files = t('libraryPage.addFiles');
+  const folder = t('libraryPage.addFolder');
+  return <>
+    <button type="button" className={page.headAction} data-material-files={kind} title={files} aria-label={files} onClick={() => void bringMaterial(kind)}>
+      <FilePlus2 size={14} /><span>{files}</span>
+    </button>
+    <button type="button" className={page.headAction} data-material-folder={kind} title={folder} aria-label={folder} onClick={() => void bringMaterial(kind, true)}>
+      <FolderDown size={14} /><span>{folder}</span>
+    </button>
+  </>;
 }
 
 /** None of one's own yet: how to have one. */

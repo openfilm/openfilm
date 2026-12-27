@@ -16,7 +16,8 @@ function loadSource(context, source) {
   vm.runInContext(js.replace(/^export /gm, '').replace(/^\{\s*\};?$/gm, ''), context);
 }
 function harness(pathname = '/projects/a') {
-  const requests = [], sockets = [], timers = [];
+  const requests = [], sockets = [], timers = [], themes = [];
+  let themeObserver;
   const parts = { now: null, told: [], asked: [] };
   const events = new Map();
   const element = () => ({ style: {}, dataset: {}, toggleAttribute() {} });
@@ -29,14 +30,17 @@ function harness(pathname = '/projects/a') {
     social: { bilibili: async request => ({ status: 'opened', request }) },
     onPausePreview() {}, previewResumed() {},
     conversations: { onSelect() {}, onEdit() {} },
-    setTheme() {}, setLanguage() {}, onFullScreen() {}, onToggleChat() {}, zoomFactor: () => 1, zoomed() {},
+    setTheme(mode) { themes.push(mode); }, setLanguage() {}, onFullScreen() {}, onToggleChat() {}, zoomFactor: () => 1, zoomed() {},
   };
   const context = vm.createContext({
     window: { openfilmNative: native, addEventListener: (name, listener) => events.set(name, listener) },
     location,
     history: Object.fromEntries(['pushState', 'replaceState'].map((method) => [method, (_state, _title, url) => { location.pathname = url; }])),
     document: { documentElement: element(), getElementById: () => column, createElement: element, head: { append() {} } },
-    MutationObserver: class { observe() {} },
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(_, options) { if (options.attributeFilter?.includes('data-theme-mode')) themeObserver = this.callback; }
+    },
     WebSocket: class {
       constructor(url) { this.url = url; sockets.push(this); }
       close() { this.closed = true; }
@@ -68,6 +72,10 @@ function harness(pathname = '/projects/a') {
   bridge.onProject((project) => changed.push({ ...project }));
   return {
     api, bridge, native, requests, changed, sockets, column, host: context.window.openfilmHost, panel: context.window.openfilmHost.panel, notifications: context.window.openfilmHost.notifications,
+    themes, showTheme: (themeMode, theme) => {
+      Object.assign(context.document.documentElement.dataset, { themeMode, theme });
+      themeObserver();
+    },
     subscribe: (id = 'a', listener = () => {}) => projectEvents(id, listener),
     reconnect: () => { sockets.at(-1).onclose(); timers.at(-1)(); sockets.at(-1).onopen(); },
     navigate: (path) => context.history.pushState(null, '', path),
@@ -473,4 +481,13 @@ test('a page opened on a timeline (reloaded there, the app reopened on it): the 
   h.sockets.at(-1).emit({ type: 'project', parent, project: { ...vertical, path: parent.path + '/timelines/Vertical' } });
   assert.deepEqual(h.changed.at(-1), shown(parent));
   assert.equal(h.bridge.shownPart(), 'timelines/Vertical/');
+});
+
+test('switching to System reaches Electron even when the current colour stays dark', () => {
+  const h = harness();
+  h.showTheme('dark', 'dark');
+  h.showTheme('system', 'dark');
+  h.showTheme('system', 'light');
+  h.showTheme('light', 'light');
+  assert.deepEqual(h.themes.slice(-4), ['dark', 'system', 'system', 'light']);
 });

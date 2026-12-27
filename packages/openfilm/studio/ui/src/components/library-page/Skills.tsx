@@ -11,6 +11,7 @@ import { SKILL_KINDS, skillsOn } from '@/lib/library-skills';
 import { openPlugins } from '@/lib/plugins-window';
 import { isPlugin } from '@/lib/project-plugins';
 import { seenSkills, watchSkills, type SkillEntry } from '@/lib/project-sources';
+import { CommunitySkillsButton } from '../CommunitySkillsButton';
 import { SkillTile as SkillMark } from '../SkillTile';
 import { useSkillWords } from '../PluginWords';
 import { PluginsPane } from '../library/LazyPluginsPane';
@@ -63,7 +64,7 @@ function AllSkills() {
   const draw = (things: readonly Skill[]) => <div className={`${css.tiles} ${css.wide}`}>{things.map((thing) => <SkillTile key={thing.key} thing={thing} />)}</div>;
   const parted = useParted<Skill>({ of: 'skill', all, shelves, part: part === 'mine' ? '' : part, grid: 'wide', draw, onPart: (id) => showPart('skill', id) });
   return (
-    <Frame at={`skill:${part}`} title={t('libraryKinds.skill')} say={t('libraryPage.skillSay')} order={part === 'mine' ? starred : parted.order}
+    <Frame at={`skill:${part}`} title={t('libraryKinds.skill')} say={t('libraryPage.skillSay')} more={<CommunitySkillsButton className={page.headAction} />} order={part === 'mine' ? starred : parted.order}
       chips={partChips(t('libraryPage.everything'), t('libraryPage.mine'), shelves)} chip={part} onChip={(id) => showPart('skill', id)}>
       {part === 'mine' ? <>
         {starred.length ? <><Section name={t('libraryPage.starredOnes')} />{draw(starred)}</> : null}
@@ -107,7 +108,7 @@ export function ToolsPage({ sort }: { sort: keyof typeof SORTS }) {
   const query = queryCell.use();
   const [opened, setOpened] = React.useState<string | null>(() => { const asked = openedCell.current; openedCell.current = null; return asked; });
   return (
-    <Frame at={`tools:${sort}:${opened ?? ''}`} title={t(name)} say={say && !opened ? t(say) : undefined} order={NONE}
+    <Frame at={`tools:${sort}:${opened ?? ''}`} title={t(name)} more={sort === 'skills' && !opened ? <CommunitySkillsButton className={page.headAction} /> : undefined} say={say && !opened ? t(say) : undefined} order={NONE}
       back={opened ? { label: t(name), onBack: () => setOpened(null) } : sort === 'skills' ? { label: t('libraryKinds.skill'), onBack: () => go({ kind: 'skill', at: '' }) } : undefined}>
       <div className={page.pane} data-library-pane="tools">
         <React.Suspense fallback={null}>

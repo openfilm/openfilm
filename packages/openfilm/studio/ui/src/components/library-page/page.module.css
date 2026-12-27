@@ -156,6 +156,9 @@
 .quietButton[aria-pressed]:hover { background: none; color: var(--text); }
 .quietButton[aria-pressed='true'], .quietButton[aria-pressed='true']:hover { background: var(--bg-pressed); color: var(--text); font-weight: 500; }
 .small { height: 28px; padding: 0 10px; border-radius: 6px; }
+.headAction { composes: button soft; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+@container library-page (max-width: 940px) { .headAction > span { display: none; } }
+[data-film-library] .headAction > span { display: none; }
 .icon { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
 .icon:hover:not(:disabled), .icon[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
 .icon[data-lit], .icon[data-lit]:hover:not(:disabled) { color: var(--accent); }

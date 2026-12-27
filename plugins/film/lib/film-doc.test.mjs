@@ -28,6 +28,25 @@ test('a film.html reads as its value: the viewport its stage, each section a tra
   ]);
 });
 
+test('a redundant img end tag is harmless only directly after the still, and disappears on the next edit (#887)', () => {
+  const still = '<img id="card" src="card.png#t=0,2" alt="title">';
+  const audio = '<audio id="talk" src="talk.mp4" reverse></audio>';
+  const text = page([[still + '\n  </IMG>', '<!-- keep this -->', audio]]);
+  const { value, doc, problems } = readFilmFile(text);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(doc, readFilmFile(page([[still, audio]])).doc);
+  assert.equal(doc.tracks[0].clips[1].reverse, true, 'a detached video sound can play backwards');
+  value.tracks[0].clips[1].at = 3;
+  const out = filmHtml(value, text);
+  assert.ok(out.includes(still));
+  assert.ok(out.includes('<!-- keep this -->'));
+  assert.doesNotMatch(out, /<\/img>/i);
+  assert.equal(readFilmFile(out).doc.tracks[0].clips[1].at, 3);
+  for (const clips of [['</img>'], [still, audio, '</img>'], [still, '</img></img>'], [still, '</img data-extra>'], [still, 'text</img>']]) {
+    assert.match(said(page([clips])), /stray <\/img>/);
+  }
+});
+
 test('written back, an unchanged film is the same text; a change rewrites only its own element', () => {
   const text = page([
     ['<!-- the opening -->', '<iframe id="hook" src="01-hook.html#t=0,3.5"></iframe>'],

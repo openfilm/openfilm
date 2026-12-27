@@ -13,7 +13,7 @@ import type { Dressed } from './use-look';
 import styles from './Looks.module.css';
 
 /* what opens over the page from it and is pressed while it is open, and leaves it so */
-const APART = '.of-menu, [role="dialog"], [role="status"]';
+const APART = '.of-menu, [role="dialog"], [role="status"], [data-scroll-thumb]';
 /* a slider drawn along is one change */
 const ONE_MS = 900;
 /* its fold (Looks.module.css) */

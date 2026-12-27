@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OWN_AGENT_IDS, createRoster, keyAddress, probeRequest, readChoices } from './agent-roster.mjs';
@@ -694,6 +694,40 @@ test('Start again while a sign-in is waited for opens its sign-in again, and the
   signedIn = true;
   await after(60);
   assert.equal(status(), 'ready');
+});
+
+test('CodeBuddy waits for a positive sign-in and a refused session wins over stale discovery (#886)', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-roster-'));
+  const agent = (signedIn) => ({ id: 'codebuddy', cli: { path: '/bin/codebuddy' }, signedIn });
+  let answer = null;
+  let finishScan;
+  let pending = false;
+  const r = roster(dir, undefined, {
+    localAgents: async () => pending ? new Promise((done) => { finishScan = done; }) : [agent(answer)],
+    localAgent: async () => agent(answer),
+    signInWait: { ms: 2000, pollMs: 5 },
+  });
+  t.after(() => { r.cancelSignIn('codebuddy'); rmSync(dir, { recursive: true, force: true }); });
+  const status = () => r.list().find((a) => a.id === 'codebuddy').status;
+  await r.refresh();
+  await r.connect('codebuddy');
+  await r.refresh();
+  assert.equal(status(), 'waiting');
+  r.cancelSignIn('codebuddy');
+  assert.equal(status(), 'sign-in');
+  await r.connect('codebuddy');
+  answer = true;
+  for (let i = 0; i < 100 && status() === 'waiting'; i++) await new Promise((done) => setTimeout(done, 5));
+  assert.equal(status(), 'ready');
+  r.recordConnectionResult('codebuddy', new Error('network unavailable'));
+  assert.equal(status(), 'ready');
+  pending = true;
+  const scan = r.refresh();
+  r.recordConnectionResult('codebuddy', Object.assign(new Error('sign in again'), { code: 'sign-in' }));
+  assert.equal(status(), 'sign-in');
+  finishScan([agent(true)]);
+  await scan;
+  assert.equal(status(), 'sign-in');
 });
 
 test('a managed Doubao login stays open through an unknown status, closes on cancel and checks again on CLI success', async (t) => {

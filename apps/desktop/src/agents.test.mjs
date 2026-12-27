@@ -69,6 +69,29 @@ async function countingAgent(prefix, failWith = null) {
   return { dir, program, sessions: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0) };
 }
 
+for (const forget of [false, true]) test(`CodeBuddy refusing a ${forget ? 'model picker' : 'chat'} session invalidates a previous successful probe (#886)`, async (t) => {
+  const { rmSync } = await import('node:fs');
+  const { forgetAgentStatus } = await import('./agents.mjs');
+  const agent = await countingAgent('of-probe-codebuddy-');
+  const denied = await countingAgent('of-probe-expired-', { code: -32000, message: 'Authentication required' });
+  const session = new AgentSession({ agent: 'codebuddy', cwd: agent.dir, forget });
+  t.after(() => {
+    session.close();
+    forgetAgentStatus('codebuddy');
+    setChosenPaths({});
+    rmSync(agent.dir, { recursive: true, force: true });
+    rmSync(denied.dir, { recursive: true, force: true });
+  });
+  setChosenPaths({ codebuddy: agent.program });
+  assert.equal(await acpSignedIn('codebuddy'), true);
+  setChosenPaths({ codebuddy: denied.program });
+  await assert.rejects(session.start(), { code: 'sign-in' });
+  assert.equal(await acpSignedIn('codebuddy'), false);
+  assert.equal(denied.sessions(), 1);
+  setChosenPaths({ codebuddy: agent.program });
+  assert.equal(await acpSignedIn('codebuddy', { fresh: true }), true);
+});
+
 test('a signed-in answer is kept while the app runs, so no session is opened every ten minutes (#534)', async (t) => {
   const { rmSync } = await import('node:fs');
   const { forgetAgentStatus } = await import('./agents.mjs');

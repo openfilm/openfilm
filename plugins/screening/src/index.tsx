@@ -19,7 +19,7 @@ import {
   type ClipSpan, type Film as FilmValue, type FilmInfo, type FilmRef as StudioRef, type PreviewHandle,
 } from '@openfilm/film/page';
 import { addPluginWords, chat, help, links, MAC, savedSources, toast, type HandWhere, type StageBox } from 'openfilm/studio';
-import { useBlock, useProject, useProvide, usePublishWiring, useT } from 'openfilm/studio/react';
+import { useBlock, usePageInFront, useProject, useProvide, usePublishWiring, useT } from 'openfilm/studio/react';
 import { Tooltip } from 'openfilm/studio/ui';
 import { clock, linkOf, marksOf, sameRef, timeLabel, timeOf, type Clock, type Cue, type Mark, type Moved, type View } from './screening-model';
 import { Scrubber, STRIP_H, useClock, type MarkState, type ScrubberHandle } from './Scrubber';
@@ -136,8 +136,10 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
   const frameS = 1 / live.fps;
   const player = React.useRef<Player | null>(null);
   player.current ??= new Player();
-  const block = useBlock(plugin, 'screening');
-  const shown = state?.shown === plugin;
+  /* Each timeline kept in the window owns its picture. Only the one in front takes keys and chat references. */
+  const block = useBlock(plugin, 'screening', projectId);
+  const inFront = usePageInFront(projectId);
+  const shown = inFront && block.shown && state?.shown === plugin;
   const shownRef = React.useRef(shown);
   shownRef.current = shown;
   const stage = value?.stage ?? STAGE;
@@ -352,7 +354,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
   const goNow = React.useRef<(t: number) => void>(() => {});
   goNow.current = (t) => { pause(); seek(t); };
   /* a link to the film (a pill pressed in the chat, a link in a reply): its place shown, and the mark there rung */
-  useProvide(plugin, {
+  useProvide(inFront ? plugin : null, {
     opens: ['film.html'],
     /* the chat's pill under the pointer, and the message's things, when they are the film's (numbered as the chat numbers them) */
     hover: (reference) => setLit(filmRefOf(reference)),
@@ -493,6 +495,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
 
   /* how the room is used and its keys, in the editor's help (the "?" on the top bar, the ? key) */
   React.useEffect(() => {
+    if (!inFront) return;
     const steps = (['watch', 'time', 'picture', 'say'] as const).map((art) => ({ art, title: w(`${art}Title`), text: w(`${art}Text`, { mod: MOD }) }));
     const groups = [
       { title: w('gWatch'), items: [
@@ -507,14 +510,14 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
       return () => queueMicrotask(() => root.unmount());
     });
     return () => help.set(plugin, null);
-  }, [w, plugin]);
+  }, [w, plugin, inFront]);
 
   /* ── keys, while the screening room is shown ── */
   const { canUndo, canRedo, undo, redo } = live;
   /* one the room uses is taken from the page: true */
   const pressRef = React.useRef<(e: KeyboardEvent) => boolean>(() => false);
   pressRef.current = (e) => {
-    if (e.defaultPrevented) return false;
+    if (!shown || e.defaultPrevented) return false;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
       if (!(e.shiftKey ? canRedo : canUndo)) return false;
       if (e.shiftKey) redo(); else undo();
