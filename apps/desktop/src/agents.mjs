@@ -1566,6 +1566,11 @@ export class AgentSession {
       this.step = null;
       return info;
     } catch (e) {
+      // The model picker and chat can both be refused before a prompt. Leave a pending sign-in probe
+      // to cache its own answer, but never reuse an earlier success after an explicit refusal.
+      if (this.opts.agent === 'codebuddy' && e?.code === 'sign-in' && (!this.opts.forget || asked.get('codebuddy')?.signedIn)) {
+        noteSignedOut(this.opts.agent);
+      }
       throw await this.explain(antigravityTooOld(this.opts.agent, this.cli?.path, codexTooOld(this.opts.agent, this.cli?.path, e)));
     }
   }
