@@ -11,7 +11,7 @@
  */
 import { clipIdFor, kindOf, mapClipSources, playedAt, SPEED_MAX, SPEED_MIN } from '../lib/film-doc.mjs';
 import { curveClock } from '../lib/speed-curve.mjs';
-import { animationsOf, retimedStyle } from '../lib/clip-motion.mjs';
+import { animationsOf, retimedStyle, withAnimations } from '../lib/clip-motion.mjs';
 import { beforeMark } from '../lib/text-scan.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
@@ -75,9 +75,11 @@ const silencedBy = (/** @type {{ hidden?: boolean, muted?: boolean }[]} */ ...tr
   ...(tracks.some((track) => track.muted) ? { muted: true } : {}),
 });
 
+const animationName = (/** @type {string} */ entry) => entry.split(/\s+/, 1)[0];
+
 /** The @keyframes a clip's style plays, by name. */
 export const playedBy = (/** @type {Clip} */ clip) => animationsOf(typeof clip.style === 'string' ? clip.style : undefined)
-  .map((entry) => entry.trim().split(/\s+/)[0]).filter((name) => typeof name === 'string' && name.length > 0);
+  .map(animationName);
 
 /**
  * The clips `ids` of the film made one compound clip, its film in `folder` (`parts/<name>`, the clip's id its name).
@@ -154,7 +156,8 @@ export function reverseTrimSource(/** @type {Clip} */ outer, /** @type {Clip} */
 /**
  * A compound clip (`id`, its film `film` in `folder`) taken apart: its clips back in the film where it plays them,
  * on new tracks where it was (its film's first track on top), each cut to the part the clip plays; its clips' own
- * keyframes with them. A clip of its film whose name is taken here gets another, its keyframes renamed with it.
+ * keyframes with them. A clip of its film whose name is taken here gets another, its keyframes renamed with it; so do
+ * keyframes its clips share, when this film has others by that name.
  * What was hidden or muted, by its track there or by the one the clip is on, stays so.
  * At the clip's speed, its clips play as it played them: each video, sound and page that much faster (a still that much
  * shorter), placed, faded and moved in this film's seconds. Throws when a clip would be faster or slower than a clip
@@ -180,6 +183,18 @@ export function dissolvedOf(value, id, film, folder, durations) {
   const ops = [{ op: 'remove', clip: id }];
   /** @type {Record<string, string>} */
   const keyframes = {};
+  /** What shared keyframes are called here. @type {Map<string, string>} */
+  const shared = new Map();
+  const sharedName = (/** @type {string} */ played, /** @type {string} */ body) => {
+    let free = shared.get(played);
+    if (free == null) {
+      free = played;
+      /* Leave numbered names already used in the inner film available to their own animations. */
+      for (let n = 2; (keyframes[free] ?? value.keyframes?.[free] ?? film.keyframes?.[free] ?? body) !== body; n++) free = `${played}-${n}`;
+      shared.set(played, free);
+    }
+    return free;
+  };
   let row = t;
   for (const track of film.tracks) {
     let placed = false;
@@ -228,12 +243,19 @@ export function dissolvedOf(value, id, film, folder, durations) {
       /* a name taken here: another, and its own keyframes renamed with it */
       const name = taken.includes(clip.id) ? clipIdFor(clip.src, taken) : clip.id;
       taken.push(name);
-      for (const played of playedBy(inner)) {
-        const body = film.keyframes?.[played];
-        if (body == null) continue;
-        keyframes[played.startsWith(`${inner.id}--`) ? `${name}${played.slice(inner.id.length)}` : played] = body;
+      if (typeof clip.style === 'string') {
+        /* Resolve each original entry once, never a name just assigned to another animation. */
+        const entries = animationsOf(clip.style);
+        const next = entries.map((entry) => {
+          const played = animationName(entry);
+          const body = film.keyframes?.[played];
+          const free = played.startsWith(`${inner.id}--`) ? name + played.slice(inner.id.length)
+            : body == null ? played : sharedName(played, body);
+          if (body != null) keyframes[free] = body;
+          return free + entry.slice(played.length);
+        });
+        if (next.some((entry, i) => entry !== entries[i])) clip.style = withAnimations(clip.style, next);
       }
-      if (name !== clip.id && typeof clip.style === 'string') clip.style = clip.style.split(`${clip.id}--`).join(`${name}--`);
       clip.id = name;
       delete clip.at;
       ops.push(placed ? { op: 'insert', clip, at: when, track: row } : { op: 'insert', clip, at: when, track: { insert: row, ...silencedBy(value.tracks[t], track) } });
