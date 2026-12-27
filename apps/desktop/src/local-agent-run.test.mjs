@@ -94,3 +94,32 @@ test('a resumed agent keeps its known pages without re-reading them', async () =
   });
   assert.deepEqual(at.got, ['continue']);
 });
+
+test('a verified video handoff adopts the replacement session once and sends only the saved message', async () => {
+  const at = agent();
+  const events = [];
+  const opts = {
+    resume: 'lost', meta: { turnId: 'recover', recovery: true },
+    retryHandoff: async () => { events.push('verified'); return 'the exact handoff'; },
+    restoreSkills: async () => assert.fail('handoff already contains the complete message'),
+    onSessionInfo: info => events.push(info.sessionId),
+    onDispatch: () => events.push('sent'),
+  };
+  await send('c4', 'unused', opts);
+  assert.deepEqual(events, ['verified', 'new-1', 'sent']);
+  assert.deepEqual(at.got, ['the exact handoff']);
+});
+
+test('a refused video handoff discards the unused session without marking skills or sending text', async () => {
+  const at = agent();
+  await assert.rejects(send('c5', 'unused', {
+    resume: 'lost', meta: { turnId: 'blocked', recovery: true },
+    retryHandoff: async () => undefined,
+    onSessionInfo: () => assert.fail('must not adopt session'),
+    onDispatch: () => assert.fail('must not dispatch'),
+  }), error => error.code !== 'ERR_ASSERTION');
+  assert.deepEqual(at.got, []);
+  await send('c5', 'manual');
+  assert.equal(at.starts, 2);
+  assert.deepEqual(at.got, ['manual']);
+});

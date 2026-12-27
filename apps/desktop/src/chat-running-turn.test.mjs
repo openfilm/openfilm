@@ -2,7 +2,8 @@
 // window's thread, so those snapshots do not hold the window, and the finished record still waits for the last one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerChatIpc } from './chat-ipc.mjs';
@@ -59,6 +60,74 @@ test('a running snapshot the disk refuses is said, and the finished turn is writ
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).turn.status, 'ready', 'the finished turn is written after the disk recovers');
   } finally {
     try { chmodSync(turns, 0o755); } catch { /* already gone */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a temporary file disappearing mid-scan never discards Undo for a film edit', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-chat-undo-'));
+  const { stat } = fs.promises;
+  try {
+    const { invoke } = chatIpc(dir);
+    const opts = { project: dir, turnId: 'local:edit' };
+    const film = join(dir, 'film.html');
+    const temp = join(dir, 'z-export.tmp');
+    writeFileSync(film, 'before');
+    writeFileSync(temp, 'working');
+    fs.promises.stat = async (path, ...args) => {
+      if (path === temp) rmSync(temp);
+      return stat(path, ...args);
+    };
+    syncBuiltinESMExports();
+    await invoke('desktop:chat:snapshot', opts);
+    assert.equal(await invoke('desktop:chat:handoff-digest', opts), null);
+    fs.promises.stat = stat;
+    syncBuiltinESMExports();
+    writeFileSync(film, 'after');
+    writeFileSync(temp, 'new temporary file at the same path');
+    const found = await invoke('desktop:chat:changes', opts);
+    assert.equal(found.undoable, true);
+    assert.deepEqual(found.files.map(file => file.path), ['film.html']);
+    assert.equal(readFileSync(join(dir, '.openfilm/cache/turn-files/local-edit/film.html'), 'utf8'), 'before');
+  } finally {
+    fs.promises.stat = stat;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('handoff verification skips large projects before opening any media and Stop interrupts a read', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-chat-handoff-'));
+  const { createReadStream } = fs;
+  try {
+    const { invoke } = chatIpc(dir);
+    const opts = { project: dir, turnId: 'local:handoff' };
+    const files = ['a.mov', 'b.mov', 'c.mov'].map(name => join(dir, name));
+    const size = 16 * 1024 * 1024;
+    for (const path of files) { writeFileSync(path, ''); truncateSync(path, size); }
+    const opened = [];
+    fs.createReadStream = (...args) => {
+      const stream = createReadStream(...args);
+      opened.push(stream);
+      stream.once('data', () => { void invoke('desktop:chat:cancel-handoff-digest', opts); });
+      return stream;
+    };
+    syncBuiltinESMExports();
+    await invoke('desktop:chat:snapshot', opts);
+    assert.equal(await invoke('desktop:chat:handoff-digest', opts), null);
+    assert.equal(opened.length, 0);
+    rmSync(files[2]);
+    assert.equal(await invoke('desktop:chat:handoff-digest', { ...opts, fresh: true }), null);
+    assert.equal(opened.length, 1);
+    assert.ok(opened[0].bytesRead > 0 && opened[0].bytesRead < size);
+    assert.ok(opened[0].destroyed);
+    fs.createReadStream = createReadStream;
+    syncBuiltinESMExports();
+    truncateSync(files[0], 100);
+    assert.ok(await invoke('desktop:chat:handoff-digest', { ...opts, fresh: true }), 'a later check works');
+  } finally {
+    fs.createReadStream = createReadStream;
+    syncBuiltinESMExports();
     rmSync(dir, { recursive: true, force: true });
   }
 });

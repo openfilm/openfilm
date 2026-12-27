@@ -37,6 +37,8 @@ export interface ProjectSessionItem {
   unread?: boolean;
   /** Forked from this conversation (src/conversation-fork.mjs): its first message to an agent tells what was said. */
   forkedFrom?: string;
+  /** Reopening the same interrupted turn should show its continuation, not send it again. */
+  continuedFromTurn?: string;
 }
 
 /** Keep the conversation, but give an older Codex session the new instructions on its first explicit local input. */
