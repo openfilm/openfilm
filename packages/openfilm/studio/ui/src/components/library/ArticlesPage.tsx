@@ -16,7 +16,7 @@ import { StoreSearch } from './StoreSearch';
 import { askPublishKind, shareApi } from '@/lib/community-share';
 import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
 import { studioHost } from '@/lib/host';
-import { communityChannels, CREATOR_HANDLE } from '@/lib/product-links';
+import { CREATOR_HANDLE, discordChannel } from '@/lib/product-links';
 import { workUrl } from '@/lib/work-links';
 import {
   PICK_POINTS, PICKS_SUB, isListedArticle, articleAbout, articleEntry, articleSub, articleTitle, hasPicture, postKind, postMedia, postPlainWords, postPoints, postsInOrder, postsPicked, tutorialsApi, useArticles, usePins,
@@ -649,15 +649,12 @@ function RulesCard() {
 /**
  * Where to talk, as a card of its own, each place a row as 推荐关注's people are (River, 2026-12-05: pills wrapping to
  * a second line read badly): its mark on its own colour, its name and what it is for under it, ↗ (copy for WeChat) at
- * the right. Discord (in the person's language), the WeChat group in Chinese (its handle copied), and OpenFilm's
- * GitHub discussions.
+ * the right. Discord in the person's language, plus the WeChat group in Chinese.
  */
 function ChatCard({ say }: { say: (text: string, error?: boolean) => void }) {
   const t = useT();
   const language = useLanguage();
-  const channels = communityChannels(studioHost ? language : 'en');
-  const discord = channels.find((c) => c.id === 'discord');
-  const github = channels.find((c) => c.id === 'github');
+  const discord = discordChannel(studioHost ? language : 'en');
   const weChat = async () => {
     try { await navigator.clipboard.writeText(CREATOR_HANDLE); say(t('appMenu.weChatGroupCopied').replace('{handle}', CREATOR_HANDLE)); }
     catch { say(t('appMenu.weChatGroupHint').replace('{handle}', CREATOR_HANDLE)); }
@@ -666,26 +663,17 @@ function ChatCard({ say }: { say: (text: string, error?: boolean) => void }) {
     <section className={styles.railCard} data-posts-chat="">
       <h2 className={styles.railTitle}>{t('articles.chatTitle')}</h2>
       <ul className={styles.chatRows}>
-        {discord ? (
-          <li><a className={styles.chatRow} href={discord.href} target="_blank" rel="noreferrer" data-posts-discord="">
-            <span className={styles.chatMark} data-tone="discord"><SocialLogo platform="discord" size={22} /></span>
-            <span className={styles.chatWords}><b>Discord</b><span>{t('articles.chatDiscordNote')}</span></span>
-            <ArrowUpRight size={16} className={styles.chatGo} aria-hidden />
-          </a></li>
-        ) : null}
+        <li><a className={styles.chatRow} href={discord.href} target="_blank" rel="noreferrer" data-posts-discord="">
+          <span className={styles.chatMark} data-tone="discord"><SocialLogo platform="discord" size={22} /></span>
+          <span className={styles.chatWords}><b>Discord</b><span>{t('articles.chatDiscordNote')}</span></span>
+          <ArrowUpRight size={16} className={styles.chatGo} aria-hidden />
+        </a></li>
         {language === 'zh-CN' ? (
           <li><button type="button" className={styles.chatRow} onClick={() => void weChat()} data-posts-wechat="">
             <span className={styles.chatMark} data-tone="wechat"><SocialLogo platform="wechat" size={22} /></span>
             <span className={styles.chatWords}><b>{t('appMenu.weChatGroup')}</b><span>{t('articles.chatWeChatNote')}</span></span>
             <Copy size={15} className={styles.chatGo} aria-hidden />
           </button></li>
-        ) : null}
-        {github ? (
-          <li><a className={styles.chatRow} href={github.href} target="_blank" rel="noreferrer" data-posts-github="">
-            <span className={styles.chatMark} data-tone="github"><SocialLogo platform="github" size={21} /></span>
-            <span className={styles.chatWords}><b>{t('articles.chatGithub')}</b><span>{t('articles.chatGithubNote')}</span></span>
-            <ArrowUpRight size={16} className={styles.chatGo} aria-hidden />
-          </a></li>
         ) : null}
       </ul>
     </section>

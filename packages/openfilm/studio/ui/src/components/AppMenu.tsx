@@ -17,7 +17,7 @@ import { useClickOpen } from '@/lib/click-open';
 import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
 import { openPlugins } from '@/lib/plugins-window';
-import { communityChannels, CREATOR_CHANNELS, CREATOR_HANDLE, PRODUCT_LINKS } from '@/lib/product-links';
+import { CREATOR_CHANNELS, CREATOR_HANDLE, discordChannel, PRODUCT_LINKS } from '@/lib/product-links';
 import { accountOf } from '@/lib/account';
 import { profilesSeen, useOwnCommunityProfile, useOwnProfileSeen } from '@/lib/community-profiles';
 import { useCommunityService } from '@/lib/community-service';
@@ -173,7 +173,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
     </a>
   );
   const social = (channel: { id: SocialPlatform; href: string }) => {
-    const name = channel.id === 'github' ? 'GitHub' : channel.id === 'discord' ? 'Discord' : t(`appMenu.social.${channel.id}`);
+    const name = channel.id === 'discord' ? 'Discord' : t(`appMenu.social.${channel.id}`);
     return <Tooltip key={channel.id} label={name} side="bottom">
       <a role="menuitem" tabIndex={-1} className={styles.logo} aria-label={name} href={channel.href} target="_blank" rel="noreferrer" onClick={() => dismiss(true)}>
         <SocialLogo platform={channel.id} />
@@ -241,7 +241,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       onFocusCapture={() => { focused.current = true; popup.setOpen(true); }} onKeyDown={(event) => onKeyDown(event, true)} onBlur={onBlur}>
       <div className={styles.communityGroup} role="group" aria-label={t('appMenu.officialCommunity')}>
         <p className={styles.groupLabel}>{t('appMenu.officialCommunity')}</p>
-        <div className={styles.logos}>{communityChannels(studioHost ? language : 'en').map(social)}{chinese ? weChat(true) : null}</div>
+        <div className={styles.logos}>{social(discordChannel(studioHost ? language : 'en'))}{chinese ? weChat(true) : null}</div>
       </div>
       <div className={styles.communityGroup} role="group" aria-label={CREATOR_HANDLE}>
         <p className={styles.groupLabel}>{CREATOR_HANDLE}</p>

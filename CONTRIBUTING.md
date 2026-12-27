@@ -202,8 +202,8 @@ summary and the kinds of change it brings, but no highlights.
 
 Issues labeled `good first issue` are small and say what is needed; `help wanted` ones are bigger. To take one, say so
 on the issue and start once a maintainer assigns it to you: an issue with an assignee is taken, so nobody does it
-twice. For a large change, open an issue first and take it the same way. Questions go to
-[Discussions](https://github.com/openfilm/openfilm/discussions).
+twice. For a large change, open an issue first and take it the same way. Ask questions on
+[Discord](https://discord.gg/a462Rs88hF).
 
 ## What we keep small
 
