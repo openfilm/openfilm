@@ -44,6 +44,7 @@ test('chat files open in Browser tabs: playback, images, menus and project bound
     writeFileSync(join(assets, '声音 A.wav'), voice);
     writeFileSync(join(dir, 'outside.wav'), voice);
     writeFileSync(join(assets, 'broken.wav'), 'broken');
+    writeFileSync(join(assets, 'shot.mp4'), 'fixture');
     writeFileSync(join(assets, 'removed.wav'), voice);
     const source = '<script>document.title="ran"</script><h1>Test</h1>';
     writeFileSync(join(assets, 'source.html'), source);
@@ -118,6 +119,18 @@ test('chat files open in Browser tabs: playback, images, menus and project bound
       assert.deepEqual(previews, []);
       await button('Enable Browser in Plugins').click();
       assert.deepEqual(await page.evaluate(() => window.community), { kind: 'community', tab: 'plugins' });
+    });
+    await t.test('references retain the checked project path and fragment', async () => {
+      for (const [label, link, kind] of [
+        ['Moment', 'assets/shot.mp4#t=3,6', 'range'],
+        ['Region', 'assets/shot.mp4#t=2&xywh=0,5,60,40', 'region'],
+        ['Section', 'assets/source.html#done%25', 'thing'],
+      ]) {
+        await page.getByText(label, { exact: true }).click();
+        const ref = await page.evaluate(() => window.revealed);
+        assert.deepEqual([ref.link, ref.kind], [link, kind]);
+      }
+      assert.deepEqual(previews, []);
     });
     await t.test('a relative link and an absolute link in a table both play', async () => {
       for (const name of ['Voice A', 'History']) {

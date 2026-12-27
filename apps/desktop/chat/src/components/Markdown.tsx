@@ -9,7 +9,7 @@ import {
   type MarkdownScan,
 } from '@openfilm/shared/markdown';
 import { app, type Reference } from '../app-bridge';
-import { parseLink } from 'openfilm/studio-ui/lib/links.ts';
+import { fileLink, parseLink } from 'openfilm/studio-ui/lib/links.ts';
 import { projectPath } from '@/lib/chat-file';
 import { useT } from '@/i18n';
 import { agentRefPill, refOfLink } from '@/lib/agent-refs';
@@ -274,8 +274,12 @@ function ChatFile({ href, text }: { href: string; text: string }) {
   if (!path || status === false || status === 'outside') return <span>{text} <span role="alert" className="text-[var(--err)]">
     {t(!path || status === 'outside' ? 'conversationMenu.outsideProject' : 'assets.previewFailed')}
   </span></span>;
-  const link = parseLink(href);
-  if (link?.fragment && /(?:^|\/)film\.html$/.test(link.path)) return <AgentRefPill href={href} label={text} />;
+  // Open ranges, regions and named objects in Studio. Only use the path checked by the host,
+  // including for old absolute links, and keep the original encoded fragment.
+  const hash = href.indexOf('#');
+  if (hash !== -1 && hash + 1 < href.length) {
+    return <AgentRefPill href={fileLink(path) + href.slice(hash)} label={text} />;
+  }
   const open = async () => {
     try { setStatus(await app?.chatFile(path, 'open') ?? false); }
     catch { setStatus(false); }
