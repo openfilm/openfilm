@@ -10,7 +10,7 @@ export function profileRoute(address) {
   const path = url.pathname.replace(/\/$/, '');
   if (url.origin === 'https://creator.douyin.com' && path === '/creator-micro/home') return 'douyin';
   if (url.origin === 'https://creator.xiaohongshu.com' && path === '/new/home') return 'xiaohongshu';
-  if (url.origin === 'https://member.bilibili.com' && path === '/platform/home') return 'bilibili';
+  if (url.origin === 'https://member.bilibili.com' && (!path || path === '/platform/home')) return 'bilibili';
   switch (url.origin) {
     case 'https://channels.weixin.qq.com':
       if (['/platform', '/platform/home', '/platform/index', '/index'].includes(path)) return 'weixin';
@@ -55,7 +55,9 @@ export function profileBadge(reader, expected, route, x, y) {
   // Bilibili labels the entire dashboard body "risk-captcha-adapt" even
   // without a challenge. Keep checking every child, including real dialogs.
   const shell = route === 'bilibili' ? document.querySelector('body.cc-layout-v2.risk-captcha-adapt') : null;
-  if ([...document.querySelectorAll(challenge)].some(el => el !== shell && visible(el))) return manual ? null : { waiting: true };
+  const biliGate = '.geetest_panel, .bili-mini-login, .bili-login, .login-panel, .sms-verify, .base-verify, iframe[src*="passport.bilibili.com/login"]';
+  if ([...document.querySelectorAll(route === 'bilibili' ? challenge + ',' + biliGate : challenge)]
+    .some(el => el !== shell && visible(el))) return manual ? null : { waiting: true };
   const forbidden = el => {
     const match = el.closest(blocked + ',' + unrelated);
     return match && match !== shell;
@@ -120,7 +122,9 @@ export function profileBadge(reader, expected, route, x, y) {
     if (route === 'bilibili') {
       const link = one(document, '.cc-header-v2 .cc-header-v2__user a.cc-header-v2__avatar, .header .right-block a.avatar:not(.header-hidden)');
       const img = one(link, 'img');
-      if (link?.href === 'https://space.bilibili.com/' && img?.complete && img.naturalWidth) return { ownSpace: true };
+      // The avatar can point directly at a numeric space. Only use it as a hint. Always go
+      // through the fixed self-space address and verify ownership there, even if images are off.
+      if (img && /^https:\/\/space\.bilibili\.com\/(?:[1-9]\d{0,19}\/?)?(?:\?spm_id_from=[\w.-]+)?$/.test(link.href)) return { ownSpace: true };
     }
     if (route === 'douyin') {
       const stats = one(document, '#guide_home_fans')?.parentElement;

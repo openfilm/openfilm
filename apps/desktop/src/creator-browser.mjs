@@ -4,7 +4,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { profileRoute } from './creator-profile.mjs';
+import { profileBadge, profileRoute } from './creator-profile.mjs';
 import { networks } from './social-sites.mjs';
 import { CREATOR_WORDS, LEAVE_UPLOAD } from './i18n/creator-browser.mjs';
 import { isLocalHost, navigation, request, shownAddress } from './browser-policy.mjs';
@@ -89,8 +89,9 @@ const loginPage = page => !page.isDestroyed() && /^https:\/\/passport\.bilibili\
 // isolated world. No page text, credentials, QR data or return URL leave the renderer.
 function scanned() {
   if (location.origin !== 'https://passport.bilibili.com' || !/^\/login\/?$/.test(location.pathname)) return false;
-  const nodes = document.evaluate('//*[text()[translate(normalize-space(.), "，, 。！!", "")="扫码成功" or translate(normalize-space(.), "，, 。！!", "")="扫码成功请在手机上确认"]]',
-    document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+  const messages = ['扫码成功', '扫码成功请在手机上确认', '扫码成功请在手机端确认', '扫码成功请在手机上确认登录', '登录成功'];
+  const match = messages.map(text => 'translate(normalize-space(.), "，, 。！!", "")="' + text + '"').join(' or ');
+  const nodes = document.evaluate('//*[text()[' + match + ']]', document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
   for (let i = 0; i < nodes.snapshotLength; i++) {
     const el = nodes.snapshotItem(i);
     if (el.closest('[hidden], [aria-hidden="true"], [inert]') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
@@ -108,9 +109,22 @@ async function reachedEntry(WebContentsView, site, target, signal) {
   const result = Promise.withResolvers();
   const cancel = () => result.resolve(false);
   const deadline = setTimeout(cancel, 10_000);
-  const matches = url => url === target || (target === center && url === center + 'platform/home');
-  const arrived = () => !probe.isDestroyed() && !probe.isLoadingMainFrame() && matches(probe.getURL());
+  const matches = url => url === target || (target === center && /^https:\/\/member\.bilibili\.com\/platform\/home\/?(?:\?(?:from|source)=login)?$/.test(url));
+  const arrived = () => !signal.aborted && !probe.isDestroyed() && !probe.isLoadingMainFrame() && matches(probe.getURL());
   let stable;
+  // A logged-out SPA can keep the dashboard URL while showing its login dialog. Only a boolean
+  // leaves the probe, and the real page keeps the person's SMS/QR flow until the header appears.
+  const settle = async () => {
+    if (!arrived()) return cancel();
+    if (target !== center) return result.resolve(true);
+    try {
+      const code = '(' + profileBadge + ')(null, "bilibili", (' + profileRoute + ')(location.href))?.ownSpace === true';
+      const ready = await probe.executeJavaScriptInIsolatedWorld(1249, [{ code }]);
+      if (!arrived()) return cancel();
+      if (ready === true) return result.resolve(true);
+      stable = setTimeout(settle, 750);
+    } catch { cancel(); }
+  };
   try {
     signal.addEventListener('abort', cancel, { once: true });
     restrictPage(probe);
@@ -122,12 +136,21 @@ async function reachedEntry(WebContentsView, site, target, signal) {
     probe.on('will-frame-navigate', e => {
       if (e.isMainFrame && !matches(e.url)) { e.preventDefault(); cancel(); }
     });
-    probe.on('did-start-navigation', e => { if (e.isMainFrame && stable) cancel(); });
+    probe.on('did-start-navigation', e => {
+      if (e.isMainFrame && stable && !(target === center && e.isSameDocument && matches(e.url))) cancel();
+    });
     probe.once('destroyed', cancel);
     probe.once('render-process-gone', cancel);
+    const loaded = () => {
+      if (!arrived()) return cancel();
+      stable = setTimeout(settle, 2_000);
+    };
     void probe.loadURL(target).then(() => {
-      if (signal.aborted || !arrived()) return cancel();
-      stable = setTimeout(() => result.resolve(arrived()), 2_000);
+      // Electron resolves loadURL on did-finish-load, often before the main-frame flag clears.
+      // Keep the same deadline while waiting for did-stop-loading instead of rejecting a valid return.
+      if (signal.aborted || probe.isDestroyed()) return cancel();
+      if (probe.isLoadingMainFrame()) probe.once('did-stop-loading', loaded);
+      else loaded();
     }).catch(cancel);
     return await result.promise;
   } finally {
@@ -236,15 +259,26 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     current = state;
     let watching;
     state.stopReturn = () => { watching?.abort(); watching = null; };
+    const mayCheck = () => platform === 'bilibili' && state === current && !state.protected && loginPage(page);
+    state.recheckBilibili = async () => {
+      if (state.url !== center || !mayCheck() || page.isLoadingMainFrame()) return false;
+      state.stopReturn();
+      watching = new AbortController();
+      const { signal } = watching;
+      const ready = await reachedEntry(WebContentsView, site, center, signal);
+      if (!ready || signal.aborted || !mayCheck() || page.isLoadingMainFrame()) return false;
+      await page.loadURL(center);
+      return true;
+    };
     function watchLogin() {
-      if (!state.canReturn || state.protected || state !== current || !loginPage(page)) return;
+      if (!state.canReturn || !mayCheck()) return;
       // At most one bounded check sequence per explicit opening, even when the site redirects
-      // back to login. A user may still use the address strip's manual return action.
+      // back to login. The person can still explicitly recheck account setup.
       state.canReturn = false;
       watching = new AbortController();
       const { signal } = watching;
       const target = state.url;
-      const valid = () => !signal.aborted && state === current && !state.protected && loginPage(page);
+      const valid = () => !signal.aborted && mayCheck();
       let timer, polls = 0, attempt = 0;
       signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
       const check = async () => valid() &&
@@ -391,6 +425,9 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
       } : null;
       if (!progress) current?.stopReturn();
       current?.refresh();
+    },
+    async recheckBilibili() {
+      return current?.recheckBilibili() ?? false;
     },
     async openOwnSpace() {
       const state = current;

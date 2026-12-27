@@ -7,6 +7,14 @@ export const CREATOR_WORDS = {
   es: ['Atrás', 'Recargar', 'Centro de creadores', 'Cerrar', 'No se pudo cargar la página. Vuelve a cargarla.'],
 };
 
+export const BILIBILI_SIGN_IN = {
+  'zh-CN': ['在 B 站完成短信登录或扫码后在手机上确认。未跳转时可重新检测。', '重新检测登录', '正在检查 B 站登录状态…', '还未确认登录。请在 B 站完成验证后重试。'],
+  en: ['Sign in by SMS or confirm the QR sign-in on your phone. Still here? Check again.', 'Check sign-in', 'Checking Bilibili sign-in…', 'Sign-in not confirmed. Finish verification on Bilibili and try again.'],
+  ja: ['SMS でログインするか、QR コードを読み取りスマホで確認してください。画面が切り替わらない場合は再確認できます。', 'ログインを再確認', 'ログインを確認中…', 'ログインを確認できません。Bilibili で認証後、再試行してください。'],
+  ko: ['문자로 로그인하거나 QR 코드를 스캔한 뒤 휴대폰에서 확인하세요. 화면이 그대로면 다시 확인하세요.', '로그인 다시 확인', 'Bilibili 로그인 확인 중…', '로그인이 확인되지 않았습니다. Bilibili에서 인증을 완료하고 다시 시도하세요.'],
+  es: ['Entra por SMS o confirma el QR en el móvil. Si no avanzas, vuelve a comprobar.', 'Comprobar acceso', 'Comprobando el acceso a Bilibili…', 'Acceso sin confirmar. Completa la verificación en Bilibili y vuelve a intentarlo.'],
+};
+
 export const LEAVE_UPLOAD = {
   'zh-CN': ['要离开投稿页吗？', '离开可能中断上传，未保存的内容也可能丢失。已经上传的文件不会被撤回。', '继续留在此页', '离开'],
   en: ['Leave the upload page?', 'Leaving may interrupt the upload or lose unsaved changes. Files already sent cannot be recalled here.', 'Stay', 'Leave'],

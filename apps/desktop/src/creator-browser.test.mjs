@@ -561,6 +561,7 @@ test('creator: the account home may settle on its known dashboard, and a main-fr
   await tick(1500);
   await tick(3000);
   await views[2].loadURL(home);
+  views[2].executeJavaScriptInIsolatedWorld = async () => true;
   await tick(2000);
   assert.deepEqual(page.history, [center, address, center]);
   await b.open(upload);
@@ -570,6 +571,87 @@ test('creator: the account home may settle on its known dashboard, and a main-fr
   await tick(3000);
   assert.equal(views.length, 3);
   assert.equal(page.getURL(), address);
+  b.close();
+});
+
+test('creator: Bilibili sign-in recheck uses the fixed account entry and requires the dashboard badge', async t => {
+  const center = 'https://member.bilibili.com/';
+  const { b, page, views, tick, address, checks } = await waitingAtLogin(t, center);
+  const attempted = b.recheckBilibili();
+  await tick(0);
+  const probe = views[2];
+  assert.equal(probe.prefs.session, page.prefs.session);
+  assert.equal(probe.popup({}).action, 'deny');
+  assert.deepEqual(probe.history, [center]);
+  const dashboard = home + '?from=login';
+  probe.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true, url: dashboard });
+  await probe.loadURL(dashboard);
+  let ready = false;
+  const scripts = [];
+  probe.executeJavaScriptInIsolatedWorld = async (world, [{ code }]) => { scripts.push({ world, code }); return ready; };
+  await tick(2000);
+  assert.equal(page.getURL(), address);
+  assert.equal(checks.length, 0, 'manual check does not read the sign-in form');
+  ready = true;
+  await tick(750);
+  assert.equal(await attempted, true);
+  assert.deepEqual(page.history, [center, address, center]);
+  assert.ok(probe.isDestroyed());
+  assert.equal(scripts.length, 2);
+  assert.ok(scripts.every(({ world }) => world === 1249));
+  assert.doesNotMatch(JSON.stringify(scripts), /do-not-copy|outside\.test|cookie|fetch\(|\.click\(|localStorage|sessionStorage/i);
+  assert.equal(await b.recheckBilibili(), false);
+  b.close();
+});
+
+test('creator: Bilibili recheck waits for did-stop-loading when loadURL resolves before the main frame is idle', async t => {
+  const center = 'https://member.bilibili.com/';
+  const { b, views, page, tick, address } = await waitingAtLogin(t, center);
+  const checking = b.recheckBilibili();
+  const probe = views[2];
+  probe.isLoadingMainFrame = () => true;
+  probe.executeJavaScriptInIsolatedWorld = async () => true;
+  await tick(0);
+  await tick(2000);
+  assert.equal(page.getURL(), address);
+  assert.equal(probe.isDestroyed(), false);
+  probe.isLoadingMainFrame = () => false;
+  probe.emit('did-stop-loading');
+  await tick(1999);
+  assert.equal(page.getURL(), address);
+  await tick(1);
+  assert.equal(await checking, true);
+  assert.equal(page.getURL(), center);
+  b.close();
+});
+
+test('creator: unsuccessful rechecks never replace the login or outlive the account window', async t => {
+  const { b, page, views, tick, address } = await waitingAtLogin(t, 'https://member.bilibili.com/');
+  const unavailable = b.recheckBilibili();
+  await tick(0);
+  assert.ok(prevented(views[2], 'will-redirect', home + '?callback=private', false, true));
+  assert.equal(await unavailable, false);
+  assert.equal(page.getURL(), address);
+  const gated = b.recheckBilibili();
+  await tick(0);
+  views[3].executeJavaScriptInIsolatedWorld = async () => false;
+  await tick(2000);
+  await tick(8000);
+  assert.equal(await gated, false);
+  assert.ok(views[3].isDestroyed());
+  assert.equal(page.getURL(), address);
+  const closing = b.recheckBilibili();
+  await tick(0);
+  b.close();
+  assert.equal(await closing, false);
+  assert.ok(views[4].isDestroyed());
+  assert.equal(page.getURL(), address);
+});
+
+test('creator: rechecking an account is not an upload retry', async t => {
+  const { b, views } = await waitingAtLogin(t, upload);
+  assert.equal(await b.recheckBilibili(), false);
+  assert.equal(views.length, 2);
   b.close();
 });
 

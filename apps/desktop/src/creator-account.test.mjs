@@ -2,18 +2,23 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { connectCreator } from './creator-account.mjs';
-import { profileRoute } from './creator-profile.mjs';
+import { chromium } from 'playwright-core';
+import { biliProfile } from '../bench/fixtures/creator-profiles.mjs';
+import { profileBadge, profileRoute } from './creator-profile.mjs';
 
 const red = 'https://creator.xiaohongshu.com/';
 const douyin = 'https://creator.douyin.com/';
 const member = 'https://member.bilibili.com/';
 const space = 'https://space.bilibili.com/';
+const passport = 'https://passport.bilibili.com/login';
 const rect = { x: 8, y: 20, width: 64, height: 64 };
 
 test('automatic recognition has dedicated routes and excludes login, delegated and publishing pages', () => {
   assert.equal(profileRoute(red + 'new/home?source=login'), 'xiaohongshu');
   assert.equal(profileRoute(douyin + 'creator-micro/home/'), 'douyin');
   assert.equal(profileRoute(member + 'platform/home'), 'bilibili');
+  assert.equal(profileRoute(member), 'bilibili');
+  assert.equal(profileRoute(member + '?token=secret'), 'blocked');
   assert.equal(profileRoute(space + '123'), 'space');
   for (const path of ['login', 'new/home?token=sensitive', 'new/home#/verify', 'new/home?from=login&callback=1']) {
     assert.equal(profileRoute(red + path), 'blocked');
@@ -50,9 +55,10 @@ async function setup(t, { homeUrl = red, address = red + 'new/home', update = fa
       state.loading = true;
       page.emit('did-navigate');
     },
+    async recheckBilibili() { return state.recheck(); },
     toolbar: bar => { state.bar = bar; },
   };
-  const pending = connectCreator({ site: { homeUrl, login: url => url === homeUrl + 'login' },
+  const pending = connectCreator({ site: { homeUrl, login: url => url === homeUrl + 'login' || url === passport },
     browser, task, language: 'en', live: () => true, update });
   state.visit = url => {
     state.address = url;
@@ -72,6 +78,87 @@ async function setup(t, { homeUrl = red, address = red + 'new/home', update = fa
   });
   return { page, state, pending, tick };
 }
+
+test('Bilibili recognizes a numeric self-space hint, never follows that URL and ignores login overlays and unrelated links', async t => {
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
+  const html = biliProfile().pages['/'];
+  await page.route('**/*', route => route.request().url() === member ?
+    route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
+  await page.goto(member);
+  const detect = () => page.evaluate('(' + profileBadge + ')(null, "bilibili", (' + profileRoute + ')(location.href))');
+  const link = page.locator('.cc-header-v2__avatar');
+  assert.deepEqual(await detect(), { ownSpace: true });
+  await link.evaluate((a, url) => { a.href = url; }, space + '123?spm_id_from=abc.456');
+  assert.deepEqual(await detect(), { ownSpace: true });
+  await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<div class="bili-mini-login">登录</div>'); });
+  assert.deepEqual(await detect(), { waiting: true });
+  await page.evaluate(() => { document.querySelector('.bili-mini-login').remove(); });
+  for (const invalid of [space + '123/video', space + '123?callback=login', 'https://space.bilibili.com.test/123']) {
+    await link.evaluate((a, url) => { a.href = url; }, invalid);
+    assert.equal(await detect(), null);
+  }
+  assert.equal(page.url(), member + 'platform/home');
+});
+
+test('a Bilibili verification dialog that appears just before manual completion blocks the stale action', async t => {
+  const { state, tick } = await setup(t, { homeUrl: member, address: member + 'platform/home' });
+  await tick(4001);
+  assert.equal(state.bar.action, 'Finish adding');
+  state.badge = { waiting: true };
+  await state.bar.onAction();
+  await tick(250);
+  assert.equal(state.bar.action, undefined);
+  assert.equal(state.captures, 0);
+});
+
+test('Bilibili SMS and QR recheck stays on login until the dashboard returns, then waits for a separate confirmation', async t => {
+  const { state, tick, pending } = await setup(t, { homeUrl: member, address: passport });
+  assert.equal(state.bar.action, 'Check sign-in');
+  const first = state.bar;
+  const result = Promise.withResolvers();
+  let calls = 0;
+  state.recheck = () => { calls++; return result.promise; };
+  const waiting = first.onAction();
+  assert.equal(state.bar.action, undefined);
+  await first.onAction();
+  assert.equal(calls, 1);
+  result.resolve(false);
+  await waiting;
+  assert.equal(state.address, passport);
+  assert.equal(state.reads, 0);
+  assert.match(state.bar.text, /not confirmed/);
+  assert.equal(state.bar.action, 'Check sign-in');
+  state.recheck = () => { state.visit(member + 'platform/home'); return true; };
+  await state.bar.onAction();
+  state.badge = { ownSpace: true };
+  await tick(250);
+  assert.equal(state.spaces, 1);
+  state.visit(space + '123');
+  state.badge = { name: 'Maker', rect, sameImage: true };
+  await tick(250);
+  assert.equal(state.bar.text, 'Maker');
+  assert.equal(state.bar.action, 'Finish adding');
+  await state.bar.onAction();
+  assert.equal((await pending).profile.name, 'Maker');
+});
+
+test('Bilibili login navigation supersedes an in-flight recheck, including a late failure', async t => {
+  const { state, tick } = await setup(t, { homeUrl: member, address: passport });
+  const result = Promise.withResolvers();
+  state.recheck = () => result.promise;
+  const action = state.bar.onAction();
+  state.visit(member);
+  state.badge = { waiting: true };
+  await tick(250);
+  result.reject(new Error('navigation replaced'));
+  await action;
+  await tick(4500);
+  assert.equal(state.bar.action, undefined);
+  assert.equal(state.captures, 0);
+  assert.equal(state.spaces, 0);
+});
 
 test('a late homepage render upgrades fallback to a preview until the user makes a choice', async t => {
   const { state, tick, pending } = await setup(t, { address: red + 'login' });
