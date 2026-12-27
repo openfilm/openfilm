@@ -75,9 +75,11 @@ const silencedBy = (/** @type {{ hidden?: boolean, muted?: boolean }[]} */ ...tr
   ...(tracks.some((track) => track.muted) ? { muted: true } : {}),
 });
 
+const animationName = (/** @type {string} */ entry) => entry.split(/\s+/, 1)[0];
+
 /** The @keyframes a clip's style plays, by name. */
 export const playedBy = (/** @type {Clip} */ clip) => animationsOf(typeof clip.style === 'string' ? clip.style : undefined)
-  .map((entry) => entry.trim().split(/\s+/)[0]).filter((name) => typeof name === 'string' && name.length > 0);
+  .map(animationName);
 
 /**
  * The clips `ids` of the film made one compound clip, its film in `folder` (`parts/<name>`, the clip's id its name).
@@ -187,7 +189,8 @@ export function dissolvedOf(value, id, film, folder, durations) {
     let free = shared.get(played);
     if (free == null) {
       free = played;
-      for (let n = 2; (keyframes[free] ?? value.keyframes?.[free] ?? body) !== body; n++) free = `${played}-${n}`;
+      /* Leave numbered names already used in the inner film available to their own animations. */
+      for (let n = 2; (keyframes[free] ?? value.keyframes?.[free] ?? film.keyframes?.[free] ?? body) !== body; n++) free = `${played}-${n}`;
       shared.set(played, free);
     }
     return free;
@@ -240,18 +243,19 @@ export function dissolvedOf(value, id, film, folder, durations) {
       /* a name taken here: another, and its own keyframes renamed with it */
       const name = taken.includes(clip.id) ? clipIdFor(clip.src, taken) : clip.id;
       taken.push(name);
-      for (const played of playedBy(inner)) {
-        const body = film.keyframes?.[played];
-        if (body == null) continue;
-        if (played.startsWith(`${inner.id}--`)) { keyframes[`${name}${played.slice(inner.id.length)}`] = body; continue; }
-        const free = sharedName(played, body);
-        keyframes[free] = body;
-        if (free !== played) {
-          const style = /** @type {string} */ (clip.style);
-          clip.style = withAnimations(style, animationsOf(style).map((entry) => (entry.trim().split(/\s+/)[0] === played ? entry.trim().replace(played, () => free) : entry)));
-        }
+      if (typeof clip.style === 'string') {
+        /* Resolve each original entry once, never a name just assigned to another animation. */
+        const entries = animationsOf(clip.style);
+        const next = entries.map((entry) => {
+          const played = animationName(entry);
+          const body = film.keyframes?.[played];
+          const free = played.startsWith(`${inner.id}--`) ? name + played.slice(inner.id.length)
+            : body == null ? played : sharedName(played, body);
+          if (body != null) keyframes[free] = body;
+          return free + entry.slice(played.length);
+        });
+        if (next.some((entry, i) => entry !== entries[i])) clip.style = withAnimations(clip.style, next);
       }
-      if (name !== clip.id && typeof clip.style === 'string') clip.style = clip.style.split(`${clip.id}--`).join(`${name}--`);
       clip.id = name;
       delete clip.at;
       ops.push(placed ? { op: 'insert', clip, at: when, track: row } : { op: 'insert', clip, at: when, track: { insert: row, ...silencedBy(value.tracks[t], track) } });

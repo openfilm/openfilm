@@ -101,16 +101,23 @@ export function cssList(/** @type {string} */ text) {
 
 /** A style's declarations, in order. */
 const decls = (/** @type {string} */ style) => declarations(style).filter(([, v]) => v !== '');
+const lastAnimation = (/** @type {string[][]} */ parts) => parts.findLast(([p]) => p === 'animation');
 /** The `animation` of a style, as its entries. */
 export function animationsOf(/** @type {string | undefined} */ style) {
-  const found = decls(style ?? '').filter(([p]) => p === 'animation').pop();
+  const found = lastAnimation(decls(style ?? ''));
   return found ? cssList(found[1]) : [];
 }
 /** A style with its `animation` set to these entries (none: taken out), the rest as it was. */
 export function withAnimations(/** @type {string | undefined} */ style, /** @type {string[]} */ entries) {
-  const parts = decls(style ?? '').filter(([p]) => p !== 'animation').map(([p, v]) => `${p}: ${v}`);
-  if (entries.length) parts.push(`animation: ${entries.join(', ')}`);
-  return parts.join('; ');
+  const parts = decls(style ?? '');
+  /* Keep the shorthand in place so later longhands still override it. */
+  if (entries.length) {
+    const current = lastAnimation(parts);
+    const value = entries.join(', ');
+    if (current) current[1] = value;
+    else parts.push(['animation', value]);
+  }
+  return parts.filter(([p]) => entries.length > 0 || p !== 'animation').map(([p, v]) => `${p}: ${v}`).join('; ');
 }
 
 /** A time in CSS (`.5s`, `250ms`), with what stands before it: not a part of a name (`fade2s`) or of a bracket's word. */

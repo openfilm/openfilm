@@ -258,6 +258,39 @@ test('keyframes the clips of its film share get another name when the film has o
   assert.equal(same.styles.note, 'animation: rise 2s both');
 });
 
+function apartWithRise(style, extra = {}) {
+  const stage = { w: 1920, h: 1080 };
+  const inner = {
+    stage, tracks: [{ clips: [{ id: 'title', src: '../../title.html', at: 0, time: [0, 3], style }] }],
+    keyframes: { rise: '0% { scale: 0 }', ...extra },
+  };
+  const outer = {
+    stage, tracks: [{ clips: [
+      { id: 'group', src: 'parts/group/film.html', at: 0 },
+      { id: 'title', src: 'title.html', at: 5, time: [0, 2], style: 'animation: rise 1s both' },
+    ] }],
+    keyframes: { rise: '0% { opacity: 0 }' },
+  };
+  return applyOps(outer, dissolvedOf(outer, 'group', inner, 'parts/group'));
+}
+
+test('renaming a shared animation leaves a numbered animation of the same film alone', () => {
+  const back = apartWithRise('animation: rise 1s both, rise-2 2s both', { 'rise-2': '0% { rotate: 60deg }' });
+  assert.equal(back.tracks[0].clips[0].style, 'animation: rise-3 1s both, rise-2 2s both');
+  assert.equal(back.keyframes['rise-3'], '0% { scale: 0 }');
+  assert.equal(back.keyframes['rise-2'], '0% { rotate: 60deg }');
+  assert.equal(back.keyframes.rise, '0% { opacity: 0 }');
+});
+
+test('renaming animations preserves later CSS overrides and unrelated text', () => {
+  const back = apartWithRise('animation: rise 1s steps(3, end), title--scale 2s both; animation-duration: 4s; color: var(--title--ink)', {
+    'title--scale': '0% { scale: .5 }',
+  });
+  const clip = back.tracks[0].clips[0];
+  assert.equal(clip.style, 'animation: rise-2 1s steps(3, end), title-2--scale 2s both; animation-duration: 4s; color: var(--title--ink)');
+  assert.equal(back.keyframes['title-2--scale'], '0% { scale: .5 }');
+});
+
 test('a compound clip\'s folder is read from its source at once, however it is made', () => {
   const started = performance.now();
   assert.equal(compoundFolder(`${'#'.repeat(100_000)}\nx`), null);
