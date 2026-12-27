@@ -95,17 +95,23 @@ async function folderNow(repo, head, progress) {
  * The folder's files that putting `target` back writes over and a version made of the folder now would not hold: another
  * take under the same name, that the film does not use. They, and those that go (`going`), are kept with what the folder
  * holds (`also`), so that going back can itself be taken back; `changes`: what that version changes from `head`, them
- * included.
+ * included. `whole`: all of `target` is put back, so a file under a name of other letters' case goes, and is kept as it is.
  * @param {Repo} repo @param {string | null} head @param {{ holds: Map<string, number>, changes: Change[] }} now
- * @param {import('./history-store.mjs').Version} target @param {string[]} [going] @returns {Promise<{ also: string[], changes: Change[] }>}
+ * @param {import('./history-store.mjs').Version} target @param {string[]} [going] @param {{ whole?: boolean }} [o] @returns {Promise<{ also: string[], changes: Change[] }>}
  */
-async function inTheWay(repo, head, { holds, changes }, target, going = []) {
+async function inTheWay(repo, head, { holds, changes }, target, going = [], { whole = false } = {}) {
   const was = head ? await readVersion(repo, head) : new Map();
   const also = [...going];
+  const plain = (/** @type {string} */ path) => path.normalize('NFC').toLowerCase();
+  const held = new Map(whole ? [...holds.keys()].map((path) => [plain(path), path]) : []);
   for (const [path, entry] of target) {
     if (holds.has(path) || !safePath(path)) continue;
     const { st, link } = await lookAt(repo, path);
-    if (st && !link && !(await sameAs(repo, path, entry))) also.push(path);
+    if (!st || link || await sameAs(repo, path, entry)) continue;
+    /* the very file the folder holds under a name of other letters' case */
+    const other = held.get(plain(path)), its = other ? (await lookAt(repo, other)).st : null;
+    if (its && its.ino === st.ino && its.dev === st.dev) continue;
+    also.push(path);
   }
   /** @type {Change[]} */
   const more = [];
@@ -515,7 +521,7 @@ async function keptFirst(repo, head, to, { discard, progress }) {
   const target = await readVersion(repo, to);
   /* footage going back put in the folder goes again, whether the film uses it now or not */
   const going = (await broughtHere(repo)).filter((path) => !now.holds.has(path) && !target.has(path));
-  const { also, changes } = await inTheWay(repo, head, now, target, going);
+  const { also, changes } = await inTheWay(repo, head, now, target, going, { whole: true });
   const own = head ? [head] : [], holds = [...now.holds.keys(), ...going];
   if (!changes.length) return { from: own, exact: own.length > 0, holds, before: null };
   try {

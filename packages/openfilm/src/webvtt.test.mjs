@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cueNodes, cuePlain, readVtt, voiceTranscriptText, vttSeconds, vttTime, writeVtt } from './webvtt.mjs';
+import { cueLayout, cueNodes, cuePlain, readVtt, voiceTranscriptText, vttSeconds, vttTime, writeVtt } from './webvtt.mjs';
 
 test('decimal cue boundaries align with the frame at that time', () => {
   const { cues } = readVtt('WEBVTT\n\n00:00:03.280 --> 00:00:04.560\nOne cue.\n');
@@ -53,4 +53,29 @@ test('cue text leaves out-of-range numeric entities and Object.prototype names l
   assert.equal(nodes[0].type, 'tag');
   assert.equal(nodes[0].annotation, '&constructor;');
   assert.deepEqual(nodes[0].children, [{ type: 'text', text: '&#x110000;', t: null }]);
+});
+
+test('a cue sits at its position, no wider than fits about it, as WebVTT lays it out', () => {
+  const box = (settings) => { const { left, width } = cueLayout(settings); return [left, width]; };
+  assert.deepEqual(box(''), [0, 100]);
+  assert.deepEqual(box('position:20%'), [0, 40]);
+  assert.deepEqual(box('line:10% position:80%'), [60, 40]);
+  assert.deepEqual(box('position:80% size:70%'), [60, 40], 'a size too wide for its position');
+  assert.deepEqual(box('position:20% size:30%'), [5, 30], 'a size that fits');
+  assert.deepEqual(box('position:25% align:start'), [25, 75]);
+  assert.deepEqual(box('position:75% align:end'), [0, 75]);
+  assert.deepEqual(box('position:20%,line-left'), [20, 80]);
+  assert.deepEqual(box('position:70%,line-right size:50%'), [20, 50]);
+  /* no position of WebVTT's: as without one */
+  for (const position of ['120%', '-5%', '20', '10%,start']) assert.deepEqual(box(`position:${position} size:80% align:start`), [0, 80], position);
+});
+
+test('ignore an invalid position as a whole without collapsing the cue or erasing a valid position', () => {
+  const layout = (settings) => cueLayout(readVtt(`WEBVTT\n\n00:00.000 --> 00:01.000 ${settings}\nHello\n`).cues[0].settings);
+  for (const bad of ['%', '1e1%', '0x10%', '+5%', '.5%', '5.%', '20%,center,foo', '20%,', '20%,line-left,', '101%']) {
+    assert.deepEqual(layout(`position:${bad}`), layout(''), bad);
+    assert.deepEqual(layout(`position:20%,line-left position:${bad}`), layout('position:20%,line-left'), bad);
+  }
+  assert.deepEqual(layout('position:20% position:002.50%,line-right'), { mode: 'auto', left: 0, width: 2.5, align: 'center' });
+  assert.deepEqual(layout('position:0%'), { mode: 'auto', left: 0, width: 0, align: 'center' });
 });

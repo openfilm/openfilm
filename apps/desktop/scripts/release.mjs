@@ -165,7 +165,8 @@ const playwrightPlatform = win
   : linux
     ? 'ubuntu22.04-x64'
     : arch === 'arm64' ? 'mac15-arm64' : 'mac15';
-run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
+const playwright = join(stage, 'node_modules/playwright-core');
+run(process.execPath, [join(playwright, 'cli.js'), 'install', 'chromium-headless-shell'], {
   env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: playwrightPlatform },
 });
 // Compile the packaged sources so the release also catches any Swift file missing from npm pack.
@@ -204,7 +205,7 @@ await builder.build({
     afterPack: win ? async (context) => {
       await windowsResources(context);
       /* the headless browser is Playwright's x64 one on ARM computers too, which Electron's ARM compiler does not fit */
-      if (arch === 'x64') addShaderCompiler(context.appOutDir);
+      if (arch === 'x64') addShaderCompiler(context.appOutDir, playwright);
       /* the count of its files, which the installer checks what it unpacked against (build/installer.nsh) */
       writePackageRecord(context.appOutDir);
       windowsApp = context.appOutDir;

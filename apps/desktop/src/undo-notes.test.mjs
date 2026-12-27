@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { undoNotes } from '../chat/src/lib/undo-notes.ts';
+import { undoNotes as makeNotes } from '../chat/src/lib/undo-notes.ts';
+
+/** With `take`: a message that leaves with its note. */
+const undoNotes = () => {
+  const notes = makeNotes();
+  return { ...notes, take: (...who) => { const { text, told } = notes.note(...who); told(); return text; } };
+};
 
 test('a turn undone is told to the agent whose turn it was, once, with its next message in that conversation', () => {
   const notes = undoNotes();
@@ -50,4 +56,19 @@ test("its last turn undone and an earlier one's changes are told together, the u
   const told = notes.take('c1', 'codex');
   assert.ok(told.indexOf('undid your last turn') < told.indexOf('undid what an earlier turn'));
   assert.equal(told.match(/<studio_note>/g)?.length, 2);
+});
+
+test('a message that did not leave takes no note with it: the next one that does carries it', () => {
+  const notes = undoNotes();
+  notes.undone('c1', 'codex');
+  assert.match(notes.note('c1', 'codex').text, /undid your last turn:/);
+  assert.match(notes.take('c1', 'codex'), /undid your last turn:/);
+  assert.equal(notes.take('c1', 'codex'), '');
+
+  /* another undone after the message was made: still to be told */
+  notes.undone('c1', 'codex');
+  const { told } = notes.note('c1', 'codex');
+  notes.undone('c1', 'codex');
+  told();
+  assert.match(notes.take('c1', 'codex'), /undid your last 2 turns:/);
 });

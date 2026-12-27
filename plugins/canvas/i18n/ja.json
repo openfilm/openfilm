@@ -641,6 +641,8 @@
       "subject": "被写体"
     },
     "menu": {
+      "project": "このプロジェクト",
+      "images": "アセットの画像",
       "back": "戻る",
       "builtIn": "標準",
       "fromAssets": "素材から選ぶ",

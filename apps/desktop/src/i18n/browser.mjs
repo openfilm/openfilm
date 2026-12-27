@@ -4,6 +4,7 @@
  */
 export const BROWSER_WORDS = {
   en: {
+    previewFailed: 'Could not load this file. It may be damaged or unsupported.',
     defaultBrowser: 'Default browser', browserFailed: 'Could not open the page in this browser',
     ask: {
       camera: 'Let {host} use your camera?',
@@ -19,6 +20,7 @@ export const BROWSER_WORDS = {
     menu: { back: 'Back', forward: 'Forward', reload: 'Reload', openLink: 'Open Link in New Tab', copyLink: 'Copy Link', copyImage: 'Copy Image Address', cut: 'Cut', copy: 'Copy', paste: 'Paste' },
   },
   'zh-CN': {
+    previewFailed: '文件加载失败，文件可能已损坏或格式不受支持。',
     defaultBrowser: '系统默认浏览器', browserFailed: '无法在该浏览器中打开网页',
     ask: {
       camera: '允许 {host} 使用摄像头吗？',
@@ -34,6 +36,7 @@ export const BROWSER_WORDS = {
     menu: { back: '后退', forward: '前进', reload: '重新加载', openLink: '在新标签页中打开链接', copyLink: '复制链接', copyImage: '复制图片地址', cut: '剪切', copy: '复制', paste: '粘贴' },
   },
   ja: {
+    previewFailed: 'ファイルを読み込めませんでした。',
     defaultBrowser: '既定のブラウザ', browserFailed: 'このブラウザでページを開けませんでした',
     ask: {
       camera: '{host} にカメラの使用を許可しますか？',
@@ -49,6 +52,7 @@ export const BROWSER_WORDS = {
     menu: { back: '戻る', forward: '進む', reload: '再読み込み', openLink: 'リンクを新しいタブで開く', copyLink: 'リンクをコピー', copyImage: '画像アドレスをコピー', cut: 'カット', copy: 'コピー', paste: 'ペースト' },
   },
   ko: {
+    previewFailed: '파일을 불러올 수 없습니다.',
     defaultBrowser: '기본 브라우저', browserFailed: '이 브라우저에서 페이지를 열 수 없습니다',
     ask: {
       camera: '{host}이(가) 카메라를 쓰도록 허용할까요?',
@@ -64,6 +68,7 @@ export const BROWSER_WORDS = {
     menu: { back: '뒤로', forward: '앞으로', reload: '새로 고침', openLink: '새 탭에서 링크 열기', copyLink: '링크 복사', copyImage: '이미지 주소 복사', cut: '잘라내기', copy: '복사', paste: '붙여넣기' },
   },
   es: {
+    previewFailed: 'No se pudo cargar el archivo.',
     defaultBrowser: 'Navegador predeterminado', browserFailed: 'No se pudo abrir la página en este navegador',
     ask: {
       camera: '¿Permitir que {host} use tu cámara?',

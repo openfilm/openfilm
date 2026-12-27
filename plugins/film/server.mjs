@@ -77,6 +77,7 @@ import { recentExports, rememberExport } from './server/export-history.mjs';
 import { reviewPreview } from './server/review-preview.mjs';
 import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
+import { folderMoved as personEditsMoved, forgetWithin as forgetPersonEdits } from './server/person-edits.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
 import { copyTimeline } from './server/timeline-copy.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
@@ -121,6 +122,8 @@ export async function played(root) {
  * @param {string} root @param {{ subtitleStyle?: unknown, begun?: import('./server/template-film.mjs').Begun }} asked
  */
 export async function created(root, asked) {
+  /* a project renamed or deleted since may have had this folder: its edits by hand are not this one's */
+  forgetPersonEdits(root);
   if (asked?.subtitleStyle && typeof asked.subtitleStyle === 'object') {
     await writeSubtitleStyle(root, asked.subtitleStyle).catch(() => { /* the film still opens, in the default look */ });
   }
@@ -253,8 +256,13 @@ export function busy(id) {
   return running ? { error: id == null ? 'an export is running' : 'An export is queued or running', code: id == null ? 'exporting' : 'export-running' } : null;
 }
 
-/** A project renamed (plugin-hooks.mjs `moved`): its exports' pages are told in its new folder. @param {string} id @param {string} path */
-export function moved(id, path) {
+/**
+ * A project renamed (plugin-hooks.mjs `moved`): its exports' pages are told in its new folder, and what is remembered of
+ * the person's edits goes with it.
+ * @param {string} id @param {string} path @param {string} [from] where it was (none: it is inside one told before)
+ */
+export function moved(id, path, from) {
+  if (from) personEditsMoved(from, path);
   if (exportRoots.has(id)) exportRoots.set(id, path);
 }
 

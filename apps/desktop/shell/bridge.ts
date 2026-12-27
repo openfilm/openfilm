@@ -30,6 +30,9 @@ interface Native {
   previewResumed(): void;
   hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; ffmpeg: unknown; update: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
   pathForFile(file: File): string;
+  chatFile(path: string, action: 'check'): Promise<boolean | 'outside'>;
+  chatFile(path: string, action: 'open'): Promise<boolean | 'browser-off'>;
+  chatFile(path: string, action: 'copy' | 'reveal'): Promise<boolean>;
   revealPath(path: string): Promise<void>;
   pickFolder(options?: { title?: string; button?: string; at?: string }): Promise<string | null>;
   pickFiles(options?: { title?: string; button?: string }): Promise<string[]>;
@@ -880,6 +883,7 @@ export const ready = hello.then((h) => {
   bridgeVersion: '1',
   platform: native.platform,
   pathForFile: native.pathForFile,
+  chatFile: native.chatFile,
   revealPath: native.revealPath,
   /* the composer's Add folder */
   pickFolder: native.pickFolder,

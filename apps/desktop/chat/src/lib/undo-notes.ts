@@ -19,8 +19,9 @@ export interface UndoNotes {
   undone(conversation: string, agent: string): void;
   /** what an earlier turn of `agent`'s changed in `files` undone, the turn kept */
   reverted(conversation: string, agent: string, files: readonly string[]): void;
-  /** what `agent` is told with the message it is sent in `conversation` now, once: '' when nothing */
-  take(conversation: string, agent: string): string;
+  /** what `agent` is told with its next message in `conversation` ('' when nothing), and `told`, to call as that
+      message leaves: one that does not leaves it for the next */
+  note(conversation: string, agent: string): { text: string; told: () => void };
 }
 
 export function undoNotes(): UndoNotes {
@@ -39,11 +40,15 @@ export function undoNotes(): UndoNotes {
       found.reverted += 1;
       for (const file of files) if (!found.files.includes(file)) found.files.push(file);
     },
-    take(conversation, agent) {
+    note(conversation, agent) {
       const key = keyOf(conversation, agent);
-      const found = waiting.get(key);
-      waiting.delete(key);
-      return found ? undoneText(found.undone) + revertedText(found.reverted, found.files) : '';
+      const say = () => {
+        const found = waiting.get(key);
+        return found ? undoneText(found.undone) + revertedText(found.reverted, found.files) : '';
+      };
+      const text = say();
+      /* another undone since it was read: told with the message after */
+      return { text, told: () => { if (say() === text) waiting.delete(key); } };
     },
   };
 }

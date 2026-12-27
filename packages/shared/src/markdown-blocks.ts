@@ -210,10 +210,10 @@ export type MarkdownInline =
  * Inline tokens. Code comes first (`` `**x**` `` is code, not emphasis). Italics take a single `*` only, never `_`,
  * which would split identifiers like `file_path`.
  */
-const INLINE_TOKEN = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|\[([^[\]\n]*)\]\(([^()\s]*)\)/g;
+const INLINE_TOKEN = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|\[([^[\]\n]*)\]\(((?:[^()\r\n]|\([^()\r\n]*\))*)\)/g;
 
 /** A line → inline pieces. Anything not recognized stays plain text, so half-written syntax spoils nothing. */
-export function parseInlineMarkdown(text: string): MarkdownInline[] {
+export function parseInlineMarkdown(text: string, options?: { localFiles?: boolean }): MarkdownInline[] {
   const out: MarkdownInline[] = [];
   const pushText = (chunk: string) => {
     if (!chunk) return;
@@ -226,7 +226,7 @@ export function parseInlineMarkdown(text: string): MarkdownInline[] {
   let cursor = 0;
   let match: RegExpExecArray | null;
   while ((match = INLINE_TOKEN.exec(text))) {
-    const token = matchToInline(match, text);
+    const token = matchToInline(match, text, options);
     if (!token) {
       // not a fit (half syntax, an unsafe link): rescan from the next character; these characters stay text
       INLINE_TOKEN.lastIndex = match.index + 1;
@@ -247,19 +247,20 @@ function plainWords(pieces: MarkdownInline[]): string {
   return pieces.map((piece) => ('inline' in piece ? plainWords(piece.inline) : piece.text)).join('');
 }
 
-function matchToInline(match: RegExpExecArray, text: string): MarkdownInline | null {
+function matchToInline(match: RegExpExecArray, text: string, options?: { localFiles?: boolean }): MarkdownInline | null {
   // groups that did not match are undefined
   const [, code, strong, em, linkText, href]: (string | undefined)[] = match;
   if (code !== undefined) return { kind: 'code', text: code };
-  if (strong !== undefined) return { kind: 'strong', inline: parseInlineMarkdown(strong) };
+  if (strong !== undefined) return { kind: 'strong', inline: parseInlineMarkdown(strong, options) };
   if (em !== undefined) {
     // next to another `*` it is not italics (inside `**bold**`, or a glob like `**/*.tsx`)
     if (text[match.index - 1] === '*' || text[match.index + match[0]!.length] === '*') return null;
     if (/\s$/.test(em)) return null;
-    return { kind: 'em', inline: parseInlineMarkdown(em) };
+    return { kind: 'em', inline: parseInlineMarkdown(em, options) };
   }
   if (linkText !== undefined && href !== undefined) {
-    const safe = safeMarkdownHref(href);
+    // Only the desktop's file handler consumes drive paths and refused file: links. Never put them in a web anchor.
+    const safe = options?.localFiles && /^(?:[a-z]:[\\/]|file:)/i.test(href) ? href : safeMarkdownHref(href);
     const words = plainWords(parseInlineMarkdown(linkText));
     if (!safe || !words.trim()) return null;
     return { kind: 'link', text: words, href: safe };

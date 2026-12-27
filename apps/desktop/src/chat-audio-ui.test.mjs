@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { startStudio } from 'openfilm/server';
+import { actOnChatFile, previewResponse } from './chat-file.mjs';
 import shellConfig from '../shell/vite.config.ts';
 
 // This entry needs a different optimization pass than the parallel chat fixtures.
@@ -22,7 +23,7 @@ function wav(size) {
   return bytes;
 }
 
-test('chat audio uses Studio file URLs: playback, ranges, large files and project boundaries', { timeout: 60_000 }, async t => {
+test('chat files open in Browser tabs: playback, images, menus and project boundaries', { timeout: 60_000 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-markdown-audio-'));
   const names = ['OPENFILM_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_TRASH_DIR', 'OPENFILM_SHARED_HOME'];
   const env = new Map(names.map(name => [name, process.env[name]]));
@@ -42,15 +43,19 @@ test('chat audio uses Studio file URLs: playback, ranges, large files and projec
     const voice = Buffer.concat([wav(8000), Buffer.alloc(8000, 128)]);
     writeFileSync(join(assets, '声音 A.wav'), voice);
     writeFileSync(join(dir, 'outside.wav'), voice);
+    writeFileSync(join(assets, 'broken.wav'), 'broken');
+    writeFileSync(join(assets, 'shot.mp4'), 'fixture');
+    writeFileSync(join(assets, 'removed.wav'), voice);
+    const source = '<script>document.title="ran"</script><h1>Test</h1>';
+    writeFileSync(join(assets, 'source.html'), source);
+    writeFileSync(join(assets, '图 (1).png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'));
     const largeSize = 36 * 1024 * 1024;
     writeFileSync(join(assets, 'large.wav'), wav(largeSize));
     truncateSync(join(assets, 'large.wav'), largeSize + 44);
     let linked = true;
     try { symlinkSync(join(dir, 'outside.wav'), join(assets, 'link.wav')); }
     catch (error) { if (process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error.code)) linked = false; else throw error; }
-    const metadata = await (await fetch(`${studio.origin}/api/projects/${project.id}`, { headers: { 'x-studio-key': studio.key } })).json();
-    const folder = metadata.folder;
-    assert.ok(folder && new URL(folder).pathname.startsWith('/p/'));
+    const content = (path, headers) => previewResponse({ root: project.path, path }, new Request('https://preview.test/content', { headers }), 'en');
     server = await createServer({
       ...shellConfig, configFile: false, root: fileURLToPath(new URL('..', import.meta.url)),
       cacheDir,
@@ -69,63 +74,148 @@ test('chat audio uses Studio file URLs: playback, ranges, large files and projec
     });
     await server.listen();
     browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage(); page.setDefaultTimeout(8000);
+    const context = await browser.newContext(); context.setDefaultTimeout(8000);
+    const page = await context.newPage();
+    const errors = [], actions = [], previews = [];
+    let popups = 0, browserOn = false;
+    page.on('popup', () => { popups++; });
+    page.on('pageerror', error => errors.push(error.message));
+    // Chromium has no Electron protocol. Run the actual action and response handlers behind an intercepted origin.
+    await page.exposeFunction('chatFile', (path, action) => actOnChatFile(project, path, action, {
+      browserOn: async () => browserOn,
+      copy: file => actions.push(['copy', file]), reveal: file => actions.push(['reveal', file]),
+      open: (id, root, path) => { previews.push({ id, root, path }); return true; },
+    }));
     await page.addInitScript(project => {
-      window.audioProject = project; window.audioCalls = [];
-      window.openfilmDesktop = { chat: { audio: async (_project, href) => { window.audioCalls.push(href); throw new Error('Audio must use Studio, never a native file-reading IPC'); } } };
+      window.audioProject = project;
+      window.openfilmDesktop = { platform: 'darwin', showExamples: target => { window.community = target; }, chatFile: (path, action) => {
+        const result = window.chatFile(path, action);
+        if (action !== 'check') window.lastAction = result;
+        return result;
+      } };
     }, project);
-    let popups = 0;
-    const errors = [], mediaRequests = [];
-    page.on('popup', () => { popups++; }); page.on('pageerror', error => errors.push(error.message));
-    page.on('request', req => { if (new URL(req.url()).pathname.endsWith('.wav')) mediaRequests.push(req.url()); });
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/markdown-audio`, { timeout: 30_000 });
-    await page.waitForFunction(() => window.audioFolder);
-    assert.equal(await page.evaluate(() => window.audioFolder), folder, 'the real project API supplies the folder');
-    await page.getByRole('button', { name: 'Voice A', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '声音 A.wav' });
-    await dialog.waitFor();
-    const audio = dialog.locator('audio');
-    assert.equal(await audio.getAttribute('src'), new URL('assets/%E5%A3%B0%E9%9F%B3%20A.wav', folder).href, 'stream directly from the project folder, never native bytes or a blob');
-    await audio.evaluate(async el => { await el.play(); });
-    assert.equal(await audio.evaluate(el => el.paused), false);
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    assert.equal(await page.evaluate(() => document.querySelectorAll('audio').length), 0, 'closing unmounts the player');
+    const button = name => page.getByRole('button', { name, exact: true });
+    const errorFor = name => page.locator('span').filter({ hasText: new RegExp(`^${name} `) }).getByRole('alert').waitFor();
+    const openTab = async (name, expected) => {
+      await button(name).click();
+      assert.equal(await page.evaluate(() => window.lastAction), true);
+      const file = previews.shift();
+      assert.deepEqual(file, { id: project.id, root: project.path, path: expected });
+      const tab = await page.context().newPage();
+      await tab.route('https://preview.test/**', async route => {
+        const req = route.request();
+        const response = await previewResponse(file, new Request(req.url(), { headers: req.headers() }), 'en');
+        await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) });
+      });
+      await tab.goto('https://preview.test/');
+      return tab;
+    };
+    await t.test('a disabled Browser offers the plugin page instead of opening an invisible tab', async () => {
+      await button('Voice A').click();
+      const result = await page.evaluate(() => window.lastAction);
+      browserOn = true;
+      assert.equal(result, 'browser-off');
+      assert.deepEqual(previews, []);
+      await button('Enable Browser in Plugins').click();
+      assert.deepEqual(await page.evaluate(() => window.community), { kind: 'community', tab: 'plugins' });
+    });
+    await t.test('references retain the checked project path and fragment', async () => {
+      for (const [label, link, kind] of [
+        ['Moment', 'assets/shot.mp4#t=3,6', 'range'],
+        ['Region', 'assets/shot.mp4#t=2&xywh=0,5,60,40', 'region'],
+        ['Section', 'assets/source.html#done%25', 'thing'],
+      ]) {
+        await page.getByText(label, { exact: true }).click();
+        const ref = await page.evaluate(() => window.revealed);
+        assert.deepEqual([ref.link, ref.kind], [link, kind]);
+      }
+      assert.deepEqual(previews, []);
+    });
+    await t.test('a relative link and an absolute link in a table both play', async () => {
+      for (const name of ['Voice A', 'History']) {
+        const tab = await openTab(name, 'assets/声音 A.wav');
+        await tab.locator('audio').evaluate(el => el.play());
+        await tab.waitForFunction(() => document.querySelector('audio').currentTime > 0.2);
+        await tab.close();
+      }
+      assert.equal(await page.locator('audio, [role=dialog]').count(), 0);
+      assert.equal(await button('Enable Browser in Plugins').count(), 0);
+    });
+    await t.test('image loads and renders', async () => {
+      const tab = await openTab('Picture', 'assets/图 (1).png');
+      assert.ok(await tab.locator('img').evaluate(img => img.naturalWidth > 0 && img.getBoundingClientRect().width > 0));
+      await tab.close();
+    });
     await t.test('range requests and files larger than the removed IPC limit', async () => {
-      const response = await fetch(new URL('assets/large.wav', folder), { headers: { Range: 'bytes=0-43' } });
+      const response = await content('assets/large.wav', { Range: 'bytes=0-43' });
       assert.equal(response.status, 206); assert.equal((await response.arrayBuffer()).byteLength, 44);
       assert.equal(response.headers.get('content-range'), `bytes 0-43/${largeSize + 44}`);
-      await page.getByRole('button', { name: 'Large', exact: true }).click();
-      const large = page.getByRole('dialog', { name: 'large.wav' });
-      await large.waitFor();
-      await large.locator('audio').evaluate(el => new Promise((done, fail) => { if (el.readyState >= 1) return done(); el.addEventListener('loadedmetadata', done, { once: true }); el.addEventListener('error', fail, { once: true }); }));
+      const large = await openTab('Large', 'assets/large.wav');
+      await large.waitForFunction(() => document.querySelector('audio').readyState >= 1);
       assert.equal(await large.locator('audio').evaluate(el => el.duration), largeSize / 8000);
-      await large.getByRole('button', { name: 'Close', exact: true }).click();
+      await large.close();
     });
-    await t.test('parent and encoded-parent links never request another project or the Studio shell', async () => {
-      for (const name of ['Parent', 'Encoded parent']) {
-        const before = mediaRequests.length;
-        await page.getByRole('button', { name, exact: true }).click();
-        await page.getByRole('alert').last().waitFor();
-        assert.equal(mediaRequests.length, before);
-        assert.equal(await page.getByRole('dialog').count(), 0);
+    await t.test('parent and outside links are text, not web or file links', async () => {
+      for (const name of ['Parent', 'Encoded parent', 'Outside']) {
+        assert.equal(await button(name).count(), 0);
+        assert.equal(await page.getByRole('link', { name, exact: true }).count(), 0);
+        await errorFor(name);
       }
     });
-    const failedPreview = async (label, name) => {
-      await page.getByRole('button', { name: label, exact: true }).click();
-      const dialog = page.getByRole('dialog', { name }); await dialog.waitFor();
-      await dialog.getByText('This file could not be read', { exact: true }).waitFor();
-      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    };
-    await t.test('missing audio shows the existing player error', () => failedPreview('Missing', 'missing.wav'));
-    await t.test('unapproved symlinks cannot disclose bytes outside the project', { skip: !linked && 'Windows requires symlink permission' }, async () => {
-      const response = await fetch(new URL('assets/link.wav', folder)); assert.equal(response.status, 404);
-      assert.notDeepEqual(Buffer.from(await response.arrayBuffer()), voice);
-      await failedPreview('Link', 'link.wav');
+    await t.test('missing and broken media have visible errors', async () => {
+      await errorFor('Missing');
+      await button('Removed').waitFor();
+      rmSync(join(assets, 'removed.wav'));
+      await button('Removed').click();
+      await errorFor('Removed');
+      const tab = await openTab('Broken', 'assets/broken.wav');
+      await tab.getByRole('alert').waitFor();
+      await tab.close();
     });
-    assert.deepEqual(await page.evaluate(() => window.audioCalls), [], 'no audio-reading IPC is called');
+    await t.test('unapproved symlinks cannot disclose bytes outside the project', { skip: !linked && 'Windows requires symlink permission' }, async () => {
+      const response = await content('assets/link.wav'); assert.equal(response.status, 404);
+      assert.notDeepEqual(Buffer.from(await response.arrayBuffer()), voice);
+      for (const name of ['Link', 'Linked image']) {
+        await errorFor(name);
+        assert.equal(await button(name).count(), 0);
+        assert.equal(await page.getByText(`${name} Outside this project`, { exact: true }).count(), 1);
+      }
+    });
+    await t.test('HTML is readable as text without running scripts', async () => {
+      const tab = await openTab('Source', 'assets/source.html');
+      assert.equal(await tab.locator('body').innerText(), source);
+      assert.equal(await tab.locator('script, h1').count(), 0);
+      await tab.close();
+    });
+    await t.test('right-click calls the host with the checked file', async () => {
+      for (const name of ['Copy path', 'Show in Finder']) {
+        await button('History').click({ button: 'right' });
+        await page.getByText(name, { exact: true }).click();
+        assert.equal(await page.evaluate(() => window.lastAction), true);
+      }
+      const file = join(assets, '声音 A.wav');
+      assert.deepEqual(actions, [['copy', file], ['reveal', file]]);
+      await button('History').click({ button: 'right' });
+      await page.getByText('Open in Browser', { exact: true }).click();
+      assert.equal(await page.evaluate(() => window.lastAction), true);
+      assert.deepEqual(previews.shift(), { id: project.id, root: project.path, path: 'assets/声音 A.wav' });
+      await button('History').click({ button: 'right' });
+      await page.getByText('Add to context', { exact: true }).click();
+      await page.waitForFunction(() => window.attached === 'assets/声音 A.wav');
+      await page.evaluate(() => { window.openfilmDesktop.platform = 'win32'; });
+      await button('History').click({ button: 'right' });
+      await page.getByText('Show in folder', { exact: true }).click();
+      assert.equal(await page.evaluate(() => window.lastAction), true);
+      assert.deepEqual(actions[2], ['reveal', file]);
+    });
+    assert.deepEqual(previews, []);
     assert.equal(popups, 0); assert.deepEqual(errors, []);
-    assert.ok(mediaRequests.every(url => url.startsWith(folder)), 'every audio request stays under this project token');
-    assert.equal(await page.getByRole('link', { name: 'Website', exact: true }).getAttribute('href'), 'https://example.com/');
+    for (const [name, url] of [['Website', 'https://example.com/'], ['Remote', 'https://example.com/a.wav'], ['Remote image', 'https://example.com/a.png']]) {
+      const link = page.getByRole('link', { name, exact: true });
+      assert.equal(await link.getAttribute('href'), url);
+      assert.equal(await link.getAttribute('target'), '_blank');
+    }
   } finally {
     await browser?.close(); await server?.close(); await studio?.close();
     for (const [name, value] of env) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }

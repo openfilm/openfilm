@@ -80,7 +80,7 @@ import { Notice, type NoticeTone } from '@/components/NoticeCard';
 import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
 import { accountName, accountTrouble } from '@/lib/account-trouble';
 import { accountModel, accountModelOf, routeWithoutKey } from '@/lib/route-without-key';
-import { keptNote, ProjectFolderContext, readStudioProject } from '@/lib/studio-film';
+import { keptNote } from '@/lib/studio-film';
 import { partsNote } from '@/lib/shown-part';
 import { partsLastChanged, usePartTabsOfChat } from '@/lib/part-tabs';
 import { studioRefsFromTransfer, transferHasStudioRefs } from '@/lib/studio-transfer';
@@ -112,7 +112,7 @@ import { useComposerDrafts, useDraftBook } from './lib/use-composer-drafts';
 import type { DraftBook } from './lib/composer-drafts';
 import { askOf } from './lib/tag-asks';
 import { useWatchedLinks } from './lib/use-watched-links';
-import { givenAfter, pagesToSend } from './lib/skill-pages';
+import { givenAfter, prepareSkillPages } from './lib/skill-pages';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
 const NO_ITEMS: TranscriptItem[] = [];
@@ -380,15 +380,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       : list.map((item) => (item.id === id ? { ...item, ...patch, updatedAt: done.updatedAt } : item))));
     return done;
   }
-
-  /* The project's serving URL for audio links in replies (lib/studio-film). */
-  const [projectFolder, setProjectFolder] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    let current = true;
-    setProjectFolder(null);
-    void readStudioProject(project.id).then((folder) => { if (current) setProjectFolder(folder); });
-    return () => { current = false; };
-  }, [project.id]);
 
   const [chatRestored, setChatRestored] = React.useState(false);
   /* the page was reloaded while a turn ran (the window, its session and the agent stayed): put it back */
@@ -1103,7 +1094,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
    * Send a turn to the agent: what it is sent (`prepared`: the text, and the pictures) may take a moment to make. It
    * Settles and saves the result before releasing any send waiting for this request to stop.
    */
-  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; said?: () => void; renewForSources?: boolean; localSources?: string }>, message?: ChatMessage, files?: DesktopAttachment[]): Promise<void> {
+  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; restoreSkills?: () => Promise<string>; sent?: () => void; said?: () => void; renewForSources?: boolean; localSources?: string }>, message?: ChatMessage, files?: DesktopAttachment[]): Promise<void> {
     const { turn, meta, prefs, ready, markSent } = opened;
     const { agent, sessionId } = meta;
     const id = meta.turnId;
@@ -1120,12 +1111,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
     const resume = loadSessions(projectKey).find((s) => s.id === sessionId)?.agentSessions?.[agent] ?? null;
     const stopped = () => turn.interrupted || stopRequests.current.has(id);
-    return Promise.all([prepared, ready]).then(([{ text, images, skills, said, renewForSources, localSources }]) => stopped()
+    return Promise.all([prepared, ready]).then(([{ text, images, restoreSkills, sent: left, said, renewForSources, localSources }]) => stopped()
       ? { stopReason: 'cancelled', lastTurnId: id }
       : runLocalAgentTurn({
           projectId: projectKey,
           conversation: sessionId,
           resume,
+          restoreSkills,
           renewForSources,
           localSources,
           agent,
@@ -1138,16 +1130,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
           /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
           onStarted: said,
-          onDispatch: () => { sent = true; markSent(); },
+          onDispatch: () => { sent = true; markSent(); left?.(); },
           isStopped: stopped,
           onSessionInfo: (info) => {
-            /* a session it could not take up again has none of the skills' pages from before: those of this message only */
+            /* a session it could not take up again has none of the skills' pages from before */
             const fresh = !info.resumed || info.sessionId !== resume;
             if (info.sessionId && fresh) {
               touchSession(sessionId, (s) => ({
                 agentSessions: { ...s.agentSessions, [agent]: info.sessionId },
                 ...(agent === 'codex' ? { codexLocalSourcesSession: info.sessionId } : {}),
-                skillsGiven: givenAfter(s.skillsGiven, agent, info.sessionId, skills ?? [], { fresh }),
+                skillsGiven: givenAfter(s.skillsGiven, agent, info.sessionId, [], { fresh }),
               }));
             }
           },
@@ -1261,9 +1253,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const localSources = localReferencesText(files);
     const renewForSources = (!recovery || Boolean(recovery.unsent)) && renewForLocalSources(session, by, localSources);
     /* A timed-out adapter may never have received the skill pages marked as sent. */
-    const skillNames = pagesToSend(message.skills, retrying ? undefined : session?.skillsGiven, by, renewForSources ? null : agentSession);
-    const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
-    if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
+    const skillTexts = prepareSkillPages(message.skills, retrying ? undefined : session?.skillsGiven, by, renewForSources ? null : agentSession,
+      (names) => app.skills?.texts(project.path, by, names).catch(() => []) ?? Promise.resolve([]));
     /* the parts it is for (lib/part-tabs), its conversation's from now on, and the one Studio shows (lib/shown-part):
        told when either is another than at the last message */
     if (message.parts?.length) {
@@ -1273,23 +1264,34 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const folderOf = (file: string) => file.replace(/[^/]*$/, '');
     const meantFolders = (message.parts ?? []).map((part) => partsNow.current?.tabs.find((tab) => tab.id === part)?.file).filter((file): file is string => file !== undefined).map(folderOf);
     const shown = partsNote({ shown: session?.studioShown, meant: session?.studioMeant }, meantFolders, app.shownPart?.() ?? '');
-    if (shown.keep.shown !== (session?.studioShown ?? '') || (shown.keep.meant ?? []).join('\n') !== (session?.studioMeant ?? []).join('\n')) {
-      touchSession(conversation, () => ({ studioShown: shown.keep.shown, studioMeant: shown.keep.meant }));
-    }
+    const otherPart = shown.keep.shown !== (session?.studioShown ?? '') || (shown.keep.meant ?? []).join('\n') !== (session?.studioMeant ?? []).join('\n');
     /* each finished by its workbench as it is sent (an example's folder fetched) */
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
     const chatRefs = chatReferencesText(message.chatQuotes);
     const baseInstruction = chatRefs ? withChatReferences(instruction, '') : instruction;
     const chatPart = chatRefs && !baseInstruction ? chatRefs.replace(/^\n+/, '') : chatRefs;
     const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation)])
-      .then(async ([{ pictures, images }, skills, kept]) => ({
-        renewForSources,
-        localSources,
-        text: soFar(baseInstruction + chatPart + studioReferencesText(ready, { pictures }) + shown.note + kept.text + notesOfUndo.take(conversation, by) + skills.map((s) => `\n\n${s.text}`).join('')),
-        images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
-        skills: skills.map((s) => s.name),
-        said: kept.said,
-      })));
+      .then(async ([{ pictures, images }, skills, kept]) => {
+        const undone = notesOfUndo.note(conversation, by);
+        return {
+          renewForSources,
+          localSources,
+          text: soFar(baseInstruction + chatPart + studioReferencesText(ready, { pictures }) + shown.note + kept.text + undone.text + skills.text),
+          restoreSkills: skills.restoreSkills,
+          images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
+          /* what an agent is told once counts as told as the message leaves: one stopped or failed before that carries
+             it again when it is continued */
+          sent: () => {
+            undone.told();
+            if (!otherPart && !skills.names.length) return;
+            touchSession(conversation, (s) => ({
+              ...(otherPart ? { studioShown: shown.keep.shown, studioMeant: shown.keep.meant } : {}),
+              ...(skills.names.length ? { skillsGiven: givenAfter(s.skillsGiven, by, s.agentSessions?.[by] ?? null, skills.names) } : {}),
+            }));
+          },
+          said: kept.said,
+        };
+      }));
     if (conversation === shownSession.current) thread.scrollToBottom({ smooth: true });
     return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, recovery, message }), prepared, message, files);
   }
@@ -1836,21 +1838,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                       <div ref={thread.contentRef} className="mx-auto w-full min-w-0 max-w-[var(--chat-column)] shrink-0">
                         <PromptPillRevealContext.Provider value={sentPills}>
                           <TurnUndoContext.Provider value={onUndo}>
-                          <ProjectFolderContext.Provider value={projectFolder}>
-                            <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
-                              <LiveConversation
-                                store={liveStore}
-                                turns={opLog}
-                                liveAssetId={isActive(asset) ? asset!.id : null}
-                                liveActive={active}
-                                liveActivity={activity}
-                                stall={localTurn?.state.stall ?? null}
-                                stallTurnId={asset?.id ?? null}
-                                onStallRetry={retryStalledTurn}
-                                lastTurnRef={tail.lastTurnRef}
-                              />
-                            </ConversationMenuProvider>
-                          </ProjectFolderContext.Provider>
+                          <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
+                            <LiveConversation
+                              store={liveStore}
+                              turns={opLog}
+                              liveAssetId={isActive(asset) ? asset!.id : null}
+                              liveActive={active}
+                              liveActivity={activity}
+                              stall={localTurn?.state.stall ?? null}
+                              stallTurnId={asset?.id ?? null}
+                              onStallRetry={retryStalledTurn}
+                              lastTurnRef={tail.lastTurnRef}
+                            />
+                          </ConversationMenuProvider>
                           </TurnUndoContext.Provider>
                         </PromptPillRevealContext.Provider>
                       </div>

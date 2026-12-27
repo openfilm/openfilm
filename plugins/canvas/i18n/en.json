@@ -641,6 +641,8 @@
       "subject": "Subject"
     },
     "menu": {
+      "project": "This project",
+      "images": "Asset images",
       "back": "Back",
       "builtIn": "Built in",
       "fromAssets": "From Assets",

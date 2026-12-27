@@ -306,6 +306,8 @@ export async function mergeFilmWrite(root, { rev, value }) {
     merge = { value: input.ours, kept: ['film'], base: -1, note: -1, renamed: [], agreed: [] };
     last.set(root, { base: '', note: null, latest: false, far: false });
   }
+  // The worker may have finished after this folder was given another film.
+  if (projects.get(root) !== s || s.film !== kept) return null;
   kept.seen = rev;
   const theirs = keepFilm(value, ours);
   /* a write the film once was (a copy from before, sent again) stays a version it was: kept out now, its values are
@@ -849,5 +851,53 @@ export const keptVersions = (/** @type {string} */ root) => {
 /** A film's hash as its versions are kept (tests). */
 export const versionHash = (/** @type {FilmValue} */ film) => keptHash(keepFilm(film));
 
-/** Forget a project (tests). */
-export function forget(/** @type {string} */ root) { projects.delete(root); sent.delete(root); }
+/** What is remembered by a film's folder. */
+const byFolder = [projects, sent];
+const isWithin = (/** @type {string} */ path, /** @type {string} */ folder) => path === folder || path.startsWith(folder + sep);
+
+/** A timeline swap replaces film.html, including its clip ids and merge history. Pages and
+ * captions are still in their own folders. Keep their edits and any file part of a pending note. */
+export function forgetFilm(/** @type {string} */ root) {
+  const isFile = (/** @type {string} */ key) => key.startsWith('file\0');
+  sent.delete(root);
+  const old = projects.get(root);
+  if (old) {
+    projects.delete(root);
+    const next = state(root);
+    next.files = old.files;
+    next.acked = old.acked;
+    next.asked = old.asked;
+    next.about = old.about;
+    next.seen = old.seen;
+    for (const [key, text] of old.said) if (isFile(key)) next.said.set(key, text);
+    for (const [key, agents] of old.told) if (isFile(key)) next.told.set(key, agents);
+  }
+  for (const [id, note] of notes) if (note.root === root) {
+    note.keys = note.keys.filter(isFile);
+    note.changed = note.changed.filter(isFile);
+    if (!note.keys.length && !note.changed.length) notes.delete(id);
+  }
+}
+
+/** Forget a whole project, including acknowledgements that might arrive after its folder is reused. */
+export function forget(/** @type {string} */ root) {
+  for (const kept of byFolder) kept.delete(root);
+  for (const [id, note] of notes) if (note.root === root) notes.delete(id);
+}
+
+/** A new project is in this folder: nothing is remembered of it, nor of the films in it (its timelines, its covers). */
+export function forgetWithin(/** @type {string} */ folder) {
+  for (const kept of byFolder) for (const root of [...kept.keys()]) if (isWithin(root, folder)) kept.delete(root);
+  for (const [id, note] of notes) if (isWithin(note.root, folder)) notes.delete(id);
+}
+
+/** A project is in another folder now (renamed): the person's edits of its films, and the notes given out of them, go with it. */
+export function folderMoved(/** @type {string} */ from, /** @type {string} */ to) {
+  if (from === to) return;
+  const there = (/** @type {string} */ root) => to + root.slice(from.length);
+  forgetWithin(to);
+  for (const [root, state] of [...projects]) if (isWithin(root, from)) { projects.delete(root); projects.set(there(root), state); }
+  /* the worker has their versions by the old folder: sent again when next needed */
+  for (const root of [...sent.keys()]) if (isWithin(root, from)) sent.delete(root);
+  for (const note of notes.values()) if (isWithin(note.root, from)) note.root = there(note.root);
+}

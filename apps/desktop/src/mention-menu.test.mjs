@@ -18,14 +18,17 @@ test('`@` points at things and `/` names a skill: each opens only its own groups
   assert.deepEqual(matchMentionTrigger('@'), { char: '@', leadOffset: 0, query: '', replaceableString: '@' });
   /* `/` only for a menu that answers to it */
   assert.equal(matchMentionTrigger('/'), null);
-  assert.deepEqual(matchMentionTrigger('/car', ['@', '/']), { char: '/', leadOffset: 0, query: 'car', replaceableString: '/car' });
-  assert.deepEqual(matchMentionTrigger('做一张 /卡片', ['@', '/']), { char: '/', leadOffset: 4, query: '卡片', replaceableString: '/卡片' });
-  assert.deepEqual(matchMentionTrigger('用/卡', ['@', '/']), { char: '/', leadOffset: 1, query: '卡', replaceableString: '/卡' });
-  /* a path, a URL, a fraction: no menu */
-  for (const text of ['assets/logo', 'https://x', '1/2']) assert.equal(matchMentionTrigger(text, ['@', '/']), null, text);
-  /* the nearer of the two counts */
-  assert.equal(matchMentionTrigger('@clip /ca', ['@', '/'])?.char, '/');
+  assert.deepEqual(matchMentionTrigger('/ car', ['@', '/']), { char: '/', leadOffset: 0, query: 'car', replaceableString: '/ car' });
+  assert.deepEqual(matchMentionTrigger('用/ 卡', ['@', '/']), { char: '/', leadOffset: 1, query: '卡', replaceableString: '/ 卡' });
+  for (const text of ['这就/', 'a/', '1/', '，/', '/ ']) assert.equal(matchMentionTrigger(text, ['/'])?.query, '', text);
+  for (const text of ['/car', 'Now /car', 'Now / car']) assert.equal(matchMentionTrigger(text, ['/'])?.query, 'car');
+  assert.equal(matchMentionTrigger('用 /卡', ['/'])?.query, '卡');
+  for (const text of ['用/卡', 'assets/logo', 'https://x', '1/2', '/\n', '/\t', '/  cap', '/ cap ', '/ ' + 'a'.repeat(33)]) {
+    assert.equal(matchMentionTrigger(text, ['@', '/']), null, text);
+  }
+  assert.equal(matchMentionTrigger('@clip / ca', ['@', '/'])?.char, '/');
   assert.equal(matchMentionTrigger('/a @b', ['@', '/'])?.char, '@');
+  assert.equal(matchMentionTrigger('a@b', ['@', '/']), null);
   const items = (kind, n) => Array.from({ length: n }, (_, i) => ({ id: `${kind}:${i}`, kind, label: `${kind} ${i}`, select: () => null }));
   const providers = [
     { id: 'asset', groupLabel: 'Files', items: items('file', 2) },

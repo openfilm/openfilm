@@ -24,11 +24,12 @@
  */
 import { existsSync } from 'node:fs';
 import { access, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { readStore, whenFree, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { FILM_FILE, readFilmFile, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
+import { forgetFilm, forgetWithin as forgetPersonEdits } from './person-edits.mjs';
 
 export { TIMELINES };
 /** What each is called and their order, in the main project's own folder. */
@@ -275,6 +276,8 @@ async function create(root, { name, from = null }) {
   if (!newDoc?.doc) throw new TimelineError(`the new timeline cannot be read as a film: ${(newDoc?.problems ?? []).slice(0, 3).join(' ')}`, 422);
   const state = source === null ? null : await stateOf(join(root, source));
   await mkdir(join(root, folder), { recursive: true });
+  /* a timeline deleted before may have had this folder */
+  forgetPersonEdits(join(root, folder));
   /* through the kernel, so Studio's journal knows it as the person's: a plain write while an agent's turn ran was taken
      for that turn's, and the new timeline's tab showed it writing there (River, 2026-12-08) */
   if (existsSync(join(root, folder, FILM_FILE))) throw new TimelineError('that timeline is there already', 409);
@@ -309,6 +312,7 @@ async function publish(root, name, staged, text) {
       if (/** @type {NodeJS.ErrnoException} */ (e).code === 'EEXIST') continue;
       throw e;
     }
+    forgetPersonEdits(join(root, folder));
     try {
       await putState(join(root, folder), state);
       index.names[folder] = named;
@@ -343,6 +347,7 @@ async function remove(root, folder) {
   /* names that cannot be read: said before anything is deleted */
   const index = await readIndex(root);
   await rm(join(root, f), { recursive: true, force: true });
+  forgetPersonEdits(join(root, f));
   delete index.names[f];
   index.order = index.order.filter((x) => x !== f);
   await writeIndex(root, index);
@@ -394,10 +399,17 @@ async function makeMain(root, folder, mainName = '') {
   const [mainState, otherState] = await Promise.all([stateOf(root), stateOf(join(root, f))]);
   await putState(root, otherState, true);
   await putState(join(root, f), mainState, true);
+  /* what is remembered of each film's edits by hand (by its folder) is not of the one put there now: it would be
+     merged over it, the clips of one in the other */
+  forgetFilm(root);
+  forgetFilm(join(root, f));
   await writeAtomic(join(root, FILM_FILE), mainFinal);
   await writeAtomic(join(root, f, FILM_FILE), otherFinal);
   /* a film that held one of the two as a clip holds what was there: it, where it is now */
-  for (const write of extraWrites) await writeAtomic(write.path, write.text);
+  for (const write of extraWrites) {
+    forgetFilm(dirname(write.path));
+    await writeAtomic(write.path, write.text);
+  }
   index.main = was.other;
   if (was.main !== undefined) index.names[f] = was.main; else delete index.names[f];
   /* the tabs where they were, each film's under its name: the main one's folder takes the place of the timeline made
