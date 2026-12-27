@@ -4,4 +4,4 @@ import { cell } from './cell';
 export interface BrandOf { logo?: File | undefined; own?: { file: string; path: string }; site?: string }
 /** Asked for: a new brand (BrandNew.tsx). `named`: with its name to begin with. */
 export const newBrandCell = cell<(BrandOf & { named?: boolean }) | null>(null);
-export const newBrand = (of: BrandOf = {}): void => newBrandCell.set(of);
+export const newBrand = (of: BrandOf & { named?: boolean } = {}): void => newBrandCell.set(of);

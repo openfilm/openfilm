@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { useT, useUiLocale } from '@/i18n';
-import { skillReferenceId, skillReferencePackage, type MentionProvider, type PromptReference } from '@/components/prompt-editor';
+import { skillReferenceId, skillReferencePackage, type MentionItem, type PromptReference } from '@/components/prompt-editor';
 import type { NamedSkill } from 'openfilm/studio-ui/lib/host.ts';
 import { app, type SkillListing } from '../app-bridge';
 
@@ -59,35 +59,23 @@ export function useSkillNames(project: string, agent: string, first: readonly Na
     ...(listing?.own.skills ?? []).filter((s) => !listing?.own.filtered || s.allowed),
   ], [listing]);
 
-  /* the `/` menu: each the pill the Skills button makes. Every one, uncut: an agent's own can be a hundred or more,
-     and a person may not remember the name to type. Each its name over what it does, with where it comes from when not
-     OpenFilm's or the person's (this project's, the agent's own); typing finds one (the search line says so), and
-     Manage skills at the foot opens the person's skills: the Library's 插件和技能 › 技能, not the Community's (what
-     there is to add) */
-  const menu = React.useMemo<MentionProvider>(() => ({
-    id: 'skills',
-    groupLabel: t('skills.button'),
-    limit: Infinity,
-    /* `/` names a skill; `@` points at things */
-    trigger: '/',
-    search: t('skills.search'),
-    detailed: true,
-    footer: { id: 'skills:manage', label: t('skills.manage'), run: () => app.showExamples?.({ kind: 'your-skills' }) },
-    items: nameable.map((skill) => {
-      const said = words(skill.name, skill.description);
-      const badge = !('source' in skill) ? t('skills.badgeAgent') : skill.source === 'project' ? t('skills.badgeProject') : undefined;
-      return {
-        id: skillReferenceId(skill.name),
-        kind: 'skill' as const,
-        label: said.title,
-        /* what it does, under its name */
-        ...(said.summary ? { detail: said.summary, describes: true } : {}),
-        ...(badge ? { badge } : {}),
-        keywords: [skill.name],
-        select: () => pill(skill),
-      };
-    }),
+  /* each as `@` lists it, and the pill it becomes: its name over what it does, with where it comes from when not
+     OpenFilm's or the person's (this project's, the agent's own). A `/` opens the tools' card, which has them all
+     (openfilm/studio-ui/components/chat-home/ConversationTools) */
+  const items = React.useMemo<MentionItem[]>(() => nameable.map((skill) => {
+    const said = words(skill.name, skill.description);
+    const badge = !('source' in skill) ? t('skills.badgeAgent') : skill.source === 'project' ? t('skills.badgeProject') : undefined;
+    return {
+      id: skillReferenceId(skill.name),
+      kind: 'skill' as const,
+      label: said.title,
+      /* what it does, under its name */
+      ...(said.summary ? { detail: said.summary, describes: true } : {}),
+      ...(badge ? { badge } : {}),
+      keywords: [skill.name],
+      select: () => pill(skill),
+    };
   }), [nameable, words, pill, t]);
 
-  return { listing, reload, words, pill, pills, setPills, nameable, menu };
+  return { listing, reload, words, pill, pills, setPills, nameable, items };
 }

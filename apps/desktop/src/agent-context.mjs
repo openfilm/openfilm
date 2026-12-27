@@ -54,7 +54,7 @@ export const NOTE = 'openfilm_context_note';
  * @typedef {{ path: string, content: string }} Instructions  a project file of instructions, by its name in the folder
  * @typedef {{ name: string, to: string, folder?: boolean }} LinkedMedia  media of the project kept elsewhere with no file
  *   in assets/: its path in the project (from the folder the agent works in), and where it is
- * @typedef {{ id: string, name: string, kind: string, voice?: string }} Role  one of the person's roles: `kind`, a person, a
+ * @typedef {{ id: string, name: string, kind: string, voice?: string, looks?: string[] }} Role  one of the person's roles: `kind`, a person, a
  *   thing or a place; `voice`, the name of the one it speaks with
  * @typedef {{ id: string, name: string, worn?: true }} Brand  one of the person's brands: `worn`, by every new film
  * @typedef {{ cwd: string, skills: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[], linked?: LinkedMedia[], roles?: Role[], brands?: Brand[] }} Context
@@ -136,7 +136,7 @@ const linkedText = (linked) => [
  * @returns {Promise<Role[]>}
  */
 export async function whoIsKept(home) {
-  return (await keptRoles(home)).map(({ id, name, kind, voice }) => ({ id, name, kind, ...(voice ? { voice: voice.name } : {}) }));
+  return (await keptRoles(home)).map(({ id, name, kind, voice, looks }) => ({ id, name, kind, ...(voice ? { voice: voice.name } : {}), ...(looks && looks.length > 1 ? { looks: looks.map((look) => look.name) } : {}) }));
 }
 /** at most this many roles named in a message; the rest are found by their names */
 const ROLES_SAID = 60;
@@ -144,7 +144,7 @@ const IS = /** @type {Record<string, string>} */ ({ person: 'a person', object: 
 /** The roles, as told. @param {readonly Role[]} roles */
 const rolesText = (roles) => [
   'The person\'s own roles: people, things and places they keep to come back the same in every film. When a message names one (often as `@name`), it is that one: before you make a shot of it, `openfilm media get my-media --take role:<id>` puts its pictures in the project and says how it looks and which voice it speaks with.',
-  ...roles.slice(0, ROLES_SAID).map((role) => `- ${role.name}: ${IS[role.kind] ?? 'a person'}${role.voice ? `, speaks with ${JSON.stringify(role.voice)}` : ''} (role:${role.id})`),
+  ...roles.slice(0, ROLES_SAID).map((role) => `- ${role.name}: ${IS[role.kind] ?? 'a person'}${role.looks ? `, in the looks ${role.looks.map((look) => JSON.stringify(look)).join(', ')}` : ''}${role.voice ? `, speaks with ${JSON.stringify(role.voice)}` : ''} (role:${role.id})`),
   ...(roles.length > ROLES_SAID ? [`- and ${roles.length - ROLES_SAID} more: \`openfilm media get my-media --kind role --prompt "<name>"\` finds one`] : []),
 ].join('\n');
 
@@ -337,7 +337,7 @@ function linkedOf(raw) {
 /** @param {unknown} raw @returns {{ roles?: Role[] }} */
 function rolesOf(raw) {
   const roles = (Array.isArray(raw) ? raw : []).filter((/** @type {any} */ one) => one && typeof one.id === 'string' && typeof one.name === 'string')
-    .map((/** @type {any} */ one) => ({ id: one.id, name: one.name, kind: String(one.kind ?? 'person'), ...(typeof one.voice === 'string' ? { voice: one.voice } : {}) }));
+    .map((/** @type {any} */ one) => ({ id: one.id, name: one.name, kind: String(one.kind ?? 'person'), ...(typeof one.voice === 'string' ? { voice: one.voice } : {}), ...(Array.isArray(one.looks) ? { looks: one.looks.map(String) } : {}) }));
   return roles.length ? { roles } : {};
 }
 

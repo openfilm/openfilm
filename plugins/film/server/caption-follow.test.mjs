@@ -113,6 +113,61 @@ test('a caption rewritten whole (another language) goes with its voice, by where
   assert.deepEqual(shown(trimmed)[1], [3, 4.5, 'Let\'s go to the park']);
 });
 
+test('a clip copied: the caption corrected on it stays, and the copy says the same', () => {
+  const was = edited(studio(spoken()), (cues) => wordsOf(cues, 1, '咱们去公园！'));
+  const again = line('vo/2.mp3', 9000, TWO);
+  const later = followSpeech(was, studio([...spoken(), again]));
+  assert.deepEqual(shown(later), [[0, 2.5, ONE], [3, 5.5, '咱们去公园！'], [6, 8.5, THREE], [9, 11.5, '咱们去公园！']]);
+  assert.deepEqual(later.cues.map((c) => c.id), ['c1', 'c2', 'c3', 'c4']);
+  /* put before it instead: the one that was there is still the one */
+  const moved = spoken().map((l) => ({ ...l, startMs: l.startMs + 4000 }));
+  const before = followSpeech(edited(studio(moved), (cues) => wordsOf(cues, 1, '咱们去公园！')), studio([line('vo/2.mp3', 0, TWO), ...moved]));
+  assert.deepEqual(before.cues.map((c) => [c.id, c.start, cuePlain(c.text)]), [['c4', 0, '咱们去公园！'], ['c1', 4, ONE], ['c2', 7, '咱们去公园！'], ['c3', 10, THREE]]);
+  /* a copy of its last words only: those of theirs */
+  assert.deepEqual(shown(followSpeech(was, studio([...spoken(), line('vo/2.mp3', 9000, '去公园', { durMs: 1500 })]))).slice(-1), [[9, 10.5, '去公园！']]);
+  /* cut in two by the person, or in another language: as they have it, on the copy too */
+  const split = edited(studio(spoken()), (cues) => [cues[0], { ...cues[1], end: 4.2, text: '我们去' }, { ...cues[1], id: 'c9', start: 4.2, text: '公园' }, cues[2]]);
+  assert.deepEqual(shown(followSpeech(split, studio([...spoken(), again]))).slice(1), [[3, 4.2, '我们去'], [4.2, 5.5, '公园'], [6, 8.5, THREE], [9, 10.2, '我们去'], [10.2, 11.5, '公园']]);
+  const other = edited(studio(spoken()), (cues) => wordsOf(cues, 1, 'Let\'s go to the park'));
+  assert.deepEqual(shown(followSpeech(other, studio([...spoken(), again]))).map((c) => c[2]), [ONE, 'Let\'s go to the park', THREE, 'Let\'s go to the park']);
+  /* one not touched: Studio's on both */
+  assert.deepEqual(shown(followSpeech(was, studio([...spoken(), line('vo/3.mp3', 9000, THREE)]))), [[0, 2.5, ONE], [3, 5.5, '咱们去公园！'], [6, 8.5, THREE], [9, 11.5, THREE]]);
+});
+
+test('the same clip there twice and one deleted: the caption of the other stays as it was corrected', () => {
+  const twice = [line('vo/2.mp3', 0, TWO), line('vo/2.mp3', 10_000, TWO)];
+  const was = edited(studio(twice), (cues) => wordsOf(cues, 1, '咱们去公园！'));
+  assert.deepEqual(shown(followSpeech(was, studio([twice[1]]))), [[10, 12.5, '咱们去公园！']]);
+  assert.deepEqual(shown(followSpeech(was, studio([twice[0]]))), [[0, 2.5, TWO]]);
+  /* the film closed up after it */
+  assert.deepEqual(shown(followSpeech(was, studio([line('vo/2.mp3', 7500, TWO)]))), [[7.5, 10, '咱们去公园！']]);
+  /* two pieces of one line, the first deleted */
+  const pieces = [line('vo/2.mp3', 0, '我们去', { durMs: 1200 }), line('vo/2.mp3', 1200, '公园', { durMs: 1300 })];
+  const cut = edited(studio(pieces), (cues) => wordsOf(cues, 1, '公园！'));
+  assert.deepEqual(shown(followSpeech(cut, studio([line('vo/2.mp3', 0, '公园', { durMs: 1300 })]))), [[0, 1.3, '公园！']]);
+});
+
+test('a clip copied or deleted with its captions moved in the same edit, as on the main track: each is on what it says', () => {
+  /* a silent shot of 7.5 s between the two copies; the first is deleted, its caption with it, and the rest closes up */
+  const said = (...at) => studio(at.map(([start, text]) => line(`vo/${[ONE, TWO, THREE].indexOf(text) + 1}.mp3`, start, text)));
+  const at = (cues, i, start) => { cues[i].end = start + cues[i].end - cues[i].start; cues[i].start = start; };
+  for (const words of ['咱们去公园！', TWO, 'Let\'s go to the park']) {
+    const gone = edited(said([0, ONE], [2500, TWO], [12_500, TWO], [15_000, THREE]), (cues) => {
+      wordsOf(cues, 2, words); at(cues, 2, 10); at(cues, 3, 12.5); wordsOf(cues, 0, `${ONE}！`);
+      return [cues[0], cues[2], cues[3]];
+    });
+    assert.deepEqual(shown(followSpeech(gone, said([0, ONE], [10_000, TWO], [12_500, THREE]))), [[0, 2.5, `${ONE}！`], [10, 12.5, words], [12.5, 15, THREE]]);
+  }
+  /* a copy put in right before it, which it makes room for: one caption on each, the one that was there still its own */
+  const room = edited(said([0, ONE], [2500, TWO], [5000, THREE]), (cues) => { wordsOf(cues, 1, '咱们去公园！'); at(cues, 1, 5); at(cues, 2, 7.5); return cues; });
+  const both = followSpeech(room, said([0, ONE], [2500, TWO], [5000, TWO], [7500, THREE]));
+  assert.deepEqual(both.cues.map((c) => [c.id, c.start, cuePlain(c.text)]), [['c1', 0, ONE], ['c4', 2.5, '咱们去公园！'], ['c2', 5, '咱们去公园！'], ['c3', 7.5, THREE]]);
+  assert.equal(both.cues[1].settings, both.cues[2].settings);
+  /* the first shot deleted, and the one after it, in another language, now where that was */
+  const next = edited(said([0, ONE], [2500, TWO], [5000, THREE]), (cues) => { wordsOf(cues, 1, 'Let\'s go to the park'); at(cues, 1, 0); at(cues, 2, 2.5); return cues.slice(1); });
+  assert.deepEqual(shown(followSpeech(next, said([0, TWO], [2500, THREE]))), [[0, 2.5, 'Let\'s go to the park'], [2.5, 5, THREE]]);
+});
+
 test('a file from before the note of what is said: its captions laid on what is said now by their words, then noted', () => {
   const old = edited(studio(spoken()), (cues) => wordsOf(cues, 1, '咱们去公园'));
   const was = { ...old, notes: old.notes.filter((n) => !n.startsWith(SAID_NOTE)) };

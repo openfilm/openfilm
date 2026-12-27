@@ -1,0 +1,8 @@
+/* The scrollbar over a page (ScrollThumb): nothing of it is there, nor in the pointer's way, until the page moves. */
+.track { position: fixed; z-index: 10200; left: 0; top: 0; width: 14px; margin-left: -14px; opacity: 0; pointer-events: none; transition: opacity .32s ease; }
+.track[data-shown] { opacity: 1; transition-duration: .12s; }
+.track > div { position: absolute; top: 0; right: 0; width: 100%; -webkit-app-region: no-drag; app-region: no-drag; }
+.track[data-shown] > div { pointer-events: auto; }
+.track > div::before { content: ''; position: absolute; inset: 0 3px 0 auto; width: 6px; border-radius: 4px; background: color-mix(in srgb, currentColor 42%, transparent); transition: width .14s ease; }
+.track > div:hover::before, .track[data-held] > div::before { width: 8px; }
+@media (prefers-reduced-motion: reduce) { .track, .track > div::before { transition: none; } }

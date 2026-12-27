@@ -1,13 +1,16 @@
 /**
  * What is thrown away in the Library, as its pages see it: from that moment none of them shows it, before it is in the
- * bin (studio/server library-bin.mjs) and for as long as a list read before that is still in use. What could not go is
- * shown again. What the bin has in it is library-binned.ts.
+ * system's trash (studio/server library-bin.mjs) and for as long as a list read before that is still in use. What could
+ * not go is shown again.
  */
 import * as React from 'react';
+import type { RecycleRefusal } from './recycle';
 
-/** What the bin says of it: each by the name it has there, what stayed where it is, and `at`: by when that was so (performance.now). */
-export interface Thrown { thrown: readonly { id: string; path: string }[]; failed: readonly { path: string }[]; at: number }
-/** `back`: out of it again, to where they were; it throws when not all of them are. */
+/** For how long there is a way back from here; after that it is had back from the system's trash (UNDO_MS in library-bin.mjs, a little longer). */
+export const UNDO_MS = 9 * 60_000;
+/** What is said of it: each by the name it is kept by for the way back, what stayed where it is and why, and `at`: by when that was so (performance.now). */
+export interface Thrown { thrown: readonly { id: string; path: string }[]; failed: readonly { path: string; recycle?: Partial<RecycleRefusal> }[]; at: number }
+/** `back`: to where they were; it throws when not all of them are. */
 export interface Bin { send: (paths: readonly string[]) => Promise<Thrown>; back: (ids: readonly string[]) => Promise<unknown> }
 
 /** Whether a path is one of these, or in a folder that is. */
@@ -18,7 +21,7 @@ export function under(paths: Iterable<string>): (path: string) => boolean {
 
 /** What shows one's files and folders, each read for itself (library-wall, library-places). */
 type List = 'files' | 'folders';
-/** Thrown away together. `since`: when they were in the bin; none: they are on their way. `waits`: the lists not read since. */
+/** Thrown away together. `since`: when they were gone; none: they are on their way. `waits`: the lists not read since. */
 interface Out { paths: readonly string[]; since?: number; waits: Set<List> }
 const outs = new Set<Out>();
 const listeners = new Set<() => void>();
@@ -37,8 +40,8 @@ export function readAnew(list: List, began: number): void {
   if (shown) tell();
 }
 
-/** Thrown away together. Answers the way back; `ended` hears how many could not go. */
-export function throwOut(paths: readonly string[], { send, back }: Bin, ended: (failed: number) => void): () => Promise<void> {
+/** Thrown away together. Answers the way back; `ended` hears of what could not go. */
+export function throwOut(paths: readonly string[], { send, back }: Bin, ended: (failed: Thrown['failed']) => void): () => Promise<void> {
   const out: Out = { paths, waits: new Set(['files', 'folders']) };
   outs.add(out);
   tell();
@@ -46,7 +49,7 @@ export function throwOut(paths: readonly string[], { send, back }: Bin, ended: (
     const stays = new Set(answer.failed.map((one) => one.path));
     if (answer.thrown.length) { out.paths = paths.filter((path) => !stays.has(path)); out.since = answer.at; } else outs.delete(out);
     if (stays.size) tell();
-    ended(stays.size);
+    ended(answer.failed);
     return answer.thrown;
   });
   return async () => {

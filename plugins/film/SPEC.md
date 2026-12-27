@@ -257,8 +257,7 @@ where, and CSS that says how each looks. A page draws a shot.
     Trim, speed, reversal, volume, fades and stem assignment still follow the clip. A detached sound from
     reversed video may carry `reverse` on its `<audio>` clip to stay in sync.
     The optional `data-sound-role` assigns the clip to a stem. `voice` and `music` use their own stems,
-    `ambience` and `sfx` use effects, and `mixed` uses footage. `data-sound-mix` tracks which settings Sound
-    generated so it can preserve subsequent manual edits. Playback does not depend on that metadata.
+    `ambience` and `sfx` use effects, and `mixed` uses footage.
   - `alt`, `title`, `lang`, `dir`, `data-*` and `aria-*` are kept. The editor frame-cut marker below controls time
     precision, and `data-openfilm-loop` makes a page go round.
 - The editor marks both halves of a cut made on a project frame with `data-openfilm-frame-cut` set to the project rate in frames per second. Preserve the digits of the clip placement and source fragment. A computed clip end within floating-point arithmetic error of this grid lies on that frame.
@@ -308,6 +307,7 @@ time, its `volume` and its fades come after.
 | `place`, `wet` | a place it is heard in or a device it comes out of, `"room"`, `"bathroom"`, `"corridor"`, `"hall"`, `"church"`, `"cave"`, `"valley"`, `"stadium"`, `"phone"`, `"intercom"`, `"radio"`, `"megaphone"`, `"announcement"` (over a station's loudspeakers), `"underwater"` or `"wall"` (behind one), and how much of it there is, 0 to 1 (0.5 when not written) |
 | `balance` | -1 (left alone) to 1 (right alone) |
 | `preservesPitch` | `false`: its pitch goes with its speed, as a tape's does. Not written, the pitch is kept, as a media element keeps it |
+| `duck` | 0 to 30: how many dB it goes down while someone speaks in the film's other sounds, down 0.18 s before the first word and back within 0.65 s of the last. The film says only this: a host finds where someone speaks in the sounds themselves (all but music and effects), and multiplies the way down with the clip's own `volume` over time. One that cannot tell plays it as if `duck` were not written |
 
 A film can be a clip of another: `<iframe src="parts/intro/film.html">`, a film.html in a folder of its own, its
 `src` relative to it. Its picture is a page's; its sound is heard in the film that holds it, each of its sounds where

@@ -160,7 +160,7 @@ export function createExtensionDoor(o) {
     const ours = origins.has(origin) && req.headers.host === `127.0.0.1:${port}`;
     const say = (/** @type {number} */ status, /** @type {unknown} */ body) => {
       const text = body === undefined ? '' : JSON.stringify(body);
-      res.writeHead(status, { ...(text ? { 'content-type': 'application/json; charset=utf-8' } : {}), 'cache-control': 'no-store', ...(ours ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) });
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', ...(ours ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) });
       res.end(text);
     };
     if (!ours) { req.resume(); say(403, undefined); return; }

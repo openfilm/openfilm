@@ -1,8 +1,7 @@
 /**
  * The editor's audio and timeline tools, gathered for the project's page (ProjectView): markers (lib/markers), solo
- * (lib/solo), track heights (lib/track-heights), loudness normalization (lib/loudness), music lowered under voices
- * (lib/lower-under-voices), freeze frame
- * (lib/freeze-frame) and replacing a clip (lib/clip-replace). What the timeline draws and its menus offer come from
+ * (lib/solo), track heights (lib/track-heights), loudness normalization (lib/loudness), music that goes down while
+ * someone speaks (the inspector's switch: lib/clip-sound), freeze frame (lib/freeze-frame) and replacing a clip (lib/clip-replace). What the timeline draws and its menus offer come from
  * here; the edits go through the page's own edit, one write and one undo step each.
  */
 import * as React from 'react';
@@ -15,10 +14,8 @@ import { isBeat, musicBeats, withBeats } from '../lib/music-beats';
 import { loadWave } from './BlockWaveform';
 import { reselectable } from '../lib/clip-reselect';
 import { freezeSourceMs, planFreeze } from '../lib/freeze-frame';
-import { loudnessOf, loudParts, soundsAlike } from '../lib/clip-sound';
+import { loudnessOf, loudParts, mayGiveWay, soundsAlike } from '../lib/clip-sound';
 import { LOUDNESS_TARGETS, measuredSpan, normalizeVolume } from '../lib/loudness';
-import { LOWER_BY, loweredKeys, onFilm, restLevel, speechSpans, type Span } from '../lib/lower-under-voices';
-import { volumeKeysEdits, volumeKeysOf, volumeOf, type VolumeKeys } from '../lib/clip-volume';
 import { canChangeVoice } from '../lib/voice-change';
 import {
   addMarker, changeMarker, markerClip, mergeMarkers, nextMarker, parseMarkers, placeMarkers, removeMarker, type Marker,
@@ -28,7 +25,7 @@ import type { ClipEdit } from '../lib/film-clip-edits';
 import { retimeMarkers } from '../lib/clip-retime';
 import { historyMoved, projectEvents, type ActionId, type MediaListing } from 'openfilm/studio';
 import { heardClips, placeSolo, toggleSolo } from '../lib/solo';
-import { filmApi, linkedIds, parseFilmDocLoc, sourceMsAt, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
+import { AUDIO_DUCK, clipAudio, filmApi, linkedIds, parseFilmDocLoc, sourceMsAt, tidyAudio, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
 import { type Clip, type Film, type Op, type ProjectSettings, type PropValue } from '@openfilm/film/page';
 import { readTimelinePrefs, switchesOf } from '../lib/timeline-prefs';
 import { ownTrackHeight, sizeOf, withTrackHeight, TRACK_SIZES, type TrackSize } from '../lib/track-heights';
@@ -49,11 +46,6 @@ const REPLACE_GIVE_UP_MS = 30_000;
 const sounding = (b: TimelineBlock) => Boolean(b.clipId && b.loc && b.src) && (
   b.kind === 'voice' || b.kind === 'sfx' || b.kind === 'music' || (b.kind === 'video' && b.ownAudio && !b.silent)
 ) && b.volume !== 0;
-
-/** What may speak over `music`: every other voice, and video with its own sound, that is heard while it plays. */
-const voicesOver = (music: TimelineBlock, tracks: readonly TimelineTrack[]) => tracks.flatMap((tr) => (tr.muted ? [] : tr.blocks)).filter((b) => (
-  b.id !== music.id && (b.kind === 'voice' || b.kind === 'video') && sounding(b) && !b.off && b.endMs > music.startMs && b.startMs < music.endMs
-));
 
 export function useEditorTools({
   waveUrl, fps,
@@ -384,42 +376,13 @@ export function useEditorTools({
     }
   }, [projectId, edit, toast, t]);
 
-  /* ── music lowered under voices: volume points on its clip, where the waveforms over it are heard speaking ── */
-  const [lowering, setLowering] = React.useState(false);
-  const keysOf = React.useCallback((id: string | undefined) => (
-    volumeKeysOf(filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === id) as Parameters<typeof volumeKeysOf>[0])
-  ), []);
-  const writeKeys = React.useCallback(async (music: TimelineBlock, had: VolumeKeys | null, keys: VolumeKeys | null, heard?: number) => {
-    const edits = volumeKeysEdits(music, had, keys, heard).map((e) => ({ clip: music.clipId!, prop: e.prop, value: e.value }));
-    const failed = await edit([{ op: 'props', edits } as Op], `plugin.cut.history.${keys ? 'stepLowered' : 'stepLoweredOff'}|${music.clipId}`);
+  /* ── music that goes down while someone speaks ── */
+  const duckOf = React.useCallback((block: TimelineBlock) => clipAudio(filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === block.clipId)), []);
+  const giveWay = React.useCallback(async (block: TimelineBlock, on: boolean) => {
+    const value = tidyAudio({ ...duckOf(block), duck: on ? AUDIO_DUCK : 0 }) as PropValue;
+    const failed = await edit([{ op: 'props', edits: [{ clip: block.clipId!, prop: 'audio', value }] }], `plugin.cut.history.${on ? 'stepLowered' : 'stepLoweredOff'}|${block.clipId}`);
     if (failed) toast.showError(failed);
-    return !failed;
-  }, [edit, toast]);
-  const lower = React.useCallback(async (music: TimelineBlock, db: number) => {
-    const scope = analysisScope.current;
-    const original = filmRef.current;
-    const over = voicesOver(music, tracksRef.current);
-    setLowering(true);
-    try {
-      const waves = await Promise.all(over.map((b) => loadWave(waveUrl(b.src!, b.stream))));
-      if (scope !== analysisScope.current) return;
-      if (original !== filmRef.current) { toast.show(t('plugin.cut.editorTools.lowerChanged')); return; }
-      if (waves.includes(null)) { toast.showError(t('plugin.cut.editorTools.beatsFailed')); return; }
-      const speech = over.flatMap((b, i): Span[] => {
-        const wave = waves[i]!;
-        const { from, to } = measuredSpan(b);
-        return onFilm(b, speechSpans(wave.peaks, wave.peakMs ?? wave.durationMs / wave.peaks.length, from * 1000, to * 1000));
-      });
-      const had = keysOf(music.clipId);
-      const plan = loweredKeys(music, speech, db, restLevel(had));
-      if (!plan) { toast.show(t('plugin.cut.editorTools.lowerSilent')); return; }
-      if (await writeKeys(music, had, plan.keys)) {
-        toast.show(t(had ? 'plugin.cut.editorTools.lowerDoneAgain' : 'plugin.cut.editorTools.lowerDone').replace('{n}', String(plan.places)));
-      }
-    } finally {
-      setLowering(false);
-    }
-  }, [keysOf, t, toast, waveUrl, writeKeys]);
+  }, [duckOf, edit, toast]);
 
   /* ── freeze frame ── */
   const freeze = React.useCallback(async (block: TimelineBlock) => {
@@ -589,24 +552,13 @@ export function useEditorTools({
         },
       });
     }
-    if (one?.clipId && parseFilmDocLoc(one.loc ?? '') != null && ['music', 'sfx', 'voice'].includes(one.kind) && sounding(one)) {
-      const locked = tracksRef.current.some((tr) => tr.locked && tr.blocks.some((b) => b.id === one.id));
-      const had = keysOf(one.clipId);
-      const alone = !had && !voicesOver(one, tracksRef.current).length;
-      out.push({
-        id: 'lower', label: t('plugin.cut.editorTools.lower'), icon: <AudioWaveform size={14} />,
-        disabled: lowering || locked || alone, hint: t(locked ? 'plugin.cut.timeline.trackLocked' : 'plugin.cut.editorTools.lowerNone'),
-        submenu: [
-          ...LOWER_BY.map(({ id, db }) => ({
-            id: `lower:${id}`, label: t(`plugin.cut.editorTools.lowerBy.${id}`).replace('{db}', String(-db)),
-            onSelect: () => { void lower(one, db); },
-          })),
-          ...(had ? [
-            { id: 'lower-sep', separator: true as const },
-            { id: 'lower-off', label: t('plugin.cut.editorTools.lowerOff'), onSelect: () => { void writeKeys(one, had, null, volumeOf(one) * restLevel(had)); } },
-          ] : []),
-        ],
-      });
+    if (one?.clipId && parseFilmDocLoc(one.loc ?? '') != null) {
+      const on = (duckOf(one)?.duck ?? 0) > 0;
+      if (on || mayGiveWay(one)) {
+        out.push({ id: 'duck', label: t('plugin.cut.inspector.sound.duck'), icon: <AudioWaveform size={14} />, checked: on,
+          disabled: tracksRef.current.some((tr) => tr.locked && tr.blocks.some((b) => b.id === one.id)), hint: t('plugin.cut.timeline.trackLocked'),
+          onSelect: () => { void giveWay(one, !on); } });
+      }
     }
     if (one?.clipId) {
       const choices = replaceEntries([one]);
@@ -634,7 +586,7 @@ export function useEditorTools({
       out.splice(at >= 0 ? at + 1 : out.length, 0, entry);
     }
     return out;
-  }, [detecting, splitScenes, markers, findingBeats, findBeats, saveMarkers, lowering, lower, keysOf, writeKeys, measuring, media, normalize, freeze, reverse, replaceEntries, addMarkerHere, onChangeVoice, onReselect, editModel, timeRef, t, keyHint]);
+  }, [detecting, splitScenes, markers, findingBeats, findBeats, saveMarkers, duckOf, giveWay, measuring, media, normalize, freeze, reverse, replaceEntries, addMarkerHere, onChangeVoice, onReselect, editModel, timeRef, t, keyHint]);
 
   /* ── what the timeline draws ── */
   const clipMarkersByTrack = React.useMemo(() => {

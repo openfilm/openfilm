@@ -15,6 +15,7 @@ import { catalogListing, filmsUsing, underAny } from './asset-library.mjs';
 import { diskOf, goneOf, isThere } from './library-links.mjs';
 import { frame } from './derived.mjs';
 import { readable } from './files.mjs';
+import { activeFileSpace } from './file-spaces.mjs';
 import { factsUnder, keepFact, keptFacts, libraryFacts } from './library-facts.mjs';
 import { movedTo } from './media-reconnect.mjs';
 import { alike, greysOf, lookOf } from './picture-look.mjs';
@@ -45,7 +46,7 @@ const shot = (/** @type {Listed} */ file, /** @type {Known} */ known) => Boolean
 const photo = (/** @type {Listed} */ file) => file.kind === 'image' && !file.saved && !/\.(svgz?|gif)$/i.test(file.path);
 const folderOf = (/** @type {string} */ path) => path.slice(0, path.lastIndexOf('/'));
 /** What has a page of its own in the library, or is a pack of the person's own: no footage. */
-const ASIDE = /^saved\/OpenFilm (Inspiration|Brands)\//;
+const ASIDE = /^saved\/OpenFilm Brands\//;
 
 /* ── found out behind the page ─────────────────────────────────────────── */
 
@@ -195,11 +196,12 @@ const SEEK_AGAIN_MS = 5 * 60_000;
  */
 export async function libraryTidy({ wait = false, others } = {}) {
   const root = await libraryRoot();
+  const { owns } = await activeFileSpace(root);
   const listing = await catalogListing('saved', 'all');
-  const files = /** @type {Listed[]} */ (listing.files).filter((file) => !ASIDE.test(file.path));
+  const files = /** @type {Listed[]} */ (listing.files).filter((file) => owns(file.path) && !ASIDE.test(file.path));
   const { left: unread } = await libraryFacts(/** @type {Listed[]} */ (listing.files), wait ? 6000 : 1500, Object.keys(listing.links));
   let known = await keptFacts(files);
-  const gone = await goneOf(listing.links);
+  const gone = (await goneOf(listing.links)).filter(owns);
   const gonePaths = new Set(gone);
   const there = files.filter((file) => !underAny(file.path, gonePaths));
   const runs = bursts(there, known);

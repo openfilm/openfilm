@@ -19,6 +19,7 @@ import { readRenderer, videoNotShown } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
 import { shownLighter } from 'openfilm/kernel/seekable';
 import { serveVision } from 'openfilm/kernel/vision-assets';
+import { speechIn } from 'openfilm/kernel/speech';
 
 export { closeBrowsers, drawingOf, drawsTiles, firstWay, graphicsStuck, launch, LINUX_WAYS, presentsVideo, SOFTWARE_GL, videoNotShown, WINDOWS_WAYS } from 'openfilm/browser';
 export { listenLocal } from 'openfilm/kernel/listen-local';
@@ -89,8 +90,11 @@ const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfi
 /* the film's own modules a page loads beside the timeline: how a clip's sound is changed (film-doc.mjs imports it), its
    video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs']);
+/** A question about speech is held no longer than this before it is said that it is still being found (ms); a file is looked at up to this far (s). */
+const SPEECH_ANSWER_MS = 1500;
+const SPEECH_WITHIN_S = 48 * 3600;
 let captionText = null;
 /** The text component's @font-face and @keyframes rules; its fonts are served beside them (`__film/fonts/…`, as the rules say). */
 function captionTextCss() {
@@ -369,6 +373,20 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
       const file = fileInRoot(root, address);
       if (!file) answer(null);
       else void mediaFacts(file).then(answer);
+      return true;
+    }
+    if (path.endsWith('/__film/speech')) {
+      /* where someone speaks in a video or a sound (`?of=` the file, from the film's folder, `&stream=` which of its
+         sounds, `&at=` the parts of it that are asked about, `from,to;from,to`): `{ speech }`, seconds of the file, or
+         `{ making: true }` while it is being found, to be asked again */
+      const file = fileInRoot(root, `${path.slice(0, -'/__film/speech'.length)}/${query?.get('of') ?? ''}`);
+      const stream = Number(query?.get('stream') ?? 1);
+      const ranges = (query?.get('at') ?? '').split(';').map((r) => r.split(',').map(Number)).filter((r) => r.length === 2 && r.every(Number.isFinite) && r[0] >= 0 && r[1] > r[0] && r[1] <= SPEECH_WITHIN_S);
+      const answer = (/** @type {unknown} */ said) => { if (!res.writableEnded && !res.destroyed) res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(said)); };
+      if (!file || !ranges.length || !(Number.isInteger(stream) && stream >= 1)) { answer(null); return true; }
+      let waited;
+      void Promise.race([speechIn(root, file, { stream, ranges }).then((speech) => ({ speech }), () => null),
+        new Promise((done) => { waited = setTimeout(() => done({ making: true }), SPEECH_ANSWER_MS); })]).then((said) => { clearTimeout(waited); answer(said); });
       return true;
     }
     if (path.endsWith('/__film/graded')) {

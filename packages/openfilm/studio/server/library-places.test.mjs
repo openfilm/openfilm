@@ -12,7 +12,7 @@ process.env.OPENFILM_LIBRARY = join(home, 'projects');
 process.env.OPENFILM_SAVED = join(home, 'saved');
 process.env.OPENFILM_TRASH_DIR = join(home, 'trash');
 for (const dir of ['shared', 'projects', 'saved/Trip/Day 2', 'saved/Trips']) await mkdir(join(home, dir), { recursive: true });
-const { ensureShelf, readColors, readHidden, readShelf, readSmart, shelfMoved, shelfRemoved, writeColors, writeShelf, writeSmart } = await import('./library-places.mjs');
+const { ensureShelf, readColors, readHidden, readNotes, readShelf, readSites, readSmart, shelfMoved, shelfRemoved, writeColors, writeNotes, writeShelf, writeSites, writeSmart } = await import('./library-places.mjs');
 const { libraryWall } = await import('./library-wall.mjs');
 /* what is kept beside the files may be written a moment longer */
 test.after(() => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
@@ -74,4 +74,25 @@ test('what can not be one is refused, and nothing of it is written', async () =>
 
 test('every folder is known, however deep, the empty ones too', async () => {
   assert.deepEqual((await libraryWall()).dirs?.sort(), ['saved/My files', 'saved/Trip', 'saved/Trip/Day 2', 'saved/Trips']);
+});
+
+test('what is written of a folder goes where it goes, and with it when it is taken away', () => {
+  writeNotes({ 'saved/Notes': ' Shot in May ', 'saved/Notes/Day 2': 'Rain' });
+  assert.deepEqual(readNotes(), { 'saved/Notes': 'Shot in May', 'saved/Notes/Day 2': 'Rain' });
+  shelfMoved('saved/Notes', 'saved/Japan notes');
+  assert.deepEqual(readNotes(), { 'saved/Japan notes': 'Shot in May', 'saved/Japan notes/Day 2': 'Rain' });
+  writeNotes({ 'saved/Japan notes/Day 2': '' });
+  assert.deepEqual(readNotes(), { 'saved/Japan notes': 'Shot in May' });
+  assert.throws(() => writeNotes({ 'saved/../x': 'no' }), { status: 400 });
+  shelfRemoved('saved/Japan notes');
+  assert.deepEqual(readNotes(), {});
+});
+
+test('websites: those of the person once they changed them, of the web only, each once', () => {
+  assert.equal(readSites(), null);
+  writeSites([{ url: 'https://example.com', name: ' Example ' }, { url: 'https://example.com/', name: 'Again' }, { url: 'https://me:secret@pictures.example/a', name: '', icon: 'data:image/png;base64,AAAA' }, { url: 'https://b.example/', name: 'B', icon: 'https://b.example/icon.png' }]);
+  assert.deepEqual(readSites(), [{ url: 'https://example.com/', name: 'Example' }, { url: 'https://pictures.example/a', name: 'pictures.example', icon: 'data:image/png;base64,AAAA' }, { url: 'https://b.example/', name: 'B' }]);
+  assert.throws(() => writeSites([{ url: 'file:///etc/passwd', name: 'x' }]), { status: 400 });
+  writeSites([]);
+  assert.deepEqual(readSites(), []);
 });

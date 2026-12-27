@@ -318,8 +318,11 @@ await builder.build({
       gatekeeperAssess: false,
       entitlements: join(desktop, 'build/entitlements.mac.plist'),
       entitlementsInherit: join(desktop, 'build/entitlements.mac.plist'),
-      /* The runtime programs are signed separately in afterPack. */
-      signIgnore: ['/Contents/Resources/runtime/node/node$', ...helpers.map(({ name }) => `/Contents/Resources/runtime/${name}$`)],
+      /* The runtime programs are signed separately in afterPack. Pictures, sound, fonts and the like are no code: the
+         app's signature seals them as they are. Signed one by one, each asks Apple's time server, over a thousand times,
+         and one answer that does not come starts the signing again from the first file. */
+      signIgnore: ['/Contents/Resources/runtime/node/node$', ...helpers.map(({ name }) => `/Contents/Resources/runtime/${name}$`),
+        '\\.(?:avif|gif|jpe?g|png|webp|icns|mp3|mp4|webm|ttf|woff2?|wasm|pak)$'],
       /* what macOS says when the app first asks for the microphone, the camera, and what it does not use (mac-info.mjs) */
       extendInfo: { ...USAGE },
       ...(unsigned ? { identity: null } : { identity: IDENTITY, notarize: true }),

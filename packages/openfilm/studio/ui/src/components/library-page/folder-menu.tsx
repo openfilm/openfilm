@@ -3,7 +3,7 @@
  * (FolderRow) and from its page, by the button beside its name. And how it is drawn, in the colour it was given.
  */
 import * as React from 'react';
-import { Folder, FolderMinus, FolderOpen, FolderPlus, Folders, MoreHorizontal, Palette, Pencil, Trash2 } from 'lucide-react';
+import { FolderMinus, FolderOpen, FolderPlus, MoreHorizontal, Palette, Pencil, Trash2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import { folderIsAt, unfoldFolder } from '@/lib/library-column';
 import { folderOf, folderPlace, librarySpot, showLibrarySpot } from '@/lib/library-kinds';
@@ -11,14 +11,13 @@ import { FOLDER_COLORS, relOf, shelfActions, useLibraryPlaces, type FolderColor 
 import { savedActions } from '@/lib/saved';
 import type { MediaLink } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { ColumnMark } from './asset-marks';
 import { newFolderFor, renameFolder, trashFolder } from './own-files';
 import page from './page.module.css';
 
-/** A folder: with others in it (`kids`), and those in sight (`open`). */
-export function FolderMark({ color, kids, open, size = 16 }: { color?: FolderColor | undefined; kids?: boolean; open?: boolean; size?: number }) {
-  const Shape = open ? FolderOpen : kids ? Folders : Folder;
-  const drawn = color ? FOLDER_COLORS[color] : undefined;
-  return <Shape size={size} strokeWidth={1.7} aria-hidden {...(drawn ? { 'data-color': color, style: { color: drawn, fill: `color-mix(in srgb, ${drawn} 28%, transparent)` } } : {})} />;
+/** A folder; `open`: those in it are in sight. */
+export function FolderMark({ color, open, size = 16 }: { color?: FolderColor | undefined; open?: boolean; size?: number }) {
+  return <ColumnMark name={open ? 'open' : 'folder'} size={size} {...(color ? { color: FOLDER_COLORS[color], id: color } : {})} />;
 }
 
 /** The page of a folder is where the folder is: it goes along with its new name or place, and back with the old one. What was unfolded stays so. */

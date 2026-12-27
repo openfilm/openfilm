@@ -15,19 +15,23 @@
  *                    not written, the ones its `voice` has
  *   place            a place it is heard in or a device it comes out of (AUDIO_PLACES), `wet` 0 … 1 how much of it
  *   preservesPitch   false: its pitch goes with its speed, as a tape's (not written, it is kept, as a media element does)
+ *   duck             0 … 30, how many dB it goes down while someone speaks in the film's other sounds (ducking.mjs)
  *
  * What its sound goes through for that is `audioSteps`: the sound engine's processors (openfilm's sound-effects.mjs),
  * the same ones in the preview and in an export. Plain JavaScript that imports nothing, so a page takes it as it is.
  */
 
 /** Its fields, in the order they are written. */
-export const AUDIO_FIELDS = Object.freeze(['channels', 'balance', 'denoise', 'dereverb', 'enhance', 'eq', 'voice', 'pitch', 'formant', 'place', 'wet', 'preservesPitch']);
+export const AUDIO_FIELDS = Object.freeze(['channels', 'balance', 'denoise', 'dereverb', 'enhance', 'eq', 'voice', 'pitch', 'formant', 'place', 'wet', 'preservesPitch', 'duck']);
 /** @type {Readonly<Record<string, 'left' | 'right' | 'both' | 'swap'>>} what `channels` is to the engine */
 const TAKES = Object.freeze({ left: 'left', right: 'right', mono: 'both', swap: 'swap' });
 export const AUDIO_CHANNELS = Object.freeze(/** @type {const} */ (['left', 'right', 'mono', 'swap']));
 /** How far a tone goes up and down (dB), and a voice (semitones). */
 export const AUDIO_EQ_MAX = 12;
 export const AUDIO_PITCH_MAX = 24;
+/** How far a sound can go down while someone speaks (dB), and how far it does when it is first told to. */
+export const AUDIO_DUCK_MAX = 30;
+export const AUDIO_DUCK = 10;
 /** How much of a place there is where a clip does not say. */
 export const AUDIO_WET = 0.5;
 
@@ -61,7 +65,7 @@ export const AUDIO_PLACES = Object.freeze(/** @type {const} */ (['room', 'bathro
 
 /**
  * @typedef {{ channels?: 'left' | 'right' | 'mono' | 'swap', balance?: number, denoise?: number, dereverb?: number, enhance?: number,
- *   eq?: [number, number, number], voice?: string, pitch?: number, formant?: number, place?: string, wet?: number, preservesPitch?: false }} ClipAudio
+ *   eq?: [number, number, number], voice?: string, pitch?: number, formant?: number, place?: string, wet?: number, preservesPitch?: false, duck?: number }} ClipAudio
  */
 
 const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -84,6 +88,7 @@ export function checkAudio(audio, where, problems) {
   if (a.place !== undefined && !AUDIO_PLACES.includes(/** @type {never} */ (a.place))) say(`place is ${list(AUDIO_PLACES)}.`);
   if (a.wet !== undefined && a.place === undefined) say('wet is how much of its place there is: write the place with it.');
   if (a.preservesPitch !== undefined && a.preservesPitch !== false) say('preservesPitch is false, or not written.');
+  if (a.duck !== undefined && !within(a.duck, 0, AUDIO_DUCK_MAX)) say(`duck is how many dB it goes down while someone speaks, from 0 to ${AUDIO_DUCK_MAX}.`);
 }
 const list = (/** @type {readonly string[]} */ names) => names.map((n) => `"${n}"`).join(', ').replace(/, ([^,]*)$/, ' or $1');
 

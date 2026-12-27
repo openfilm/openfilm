@@ -38,6 +38,7 @@ const NAME = /^(?=.{3,30}$)(?=[a-z0-9_]*[a-z])[a-z0-9]+(?:_[a-z0-9]+)*$/;
 export const FIELD = 'h-9 min-w-0 rounded-[8px] border border-[var(--border)] bg-transparent px-3 text-[14px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50';
 export const AREA = 'min-h-[72px] w-full resize-y rounded-[8px] border border-[var(--border)] bg-transparent px-3 py-2 text-[14px] leading-relaxed text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--text-muted)] disabled:opacity-50';
 export const PROBLEM: Record<ShareProblem, string> = {
+  'no-film': 'shareProblemFormat', outside: 'shareProblemFormat', 'no-look': 'shareProblemFormat',
   'not-media': 'shareProblemNotMedia', nested: 'shareProblemNested', format: 'shareProblemFormat', 'too-big': 'shareProblemTooBig', 'too-long': 'shareProblemTooLong', codec: 'shareProblemCodec', 'too-large': 'shareProblemTooLarge',
 };
 /** The refusals the editor says in its own words; any other is said as the service said it. */

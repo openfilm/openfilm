@@ -2,12 +2,7 @@
 .frame:disabled { opacity: .58; }
 .sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .mark { display: inline-flex; align-items: center; justify-content: center; flex: none; font-weight: 800; line-height: 1; font-style: normal; }
-.platformTitle, .account > b, .startChannels, .account { display: flex; align-items: center; gap: 9px; min-width: 0; flex-wrap: wrap; }
-.startChannels { gap: 14px; justify-content: center; max-width: 100%; margin: 6px 0; }
-.account { gap: 7px; padding: 4px 0; }
-.account + .account { border-top: 1px solid var(--frame-line); padding-top: 14px; }
-.account > b { min-width: min(154px, 100%); }
-.account > b small { margin-left: 0; }
+.platformTitle { display: flex; align-items: center; gap: 9px; min-width: 0; flex-wrap: wrap; }
 .miniChannels { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 2px; }
 .miniChannels > i { font-style: normal; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .steps { display: flex; align-items: center; gap: 12px; color: var(--text-muted); }

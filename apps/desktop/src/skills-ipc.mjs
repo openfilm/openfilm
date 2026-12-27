@@ -12,10 +12,13 @@
  *   desktop:skills:preview  { url } | { folder } → { ok, id, skills: [{ name, description, scripts, size, replaces }] }
  *                           | { ok: false, error } | { ok: false, cancelled }   a GitHub or GitLab address fetched beside
  *                           the person's skills, or a folder on this computer (one dropped, or `folder` null: picked
- *                           in the system's dialog, with the page's `words` { title, button }) looked at where it is, to be looked at first
+ *                           in the system's dialog, with the page's `words` { title, button }) looked at where it is, to be looked at first;
+ *                           a zip (its path as `folder`) is opened beside the person's skills. An error the page has words for has its `code`
  *   desktop:skills:commit   { id, covers? } → { ok, skills: [Skill] } | { ok: false, error }   kept: added to the person's own
  *                           (a folder copied), one of the same name to the trash; covers are chosen image data URLs by skill name
  *   desktop:skills:discard  { id }   let go
+ *   desktop:skills:elsewhere → [{ agent, name, description, folder }]   the skills the person installed in their agents,
+ *                           each once, to be added from its folder
  *   desktop:skills:reveal   the person's own skills folder in the file manager
  * For Settings → Agents:
  *   desktop:agents:skills   { id } → { filtered, skills: [{ name, description, allowed }] }   the skills the person
@@ -29,11 +32,11 @@
  * Reads no Electron module, so `node --test` can use it.
  */
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { FILTERED_AGENTS, MCP_AGENTS, ownMcpServers, ownSkills, skillStore } from './agent-skills.mjs';
+import { FILTERED_AGENTS, MCP_AGENTS, SKILL_AGENTS, ownMcpServers, ownSkills, skillStore } from './agent-skills.mjs';
 import { loginShellVariables } from './environment.mjs';
 
 const require = createRequire(import.meta.url);
@@ -118,22 +121,32 @@ export function registerSkillsIpc(ipcMain, { trusted, projects, dataDir, mine, p
         const path = folder === null ? await pickFolder(words) : String(folder);
         if (!path) return { ok: false, cancelled: true };
         if (!isAbsolute(path)) return { ok: false, error: 'Drop a folder that holds a SKILL.md.' };
-        const { previewFolder } = await cli();
-        const { folder: src, skills } = previewFolder(path, { mine });
+        const { isArchive, previewArchive, previewFolder } = await cli();
         const id = randomUUID();
+        if (isArchive(path) && statSync(path, { throwIfNoEntry: false })?.isFile()) {
+          const { staging, skills } = await previewArchive(path, { mine });
+          waiting.set(id, { staging });
+          return { ok: true, id, skills: looked(skills) };
+        }
+        const { folder: src, skills } = previewFolder(path, { mine });
         waiting.set(id, { folder: src });
         return { ok: true, id, skills: looked(skills) };
       }
       const address = String(url ?? '').trim();
-      if (!/^https:\/\//i.test(address)) return { ok: false, error: 'Paste the https address of a skill on GitHub or GitLab.' };
+      if (!/^https:\/\//i.test(address)) return { ok: false, code: 'url', error: 'Paste the https address of a skill on GitHub or GitLab.' };
       const { previewSkills } = await cli();
       const { staging, skills } = await previewSkills(address, { mine });
       const id = randomUUID();
       waiting.set(id, { staging });
       return { ok: true, id, skills: looked(skills) };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      return { ok: false, error: e instanceof Error ? e.message : String(e), ...(typeof e?.code === 'string' ? { code: e.code } : {}) };
     }
+  });
+  handle('desktop:skills:elsewhere', async () => {
+    const seen = new Map();
+    for (const agent of SKILL_AGENTS) for (const s of await agentOwn(agent, '')) if (!seen.has(s.folder)) seen.set(s.folder, { agent, name: s.name, description: s.description, folder: s.folder });
+    return [...seen.values()];
   });
   handle('desktop:skills:commit', async ({ id, covers }) => {
     const what = waiting.get(id);

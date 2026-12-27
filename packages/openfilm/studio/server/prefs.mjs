@@ -16,6 +16,8 @@
  *                 the ones turned off, by name (null: OpenFilm's order, all on); the media always first and on
  *   packNames     the names the person gave packs that are not theirs (as a contact's note: theirs alone, the pack's
  *                 own name kept), by the pack's id (null: none)
+ *   filesStay     whether single files brought into the library stay where they are and are only pointed at; not set,
+ *                 they are kept in the library (a folder stays where it is either way, a card is always copied)
  *   hiddenItems   the library's things the person took out of their packs (a pack of theirs made to measure; its
  *                 details put them back), by their ids (null: none)
  */
@@ -27,10 +29,10 @@ import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
-/** @typedef {{ proxies: { on: boolean, height: 540 | 720 | 1080 }, seenVersion: string | null, projectsFolder: string | null, keys: Keys | null, autoVersions: boolean, showAutoVersions: boolean, libraryCategories: LibraryCategories | null, packNames: Record<string, string> | null, hiddenItems: string[] | null }} Prefs */
+/** @typedef {{ proxies: { on: boolean, height: 540 | 720 | 1080 }, seenVersion: string | null, projectsFolder: string | null, keys: Keys | null, autoVersions: boolean, showAutoVersions: boolean, libraryCategories: LibraryCategories | null, packNames: Record<string, string> | null, hiddenItems: string[] | null, filesStay: boolean }} Prefs */
 
 /** Proxies on by default, at 720p; versions saved by the person only, and only theirs listed. */
-export const DEFAULT_PREFS = /** @type {Prefs} */ ({ proxies: { on: true, height: 720 }, seenVersion: null, projectsFolder: null, keys: null, autoVersions: false, showAutoVersions: false, libraryCategories: null, packNames: null, hiddenItems: null });
+export const DEFAULT_PREFS = /** @type {Prefs} */ ({ proxies: { on: true, height: 720 }, seenVersion: null, projectsFolder: null, keys: null, autoVersions: false, showAutoVersions: false, libraryCategories: null, packNames: null, hiddenItems: null, filesStay: false });
 /* OpenFilm's version, as every version is (src/plugin-rules.mjs) */
 const VERSION = RULED_VERSION;
 export const PROXY_HEIGHTS = [540, 720, 1080];
@@ -105,7 +107,7 @@ export function hiddenItemsOf(raw) {
 
 /** What is kept, each field checked; anything missing or wrong is its default. @param {unknown} raw @returns {Prefs} */
 export function prefsOf(raw) {
-  const p = /** @type {{ proxies?: { on?: unknown, height?: unknown }, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown } | null} */ (raw && typeof raw === 'object' ? raw : null);
+  const p = /** @type {{ proxies?: { on?: unknown, height?: unknown }, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown, filesStay?: unknown } | null} */ (raw && typeof raw === 'object' ? raw : null);
   const folder = (/** @type {unknown} */ v) => (typeof v === 'string' && isAbsolute(v) ? resolve(v) : null);
   const height = Number(p?.proxies?.height);
   return {
@@ -121,6 +123,7 @@ export function prefsOf(raw) {
     libraryCategories: libraryCategoriesOf(p?.libraryCategories),
     packNames: packNamesOf(p?.packNames),
     hiddenItems: hiddenItemsOf(p?.hiddenItems),
+    filesStay: p?.filesStay === true,
   };
 }
 
@@ -140,7 +143,7 @@ export function readPrefs() {
  */
 export function writePrefs(patch) {
   const now = readPrefs();
-  const asked = /** @type {{ proxies?: object, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown }} */ (patch && typeof patch === 'object' ? patch : {});
+  const asked = /** @type {{ proxies?: object, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown, filesStay?: unknown }} */ (patch && typeof patch === 'object' ? patch : {});
   const next = prefsOf({ ...now, ...asked, proxies: { ...now.proxies, ...(asked.proxies ?? {}) } });
   const at = file();
   let kept = {};

@@ -514,7 +514,7 @@ export function useProjectFrame(projectId: string, front = true) {
   const plugins = usePlugins();
   const chatBench = useChatHere();
   React.useEffect(() => {
-    declareOpens([...plugins, ...(chatBench ? [chatBench] : [])].flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
+    declareOpens([...plugins.filter((p) => p.id !== chatBench?.id), ...(chatBench ? [chatBench] : [])].flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
   }, [plugins, chatBench]);
   /* in Chat (lib/app-mode) the film is always there, an editor put away in Studio or not */
   React.useEffect(() => { if (front && shown.inChat) setHideEditor(false); }, [front, shown.inChat]);
@@ -528,6 +528,11 @@ export function useProjectFrame(projectId: string, front = true) {
   }, [shown.inChat]);
   /* `fromApp`: the app's chat asked (every page of the project is asked: each shows what is shown in it, lib/workbench-windows),
      else something of the page's own */
+  /* one the library lists is pointed out there; one it does not (a video exported to outputs/) is opened */
+  const showFile = (path: string) => {
+    const listed = !listing || [...listing.pages, ...listing.files].some((f) => f.path === path);
+    if (listed) library.showFile(path); else openUnlisted(path);
+  };
   const openLink = React.useRef<(link: string, fromApp?: boolean) => void>(() => {});
   openLink.current = (link, fromApp = false) => {
     /* the workbench shown first, then the one whose element shows it (Color is the edit's): one that shows the file
@@ -551,19 +556,14 @@ export function useProjectFrame(projectId: string, front = true) {
     }
     if (!('file' in route) && !shownHere(windowProjectId, route.workbench)) return;
     if (own) studioHost?.windows?.raise();
-    if ('file' in route) {
-      /* one the library lists is pointed out there; one it does not (a video exported to outputs/) is opened */
-      const listed = !listing || [...listing.pages, ...listing.files].some((f) => f.path === route.file);
-      if (listed) library.showFile(route.file); else openUnlisted(route.file);
-      return;
-    }
+    if ('file' in route) { showFile(route.file); return; }
     setChatStart(null);
     setHideEditor(false);
     if ((route.workbench !== showing && route.workbench !== nowShown) || shown.newWorkbenchTab === 'active') shown.showWorkbench(route.workbench);
     showIn(route.workbench, route.link);
   };
-  /* openfilm/studio `open`, from any plugin's element */
-  React.useEffect(() => setOpener((link) => openLink.current(link)), []);
+  /* openfilm/studio `open`, from any plugin's element: the page in front's to show, not that of a timeline kept behind it */
+  React.useEffect(() => (front ? setOpener((link) => openLink.current(link)) : undefined), [front]);
   /* the app's: the same, from its chat */
   const openFromApp = (link: string) => openLink.current(link, true);
 
@@ -615,9 +615,12 @@ export function useProjectFrame(projectId: string, front = true) {
       return;
     }
     if (command.type === 'draft-references') { draftReferences(command.references); return; }
-    const link = linkOfCommand(command);
+    /* a file of the project around the timeline shown, as the timeline names it (`../../assets/a.mp4`): no link's path */
+    const around = command.type === 'show-file' && typeof command.path === 'string' && command.path.startsWith('../') ? command.path : null;
+    const link = around ? null : linkOfCommand(command);
     if (link) { openFromApp(link); return; }
     if (own) return;
+    if (around) { showFile(around); return; }
     if (command.type === 'show-folder') { library.showFolder(command.path); return; }
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
     if (command.type === 'show-examples') {

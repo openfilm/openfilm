@@ -36,7 +36,8 @@ const show = (next: Said | null) => {
 
 /** Say what was done; with `undo` it is a step to go back from. Answers what takes that step away again, once there is no way back (what is `busy`: once it is done). */
 export function say(text: string, more: Omit<Said, 'id' | 'text'> = {}): () => void {
-  const next: Said = { id: ++count, text, ...more };
+  /* how far something is, said again and again: the same line, which goes on standing */
+  const next: Said = { id: more.busy && said?.busy ? said.id : ++count, text, ...more };
   if (next.undo) steps = [...steps, next].slice(-STEPS);
   show(next);
   return () => { steps = steps.filter((one) => one !== next); if (said === next && (next.undo || next.busy)) show(null); };

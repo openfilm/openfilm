@@ -43,7 +43,7 @@ import { recycle } from '../studio/server/recycle-bin.mjs';
 import { pictureType } from '../studio/server/cover.mjs';
 import { parseRepoUrl } from '../studio/server/fetch-repo.mjs';
 import { libraryDefault, setSharedPref, sharedHome, sharedPref } from './locations.mjs';
-import { examplesOf, extendsOf, hooksOf, opensOf, placingOf, PLUGINS, programIn, pluginSkillDir, pluginStates, profileOf, showcaseOf, skillNames, tabOf } from './plugins.mjs';
+import { examplesOf, extendsOf, hooksOf, opensOf, placingOf, PLUGINS, programIn, pluginSkillDir, pluginStates, profileOf, showcaseOf, skillNames, tabOf, tookPlaceOf } from './plugins.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 import { NAME, UID, VERSION, nameFrom } from './plugin-rules.mjs';
 import { assertInstallable } from './plugin-check.mjs';
@@ -617,6 +617,8 @@ export function listSkills({ project = null, mine = mySkillsDir(), official = of
   for (const [dir, source] of places) {
     if (!dir) continue;
     for (const skill of skillsIn(dir, source)) {
+      /* one installed from the Community that OpenFilm brings itself now: its own is the one there is */
+      if (source === 'official' && tookPlaceOf(skill.uid)) continue;
       const first = byUid.get(skill.uid);
       if (first) first.over = [...(first.over ?? []), source];
       else byUid.set(skill.uid, skill);

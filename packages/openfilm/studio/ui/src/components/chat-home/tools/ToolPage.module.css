@@ -1,0 +1,39 @@
+/* a skill or a connector opened in the window of all the tools (ToolPage) */
+.page h4 { margin: 0 0 9px; color: var(--text); font-size: 13px; line-height: 20px; font-weight: 600; }
+.head { display: flex; align-items: center; gap: 18px; padding: 4px 0 22px; }
+.head > div:first-of-type { flex: 1; min-width: 0; }
+.head > div:last-child { display: flex; flex: none; align-items: center; gap: 8px; }
+.head h3 { overflow: hidden; margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.head p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; color: var(--soft); line-height: 20px; }
+.warning, .fresh { margin: 0 0 18px; padding: 10px 14px; border-radius: 11px; line-height: 20px; white-space: pre-line; }
+.warning { background: color-mix(in srgb, var(--warn) 11%, transparent); color: var(--warn); }
+.fresh { background: var(--ground); color: var(--soft); }
+.top { display: grid; grid-template-columns: minmax(0, 1fr) 256px; gap: 26px; align-items: start; }
+.seen { overflow: hidden; border-radius: 16px; font-size: 14px; }
+.beside { display: grid; gap: 22px; }
+.beside p { margin: 0; color: var(--soft); line-height: 20px; }
+.beside p + button { margin-top: 14px; }
+.beside ol { display: grid; gap: 11px; margin: 0; padding: 0; color: var(--soft); counter-reset: step; list-style: none; }
+.beside li { display: flex; gap: 10px; line-height: 20px; counter-increment: step; }
+.beside li::before { content: counter(step); display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--over); color: var(--text); font-size: 11px; }
+.needs > div { flex-direction: column; gap: 9px; }
+.needs > div > span { height: 20px; padding: 0; background: none; font-size: 13px; gap: 10px; }
+.needs > div > span > svg { width: 16px; height: 16px; }
+.says { display: flex; flex-direction: column; gap: 6px; }
+.says > button { width: 100%; padding: 10px 13px; border-radius: 11px; background: var(--ground); color: var(--text); line-height: 19px; text-align: left; }
+.says > button:hover { background: var(--over); }
+.says small { display: block; margin-top: 2px; color: var(--faint); font-size: 12px; line-height: 17px; }
+.facts { display: flex; margin: 26px 0 0; border: solid var(--hair); border-width: 1px 0; }
+.facts > div { flex: 1; min-width: 0; padding: 13px 10px 14px; text-align: center; }
+.facts > div + div { border-left: 1px solid var(--hair); }
+.facts dt { color: var(--faint); font-size: 12px; line-height: 18px; }
+.facts dd { overflow: hidden; margin: 2px 0 0; line-height: 20px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.can { margin-top: 28px; }
+.can > div:not(.says) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 32px; }
+.can p { margin: 0; color: var(--soft); line-height: 20px; }
+.can p > b { display: block; color: var(--text); font-weight: 500; }
+.parts { display: flex; gap: 4px; margin: 26px 0 14px -4px; }
+.parts > button { height: 30px; padding: 0 13px; border-radius: 15px; color: var(--soft); }
+.parts > button:hover { background: var(--ground); color: var(--text); }
+.parts > [aria-selected='true'], .parts > [aria-selected='true']:hover { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); font-weight: 500; }
+@container tools (max-width: 760px) { .top { grid-template-columns: minmax(0, 1fr); } }

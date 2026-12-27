@@ -109,7 +109,8 @@ export const cssUrl = (path: string) => `url("${path.replace(/\\/g, '\\\\').repl
 
 /** The place a CSS `url()` names, or null. A backslash only starts an escape, so a quote left open fails at once. */
 export function urlOf(css: string | null | undefined): string | null {
-  const m = /^\s*url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)\s]*))\s*\)\s*$/.exec(css ?? '');
+  const text = (css ?? '').trim();
+  const m = text.startsWith('url(') && text.endsWith(')') ? /^(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)\s]*))$/.exec(text.slice(4, -1).trim()) : null;
   if (!m) return null;
   return (m[1] ?? m[2] ?? m[3] ?? '').replace(/\\(.)/g, '$1');
 }

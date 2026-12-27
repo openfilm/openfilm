@@ -3,6 +3,7 @@
  * they are there at once and without a network. Brought in, they are files like any other, in a folder of their own.
  */
 import { lookup } from '@/i18n';
+import { currentSpace } from '@/lib/file-spaces';
 import { savedActions } from '@/lib/saved';
 import { libraryWall } from '@/lib/library-wall';
 import { dropIn } from '../library-page/own-files';
@@ -16,7 +17,7 @@ export const sampleUrl = (name: Sample): string => FILES[`./samples/${name}.jpg`
 
 /** The folder they are in, under the Library; brought in once: those there already are only shown. Null: they did not come. */
 export async function bringSamples(): Promise<string | null> {
-  const folder = lookup('firstTime.sampleFolder');
+  const folder = [currentSpace().active.dir, lookup('firstTime.sampleFolder')].filter(Boolean).join('/');
   const path = `saved/${folder}`;
   const there = libraryWall().files.filter((file) => file.path.startsWith(`${path}/`));
   if (there.length) { arrived(there.map((file) => file.path)); return folder; }

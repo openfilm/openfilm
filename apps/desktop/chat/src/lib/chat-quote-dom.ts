@@ -8,9 +8,6 @@ export interface SelectionCandidate {
   key: string;
   anchors: ChatQuoteAnchor[];
   text: string;
-  firstRect: DOMRect;
-  lastRect: DOMRect;
-  rects: DOMRect[];
 }
 
 export const HIGHLIGHT_DRAFT = 'of-quote-draft';
@@ -172,6 +169,12 @@ export function restoreAnchorRange(
   return range;
 }
 
+/** Where a passage stands in the window, a rectangle for each run of its words; none when it is no longer there. */
+export function anchorRects(root: ParentNode, anchors: readonly ChatQuoteStoredAnchor[]): DOMRect[] {
+  return anchors.flatMap((a) => Array.from(restoreAnchorRange(root, a)?.getClientRects() ?? []))
+    .filter((r) => r.width > 0 && r.height > 0);
+}
+
 /**
  * Extracts a validated selection candidate inside `viewport`.
  * Rejects selections outside assistant text anchors, across multiple messages, or mixing non-selectable UI.
@@ -195,7 +198,6 @@ export function selectionToCandidate(viewport: HTMLElement): SelectionCandidate 
 
   const allBlocks = Array.from(viewport.querySelectorAll<HTMLElement>('[data-selection-anchor="text"]'));
   const anchors: ChatQuoteAnchor[] = [];
-  const rects: DOMRect[] = [];
   let rawJoined = '';
 
   for (let ri = 0; ri < sel.rangeCount; ri += 1) {
@@ -232,53 +234,46 @@ export function selectionToCandidate(viewport: HTMLElement): SelectionCandidate 
           endOffset: end,
           quotedText: q,
         });
-        for (const rc of Array.from(sub.getClientRects())) {
-          if (rc.width > 0 && rc.height > 0) rects.push(rc);
-        }
       }
     }
   }
 
-  if (!anchors.length || !rects.length) return null;
+  if (!anchors.length) return null;
   if (!anchorsInOneMessage(anchors)) return null;
   const compact = (s: string) => s.replace(/\s+/g, '');
   if (compact(rawJoined) !== compact(sel.toString())) return null;
 
-  const firstRect = rects.reduce(
-    (a, b) => (b.top < a.top || (b.top === a.top && b.left < a.left) ? b : a),
-    rects[0]!,
-  );
-  const lastRect = rects[rects.length - 1]!;
   return {
     key: quoteDraftKey(anchors),
     anchors,
     text: anchors.map((a) => a.quotedText).join('\n…\n'),
-    firstRect,
-    lastRect,
-    rects,
   };
 }
 
-/** Scrolls the restored anchor range into center view and flashes `of-quote-flash` briefly. */
-export function flashAnchorInViewport(
-  viewport: ParentNode | null,
-  anchor: Pick<ChatQuoteStoredAnchor, 'messageId' | 'blockIndex' | 'startOffset' | 'endOffset' | 'quotedText'> | undefined,
-  durationMs = 1500,
-): boolean {
-  if (!viewport || !anchor) return false;
-  const range = restoreAnchorRange(viewport, anchor);
-  if (!range) return false;
-  const targetEl = range.startContainer.nodeType === Node.ELEMENT_NODE
-    ? (range.startContainer as Element)
-    : range.startContainer.parentElement;
-  targetEl?.scrollIntoView?.({ block: 'center' });
-  setNamedHighlight(HIGHLIGHT_FLASH, [range]);
-  if (flashTimer !== null) clearTimeout(flashTimer);
-  flashTimer = setTimeout(() => {
-    flashTimer = null;
-    clearNamedHighlight(HIGHLIGHT_FLASH);
-  }, durationMs);
+/**
+ * Calls `found` once the quoted words are in the conversation: at once, or as the rows of their turn come, when it is
+ * one not read yet (it is gone to first). False when they are no longer there.
+ */
+export function whenWordsHere(viewport: HTMLElement | null, anchors: readonly ChatQuoteStoredAnchor[], found: (ranges: Range[]) => void, tries = 20): boolean {
+  if (!viewport || !anchors[0]) return false;
+  const ranges = anchors.flatMap((anchor) => restoreAnchorRange(viewport, anchor) ?? []);
+  if (ranges.length) { found(ranges); return true; }
+  const { messageId } = anchors[0];
+  const turn = [...viewport.querySelectorAll<HTMLElement>('[data-turn-id]')].find((el) => messageId.startsWith(`${el.dataset.turnId}:`));
+  if (!turn || findMessageElement(viewport, messageId) || !tries) return false;
+  if (tries === 20) turn.scrollIntoView({ block: 'start' });
+  setTimeout(() => whenWordsHere(viewport, anchors, found, tries - 1), 100);
   return true;
+}
+
+/** Goes back to quoted words and lights them for a moment. False when they are no longer there. */
+export function flashAnchors(viewport: HTMLElement | null, anchors: readonly ChatQuoteStoredAnchor[]): boolean {
+  return whenWordsHere(viewport, anchors, (ranges) => {
+    ranges[0]!.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+    setNamedHighlight(HIGHLIGHT_FLASH, ranges);
+    if (flashTimer !== null) clearTimeout(flashTimer);
+    flashTimer = setTimeout(clearFlashHighlight, 1500);
+  });
 }
 
 /** Copies plain text with hidden-textarea `execCommand('copy')` fallback. */

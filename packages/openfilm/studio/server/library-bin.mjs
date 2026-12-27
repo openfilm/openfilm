@@ -1,49 +1,47 @@
 // @ts-check
 /**
- * What was thrown away in the Library, kept for a month so that it can be had back as it was:
+ * What is thrown away in the Library goes to the system's trash at once, from where it was, so that the trash can put it
+ * back there. The Library has no bin of its own; for a few minutes it only keeps what Undo needs:
  *
  *   .openfilm-bin/<id>/<its name>   the thing itself, a recording's words beside it
- *   .openfilm-bin/<id>.json         where it was, when it was thrown away, what it looks like
+ *   .openfilm-bin/<id>.json         where it was, when it was thrown away, whether the trash has it (`trashed`)
  *
- * It is a folder of the library that no listing goes into, and a thing goes there the way anything is moved in the
- * library (library-files.mjs, asset-library.mjs): it stays what it is, so its star, what was written of it and the films
- * it is in are still its own when it is put back.
- *   · What is in a folder added from another disk stays on that disk, in a bin at the top of that folder, which is gone
- *     again once nothing is in it. While the disk is away, so is what was thrown away there; and once the folder is no
- *     longer the library's, that does not stay in it unseen.
- *   · A film that links to a thing goes on playing it from here. Only as the thing leaves for good is each such film
- *     given its own copy, and where one can not be made the thing stays.
- *   · After KEPT_DAYS it goes to the system's trash: nothing is deleted outright that the person did not say so of.
- *   · A folder that was only pointed at, and what is pointed at and is nowhere any more, lose nothing by it: they are
- *     kept for Undo, and are not among what is shown.
+ * What is kept is the same file under a second name (a hard link), so it takes no room of its own. It is in a folder of
+ * the library that no listing goes into, and goes there the way anything is moved in the library (library-files.mjs,
+ * asset-library.mjs): undone, it has its star, what was written of it and the films it is in.
+ *   · What is in a folder added from another disk stays on that disk, in a folder at the top of that folder, which is
+ *     gone again once nothing is in it.
+ *   · What the trash does not take (a network drive on Windows, more than its bin holds) is put back where it was, and
+ *     said to have stayed.
+ *   · Where a file can not have a second name (exFAT, a share) it goes to the trash once Undo is over, and so does what an
+ *     earlier version of the Library had in a bin of its own: nothing is ever deleted outright.
+ *   · A film that links to a thing goes on playing it. As the thing leaves for good each such film is given its own
+ *     copy, and where one can not be made the thing stays.
+ *   · A folder that was only pointed at, and a file that is, lose nothing by it: what is taken away is the way to them.
  */
 import { randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, readlink, realpath, rm, rmdir, stat } from 'node:fs/promises';
+import { link, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { assetCatalog, catalogListing, filmsUsing, forgetAssets, linkedFolders, moveAssets, registerLibraryFolder, registerLibraryLinks, seenFolder, seenUnder } from './asset-library.mjs';
+import { catalogListing, forgetAssets, linkedFolders, moveAssets, registerLibraryFolder, registerLibraryLinks, seenFolder } from './asset-library.mjs';
 import { writeAtomic } from './atomic.mjs';
-import { FileError, inside, isWordsOf, kindOf, moveFile } from './files.mjs';
-import { keptFacts } from './library-facts.mjs';
+import { FileError, inside, isWordsOf, moveFile } from './files.mjs';
+import { HttpError } from './http.mjs';
 import { carry, copyThere, elsewhere, filmsKeepTheirs, keptAt, named, notOurs, shownAt, upOf } from './library-files.mjs';
 import { isThere, linkPresence } from './library-links.mjs';
 import { defaultPlace, shelfBack, shelfRemoved, shelfThrown } from './library-places.mjs';
-import { mediaFacts } from './media-facts.mjs';
 import { libraryBundleEntry, libraryPath, libraryRel } from './saved.mjs';
-import { moveToTrash } from './trash.mjs';
+import { moveToTrash, trashEach } from './trash.mjs';
 
 const BIN = '.openfilm-bin';
-export const KEPT_DAYS = 30;
-const DAY_MS = 86_400_000;
+/** For how long Undo can have it back (ui/src/lib/library-bin.ts says the same). */
+export const UNDO_MS = 10 * 60_000;
 const ID = /^[0-9a-f-]{36}$/;
 
-/** A picture, a clip, a recording as a listing has it, and what is known of it (library-facts.mjs Known).
- * @typedef {{ what: string, size: number, mtime: number, w?: number, h?: number, d?: number, t?: number, by?: string, saved?: any }} Looks */
 /**
- * `from`: where it was, below the top of the folder its bin is in. `kind`: `link` is one that is not shown. `files`,
- * `cover`: of a folder, how many are in it and the last picture (`rel`, its place in the folder). `after`: what it stood
- * after among the library's folders.
- * @typedef {{ v: 1, name: string, from: string, at: number, kind: 'file' | 'folder' | 'link', size: number, files?: number, after?: string, looks?: Looks, cover?: Looks & { rel: string } }} Item
+ * `from`: where it was, below the top of the folder it is kept in. `kind`: `link` is a folder that was only pointed at, or
+ * what is nowhere any more. `after`: what it stood after among the library's folders. `trashed`: the system's trash has it.
+ * @typedef {{ v: 1, name: string, from: string, at: number, kind: 'file' | 'folder' | 'link', after?: string, trashed?: boolean }} Item
  */
 /** The folder a bin is at the top of, and that folder as a place of the library ('' the library itself). @typedef {{ root: string, within: string }} Home */
 /** `path`: the thing itself, by the library's names. @typedef {{ id: string, home: Home, item: Item, path: string }} Kept */
@@ -99,48 +97,17 @@ const from = (/** @type {Kept} */ { home, item }) => named({ ...home, rel: '' },
 
 /* ── thrown away ── */
 
-/** What is known of a file, so that it is shown the same from here. @param {string} path @param {string} abs @param {{ kind: string, size: number, mtime: number, saved?: any }} file @returns {Promise<Looks>} */
-async function looksOf(path, abs, { kind, size, mtime, saved }) {
-  const known = saved ? undefined : (await keptFacts([{ path, kind, size, mtime }])).get(path) ?? await mediaFacts(abs).catch(() => null) ?? undefined;
-  return { what: kind, size, mtime, ...factsIn(known), ...(saved ? { saved } : {}) };
-}
-const factsIn = (/** @type {{ w?: number, h?: number, d?: number, t?: number, by?: string } | undefined} */ known) => Object.fromEntries(['w', 'h', 'd', 't', 'by'].flatMap((key) => { const value = /** @type {any} */ (known)?.[key]; return value === undefined ? [] : [[key, value]]; }));
-
-/** What a file system says a folder holds, no link followed. @param {string} dir @returns {Promise<{ files: number, size: number }>} */
-async function weigh(dir) {
-  let files = 0, size = 0;
-  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-    if (entry.isDirectory()) { const one = await weigh(join(dir, entry.name)); files += one.files; size += one.size; continue; }
-    size += (await lstat(join(dir, entry.name)).catch(() => null))?.size ?? 0;
-    if (!entry.name.startsWith('.')) files += 1;
-  }
-  return { files, size };
-}
-
-/** @param {string} path @param {string} abs @param {import('node:fs').Stats} entry @returns {Promise<Pick<Item, 'kind' | 'size' | 'files' | 'looks' | 'cover'>>} */
-async function told(path, abs, entry) {
+/** @param {string} path @param {string} abs @param {import('node:fs').Stats} entry @returns {Promise<Item['kind']>} */
+async function kindIs(path, abs, entry) {
   if (entry.isSymbolicLink()) {
-    const to = resolve(dirname(abs), await readlink(abs));
-    const presence = await linkPresence(to);
+    const presence = await linkPresence(resolve(dirname(abs), await readlink(abs)));
     const info = presence === 'present' ? await stat(abs).catch(() => null) : null;
-    if (info ? info.isDirectory() : await seenFolder(path) || presence === 'gone') return { kind: 'link', size: 0 };
-    const [seen] = await seenUnder(path);
-    const size = info?.size ?? seen?.size ?? 0;
-    return { kind: 'file', size, looks: await looksOf(path, abs, { kind: kindOf(path), size, mtime: Math.round(info?.mtimeMs ?? seen?.mtime ?? entry.mtimeMs) }) };
+    return (info ? info.isDirectory() : await seenFolder(path) || presence === 'gone') ? 'link' : 'file';
   }
-  if (!entry.isDirectory()) return { kind: 'file', size: entry.size, looks: await looksOf(path, abs, { kind: kindOf(path), size: entry.size, mtime: Math.round(entry.mtimeMs) }) };
-  const weight = await weigh(abs);
-  const bundle = await libraryBundleEntry(path);
-  if (bundle) return { kind: 'file', size: weight.size, looks: await looksOf(path, abs, bundle) };
-  /* on its front, as on its tile: the last picture in it */
-  const pictures = (await seenUnder(path)).filter((file) => (file.kind === 'image' || file.kind === 'video') && !file.saved);
-  const facts = await keptFacts(pictures);
-  const taken = (/** @type {typeof pictures[number]} */ file) => facts.get(file.path)?.t ?? file.mtime;
-  const last = pictures.reduce((/** @type {typeof pictures[number] | undefined} */ best, file) => (!best || taken(file) > taken(best) ? file : best), undefined);
-  return { kind: 'folder', ...weight, ...(last ? { cover: { rel: last.path.slice(path.length + 1), what: last.kind, size: last.size, mtime: last.mtime, ...factsIn(facts.get(last.path)) } } : {}) };
+  return entry.isDirectory() && !await libraryBundleEntry(path) ? 'folder' : 'file';
 }
 
-/** @param {string} lib @param {string} rel @returns {Promise<{ id: string, to: string }>} */
+/** Out of the library, and kept. @param {string} lib @param {string} rel @returns {Promise<Kept>} */
 async function throwOne(lib, rel) {
   const at = keptAt(lib, rel);
   const abs = join(at.root, at.rel);
@@ -150,7 +117,7 @@ async function throwOne(lib, rel) {
   const home = at.root === lib || entry.dev !== (await stat(lib)).dev ? { root: at.root, within: at.within } : { root: lib, within: '' };
   const id = randomUUID(), name = basename(abs), path = libraryPath(rel);
   /** @type {Item} */
-  const item = { v: 1, name, from: home.root === lib ? rel : at.rel, at: Date.now(), ...await told(path, abs, entry) };
+  let item = { v: 1, name, from: home.root === lib ? rel : at.rel, at: Date.now(), kind: await kindIs(path, abs, entry) };
   await mkdir(folderOf(home, id), { recursive: true });
   try {
     await writeAtomic(recordOf(home, id), `${JSON.stringify(item)}\n`);
@@ -162,9 +129,51 @@ async function throwOne(lib, rel) {
   const to = libraryPath(named({ ...home, rel: '' }, `${BIN}/${id}/${name}`));
   try {
     const after = item.kind === 'file' ? undefined : shelfThrown(path, to);
-    if (after !== undefined) await writeAtomic(recordOf(home, id), `${JSON.stringify({ ...item, after })}\n`);
+    if (after !== undefined) { item = { ...item, after }; await writeAtomic(recordOf(home, id), `${JSON.stringify(item)}\n`); }
   } catch { /* put back, it stands at the end of the folders */ }
-  return { id, to };
+  return { id, home, item, path: to };
+}
+
+/** The same files under a second name, in folders of their own; nothing is written over. @param {string} a @param {string} b */
+async function secondName(a, b) {
+  const entry = await lstat(a);
+  if (entry.isSymbolicLink()) { await symlink(await readlink(a), b); return; }
+  if (!entry.isDirectory()) { await link(a, b); return; }
+  await mkdir(b);
+  try { for (const name of await readdir(a)) await secondName(join(a, name), join(b, name)); } catch (error) { await rm(b, { recursive: true, force: true }); throw error; }
+}
+/** Where it was, with the words beside it, for the system's trash to take from there; none where a file can not have two names. @param {Kept} one @returns {Promise<string[]>} */
+async function whereItWas({ id, home, item }) {
+  const dir = dirname(join(home.root, item.from));
+  /** @type {string[]} */ const there = [];
+  try {
+    for (const name of await readdir(folderOf(home, id))) {
+      const at = join(dir, name);
+      /* words that are another recording's too are there still: they are that one's */
+      if (name !== item.name && lstatSync(at, { throwIfNoEntry: false })) continue;
+      await secondName(join(folderOf(home, id), name), at);
+      there.push(at);
+    }
+    return there;
+  } catch { for (const at of there) await rm(at, { recursive: true, force: true }); return []; }
+}
+/** Whether there is something of it to take to the trash: of what is only pointed at there is not. @param {Kept} one */
+const isItself = async ({ id, home, item }) => item.kind !== 'link' && !(await lstat(join(folderOf(home, id), item.name))).isSymbolicLink();
+
+/** Into the system's trash, those that are not there yet. Answers those it did not take, and why. @param {readonly Kept[]} all @returns {Promise<Map<Kept, unknown>>} */
+async function toTrash(all) {
+  const from = /** @type {[Kept, string[]][]} */ ([]);
+  for (const one of all) if (!one.item.trashed && await isItself(one)) from.push([one, await whereItWas(one)]);
+  const refused = await trashEach(from.flatMap(([, paths]) => paths));
+  /** @type {Map<Kept, unknown>} */ const stay = new Map();
+  for (const [one, paths] of from) {
+    if (!paths.length) continue;
+    const not = paths.find((path) => refused.has(path));
+    if (not) { stay.set(one, refused.get(not)); for (const path of paths) if (refused.has(path)) await rm(path, { recursive: true, force: true }); continue; }
+    one.item = { ...one.item, trashed: true };
+    await writeAtomic(recordOf(one.home, one.id), `${JSON.stringify(one.item)}\n`);
+  }
+  return stay;
 }
 
 /** It is not here any more, and neither is the bin when it was the last. `all`: with what is still in its folder. */
@@ -177,60 +186,40 @@ async function clear(/** @type {Home} */ home, /** @type {string} */ id, all = f
 /** Those of these that are in none of the others: a folder goes with all that is in it. @param {readonly string[]} rels */
 const outermost = (rels) => [...new Set(rels)].filter((rel, _, all) => !all.some((other) => rel.startsWith(`${other}/`)));
 
+/** Why it stayed, for the page to say in its own words: what the Recycle Bin of Windows does not take (trash.mjs). */
+const told = (/** @type {unknown} */ error) => ({ error: why(error), ...(error instanceof HttpError && error.extra?.code === 'recycle' ? { recycle: error.extra } : {}) });
+
 /**
- * Files and folders of the library thrown away. One that can not go does not keep the others.
- * @param {string} lib @param {readonly string[]} rels @returns {Promise<{ thrown: { id: string, path: string }[], failed: { path: string, error: string }[] }>}
+ * Files and folders of the library into the system's trash. One that can not go does not keep the others.
+ * @param {string} lib @param {readonly string[]} rels @returns {Promise<{ thrown: { id: string, path: string }[], failed: { path: string, error: string, recycle?: unknown }[] }>}
  */
 export const throwAway = (lib, rels) => inTurn(async () => {
-  /** @type {{ id: string, path: string }[]} */ const thrown = [];
-  /** @type {{ path: string, error: string }[]} */ const failed = [];
-  /** @type {[string, string][]} */ const moves = [];
-  /** @type {Map<string, string>} */ const ids = new Map();
+  /** @type {{ id: string, path: string }[]} */ let thrown = [];
+  /** @type {{ path: string, error: string, recycle?: unknown }[]} */ const failed = [];
+  /** @type {Map<string, Kept>} */ const kept = new Map();
   /* a recording takes its words along: asked for as well they come last, and when they are not there by then they went with it */
   const areWords = (/** @type {string} */ rel) => Number(extname(rel) === '.vtt');
-  const tookIt = (/** @type {string} */ rel) => [...ids].find(([other]) => dirname(other) === dirname(rel) && isWordsOf(basename(other, extname(other)), basename(rel)))?.[1];
+  const tookIt = (/** @type {string} */ rel) => [...kept].find(([other]) => dirname(other) === dirname(rel) && isWordsOf(basename(other, extname(other)), basename(rel)))?.[1].id;
   for (const rel of outermost(rels).sort((a, b) => areWords(a) - areWords(b))) {
     const path = libraryPath(rel);
-    try { const { id, to } = await throwOne(lib, rel); ids.set(rel, id); thrown.push({ id, path }); moves.push([path, to]); } catch (error) {
+    try { const one = await throwOne(lib, rel); kept.set(rel, one); thrown.push({ id: one.id, path }); } catch (error) {
       const id = areWords(rel) && error instanceof FileError && error.status === 404 ? tookIt(rel) : undefined;
-      if (id) thrown.push({ id, path }); else failed.push({ path, error: why(error) });
+      if (id) thrown.push({ id, path }); else failed.push({ path, ...told(error) });
     }
   }
-  await moveAssets(moves, { unlisted: true });
+  await moveAssets([...kept].map(([rel, one]) => [libraryPath(rel), one.path]), { unlisted: true });
+  const stay = await toTrash([...kept.values()]);
+  if (stay.size) {
+    await backAll(lib, [...stay.keys()]);
+    const stayed = new Map([...stay].map(([one, error]) => [one.id, error]));
+    failed.push(...thrown.filter(({ id }) => stayed.has(id)).map(({ id, path }) => ({ path, ...told(stayed.get(id)) })));
+    thrown = thrown.filter(({ id }) => !stayed.has(id));
+  }
+  if (thrown.length) setTimeout(() => { void sweepBin(lib).catch(() => {}); }, UNDO_MS + 1000).unref();
   return { thrown, failed };
 });
 
-/* ── what is in it ── */
-
-/**
- * What was thrown away, the last first, as a listing of files (`files`, `facts`, as library-wall.mjs has them) and what
- * each is (`items`): a folder has its picture's path in `cover`. `left`: for how many days yet it is kept.
- * @param {string} lib
- */
-export async function libraryBin(lib, now = Date.now()) {
-  const all = (await everything(lib)).filter(({ item }) => item.kind !== 'link').sort((a, b) => b.item.at - a.item.at);
-  const { items: known } = await assetCatalog();
-  const used = await filmsUsing(Object.fromEntries(all.flatMap(({ path }) => (known[path] ? [[path, known[path]]] : []))));
-  /** @type {{ path: string, kind: string, size: number, mtime: number, added: number, saved?: any }[]} */ const files = [];
-  /** @type {Record<string, unknown[]>} */ const facts = {};
-  /** @type {Record<string, { to: string, missing?: true }>} */ const links = {};
-  const items = [];
-  for (const one of all) {
-    const { id, item, path } = one;
-    const cover = item.cover ? `${path}/${item.cover.rel}` : undefined;
-    const looks = item.looks ?? item.cover;
-    if (looks) {
-      const at = cover ?? path;
-      files.push({ path: at, kind: looks.what, size: looks.size, mtime: looks.mtime, added: item.at, ...(looks.saved ? { saved: looks.saved } : {}) });
-      facts[at] = [looks.w ?? null, looks.h ?? null, looks.d ?? null, looks.t ?? null, looks.by ?? null];
-    }
-    const abs = join(folderOf(one.home, id), item.name);
-    const to = item.kind === 'file' && lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink() ? resolve(dirname(abs), await readlink(abs)) : '';
-    if (to) links[path] = { to, ...(await isThere(to) ? {} : { missing: true }) };
-    items.push({ id, path, name: item.name, from: libraryPath(from(one)), at: item.at, left: Math.max(0, Math.ceil((item.at + KEPT_DAYS * DAY_MS - now) / DAY_MS)), folder: item.kind === 'folder', size: to ? 0 : item.size, ...(item.kind === 'folder' ? { files: item.files ?? 0 } : {}), ...(cover ? { cover } : {}) });
-  }
-  return { items, files, facts, links, used, days: KEPT_DAYS, folders: [], pages: [], catalog: { items: Object.fromEntries(all.flatMap(({ path }) => (known[path] ? [[path, known[path]]] : []))) } };
-}
+/* ── put back ── */
 
 /** These of what is kept, by their ids. @param {string} lib @param {unknown} ids */
 async function those(lib, ids) {
@@ -239,8 +228,6 @@ async function those(lib, ids) {
   const asked = /** @type {string[]} */ ([...new Set(ids)]);
   return { found: asked.flatMap((id) => all.get(id) ?? []), lost: asked.filter((id) => !all.has(id)) };
 }
-
-/* ── put back ── */
 
 /** Whether two files are the same to the byte. */
 async function alike(/** @type {string} */ a, /** @type {string} */ b) {
@@ -279,9 +266,9 @@ async function openedFor(lib, rel) {
   try { return await made(rel); } catch { return made(libraryRel(await defaultPlace())); }
 }
 
-/** @param {string} lib @param {Kept} one @param {string} [into] another folder of the library than the one it was in @returns {Promise<string>} its place in the library now */
-async function backOne(lib, one, into) {
-  const { at, dir, place, made } = await openedFor(lib, into ?? upOf(from(one)));
+/** @param {string} lib @param {Kept} one @returns {Promise<string>} its place in the library now */
+async function backOne(lib, one) {
+  const { at, dir, place, made } = await openedFor(lib, upOf(from(one)));
   const name = await freeName(dir, one);
   const a = placeIn(one.home, one.id, one.item.name), b = { ...at, rel: at.rel ? `${at.rel}/${name}` : name };
   let rel, copied = false;
@@ -298,21 +285,25 @@ async function backOne(lib, one, into) {
 }
 
 /**
- * Put back where they were, or `into` another folder of the library. What is in the way keeps its name: these are given a
- * number then.
- * @param {string} lib @param {unknown} ids @param {string} [into]
+ * Put back where they were. What is in the way keeps its name: these are given a number then.
+ * @param {string} lib @param {unknown} ids
  * @returns {Promise<{ back: { id: string, path: string }[], failed: { id: string, error: string }[] }>}
  */
-export const putBack = (lib, ids, into) => inTurn(async () => {
+export const putBack = (lib, ids) => inTurn(async () => {
   const { found, lost } = await those(lib, ids);
+  const { back, failed } = await backAll(lib, found);
+  return { back, failed: [...lost.map((id) => ({ id, error: 'That is not kept any more.' })), ...failed] };
+});
+/** @param {string} lib @param {readonly Kept[]} found */
+async function backAll(lib, found) {
   /** @type {{ id: string, path: string }[]} */ const back = [];
-  const failed = lost.map((id) => ({ id, error: 'That is not kept any more.' }));
+  /** @type {{ id: string, error: string }[]} */ const failed = [];
   /** @type {[string, string][]} */ const moves = [];
   /** @type {(() => Promise<void>)[]} */ const after = [];
   /* a folder before what was thrown out of it earlier: that goes into it again */
-  for (const one of found.sort((a, b) => from(a).split('/').length - from(b).split('/').length || Number(b.item.kind !== 'file') - Number(a.item.kind !== 'file'))) {
+  for (const one of [...found].sort((a, b) => from(a).split('/').length - from(b).split('/').length || Number(b.item.kind !== 'file') - Number(a.item.kind !== 'file'))) {
     try {
-      const rel = await backOne(lib, one, into);
+      const rel = await backOne(lib, one);
       const path = libraryPath(rel);
       back.push({ id: one.id, path });
       moves.push([one.path, path]);
@@ -325,20 +316,25 @@ export const putBack = (lib, ids, into) => inTurn(async () => {
   await moveAssets(moves);
   for (const next of after) await next().catch(() => {});
   return { back, failed };
-});
+}
 
 /* ── gone ── */
 
-/** @param {string} lib @param {readonly Kept[]} all @param {boolean} [forGood] deleted, and not into the system's trash @returns {Promise<{ gone: number, failed: { id: string, error: string }[] }>} */
-async function letGo(lib, all, forGood = false) {
+/** Not kept any longer. What the trash did not have yet goes there first; what it does not take is in the library again. @param {string} lib @param {readonly Kept[]} all @returns {Promise<{ gone: number, failed: { id: string, error: string }[] }>} */
+async function letGo(lib, all) {
   /** @type {{ id: string, error: string }[]} */ const failed = [];
   /** @type {string[]} */ const gone = [];
-  for (const { id, home, item, path } of all) {
+  const stay = await toTrash(all);
+  if (stay.size) { await backAll(lib, [...stay.keys()]); for (const [{ id }, error] of stay) failed.push({ id, error: why(error) }); }
+  for (const one of all) {
+    if (stay.has(one)) continue;
+    const { id, home, item, path } = one;
     const dir = folderOf(home, id);
     try {
       await filmsKeepTheirs(placeIn(home, id, item.name));
       if (item.kind === 'link') await emptyUnseen(lib, item.from, join(dir, item.name));
-      else if (!forGood && !(await lstat(join(dir, item.name))).isSymbolicLink()) for (const name of await readdir(dir)) await moveToTrash(join(dir, name));
+      /* it could have no second name: it is the one there is */
+      else if (!one.item.trashed && await isItself(one)) for (const name of await readdir(dir)) await outOf(join(dir, name), join(dirname(join(home.root, item.from)), name));
       await clear(home, id, true);
       gone.push(path);
       if (item.kind !== 'file') shelfRemoved(path);
@@ -347,16 +343,20 @@ async function letGo(lib, all, forGood = false) {
   if (gone.length) await forgetAssets(gone);
   return { gone: gone.length, failed };
 }
+/** Into the trash from where it was, when that is free and there still; else from where it is kept. @param {string} at @param {string} was */
+async function outOf(at, was) {
+  const free = !lstatSync(was, { throwIfNoEntry: false }) && await rename(at, was).then(() => true, () => false);
+  if (!free) { await moveToTrash(at); return; }
+  try { await moveToTrash(was); } catch (error) { await rename(was, at).catch(() => {}); throw error; }
+}
 /** A folder that is no longer the library's had a bin of its own: what is in it goes to the system's trash. @param {string} lib @param {string} within @param {string} abs */
 async function emptyUnseen(lib, within, abs) {
   if (!await isThere(abs)) return;
   const root = await realpath(abs);
   if (!(await homes(lib)).some((home) => home.root === root)) await letGo(lib, await keptIn({ root, within }));
 }
-/** Deleted for good: these, or all there is. @param {string} lib @param {unknown} [ids] */
-export const deleteForGood = (lib, ids) => inTurn(async () => letGo(lib, ids === undefined ? await everything(lib) : (await those(lib, ids)).found, true));
-/** What has been here for its time goes to the system's trash. @param {string} lib */
-export const sweepBin = (lib, now = Date.now()) => inTurn(async () => letGo(lib, (await everything(lib)).filter(({ item }) => now - item.at >= KEPT_DAYS * DAY_MS)));
+/** What Undo is over for is let go of. @param {string} lib */
+export const sweepBin = (lib, now = Date.now()) => inTurn(async () => letGo(lib, (await everything(lib)).filter(({ item }) => now - item.at >= UNDO_MS)));
 
 /** Something of the library was given another name or place: what was thrown out of it, when it is a folder, goes back to it there. @param {string} lib @param {string} was @param {string} now */
 export const binFollows = (lib, was, now) => inTurn(async () => {

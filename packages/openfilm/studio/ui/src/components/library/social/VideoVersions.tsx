@@ -6,6 +6,7 @@ import { studioHost, type HostSocialExport } from '@/lib/host';
 import { PublishDialog } from '../PublishDialog';
 import { changeTarget } from './compose';
 import { useOwner } from './store';
+import { Choose } from './Choose';
 import { Channel } from './Channel';
 import { sameSelection } from './projectDeliveries';
 import { ProjectVersions } from './ProjectVersions';
@@ -43,17 +44,15 @@ export function VideoVersions({ draft, target, onChange }: Props) {
   return <div className={styles.bound} data-social-versions="">
     {place && target && <label className={styles.row}>
       {w('position')}
-      <select aria-label={w('position')} data-social-position="" disabled={locked} value={target.placement ?? ''}
-        onChange={e => onChange(changeTarget(draft, target.account.id, t => {
+      <Choose label={w('position')} data-social-position="" disabled={locked} value={target.placement ?? ''}
+        onPick={place => onChange(changeTarget(draft, target.account.id, t => {
           const next = { ...t };
-          if (e.target.value === '') delete next.placement;
+          if (place === '') delete next.placement;
           else next.placement = t.account.platform === 'youtube' ? 'shorts' : 'feed';
           return next;
-        }))}>
-        {target.account.platform === 'youtube' ?
-          <><option value="">{w('long')}</option><option value="shorts">{w('shorts')}</option></> :
-          <><option value="">{w('reels')}</option><option value="feed">{w('feed')}</option></>}
-      </select>
+        }))}
+        choices={target.account.platform === 'youtube' ? [{ value: '', label: w('long') }, { value: 'shorts', label: w('shorts') }]
+          : [{ value: '', label: w('reels') }, { value: 'feed', label: w('feed') }]} />
       <small>{w('purpose')}</small>
     </label>}
     <div className={styles.row}>
@@ -323,24 +322,15 @@ function LocalVersions({ draft, disabled, onApply, onBusy, abort, onClose }: Loc
               <Channel platform={t.account.platform} />
               <span><b>{displayName(t)}</b><small>{w('suggested')} {frame}{isFrame(choice) && crops.has(id) && ' · ' + w('crop')}</small></span>
             </button>
-            <select value={isFrame(choice) ? choice : videos.findIndex(v => videoKey(v) === choice)}
-              data-social-version-for={id} aria-label={displayName(t) + ' · ' + w('versions')} disabled={lock}
-              onFocus={() => setActive(id)} onChange={event => pick(id, event.target.value)}>
-              <optgroup label={w('available')}>
-                {videos.map((v, i) => <option key={i} value={i} disabled={!v.path}>
-                  {!v.path ? w('missing') : i ? videoText(v) : [w('original'), frameOf(v)].filter(Boolean).join(' · ')}
-                </option>)}
-                <option value="pick">{w('localFile')}</option>
-              </optgroup>
-              <optgroup label={w('new')}>
-                {frames.filter(f => f !== frameOf(draft.source)).map(f =>
-                  <option key={f} value={f}>{w('new')} · {f}</option>)}
-              </optgroup>
-              {!!jobs.length && <optgroup label={w('recent')}>
-                {jobs.map((job, i) => !videos.some(v => v.jobId === job.jobId) &&
-                  <option key={job.jobId} value={'export:' + i}>{job.path.split(/[\\/]/).pop()} · {new Date(job.finishedAt).toLocaleString(lang)}</option>)}
-              </optgroup>}
-            </select>
+            <Choose value={isFrame(choice) ? choice : String(videos.findIndex(v => videoKey(v) === choice))}
+              data-social-version-for={id} label={displayName(t) + ' · ' + w('versions')} disabled={lock}
+              onFocus={() => setActive(id)} onPick={next => pick(id, next)} groups={[
+                { label: w('available'), choices: [...videos.map((v, i) => ({ value: String(i), disabled: !v.path,
+                  label: !v.path ? w('missing') : i ? videoText(v) : [w('original'), frameOf(v)].filter(Boolean).join(' · ') })), { value: 'pick', label: w('localFile') }] },
+                { label: w('new'), choices: frames.filter(f => f !== frameOf(draft.source)).map(f => ({ value: f, label: w('new') + ' · ' + f })) },
+                { label: w('recent'), choices: jobs.flatMap((job, i) => (videos.some(v => v.jobId === job.jobId) ? []
+                  : [{ value: 'export:' + i, label: job.path.split(/[\\/]/).pop() + ' · ' + new Date(job.finishedAt).toLocaleString(lang) }])) },
+              ].filter(group => group.choices.length)} />
           </div>;
         })}
         <div className={styles.presets}>

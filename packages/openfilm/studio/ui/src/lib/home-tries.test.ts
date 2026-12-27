@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TRIES, triesFor } from './home-tries.ts';
-import { partsOf, thingsFor } from './home-page.ts';
+import { partsOf, COMMON_SCENES } from './home-page.ts';
 import { SCENES } from './scene-cards.ts';
 
 const LANGUAGES = ['zh-CN', 'en', 'ja', 'ko', 'es'] as const;
 
 test('every skill of OpenFilm\'s own that stands on the home at first has something to say to it, in every language', () => {
-  for (const language of LANGUAGES) for (const { kind, id } of thingsFor(language).map(partsOf)) {
+  for (const language of LANGUAGES) for (const { kind, id } of COMMON_SCENES.map(partsOf)) {
     if (kind !== 'scene') continue;
     const tries = triesFor(SCENES.find((scene) => scene.id === id)!, language);
     assert.ok(tries.length >= 2 && tries.length <= 3, `${id} in ${language}`);

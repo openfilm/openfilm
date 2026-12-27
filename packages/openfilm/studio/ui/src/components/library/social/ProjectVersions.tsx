@@ -4,6 +4,7 @@ import { useLanguage } from '@/i18n';
 import { projectVersionWords } from '@/i18n/social-project-versions';
 import { versionWords } from '@/i18n/social-versions';
 import { studioHost } from '@/lib/host';
+import { Choose } from './Choose';
 import { Channel } from './Channel';
 import { copyFor, platformLabel, type Draft, type Source, type Target } from './model';
 import { deliveries, loadFilmExports, orderedJobs, sameSelection, verifyBatch,
@@ -162,30 +163,24 @@ export function ProjectVersions({ draft, disabled, onBusy, onApply, preview: Pre
               <Channel platform={t.account.platform} />
               <span><b>{name(t)}</b><small>{checked ? w('suggested') + ' ' + recommendedFrame(t) : p('keep')}</small></span>
             </label>
-            <select aria-label={name(t) + ' · ' + w('versions')} value={frame} disabled={locked}
-              data-social-project-frame={id} onChange={e => { if (isFrame(e.target.value)) choose(true, e.target.value); }}>
-              {frames.map(f => <option key={f} value={f}>{f}</option>)}
-            </select>
+            <Choose label={name(t) + ' · ' + w('versions')} value={frame} disabled={locked} data-social-project-frame={id}
+              onPick={next => { if (isFrame(next)) choose(true, next); }} choices={frames.map(f => ({ value: f, label: f }))} />
           </div>;
         })}
       </section>
       <section className={styles.right}>
         <label className={layout.control}>{p('timeline')}
-          <select value={timeline} disabled={locked || !timelines.length} data-social-project-timeline=""
-            onChange={e => setTimeline(e.target.value)}>
-            {timelines.map(t => <option key={t.id} value={t.id}>{t.name || p('main')}</option>)}
-          </select>
+          <Choose label={p('timeline')} value={timeline ?? ''} disabled={locked || !timelines.length} data-social-project-timeline=""
+            onPick={setTimeline} choices={timelines.map(t => ({ value: t.id, label: t.name || p('main') }))} />
         </label>
         <small>{p('source')}</small>
         <label className={layout.control}>{p('size')}
-          <select value={shortEdge} disabled={locked} data-social-project-size="" onChange={e => setSize(Number(e.target.value))}>
-            {[1080, 720, 360].map(v => <option key={v} value={v}>{v} px</option>)}
-          </select>
+          <Choose label={p('size')} value={String(shortEdge)} disabled={locked} data-social-project-size="" onPick={v => setSize(Number(v))}
+            choices={[1080, 720, 360].map(v => ({ value: String(v), label: v + ' px' }))} />
         </label>
         <label className={layout.control}>{w('adapt')}
-          <select value={fill} disabled={locked} data-social-project-fill="" onChange={e => setFill(e.target.value === 'cover' ? 'cover' : 'contain')}>
-            <option value="contain">{w('fit')}</option><option value="cover">{w('crop')}</option>
-          </select>
+          <Choose label={w('adapt')} value={fill} disabled={locked} data-social-project-fill="" onPick={v => setFill(v === 'cover' ? 'cover' : 'contain')}
+            choices={[{ value: 'contain', label: w('fit') }, { value: 'cover', label: w('crop') }]} />
         </label>
         <small className={fill === 'cover' ? styles.warn : undefined}>{w(fill === 'cover' ? 'cropNote' : 'fitNote')}</small>
         {cut && <small className={layout.path}>

@@ -187,6 +187,9 @@ test('why a turn failed, in plain words: a service that sent nothing in time, a 
   assert.equal(failureText("400: This model's maximum context length is 65536 tokens. However, you requested 70000 tokens."), `The conversation is too long for the model. ${hint}`);
   assert.equal(failureText('prompt is too long: 213462 tokens > 200000 maximum'), `The conversation is too long for the model. ${hint}`);
   assert.equal(failureText('401 Incorrect API key provided'), '401 Incorrect API key provided');
+  assert.equal(failureText('byok-m1 API error (400): {"message":"No such model.","type":"invalid_request_error"}'), 'No such model. (400)');
+  assert.equal(failureText('byok-org/m1-thinking API error (404): {"error":{"message":"No such model."}}'), 'No such model. (404)');
+  for (const same of ['byok-m1 API error (400): {"type":"x"}', 'byok-m1 API error (400): {cut', 'byok-m1 API error (402): {"message":"No credits.","code":"request_over_budget"}']) assert.equal(failureText(same), same);
   const disconnected = 'The connection to the model service was interrupted. Continue to pick up this task.';
   assert.equal(failureText('Connection error.'), disconnected);
   assert.equal(failureText('terminated'), disconnected);

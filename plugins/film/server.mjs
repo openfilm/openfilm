@@ -32,7 +32,7 @@
  *   projects/<p>/transition-pages  POST { name, html } → { path }: the page under a dip to white, kept once
  *   projects/<p>/preview-cache   GET or POST: renders of the stretches the preview played late, asked for when not made
  *                                yet (preview-cache.mjs); `action` retry, clear, cancel or pause
- *   projects/<p>/exports[/…]     its exports (exports.mjs): GET (`view` queue, captions, project, settings, else all),
+ *   projects/<p>/exports[/…]     its exports (exports.mjs): GET (`view` queue, timelines, captions, project, settings, else all),
  *                                POST one or `{ jobs }`; DELETE exports/<id>; POST exports/<id>/reveal or open. Each
  *                                change of one is told its pages as `{ type: 'export', job }` (the film library's event)
  *   projects/<p>/community[/…]   the film as it would be shared with the Community (GET), its render for that (POST
@@ -194,6 +194,7 @@ export async function poster(root, folder, width) {
  * (`probe`) and its frames (`poster`, drawn clear; `frame`, on black, a page clip's with the person's changes in it,
  * `clip` its id), drawn as an export draws them; a film in the film's sound (a compound clip's, a timeline's) as one
  * wave (`wave`). Null: Studio's own.
+ * A page's frame asked `clear` is drawn on nothing (WebP), to lie over another (Screening's strip), else on black.
  * @param {string} root
  * `look`: a clip's changes to draw a page with, when it is no clip of the film (a saved clip's picture).
  * @param {{ what: string | null, path: string, folder: string, folderOf: (root: string) => string, params: URLSearchParams,
@@ -227,7 +228,7 @@ export async function derive(root, { what, path: at, folder, folderOf, params, l
     const stage = what === 'frame' && !look?.size ? await filmStageOf(root) : null;
     const size = look?.size ?? (stage && !(stage.w === 1920 && stage.h === 1080) ? stage : null);
     const picture = await pageFrame(root, folder, at, what === 'poster' ? -1 : Number(params.get('ms')), what === 'poster' ? 480 : Number(params.get('w')),
-      /** @type {object[] | null} */ (look?.overrides ?? null), size, what === 'poster').catch(drawRefused);
+      /** @type {object[] | null} */ (look?.overrides ?? null), size, what === 'poster' || params.get('clear') === '1').catch(drawRefused);
     return { picture, changing: true };
   }
   return null;
@@ -538,6 +539,11 @@ export default (studio) => {
       const project = await studio.project(params.project);
       const view = url.searchParams.get('view');
       if (view === 'queue') return { exports: exports.list(project.id) };
+      /* those of the project's other timelines, each kept under the id it is opened as (this launch's) */
+      if (view === 'timelines') {
+        const all = await timelinesOf(timelineOuter(project.path), { nests: false });
+        return { exports: all.filter((t) => t.id !== project.id).flatMap((t) => exports.list(t.id)) };
+      }
       if (view === 'history') {
         const live = exports.list(project.id);
         const current = new Set(live.map((job) => job.id));

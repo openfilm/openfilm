@@ -62,6 +62,8 @@ export const canvasApi = {
     canvas.post<{ template: { id: string; name: string; nodes: number } }>(`${p(id)}/templates`, { name, ...board }).then((r) => r.template),
   useCanvasTemplate: (id: string, template: string) => canvas.post<{ nodes: unknown; edges: unknown }>(`${p(id)}/templates/${one(template)}`),
   removeCanvasTemplate: (template: string) => canvas.delete<Record<string, never>>(`templates/${one(template)}`),
+  /** a finished template's board, its files copied into assets/samples/, its board naming them there */
+  samplesInto: (id: string, board: { nodes: unknown[]; edges: unknown[] }) => canvas.post<{ nodes: unknown; edges: unknown }>(`${p(id)}/samples`, board),
   /** an example's board laid down on this project's: its files copied into assets/examples/<id>/, its board naming them */
   exampleCanvasInto: (id: string, example: string) => canvas.post<{ nodes: unknown; edges: unknown }>(`${p(id)}/examples/${one(example)}`),
   /** what its server code tells the project's pages: `{ changed: true }`, an agent changed the board shown */

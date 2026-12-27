@@ -375,6 +375,89 @@ test('the store: versions share what is alike: hundreds of edits of a long film 
   personEdits.forget(root);
 });
 
+/** The clips by their files, in order, as `file@at`. */
+const shots = (f) => f.tracks.flatMap((t) => t.clips).map((c) => `${c.src.replace(/\.html$/, '')}@${c.at ?? 0}`).sort().join(' ');
+/** `f` with every clip named anew, as an agent that writes the whole film again names them. */
+const anew = (f, n) => mod(f, (x) => { for (const c of x.tracks.flatMap((t) => t.clips)) c.id = `${c.src.replace(/\.html$/, '')}-${n}`; });
+
+for (const [how, as] of [['the ids kept', (f) => f], ['every clip named anew', anew]]) test(`the store: one agent about: a shot it took out again is gone, and none is there twice (${how})`, async () => {
+  const [a, b, c] = [page('a'), page('b', { at: 4 }), page('c', { at: 8 })];
+  const films = {
+    'back to the letter': [film([a, b]), film([a, b, c]), film([a, b])],
+    'with another shot changed': [film([a, b]), film([a, b, c]), film([a, { ...b, at: 5 }])],
+    'a change of its own undone too': [film([a, b]), film([{ ...a, at: 1 }, b, c]), film([a, b])],
+    'both': [film([a, b]), film([{ ...a, at: 1 }, b, c]), film([a, { ...b, at: 5 }])],
+    'after more writes': [film([a, b]), film([a, b, c]), film([{ ...a, at: 1 }, b, c]), film([a, { ...b, at: 5 }, c]), film([a, b])],
+  };
+  for (const [name, [first, ...rest]] of Object.entries(films)) {
+    const root = '/tmp/of-pe-took-out';
+    const p = await project(root, as(first, 0));
+    tell(root, 'app:c1');
+    for (const [n, f] of rest.entries()) {
+      await p.write(as(f, n + 1));
+      assert.equal(shots(p.now), shots(f), `${name}, write ${n + 1}`);
+    }
+    personEdits.forget(root);
+  }
+});
+
+test('the store: every clip named anew: what the person changed stays, once, and what the agent took out goes', async () => {
+  const [a, b, c] = [page('a'), page('b', { at: 4 }), page('c', { at: 8 })];
+  const start = async (root, ...films) => {
+    const p = await project(root, anew(films[0], 0));
+    for (const [n, f] of films.slice(1).entries()) await p.write(anew(f, n + 1));
+    return p;
+  };
+  const id = (p, src) => p.now.tracks.flatMap((t) => t.clips).find((x) => x.src === `${src}.html`).id;
+  const root = '/tmp/of-pe-anew';
+  /* it had the person's edit, then takes a shot of its own out */
+  let p = await start(root, film([a, b]));
+  p.edit([{ op: 'set', clip: id(p, 'a'), field: 'at', value: 2 }]);
+  await p.write(anew(film([{ ...a, at: 2 }, b, c]), 5));
+  await p.write(anew(film([{ ...a, at: 2 }, b]), 6));
+  assert.equal(shots(p.now), 'a@2 b@4');
+  /* a copy from before the edit, with a change of its own */
+  p = await start(root, film([a, b]), film([a, b, c]));
+  p.edit([{ op: 'set', clip: id(p, 'a'), field: 'at', value: 2 }]);
+  await p.write(anew(film([a, { ...b, at: 5 }, c]), 7));
+  assert.equal(shots(p.now), 'a@2 b@5 c@8');
+  /* the shot it takes out is the one the person moved */
+  p = await start(root, film([a, b]), film([a, b, c]));
+  p.edit([{ op: 'set', clip: id(p, 'c'), field: 'at', value: 9 }]);
+  await p.write(anew(film([a, b]), 8));
+  assert.equal(shots(p.now), 'a@0 b@4 c@9');
+  /* one the person took out, in an old copy */
+  p = await start(root, film([a, b, c]));
+  p.edit([{ op: 'remove', clip: id(p, 'c') }]);
+  await p.write(anew(film([a, { ...b, at: 5 }, c]), 9));
+  assert.equal(shots(p.now), 'a@0 b@5');
+  /* one the person added, that it did not have */
+  p = await start(root, film([a, b]));
+  p.edit([{ op: 'insert', clip: page('mine', { at: 20 }), after: id(p, 'b') }]);
+  await p.write(anew(film([a, { ...b, at: 5 }]), 10));
+  assert.equal(shots(p.now), 'a@0 b@5 mine@20');
+  personEdits.forget(root);
+});
+
+test('the store: with two agents about, a shot one added stays when the other writes its older copy; one that asked over an hour ago is not about', async (t) => {
+  const root = '/tmp/of-pe-two-about';
+  const [a, b, c] = [page('a'), page('b', { at: 4 }), page('c', { at: 8 })];
+  const second = async (p) => {
+    await p.write(film([{ ...a, at: 1 }, b, c]));
+    return shots(await p.write(film([a, { ...b, at: 5 }])));
+  };
+  let p = await project(root, film([a, b]));
+  tell(root, 'app:c1'); tell(root, 'app:c2');
+  assert.equal(await second(p), 'a@1 b@5 c@8');
+  p = await project(root, film([a, b]));
+  tell(root, 'app:c1');
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + 61 * 60 * 1000);
+  tell(root, 'app:c2');
+  assert.equal(await second(p), 'a@0 b@5');
+  personEdits.forget(root);
+});
+
 test('the store: edits of one thing in a row are one version; anchors (writes of others, the version before the person\'s edits) are never let go', async () => {
   const root = '/tmp/of-pe-anchors';
   personEdits.configure({ versions: 4 });

@@ -12,6 +12,12 @@ export const LARGE_DIALOG_BACKDROP =
 export const LARGE_DIALOG_SURFACE =
   'rounded-[14px] border border-[var(--dialog-line)] bg-[var(--dialog-main)] shadow-[var(--dialog-shadow)]';
 export const LARGE_DIALOG = `relative flex ${LARGE_DIALOG_SIZE} min-h-0 min-w-0 overflow-hidden ${LARGE_DIALOG_SURFACE}`;
+/**
+ * Settings' window: sized to its rows (a title and its control read as one), not to the screen; one sheet, its side a
+ * breath darker (globals.css --settings-…).
+ */
+export const COMPACT_DIALOG = 'relative flex h-[min(800px,88dvh)] w-[min(1060px,92vw)] min-h-0 min-w-0 overflow-hidden rounded-[14px] border border-[var(--dialog-line)] bg-[var(--settings-page)] shadow-[var(--dialog-shadow)]';
+export const COMPACT_DIALOG_SIDE = 'flex min-h-0 w-[212px] shrink-0 flex-col border-r border-[var(--settings-line)] bg-[var(--settings-side)]';
 /** A large window's side, on its left. */
 export const LARGE_DIALOG_SIDE = 'flex min-h-0 w-[264px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--dialog-side)]';
 /**

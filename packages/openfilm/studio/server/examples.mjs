@@ -75,7 +75,7 @@ let savedRaw = /** @type {unknown} */ (null);
  *   `category/slug`
  * @typedef {{ id: string, title: Record<string, string>, text: Record<string, string>, items: FeaturedItem[] }} FeaturedShelf
  * @typedef {Partial<Record<'hero' | 'posts' | 'films' | 'plugins' | 'skills' | 'assets' | 'creators', string[]>>} HomeItems
- * @typedef {{ shelves: FeaturedShelf[], makers: string[], pins: string[], homeOrder?: string[], homeItems?: HomeItems }} Featured
+ * @typedef {{ shelves: FeaturedShelf[], makers: string[], pins: string[], homeOrder?: string[], homeItems?: HomeItems, create?: object }} Featured
  *   `pins`: the posts pinned over the others, by their owner and name (`<owner>/<name>`)
  */
 
@@ -297,7 +297,8 @@ export function readNews(raw, today) {
     if (entry.from > localDay || (until && until < localDay)) continue;
     const image = typeof entry.image === 'string' && /^https:\/\/\S+$/.test(entry.image) ? entry.image : null;
     const link = typeof entry.link === 'string' && (/^https:\/\/\S+$/.test(entry.link) || /^openfilm:\/\/community\/[a-z]+$/.test(entry.link)) ? entry.link : null;
-    out.push({ id: entry.id, title, text: words(entry.text, 140) ?? {}, image, link, from: entry.from, until });
+    /* what one takes part in is told of like any news, and leads to its page */
+    out.push({ id: entry.id, title, text: words(entry.text, 140) ?? {}, image, link, from: entry.from, until, ...(entry.activity ? { activity: true } : {}) });
   }
   return out.sort((a, b) => b.from.localeCompare(a.from));
 }
@@ -355,6 +356,8 @@ export function readFeatured(raw) {
   if (Array.isArray(order)) out.homeOrder = order.slice(0, 32).filter((id) => typeof id === 'string');
   const homeItems = readHomeItems(index?.featured?.homeItems);
   if (Object.keys(homeItems).length) out.homeItems = homeItems;
+  /* the rows on the home of the app: read by home-cards.mjs */
+  if (index?.featured?.create && typeof index.featured.create === 'object') out.create = index.featured.create;
   /* the posts pinned (`tutorial:<owner>/<name>`), whatever shelves there are */
   for (const pin of Array.isArray(index?.featured?.pins) ? index.featured.pins.slice(0, 6) : []) {
     const at = typeof pin === 'string' ? FEATURED_POST.exec(pin) : null;
@@ -524,6 +527,9 @@ export async function listExamples(options = {}) {
 export async function listNews(options = {}) {
   return readNews({ news: (await listed(options)).news }, options.today);
 }
+
+/** The news of the same index as it is written there, whatever its days: its activities are read from it (community-activities.mjs). */
+export const listIndexNews = async (options = {}) => (await listed(options)).news;
 
 /**
  * The shelves the Community opens on and the makers it puts forward, read from the same index. Never fails: none when

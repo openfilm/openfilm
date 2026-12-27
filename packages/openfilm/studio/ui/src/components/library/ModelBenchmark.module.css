@@ -3,7 +3,7 @@
    cards a step up from the page (--bg-raised) with a hairline, figures in tabular numerals, one accent for the best
    value; a maker is its mark or logo, never a colour of its own. */
 
-.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
 .column { width: 100%; max-width: 1180px; margin: 0 auto; padding: 40px 48px 96px; }
 @container (max-width: 720px) { .column { padding: 28px 24px 72px; } }
 
@@ -36,7 +36,8 @@
 
 /* All: a card a board, two abreast; the last a card on where the figures come from. One a row while two would cut
    the models' names short (a window at its narrowest, the sidebar open) */
-.overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 28px; }
+.column > .overview { margin-top: 28px; }
+.overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @container (max-width: 920px) { .overview { grid-template-columns: minmax(0, 1fr); } }
 .card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 16px 18px 12px; border: 1px solid var(--frame-line, var(--border)); border-radius: 14px; background: var(--bg-raised, var(--bg-panel)); transition: border-color .15s ease, box-shadow .15s ease; }
 .card:hover { border-color: var(--border-strong, var(--border)); box-shadow: var(--shadow-sm); }

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import openfilm, { polling } from './openfilm.mjs';
+import openfilm, { modelsStatus, polling } from './openfilm.mjs';
 import { steadily } from './common.mjs';
 import { servicesReady } from './index.mjs';
 
@@ -66,6 +66,19 @@ const ctx = (files = {}, model) => ({
 test('what it offers is what the service says now: the kinds it knows, voices with voice-over; kept when it cannot be reached', async (t) => {
   assert.deepEqual(openfilm.verbs, [], 'nothing before the service said');
   seen.length = 0;
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  for (const failure of [[503, {}], [200, { models: {} }], [200, { models: { image: [{ id: '', name: 'Broken' }] } }]]) {
+    reply = () => failure;
+    const before = seen.length;
+    const pending = openfilm.refresh();
+    assert.equal(modelsStatus(), 'loading');
+    await Promise.all([pending, openfilm.refresh()]);
+    assert.equal(modelsStatus(), 'unavailable');
+    await openfilm.refresh();
+    assert.equal(seen.length, before + 1, 'one shared attempt, then a short pause');
+    t.mock.timers.tick(5100);
+  }
+  seen.length = 0;
   reply = (call) => (call.url.pathname === '/v1/media/models' ? [200, { models: {
     tts: [{ id: 'elevenlabs/eleven_v4', name: 'ElevenLabs Eleven v4' }, { id: 'doubao/seed-tts-3.0', name: 'Doubao TTS 3.0' }, { id: 'doubao/seed-tts-2.0', name: 'Doubao TTS 2.0' }],
     video: [{ id: 'openrouter/bytedance/seedance-2.0-fast', name: 'Seedance 2.0 Fast' },
@@ -73,6 +86,7 @@ test('what it offers is what the service says now: the kinds it knows, voices wi
     translate: [{ id: 'x/y', name: 'not a kind of media it offers' }],
   } }] : [404, {}]);
   await openfilm.refresh();
+  assert.equal(modelsStatus(), undefined, 'recovered without signing in again');
   assert.equal(seen[0].headers.authorization, undefined, 'no key: what it offers is no secret');
   assert.deepEqual(openfilm.verbs, ['tts', 'voice', 'video']);
   /* what a model makes is what the provider it is run at says */
@@ -85,11 +99,14 @@ test('what it offers is what the service says now: the kinds it knows, voices wi
   assert.deepEqual(openfilm.models.tts.filter((m) => m.legacy).map((m) => m.id), ['doubao/seed-tts-2.0'], 'one its own service says a newer took the place of, still offered for the apps before it');
   await openfilm.refresh();
   assert.equal(seen.length, 1, 'asked again only after a while');
+  reply = () => [200, { error: 'no catalog' }];
+  await openfilm.refresh({ force: true });
+  assert.equal(openfilm.models.video.length, 2, 'a malformed response cannot replace the last usable list');
   reply = () => [503, {}];
   await openfilm.refresh({ force: true });
   assert.deepEqual(openfilm.verbs, ['tts', 'voice', 'video'], 'kept while it cannot be reached');
   /* once it has answered, a list grown old is shown at once while it is asked again: no one waits on the service */
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31_000 });
+  t.mock.timers.tick(31_000);
   let answer = () => {};
   const later = new Promise((done) => { answer = done; });
   reply = async () => { await later; return [200, { models: { tts: [{ id: 'inworld/inworld-tts-2', name: 'Inworld TTS-2' }] } }]; };

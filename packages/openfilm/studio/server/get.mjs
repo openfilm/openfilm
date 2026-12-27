@@ -199,6 +199,15 @@ for (const kind of ['tts', 'sts', 'sfx', 'music', 'image', 'video', 'cutout', 'a
 /** What is not connected here, which services make each, and where the person connects one. @param {string[]} verbs */
 const notConnected = (verbs) => `Not connected here: ${verbs.map((v) => `${v} (${makers(v)})`).join(', ')}. `
   + `Each works only once the person connects a service that makes it. ${WHERE_TO_CONNECT}`;
+/** What is said when the service the person chose for `verb` makes it no more, or OpenFilm has not said yet what it makes; else null. @param {string} verb @param {import('./keys.mjs').ProviderSettings} settings */
+const choiceGone = (verb, settings) => {
+  const kind = kindOf(verb);
+  const chosen = listProviders().find((p) => p.id === settings.use[kind]);
+  if (!chosen || /** @type {readonly string[]} */ (chosen.verbs).includes(kind)) return null;
+  const instead = 'Nothing is sent, and no other service is used in its place.';
+  if (chosen.id === 'openfilm' && !chosen.verbs.length) return `The person chose ${chosen.name} for ${WORDS[kind] ?? kind}, and its service cannot be reached now. ${instead} Try again later, or tell the person.`;
+  return `The person chose ${chosen.name} for ${WORDS[kind] ?? kind}, and it does not make that now. ${instead} Stop and tell the person to choose another model. ${WHERE_TO_CONNECT}`;
+};
 /** Whether any of the services, connected or not, can make `verb`. */
 const offered = (/** @type {string} */ verb) => listProviders().some((p) => /** @type {readonly string[]} */ (p.verbs).includes(verb));
 /** The whole of `openfilm media get` when nothing is connected. */
@@ -457,6 +466,8 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     throw usage(audio ? `${e.message} Stop and tell the person before using another service.` : e.message);
   });
   if (!provider) {
+    const gone = via === undefined ? choiceGone(verb, settings) : null;
+    if (gone) throw new GetError(gone);
     if (audio) throw new GetError(`${notConnected([verb])} Tell the person, or use the free library.`);
     throw new GetError(`${notConnected([verb])} Tell the person. Until then, make it in code, or use a service the person has a key for (with its API docs), and save it under assets/.`);
   }
@@ -1049,9 +1060,11 @@ export async function catalog(only, { web = false } = {}) {
       usable: verb === 'call' ? own.length > 0 : Boolean(provider),
     };
   }));
-  const missing = all.filter((v) => !v.usable && v.verb !== 'call').map((v) => v.verb);
-  if (only === undefined && !all.some((v) => v.usable)) return { verbs: [], note: nothing(), services: services() };
-  const notes = [...(missing.length ? [notConnected(missing)] : []), ...(only === 'call' && !own.length ? [NO_OWN_SERVICES] : [])];
+  const lacking = all.filter((v) => !v.usable && v.verb !== 'call').map((v) => v.verb);
+  const missing = lacking.filter((verb) => !choiceGone(verb, settings));
+  const gone = [...new Set(lacking.flatMap((verb) => choiceGone(verb, settings) ?? []))];
+  if (only === undefined && !all.some((v) => v.usable)) return { verbs: [], note: [...gone, nothing()].join(' '), services: services() };
+  const notes = [...gone, ...(missing.length ? [notConnected(missing)] : []), ...(only === 'call' && !own.length ? [NO_OWN_SERVICES] : [])];
   return {
     verbs: all.filter((v) => only !== undefined || v.usable).map(({ usable: _, ...v }) => v),
     note: notes.length ? notes.join(' ') : null,

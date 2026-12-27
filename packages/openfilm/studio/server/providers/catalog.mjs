@@ -15,7 +15,7 @@
  * What each kind of media is made with (`defaultOf`): the model the person chose (Settings, or "Set as default"), run
  * the first ready way unless they chose the way too (`pin`); else OpenFilm's recommended model for it (the first its
  * service lists), else the first model that can run. A chosen model that cannot run now stays chosen: it is shown as
- * such, never swapped for another model.
+ * such, never swapped for another model. So is a service that no longer makes the kind.
  *
  *   catalogOf(providers, settings, 'video')   → [{ key, name, maker, ways: [{ via, model, pays, ready }], recommended? }]
  *   defaultOf(providers, settings, 'video')   → { key, via, model, chosen } | { off: true } | null (via null: it cannot run now)
@@ -29,7 +29,8 @@ import { kindOf, modelFor, providerKey } from '../keys.mjs';
  * @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb
  * @typedef {import('../keys.mjs').ProviderSettings} ProviderSettings
  * @typedef {'key' | 'credits' | 'free'} Pays
- * @typedef {{ via: string, model: string, pays: Pays, ready: boolean, spec?: import('./contract.mjs').ModelSpec }} Way
+ * @typedef {{ share: number, until: string }} Offer below its maker's price for a time: how much of it is paid, until when
+ * @typedef {{ via: string, model: string, pays: Pays, ready: boolean, spec?: import('./contract.mjs').ModelSpec, offer?: Offer | null }} Way
  * @typedef {{ key: string, name: string, maker: string, ways: Way[], recommended?: true, clones?: 'also' | 'only', dialogue?: true }} CatalogModel
  * @typedef {{ key: string, via: string | null, model: string, chosen: boolean }} Choice
  */
@@ -95,8 +96,8 @@ export function catalogOf(providers, settings, verb) {
       }
       /* the maker's own name for its model, when the maker is here too */
       else if (provider.id === maker && m.id) entry.name = m.name;
-      const spec = /** @type {{ spec?: import('./contract.mjs').ModelSpec }} */ (m).spec;
-      entry.ways.push({ via: provider.id, model: m.id, pays, ready, ...(spec ? { spec } : {}) });
+      const { spec, offer } = /** @type {{ spec?: import('./contract.mjs').ModelSpec, offer?: Offer | null }} */ (m);
+      entry.ways.push({ via: provider.id, model: m.id, pays, ready, ...(spec ? { spec } : {}), ...(offer !== undefined ? { offer } : {}) });
     });
   }
   const entries = [...byKey.values()];
@@ -132,6 +133,8 @@ export function defaultOf(providers, settings, verb, catalog = catalogOf(provide
       const way = wayOf(entry, pinned ? provider.id : null);
       return { key, via: way?.via ?? null, model: way?.model ?? (pinned ? entry.ways.find((w) => w.via === provider.id)?.model : entry.ways[0]?.model) ?? '', chosen: true };
     }
+    /* the service makes this kind no more, or has nothing on for it now: still the person's choice, not another's credits */
+    return { key, via: null, model: '', chosen: true };
   }
   const pick = catalog.find((e) => e.recommended && wayOf(e)) ?? catalog.find((e) => wayOf(e));
   const way = pick && wayOf(pick);

@@ -1,65 +1,99 @@
-/* One's folders beside one's files (FolderColumn): a quiet list on the page's own ground, its marks in line with the
-   page's name over it. */
-.column { position: relative; display: flex; grid-area: 2 / 1 / 4 / 2; flex-direction: column; width: var(--folders-w); min-height: 0; }
-.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 4px 0 24px calc(var(--pad) - 8px); scrollbar-width: none; }
+/* The folders beside one's files: a ground a little lighter than the files', the same as the panel at the other side.
+   Rows of one height, each with its mark; a level in is one step to the right, under a thin line from the folder it is
+   in, which bends to the last of them and to the one shown, and stops before it. What folds one stands before it, outside of what lights up. */
+.column {
+  --wire: color-mix(in srgb, var(--text) 20%, var(--side));
+  --step: 26px;
+  position: relative;
+  grid-area: 1 / 1 / -1 / 2;
+  display: flex;
+  flex-direction: column;
+  width: var(--folders-w, 240px);
+  min-height: 0;
+  padding-top: var(--tree-inset, 0px);
+  border-right: 1px solid var(--frame-line);
+  background: var(--side);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 18px;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.row, .word, .edge { -webkit-app-region: no-drag; app-region: no-drag; }
+.all { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* its first row stands in line with the page's name beside it */
+.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 10px 10px 16px 12px; scrollbar-width: none; }
+/* what is always in sight: the last of what scrolls fades out over it */
+.foot { position: relative; flex: none; padding: 6px 10px 12px 12px; }
+.foot::before { content: ''; position: absolute; right: 0; bottom: 100%; left: 0; height: 20px; background: linear-gradient(transparent, var(--side)); pointer-events: none; }
 
-.row, .first { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 28px; margin-bottom: 1px; padding: 0 8px; border-radius: 8px; color: color-mix(in srgb, var(--text) 88%, transparent); text-align: start; cursor: default; scroll-margin: 8px; }
-.row { position: relative; padding-left: calc(8px + var(--deep, 0) * 14px); outline: none; user-select: none; }
-.row:is(:hover, [data-asked]) { background: var(--bg-hover); color: var(--text); }
-.row[aria-selected='true'] { background: var(--bg-pressed); color: var(--text); }
-.row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 28px; padding: 0 8px 0 9px; border-radius: 6px; color: color-mix(in srgb, var(--text) 93%, transparent); text-align: start; cursor: default; scroll-margin: 8px; }
+.row { position: relative; outline: none; user-select: none; }
+.row:is(:hover, [data-asked]) { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.row[aria-selected='true'] { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); }
+.row:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 40%, transparent); }
 .name { flex: 1; overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.row small { flex: none; color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
-.row[data-away] :is(.name, small) { color: var(--text-muted); }
+.row small { flex: none; color: var(--text-muted); font: 400 11px / 18px var(--figures); }
+.row[aria-selected='true'] small { color: var(--text); }
+.row small.tail { overflow: hidden; max-width: 50%; color: var(--text-faint); font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.row[data-away]:not([aria-selected='true']) :is(.name, .mark) { color: var(--text-faint); }
+.mark { display: grid; flex: none; place-items: center; width: 16px; height: 16px; }
 
-/* its mark; a folder with others in it turns into what unfolds them as it is pointed at */
-.mark { position: relative; display: grid; flex: none; place-items: center; width: 18px; height: 18px; color: var(--text-muted); }
-.row[aria-selected='true'] .mark > svg:not([data-color]) { color: var(--text); }
-.turn { position: absolute; inset: -3px; display: grid; place-items: center; border-radius: 6px; color: var(--text); opacity: 0; }
-.turn svg { transition: transform .16s cubic-bezier(.32, .12, .12, 1); }
-.row[data-open] .turn svg { transform: rotate(90deg); }
-.row:hover .turn { opacity: 1; }
-.row:hover .turn:hover { background: var(--bg-pressed); }
-.row:hover .mark:has(> .turn) > svg { opacity: 0; }
+/* before it: what folds and unfolds it, over the line that comes by */
+.turn { position: absolute; z-index: 1; left: -11px; display: grid; place-items: center; width: 11px; height: 20px; border-radius: 4px; background: var(--side); color: color-mix(in srgb, var(--text) 52%, transparent); }
+.turn svg { transition: transform .14s cubic-bezier(.32, .12, .12, 1); }
+.row[data-open] > .turn svg { transform: rotate(90deg); }
+.turn:hover { color: var(--text); }
 
-/* what can be done with it, where its count was */
+/* a part under its word */
+.part { margin-top: 16px; }
+.word { display: flex; align-items: center; height: 26px; padding: 0 4px 0 9px; border-radius: 6px; color: var(--text-muted); font-size: 12px; }
+.word > button:first-child { flex: 1; min-width: 0; height: 100%; color: inherit; text-align: start; cursor: default; }
+.word > button:first-child:hover { color: var(--text); }
+.word[data-drop] { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); }
+.add { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 5px; opacity: 0; }
+.add:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.word:hover .add, .add:is(:focus-visible, [data-always]) { opacity: 1; }
+
+/* the levels: a line down from the middle of the mark over them */
+.node, .kids { position: relative; }
+.kids { padding-left: var(--step); }
+.kids > .node:not(:last-child)::after, .kids > .node:is(:last-child, :has(> .row[aria-selected='true']))::before { content: ''; position: absolute; box-sizing: border-box; left: -9.5px; top: 0; border: 0 solid var(--wire); pointer-events: none; }
+.kids > .node:not(:last-child)::after { bottom: 0; border-left-width: 1px; }
+.kids > .node:is(:last-child, :has(> .row[aria-selected='true']))::before { width: 7.5px; height: 14.5px; border-width: 0 0 1px 1px; border-bottom-left-radius: 6px; }
+/* one that folds has its triangle where the line would bend */
+.kids > .node:has(> .row > .turn)::before { width: 1px !important; border-width: 0 0 0 1px !important; border-radius: 0 !important; }
+.kids > .node > .row > .turn { left: -8px; width: 8px; }
+
 .act { position: absolute; right: 3px; display: none; }
 .act button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); }
-.act button:hover { background: var(--bg-pressed); color: var(--text); }
+.act button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
 .row:is(:hover, [data-asked]):has(.act) { padding-right: 30px; }
 .row:is(:hover, [data-asked]) .act { display: block; }
 .row:is(:hover, [data-asked]):has(.act) small { display: none; }
+/* one's own by name, right under the row of all of them */
+.named { margin-top: 6px; }
+.none { margin: 2px 0 0; padding: 0 9px; color: var(--text-faint); font-size: 12px; line-height: 18px; text-wrap: pretty; }
 
-.heading { display: flex; align-items: center; height: 28px; margin-top: 14px; padding: 0 3px 0 8px; border-radius: 8px; color: var(--text-muted); }
-.heading h2 { flex: 1; font-size: 12px; font-weight: 500; line-height: 18px; }
-.add { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); }
-.add:is(:hover, [aria-expanded='true']) { background: var(--bg-hover); color: var(--text); }
-.first { color: var(--text-muted); }
-.first:hover { background: var(--bg-hover); color: var(--text); }
+/* Where a drag lands inside the tree. */
+.row[data-drop='into'] { background: color-mix(in srgb, var(--text) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 46%, transparent); color: var(--text); }
+.row:is([data-drop='before'], [data-drop='after'])::after { content: ''; position: absolute; right: 4px; left: 7px; height: 2px; border-radius: 1px; background: var(--text); pointer-events: none; }
+.row[data-drop='before']::after { top: -1px; }
+.row[data-drop='after']::after { bottom: -1px; }
 
-/* where what is held would go: into it, or between two */
-.row[data-drop='into'], .heading[data-drop] { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
-.row:is([data-drop='before'], [data-drop='after'])::after { content: ''; position: absolute; right: 4px; left: calc(8px + var(--deep, 0) * 14px); height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
-.row[data-drop='before']::after { top: -1.5px; }
-.row[data-drop='after']::after { bottom: -1.5px; }
-
-/* what was thrown away, at the foot, whatever is scrolled over it */
-.foot { flex: none; margin: 8px 0 16px calc(var(--pad) - 8px); }
-.foot:has(+ .find) { margin-bottom: 0; }
-.foot .row { margin: 0; }
-.foot .row:not(:hover, [data-asked], [aria-selected='true'], [data-drop]) { color: var(--text-muted); }
-
-/* looked for by name, when there are many */
-.find { display: flex; flex: none; align-items: center; gap: 8px; height: 28px; margin: 1px 0 16px calc(var(--pad) - 8px); padding: 0 8px; border-radius: 8px; color: var(--text-muted); }
-.find:hover { background: var(--bg-hover); color: var(--text); }
-.find svg { flex: none; width: 18px; }
-.find span { flex: 1; text-align: start; }
-.find kbd { color: var(--text-faint); font: inherit; font-size: 12px; }
-
-.edge { position: absolute; z-index: 3; top: 0; right: -12px; bottom: 0; width: 9px; cursor: col-resize; outline: none; touch-action: none; }
-.edge::after { content: ''; position: absolute; top: 4px; bottom: 16px; left: 4px; width: 1px; background: transparent; transition: background .1s; }
-.edge:hover::after { background: var(--frame-line); }
-.edge:is(:active, :focus-visible)::after { background: var(--accent); }
+.edge { position: absolute; z-index: 6; top: 0; right: -5px; bottom: 0; width: 9px; cursor: col-resize; outline: none; touch-action: none; -webkit-app-region: no-drag; app-region: no-drag; }
+.edge::after { content: ''; position: absolute; inset: 0 4px; background: transparent; transition: background .1s; }
+.edge:is(:hover, :active, :focus-visible)::after { background: color-mix(in srgb, var(--text) 46%, var(--side)); }
 
 @media (prefers-reduced-motion: reduce) { .turn svg, .edge::after { transition: none; } }
-@media (hover: none) { .row .act { display: block; } .row:has(.act) { padding-right: 30px; } .row:has(.act) small { display: none; } }
+@media (hover: none) { .row .act { display: block; } .row:has(.act) { padding-right: 30px; } .row:has(.act) small { display: none; } .add { opacity: 1; } }
+
+/* one's subjects by name: its face where another row has a mark */
+.mark:has(> .face) { width: 20px; height: 20px; margin: 0 -2px; }
+.face { position: relative; display: grid; place-items: center; overflow: hidden; width: 20px; height: 20px; border-radius: 5px; background: color-mix(in srgb, var(--text) 9%, transparent); font-size: 11px; font-weight: 600; line-height: 1; }
+.face[data-round] { border-radius: 50%; }
+.face > img { width: 100%; height: 100%; object-fit: cover; }
+/* someone from head to foot: only the head; a thing by itself: all of it */
+.face[data-head] > img { object-position: 50% 0; }
+.face[data-whole] > img { width: 84%; height: 84%; object-fit: contain; }
+.face[data-badge] > img { width: auto; object-fit: contain; }

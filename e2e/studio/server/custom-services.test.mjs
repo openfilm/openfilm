@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { callService, shownService, targetOf, withService } from '../../../packages/openfilm/studio/server/custom-services.mjs';
@@ -17,6 +17,7 @@ const server = createServer((req, res) => {
     seen.push({ method: req.method, url: req.url, headers: req.headers, body });
     if (req.url === '/v1/speak') { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(Buffer.from('RIFF....WAVEfmt ')); return; }
     if (req.url === '/v1/broken') { res.writeHead(401, { 'content-type': 'application/json' }); res.end(`{"error":"bad key ${req.headers.authorization}"}`); return; }
+    if (req.url === '/v1/cut') { res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': 900_000 }); res.write(Buffer.alloc(40_000, 1)); setTimeout(() => res.destroy(), 0); return; }
     if (req.url === '/v1/plain') { res.writeHead(200); res.end('{"words":[]}'); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ path: req.url, words: [{ word: 'hi', start: 0.1, end: 0.4 }] }));
@@ -87,6 +88,15 @@ test('a file comes back into assets/<service>/; text without a type is read as t
   assert.equal(seen.at(-1).headers['x-api-key'], 'della-key');
   assert.equal(seen.at(-1).headers['content-type'], 'application/json');
   assert.match(await callService(root, s, { path: '/v1/plain' }, signal), /answered 200:\n\{"words":\[\]\}/);
+});
+
+test('an answer that breaks off as it begins fails that call, and Studio goes on', async () => {
+  const root = project();
+  const [s] = withService([], null, { name: 'Della', url: base });
+  for (let i = 0; i < 5; i += 1) await assert.rejects(callService(root, s, { path: '/v1/cut', out: 'line-2' }, signal));
+  /* an error nothing listened to would come now, and end the process */
+  await new Promise((done) => setTimeout(done, 100));
+  assert.deepEqual(readdirSync(join(root, 'assets/della')), []);
 });
 
 test('a voice saved over the last take takes the last take\'s subtitles to the trash', async () => {

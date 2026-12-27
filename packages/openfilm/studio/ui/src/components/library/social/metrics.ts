@@ -1,4 +1,4 @@
-import { noteId, postLink, supportsCreator, validPostId, type Account, type CreatorPlatform, type Draft, type Platform, type Target } from './model.ts';
+import { accountRef, noteId, postLink, supportsCreator, validPostId, type Account, type CreatorPlatform, type Draft, type Platform, type Target } from './model.ts';
 import type { CreatorPost, CreatorResult, CreatorCard } from '../../../lib/host.ts';
 import { postIdOf } from 'openfilm/kernel/social-profiles';
 
@@ -39,7 +39,7 @@ export function replacePlatformReport(reports: PlatformReport[], account: Accoun
   if (!observations.length) return others;
   // A saved reading can keep its own display title. Never persist the rest of a picker page.
   const title = selectedTitle?.trim() || reports.find(same)?.title;
-  return [{ account, ...postKey(account.platform, id), ...(title ? { title } : {}), observations }, ...others];
+  return [{ account: accountRef(account), ...postKey(account.platform, id), ...(title ? { title } : {}), observations }, ...others];
 }
 
 // A linked export and its saved work must refer to exactly the same account and platform.

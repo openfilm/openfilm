@@ -1,36 +1,47 @@
-/** What ＋ offers on each kind's page: the ways to bring something of that kind in, the one most people mean first. */
+/** What 添加 offers on each kind's page: the ways to bring something of that kind in, the one most people mean first. Where one is among one's files (on a board, at the websites) what is only for that place stands over them. */
 import * as React from 'react';
-import { FilePlus2, FolderDown, FolderPlus, Globe, Link2, Mic, Plug, Shapes, SquarePen } from 'lucide-react';
+import { FilePlus2, FolderDown, FolderInput, FolderPlus, Globe, Images, Link2, Mic, Plug, Shapes, SquarePen, Upload, WandSparkles } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { isMaterialKind, materialWords } from '@/i18n/materials';
 import { studioHost } from '@/lib/host';
-import { folderOf, FREE, refOf, type LibrarySpot } from '@/lib/library-kinds';
+import { boardOf, folderOf, FREE, SITES, type LibrarySpot } from '@/lib/library-kinds';
 import { unfoldTo } from '@/lib/library-column';
 import { relOf } from '@/lib/library-places';
-import { LIKED } from '@/lib/library-kept';
 import { openPlugins } from '@/lib/plugins-window';
-import { ownPacks, packTitle, useOwnPacks, type OwnPack } from '@/lib/own-packs';
+import { ownPacks, type OwnPack } from '@/lib/own-packs';
 import { usePrivateVoices } from '@/lib/private-voices';
+import { currentSpace, spaceRoot } from '@/lib/file-spaces';
 import { SAVED } from '@/lib/saved';
 import { siteName, useStockSites } from '@/lib/library-stock';
 import { connectService } from '@/studio';
 import { CloneVoiceDialog } from '../library/CloneVoiceDialog';
 import type { ContextMenuEntry } from '../ContextMenu';
+import { AssetMark, ColumnMark } from './asset-marks';
+import { newBoard, pickingCell } from './board-put';
+import { boardWord } from '@/i18n/library-boards';
 import { addressCell } from './Connectors';
 import { useDesk } from './desk';
+import { makeMaterial, publishMaterial } from './material-cells';
+import { bringMaterial, BRINGS } from './material-in';
 import { awayWord, useFolders } from './folders';
 import { chooseFiles, newFolderFor } from './own-files';
-import { newRole } from './new-role';
+import { canDescribe, describeRole, newRole, publishSubject } from './new-role';
+import { useSubjectSections } from './subject-sections';
+import { kindWord, subjectWord } from '@/i18n/subject-pages';
+import { SUBJECT_TYPES } from '@/lib/library-roles';
+import { typeLabel } from '@/i18n/subjects';
 import { newBrand } from './new-brand';
 import { teach } from './skill-dialog';
+import { useAddSite } from './Sites';
+import { useSpaceText } from '@/i18n/library-files';
 import { openLink } from './web';
 import { fillIn } from './words';
 
-/** Where files land: the folder in front of one, unless it can not be reached now; among what is there to learn from, there; else where things land when nobody says where. */
+/** Where files land: the folder in front of one, unless it can not be reached now; else where things land when nobody says where. */
 export function useLanding(at = ''): string {
   const { top, landing } = useFolders();
-  if (refOf(at) !== null) return LIKED;
   const dir = folderOf(at);
-  return dir && !top.some(({ node, own }) => own && (dir === node.dir || dir.startsWith(`${node.dir}/`)) && awayWord(own)) ? `${SAVED}/${dir}` : landing;
+  return dir && currentSpace().contains(dir) && !top.some(({ node, own }) => own && (dir === node.dir || dir.startsWith(`${node.dir}/`)) && awayWord(own)) ? `${SAVED}/${dir}` : landing;
 }
 
 /** One's own pack of a kind, where things of one's own of that kind are kept: the first there is, made when there is none. */
@@ -42,9 +53,6 @@ export async function ownPackFor(kind: string, packs: readonly OwnPack[], name: 
   return made.path;
 }
 
-/** The kinds whose own are files: music, sounds, stickers, filters (a table of colours). */
-const AS_FILES: Readonly<Record<string, string>> = { music: 'libraryPage.addMusic', sound: 'libraryPage.addSound', sticker: 'libraryPage.addSticker' };
-
 export function useAdds({ kind, at }: LibrarySpot): { items: ContextMenuEntry[]; dialog: React.ReactNode } {
   const t = useT();
   const lang = useLanguage();
@@ -52,29 +60,44 @@ export function useAdds({ kind, at }: LibrarySpot): { items: ContextMenuEntry[];
   const { projectId } = desk;
   const landing = useLanding(kind === 'files' ? at : '');
   /* a new folder is made in the one in front, as files land there */
-  const within = kind === 'files' && folderOf(at) && landing === `${SAVED}/${folderOf(at)}` ? landing : SAVED;
-  const packs = useOwnPacks();
+  const within = kind === 'files' && folderOf(at) && landing === `${SAVED}/${folderOf(at)}` ? landing : spaceRoot();
   const mine = usePrivateVoices();
   const sites = useStockSites();
+  const addSite = useAddSite();
+  const words = useSpaceText();
+  const subject = useSubjectSections().current;
   const [cloning, setCloning] = React.useState(false);
   const community: ContextMenuEntry[] = [{ id: 'line-more', separator: true }, { id: 'community', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'assets' }) }];
   const items = ((): ContextMenuEntry[] => {
     const link: ContextMenuEntry = { id: 'link', icon: <Link2 size={14} />, label: t('libraryPage.web_add'), onSelect: () => openLink() };
-    if (kind === 'files' && refOf(at) !== null) return [link, { id: 'ref', icon: <FilePlus2 size={14} />, label: t('libraryPage.addLiked'), onSelect: () => void chooseFiles(false, LIKED) }];
-    if (kind === 'files' && at === FREE) return [
-      ...(sites ?? []).filter((site) => !site.ready && site.keysUrl).map((site) => ({ id: site.id, icon: <Globe size={14} />, label: fillIn(t('libraryPage.stockAdd'), { site: siteName(site, lang) }), note: t('libraryPage.stockAddNote'), onSelect: () => connectService(site.id) })),
-      { id: 'more-sites', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'plugins' }) },
-    ];
+    const board = boardOf(at);
+    const only: ContextMenuEntry[] = kind !== 'files' ? []
+      : at === FREE ? [
+        ...(sites ?? []).filter((site) => !site.ready && site.keysUrl).map((site) => ({ id: site.id, icon: <Globe size={14} />, label: fillIn(t('libraryPage.stockAdd'), { site: siteName(site, lang) }), note: t('libraryPage.stockAddNote'), onSelect: () => connectService(site.id) })),
+        { id: 'more-sites', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'plugins' }) },
+      ]
+      : at === SITES ? [{ id: 'site', icon: <Globe size={14} />, label: words('addSite'), onSelect: addSite }]
+      : board ? [{ id: 'pick', icon: <Images size={14} />, label: boardWord(lang, 'pick'), onSelect: () => pickingCell.set(board) }] : [];
     if (kind === 'files' || kind === 'fav') return [
-      { id: 'folder', icon: <FolderDown size={14} />, label: t('libraryPage.addFolder'), note: t('libraryPage.addFolderNote'), onSelect: () => void chooseFiles(true, landing) },
+      ...(only.length ? [...only, { id: 'line-only', separator: true as const }] : []),
       ...(studioHost?.folders?.pickFiles ? [{ id: 'files', icon: <FilePlus2 size={14} />, label: t('libraryPage.addFiles'), onSelect: () => void chooseFiles(false, landing) }] : []),
+      { id: 'folder', icon: <FolderDown size={14} />, label: t('libraryPage.addFolder'), note: t('libraryPage.addFolderNote'), onSelect: () => void chooseFiles(true, landing) },
       link,
       { id: 'line', separator: true as const },
       { id: 'new', icon: <FolderPlus size={14} />, label: t('libraryPage.newFolder'), onSelect: () => newFolderFor([], within, (path) => unfoldTo(relOf(path))) },
-      ...(kind === 'files' ? [{ id: 'free', icon: <Globe size={14} />, label: t('libraryPage.onWeb'), onSelect: () => desk.go({ kind: 'files', at: FREE }) }] : []),
+      ...(kind === 'files' ? [{ id: 'board', icon: <ColumnMark name="board" size={14} />, label: boardWord(lang, 'fresh'), onSelect: () => void newBoard() }] : []),
+      /* on the Library's page the Community is right under it */
+      ...(kind === 'files' && !desk.tools ? [{ id: 'line-free', separator: true as const }, { id: 'free', icon: <Globe size={14} />, label: t('libraryPage.onWeb'), onSelect: () => desk.go({ kind: 'files', at: FREE }) }] : []),
     ];
-    if (kind === 'role') return (['person', 'object', 'place'] as const).map((role) => ({ id: role, label: t(`libraryPage.new_${role}`), onSelect: () => newRole(role) }));
-    if (kind === 'brand') return [{ id: 'brand', icon: <SquarePen size={14} />, label: t('libraryPage.newBrand'), onSelect: () => newBrand() }];
+    const giveSubject: ContextMenuEntry[] = [{ id: 'line-give', separator: true as const }, { id: 'publish', icon: <Upload size={14} />, label: t('homeTools.toCommunity'), onSelect: () => publishSubject(kind === 'brand' ? 'brand' : subject) }];
+    if (kind === 'role') return [
+      ...(subject ? [
+        { id: subject, icon: <SquarePen size={14} />, label: kindWord(lang, 'create', subject), onSelect: () => newRole(subject) },
+        ...(canDescribe(subject) ? [{ id: 'words', icon: <WandSparkles size={14} />, label: subjectWord(lang, 'byWords'), onSelect: () => describeRole(subject) }] : []),
+      ] : SUBJECT_TYPES.map((role) => ({ id: role, icon: <AssetMark name={role} />, label: typeLabel(role, t, lang), onSelect: () => newRole(role) }))),
+      ...giveSubject,
+    ];
+    if (kind === 'brand') return [{ id: 'brand', icon: <SquarePen size={14} />, label: t('libraryPage.newBrand'), onSelect: () => newBrand() }, ...giveSubject];
     if (kind === 'voice') return [{ id: 'clone', icon: <Mic size={14} />, label: t('libraryPage.recordVoice'), onSelect: () => setCloning(true) }];
     if (kind === 'skill') return [{ id: 'teach', icon: <SquarePen size={14} />, label: t('libraryPage.teach'), note: t('libraryPage.teachNote'), onSelect: () => teach(desk) }, { id: 'line-skill', separator: true as const }, { id: 'skills', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'skills' }) }];
     if (kind === 'connector' && studioHost?.connectors?.add) return [
@@ -82,10 +105,13 @@ export function useAdds({ kind, at }: LibrarySpot): { items: ContextMenuEntry[];
       { id: 'line-con', separator: true as const }, { id: 'plugins', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'plugins', sub: 'connectors' }) },
     ];
     if (kind === 'plugin' || kind === 'connector') return [{ id: 'plugins', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'plugins' }) }];
-    const words = AS_FILES[kind];
-    if (!words) return community.slice(1);
-    const into = packs.find((pack) => pack.kind === kind && !pack.presets);
-    return [{ id: 'own', icon: <FilePlus2 size={14} />, label: t(words), ...(into ? { note: packTitle(into, lang) } : {}), onSelect: () => void ownPackFor(kind, packs, t(`libraryPage.mine_${kind}`)).then((path) => chooseFiles(false, path)) }, ...community];
+    if (!isMaterialKind(kind)) return community.slice(1);
+    return [
+      ...(BRINGS[kind] ? [{ id: 'own', icon: <FolderInput size={14} />, label: materialWords(lang).bring[kind], onSelect: () => void bringMaterial(kind) }] : []),
+      { id: 'make', icon: <WandSparkles size={14} />, label: t('homeTools.createWith'), onSelect: () => makeMaterial(kind) },
+      { id: 'line-give', separator: true as const },
+      { id: 'publish', icon: <Upload size={14} />, label: t('homeTools.toCommunity'), onSelect: () => publishMaterial(kind) },
+    ];
   })();
   return { items, dialog: cloning ? <CloneVoiceDialog from="record" services={mine.services} projectId={projectId} onClose={() => setCloning(false)} onSaved={() => { setCloning(false); mine.reload(); }} /> : null };
 }

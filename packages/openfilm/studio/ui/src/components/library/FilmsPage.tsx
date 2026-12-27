@@ -14,6 +14,7 @@ import { ArrowUpDown, ListFilter } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm } from '@/lib/library';
 import { askPublishKind } from '@/lib/community-share';
+import { usePluginsWindow } from '@/lib/plugins-window';
 import { useCommunityIndexEra } from '@/lib/community-live';
 import { useSocial } from '@/lib/community-social';
 import type { Example } from '@/lib/project-sources';
@@ -53,15 +54,21 @@ export function FilmsPage({ examples, query = '', projectId }: {
   const t = useT();
   const language = useLanguage();
   const social = useSocial();
+  const { fromHome } = usePluginsWindow();
   const kindOf = useFilmKind();
   const films = useFilms(examples);
   /* a model asked for from a film's page before this opened: the films made with it, of every sort */
-  const [choice, setChoice] = React.useState(() => { const asked = takeAskedModel(); if (asked) chosen = { ...chosen, sort: ALL, model: asked }; return chosen; });
+  const [choice, setChoice] = React.useState(() => {
+    const asked = takeAskedModel();
+    if (asked) chosen = { ...chosen, sort: ALL, model: asked };
+    if (fromHome) return { ...chosen, sort: fromHome.category ?? ALL, source: 'all' as const, model: ALL, spoken: ALL };
+    return chosen;
+  });
   const choose = (patch: Partial<typeof chosen>) => setChoice((now) => { chosen = { ...now, ...patch }; return chosen; });
   React.useEffect(() => onFilmsMadeWith((model) => choose({ sort: ALL, model })), []);
   const { remix, dialog } = useRemix();
   /* what was asked for in the films' own search, with Enter or 查看全部结果 (else what the Community's search asked) */
-  const [find, setFind] = React.useState('');
+  const [find, setFind] = React.useState(fromHome?.query ?? '');
   /* the films a maintainer put first on the Community's first page (lib/community-featured), as read last */
   const indexEra = useCommunityIndexEra();
   const [featured, setFeatured] = React.useState<Featured | null>(() => seenFeatured());

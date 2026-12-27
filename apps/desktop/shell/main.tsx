@@ -6,6 +6,7 @@ import { host, ownWindow, ready } from './bridge';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from 'openfilm/studio-ui/App.tsx';
+import { ConversationTools } from 'openfilm/studio-ui/components/chat-home/ConversationTools.tsx';
 import { FocusNav } from 'openfilm/studio-ui/components/FocusNav.tsx';
 import { SignInDialog } from 'openfilm/studio-ui/components/SignInDialog.tsx';
 import { applyStudioHost } from 'openfilm/studio-ui/lib/host.ts';
@@ -31,11 +32,11 @@ host.firstTime = {
   pick: (id) => { useLocalAgents.getState().hydrate(); useLocalAgents.getState().pick(id); },
 };
 const { refer } = host;
-if (refer) host.refer = (reference) => { if (reference.kind === 'region') firstTime.did('ring'); refer(reference); };
+if (refer) host.refer = (reference, instead) => { if (reference.kind === 'region') firstTime.did('ring'); refer(reference, instead); };
 // Wait for the per-page recovery choice before the first editor can start decoding.
 void ready.then(() => {
   applyStudioHost();
   createRoot(document.getElementById('root')!).render(<StrictMode><FocusNav /><App /><SignInDialog /></StrictMode>);
   /* an editor in a window of its own (src/workbench-windows.mjs) has no chat: the main window's is the project's */
-  if (!ownWindow) void mountChat(document.getElementById('of-chat')!);
+  if (!ownWindow) void mountChat(document.getElementById('of-chat')!, { ConversationTools });
 });

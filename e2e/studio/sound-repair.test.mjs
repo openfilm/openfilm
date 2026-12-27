@@ -18,7 +18,6 @@ test('audition a noisy take, adjust, compare, apply and restore without overwrit
   const scratch = await mkdtemp(join(tmpdir(), 'of-studio-repair-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'SKILLS', 'TRASH_DIR'].map(k => 'OPENFILM_' + k);
   const saved = new Map(names.map(k => [k, process.env[k]]));
-  const shots = process.env.OPENFILM_SOUND_SCREENSHOTS;
   let studio, browser;
   try {
     for (const name of names) process.env[name] = join(scratch, name.toLowerCase());
@@ -39,8 +38,8 @@ test('audition a noisy take, adjust, compare, apply and restore without overwrit
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const theme = process.env.OPENFILM_TEST_SOUND_THEME ?? 'dark';
-    const page = await browser.newPage({ viewport: { width: 1440, height: shots ? 1110 : 865 }, locale: 'zh-CN', reducedMotion: 'reduce' });
-    page.setDefaultTimeout(14_000);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', reducedMotion: 'reduce' });
+    page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 14_000);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     let requests = 0;
@@ -50,60 +49,42 @@ test('audition a noisy take, adjust, compare, apply and restore without overwrit
       localStorage.setItem('openfilm.theme', theme);
     }, theme);
     await page.goto(studio.origin + '/projects/' + project.id + '?key=' + studio.key);
-    await page.locator('[data-plugin-tab="sound:mix"]').click();
-    await page.locator('[data-sound-repair-mode]').click();
-    const panel = page.locator('[data-repair-panel]');
-    const shot = async name => {
-      if (shots) await page.locator('[data-inspector-workspace]').filter({ has: panel })
-        .screenshot({ path: join(shots, 'repair-' + name + '-' + theme + '.png') });
-    };
-    await panel.locator('[data-repair-preview]').waitFor();
-    const recording = panel.locator('[data-repair-source]');
-    await recording.click();
-    await page.getByRole('option', { selected: true }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('listbox').waitFor({ state: 'hidden' });
-    await shot('empty');
-    await panel.locator('[data-repair-preview]').click();
-    const slider = panel.locator('.sm-monitor input');
-    await slider.waitFor();
-    assert.ok(await panel.locator('.sm-ab').evaluate(group => {
-      const positions = [...group.querySelectorAll('[data-repair-channel]')].map(b => b.getBoundingClientRect().y);
-      return positions.length === 3 && new Set(positions).size === 1;
-    }), 'all three monitors should fit on one row');
-    await page.waitForFunction(() => document.querySelector('[data-repair-panel] .sm-monitor input')?.valueAsNumber > 0.1);
-    await panel.getByRole('button', { name: '循环试听' }).click();
-    const start = Number(await slider.inputValue());
-    for (const channel of ['originalSound', 'residual', 'cleanedSound']) {
-      const button = panel.locator('[data-repair-channel="' + channel + '"]');
-      await button.click();
-      assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    await page.locator('[data-block-id]').first().click({ position: { x: 30, y: 9 } });
+    await page.getByRole('tab', { name: '声音', exact: true }).click().catch(() => {});
+    const row = page.locator('[data-section="speech"] [data-repair]');
+    const on = row.getByRole('switch', { name: 'AI 人声修复' });
+    await on.scrollIntoViewIfNeeded();
+    assert.equal(await on.getAttribute('aria-checked'), 'false');
+    /* on: a passage at the playhead is repaired and heard, and what else there is to set is shown */
+    await on.click();
+    const pause = row.getByRole('button', { name: '暂停' }), listen = row.getByRole('button', { name: '试听' });
+    await pause.waitFor();
+    assert.equal(requests, 1);
+    const channel = name => row.getByRole('radio', { name, exact: true });
+    for (const name of ['原声', '去掉的', '修复后']) {
+      await channel(name).click();
+      assert.equal(await channel(name).getAttribute('aria-checked'), 'true');
     }
-    const strength = panel.getByRole('slider', { name: 'AI 人声提取' });
+    await pause.waitFor();
+    const strength = row.getByRole('slider', { name: '强度' });
+    await strength.focus();
     await strength.press('ArrowRight');
-    assert.equal(await strength.inputValue(), '81');
-    assert.equal(requests, 1, 'neural strength is mixed locally');
-    assert.ok(Number(await slider.inputValue()) > start, 'comparison continues on the same clock');
-    await strength.blur();
-    await shot('listen');
-    const apply = panel.locator('[data-repair-apply]');
-    await panel.locator('[data-repair-preset="outdoor"]').click();
-    await page.waitForFunction(() => !document.querySelector('[data-repair-apply]')?.disabled);
+    assert.equal(await strength.getAttribute('aria-valuenow') ?? await strength.inputValue(), '81');
+    await page.waitForTimeout(500);
+    assert.equal(requests, 1, 'how strongly the voice is taken out is mixed locally');
+    await pause.click();
+    await listen.waitFor();
+    const apply = row.locator('[data-repair-apply]');
+    await row.getByRole('radio', { name: '户外' }).click();
+    for (let i = 0; i < 200 && requests < 2; i++) await page.waitForTimeout(50);
+    await page.waitForFunction(() => document.querySelector('[data-repair-apply]')?.disabled === false);
     assert.equal(requests, 2, 'the new wind filter is rendered once');
-    await panel.locator('[data-repair-fine]').click();
-    await shot('fine');
-    await page.setViewportSize({ width: 1024, height: 720 });
-    await panel.getByRole('slider', { name: '修复削波' }).scrollIntoViewIfNeeded();
-    await panel.locator('.sr-mini').waitFor();
-    assert.ok(await panel.locator('.sm-ab').evaluate(group => {
-      const rect = group.getBoundingClientRect();
-      return document.elementFromPoint(rect.x + 14, rect.y + 14)?.closest('.sm-ab') === group;
-    }), 'the compact playback controls remain usable while fine tuning');
-    await page.setViewportSize({ width: 1440, height: shots ? 1110 : 865 });
-    assert.equal(await readFile(film, 'utf8'), initial);
+    await row.getByRole('button', { name: '细调' }).click();
+    await row.getByRole('slider', { name: '修复削波' }).waitFor();
+    assert.equal(await readFile(film, 'utf8'), initial, 'listening writes nothing');
     assert.deepEqual(await readdir(join(root, 'assets')), ['现场访谈.wav']);
     await apply.click();
-    await panel.locator('[data-repair-restore]').waitFor();
+    await apply.waitFor({ state: 'detached' });
     const clip = async () => readFilmFile(await readFile(film, 'utf8')).doc.tracks[0].clips[0];
     // Cut paints its optimistic edit before the server finishes the atomic file replacement.
     const persisted = async expected => {
@@ -121,19 +102,14 @@ test('audition a noisy take, adjust, compare, apply and restore without overwrit
     assert.equal(repair.settings.denoise, 90);
     assert.deepEqual(await readFile(join(root, src)), original);
     assert.notDeepEqual(await readFile(join(root, repair.src)), original);
-    await shot('applied');
-    await panel.locator('[data-repair-restore]').click();
-    await panel.locator('[data-repair-restore]').waitFor({ state: 'hidden' });
+    assert.equal(await on.getAttribute('aria-checked'), 'true');
+    await on.click();
     await persisted(false);
+    assert.equal(await on.getAttribute('aria-checked'), 'false');
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
-    await panel.locator('[data-repair-restore]').waitFor();
     await persisted(true);
+    await page.waitForFunction(() => document.querySelector('[data-repair] [role="switch"]')?.getAttribute('aria-checked') === 'true');
     assert.deepEqual((await clip()).overrides.find(o => o.audioRepair)?.audioRepair, repair);
-    await page.locator('[data-sound-mix-mode]').click();
-    const analysis = page.waitForRequest(r => r.url().endsWith('/analyze'));
-    await page.locator('[data-sound-analyze]').click();
-    await page.locator('[data-sound-play]').waitFor();
-    assert.equal((await analysis).postDataJSON().src, repair.src);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

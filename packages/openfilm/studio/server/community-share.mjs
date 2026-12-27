@@ -41,12 +41,14 @@ import { HttpError, asking } from './http.mjs';
 import { addPostHere, forgetIndex, POST_BOARDS } from './examples.mjs';
 import { forgetEntries } from './community-index.mjs';
 import { keptJson } from './community-kept.mjs';
+import { isMaterial, materialShareable, prepared, TAKEN_BEFORE } from './community-materials.mjs';
 import { providerKey, readSettings } from './keys.mjs';
 import { idleSignal } from './media-transfer.mjs';
 import { serviceUrl } from './providers/common.mjs';
 import { listProviders } from './providers/index.mjs';
 import { serviceFetch } from './service-fetch.mjs';
 import { LIBRARY, libraryRel } from './saved.mjs';
+import { SHARED_AS } from './own-packs.mjs';
 import { sharedHome, studioHomeDir } from '../../src/locations.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
@@ -77,8 +79,8 @@ export const PICTURE_MAX_BYTES = MIB;
 const PICTURE_WIDTHS = [1280, 960, 640];
 /** The items one share may hold (the service's own limit). */
 export const SHARE_MAX_ITEMS = 200;
-/** What the Community lists a person's media as: pictures and videos, stickers, music, sounds. */
-export const SHARE_KINDS = ['media', 'sticker', 'music', 'sound'];
+/** What the Community lists a person's things as: pictures and videos, stickers, music, sounds, and the materials that are more than a media file (community-materials.mjs). */
+export const SHARE_KINDS = ['media', 'sticker', 'music', 'sound', 'filter', 'text', 'template', 'effect', 'transition'];
 /**
  * Beyond what its media takes, each kind's own (the service's rules): a sticker is a PNG or WebP picture of at most
  * THING_MAX_BYTES and STICKER_MAX_SIDE pixels a side, sent with its size; a sound or a piece of music an M4A or MP3 of
@@ -103,8 +105,8 @@ const api = () => serviceUrl('API', 'https://openfilm.dev');
  */
 /** @typedef {{ id: string, state: 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn', title: string, items: { id: string, title: string, version: number }[], itemCount?: number, pack?: { id: string, title: string }, film?: { id: string, title: string, version: number }, code?: { id: string, kind: 'skill' | 'workbench' | 'connector', title: string, version: number }, tutorial?: { id: string, title: string, version: number }, review?: string, note?: string, createdAt: string, updatedAt: string }} Submission */
 /**
- * @typedef {{ path: string, media: 'video' | 'image' | 'audio' | null, ext: string, bytes: number, durationMs: number, name: string, title: string,
- *   problem?: 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large', part?: string, shared?: string }} Shareable
+ * @typedef {{ path: string, media: 'video' | 'image' | 'audio' | 'page' | 'style' | null, ext: string, bytes: number, durationMs: number, name: string, title: string,
+ *   problem?: 'no-film' | 'outside' | 'no-look' | 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large', part?: string, shared?: string }} Shareable
  *   `part`: the folder it is in, inside a pack of one's own shared whole: a part of the pack (a tab over what it holds)
  */
 
@@ -433,6 +435,20 @@ export async function setLike(id, on, { fetch: get } = {}) {
   return { liked: Boolean(liked), likes: Number(likes) || 0 };
 }
 
+/**
+ * Whether the person takes part in one of the Community's activities, and how many do; POST takes part, DELETE takes it
+ * back. Where one hands in a film of theirs and its post elsewhere, `body` has both, and the answer says which they are.
+ * @param {unknown} id @param {'GET' | 'POST' | 'DELETE'} method @param {unknown} [body] `{ film, link }` @param {Options} [o]
+ */
+export async function activityJoin(id, method, body, { fetch: get } = {}) {
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)) throw new HttpError(404, 'No such activity.');
+  const key = await accountKey();
+  if (!key) { if (method === 'GET') return { joined: false, count: null, film: null, link: null }; throw signInFirst(); }
+  const handed = /** @type {any} */ (body) ?? {};
+  const { joined, count, film, link } = await ask(method, `/v1/community/activities/${id}/join`, { key, fetch: get, timeoutMs: 10_000, ...(method === 'POST' && typeof handed.link === 'string' ? { body: { film: String(handed.film ?? '').slice(0, 300), link: handed.link.slice(0, 600) } } : {}) });
+  return { joined: Boolean(joined), count: Number.isInteger(count) ? count : null, film: typeof film === 'string' ? film : null, link: typeof link === 'string' ? link : null };
+}
+
 /** Saves an entry to come back to, or not. @param {unknown} id @param {boolean} on @param {Options} [o] @returns {Promise<{ saved: boolean }>} */
 export async function setSave(id, on, { fetch: get } = {}) {
   const entry = entryOf(id);
@@ -532,7 +548,7 @@ export async function removeComment(comment, { fetch: get } = {}) {
 export async function notifications({ fetch: get } = {}) {
   const key = await accountKey();
   if (!key) return { signedIn: false, notifications: [], unread: 0 };
-  const { notifications: list, unread } = await ask('GET', '/v1/community/notifications', { key, fetch: get, timeoutMs: 10_000 });
+  const { notifications: list, unread } = await ask('GET', '/v1/community/notifications?with=award', { key, fetch: get, timeoutMs: 10_000 });
   return { signedIn: true, notifications: Array.isArray(list) ? list : [], unread: Number(unread) || 0 };
 }
 
@@ -541,7 +557,7 @@ export async function unreadNotifications({ fetch: get } = {}) {
   const key = await accountKey();
   if (!key) return { signedIn: false, unread: 0 };
   try {
-    const { unread } = await ask('GET', '/v1/community/notifications/unread', { key, fetch: get, timeoutMs: 8000 });
+    const { unread } = await ask('GET', '/v1/community/notifications/unread?with=award', { key, fetch: get, timeoutMs: 8000 });
     return { signedIn: true, unread: Number(unread) || 0 };
   } catch { return { signedIn: true, unread: 0 }; }
 }
@@ -551,7 +567,7 @@ export async function readNotifications(body, { fetch: get } = {}) {
   const key = await accountKey();
   if (!key) throw signInFirst();
   const ids = Array.isArray(/** @type {any} */ (body)?.ids) ? /** @type {any} */ (body).ids.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 200) : undefined;
-  const { unread } = await ask('POST', '/v1/community/notifications/read', { key, fetch: get, body: ids ? { ids } : {}, timeoutMs: 8000 });
+  const { unread } = await ask('POST', '/v1/community/notifications/read?with=award', { key, fetch: get, body: ids ? { ids } : {}, timeoutMs: 8000 });
   return { unread: Number(unread) || 0 };
 }
 
@@ -561,11 +577,10 @@ export function slugOf(/** @type {string} */ words) {
 }
 
 /*
- * What a folder of the library was shared under, kept in it (hidden: never shared itself): its pack's name and its
+ * What a folder of the library was shared under, kept in it (SHARED_AS; hidden: never shared itself): its pack's name and its
  * files' names, so that sharing it again, from any computer it is on, is its next version, whatever its titles say now
  * (a name made from a title in no Latin letters, or from a title changed since, would be another work).
  */
-const SHARED_AS = '.openfilm-community.json';
 /** @returns {Promise<{ pack?: string, items: Record<string, string> }>} */
 async function sharedAs(/** @type {string} */ dir) {
   try {
@@ -585,14 +600,16 @@ async function keepSharedAs(/** @type {string} */ dir, /** @type {{ pack?: strin
 /**
  * A file of the library as it would be shared: what kind of media it is, its size and length, and a name and a title
  * from its file's. `problem` says why the Community would not take it as it is.
- * @param {string} library the library's folder @param {string} path its `saved/…` path @returns {Promise<Shareable>}
+ * @param {string} library the library's folder @param {string} path its `saved/…` path
+ * @param {string} [category] what it is shared as, for a material that is more than a media file @returns {Promise<Shareable>}
  */
-export async function shareable(library, path) {
+export async function shareable(library, path, category) {
   const rel = libraryRel(path);
   const ext = extname(rel).slice(1).toLowerCase();
   const title = basename(rel, extname(rel)).replace(/[_-]+/g, ' ').trim().slice(0, 60) || 'Untitled';
   /** @type {Shareable} */
   const out = { path, media: null, ext, bytes: 0, durationMs: 0, name: slugOf(basename(rel, extname(rel))), title };
+  if (rel && isMaterial(category)) return { ...out, ...await materialShareable(readable(library, rel), category) };
   const info = rel ? await stat(readable(library, rel)).catch(() => null) : null;
   const kind = clipKind(rel);
   const media = kind === 'video' ? 'video' : kind === 'still' ? 'image' : kind === 'sound' ? 'audio' : null;
@@ -618,9 +635,9 @@ export async function shareable(library, path) {
  * or sound (`not-media`), a folder deeper than that (`nested`); the clips saved in it are not the pack's and are passed
  * over. `folder`: the one folder asked for, a pack's name to start from.
  * `shared`, `pack`: the names they went out as before (SHARED_AS), to go out as again.
- * @param {string} library @param {string[]} paths @returns {Promise<{ items: Shareable[], folder?: string, pack?: string }>}
+ * @param {string} library @param {string[]} paths @param {string} [category] @returns {Promise<{ items: Shareable[], folder?: string, pack?: string }>}
  */
-export async function shareables(library, paths) {
+export async function shareables(library, paths, category) {
   /** @type {Shareable[]} */
   const items = [];
   let folder;
@@ -628,7 +645,7 @@ export async function shareables(library, paths) {
     const rel = libraryRel(path);
     const abs = rel ? readable(library, rel) : library;
     const isFolder = (await stat(abs).catch(() => null))?.isDirectory() && !(await stat(join(abs, 'saved.json')).catch(() => null));
-    if (!isFolder) { items.push(await shareable(library, path)); continue; }
+    if (!isFolder) { items.push(await shareable(library, path, category)); continue; }
     if (paths.length === 1 && rel) folder = basename(rel);
     for (const name of (await readdir(abs)).sort()) {
       if (name.startsWith('.')) continue;
@@ -1009,7 +1026,9 @@ function readRequest(/** @type {unknown} */ raw) {
   const names = new Set();
   const items = r.items.map((/** @type {Record<string, any>} */ it) => {
     const title = text(it?.title, 1, 60), about = text(it?.about, 10, 300);
-    if (typeof it?.path !== 'string' || !it.path.startsWith(`${LIBRARY}/`)) throw wrong('path: a file of your library');
+    /* a look for words kept on this computer has no file: its variables are it (community-materials.mjs) */
+    const vars = r.category === 'text' && it?.path === '' && it.vars && typeof it.vars === 'object' ? it.vars : null;
+    if (!vars && (typeof it?.path !== 'string' || !it.path.startsWith(`${LIBRARY}/`))) throw wrong('path: a file of your library');
     if (typeof it.name !== 'string' || !SLUG.test(it.name) || it.name.length > 40) throw wrong('Each item needs a short name of lowercase letters, digits and dashes.');
     if (names.has(it.name)) throw wrong(`Two items are named ${it.name}. Give each its own name.`);
     names.add(it.name);
@@ -1026,7 +1045,7 @@ function readRequest(/** @type {unknown} */ raw) {
     const keywords = [...new Set(words.filter((/** @type {string} */ t) => !SLUG.test(t)).map((/** @type {string} */ t) => t.slice(0, 40)))];
     /* the folder of the pack it is in, a part of it (a tab over what the pack holds) */
     const part = typeof it.part === 'string' && it.part.trim() ? it.part.trim().slice(0, 40) : null;
-    return { path: it.path, name: it.name, title, about, tags, keywords, source, ...(part ? { part } : {}) };
+    return { path: /** @type {string} */ (it.path), name: it.name, title, about, tags, keywords, source, ...(part ? { part } : {}), ...(vars ? { vars } : {}) };
   });
   let pack;
   if (r.pack !== undefined && r.pack !== null) {
@@ -1117,6 +1136,20 @@ export async function put(to, file, get, sent, resume = false) {
 }
 
 /**
+ * The kinds the Community takes now, as its service says; one from before it said takes media, stickers, music and
+ * sounds. Of those, the ones this OpenFilm knows how to make ready.
+ * @param {Options} [o] @returns {Promise<{ takes: string[] }>}
+ */
+export async function shareKinds({ fetch: get } = {}) {
+  const said = await ask('GET', '/v1/community/share-kinds', { ...(get ? { fetch: get } : {}), timeoutMs: 8000 }).catch((e) => {
+    if (e instanceof HttpError && (e.status === 404 || e.status === 503)) return null;
+    throw e;
+  });
+  const kinds = Array.isArray(said?.categories) ? said.categories : TAKEN_BEFORE;
+  return { takes: SHARE_KINDS.filter((kind) => kinds.includes(kind)) };
+}
+
+/**
  * Shares files of the library, in the background: answers at once with a job's id, and `shareJob(id)` says how far it
  * is. Refused before anything is read when no one is signed in or the request is not well formed.
  * @param {string} library the library's folder @param {unknown} raw what the editor asked (readRequest)
@@ -1133,10 +1166,21 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
     /* each file as it is on disk now: what it is, its SHA-256, a video's poster; a sticker's size; a sound's waveform,
        the sound made an M4A first when it is a WAV or too large */
     const local = new Map();
+    /** @type {(Record<string, unknown> & { media?: unknown, abs?: string, poster?: { bytes: number, sha256: string } })[]} */
     const items = [];
     const kind = asked.category ?? 'media';
     Object.assign(job, { doing: 'reading', read: 0, files: asked.items.length });
     for (const it of asked.items) {
+      if (isMaterial(kind)) {
+        const facts = it.vars ? null : await shareable(library, it.path, kind);
+        if (facts?.problem) throw new HttpError(422, `${it.title} cannot be shared as it is.`, { code: facts.problem === 'too-big' ? 'too-big' : 'format', item: it.path });
+        const { fields, files } = await prepared(kind, it.vars ? { vars: it.vars } : { abs: readable(library, libraryRel(it.path)) });
+        for (const { sha256, bytes, data } of files) local.set(sha256, { bytes, data });
+        const { path: _path, keywords, part: _part, vars: _vars, ...words } = it;
+        items.push({ ...words, ...(keywords.length ? { keywords } : {}), ...fields });
+        job.read = items.length;
+        continue;
+      }
       const facts = await shareable(library, it.path);
       if (facts.problem || !facts.media) throw new HttpError(422, `${it.title} cannot be shared as it is.`, { code: facts.problem ?? 'not-media', item: it.path });
       let abs = readable(library, libraryRel(it.path));
@@ -1171,7 +1215,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
         poster = { bytes: jpeg.length, sha256: sha256Of(jpeg) };
         local.set(poster.sha256, { bytes: jpeg.length, data: jpeg });
       }
-      const { path: _path, keywords, part: _part, ...words } = it;
+      const { path: _path, keywords, part: _part, vars: _none, ...words } = it;
       items.push({ ...words, ...(keywords.length ? { keywords } : {}), media: facts.media, ext, durationMs: facts.durationMs, file: { bytes, sha256 }, ...(poster ? { poster } : {}), ...own, abs });
       job.read = items.length;
     }
@@ -1182,7 +1226,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
       const chosen = asked.coverPath ? items[asked.items.findIndex((it) => it.path === asked.coverPath)] : undefined;
       const first = (chosen && (chosen.poster || chosen.media === 'image') ? chosen : undefined) ?? items.find((it) => it.poster) ?? items.find((it) => it.media === 'image');
       if (first?.poster) cover = first.poster;
-      else if (first) {
+      else if (first?.abs) {
         const jpeg = await pictureOf(first.abs, 'image', 0);
         cover = { bytes: jpeg.length, sha256: sha256Of(jpeg) };
         local.set(cover.sha256, { bytes: jpeg.length, data: jpeg });
@@ -1218,6 +1262,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
     /** @type {Map<string, Record<string, string>>} */
     const byDir = new Map();
     for (const it of asked.items) {
+      if (it.vars) continue;
       const rel = libraryRel(it.path);
       const dir = join(library, rel, '..');
       byDir.set(dir, { ...(byDir.get(dir) ?? {}), [basename(rel)]: it.name });

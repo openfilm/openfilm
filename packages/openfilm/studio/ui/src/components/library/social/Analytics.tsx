@@ -7,6 +7,7 @@ import { flowWords } from '@/i18n/social-flow';
 import { placementName, videoText } from './VideoVersions';
 import { versionWords } from '@/i18n/social-versions';
 import { videoFor } from './versions';
+import { Choose } from './Choose';
 import { Channel } from './Channel';
 import ui from './Flow.module.css';
 import { useOwner } from './store';
@@ -163,11 +164,8 @@ function Readings({ target, markEditing, onPick, onChange, draft, saving, onLink
           if (canLink && enteredId && !saving) onLink(account.id, link);
         }}>
           {!!choices.length && <label>{w.savedPosts}
-            <select data-social-bind-saved="" value={choices.some(item => item.id === enteredId) ? enteredId : ''}
-              onChange={e => setInput(e.target.value)}>
-              <option value="">—</option>
-              {choices.map(({ id, report }) => <option key={id} value={id}>{[report.title, id].filter(Boolean).join(' · ')}</option>)}
-            </select>
+            <Choose label={w.savedPosts} data-social-bind-saved="" value={choices.some(item => item.id === enteredId) ? enteredId ?? '' : ''} onPick={setInput}
+              choices={[{ value: '', label: '—' }, ...choices.map(({ id, report }) => ({ value: id, label: [report.title, id].filter(Boolean).join(' · ') }))]} />
           </label>}
           <label>{s(supportsCreator(platform) ? creatorLabels[platform].link : 'link')}
             <input autoFocus={!choices.length} data-social-bv={platform === 'bilibili' ? '' : undefined}
@@ -417,14 +415,12 @@ export function Editor({ target, mode, onChange, onCancel }: EditorProps) {
       </div>
       <div className={styles.fields}>
         <label>{w.period}
-          <select value={scope.period} onChange={e => setScope({ ...scope, period: e.target.value as Scope['period'] })}>
-            <option value="lifetime">{w.lifetime}</option><option value="daily">{w.daily}</option>
-          </select>
+          <Choose label={w.period} data-social-period="" value={scope.period} onPick={v => setScope({ ...scope, period: v as Scope['period'] })}
+            choices={(['lifetime', 'daily'] as const).map(period => ({ value: period, label: w[period] }))} />
         </label>
         <label>{w.traffic}
-          <select value={scope.traffic} onChange={e => setScope({ ...scope, traffic: e.target.value as Scope['traffic'] })}>
-            {(['unknown', 'organic', 'all'] as const).map(traffic => <option key={traffic} value={traffic}>{w[traffic]}</option>)}
-          </select>
+          <Choose label={w.traffic} data-social-traffic="" value={scope.traffic} onPick={v => setScope({ ...scope, traffic: v as Scope['traffic'] })}
+            choices={(['unknown', 'organic', 'all'] as const).map(traffic => ({ value: traffic, label: w[traffic] }))} />
         </label>
       </div>
       {mode === 'csv' ? <ImportReport target={target} scope={scope} onChange={onChange} /> : (
@@ -500,10 +496,9 @@ function ImportReport({ target, scope, onChange }: EditorRecord & { scope: Scope
                 {report.headers.map((header, index) => (
                   <th key={index}>
                     <label>{header || '#' + (index + 1)}
-                      <select value={mapping[index]} disabled={identityColumn(guessColumn(header, platform))}
-                        onChange={e => setMapping(mapping.map((value, i) => i === index ? e.target.value as Column : value))}>
-                        {columns.map(key => <option key={key} value={key}>{key ? w[key] : w.ignore}</option>)}
-                      </select>
+                      <Choose label={header || '#' + (index + 1)} data-social-column={index} value={mapping[index]!} disabled={identityColumn(guessColumn(header, platform))}
+                        onPick={v => setMapping(mapping.map((value, i) => i === index ? v as Column : value))}
+                        choices={columns.map(key => ({ value: key, label: key ? w[key] : w.ignore }))} />
                     </label>
                   </th>
                 ))}

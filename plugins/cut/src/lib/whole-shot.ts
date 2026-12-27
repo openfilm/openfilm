@@ -2,7 +2,8 @@
  * A shot in pieces, seen as the one shot it is. A transition on one track cuts the shot it brings in into a head, laid
  * over the end of the shot before it, and its rest (plugins/film/lib/transitions): a click on it picks both, and the
  * inspector shows what one clip has, not what two unrelated ones share. Two halves of a clip cut in two by hand, both
- * in hand, are the same.
+ * in hand, are the same, until one of them is put elsewhere, made larger (a punch-in) or says other words: what is set
+ * for one shot is written on every piece, and would take that away.
  *
  * Pure: read off what each piece plays and when.
  */
@@ -26,6 +27,8 @@ export interface ShotPiece {
   reverse?: boolean;
   /** Where it is written: its track and its place on it. */
   loc?: string;
+  /** Where its picture is put. */
+  box?: Box | null;
 }
 
 /** The pieces of one shot, by their places in it. */
@@ -43,7 +46,7 @@ const TOUCH_MS = 2;
 
 const trackOf = (loc: string | undefined) => (loc ? loc.slice(0, loc.lastIndexOf('.')) : '');
 
-/** `blocks` as one shot; null when they are not the pieces of one. */
+/** `blocks` as one shot, by what they play and when; null when they are not the pieces of one. */
 export function wholeShot<B extends ShotPiece>(blocks: readonly B[]): WholeShot<B> | null {
   if (blocks.length < 2) return null;
   const pieces = [...blocks].sort((a, b) => a.startMs - b.startMs);
@@ -71,10 +74,28 @@ export function wholeShot<B extends ShotPiece>(blocks: readonly B[]): WholeShot<
   };
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const placeOf = ({ box }: ShotPiece) => (box ? [box.x, box.y, box.w, box.h, box.r || 0] : null);
+/** What a clip's overrides change inside its page: its own fades are not among them. */
+export const saidInPage = (overrides: unknown): unknown[] => (Array.isArray(overrides) ? overrides.filter((o: { at?: unknown }) => o.at !== undefined) : []);
+
+/**
+ * `blocks` as one shot to change as one clip: its pieces (wholeShot), all in one place on the picture. `saidOf`: what a
+ * page's clip changes in its page, the same in two halves cut by hand (a transition's head, on a track of its own, is
+ * its rest's whatever it says).
+ */
+export function shotInHand<B extends ShotPiece>(blocks: readonly B[], saidOf?: (block: B) => unknown): WholeShot<B> | null {
+  const shot = wholeShot(blocks);
+  if (!shot) return null;
+  const pieces = [...blocks].sort((a, b) => a.startMs - b.startMs);
+  const alike = (a: B, b: B) => same(placeOf(a), placeOf(b)) && (!saidOf || trackOf(a.loc) !== trackOf(b.loc) || same(saidOf(a), saidOf(b)));
+  return pieces.every((b, i) => !i || alike(pieces[i - 1]!, b)) ? shot : null;
+}
+
 /** The pieces of the shot `b` is one of, in time: itself, and those of `others` it plays on from or up to. */
 export function piecesOf<B extends ShotPiece>(b: B, others: readonly B[]): B[] {
   const pieces = [b], left = others.filter((o) => o !== b);
-  for (let i = 0; i < left.length;) if (wholeShot([...pieces, left[i]!])) { pieces.push(...left.splice(i, 1)); i = 0; } else i++;
+  for (let i = 0; i < left.length;) if (shotInHand([...pieces, left[i]!])) { pieces.push(...left.splice(i, 1)); i = 0; } else i++;
   return pieces.sort((x, y) => x.startMs - y.startMs);
 }
 

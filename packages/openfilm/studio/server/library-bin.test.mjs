@@ -1,6 +1,6 @@
 // @ts-check
-/* What is thrown away in the Library (library-bin.mjs): kept for a month as it was, had back with all that was its own,
-   and only then gone. */
+/* What is thrown away in the Library (library-bin.mjs): in the system's trash at once, had back by Undo for a while with
+   all that was its own, and only then let go of. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -16,7 +16,7 @@ const { moveLibraryFile } = await import('./library-files.mjs');
 const { addLibraryAsset, assetCatalog, catalogListing, editAssets, moveAssetCatalog, registerLibraryLinks, savedStarKey } = await import('./asset-library.mjs');
 const { readColors, readShelf, shelfMoved, writeColors, writeShelf } = await import('./library-places.mjs');
 const { createProject } = await import('./projects.mjs');
-const { binFollows, deleteForGood, KEPT_DAYS, libraryBin, putBack, sweepBin, throwAway } = await import('./library-bin.mjs');
+const { binFollows, putBack, sweepBin, throwAway, UNDO_MS } = await import('./library-bin.mjs');
 const { linkPresence } = await import('./library-links.mjs');
 /* what is kept beside the files may be written a moment longer */
 test.after(() => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
@@ -27,11 +27,17 @@ const read = (/** @type {string} */ path) => readFile(join(home, path), 'utf8');
 const all = () => catalogListing('saved', 'all');
 const paths = async () => (await all()).files.map((file) => file.path).sort();
 const noteOf = async (/** @type {string} */ path) => (await assetCatalog()).items[path]?.note;
-const DAY = 86_400_000;
+/** What is kept for Undo, as it is written there. */
+const kept = async () => Promise.all((await readdir(bin).catch(() => /** @type {string[]} */ ([]))).filter((name) => name.endsWith('.json')).map(async (name) => /** @type {{ id: string, name: string, from: string, kind: string, trashed?: boolean }} */ ({ id: name.slice(0, -5), ...JSON.parse(await readFile(join(bin, name), 'utf8')) })));
+const trash = async () => (await readdir(join(home, 'trash'))).sort();
+/** The trash is emptied, for the next to begin with none. */
+const emptied = async () => { for (const name of await trash()) await rm(join(home, 'trash', name), { recursive: true }); };
+/** Undo is over. */
+const over = () => sweepBin(lib, Date.now() + UNDO_MS + 1);
 /** The films are looked through anew after a pause in what is done. */
 const pause = () => new Promise((done) => { setTimeout(done, 300); });
 
-test('a file goes where no listing has it, and is back as it was with all that was its own', async () => {
+test('a file goes to the system\'s trash, and Undo has it back as it was with all that was its own', async () => {
   await put('saved/Mine/cup.jpg', 'a cup');
   await put('saved/Mine/plate.jpg', 'a plate');
   await all();
@@ -42,14 +48,9 @@ test('a file goes where no listing has it, and is back as it was with all that w
   assert.equal(thrown[0]?.path, 'saved/Mine/cup.jpg');
   assert.equal(existsSync(join(lib, 'Mine/cup.jpg')), false);
   assert.deepEqual(await paths(), ['saved/Mine/plate.jpg']);
-  assert.deepEqual(await readdir(join(home, 'trash')), [], 'and not in the system\'s trash');
-
-  const { items, files, days } = await libraryBin(lib);
-  assert.equal(days, KEPT_DAYS);
-  assert.deepEqual(items.map(({ name, from, left, folder, size }) => ({ name, from, left, folder, size })), [{ name: 'cup.jpg', from: 'saved/Mine/cup.jpg', left: KEPT_DAYS, folder: false, size: 5 }]);
-  /* it is a file of the library's still, for who asks for its picture */
-  assert.equal(files[0]?.path, items[0]?.path);
-  assert.equal(await read(`saved/${items[0]?.path.slice('saved/'.length)}`), 'a cup');
+  assert.deepEqual(await trash(), ['cup.jpg'], 'it is in the system\'s trash by then');
+  assert.equal(await read('trash/cup.jpg'), 'a cup');
+  assert.deepEqual((await kept()).map(({ name, from, kind, trashed }) => ({ name, from, kind, trashed })), [{ name: 'cup.jpg', from: 'Mine/cup.jpg', kind: 'file', trashed: true }]);
 
   /* another of its name was put there meanwhile: that one has nothing of it, and keeps its name */
   await put('saved/Mine/cup.jpg', 'another cup');
@@ -62,7 +63,8 @@ test('a file goes where no listing has it, and is back as it was with all that w
   assert.deepEqual(await paths(), ['saved/Mine/cup 2.jpg', 'saved/Mine/cup.jpg', 'saved/Mine/plate.jpg']);
   assert.equal(await noteOf('saved/Mine/cup 2.jpg'), 'the blue one');
   assert.equal(await savedStarKey('saved/Mine/cup 2.jpg'), star);
-  assert.equal(existsSync(bin), false, 'nothing is left of the bin once it is empty');
+  assert.equal(existsSync(bin), false, 'nothing is left of what was kept');
+  await emptied();
 });
 
 test('a folder goes with all that is in it: its place, its colour, and those in it', async () => {
@@ -76,8 +78,8 @@ test('a folder goes with all that is in it: its place, its colour, and those in 
   assert.deepEqual(thrown.map((one) => one.path), ['saved/Travel']);
   assert.deepEqual(readShelf(), ['saved/Mine', 'pack:one']);
   assert.equal(readColors()['saved/Travel'], undefined);
-  const { items } = await libraryBin(lib);
-  assert.deepEqual(items.map(({ name, folder, files, size, cover, path }) => ({ name, folder, files, size, cover: cover?.slice(path.length) })), [{ name: 'Travel', folder: true, files: 2, size: 4, cover: '/Japan/sea.jpg' }]);
+  assert.deepEqual((await kept()).map(({ name, kind }) => ({ name, kind })), [{ name: 'Travel', kind: 'folder' }]);
+  assert.deepEqual((await readdir(join(home, 'trash/Travel'), { recursive: true })).filter((name) => !name.startsWith('.')).sort(), ['Japan', join('Japan', 'sea.jpg'), 'a.txt'].sort());
   await putBack(lib, [thrown[0]?.id]);
   assert.deepEqual(readShelf(), ['saved/Mine', 'saved/Travel', 'pack:one']);
   assert.deepEqual(readColors(), { 'saved/Travel': 'red', 'saved/Travel/Japan': 'blue' });
@@ -90,14 +92,14 @@ test('what was said in a recording goes with it and comes back with it', async (
   await all();
   const { thrown } = await throwAway(lib, ['Mine/talk.mp4']);
   assert.deepEqual((await readdir(join(lib, 'Mine'))).filter((name) => name.startsWith('talk')), []);
-  assert.equal((await libraryBin(lib)).items.length, 1);
+  assert.equal((await kept()).length, 1);
   await putBack(lib, [thrown[0]?.id]);
   assert.deepEqual((await readdir(join(lib, 'Mine'))).filter((name) => name.startsWith('talk')).sort(), ['talk.en.vtt', 'talk.mp4', 'talk.vtt']);
   /* asked for as well: they went with it, and are had back with it */
   const both = await throwAway(lib, ['Mine/talk.vtt', 'Mine/talk.mp4']);
   assert.deepEqual(both.failed, []);
   assert.deepEqual(both.thrown.map((one) => one.path), ['saved/Mine/talk.mp4', 'saved/Mine/talk.vtt']);
-  assert.equal((await libraryBin(lib)).items.length, 1);
+  assert.equal((await kept()).length, 1);
   assert.deepEqual(await putBack(lib, both.thrown.map((one) => one.id)), { back: [{ id: both.thrown[0]?.id, path: 'saved/Mine/talk.mp4' }], failed: [] });
   assert.ok(existsSync(join(lib, 'Mine/talk.vtt')));
 
@@ -121,7 +123,7 @@ test('its name stays as it is to the letter', async () => {
     await put(`saved/Mine/${name}`);
     await all();
     const { thrown } = await throwAway(lib, [`Mine/${name}`]);
-    assert.equal((await libraryBin(lib)).items[0]?.name, name);
+    assert.equal((await kept())[0]?.name, name);
     assert.equal((await putBack(lib, [thrown[0]?.id])).back[0]?.path, `saved/Mine/${name}`);
   }
 });
@@ -136,16 +138,14 @@ test('a film that links to it goes on playing it, and has its own copy before it
   assert.equal(await readlink(join(film.path, taken.path)), join(lib, 'Mine/river.mp4'));
   const { thrown } = await throwAway(lib, ['Mine/river.mp4']);
   assert.equal(await readFile(join(film.path, taken.path), 'utf8'), 'footage');
-  const { items, used } = await libraryBin(lib);
-  assert.deepEqual(used[items[0]?.path ?? ''], [film.id]);
   await pause();
   await putBack(lib, [thrown[0]?.id]);
   assert.equal(await readlink(join(film.path, taken.path)), join(lib, 'Mine/river.mp4'));
 
   await pause();
-  const [again] = (await throwAway(lib, ['Mine/river.mp4'])).thrown;
+  await throwAway(lib, ['Mine/river.mp4']);
   await pause();
-  assert.deepEqual(await deleteForGood(lib, [again?.id]), { gone: 1, failed: [] });
+  assert.deepEqual(await over(), { gone: 1, failed: [] });
   assert.equal((await lstat(join(film.path, taken.path))).isSymbolicLink(), false);
   assert.equal(await readFile(join(film.path, taken.path), 'utf8'), 'footage');
   assert.equal(existsSync(bin), false);
@@ -159,10 +159,10 @@ test('put back into its folder wherever that is now, and into it anew when it is
   const { path } = await moveLibraryFile(lib, 'Travel', 'Trips');
   await moveAssetCatalog('saved/Travel', `saved/${path}`); shelfMoved('saved/Travel', `saved/${path}`);
   await binFollows(lib, 'Travel', path);
-  assert.equal((await libraryBin(lib)).items[0]?.from, 'saved/Trips/hill.jpg');
+  assert.equal((await kept())[0]?.from, 'Trips/hill.jpg');
   /* the folder is thrown away after it: both are put back at once, it into the folder */
   const { thrown: [trips] } = await throwAway(lib, ['Trips']);
-  assert.equal((await libraryBin(lib)).items.length, 2);
+  assert.equal((await kept()).length, 2);
   assert.deepEqual((await putBack(lib, [hill?.id, trips?.id])).back.map((one) => one.path), ['saved/Trips', 'saved/Trips/hill.jpg']);
   assert.deepEqual((await readdir(join(lib, 'Trips'))).filter((name) => !name.startsWith('.')).sort(), ['Japan', 'a.txt', 'hill.jpg']);
 
@@ -170,9 +170,6 @@ test('put back into its folder wherever that is now, and into it anew when it is
   await rm(join(lib, 'Trips'), { recursive: true });
   assert.equal((await putBack(lib, [alone?.id])).back[0]?.path, 'saved/Trips/hill.jpg');
   assert.equal(await read('saved/Trips/hill.jpg'), 'hill');
-  /* or where one asks for it to go */
-  const { thrown: [last] } = await throwAway(lib, ['Trips/hill.jpg']);
-  assert.equal((await putBack(lib, [last?.id], 'Mine')).back[0]?.path, 'saved/Mine/hill.jpg');
 });
 
 test('of a folder added from the computer: what is in it is kept as well, and the folder itself is only let go of', async () => {
@@ -183,7 +180,7 @@ test('of a folder added from the computer: what is in it is kept as well, and th
   const { thrown: [day] } = await throwAway(lib, ['Shoot/Day 2']);
   /* on the same disk as the library: nothing of ours is left in the person's folder */
   assert.deepEqual(await readdir(join(disk, 'Shoot')), ['walk.mp4']);
-  assert.equal((await libraryBin(lib)).items[0]?.from, 'saved/Shoot/Day 2');
+  assert.equal((await kept())[0]?.from, 'Shoot/Day 2');
   await putBack(lib, [day?.id]);
   assert.equal(await read('disk/Shoot/Day 2/late.jpg'), 'late');
   /* and it is known again without anything being opened */
@@ -193,7 +190,8 @@ test('of a folder added from the computer: what is in it is kept as well, and th
   const { thrown: [shoot] } = await throwAway(lib, ['Shoot']);
   assert.equal(existsSync(join(lib, 'Shoot')), false);
   assert.equal(await read('disk/Shoot/walk.mp4'), 'walk');
-  assert.deepEqual((await libraryBin(lib)).items, [], 'it is not something thrown away');
+  assert.equal((await kept())[0]?.kind, 'link', 'it is not something thrown away');
+  assert.equal((await trash()).includes('Shoot'), false);
   await putBack(lib, [shoot?.id]);
   assert.equal(await readlink(join(lib, 'Shoot')), join(disk, 'Shoot'));
   assert.deepEqual(readShelf(), ['saved/Shoot', 'saved/Mine']);
@@ -215,41 +213,64 @@ test('big footage left on its disk: only the way to it is thrown away', async ()
   assert.deepEqual(await bringIn(lib, 'Mine', [join(disk, 'long.mp4')], 'link', { anywhere: true }), ['Mine/long.mp4']);
   await registerLibraryLinks(['saved/Mine/long.mp4']);
   const { thrown: [long] } = await throwAway(lib, ['Mine/long.mp4']);
-  const { items, links } = await libraryBin(lib);
-  assert.equal(items[0]?.size, 0, 'it takes no room here');
-  assert.equal(links[items[0]?.path ?? '']?.to, join(disk, 'long.mp4'));
+  assert.equal((await trash()).includes('long.mp4'), false, 'nor is the footage in the trash');
   /* put back, it is where it was and leads there still */
   await putBack(lib, [long?.id]);
   assert.equal((await all()).links?.['saved/Mine/long.mp4']?.to, join(disk, 'long.mp4'));
-  const { thrown: [again] } = await throwAway(lib, ['Mine/long.mp4']);
-  assert.deepEqual(await deleteForGood(lib, [again?.id]), { gone: 1, failed: [] });
+  await throwAway(lib, ['Mine/long.mp4']);
+  assert.deepEqual(await over(), { gone: 1, failed: [] });
   assert.equal(await read('disk/long.mp4'), 'long');
 
   /* one that leads nowhere any more is let go of, and not shown among them */
   await symlink(join(disk, 'was.mp4'), join(lib, 'Mine/was.mp4'));
   await all();
   const { thrown: [was] } = await throwAway(lib, ['Mine/was.mp4']);
-  assert.deepEqual((await libraryBin(lib)).items, []);
+  assert.equal((await kept())[0]?.kind, 'link');
   await putBack(lib, [was?.id]);
   assert.ok((await lstat(join(lib, 'Mine/was.mp4'))).isSymbolicLink());
   await unlink(join(lib, 'Mine/was.mp4'));
 });
 
-test('after a month it goes to the system\'s trash, and nothing sooner', async () => {
-  await put('saved/Mine/old.mp4', 'old'); await put('saved/Mine/old.vtt', 'its words'); await put('saved/Mine/new.jpg', 'new');
+test('once Undo is over nothing of it is kept, and the trash has it still', async () => {
+  await emptied();
+  await put('saved/Mine/old.mp4', 'old'); await put('saved/Mine/old.vtt', 'its words');
   await all();
-  await throwAway(lib, ['Mine/old.mp4', 'Mine/new.jpg']);
-  await sweepBin(lib, Date.now() + (KEPT_DAYS - 1) * DAY);
-  const { items } = await libraryBin(lib, Date.now() + (KEPT_DAYS - 1) * DAY);
-  assert.deepEqual(items.map((one) => one.left), [1, 1]);
-  const record = join(bin, `${items.find((one) => one.name === 'old.mp4')?.id}.json`);
-  await writeFile(record, JSON.stringify({ ...JSON.parse(await readFile(record, 'utf8')), at: Date.now() - KEPT_DAYS * DAY }));
-  assert.deepEqual(await sweepBin(lib), { gone: 1, failed: [] });
-  assert.deepEqual((await libraryBin(lib)).items.map((one) => one.name), ['new.jpg']);
-  assert.deepEqual((await readdir(join(home, 'trash'))).sort(), ['old.mp4', 'old.vtt']);
-  assert.deepEqual(await deleteForGood(lib), { gone: 1, failed: [] });
-  assert.equal((await readdir(join(home, 'trash'))).includes('new.jpg'), false, 'deleted is deleted');
+  await throwAway(lib, ['Mine/old.mp4']);
+  assert.deepEqual(await trash(), ['old.mp4', 'old.vtt'], 'with what is said in it');
+  await sweepBin(lib);
+  assert.equal((await kept()).length, 1, 'not before its time');
+  assert.deepEqual(await over(), { gone: 1, failed: [] });
   assert.equal(existsSync(bin), false);
+  assert.equal(await read('trash/old.mp4'), 'old');
+});
+
+test('what the Library had in a bin of its own before goes to the system\'s trash too', async () => {
+  await emptied();
+  const id = '11111111-1111-4111-8111-111111111111';
+  await mkdir(join(bin, id), { recursive: true });
+  await put(`saved/.openfilm-bin/${id}/kept.jpg`, 'kept');
+  await put(`saved/.openfilm-bin/${id}.json`, JSON.stringify({ v: 1, name: 'kept.jpg', from: 'Mine/kept.jpg', at: Date.now() - 86_400_000, kind: 'file', size: 4 }));
+  assert.deepEqual(await sweepBin(lib), { gone: 1, failed: [] });
+  assert.equal(await read('trash/kept.jpg'), 'kept');
+  assert.equal(existsSync(bin), false);
+});
+
+test('what the trash does not take is where it was, and said to be; the others go', { skip: process.platform === 'win32' }, async () => {
+  await emptied();
+  await put('saved/Mine/stays.jpg', 'stays');
+  await all();
+  await editAssets({ paths: ['saved/Mine/stays.jpg'], note: 'mine still' });
+  const real = process.env.OPENFILM_TRASH_DIR;
+  await put('full', 'no folder');
+  process.env.OPENFILM_TRASH_DIR = join(home, 'full');
+  try {
+    const { thrown, failed } = await throwAway(lib, ['Mine/stays.jpg']);
+    assert.deepEqual(thrown, []);
+    assert.deepEqual(failed.map((one) => one.path), ['saved/Mine/stays.jpg']);
+  } finally { process.env.OPENFILM_TRASH_DIR = real; }
+  assert.equal(await read('saved/Mine/stays.jpg'), 'stays');
+  assert.equal(existsSync(bin), false);
+  assert.equal(await noteOf('saved/Mine/stays.jpg'), 'mine still');
 });
 
 test('what can not go stays, and is said; the others go', async () => {

@@ -14,6 +14,7 @@ const columnWidth = (el: Element) => (el.closest('[data-studio-host-panel]') ?? 
 
 export function Divider() {
   const drag = React.useRef<{ x: number; width: number } | null>(null);
+  const end = () => { drag.current = null; document.body.style.cursor = ''; };
   return (
     <div
       role="separator"
@@ -29,15 +30,17 @@ export function Divider() {
       }}
       onPointerMove={(event) => {
         if (!drag.current) return;
+        /* let go where the page could not hear it (another desktop, a system window) */
+        if (!event.buttons) { end(); return; }
         desktop.setChatWidth(drag.current.width + (event.clientX - drag.current.x) * direction(event.currentTarget));
       }}
       onPointerUp={(event) => {
         if (!drag.current) return;
         desktop.setChatWidth(drag.current.width + (event.clientX - drag.current.x) * direction(event.currentTarget), true);
-        drag.current = null;
-        document.body.style.cursor = '';
+        end();
       }}
-      onPointerCancel={() => { drag.current = null; document.body.style.cursor = ''; }}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();

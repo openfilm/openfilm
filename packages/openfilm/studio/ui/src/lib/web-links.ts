@@ -25,11 +25,28 @@ const entities: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>',
 const said = (text: string) => text.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, name: string) => entities[name]!);
 const attribute = (tag: string, name: string): string => { const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return found ? said(found[1] ?? found[2] ?? found[3] ?? '').trim() : ''; };
 
+/** Some HTML gone through once: its `<img>` tags, and the words that stand outside its tags, comments and styles. */
+function readHtml(html: string): { images: string[]; words: string } {
+  const images: string[] = [], lower = html.toLowerCase();
+  let words = '', at = 0;
+  while (at < html.length) {
+    const open = html.indexOf('<', at), note = open >= 0 && html.startsWith('<!--', open);
+    const end = open < 0 ? -1 : html.indexOf(note ? '-->' : '>', open);
+    if (end < 0) return { images, words: words + html.slice(at) };
+    words += html.slice(at, open);
+    const tag = html.slice(open, end + 1);
+    if (!note && /^<img\s/i.test(tag)) images.push(tag);
+    at = note ? end + 3 : end + 1;
+    if (/^<style[\s>]/i.test(tag)) at = Math.max(at, lower.indexOf('</style', at));
+  }
+  return { images, words };
+}
+
 /** The one picture some HTML is, when it is nothing else: a piece of an article with pictures in it is no picture. */
 export function pictureIn(html: string): WebPicture | null {
   if (html.length > 200_000) return null;
-  const tags = html.replace(/<!--[^]*?-->/g, '').match(/<img\s[^>]*>/gi) ?? [];
-  if (tags.length !== 1 || html.replace(/<!--[^]*?-->/g, '').replace(/<style[^>]*>[^<]*<\/style>/gi, '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()) return null;
+  const { images: tags, words } = readHtml(html);
+  if (tags.length !== 1 || words.replace(/&nbsp;/g, ' ').trim()) return null;
   const at = http(attribute(tags[0]!, 'src'));
   if (!at) return null;
   const [set, name] = [attribute(tags[0]!, 'srcset'), attribute(tags[0]!, 'alt') || attribute(tags[0]!, 'title')];

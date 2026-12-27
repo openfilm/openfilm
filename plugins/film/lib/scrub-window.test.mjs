@@ -13,7 +13,13 @@ test('a muted window covers a moving drag only and never seeks or replaces the o
   skip: !ffmpeg && 'no ffmpeg', timeout: 60_000,
 }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'of-scrub-window-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let site, browser;
+  /* in this order: Windows removes no file the browser still has open, and a clean-up that fails leaves the rest undone */
+  t.after(async () => {
+    await browser?.close();
+    await site?.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
   const encode = (file, size) => execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
     'color=s=' + size + ':r=10:d=2', '-c:v', 'libx264', '-preset', 'ultrafast', join(root, file)]);
   encode('cam.mp4', '2048x1080');
@@ -21,10 +27,8 @@ test('a muted window covers a moving drag only and never seeks or replaces the o
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 640, h: 338 }, tracks: [
     { clips: [{ id: 'cam', src: 'cam.mp4', time: [0, 2] }] },
   ] }));
-  const site = await serve(root);
-  t.after(() => site.close());
-  const browser = await launch();
-  t.after(() => browser.close());
+  site = await serve(root);
+  browser = await launch();
   const tab = await browser.newPage();
   const loads = new Set();
   await tab.route(/cam\.mp4\?.*of-scrub/, route => {

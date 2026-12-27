@@ -1,4 +1,4 @@
-/** References that work both before a project exists and in a project's conversation.
+/** What `@` finds in the Library, in a project's conversation (Chat's home draws its own: Studio's tools/AssetMenu).
  * Keep the large catalog out of startup and preserve each resource's usual selection behavior. */
 import React from 'react';
 import { lookup } from 'openfilm/studio-ui/i18n/index.ts';
@@ -26,9 +26,9 @@ async function get<T>(url: string): Promise<T> {
 }
 
 type PickRef = (refs: Reference[]) => PromptReference[];
-type PickFile = (file: HeldFile) => PromptReference[] | null;
+type PickFile = (file: HeldFile) => PromptReference[];
 
-async function savedFiles(pick: PickFile, home: boolean): Promise<MentionItem[]> {
+async function savedFiles(pick: PickFile): Promise<MentionItem[]> {
   const [{ saved }, listing] = await Promise.all([
     get<{ saved: { path: string } }>('/api/locations'), get<Saved>('/api/saved/files?at=saved&view=files'),
   ]);
@@ -49,8 +49,6 @@ async function savedFiles(pick: PickFile, home: boolean): Promise<MentionItem[]>
     return [{
       id: 'saved:' + key, kind: 'file', label: name, detail: dir, describes: true,
       keywords: [key, ...(meta?.tags ?? []), meta?.note ?? ''],
-      // On home, a file joins the thumbnails already held for the first message.
-      action: home,
       select: () => pick({
         key: path, name, path, kind, file: null,
         url: kind === 'video' || kind === 'image' ? '/api/saved/file?path=' + encodeURIComponent(source) : null,
@@ -102,7 +100,7 @@ async function catalog(pick: PickRef, locale: UiLocale): Promise<MentionItem[]> 
   });
 }
 
-export function useLibraryMentions(skillMenu: MentionProvider, take: PickRef, add: PickFile, home = false) {
+export function useLibraryMentions(skills: MentionItem[], take: PickRef, add: PickFile) {
   const t = useT();
   const locale = useUiLocale();
   const handlers = React.useRef({ take, add });
@@ -118,16 +116,15 @@ export function useLibraryMentions(skillMenu: MentionProvider, take: PickRef, ad
     const update = (source: Promise<MentionItem[]>, set: (items: MentionItem[]) => void) => {
       void source.catch(() => []).then(result => { if (current === request.current) set(result); });
     };
-    update(savedFiles(file => handlers.current.add(file), home), setFiles);
+    update(savedFiles(file => handlers.current.add(file)), setFiles);
     update(voices(pick, [t('mention.groupVoices'), t('refCard.title.voice')]), setVoices);
     update(catalog(pick, locale), setItems);
-  }, [home, locale, t]);
+  }, [locale, t]);
   const providers = React.useMemo<MentionProvider[]>(() => [
     { id: 'saved', groupLabel: t('mention.groupLibrary'), items: files, emptyLimit: 4 },
-    { id: 'skill-search', groupLabel: lookup('desktopNavigation.libSkills', locale), items: skillMenu.items, emptyLimit: 4 },
+    { id: 'skill-search', groupLabel: lookup('desktopNavigation.libSkills', locale), items: skills, emptyLimit: 4 },
     { id: 'voices', groupLabel: t('mention.groupVoices'), items: voiceItems, emptyLimit: 4 },
     { id: 'library', groupLabel: t('project.assets'), items, emptyLimit: 0 },
-    skillMenu, // / still opens the full, dedicated skill menu.
-  ], [files, voiceItems, items, skillMenu, locale, t]);
+  ], [files, voiceItems, items, skills, locale, t]);
   return { providers, load };
 }

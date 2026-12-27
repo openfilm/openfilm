@@ -1,6 +1,7 @@
 /** What is heard: songs in rows, sounds and voices in small boxes, one's own recordings as songs are. A press plays. */
 import * as React from 'react';
-import { Pause, Play, Plus, Star } from 'lucide-react';
+import { Check, Heart, Pause, Play, Plus } from 'lucide-react';
+import { PlusMark } from './PlusAct';
 import { useLanguage, useT } from '@/i18n';
 import { useIsPicked } from '@/lib/library-picked';
 import { whenOf } from '@/lib/library-shoots';
@@ -12,7 +13,8 @@ import { WaveOf } from './FileCell';
 import { usePlaying, type Playing } from './listen';
 import { ItemWave } from './sound';
 import css from './tiles.module.css';
-import type { Thing, ThingOf } from './things';
+import { Standing } from './standing';
+import { bareName, type Thing, type ThingOf } from './things';
 import { clock, feelOf, listed, seconds } from './words';
 
 /** What every one of them is: pressed, dragged and told apart by its key (Frame), drawn again only when it changes. */
@@ -31,19 +33,29 @@ const Mark = ({ playing }: { playing: Playing }) => (playing === 'playing' ? <Ba
 
 function StarAct({ thing, starred }: { thing: Thing; starred: boolean }) {
   const t = useT();
-  const words = t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star');
-  return <button type="button" className={css.act} data-act="star" data-thing-star={thing.key} data-starred={starred || undefined} aria-label={words} title={words} tabIndex={-1}><Star size={15} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.7} /></button>;
+  const file = thing.kind === 'file';
+  const words = t(file ? (starred ? 'assetDrawer.unstar' : 'assetDrawer.star') : starred ? 'homeTools.unkeepIt' : 'homeTools.keepIt');
+  return <button type="button" className={css.act} data-act="star" data-thing-star={thing.key} data-starred={(file && starred) || undefined} data-had={(!file && starred) || undefined} aria-label={words} title={words} tabIndex={-1}>
+    {file ? <Heart size={15} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.7} /> : starred ? <Check size={15} strokeWidth={2.2} /> : <Plus size={16} strokeWidth={1.8} />}</button>;
 }
 /** Beside a film, to put it in at once. */
 function PutAct({ thing }: { thing: Thing }) {
   const { beside } = useDesk();
-  const words = beside?.putWords([thing]);
-  return words ? <button type="button" className={css.act} data-act="put" aria-label={words} title={words} tabIndex={-1}><Plus size={16} strokeWidth={1.8} /></button> : null;
+  const plus = beside?.plus(thing);
+  return plus ? <button type="button" className={css.act} data-act="put" aria-label={plus.words} title={plus.words} tabIndex={-1}><PlusMark says={plus.says} size={16} /></button> : null;
 }
-const Marks = ({ thing, starred }: { thing: Thing; starred: boolean }) => <>
-  {starred ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
-  <span className={css.acts}><StarAct thing={thing} starred={starred} /><PutAct thing={thing} /></span>
-</>;
+/** Of one's own, which there is nothing to add of: only what puts it in. */
+export const Put = ({ thing }: { thing: Thing }) => <span className={css.acts}><PutAct thing={thing} /></span>;
+const Marks = ({ thing, starred }: { thing: Thing; starred: boolean }) => {
+  const { beside } = useDesk();
+  const file = thing.kind === 'file';
+  /* beside a film ＋ puts it in, so there it is added by its menu */
+  const adds = file || !beside?.plus(thing);
+  return <>
+    {!starred ? null : file ? <span className={css.starred}><Heart size={14} fill="currentColor" strokeWidth={0} /></span> : <span className={css.had}><Check size={13} strokeWidth={2.4} /></span>}
+    <span className={css.acts}>{adds ? <StarAct thing={thing} starred={starred} /> : null}<PutAct thing={thing} /></span>
+  </>;
+};
 
 /** A piece of music: its cover, what it feels like (or why it is here), its shape and its length. */
 export const SongRow = React.memo(function SongRow({ thing, why }: { thing: ThingOf<'item'>; why?: string | undefined }) {
@@ -101,17 +113,17 @@ export const VoiceBox = React.memo(function VoiceBox({ thing, small }: { thing: 
 export function AudioRows({ things }: { things: readonly ThingOf<'file'>[] }) {
   return <div className={css.rows}>{things.map((thing) => <Recording key={thing.key} thing={thing} />)}</div>;
 }
-const Recording = React.memo(function Recording({ thing }: { thing: ThingOf<'file'> }) {
+export const Recording = React.memo(function Recording({ thing, own }: { thing: ThingOf<'file'>; /** a song of one's own, among the songs: called what it is called */ own?: boolean }) {
   const lang = useLanguage();
   const { row, playing, starred } = useRow(thing);
   const { file } = thing;
   return (
-    <div className={css.row} {...row} aria-label={file.name}>
+    <div className={css.row} {...row} aria-label={own ? bareName(file.name) : file.name}>
       <span className={css.cover}><Mark playing={playing} /></span>
-      <span className={css.words}><b>{file.name}</b><small>{[file.dir.split('/').at(-1), whenOf(file.takenMs, file.takenMs, lang)].filter(Boolean).join(' · ')}</small></span>
+      <span className={css.words}><b>{own ? bareName(file.name) : file.name}</b>{own ? <Standing thing={thing} /> : <small>{[file.dir.split('/').at(-1), whenOf(file.takenMs, file.takenMs, lang)].filter(Boolean).join(' · ')}</small>}</span>
       <span className={css.wave}><WaveOf file={file} bars={48} /></span>
       <small className={css.when}>{file.durationMs ? clock(file.durationMs) : ''}</small>
-      <Marks thing={thing} starred={starred} />
+      {own ? <Put thing={thing} /> : <Marks thing={thing} starred={starred} />}
     </div>
   );
 });

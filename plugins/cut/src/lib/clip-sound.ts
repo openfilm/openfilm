@@ -6,7 +6,7 @@
  *
  * Pure: the inspector (ClipSoundSections) and the clip's menu (use-editor-tools) ask it, and Studio measures.
  */
-import { audioRepairOf, audioSteps, clipAudio, clipLevels, clipMix, clockOfClip, joinSounds, tidyAudio, voiceOf, AUDIO_VOICES, type AudioStep, type ClipAudio, type SpeedCurve } from '@openfilm/film/page';
+import { audioRepairOf, audioSteps, clipAudio, clipKind, clipLevels, clipMix, clockOfClip, joinSounds, soundSays, tidyAudio, voiceOf, AUDIO_VOICES, type AudioStep, type ClipAudio, type SpeedCurve } from '@openfilm/film/page';
 import { volumeKeysOf } from './clip-volume.ts';
 import type { ClipEdit } from './film-clip-edits.ts';
 import { measuredSpan } from './loudness.ts';
@@ -31,6 +31,10 @@ export function soundEdits(clips: readonly SoundClip[], change: (audio: ClipAudi
     return same(next, c.audio) ? [] : [{ loc: c.loc, prop: 'audio', value: next as Record<string, unknown> | null }];
   });
 }
+
+/** What can be music under someone's voice: a sound by itself, unless it is an effect or its file says it is a voice. */
+export const mayGiveWay = (clip: { kind?: string; src?: string | null }): boolean => clip.kind === 'music'
+  || (clip.kind === 'voice' && !!clip.src && clipKind(clip.src) === 'sound' && soundSays(clip.src) === null);
 
 /** Another voice (null: its own): the pitch and the timbre it had are the ones of the voice it had, and go with it. */
 export function withVoice(audio: ClipAudio, voice: string | null): ClipAudio {

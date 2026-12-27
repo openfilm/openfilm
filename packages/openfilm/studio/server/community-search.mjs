@@ -46,7 +46,7 @@ async function cloudSearch(/** @type {string} */ query) {
  * @param {string} query @param {readonly import('../../src/plugins.mjs').Plugin[]} own @returns {string[]}
  */
 export function ownMatches(query, own) {
-  return matching(own.filter(p => !p.soon && !p.chat && (p.workbench || p.tab || p.mcpServers || p.commandLine)),
+  return matching(own.filter(p => !p.soon && (p.workbench || p.tab || p.mcpServers || p.commandLine)),
     p => titleScore(query, [p.title, p.id]), p => `plugin:${p.id}`);
 }
 

@@ -38,11 +38,20 @@ export { useFilmProblem, useSettledProblem } from './player/use-settled-problem'
 export * from './lib/preview-prefs';
 export { changesPicture, colorFiles, isCoverPath } from './lib/picture-files';
 export { useAgentWorking } from './lib/agent-working';
+/* the film being changed: as the server last wrote it, with the person's edits, drawn before it is shown, and their steps */
+export { emptyFilm, PRESENT_WITHIN_MS, useFilm, type FilmState, type Step } from './lib/use-film';
+/* its picture drawn again as the folder changes, and when the shell asks */
+export { useFilmFiles, useReloadPicture } from './lib/use-film-picture';
+/* the pictures of its clips along a strip, as they load */
+export { useLoadedThumbs } from './lib/use-loaded-thumbs';
+export { useThumbStrips } from './lib/use-thumb-strips';
+export { stillHasSmallCopy, stillThumbUrl, useStillThumbs } from './lib/still-thumbs';
 /* the player's controls, as the edit's and Screening's: play and pause, the sound's level, full screen, speed */
 export { FullscreenButton, mediaButton, SpeedFace } from './controls/MediaButtons';
 export {
   Icon, PATH_PAUSE, PATH_PLAY, PlayerControlsBar, VolumeControl, type PlayerControlsBarProps,
 } from './controls/controls-bar';
+export { FilmFullscreenBar, useFullscreenKeys } from './controls/FilmFullscreenBar';
 
 /* asked of Studio: export jobs, covers, the film's subtitles */
 export * from './lib/export-jobs';
@@ -158,11 +167,15 @@ export { TransitionOnPicture } from './library/OnPicture.tsx';
 export { TextStyleSample } from './library/TextStyleSample.tsx';
 /* a thing of the Library put into a film: made ready for it (its files lent for a try, or taken) */
 export { bring, NotBrought, tuneOf, type Bringing } from './library/hand-bring.ts';
-/* that film held out to the Library beside it, what is tried on the picture, and the person's steps where no editor keeps them */
+/* that film held out to the Library beside it, what is tried on the picture */
 export { useFilmHand, type FilmHandHere, type HandBench } from './library/use-film-hand.ts';
 export { Tried } from './library/Tried.tsx';
+/* one file looked at in the film's place: Cut's source viewer, and Screening's */
+export { partMarked, SourcePreview, viewedFile, type SourceAction, type SourceMarks, type SourcePreviewProps, type SourceShown } from './library/SourcePreview.tsx';
+/* its cover where it is played: the tile that opens the cover design, and the player lent to the design */
+export { CoverTile, type FilmCoverTile } from './library/CoverTile.tsx';
+export { liftedStyle, useFilmCover, type CoverFilm, type CoverLivePlace, type CoverPlayer, type FilmCoverBench } from './library/use-film-cover.ts';
 export { ofTrial } from './lib/film-trying.ts';
-export { filmSteps, type FilmSteps, type StepsHost } from './lib/film-steps.ts';
 export { VersionPreview } from './history/VersionPreview.tsx';
 
 /** film.html as read: its text, its revision, its value (null: it does not read; `problems` say why). */

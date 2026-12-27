@@ -11,7 +11,7 @@ import { partWords } from './library-parts.ts';
 import { dayOf } from './library-shoots.ts';
 import type { OwnFile } from './library-wall';
 
-export type ConditionId = 'video' | 'photo' | 'audio' | 'doc' | 'wide' | 'tall' | 'square' | 'pano' | 'short' | 'mid' | 'long' | 'today' | 'yesterday' | 'week' | 'month' | 'earlier' | 'phone' | 'camera' | 'drone' | 'own' | 'made' | 'free' | 'unused' | 'used' | 'starred' | 'noted';
+export type ConditionId = 'video' | 'photo' | 'audio' | 'doc' | 'wide' | 'tall' | 'square' | 'pano' | 'short' | 'mid' | 'long' | 'today' | 'yesterday' | 'week' | 'month' | 'earlier' | 'phone' | 'camera' | 'drone' | 'own' | 'made' | 'free' | 'unused' | 'used' | 'untagged' | 'starred' | 'noted';
 /** The month or the year it was taken in (`on:2026-10`, `on:2025`). */
 export type TakenIn = `on:${string}`;
 /** Something its picture shows, by what this computer calls it (lib/library-seen). */
@@ -21,7 +21,11 @@ export const TONES = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purpl
 export type Tone = (typeof TONES)[number];
 /** Of that colour, most of it. */
 export type OfColor = `color:${Tone}`;
-export type Condition = ConditionId | TakenIn | Shows | OfColor;
+/** Under that tag of the person's own. */
+export type Tagged = `tag:${string}`;
+/** In that film, by its id. */
+export type InFilm = `film:${string}`;
+export type Condition = ConditionId | TakenIn | Shows | OfColor | Tagged | InFilm;
 /** The first word of each is the one shown, in the order the app's languages come: English, Chinese, Japanese, Korean, Spanish. */
 const WORDS: Readonly<Record<ConditionId, readonly (readonly string[])[]>> = {
   video: [['video', 'videos'], ['视频'], ['動画'], ['동영상', '영상'], ['vídeo', 'vídeos', 'video']],
@@ -49,6 +53,7 @@ const WORDS: Readonly<Record<ConditionId, readonly (readonly string[])[]>> = {
   unused: [['unused'], ['没用过', '没用过的'], ['未使用'], ['안 쓴'], ['sin usar']],
   used: [['used in a film', 'in a film'], ['用过', '用过的'], ['使用済み'], ['이미 쓴'], ['ya usados']],
   starred: [['starred'], ['收藏的'], ['お気に入り'], ['즐겨찾기'], ['favoritos']],
+  untagged: [['untagged'], ['没有标签', '没标签'], ['タグなし'], ['태그 없음'], ['sin etiquetas']],
   noted: [['with a note'], ['记过的', '记过一句的'], ['メモあり'], ['메모한'], ['con nota']],
 };
 const COLORS: Readonly<Record<Tone, readonly string[]>> = {
@@ -68,6 +73,8 @@ const takenIn = (year: number, month?: number): TakenIn => `on:${year}${month ? 
 export function conditionWord(id: Condition, lang: string, seen?: (thing: string) => string | undefined): string {
   if (id.startsWith('sees:')) return seen?.(id.slice(5)) ?? id.slice(5).replaceAll('_', ' ');
   if (id.startsWith('color:')) return COLORS[id.slice(6) as Tone][place(lang)]!;
+  if (id.startsWith('tag:')) return id.slice(4);
+  if (id.startsWith('film:')) return '';
   if (!id.startsWith('on:')) return WORDS[id as ConditionId][place(lang)]![0]!;
   const [year, month] = id.slice(3).split('-').map(Number) as [number, number?];
   if (lang === 'ko') return `${year}년${month ? ` ${month}월` : ''}`;
@@ -77,13 +84,13 @@ export function conditionWord(id: Condition, lang: string, seen?: (thing: string
 }
 const GROUPS = {
   kind: ['video', 'photo', 'audio', 'doc'], shape: ['wide', 'tall', 'square', 'pano'], length: ['short', 'mid', 'long'],
-  day: ['today', 'yesterday', 'week', 'month', 'earlier'], by: ['phone', 'camera', 'drone', 'own', 'made', 'free'], use: ['unused', 'used'], star: ['starred'], note: ['noted'],
+  day: ['today', 'yesterday', 'week', 'month', 'earlier'], by: ['phone', 'camera', 'drone', 'own', 'made', 'free'], use: ['unused', 'used'], star: ['starred'], note: ['noted'], tag: ['untagged'],
 } as const satisfies Record<string, readonly ConditionId[]>;
-export type Group = keyof typeof GROUPS | 'sees' | 'color';
+export type Group = keyof typeof GROUPS | 'sees' | 'color' | 'film';
 const GROUP_OF = new Map<string, Group>((Object.keys(GROUPS) as (keyof typeof GROUPS)[]).flatMap((group) => GROUPS[group].map((id): [string, Group] => [id, group])));
-export const groupOf = (id: Condition): Group => GROUP_OF.get(id) ?? (id.startsWith('on:') ? 'day' : id.startsWith('color:') ? 'color' : 'sees');
+export const groupOf = (id: Condition): Group => GROUP_OF.get(id) ?? (id.startsWith('on:') ? 'day' : id.startsWith('color:') ? 'color' : id.startsWith('tag:') ? 'tag' : id.startsWith('film:') ? 'film' : 'sees');
 /** Whether it is one: what was kept may be from another version of the app. */
-export const isCondition = (id: string): id is Condition => GROUP_OF.has(id) || /^on:\d{4}(-(0[1-9]|1[0-2]))?$/.test(id) || /^sees:./.test(id) || (id.startsWith('color:') && TONES.includes(id.slice(6) as Tone));
+export const isCondition = (id: string): id is Condition => GROUP_OF.has(id) || /^on:\d{4}(-(0[1-9]|1[0-2]))?$/.test(id) || /^(sees|tag|film):./.test(id) || (id.startsWith('color:') && TONES.includes(id.slice(6) as Tone));
 
 const spaced = (text: string) => text.toLowerCase().trim().replace(/\s+/g, ' ');
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -147,6 +154,8 @@ function edgesOf(now: number) {
 export function meets(file: OwnFile, id: Condition, { starred, sees, colors, now = Date.now() }: Known): boolean {
   if (id.startsWith('sees:')) return Boolean(sees?.(file.path)?.has(id.slice(5)));
   if (id.startsWith('color:')) return Boolean(colors?.(file.path)?.has(id.slice(6)));
+  if (id.startsWith('tag:')) return Boolean(file.tags?.includes(id.slice(4)));
+  if (id.startsWith('film:')) return Boolean(file.used?.includes(id.slice(5)));
   if (id.startsWith('on:')) return dayOf(file.takenMs).startsWith(`${id.slice(3)}-`);
   switch (id as ConditionId) {
     case 'video': return file.kind === 'video';
@@ -175,6 +184,7 @@ export function meets(file: OwnFile, id: Condition, { starred, sees, colors, now
     case 'used': return Boolean(file.used?.length);
     case 'starred': return starred.has(file.path);
     case 'noted': return Boolean(file.note);
+    case 'untagged': return !file.tags?.length;
   }
 }
 /** The conditions by the group each is of. */
@@ -191,7 +201,7 @@ export function narrowed(files: readonly OwnFile[], conditions: readonly Conditi
 }
 
 const fold = (text: string) => text.toLowerCase().normalize('NFKC');
-const wordsOfFile = (file: OwnFile) => fold(`${file.name} ${file.dir} ${file.note ?? ''} ${file.by ?? ''}`);
+const wordsOfFile = (file: OwnFile) => fold(`${file.name} ${file.dir} ${file.note ?? ''} ${(file.tags ?? []).join(' ')} ${file.by ?? ''}`);
 /** One's files that answer: all of the conditions, and every word somewhere in what is known of them; those named so first. */
 export function findFiles(files: readonly OwnFile[], asked: Asked, known: Known): OwnFile[] {
   const words = asked.words.map(fold);
@@ -246,7 +256,7 @@ export function whyFound(files: readonly OwnFile[], words: readonly string[]): A
     /* the first folder on the way down to it that, with its name, has all the words */
     const steps = file.dir ? file.dir.split('/') : [];
     const at = steps.findIndex((_, i) => has(`${name} ${fold(steps.slice(0, i + 1).join(' '))}`));
-    if (at < 0) { (has(fold(`${file.name} ${file.dir} ${file.note ?? ''}`)) ? out.noted : out.taken).push(file); continue; }
+    if (at < 0) { (has(fold(`${file.name} ${file.dir} ${file.note ?? ''} ${(file.tags ?? []).join(' ')}`)) ? out.noted : out.taken).push(file); continue; }
     const dir = steps.slice(0, at + 1).join('/');
     let folder = folders.get(dir);
     if (!folder) { folder = { dir, name: steps[at]!, files: [] }; folders.set(dir, folder); out.folders.push(folder); }

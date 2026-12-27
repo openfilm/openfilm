@@ -141,10 +141,10 @@ export function createChatDrafts(directory, {
       if (!project) return { last: null, drafts: [], failed: true };
       return { last: last(project), drafts: [...project.rows.values()].map((row) => JSON.parse(row)) };
     },
-    // Rendering the sidebar should neither expose unsent contents nor evict active editors.
-    list(projectId) {
+    // The conversation last being written in. Asking for it neither exposes unsent contents nor evicts active editors.
+    current(projectId) {
       const project = get(projectId, false);
-      return project ? { last: last(project), ids: [...project.rows.keys()] } : { last: null, ids: [] };
+      return project && last(project);
     },
     write(projectId, id, data) {
       if (!validId(id) || (data !== null && typeof data?.text !== 'string')) return false;

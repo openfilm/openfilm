@@ -1,0 +1,5 @@
+/* a voice's face in the card of tools (ToolMenu): pressed, it is heard */
+.face { position: relative; display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; }
+.face > svg { position: absolute; z-index: 1; width: 11px; height: 11px; opacity: 0; }
+.face::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: rgb(10 12 14 / .42); opacity: 0; }
+[role='option']:hover > .face:not(:disabled) > svg, [role='option']:hover > .face:not(:disabled)::after, .face[data-on] > svg, .face[data-on]::after { opacity: 1; }

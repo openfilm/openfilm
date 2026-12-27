@@ -1,0 +1,292 @@
+/**
+ * The home is each person's own: what stands behind it, what its surfaces are made of, its colours, sizes and words, set
+ * on a card that floats over the page and moves nothing on it. Until something is set it looks as it comes.
+ */
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { chromium } from 'playwright-core';
+import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+
+const run = promisify(execFile), KEPT = 'openfilm.chat-home';
+let scratch, studio, browser;
+const saved = new Map();
+before(async () => {
+  scratch = await mkdtemp(join(tmpdir(), 'of-home-look-'));
+  for (const name of ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'].map((of) => `OPENFILM_${of}`)) { saved.set(name, process.env[name]); process.env[name] = join(scratch, name.toLowerCase()); }
+  studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
+  browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+});
+after(async () => {
+  await browser?.close();
+  await studio?.close?.();
+  for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+/** `kept`: what an earlier version of the app wrote of the home. */
+async function home(t, { kept, day = '2026-11-12', theme = 'light' } = {}) {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
+  t.after(() => page.close());
+  await page.clock.setSystemTime(new Date(`${day}T12:00:00`));
+  page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(([name, kept, theme]) => {
+    if (window.top !== window) return;
+    if (!localStorage.getItem('openfilm.theme')) localStorage.setItem('openfilm.theme', theme);
+    if (kept && !localStorage.getItem(name)) localStorage.setItem(name, kept);
+    window.openfilmHost = {
+      version: 1,
+      /* the app's own composer, as far as its place and its surface go */
+      composer: (given) => [{ $$typeof: Symbol.for('react.transitional.element'), type: 'div', key: 'composer', ref: null, props: { 'data-home-composer': '', children: { $$typeof: Symbol.for('react.transitional.element'), type: 'div', key: null, ref: null, props: { 'data-home-input': '', style: { minHeight: 160, boxSizing: 'content-box' } } } } }, given.children ?? null, given.assets ?? null, given.tools ?? null, given.actions ?? null],
+      conversations: { get: () => null, subscribe: () => () => {}, list: async () => ({ current: null, sessions: [] }), open: async () => {}, setTitleSlot: () => {}, setManagerSlot: () => {} },
+      tabs: { list: async () => ({ self: null, tabs: [] }), onChange: () => () => {}, onPick: () => () => {}, report: () => {}, open: () => {}, openRequest: () => {}, show: () => {}, close: () => {}, move: () => {} },
+    };
+  }, [KEPT, kept ? JSON.stringify(kept) : null, theme]);
+  await page.route('**/api/library', (route) => route.fulfill({ json: { items: [], groups: {} } }));
+  await page.route('**/api/activities', (route) => route.fulfill({ json: { activities: [] } }));
+  await page.route('**/api/home-cards', (route) => route.fulfill({ json: { tools: null, models: null } }));
+  await page.goto(`${studio.origin}/?key=${studio.key}`);
+  await page.locator('[data-chat-home-page]').waitFor();
+  const part = (id) => page.locator(`[data-part="${id}"]`).click();
+  return {
+    page, errors, part,
+    open: async (id) => { await page.locator('[data-home-customize]').click(); await part(id); },
+    look: async () => (await page.evaluate((name) => JSON.parse(localStorage.getItem(name) ?? '{}'), KEPT)).look,
+    slide: (id, to) => page.locator(`[data-slide="${id}"]`).fill(String(to)),
+  };
+}
+const css = (locator, name, pseudo) => locator.evaluate((el, [name, pseudo]) => getComputedStyle(el, pseudo).getPropertyValue(name), [name, pseudo]);
+
+test('until something is set the home is as it comes, whatever the earlier one had been made into; only what was put away stays away', async (t) => {
+  const { page, errors } = await home(t, { kept: { as: 3, things: [], look: { wall: 'fuji', frost: 0, top: 'clock', wide: 130, icon: 72 }, hides: ['models', 'scene'] } });
+  const composer = page.locator('[data-home-composer]');
+  assert.equal(await page.locator('[data-home-wall], [data-home-clock], [data-film-train]').count(), 0);
+  assert.equal(await css(composer, 'border-top-left-radius'), '24px');
+  assert.doesNotMatch(await css(composer, 'backdrop-filter', '::before'), /blur/);
+  assert.equal(await page.locator('[data-home-words]').innerText(), 'What do you want to make today?');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.homeUnder), undefined);
+  await page.locator('[data-tool-row="tools"]').waitFor();
+  assert.equal(await page.locator('[data-tool-row="models"]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('the card floats over the page and moves nothing on it; each change is taken back by itself, or all of them at once', async (t) => {
+  const { page, errors, part, look } = await home(t);
+  const composer = page.locator('[data-chat-home-composer]'), before = await composer.boundingBox(), card = page.locator('[data-home-look]');
+  await page.locator('[data-home-customize]').click();
+  /* what stands behind the page comes first */
+  assert.deepEqual(await page.locator('[data-part]').evaluateAll((all) => all.map((one) => [one.dataset.part, one.ariaSelected])), [['wall', 'true'], ['field', 'false'], ['words', 'false'], ['shows', 'false']]);
+  assert.deepEqual(await composer.boundingBox(), before);
+  assert.equal(await page.locator('[data-wall="default"]').getAttribute('aria-checked'), 'true');
+  assert.equal(await page.locator('[data-home-undo]').isDisabled(), true);
+  await page.locator('[data-wall="mcdonald"]').click();
+  await page.locator('[data-home-wall="mcdonald"]').waitFor();
+  assert.equal((await look()).wall, 'mcdonald');
+  await part('field');
+  await page.locator('[data-slide="round"]').fill('10');
+  assert.equal(await css(page.locator('[data-home-composer]'), 'border-top-left-radius'), '10px');
+  await page.locator('[data-home-undo]').click();
+  assert.equal(await css(page.locator('[data-home-composer]'), 'border-top-left-radius'), '24px');
+  assert.equal(await page.locator('[data-home-wall="mcdonald"]').count(), 1);
+  await page.locator('[data-home-reset]').click();
+  await page.locator('[data-home-wall]').waitFor({ state: 'detached' });
+  /* a press anywhere else puts the card away */
+  await page.mouse.click(700, 60);
+  await card.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});
+
+test('a landscape stands behind the page behind frosted glass, as frosted as one likes, and the sidebar is glass over it unless told not to be', async (t) => {
+  const { page, errors, open, part, slide } = await home(t);
+  await open('wall');
+  await page.locator('[data-wall="fuji"]').click();
+  const picture = page.locator('[data-home-wall="fuji"] img:not([data-small])');
+  await picture.waitFor();
+  assert.match(await css(picture, 'filter'), /blur\([1-9]/);
+  assert.match(await css(page.locator('[data-home-composer]'), 'backdrop-filter', '::before'), /blur/);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.homeUnder), '');
+  await slide('frost', 0);
+  assert.doesNotMatch(await css(picture, 'filter'), /blur\([1-9]/);
+  await slide('grain', 40);
+  await page.locator('[data-grain]').waitFor();
+  await page.locator('[data-home-look]').getByRole('switch').click();
+  await page.waitForFunction(() => document.documentElement.dataset.homeUnder === undefined);
+  /* what the page's surfaces are made of */
+  await part('field');
+  assert.equal(await page.locator('[data-home-look] [data-glass="glass"]').getAttribute('aria-checked'), 'true');
+  await page.locator('[data-home-look] [data-glass="solid"]').click();
+  assert.doesNotMatch(await css(page.locator('[data-home-composer]'), 'backdrop-filter', '::before'), /blur/);
+  /* gone with the wall */
+  await part('wall');
+  await page.locator('[data-wall="default"]').click();
+  await page.locator('[data-home-wall]').waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});
+
+test('a picture and a film of one’s own go behind the page, are there again next time, and can be thrown away', async (t) => {
+  const { page, errors, open, look } = await home(t);
+  const picture = join(scratch, 'mine.png'), film = join(scratch, 'mine.mp4');
+  await run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x204060:s=640x400', '-frames:v', '1', picture]);
+  await run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=320x200:d=1:r=10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', film]).catch(() => {});
+  await open('wall');
+  const input = page.locator('[data-home-look] input[type="file"]');
+  await input.setInputFiles(picture);
+  await page.locator('[data-home-wall="own"] img').first().waitFor();
+  assert.equal(await page.locator('[data-photo]').count(), 1);
+  /* what cannot be read says so and leaves the page as it is */
+  await input.setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('no picture') });
+  await page.locator('[data-home-look] [role="alert"]').waitFor();
+  assert.equal(await page.locator('[data-photo]').count(), 1);
+  /* dropped on the card */
+  const given = await page.evaluateHandle(async (bytes) => { const data = new DataTransfer(); data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], 'two.png', { type: 'image/png' })); return data; }, (await readFile(picture)).toString('base64'));
+  await page.dispatchEvent('[data-home-look] [role="tabpanel"]', 'drop', { dataTransfer: given });
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo]').length === 2);
+  const { photo } = await look();
+  await page.reload();
+  await page.locator('[data-home-wall="own"] img').first().waitFor();
+  assert.equal((await look()).photo, photo);
+  await open('wall');
+  await page.locator(`[data-photo="${photo}"][aria-checked="true"]`).waitFor();
+  for (const left of [1, 0]) { await page.locator('[data-photo-drop]').first().click(); await page.waitForFunction((left) => document.querySelectorAll('[data-photo]').length === left, left); }
+  await page.locator('[data-home-wall]').waitFor({ state: 'detached' });
+  /* a film plays there, where this browser can read it */
+  if (await page.evaluate(() => document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"') !== '')) {
+    await input.setInputFiles(film);
+    await page.locator('[data-home-film]').waitFor({ state: 'attached' });
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('the words, the clock, the colours and the sizes are one’s own', async (t) => {
+  const { page, errors, open, part, slide } = await home(t);
+  const words = page.locator('[data-home-words]'), composer = page.locator('[data-home-composer]'), wide = page.locator('[data-chat-home-composer]');
+  await open('words');
+  await page.locator('[data-pick="words"]').click();
+  await page.locator('[data-own-words]').fill('Ship the trailer');
+  assert.equal(await words.innerText(), 'Ship the trailer');
+  await page.locator('[data-font="serif"]').click();
+  assert.match(await css(words, 'font-family'), /serif/);
+  const size = parseFloat(await css(words, 'font-size'));
+  await slide('title', 150);
+  assert.ok(Math.abs(parseFloat(await css(words, 'font-size')) / size - 1.5) < .02);
+  await page.locator('[data-pick="clock"]').click();
+  await page.locator('[data-pick="h12"]').click();
+  assert.match(await page.locator('[data-home-clock]').innerText(), /^12:0\d/);
+  await part('field');
+  const before = (await wide.boundingBox()), tall = (await composer.boundingBox()).height;
+  await slide('wide', 70);
+  assert.ok(Math.abs((await wide.boundingBox()).width / before.width - .7) < .02);
+  await slide('tall', 84);
+  assert.ok((await composer.boundingBox()).height > tall + 60);
+  await page.locator('[data-home-look] [role="radiogroup"][aria-label="Accent color"] [role="radio"]').nth(3).click();
+  assert.notEqual(await css(page.locator('[data-chat-home-page]'), '--tint'), '');
+  /* nothing of it is left once it is as it comes */
+  await page.locator('[data-home-reset]').click();
+  await page.locator('[data-home-reset]').waitFor({ state: 'detached' });
+  assert.equal(await words.innerText(), 'What do you want to make today?');
+  assert.equal((await wide.boundingBox()).width, before.width);
+  assert.deepEqual(errors, []);
+});
+
+test('what moves over the page is one’s own too: the season’s, the train, snow, or nothing', async (t) => {
+  const { page, errors, open } = await home(t, { day: '2026-12-25' });
+  const there = async () => [await page.locator('[data-new-year]').count(), await page.locator('[data-film-train]').count(), await page.locator('[data-home-snow]').count()];
+  assert.deepEqual(await there(), [1, 0, 2]);
+  await open('shows');
+  await page.locator('[data-slide="snow"]').waitFor();
+  for (const [scene, stands] of [['train', [0, 1, 0]], ['snow', [0, 0, 2]], ['none', [0, 0, 0]], ['season', [1, 0, 2]]]) {
+    await page.locator(`[data-pick="${scene}"]`).click();
+    await page.waitForFunction(([wants]) => JSON.stringify(['[data-new-year]', '[data-film-train]', '[data-home-snow]'].map((one) => document.querySelectorAll(one).length)) === wants, [JSON.stringify(stands)]);
+  }
+  assert.deepEqual(errors, []);
+});
+
+/* every page of the app is moved the same way: its own scrollbar takes no room, and one lies over it while it moves */
+async function movesUnderABar(page, name) {
+  const at = await page.waitForFunction(() => [...document.querySelectorAll('*')].find((el) => el.offsetHeight > 200 && getComputedStyle(el).getPropertyValue('--page-bar').trim() === '1'));
+  const scroller = at.asElement(), bar = page.locator('[data-scroll-thumb]'), there = page.locator('[data-scroll-thumb][data-shown]'), gone = page.locator('[data-scroll-thumb]:not([data-shown])');
+  assert.equal(await bar.count(), 1, name);
+  await gone.waitFor({ state: 'attached' });
+  /* long enough to scroll, whatever there is to show */
+  const wide = await scroller.evaluate((el) => { const before = el.firstElementChild.getBoundingClientRect().left, long = document.createElement('div'); long.style.cssText = 'flex:none;height:3000px'; long.dataset.long = ''; el.append(long); return { takes: getComputedStyle(el).scrollbarGutter !== 'auto' || (getComputedStyle(el).scrollbarWidth !== 'none' && getComputedStyle(el, '::-webkit-scrollbar').width !== '0px'), moved: el.firstElementChild.getBoundingClientRect().left - before }; });
+  assert.deepEqual(wide, { takes: false, moved: 0 }, name);
+  const whole = await scroller.boundingBox();
+  assert.equal(await css(bar, 'opacity'), '0', name);
+  await scroller.evaluate((el) => { el.scrollTop += 300; });
+  await there.waitFor({ state: 'attached' });
+  const box = await bar.boundingBox();
+  assert.ok(Math.abs(box.x + box.width - whole.x - whole.width) < 1.5 && box.y >= whole.y && box.y + box.height <= whole.y + whole.height + 1, `${name}: ${JSON.stringify([box, whole])}`);
+  await gone.waitFor({ state: 'attached' });
+  await scroller.evaluate((el) => { el.querySelector('[data-long]')?.remove(); });
+}
+
+test('each page of the app has the same scrollbar, over the page and only while it moves', async (t) => {
+  const { page, errors } = await home(t);
+  await page.evaluate(() => localStorage.setItem('openfilm.project-sidebar.docked', '1'));
+  await page.reload();
+  await page.locator('[data-chat-home-page]').waitFor();
+  await movesUnderABar(page, 'home');
+  await page.locator('[data-home-inspiration] [data-inspiration-open="all"], [data-home-inspiration] button', { hasText: /^More$/ }).first().click();
+  await page.locator('[data-side-page-host="community"]').waitFor();
+  await movesUnderABar(page, 'community');
+  for (const id of ['projects', 'library']) {
+    await page.locator(`[data-project-navigator] [data-navigation-page="${id}"]`).click();
+    await page.locator(`[data-side-page-host="${id}"]`).waitFor();
+    await movesUnderABar(page, id);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('what is picked is ringed whole in the first line of the card as well', async (t) => {
+  const { page, errors, open } = await home(t);
+  await open('wall');
+  for (const id of ['wall', 'field', 'words', 'shows']) {
+    await page.locator(`[data-part="${id}"]`).click();
+    const cut = await page.locator(`[data-part-shown="${id}"]`).evaluate((card) => {
+      /* the part of the card that is seen whole starts where its edge has done fading */
+      const top = card.getBoundingClientRect().top + 7;
+      return [...card.querySelectorAll('[aria-checked="true"]')].filter((one) => { const css = getComputedStyle(one); return css.outlineStyle !== 'none' && one.getBoundingClientRect().top - parseFloat(css.outlineWidth) - parseFloat(css.outlineOffset) < top; }).length;
+    });
+    assert.equal(cut, 0, id);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('the scrollbar lies over the page and takes no room: there while the page moves, gone a moment after, and it can be dragged', async (t) => {
+  const { page, errors } = await home(t);
+  const scroller = page.locator('[data-chat-home] [data-scroller]'), bar = page.locator('[data-scroll-thumb]'), thumb = bar.locator(':scope > div');
+  await page.locator('[data-home-inspiration]').waitFor();
+  /* long enough to scroll, whatever there is to show */
+  await page.locator('[data-chat-home-page]').evaluate((el) => { el.style.paddingBottom = '2000px'; });
+  assert.deepEqual([await css(scroller, 'scrollbar-width'), await css(scroller, 'scrollbar-gutter')], ['none', 'auto']);
+  const shown = () => bar.evaluate((el) => el.hasAttribute('data-shown')), middle = async () => { const box = await page.locator('[data-chat-home-composer]').boundingBox(); return box.x + box.width / 2; };
+  const whole = await scroller.boundingBox(), before = await middle();
+  assert.ok(Math.abs(before - (whole.x + whole.width / 2)) < 1, 'the page is in the middle of its place');
+  assert.equal(await shown(), false);
+  assert.equal(await css(bar, 'opacity'), '0');
+  await page.mouse.move(whole.x + 60, 500);
+  await page.mouse.wheel(0, 400);
+  await page.locator('[data-scroll-thumb][data-shown]').waitFor();
+  assert.equal(await middle(), before);
+  await page.locator('[data-scroll-thumb]:not([data-shown])').waitFor({ state: 'attached' });
+  /* by hand: it stays for as long as it is held */
+  await page.mouse.wheel(0, 40);
+  await page.locator('[data-scroll-thumb][data-shown]').waitFor();
+  const at = await thumb.boundingBox(), from = await scroller.evaluate((el) => el.scrollTop);
+  await page.mouse.move(at.x + at.width - 5, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width - 5, at.y + at.height / 2 + 120, { steps: 4 });
+  assert.ok(await scroller.evaluate((el) => el.scrollTop) > from + 200);
+  await page.waitForTimeout(1300);
+  assert.equal(await shown(), true);
+  await page.mouse.up();
+  await page.mouse.move(whole.x + 60, 500);
+  await page.locator('[data-scroll-thumb]:not([data-shown])').waitFor({ state: 'attached' });
+  assert.deepEqual(errors, []);
+});

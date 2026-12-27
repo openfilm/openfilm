@@ -53,9 +53,11 @@ export interface Plugin {
    * `fixedLayout`, no layout presets or editing; `history`, the top bar has the project's Version history while it is shown
    */
   start?: boolean; view?: string; kept?: boolean; web?: boolean; fixedLayout?: boolean; history?: boolean;
-  /** its workbench is what Chat shows of a project (lib/app-mode), in no list of Studio's editors and with no switch; on while the libraries it builds on are */
+  /** the home offers a project started on its workbench, beside starting with words (its manifest's `home`); it opens in Studio */
+  home?: boolean;
+  /** its workbench is what Chat shows of a project (lib/app-mode), whether Studio offers it among its editors or not (`on`) */
   chat?: boolean;
-  /** the ids it had before (its manifest's `formerly`): one kept somewhere (the person's order, a film's parts) is read as its own */
+  /** the ids it had before (its manifest's `formerly`), the uid of one from the Community whose place it took too: one kept somewhere (the person's order, the tabs, a film's parts) is read as its own */
   formerly?: readonly string[];
   /** The workbenches it adds to (its manifest's `extends`): its module is loaded while it is on and one of them is in the page. */
   extends?: readonly string[];
@@ -212,8 +214,12 @@ export async function setPluginOn(id: string, on: boolean): Promise<void> {
   take(body.plugins, body.order);
 }
 
-/** Whether a plugin is got: one OpenFilm comes with always is (an answer from an older Studio: on or not). */
-export const isInstalled = (p: Plugin): boolean => p.installed ?? (p.on || Boolean(p.builtIn));
+/**
+ * Whether a plugin is the person's: had or not, and no third way between. One of OpenFilm's own is while it is on (one
+ * taken out, those it comes with too, is in the store again, there at once when it is installed); one someone made,
+ * while its skill is here.
+ */
+export const isInstalled = (p: Plugin): boolean => (p.skill ? p.installed ?? p.on : p.on);
 
 /** Remove a plugin the person got (one OpenFilm comes with is only turned off). Rejects with what Studio said. */
 export async function removePlugin(id: string): Promise<void> {
@@ -248,6 +254,9 @@ export async function setWorkbenchOrder(ids: readonly string[]): Promise<boolean
   take(readPlugins(), body.order);
   return true;
 }
+
+/** The workbench a kept name stands for now: one whose plugin had that id before (`formerly`) is that plugin's. */
+export const workbenchNow = (name: string): string => readPlugins().find((p) => p.workbench && p.formerly?.includes(name))?.workbench ?? name;
 
 export function useWorkbenchOrder(): readonly string[] {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, readWorkbenchOrder, () => EMPTY);
@@ -290,22 +299,32 @@ let listedOf: { from: readonly Plugin[]; inApp: boolean; list: readonly Plugin[]
 const listed = (all: readonly Plugin[]): readonly Plugin[] => {
   const inApp = Boolean(studioHost);
   if (listedOf?.from !== all || listedOf.inApp !== inApp) {
-    listedOf = { from: all, inApp, list: all.filter((p) => !p.library && !p.chat && pluginHere(p)) };
+    listedOf = { from: all, inApp, list: all.filter((p) => !p.library && pluginHere(p)) };
   }
   return listedOf.list;
 };
 
-/**
- * The plugins the person turns and sees (no library: those are what the others build on, src/plugins.mjs `library`;
- * nor the one Chat shows a project with, useChatWorkbench).
- */
+/** The plugins the person turns and sees (no library: those are what the others build on, src/plugins.mjs `library`). */
 export function usePlugins(): readonly Plugin[] {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => listed(readPlugins()), () => DEFAULT);
 }
 
-const chatWorkbench = (): Plugin | null => readPlugins().find((p) => p.chat && p.on && p.workbench) ?? null;
+/* the same object until the plugins change (a store is read by its value) */
+let chatOf: { from: readonly Plugin[]; plugin: Plugin | null } | null = null;
+const chatWorkbench = (): Plugin | null => {
+  const from = readPlugins();
+  if (chatOf?.from !== from) {
+    const own = from.find((p) => p.chat && p.workbench);
+    const there = own?.requires?.every((id) => from.every((p) => p.id !== id || !p.library || p.on)) ?? true;
+    chatOf = { from, plugin: own && there ? (own.on ? own : { ...own, on: true }) : null };
+  }
+  return chatOf.plugin;
+};
 
-/** The plugin whose workbench Chat shows of a project (lib/app-mode); null while what it builds on is off: there is no Chat then. */
+/**
+ * The plugin whose workbench Chat shows of a project (lib/app-mode), on whatever its switch says: that is whether Studio
+ * offers it too. Null while what it builds on is off: there is no Chat then.
+ */
 export function useChatWorkbench(): Plugin | null {
   return useSyncExternalStore(onPlugins, chatWorkbench, () => null);
 }

@@ -5,74 +5,124 @@
  * opens what it can be; a press on a color copies it.
  */
 import * as React from 'react';
-import { Mic, MoreHorizontal, Music, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react';
-import { BRAND_LASTS, brandInks, contrast, familyOf, wayOf } from '../../../../../src/brand-pages.mjs';
+import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
+import { brandInks, contrast, familyOf } from '../../../../../src/brand-pages.mjs';
 import { useLanguage, useT } from '@/i18n';
 import { fontBy, fontName, useInstalledFonts } from '@/lib/installed-fonts';
-import { brandActions, useBrands, type Brand, type BrandPart, type Letters } from '@/lib/library-brands';
-import { say, sayError } from '@/lib/library-undo';
-import { voiceLook } from '@/lib/library-voices';
+import { useBrands, type Brand, type BrandPart, type Letters } from '@/lib/library-brands';
+import { setPicked } from '@/lib/library-picked';
 import { useLibraryWall } from '@/lib/library-wall';
 import { PLAIN } from '@/lib/plain-picture';
 import { studioHost } from '@/lib/host';
 import { useFileDialog } from '../chat-home/HeldFiles';
 import { ContextMenu } from '../ContextMenu';
-import { SettingsSwitch } from '../settings/ui';
-import { changeBrand, dropBrand, giveBrand, putBrand, putBrandInNew, renameBrand } from './brand-acts';
-import { InksWindow, Mark, MarkWindow, PartWindow } from './BrandEdit';
-import { FirstBrand, PICTURES } from './BrandNew';
-import { FontPick, MusicPick, useBrandSong, weightWords } from './BrandPick';
-import css from './brands.module.css';
+import { changeBrand, dropBrand, giveBrand, renameBrand } from './brand-acts';
+import { BrandCard, Seat } from './BrandCard';
+import { InksWindow, MarkWindow, PartWindow } from './BrandEdit';
+import { BrandInfo } from './BrandInfo';
+import { PICTURES } from './BrandNew';
+import { FontPick, weightWords } from './BrandPick';
 import { BrandFilm, BrandStage } from './BrandStage';
-import { Cover } from './Cover';
-import { useDesk } from './desk';
-import { PutInto } from './Dock';
+import { queryCell, useDesk } from './desk';
 import { stillOf } from './FileCell';
-import { Frame } from './Frame';
-import { hear, stopHearing, usePlaying } from './listen';
+import { Frame, Section } from './Frame';
+import { newBrand } from './new-brand';
 import { photosOf } from './own-photos';
 import page from './page.module.css';
-import roles from './roles.module.css';
 import { useSeenOn } from './seen-on';
-import { useRoleVoice, VoicePick } from './VoicePick';
-import { bareName, type Thing } from './things';
+import { useSaid } from './subject-acts';
+import { copyColour } from './subject-colours';
+import { useNotTwice, useReadyBrand, useReadyBrands } from './subject-ready';
+import { kindWord } from '@/i18n/subject-pages';
+import { useSubjectView } from './subject-view';
+import { useColumn } from './column-here';
+import { useSubjectChips } from './subject-chips';
+import { showSide, useSide, useSides } from './subject-list';
+import { Beginning, CardOrder, CardSize } from './Subjects';
+import sheet from './subjects.module.css';
+import { brandThing, type Thing } from './things';
 import { fillIn } from './words';
 
 const NONE: readonly Thing[] = [];
 /* the one looked at last, for as long as the window is open */
 let last = '';
-/** The brand shown at a place among them: the one it names, else the one looked at last. */
-export const brandAt = (list: readonly Brand[], at: string): Brand | undefined => list.find(({ id }) => id === at) ?? list.find(({ id }) => id === last) ?? list[0];
 
 export function BrandsPage({ at }: { at: string }) {
   const t = useT();
-  const desk = useDesk();
   const brands = useBrands();
+  const query = queryCell.use().trim().toLocaleLowerCase();
   const title = t('libraryKinds.brand');
-  const say = t('libraryKinds.brandSay');
-  if (!brands) return <Frame at="brand:" title={title} say={say} order={NONE}>{null}</Frame>;
-  const { list, worn } = brands;
-  const brand = brandAt(list, at);
-  if (!brand) return <Frame at="brand:" title={title} say={say} order={NONE}><FirstBrand /></Frame>;
-  last = brand.id;
+  if (!brands) return <Frame at="brand:" title={title} order={NONE}>{null}</Frame>;
+  return <Desk list={brands.list} at={at} query={query} title={title} />;
+}
+
+/** One's own as cards, and on the other side the Community's (Subjects), beside a film on one page; one of them opened. */
+function Desk({ list, at, query, title }: { list: readonly Brand[]; at: string; query: string; title: string }) {
+  const t = useT();
+  const lang = useLanguage();
+  const { words } = useSaid();
+  const desk = useDesk();
+  const { size, order } = useSubjectView();
+  const column = useColumn();
+  const sides = useSides('brand');
+  const kinds = useSubjectChips();
+  const side = useSide('brand', list.length);
+  const picker = useFileDialog(([logo]) => { if (logo) newBrand({ logo }); });
+  const madeUp = useReadyBrands();
+  const wide = Boolean(desk.tools);
+  const whole = Boolean(query) || !wide;
+  const own = whole || side === 'mine', ready = whole || side === '';
+  const sorted = React.useCallback((all: readonly Brand[]) => { const of = all.filter((brand) => `${brand.name} ${brand.line ?? ''}`.toLocaleLowerCase().includes(query)); return order === 'name' ? of.sort((a, b) => a.name.localeCompare(b.name, lang, { numeric: true })) : of.sort((a, b) => b.created - a.created); }, [query, order, lang]);
+  const mine = React.useMemo(() => (own ? sorted(list) : []), [own, sorted, list]);
+  const once = useNotTwice(list, side);
+  const some = !whole && own && !list.length;
+  const others = React.useMemo(() => (ready || some ? sorted(madeUp).filter((one) => !whole || once(one)) : []), [whole, ready, some, sorted, madeUp, once]);
+  const things = React.useMemo(() => [...mine, ...others].map(brandThing), [mine, others]);
+  const given = useReadyBrand(at);
+  const brand = query ? undefined : given ?? list.find(({ id }) => id === at);
+  /* back from it one is on the side it is of */
+  const sideOfIt = brand && (brand.ready ? '' : 'mine');
+  React.useEffect(() => { if (sideOfIt !== undefined) showSide('brand', sideOfIt); }, [sideOfIt]);
+  if (brand) {
+    if (!brand.ready) last = brand.id;
+    const among = brand.ready ? sorted(madeUp) : sorted(list);
+    const place = among.findIndex(({ id }) => id === brand.id);
+    const step = (by: number, label: string, icon: React.ReactNode) => { const next = among[place + by]; return <button type="button" className={page.icon} aria-label={label} title={label} disabled={!next} onClick={() => next && desk.go({ kind: 'brand', at: next.id })}>{icon}</button>; };
+    const named = column.open;
+    const back = () => { desk.back(); const thing = brandThing(brand); setPicked({ anchor: thing.key, list: [thing] }); };
+    return (
+      <Frame at={`brand:${brand.id}`} title={brand.name} back={{ label: t('libraryPage.back'), ...(named ? { listed: true } : { words: title }), onBack: back }} order={NONE}
+        tools={named ? undefined : !wide ? brand.ready ? undefined : <Tools brand={brand} /> : <><span style={{ flex: 1 }} />{step(-1, words('before'), <ArrowUp size={16} strokeWidth={1.7} />)}{step(1, words('after'), <ArrowDown size={16} strokeWidth={1.7} />)}</>}>
+        <BrandSheet key={brand.id} brand={brand} />
+        {/* beside a film there is no column of its own for what is known of it */}
+        {wide ? null : <div className={sheet.under}><BrandInfo brand={brand} opened /></div>}
+      </Frame>
+    );
+  }
+  const grid = (of: readonly Brand[]) => <div className={sheet.grid} data-of="brand" style={{ '--size': wide ? size : 0.62 } as React.CSSProperties}>{of.map((one) => <BrandCard key={one.id} thing={brandThing(one)} />)}</div>;
   return (
-    <Frame at={`brand:${brand.id}`} title={title} say={say} order={NONE} lone chips={list.map(({ id, name }) => ({ id, label: name }))} chip={brand.id} onChip={(id) => desk.go({ kind: 'brand', at: id })}
-      tools={<Tools brand={brand} worn={worn === brand.id} />}>
-      <Board key={brand.id} brand={brand} />
+    <Frame at={`brand::${side}`} title={title} order={things} {...(wide ? { listed: true, chips: query ? undefined : sides, chip: side, onChip: (id: string) => showSide('brand', id === 'mine' ? 'mine' : ''), tools: <><CardSize /><CardOrder /></> } : { chips: kinds.chips, chip: 'brand', onChip: kinds.onChip })}>
+      {query && !things.length ? <p className={sheet.none}>{words('none', { q: query })}</p> : <div data-role-kind="brand">
+        {!list.length && !query ? <Beginning art="brand" title={kindWord(lang, 'empty', 'brand')} says={words('say_brand')}>
+          <button type="button" className={`${page.button} ${page.full}`} data-library-brand-add="" onClick={() => newBrand()}>{kindWord(lang, 'create', 'brand')}</button>
+          <button type="button" className={`${page.button} ${page.soft}`} data-library-brand-logo="" onClick={() => picker.open({ accept: PICTURES, many: false })}>{t('libraryPage.brandFromMark')}</button>
+          {picker.input}
+        </Beginning> : null}
+        {whole && mine.length && others.length ? <Section name={t('homeTools.mine')} /> : null}
+        {mine.length ? grid(mine) : null}
+        {others.length ? <>{whole || own ? <div data-library-community=""><Section name={words('standing')} /></div> : null}{grid(others)}</> : null}
+      </div>}
     </Frame>
   );
 }
 
-/** New films wear it or not; into the film in hand (Studio), or a film made with it (Chat); its name, and away with it. */
-function Tools({ brand, worn }: { brand: Brand; worn: boolean }) {
+/** Beside a film: its name, and away with it; what one does with it there is in the bar at its foot. */
+function Tools({ brand }: { brand: Brand }) {
   const t = useT();
   const desk = useDesk();
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
   return <>
-    {/* beside a film what one does with it is in the bar at its foot */}
-    {desk.place === 'film' ? null : <span className={page.auto}><span>{t('libraryPage.brandAuto')}</span><SettingsSwitch label={t('libraryPage.brandAuto')} checked={worn} onChange={(on) => void brandActions.wear(on ? brand.id : null).catch(() => sayError(t('libraryPage.failed')))} /></span>}
-    {desk.place === 'film' ? null : <PutInto quiet words={(film) => (film ? fillIn(t('libraryPage.putIn'), { film }) : t('libraryPage.putNew'))} onPut={(film) => putBrand(desk, brand, film)} onNew={() => putBrandInNew(desk, brand)} />}
     <button ref={trigger} type="button" className={page.icon} aria-label={t('libraryKinds.more')} title={t('libraryKinds.more')} aria-haspopup="menu" aria-expanded={Boolean(at)} data-library-brand-more=""
       onClick={() => { const box = trigger.current!.getBoundingClientRect(); setAt(at ? null : { x: box.right, y: box.bottom + 6 }); }}><MoreHorizontal size={16} strokeWidth={1.8} /></button>
     {at ? <ContextMenu x={at.x} y={at.y} align="end" trigger={trigger} onClose={() => setAt(null)} items={[
@@ -83,7 +133,7 @@ function Tools({ brand, worn }: { brand: Brand; worn: boolean }) {
   </>;
 }
 
-type Open = BrandPart | 'mark' | 'inks' | 'title' | 'text' | 'voice' | 'music';
+type Open = BrandPart | 'mark' | 'inks' | 'title' | 'text';
 /** The pictures its parts are shown over: one's own, each another; with none, the film's own picture. */
 function useGrounds(): (i: number) => string {
   const { files } = useLibraryWall();
@@ -92,75 +142,65 @@ function useGrounds(): (i: number) => string {
   return (i) => (own.length ? own[i % own.length]! : seen ?? PLAIN);
 }
 
-function Board({ brand }: { brand: Brand }) {
+/** All there is of it on one sheet: the logo on what it is well seen on, on white and on black; its colors; its letters; and how each part of a film looks in it. */
+function BrandSheet({ brand }: { brand: Brand }) {
   const t = useT();
-  const [open, setOpen] = React.useState<Open | null>(null);
+  const { words } = useSaid();
+  const [open, setAt] = React.useState<Open | null>(null);
+  /* one that is ready-made is only looked at */
+  const fixed = Boolean(brand.ready);
+  const setOpen = (next: Open | null) => { if (!fixed) setAt(next); };
   const ground = useGrounds();
   const close = () => setOpen(null);
   const change = (next: Parameters<typeof changeBrand>[1]) => void changeBrand(brand, next);
   const parts: readonly [BrandPart, string][] = [['opening', ground(0)], ['ending', ground(1)], ['corner', ground(2)], ['captions', ground(3)], ['strap', ground(4)]];
   const part = parts.find(([one]) => one === open);
   return (
-    <div className={css.board} data-library-brand={brand.id}>
-      <Logo brand={brand} onOpen={() => setOpen('mark')} />
-      <Inks brand={brand} onEdit={() => setOpen('inks')} />
-      <LettersTile brand={brand} onOpen={setOpen} />
-      {parts.map(([one, on]) => <Part key={one} brand={brand} part={one} on={on} onOpen={() => setOpen(one)} />)}
-      <Sound brand={brand} onOpen={setOpen} />
+    <div className={sheet.sheet} data-of="brand" data-library-brand={brand.id} data-ready={fixed || undefined}>
+      <Marks brand={brand} onOpen={() => setOpen('mark')} />
+      <section data-brand-tile="inks"><h5 className={sheet.tooled}>{words('colours')}{brand.inks.length && !fixed ? <button type="button" data-library-brand-inks-edit="" onClick={() => setOpen('inks')}>{t('libraryPage.brandEdit')}</button> : null}</h5>
+        {brand.inks.length ? <div className={sheet.inks} data-tall="">{brand.inks.map(({ hex, name }) => (
+          <button key={hex} type="button" title={words('copyIt', { hex: hex.toUpperCase() })} data-dark={contrast('#ffffff', hex) >= 3.4 || undefined} style={{ background: hex }} onClick={() => void copyColour(hex)}>{name ? <b>{name}</b> : null}<span>{hex.toUpperCase()}</span></button>
+        ))}</div> : <button type="button" className={sheet.gap} data-small="" onClick={() => setOpen('inks')}><Plus size={18} strokeWidth={1.6} aria-label={t('libraryPage.brandInksAdd')} /></button>}
+      </section>
+      <section data-brand-tile="letters"><h5>{words('letters')}</h5><div className={sheet.type}>
+        <button type="button" data-brand-letters="title" onClick={() => setOpen('title')}><span style={{ fontFamily: familyOf(brand.title), fontWeight: brand.title?.weight ?? 700, fontSize: 34 }}>{brand.name}</span><small><Named label={t('libraryPage.brandTitle')} letters={brand.title} /></small></button>
+        <button type="button" data-brand-letters="text" onClick={() => setOpen('text')}><span style={{ fontFamily: familyOf(brand.text), fontWeight: brand.text?.weight ?? 400, fontSize: 19 }}>{textOf(brand, t)}</span><small><Named label={t('libraryPage.brandText')} letters={brand.text} /></small></button>
+      </div></section>
+      <section><h5>{words('inFilms')}</h5><div className={sheet.uses}>{parts.map(([one, on]) => <Part key={one} brand={brand} part={one} on={on} onOpen={() => setOpen(one)} />)}</div></section>
       {part ? <PartWindow brand={brand} part={part[0]} on={part[1]} onClose={close} /> : null}
       {open === 'mark' && brand.mark ? <MarkWindow brand={brand} onClose={close} /> : null}
       {open === 'inks' ? <InksWindow brand={brand} onClose={close} /> : null}
       {open === 'title' ? <FontPick title={t('libraryPage.brandTitlePick')} sample={brand.name} now={brand.title} usual={700} onClose={close} onChoose={(title) => change({ title })} /> : null}
       {open === 'text' ? <FontPick title={t('libraryPage.brandTextPick')} sample={textOf(brand, t)} now={brand.text} usual={400} onClose={close} onChoose={(text) => change({ text })} /> : null}
-      {open === 'voice' ? <VoicePick name={brand.name} now={brand.voice} onClose={close} onChoose={(voice) => change({ voice })} /> : null}
-      {open === 'music' ? <MusicPick name={brand.name} now={brand.music} onClose={close} onChoose={(music) => change({ music })} /> : null}
+    </div>
+  );
+}
+
+/** Its logo, three times: on the ground it goes best on, on white, and on its own darkest. Without one its name stands for it, and is pressed to give it one. */
+function Marks({ brand, onOpen }: { brand: Brand; onOpen: () => void }) {
+  const t = useT();
+  const { words } = useSaid();
+  const picker = useFileDialog(([file]) => { if (file) void giveBrand(brand, 'mark', studioHost?.folders?.pathOf(file) ?? ''); });
+  const inks = brandInks(brand);
+  /* its own darkest, or black where that is what the first one stands on */
+  const dark = brand.inks.map(({ hex }) => hex).find((hex) => hex !== inks.seat && contrast('#ffffff', hex) >= 9) ?? '#111113';
+  const press = () => (brand.ready ? undefined : brand.mark ? onOpen() : picker.open({ accept: PICTURES, many: false }));
+  const says = brand.mark ? words('mark') : t('libraryPage.brandMarkAdd');
+  return (
+    <div className={sheet.marks} data-brand-tile="mark">
+      <button type="button" aria-label={says} title={brand.mark || brand.ready ? undefined : says} onClick={press}><Seat brand={brand} high={56} name={46} /></button>
+      <div>
+        <button type="button" tabIndex={-1} data-edge="" aria-hidden="true" onClick={press}><Seat brand={brand} high={56} ground="#ffffff" /></button>
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={press}><Seat brand={brand} high={56} ground={dark} /></button>
+      </div>
+      {picker.input}
     </div>
   );
 }
 /** What its text font is shown in: its own line, else what captions are tried in. */
 const textOf = (brand: Brand, t: (key: string) => string): string => brand.line?.split('\n')[0] || t('libraryPage.captionSample');
 
-function Tile({ wide, name, small, tool, children, ...data }: { wide: 2 | 4 | 6; name: string; small?: string; tool?: React.ReactNode; children: React.ReactNode } & { [data: `data-${string}`]: string }) {
-  return <div className={css.tile} data-wide={wide} {...data}>{children}<p>{name}{small ? <small>{small}</small> : null}{tool}</p></div>;
-}
-
-function Logo({ brand, onOpen }: { brand: Brand; onOpen: () => void }) {
-  const t = useT();
-  const picker = useFileDialog(([file]) => { if (file) void giveBrand(brand, 'mark', studioHost?.folders?.pathOf(file) ?? ''); });
-  return (
-    <Tile wide={2} name={t('libraryPage.brandMark')} data-brand-tile="mark">
-      {brand.mark ? <button type="button" className={`${css.face} ${css.logo}`} style={{ background: brandInks(brand).seat }} aria-label={t('libraryPage.brandMark')} onClick={onOpen}><Mark brand={brand} /></button>
-        : <button type="button" className={`${css.face} ${css.empty}`} onClick={() => picker.open({ accept: PICTURES, many: false })}><Plus size={20} strokeWidth={1.6} />{t('libraryPage.brandMarkAdd')}</button>}
-      {picker.input}
-    </Tile>
-  );
-}
-
-function Inks({ brand, onEdit }: { brand: Brand; onEdit: () => void }) {
-  const t = useT();
-  const copy = (hex: string) => navigator.clipboard.writeText(hex).then(() => say(fillIn(t('libraryPage.copied'), { words: hex })), () => sayError(t('libraryPage.failed')));
-  return (
-    <Tile wide={4} name={t('libraryPage.brandInks')} data-brand-tile="inks" tool={brand.inks.length ? <button type="button" data-library-brand-inks-edit="" onClick={onEdit}>{t('libraryPage.brandEdit')}</button> : null}>
-      {brand.inks.length ? <div className={`${css.face} ${css.inks}`}>{brand.inks.map(({ hex, name }) => (
-        <button key={hex} type="button" title={fillIn(t('libraryPage.copyColour'), { words: hex.toUpperCase() })} style={{ background: hex, color: contrast('#ffffff', hex) >= 3.4 ? '#fff' : '#141416' }} onClick={() => void copy(hex.toUpperCase())}>
-          <span>{name ? <b>{name}</b> : null}<small>{hex.toUpperCase()}</small></span>
-        </button>
-      ))}</div> : <button type="button" className={`${css.face} ${css.empty}`} onClick={onEdit}><Plus size={20} strokeWidth={1.6} />{t('libraryPage.brandInksAdd')}</button>}
-    </Tile>
-  );
-}
-
-function LettersTile({ brand, onOpen }: { brand: Brand; onOpen: (open: Open) => void }) {
-  const t = useT();
-  return (
-    <Tile wide={6} name={t('libraryPage.brandLetters')} data-brand-tile="letters">
-      <div className={`${css.face} ${css.letters}`}>
-        <button type="button" data-brand-letters="title" onClick={() => onOpen('title')}><span style={{ fontFamily: familyOf(brand.title), fontWeight: brand.title?.weight ?? 700, fontSize: 34 }}>{brand.name}</span><small><Named label={t('libraryPage.brandTitle')} letters={brand.title} /></small></button>
-        <button type="button" data-brand-letters="text" onClick={() => onOpen('text')}><span style={{ fontFamily: familyOf(brand.text), fontWeight: brand.text?.weight ?? 400, fontSize: 17 }}>{textOf(brand, t)}</span><small><Named label={t('libraryPage.brandText')} letters={brand.text} /></small></button>
-      </div>
-    </Tile>
-  );
-}
 /** 标题 · 宋体 粗; and when it is not to be had here, that. */
 function Named({ label, letters }: { label: string; letters: Letters | undefined }) {
   const t = useT();
@@ -175,44 +215,13 @@ function Part({ brand, part, on, onOpen }: { brand: Brand; part: BrandPart; on: 
   const t = useT();
   const [over, setOver] = React.useState(false);
   const film = part === 'opening' || part === 'ending' ? brand.films?.[part] : undefined;
-  const lasts = BRAND_LASTS[part];
-  const small = film ? t('libraryPage.brandOwnFilmIs') : (part === 'opening' || part === 'ending') && lasts ? fillIn(t('assetDrawer.seconds'), { s: lasts }) : t(`libraryPage.way_${part}_${wayOf(brand, part)}`);
   return (
-    <Tile wide={2} name={t(`libraryPage.brand_${part}`)} small={small} data-brand-tile={part}>
-      <button type="button" className={css.face} aria-label={t(`libraryPage.brand_${part}`)} onClick={onOpen} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
+    <figure data-brand-tile={part}>
+      <button type="button" aria-label={t(`libraryPage.brand_${part}`)} onClick={onOpen} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
         {film ? <BrandFilm brand={brand} file={film} plays={over} /> : <BrandStage brand={brand} part={part} on={on} plays={over} near />}
       </button>
-    </Tile>
-  );
-}
-
-function Sound({ brand, onOpen }: { brand: Brand; onOpen: (open: Open) => void }) {
-  const t = useT();
-  const voice = useRoleVoice(brand.voice);
-  const song = useBrandSong(brand.music);
-  const [speaks, plays] = [usePlaying(voice?.key ?? ''), usePlaying(song?.key ?? '')].map((one) => one === 'playing' || one === 'loading');
-  React.useEffect(() => () => stopHearing(), []);
-  const go = (open: Open) => { stopHearing(); onOpen(open); };
-  const Listen = ({ on, thing }: { on: boolean | undefined; thing: Parameters<typeof hear>[0] }) => <button type="button" aria-label={t(on ? 'assetDrawer.pause' : 'assetDrawer.play')} onClick={() => hear(thing)}>{on ? <Pause size={16} fill="currentColor" strokeWidth={0} /> : <Play size={16} fill="currentColor" strokeWidth={0} />}</button>;
-  return (
-    <Tile wide={2} name={t('libraryPage.brandSound')} data-brand-tile="sound">
-      <div className={css.sounds}>
-        <div className={roles.voice}>
-          <button type="button" title={brand.voice ? t('libraryPage.changeVoice') : undefined} data-library-brand-voice="" onClick={() => go('voice')}>
-            {brand.voice ? <><span className={roles.orb} data-plays={speaks || undefined} style={voice ? voiceLook(voice.voice) : { background: 'var(--bg-pressed)' }} /><span><b>{brand.voice.name}</b><small>{t('libraryPage.brandVoice')}</small></span></>
-              : <><span className={css.cover}><Mic size={16} strokeWidth={1.7} /></span><span>{t('libraryPage.brandVoiceAdd')}</span></>}
-          </button>
-          {voice ? <Listen on={speaks} thing={voice} /> : null}
-        </div>
-        <div className={roles.voice}>
-          <button type="button" title={brand.music ? t('libraryPage.brandMusicOther') : undefined} data-library-brand-music="" onClick={() => go('music')}>
-            <span className={css.cover}>{song?.kind === 'item' ? <Cover item={song.item} /> : <Music size={16} strokeWidth={1.7} />}</span>
-            {brand.music ? <span><b>{song?.kind === 'item' ? song.name : bareName(brand.music.name)}</b><small>{t('libraryPage.brandMusic')}</small></span> : <span>{t('libraryPage.brandMusicAdd')}</span>}
-          </button>
-          {song ? <Listen on={plays} thing={song} /> : null}
-        </div>
-      </div>
-    </Tile>
+      <figcaption>{t(`libraryPage.brand_${part}`)}</figcaption>
+    </figure>
   );
 }
 

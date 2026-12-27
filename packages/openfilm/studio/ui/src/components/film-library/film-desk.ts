@@ -6,17 +6,20 @@
 import * as React from 'react';
 import { lookup, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
-import { handKey, type FilmHand, type HandWhere } from '@/lib/film-hand';
+import { handKey, type FilmHand, type FilmUse, type HandWhere } from '@/lib/film-hand';
 import { BUILT_IN } from '@/lib/library';
 import type { Brand } from '@/lib/library-brands';
-import { clearPicked, pickedNow, pressed, setPicked, usePicked } from '@/lib/library-picked';
+import { clearPicked, isPicked, pickedNow, pressed, setPicked, usePicked } from '@/lib/library-picked';
 import { say, sayError } from '@/lib/library-undo';
-import { useLibraryVoices, useServices, voiceAccess } from '@/lib/library-voices';
+import { useLibraryVoices, useServices, voiceAccess, type LibraryVoice } from '@/lib/library-voices';
 import { filmNow } from '@/lib/library-put';
 import { libraryWall, onLibraryWall, type OwnFile } from '@/lib/library-wall';
 import type { Reference } from '@/lib/references';
+import { useWordsToSpeak } from '@/lib/speak-words';
+import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import { cell } from '../library-page/cell';
-import type { DeskOver } from '../library-page/desk';
+import { useItems } from '../library-page/items';
+import type { Desk, DeskOver } from '../library-page/desk';
 import { heldCell } from '../library-page/drag';
 import { hear, heardInFilm, hearOn, hush, usePlaying } from '../library-page/listen';
 import { keepStock, stockPath } from '../library-page/stock-take';
@@ -24,13 +27,18 @@ import { stretchOf, useStretch } from '../library-page/stretch';
 import { fileThing, isHeard, type Thing } from '../library-page/things';
 import { wordsCell } from '../library-page/tried';
 import { fillIn, seconds } from '../library-page/words';
-import { inHand, ofStock, verbOf } from './in-hand';
+import { inHand, ofStock, ownCell, ownInHand, ownSeen, seenBeside, verbOf } from './in-hand';
 import { missed, sayWhere, sayWhy } from './say-where';
 import { paneCell, type Side } from './side';
-import { canTell, saidOfAll, tellAi, type Voices } from './tell';
+import { accessOf, canTell, saidOfAll, tellAi, type Voices } from './tell';
 
 /** Something is on its way into the film. */
 export const puttingCell = cell(false);
+/** Who is to read words out, which are asked for in a window (Foot). */
+export const speakingCell = cell<LibraryVoice | null>(null);
+
+/** A transition two shots make themselves, as the Library has it. */
+const crossingOf = (use: FilmUse, items: ReturnType<typeof useItems>) => (use.crossing ? items?.transition.find(({ item }) => item.fade === use.crossing || item.motion?.in?.name === use.crossing || item.motion?.out?.name === use.crossing)?.item : undefined);
 
 /* the way back from what was done to the film from here last, offered for as long as that is the film's last step: gone on
    from, the film's own way back is the one there is */
@@ -78,14 +86,34 @@ function readOf(paths: readonly string[], patience = 5000): Promise<readonly Own
   });
 }
 
+/** The project's own files put into the film, one after another, and said; false: none went in. */
+export async function putOwn(files: readonly WorkspaceResource[], film: () => FilmHand | null, t: (key: string) => string): Promise<boolean> {
+  const say = (key: string, values: Record<string, string | number>) => fillIn(t(`filmLibrary.${key}`), values);
+  const things = files.flatMap((file) => ownInHand(file) ?? []);
+  const done: HandWhere[] = [];
+  let why = '';
+  for (const thing of things) {
+    const answer = await film()?.put(thing) ?? { error: 'not-now' };
+    if ('error' in answer) why ||= answer.error; else done.push(answer.where);
+  }
+  const [first] = done;
+  const name = files.find((file) => ownInHand(file))?.name ?? '';
+  if (!first) { sayError(things.length === 1 ? say('failed', { name, why: sayWhy(why, t) }) : sayWhy(why, t)); return false; }
+  sayStep(done.length < things.length ? say('doneSome', { n: done.length, failed: things.length - done.length })
+    : say(things.length > 1 ? 'doneMany' : 'done', { n: done.length, name }), film, done.length);
+  return true;
+}
+
 /** What of the desk is done in the film's way. The same function from one drawing to the next (DeskProvider makes its desk by it). */
 export function useFilmDesk(side: Side): { over: DeskOver; voices: Voices } {
   const t = useT();
   const library = useLibraryVoices();
   const connected = useServices();
   const voices = React.useMemo<Voices>(() => ({ services: library?.providers ?? [], access: voiceAccess(library?.providers ?? [], connected) }), [library, connected]);
-  const at = React.useRef({ side, t, voices });
-  at.current = { side, t, voices };
+  const items = useItems();
+  const waiting = useWordsToSpeak();
+  const at = React.useRef({ side, t, voices, items, waiting });
+  at.current = { side, t, voices, items, waiting };
   useStepsSaid(side.hand);
 
   const over = React.useCallback<DeskOver>((desk) => {
@@ -111,9 +139,9 @@ export function useFilmDesk(side: Side): { over: DeskOver; voices: Voices } {
       clearPicked();
       const failed = things.length - done.length;
       sayStep(failed ? fillIn(words('filmLibrary.doneSome'), { n: done.length, failed })
-        : fillIn(words(things.length > 1 ? 'filmLibrary.doneMany' : 'filmLibrary.done'), { n: done.length, name, where: sayWhere(first, words) }), () => at.current.side.hand, done.length);
+        : fillIn(words(things.length > 1 ? 'filmLibrary.doneMany' : 'filmLibrary.done'), { n: done.length, name }), () => at.current.side.hand, done.length);
     };
-    return {
+    const own: Partial<Desk> = {
       go: (spot) => { paneCell.set(null); desk.go(spot); },
       press: (thing, how = {}) => {
         const film = at.current.side.hand;
@@ -129,10 +157,12 @@ export function useFilmDesk(side: Side): { over: DeskOver; voices: Voices } {
         }
         /* the one in hand, pressed again: what could not be got is asked for again, what is heard stops and goes on, anything else is let go of */
         if (picked.list.length === 1 && picked.list[0]!.key === thing.key) {
-          if (film?.tried && film.where && missed(film.where)) { film.tryOut(film.tried); return; }
+          if (verbOf(thing) && film?.tried && film.where && missed(film.where)) { film.tryOut(film.tried); return; }
           if (withFilm(thing, film)) film!.toggle(); else if (isHeard(thing)) { if (film?.playing) film.toggle(); hear(thing); } else clearPicked();
           return;
         }
+        /* a skill asks for what it needs in a window of its own */
+        if (thing.kind === 'skill') { desk.enlarge(thing); return; }
         setPicked<Thing>({ list: [thing], anchor: thing.key });
         /* one thing is heard at a time: a song with the film, which plays it, anything else by itself, with the film still */
         if (!isHeard(thing) || withFilm(thing, film)) { hush(); return; }
@@ -171,6 +201,31 @@ export function useFilmDesk(side: Side): { over: DeskOver; voices: Voices } {
           if (part) return fillIn(words('filmLibrary.putPart'), { n: seconds((part.to - part.from) * 1000, words) });
           return words(things.length === 1 && verbOf(first) === 'use' ? 'filmLibrary.use' : 'filmLibrary.put');
         },
+        plus: (thing) => {
+          const { side: here, t: words, waiting: read } = at.current;
+          const beside = own.beside!;
+          /* of several picked, all of them */
+          const things = isPicked(thing.key) && pickedNow().list.length > 1 ? pickedNow<Thing>().list : [thing];
+          if (thing.kind === 'skill') return { words: words('libraryPage.useSkill'), run: () => own.enlarge!(thing) };
+          const into = beside.putWords(things);
+          if (into) return { words: into, run: () => void own.put!(things) };
+          /* in the film's editor a voice says a line at once; in Chat the AI has it say what the film needs */
+          if ((thing.kind === 'voice' || thing.kind === 'own-voice') && here.speak) return { words: words(read ? 'voiceSpeak.read' : 'filmLibrary.speak'), run: () => {
+            hush();
+            if (accessOf(thing.voice, at.current.voices)) speakingCell.set(thing.voice); else here.onServices();
+          } };
+          return beside.tell ? { words: words('filmLibrary.tell'), run: () => beside.tell!(things), says: true } : null;
+        },
+        takeOut: (thing) => {
+          if (thing.kind !== 'item') return null;
+          const { side: { hand: film }, items: known } = at.current;
+          const used = film?.uses.filter((use) => (use.item ?? crossingOf(use, known))?.id === thing.item.id).at(-1);
+          if (!used) return null;
+          return () => void film!.takeOut(used).then((why) => {
+            const { t: words } = at.current;
+            if (why) sayError(sayWhy(why, words)); else sayStep(fillIn(words('filmLibrary.tookOut'), { name: thing.name }), () => at.current.side.hand);
+          });
+        },
         tell: !canTell() ? undefined : (what: readonly Thing[] | Brand | Reference) => {
           const { side: here, voices: known, t: words } = at.current;
           hush();
@@ -198,6 +253,7 @@ export function useFilmDesk(side: Side): { over: DeskOver; voices: Voices } {
         },
       },
     };
+    return own;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(side.captions)]);
   return { over, voices };
@@ -229,14 +285,24 @@ export function useCarried(hand: FilmHand | null): void {
  * What is picked is tried on the film, for as long as it is picked and the Library is in front (`live`). Let go of on
  * the film's side (pressed beside it, put in from there), it is let go of here too.
  */
-export function useTrying(hand: FilmHand | null, live: boolean): void {
+export function useTrying(hand: FilmHand | null, live: boolean, { viewed, letGo, sources }: { /** where the pane of the project's own reads them */ sources: () => MediaSources | undefined; /** the editor beside it shows the project's own files in a viewer of its own */ viewed: boolean; /** none of the project's own files is picked any more */ letGo: () => void }): void {
+  const t = useT();
   const { list } = usePicked<Thing>();
   const words = wordsCell.use().text;
   const only = live && list.length === 1 ? list[0]! : null;
   const part = useStretch(only?.kind === 'file' ? only.file.path : null);
   /* a sound that could not be got is not on the film either, until it is asked for again */
   const missing = usePlaying(only?.key ?? '') === 'error';
-  const thing = React.useMemo(() => (only && !missing ? inHand(only, words, part) : null), [only, missing, words, part]);
+  const owns = ownCell.use();
+  const own = live && !viewed && owns.length === 1 ? owns[0]! : null;
+  const from = React.useRef(sources);
+  from.current = sources;
+  const thing = React.useMemo(() => {
+    const read = own && from.current();
+    return own ? read ? ownSeen(own, read) : null : only && !missing ? seenBeside(only, words, part) : null;
+  }, [own, only, missing, words, part]);
+  const left = React.useRef(letGo);
+  left.current = letGo;
   const film = React.useRef(hand);
   film.current = hand;
   const ready = Boolean(hand?.ready);
@@ -253,8 +319,16 @@ export function useTrying(hand: FilmHand | null, live: boolean): void {
   React.useEffect(() => {
     const was = had.current;
     had.current = tried;
-    if (was && !tried && key === was) clearPicked();
+    if (was && !tried && key === was) { clearPicked(); left.current(); }
   }, [tried, key]);
+
+  /* it has no place in the film, or could not be got (one looked at by itself needs none): said once, and again when asked for again */
+  const seen = thing?.of === 'file' && Boolean(thing.sources);
+  const no = key && key === tried && !seen && !hand?.busy && hand?.where?.on === 'none' ? hand.where.why : null;
+  const said = React.useRef(t), name = React.useRef('');
+  said.current = t;
+  name.current = thing?.name ?? '';
+  React.useEffect(() => { if (no) sayError(no === 'not-here' ? fillIn(said.current('libraryPage.notCome'), { name: name.current }) : sayWhy(no, said.current)); }, [no, key]);
 
   /* a song tried is heard from the film: its row shows that */
   const song = only && key && key === tried && isHeard(only) && hand?.where?.on === 'film' ? only.key : null;

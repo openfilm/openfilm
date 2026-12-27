@@ -1,7 +1,7 @@
 /**
  * What is done to a clip's sound past its volume and its fades (film.html's `audio`, SPEC §1; lib/clip-sound), for one
- * clip or several: brought to a loudness, its speech cleaned and made clear, its tone, its two sides; on a page of
- * its own another voice, and on the next the place it is heard in.
+ * clip or several: music turned down while someone speaks, brought to a loudness, its speech cleaned and made clear, its
+ * tone, its two sides; on a page of its own another voice, and on the next the place it is heard in.
  *
  * Everything is heard before it is kept: a slider as it is dragged, a voice, a place or a tone the pointer rests on,
  * while the film plays; let go or clicked, it is written once. The preview and an export run the same processors.
@@ -11,16 +11,16 @@ import {
   AudioWaveform, Baby, Ban, Bath, Bot, BrickWall, Check, Church, Cog, DoorOpen, Ear, Footprints, Ghost, Glasses, Landmark, Megaphone, Mountain, Phone,
   RadioTower, Skull, Sofa, Speaker, Squirrel, UsersRound, Waves,
 } from 'lucide-react';
-import { AUDIO_CHANNELS, AUDIO_EQ_MAX, AUDIO_PITCH_MAX, AUDIO_PLACES, AUDIO_VOICES, AUDIO_WET, voiceOf, type ClipAudio, type TimelineBlock } from '@openfilm/film/page';
+import { AUDIO_CHANNELS, AUDIO_DUCK, AUDIO_DUCK_MAX, AUDIO_EQ_MAX, AUDIO_PITCH_MAX, AUDIO_PLACES, AUDIO_VOICES, AUDIO_WET, voiceOf, type ClipAudio, type TimelineBlock } from '@openfilm/film/page';
 import type { useT } from 'openfilm/studio/react';
-import { hasPitch, loudParts, sharedOf, soundEdits, TONES, toneOf, voiceChanged, withPlace, withVoice, type LoudnessAsk, type SoundClip, type SoundDraft } from '../lib/clip-sound';
+import { hasPitch, loudParts, mayGiveWay, sharedOf, soundEdits, TONES, toneOf, voiceChanged, withPlace, withVoice, type LoudnessAsk, type SoundClip, type SoundDraft } from '../lib/clip-sound';
 import { volumeEdit, volumeOf } from '../lib/clip-volume';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { LOUDNESS_TARGETS, normalizeVolume, VOLUME_MAX } from '../lib/loudness';
 import {
   FieldRow, Note, ResetAction, Section, SelectField, SliderField, Tile, Tiles, ToggleRow, fieldStyles, type FieldApply,
 } from './inspector-fields';
-import { useSectionShown } from './InspectorWorkspace';
+import { RowsAdded, useSectionShown } from './InspectorWorkspace';
 
 type T = ReturnType<typeof useT>;
 type Change = (audio: ClipAudio) => ClipAudio;
@@ -77,8 +77,17 @@ export function ClipSoundSections({ t, blocks, host, commit, change }: {
       fieldMin={-AUDIO_PITCH_MAX} fieldMax={AUDIO_PITCH_MAX}
       {...field((apply) => (a) => ({ ...a, [key]: clamp(apply(voiceOf(a)[key]), -AUDIO_PITCH_MAX, AUDIO_PITCH_MAX) }))} />
   );
+  const ducks = clips.every((c) => (c.audio?.duck ?? 0) > 0);
   return (
     <>
+      {ducks || blocks.every(mayGiveWay) ? (
+        <Section id="duck" title={t(`${PART}.duck`)} bare>
+          <ToggleRow label={t(`${PART}.duck`)} on={ducks} onChange={(on) => keep((a) => ({ ...a, duck: on ? a.duck || AUDIO_DUCK : 0 }))}>
+            <SliderField label={t(`${PART}.duckBy`)} value={sharedOf(clips, (a) => a.duck ?? 0)} min={1} max={AUDIO_DUCK_MAX} reset={AUDIO_DUCK} unit="dB"
+              onCommit={(_, apply) => keep((a) => ({ ...a, duck: clamp(Math.round(apply(a.duck ?? 0)), 1, AUDIO_DUCK_MAX) }))} />
+          </ToggleRow>
+        </Section>
+      ) : null}
       <LoudnessSection t={t} blocks={blocks} host={host} commit={commit} />
       <Section id="speech" title={t(`${PART}.speech`)}>
         {(['enhance', 'denoise', 'dereverb'] as const).map((key) => (
@@ -88,6 +97,7 @@ export function ClipSoundSections({ t, blocks, host, commit, change }: {
               {...field((apply) => (a) => ({ ...a, [key]: clamp(apply((a[key] ?? 0) * 100), 1, 100) / 100 }))} />
           </ToggleRow>
         ))}
+        <RowsAdded id="speech" />
       </Section>
       <Section id="equalizer" title={t(`${PART}.equalizer`)} aside={<ResetAction show={tone !== 'flat'} onClick={() => keep((a) => ({ ...a, eq: [0, 0, 0] }))} />}>
         <FieldRow label={t(`${PART}.tone`)}>

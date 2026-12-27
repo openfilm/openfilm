@@ -74,11 +74,18 @@ const ALLOWED = [
   { file: 'packages/openfilm/library/seen-words.json', check: 'cjk', match: /^"\w+":"/, why: "what each thing a picture can show is called, a language after another: what one's own pictures are looked for by" },
   { file: 'packages/openfilm/studio/server/library-seen.mjs', check: 'cjk', match: /^const (?:(?:BETWEEN|PLACE) = new Set\('|(?:OF_FILES|JOINTS) = \/)/, why: 'the little words between the names of things, in what is written without spaces, and those of a folder that name no thing: files, a room' },
   { file: 'packages/openfilm/studio/ui/src/lib/title-words.json', check: 'cjk', match: /^\s*"[\w-]+": \{"/, why: "what the Library's titles say in each language, a row for each title" },
+  { file: 'packages/openfilm/studio/ui/src/components/library-page/subject-samples.ts', check: 'cjk', match: /\['|doubao\('zh_/, why: "the ready-made subjects that come with OpenFilm, a row for each: its name and what is known of it in each language" },
+  { file: 'packages/openfilm/studio/ui/src/components/library-page/SlotArt.tsx', check: 'cjk', match: /^\s*const by = \//, why: 'the units a size is written in, in each language' },
   { file: 'packages/openfilm/studio/ui/src/lib/library-names.ts', check: 'cjk', match: /^\s*'text\/[\w-]+': named\('/, why: 'what a few looks for words are called, a row for each: its name in each language' },
   { file: 'packages/openfilm/studio/ui/src/lib/library-fit.ts', check: 'cjk', match: /^\s*(?:\{ words: \/|(?:same|quiet|fast|slow): \[')/, why: 'what a film is about, by the words in its name in any language, and what is said of a song that suits it, in each' },
   { file: 'packages/openfilm/studio/ui/src/lib/voice-words.ts', check: 'cjk', match: /^\s*(?:\['[^']+', \['|\{ id: '\w+', words: \[')/, why: "what a voice is like, a row for each: the services' own words for it, and its name in each language" },
   { file: 'packages/openfilm/studio/server/brand-site.mjs', check: 'cjk', match: '官方网站|官方商城', why: "what a Chinese site's title adds to its name (official site, home page), taken off it" },
   { file: 'packages/openfilm/src/page-finds.mjs', check: 'cjk', match: /^\s*\[\/(?:\(\?:\^\|\\\.\)|\^v\\\.)[^/]+\$\/, \//, why: "the names Chinese sites put behind the title of each of their pages, taken off it" },
+  { file: /^apps\/desktop\/src\/creator-profile-(?:global|meta)\.mjs$/, check: 'cjk', match: /(?:Account menu|Profile|profile|profile picture|Edit profile)\|/, why: "what a site calls the button of one's own profile in each language, by which it is found; the script runs inside the site's page and can read no dictionary" },
+  { file: 'apps/desktop/bench/fixtures/creator-profiles.mjs', check: 'cjk', match: /class="(?:unique_id-example|change-btn)"/, why: "a site's page as the site writes it, which the script reads" },
+  { file: 'apps/desktop/src/creator-account.test.mjs', check: 'private', match: /member \+ 'platform\/home\/another'/, why: "the address of a website's page, not a folder" },
+  { file: 'plugins/film/lib/film-doc.mjs', check: 'cjk', match: /^\s*if \(\/\^\(music\|bgm\|/, why: 'what people call the folder their music is in, in English and in Chinese' },
+  { file: 'plugins/film/server/caption-lines.mjs', check: 'cjk', match: /^const FILLER = \/\^/, why: 'the sounds and particles a caption may leave out, in Chinese and in English' },
   { file: 'apps/desktop/src/agent-context.mjs', check: 'cjk', match: /^\s*(zh|ja|ko): '/, why: "the note that asks an agent to reply in the person's language, written in it: in English it did not work (measured)" },
 ];
 

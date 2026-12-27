@@ -258,6 +258,19 @@ const PI_OVERFLOW = /^context overflow recovery failed/i;
 const OVERFLOW = /context (?:length|window|size)|prompt (?:is )?too long/i;
 const CONTEXT_HINT = "The model's context may be smaller than set in Settings: lower it there.";
 
+/* a refusal as Pi's client words it: `<its own name for the service> API error (400): {"message":"…"}` */
+const WRAPPED = /^\S+ API error \((\d{3})\):\s*(\{[\s\S]*\})$/;
+/** What the service itself said in a refusal Pi's client wrapped, with its status; anything else as it is. */
+function serviceWords(text) {
+  const [, status, json] = WRAPPED.exec(text) ?? [];
+  if (!json || isBalanceError(text)) return text;
+  try {
+    const { message, error } = JSON.parse(json);
+    const said = String(message ?? error?.message ?? '').trim();
+    return said ? `${said} (${status})` : text;
+  } catch { return text; }
+}
+
 /** Why a turn failed, in plain words where Pi's own are technical; anything else as Pi said it. */
 export function failureText(said) {
   const text = String(said ?? '').trim();
@@ -267,7 +280,7 @@ export function failureText(said) {
   if (PI_OVERFLOW.test(text)) return `${text} ${CONTEXT_HINT}`;
   if (OVERFLOW.test(text)) return `The conversation is too long for the model. ${CONTEXT_HINT}`;
   if (TOO_LARGE.test(text)) return 'The request is too large for the model service, even with older pictures left out. Send your message again to go on with fewer, or start a new conversation.';
-  return text;
+  return serviceWords(text);
 }
 
 /**

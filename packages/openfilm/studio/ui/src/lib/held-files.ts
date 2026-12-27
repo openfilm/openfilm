@@ -17,7 +17,7 @@ export interface HeldFile {
   path: string;
   /** a folder, picked as one: pointed at where it is, nothing of it read here */
   folder?: boolean;
-  /** An explicit choice in the + menu. Drops and pastes keep their usual import policy. */
+  /** picked with +: as a file or by its address (`addModeOf`). Drops and pastes keep their usual import policy. */
   mode?: AddMode | undefined;
   /** what the page was given; none for folders and files already in the library */
   file: File | null;
@@ -39,6 +39,10 @@ export function heldKind(name: string, type = ''): HeldKind {
   const kind = type.split('/')[0];
   return kind === 'image' || kind === 'video' || kind === 'audio' ? kind : 'file';
 }
+
+/** How one picked with + comes into a project: a picture as a file of the project's own, for it is shown to the agent and
+ * drawn in the film; a video, a sound, a document or a folder by its address, left where it is. */
+export const addModeOf = (kind: HeldKind): AddMode => (kind === 'image' ? 'copy' : 'link');
 
 /* pictures no page draws, by their ending: Studio draws them for it (components/chat-home HeldFiles `drawnBy`) */
 const UNDRAWN = /\.(?:hei[cf]|tiff?|dng)$/i;

@@ -136,6 +136,8 @@ export declare function isPage(src: string): boolean;
 /** A clip's src as an address: its path with `%`, `#` and `?` escaped; a src with a scheme as written. */
 export declare function srcHref(src: string): string;
 export declare function soundRole(src: string): 'voice' | 'music' | 'sfx';
+/** What a sound is for as its folder or its name says it; null where neither does. */
+export declare function soundSays(src: string): 'voice' | 'music' | 'sfx' | null;
 export declare function clipKind(src: unknown): FilmClipKind | null;
 export declare function hasPicture(src: unknown): boolean;
 /** A video file that probing found to be a sound alone (a song kept as an .mp4): placed and shown as a sound. */

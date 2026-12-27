@@ -192,8 +192,18 @@ const NAMED = new RegExp(`['"\`](${IDS.map(escape).join('|')})['"\`]`, 'g');
 const EVERYDAY = /clipboard|copy|paste|\baction\b|\bplace\b|createElement\(|\blocalName\b|mod\+x/i;
 /* The profile's banner and avatar fields, and its profile/avatar endpoint, predate the Avatar workbench. */
 const PROFILE_PHOTO = /(?:['"]banner['"]\s*[,|]\s*|['"]profile['"]\s*&&\s*parts\[2\]\s*===\s*)['"]avatar['"]/g;
+/* a word that is a workbench's id and, in these files, something of their own: `avatar`, a subject of the library that
+   speaks (saved so in its file); `canvas`, the home's other side (its two are `chat` and `canvas`); `cut`, a picture cut
+   out of its ground, a board's things cut to be pasted, and the crop's button */
+const OWN_WORDS = /** @type {const} */ ([
+  [/(?:^|\/)(?:roles|role-parts|library-roles|RoleNew|Subjects|SubjectColumn|SubjectSheet)\.[cm]?[jt]sx?$/, 'avatar'],
+  [/\/chat-home\/(?:HomeStage|HomeSnow|home-mode)\.tsx?$/, 'canvas'],
+  [/(?:\/server\/roles\.mjs|\/library-page\/(?:Board|SubjectSheet)\.tsx)$/, 'cut'],
+]);
+const ownWords = (/** @type {string} */ f) => OWN_WORDS.filter(([file]) => file.test(rel(f).replaceAll(sep, '/'))).map(([, word]) => String(word));
 const namesWorkbench = kernelAll.filter((f) => !f.includes(`${sep}i18n${sep}`)).flatMap((f) => {
-  const n = bare(f).replace(PROFILE_PHOTO, '').split('\n').reduce((sum, line) => sum + (EVERYDAY.test(line) ? 0 : [...line.matchAll(NAMED)].length), 0);
+  const own = ownWords(f);
+  const n = bare(f).replace(PROFILE_PHOTO, '').split('\n').reduce((sum, line) => sum + (EVERYDAY.test(line) ? 0 : [...line.matchAll(NAMED)].filter((m) => !own.includes(m[1])).length), 0);
   return n ? [{ file: rel(f), n }] : [];
 }).sort((a, b) => b.n - a.n);
 /* the kernel's tests reaching a plugin's files by path, or its routes by its id: they are the plugin's tests, or the

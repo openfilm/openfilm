@@ -1,18 +1,19 @@
 /**
  * What is seen of a thing on Chat's home where there is room for a picture: its cover, with its film over it while the
- * pointer is on it; else, until its cover is made, a line drawing of what comes out (wires.ts) in its icon's colour.
+ * pointer is on it. One of ours with a real skill behind it shows what that makes: its film runs by itself.
  */
 import * as React from 'react';
-import { tintOf } from './SceneIcon';
+import { coverNamed } from './covers';
 import { ThingIcon, coverOf, filmOf, type Thing } from './things';
-import { wireOf } from './wires';
 import styles from './Home.module.css';
 
 /** Whether there is anything to show. */
-export const hasCover = (thing: Thing): boolean => Boolean(coverOf(thing) || (thing.kind === 'scene' && wireOf(thing.scene.id)));
+export const hasCover = (thing: Thing): boolean => Boolean(coverOf(thing));
 
-export function ThingCover({ thing, playing = false }: { thing: Thing; playing?: boolean }) {
+export function ThingCover({ thing, playing: pointed = false }: { thing: Thing; playing?: boolean }) {
   const cover = coverOf(thing), film = filmOf(thing);
+  /* the browser stops a silent film that is out of sight, or in a window nobody sees */
+  const runs = React.useMemo(() => thing.kind === 'scene' && Boolean(thing.skill) && !matchMedia('(prefers-reduced-motion: reduce)').matches, [thing]), playing = pointed || runs;
   const [failed, setFailed] = React.useState(false);
   const [there, setThere] = React.useState(false);
   const [moves, setMoves] = React.useState(false);
@@ -25,12 +26,19 @@ export function ThingCover({ thing, playing = false }: { thing: Thing; playing?:
       </>
     );
   }
-  const wire = thing.kind === 'scene' ? wireOf(thing.scene.id) : null;
-  return wire ? <svg className={styles.wire} viewBox={wire.box} style={{ '--tint': tintOf(thing.kind === 'scene' ? thing.scene.id : '') } as React.CSSProperties} aria-hidden dangerouslySetInnerHTML={{ __html: wire.lines }} /> : null;
+  return null;
 }
 
-/** One with no picture stands on a ground of its own colours: its icon, and behind it the same again, large and out of focus. */
-export const Stand = ({ thing, size }: { thing: Thing; size: number }) => <span className={styles.stand}><span aria-hidden><ThingIcon thing={thing} size={size} /></span><ThingIcon thing={thing} size={size} /></span>;
+/** One with no picture stands on a ground: the picture made for its icon to stand on, else its icon again, large and out of focus. */
+export function Stand({ thing, size }: { thing: Thing; size: number }) {
+  const ground = thing.kind === 'connector' ? coverNamed(`ground-${thing.plugin.id}`) : undefined;
+  return (
+    <span className={styles.stand} data-ground={ground ? '' : undefined}>
+      {ground ? <img src={ground} alt="" loading="lazy" decoding="async" draggable={false} /> : <span aria-hidden><ThingIcon thing={thing} size={size} /></span>}
+      <ThingIcon thing={thing} size={size} />
+    </span>
+  );
+}
 
 /** Whether what is under the pointer, or has the focus, plays: a moment after it comes there, and for nobody who asked for less motion. */
 export function usePlaying(): { playing: boolean; on: { onPointerEnter: () => void; onPointerLeave: () => void; onFocus: () => void; onBlur: () => void } } {

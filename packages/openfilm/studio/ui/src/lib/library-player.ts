@@ -170,6 +170,12 @@ export function createPreviewPlayer<T extends Playable>({
       audio.currentTime = Math.max(0, Math.min(state.duration, sec));
       update({ time: audio.currentTime });
     },
+    /** Quiet, with nothing in it, and what the next is heard through kept: it begins at once. */
+    drop: () => {
+      release();
+      source = '';
+      update({ item: null, status: 'idle', slow: false, error: null, ready: false, time: 0, duration: 0 });
+    },
     close: () => {
       release();
       if (context) void context.close().catch(() => {});

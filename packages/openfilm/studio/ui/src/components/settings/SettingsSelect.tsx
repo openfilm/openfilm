@@ -1,10 +1,12 @@
 /**
- * A choice in Settings from a longer list: the trigger a bordered field, the list a menu card portaled to the page (Popover), so
+ * A choice in Settings from a longer list: the trigger a quiet box, the list a menu card portaled to the page (Popover), so
  * the pane it sits in never clips it. The arrow keys move through it, Enter picks, typing jumps to a name.
  */
 import React from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import { Popover } from '@/components/Popover';
+import { useCompactDialog } from '../LargeDialog';
+import { settingsPick } from './ui';
 
 type Option<T extends string> = { value: T; label: string; icon?: React.ReactNode };
 
@@ -17,6 +19,8 @@ export function SettingsSelect<T extends string>({ label, value, options, onChan
   width?: number;
 }) {
   const [open, setOpen] = React.useState(false);
+  /* at a row's end in Settings' window; a form's field keeps its box */
+  const bare = useCompactDialog() && !width;
   const list = React.useRef<HTMLDivElement>(null);
   const typed = React.useRef({ text: '', at: 0 });
   const selected = options.find((option) => option.value === value) ?? options[0]!;
@@ -56,11 +60,11 @@ export function SettingsSelect<T extends string>({ label, value, options, onChan
       trigger={(
         <button type="button" aria-label={`${label}: ${selected.label}`} aria-haspopup="listbox" aria-expanded={open}
           style={width ? { width } : undefined}
-          className={`flex h-10 max-w-full items-center gap-2 ${width ? '' : 'w-auto'} rounded-[8px] border px-3 text-left text-[14.5px] text-[var(--text)] transition ${open ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--border-strong)]'}`}>
+          className={bare ? settingsPick(open) : `flex h-8 max-w-full items-center gap-2 ${width ? '' : 'w-auto'} rounded-[8px] px-2.5 text-left text-[13px] text-[var(--text)] transition ${open ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)] hover:bg-[var(--bg-pressed)]'}`}>
           {selected.icon ? <span className="flex shrink-0 text-[var(--text-muted)]">{selected.icon}</span> : null}
           {/* without a width it is as wide as what it shows */}
           <span className={width ? 'min-w-0 flex-1 truncate' : 'whitespace-nowrap'}>{selected.label}</span>
-          <ChevronDown size={15} className="shrink-0 text-[var(--text-muted)]" />
+          {bare ? <ChevronsUpDown size={13} className="shrink-0 text-[var(--text-faint)]" /> : <ChevronDown size={15} className="shrink-0 text-[var(--text-muted)]" />}
         </button>
       )}
     >

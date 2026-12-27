@@ -93,7 +93,6 @@ const labels = {
   cover: ['Cover', '封面', 'カバー', '표지', 'Portada'],
   cancel: ['Cancel', '取消', 'キャンセル', '취소', 'Cancelar'],
   alias: ['Account label', '账号备注', 'アカウント名', '계정 이름', 'Alias'],
-  aliasInfo: ['Labels help you choose the right account. Verify the signed-in account on the site. OpenFilm stores no passwords.', '备注帮助你区分同一平台的多个账号。请在原站核对登录身份，OpenFilm 不保存平台密码。', '名前は識別用です。投稿先でアカウントを確認してください。パスワードは保存しません。', '이름은 구분용입니다. 사이트에서 계정을 확인하세요. 비밀번호는 저장하지 않습니다.', 'El alias solo identifica la cuenta. Verifícala en el sitio. No se guardan contraseñas.'],
   add: ['Add account', '添加账号', '追加', '계정 추가', 'Añadir cuenta'],
   verify: ['Verify on site', '原站核对账号', 'サイトで確認', '사이트에서 확인', 'Verificar en el sitio'],
   open: ['Open creator site', '打开创作者后台', '管理画面を開く', '관리 화면 열기', 'Abrir panel'],

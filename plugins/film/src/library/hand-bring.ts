@@ -161,6 +161,8 @@ export async function bring(thing: HandThing, { projectId, stage, captions, tria
     /* a song kept as a video is heard alone (its <video> would be a picture that never draws) */
     if (file.kind === 'audio') return { kind: as, sound: { src: taken.path, ms: ms ?? 0, ...(/\.(mp4|mov|m4v|webm|mkv)$/i.test(taken.path) ? { sound: true as const } : {}) } };
     const made = picture({ ...file, path: taken.path });
+    /* a page of one's own that goes over a cut, as long as it says it is */
+    if (as === 'transition') { const { time: _, ...page } = made.clip; return { kind: as, crossing: { kind: 'page', clip: page, ms: ms ?? 800, keyframes: {} } }; }
     /* a sticker of one's own is as large as one of the Library's, in its own shape, and gives the film none */
     return as === 'sticker' ? { kind: as, clip: { ...made.clip, box: libraryBox({ w: file.w || 1, h: file.h || 1 }, stage)! } } : { kind: as, ...made };
   }

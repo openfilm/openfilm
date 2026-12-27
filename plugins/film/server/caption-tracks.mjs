@@ -219,6 +219,22 @@ async function subtitlesTrack(root, name, clips = null) {
   return { src, text };
 }
 
+/**
+ * What is said now, each caption where the one with its words was put (in order: a line said twice keeps each its
+ * own), any other where most of them are.
+ * @param {readonly import('../lib/captions.mjs').VttCue[]} was @param {readonly import('../lib/captions.mjs').VttCue[]} said
+ */
+function placedCues(was, said) {
+  /** @type {Map<string, number>} */
+  const often = new Map();
+  for (const c of was) often.set(c.settings, (often.get(c.settings) ?? 0) + 1);
+  const most = [...often].sort((a, b) => b[1] - a[1])[0]?.[0];
+  /** @type {Map<string, string[]>} */
+  const put = new Map();
+  for (const c of was) { const words = cuePlain(c.text); put.set(words, [...(put.get(words) ?? []), c.settings]); }
+  return said.map((c) => ({ ...c, settings: put.get(cuePlain(c.text))?.shift() ?? most ?? c.settings }));
+}
+
 /** Words as they are compared, whatever marks and spaces they are written with. @param {string} words */
 const bare = (words) => words.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /**
@@ -286,9 +302,12 @@ export async function syncSpeechCaptions(root, { name, label }) {
       studioWrote(root, `file\0${speech.src}`, `OpenFilm's automatic captions wrote ${speech.src} again to match what is said in the film now.`);
       return { updated: speech.src };
     }
-    if (JSON.stringify(was.cues) === JSON.stringify(said.cues)) return {};
+    /* the same words at the same times: a caption moved clear of something in the picture stays where it was put */
+    const spoken = (/** @type {import('../lib/captions.mjs').VttCue} */ c) => JSON.stringify([c.start, c.end, c.text]);
+    if (was.cues.map(spoken).join() === said.cues.map(spoken).join()) return {};
+    const placed = placedCues(was.cues, said.cues);
     const styles = was.styles.map((b) => b.replace(/::cue\(#[^)]*\)\s*\{[^}]*\}\s*/g, '')).filter((b) => b.replace(/^STYLE\s*/, '').trim());
-    const next = writeVtt({ ...was, notes: said.notes.filter((n) => !n.startsWith(SUBTITLE_LAYOUT_NOTE)), styles, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) });
+    const next = writeVtt({ ...was, notes: said.notes.filter((n) => !n.startsWith(SUBTITLE_LAYOUT_NOTE)), styles, cues: placed });
     if (next === writeVtt(was)) return {};
     await writeAtomic(captionFile(root, speech.src), next);
     studioWrote(root, `file\0${speech.src}`, `OpenFilm's automatic captions wrote ${speech.src} again to match what is said in the film now.`);

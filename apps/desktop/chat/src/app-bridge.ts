@@ -50,7 +50,8 @@ interface AppBridge {
   onChatOpen(listener: (open: boolean) => void): () => void;
   onStudioBrowser(listener: (state: { state: 'downloading' | 'ready' | 'failed'; message?: string }) => void): () => void;
   onStudioFailed(listener: (message: string) => void): () => void;
-  onRefer(listener: (reference: Reference) => void): () => void;
+  /** a reference for the message being written; `instead`: one there whose place it takes */
+  onRefer(listener: (reference: Reference, instead?: Reference) => void): () => void;
   /** a reference Studio takes out of the message being written again */
   onUnrefer?(listener: (reference: Reference) => void): () => void;
   onFfmpeg(listener: (state: FfmpegState) => void): () => void;

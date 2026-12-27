@@ -33,6 +33,7 @@
  * point winning. What is written is always film.html: a clip's `box`, a page's `overrides`, through the callbacks.
  */
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 import { doubleClickAim, keepPress, type Press } from '../lib/double-press';
 
 import { ContextMenu, inHostPanel, type ContextMenuEntry } from 'openfilm/studio/ui';
@@ -633,6 +634,24 @@ function FilmStageSelectImpl({
     return clipInfo(docRef.current, spansRef.current, stage, loc, live?.clipLoc === loc ? live : null, poseOfRef.current);
   };
   /**
+   * The clip in hand where its keyframes have it now. Its frame is measured again a moment after the playhead moved
+   * (syncPick), and what is changed on it is written under the pose of now (boxOut): begun from the frame of a moment
+   * ago, a clip only moved would be given the size it had there. `live`: as it is being shown, if it is.
+   */
+  const heldNow = (live = true): { t: MgTransform; box: MgBox } | null => {
+    const el = pickedRef.current?.element;
+    if (!el?.isMgOuter || !el.clipLoc || !el.clipId || !el.mgBox || !el.transform) return null;
+    if (live && liveTRef.current) return { t: liveTRef.current, box: el.mgBox };
+    const ahead = heldAhead.current;
+    if (ahead?.clipLoc === el.clipLoc && ahead.doc === docRef.current) {
+      return { t: posed(unposed(el.transform, el.mgBox, ahead.pose), el.mgBox, poseOfRef.current?.(el.clipId) ?? null), box: el.mgBox };
+    }
+    const info = infoOf(el.clipLoc);
+    return info?.box ? { t: info.t, box: info.box } : { t: el.transform, box: el.mgBox };
+  };
+  const heldNowRef = React.useRef(heldNow);
+  heldNowRef.current = heldNow;
+  /**
    * The clips a marquee `area` goes around (stage px), by the part of each on the canvas (a part past its edge cannot
    * be boxed): a clip is taken when the box goes around it.
    */
@@ -743,7 +762,13 @@ function FilmStageSelectImpl({
     setPicked(null);
   }, [setMulti, setPicked]);
 
+  /** The clip in hand has numbers film.html has not yet (a drag just written): what film.html was then, and their pose. */
+  const heldAhead = React.useRef<{ clipLoc: string; doc: FilmDoc; pose: ClipPose | null } | null>(null);
+  const holdAhead = (clipLoc: string, clipId: string) => {
+    heldAhead.current = { clipLoc, doc: docRef.current, pose: poseOfRef.current?.(clipId) ?? null };
+  };
   const commitHit = React.useCallback((hit: Hit | null, clips?: readonly string[]) => {
+    heldAhead.current = null;
     pressedInside.current = null;
     rowClipLocs.current = hit ? clips : undefined;
     setMulti(null);
@@ -933,6 +958,7 @@ function FilmStageSelectImpl({
     if (held?.element?.isMgOuter && held.element.clipLoc && !gestureRef.current && !clipNudge.current) {
       const info = infoOf(held.element.clipLoc);
       if (!info?.box) return;
+      heldAhead.current = null;
       const rect = clientOf(frameAabb(visibleFrame(info.t, info.box, info.crop)));
       /* the inspector's preview has been written: the clip is drawn by film.html again. Told by film.html's box
          having changed since the preview began, not only by the numbers matching: a typed width moves the place by
@@ -1196,6 +1222,7 @@ function FilmStageSelectImpl({
     if (!info) return;
     const hit = describeClip(info, stage);
     commitHit(shownT && hit.element ? { ...hit, element: { ...hit.element, transform: shownT } } : hit);
+    if (shownT) holdAhead(clipLoc, info.id);
   };
   /**
    * Typing in a line of words ended: the words, its size, its box and its words' size written as one edit (one undo),
@@ -1603,12 +1630,12 @@ function FilmStageSelectImpl({
   React.useEffect(() => {
     if (!clipPreviewRef) return undefined;
     clipPreviewRef.current = (clipLoc, patch) => {
-      const outer = pickedRef.current?.element;
-      if (!outer?.isMgOuter || outer.clipLoc !== clipLoc || !outer.mgBox || !outer.transform || !outer.clipId) return;
+      const outer = pickedRef.current?.element, held = heldNowRef.current(false);
+      if (!held || !outer?.clipId || outer.clipLoc !== clipLoc) return;
       /* the inspector's numbers are the clip's own (under its keyframes): put in there, shown where they have it */
       const pose = poseOfRef.current?.(outer.clipId) ?? null;
-      const next = patch ? posed({ ...unposed(outer.transform, outer.mgBox, pose), ...patch }, outer.mgBox, pose) : outer.transform;
-      void ask('place', { clip: outer.clipId, box: patch ? boxOut(outer.clipId, next, outer.mgBox) : null });
+      const next = patch ? posed({ ...unposed(held.t, held.box, pose), ...patch }, held.box, pose) : held.t;
+      void ask('place', { clip: outer.clipId, box: patch ? boxOut(outer.clipId, next, held.box) : null });
       /* film.html's box as the preview began (kept through the preview's every step): once it changes, the preview
          is over (see syncPick) */
       if (patch && !liveBoxRef.current) liveBoxRef.current = writtenBoxOf(docRef.current, clipLoc);
@@ -1926,6 +1953,7 @@ function FilmStageSelectImpl({
     if (cur?.element && cur.element.clipLoc === g.clipLoc) {
       const element = { ...cur.element, transform: at, mgBox: g.box };
       setPicked((now) => (now?.element?.clipLoc === g.clipLoc ? { ...now, rect, element } : now));
+      if (element.clipId) holdAhead(g.clipLoc, element.clipId);
       onSelectElement?.(element);
     }
     /* the linked outline moves with it at once (film.html follows a moment later) */
@@ -2103,6 +2131,7 @@ function FilmStageSelectImpl({
       if (!failed) return;
       clipPlace.push({ clip: g.clipId, box: null });
       holdClipAt(g, g.origin);
+      heldAhead.current = null;
     });
     if (!side) { write([{ loc: g.clipLoc, prop: 'box', value: boxOut(g.clipId, t, g.box) }]); return; }
     /* a line of words at its new width: as tall as its lines now are, its words as large as they were */
@@ -2155,16 +2184,15 @@ function FilmStageSelectImpl({
     if (!sameMgTransform(n.origin, n.now)) commitClipBox(n, n.now);
   };
   const nudgeClip = (e: KeyboardEvent): boolean => {
-    const outer = pickedRef.current?.element;
-    const origin = liveTRef.current ?? outer?.transform;
-    if (!onEditClip || !outer?.isMgOuter || !outer.clipLoc || !outer.clipId || !outer.mgBox || !origin || gestureRef.current || cropRef.current || lockedClip(outer.clipLoc)) return false;
+    const outer = pickedRef.current?.element, held = heldNow();
+    if (!onEditClip || !held || !outer?.clipLoc || !outer.clipId || gestureRef.current || cropRef.current || lockedClip(outer.clipLoc)) return false;
     e.preventDefault();
     const step = e.shiftKey ? 10 : 1;
     const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
     if (clipNudge.current && clipNudge.current.clipLoc !== outer.clipLoc) flushClipNudge();
     const cur = clipNudge.current ?? {
-      clipLoc: outer.clipLoc, clipId: outer.clipId, box: outer.mgBox, crop: infoOf(outer.clipLoc)?.crop ?? NO_CROP, origin, now: origin, timer: null,
+      clipLoc: outer.clipLoc, clipId: outer.clipId, box: held.box, crop: infoOf(outer.clipLoc)?.crop ?? NO_CROP, origin: held.t, now: held.t, timer: null,
     };
     cur.now = moveTransform(cur.now, dx, dy);
     clipPlace.push({ clip: cur.clipId, box: boxOut(cur.clipId, cur.now, cur.box) });
@@ -2281,7 +2309,7 @@ function FilmStageSelectImpl({
 
   const startCrop = (): boolean => {
     const held = pickedRef.current?.element;
-    const t = liveTRef.current ?? held?.transform;
+    const t = heldNow()?.t;
     if (!onEditClip || cropRef.current || gestureRef.current || !held?.isMgOuter || held.clipKind !== 'video' || !held.clipLoc || !held.clipId || !held.mgBox || !t || lockedClip(held.clipLoc)) return false;
     const at = parseFilmDocLoc(held.clipLoc);
     const clip = at ? docRef.current.tracks[at.track]?.clips[at.clip] : undefined;
@@ -3035,7 +3063,8 @@ function FilmStageSelectImpl({
       e.stopPropagation();
       /* pause at the press, not the release: a clock still running would move the selection off under the hand */
       pauseWhenOpen.current = outside;
-      if (!outside) onPause?.();
+      /* paused, the playhead is told at once: a drag begun here starts from the frame it stopped on */
+      if (!outside && onPause) { if (playing) flushSync(onPause); else onPause(); }
       const p = local(e);
       /* the first press of a double-click is kept: the second one lands where the picture has moved to */
       pressesRef.current = keepPress(pressesRef.current, { x: p.x / viewScaleNow(), y: p.y / viewScaleNow(), at: e.timeStamp });
@@ -3075,8 +3104,7 @@ function FilmStageSelectImpl({
       }
       const handle = target?.closest('[data-mg-handle]:not([data-mg-kind="move"])') as HTMLElement | null;
       const moveClip = target?.closest('[data-mg-kind="move"]');
-      const outer = pickedRef.current?.element;
-      const origin = liveTRef.current ?? outer?.transform;
+      const outer = pickedRef.current?.element, inHand = heldNow();
       const currentTarget = host.current!;
       const pointerId = e.pointerId;
       ++pressSeq.current;
@@ -3102,7 +3130,7 @@ function FilmStageSelectImpl({
       const outerCrop = outer?.isMgOuter && outer.clipLoc ? infoOf(outer.clipLoc)?.crop ?? NO_CROP : NO_CROP;
       /* a video or still takes any proportions; a line of words is made wider or narrower (textSideways) */
       const stretchable = outer?.clipKind === 'video' || Boolean(outer?.clipId && isTextClipId(outer.clipId));
-      if (onEditClip && handle && outer?.isMgOuter && outer.clipLoc && outer.clipId && outer.mgBox && origin && !lockedClip(outer.clipLoc)) {
+      if (onEditClip && handle && inHand && outer?.clipLoc && outer.clipId && !lockedClip(outer.clipLoc)) {
         const kind = handle.getAttribute('data-mg-kind');
         const at = HANDLE_AT[handle.getAttribute('data-mg-handle') ?? ''];
         startGesture({
@@ -3110,8 +3138,8 @@ function FilmStageSelectImpl({
           ...(kind !== 'rotate' && at ? { handle: at } : {}),
           stretchable,
           start: stagePt,
-          origin,
-          box: outer.mgBox,
+          origin: inHand.t,
+          box: inHand.box,
           crop: outerCrop,
           clipLoc: outer.clipLoc,
           clipId: outer.clipId,
@@ -3122,15 +3150,15 @@ function FilmStageSelectImpl({
        * A press inside the clip in hand moves it. Only the clip in hand: if a press on any clip started a drag,
        * every drag would move something and the marquee would never happen (and a move is a real edit).
        */
-      if (onEditClip && outer?.isMgOuter && outer.clipLoc && outer.clipId && outer.mgBox && origin && !lockedClip(outer.clipLoc)
-        && (moveClip || insideFrame(visibleFrame(origin, outer.mgBox, outerCrop), stagePt.x, stagePt.y))) {
+      if (onEditClip && inHand && outer?.clipLoc && outer.clipId && !lockedClip(outer.clipLoc)
+        && (moveClip || insideFrame(visibleFrame(inHand.t, inHand.box, outerCrop), stagePt.x, stagePt.y))) {
         startGesture({
           kind: 'move',
           stretchable,
           pendingClick: true,
           start: stagePt,
-          origin,
-          box: outer.mgBox,
+          origin: inHand.t,
+          box: inHand.box,
           crop: outerCrop,
           clipLoc: outer.clipLoc,
           clipId: outer.clipId,

@@ -15,11 +15,14 @@
  */
 import * as React from 'react';
 
+/** Carry a home search into just the matching community collection. */
+export interface HomeSelection { query: string; category: string | null }
+
 export type SideSpot =
   | { page: 'home' }
   | { page: 'projects'; folder: string | null; bin: boolean }
   | { page: 'library'; place: string | null; at: string; item?: string | null }
-  | { page: 'community'; line: string; item: string | null; sub: string | null }
+  | { page: 'community'; line: string; item: string | null; sub: string | null; fromHome?: HomeSelection | undefined }
   | { page: 'chat'; project: string; session: string | null };
 type Page = Exclude<SideSpot['page'], 'chat'>;
 
@@ -94,7 +97,12 @@ function arrived(): boolean {
 
 function go(by: number): void {
   const kept = read();
-  const spot = kept.entries[kept.index + by];
+  const saved = kept.entries[kept.index + by] as SideSpot | { page: 'explore'; tab?: string; query?: string } | undefined;
+  // A history written before the standalone list was retired can still lead to the same collection.
+  const spot: SideSpot | undefined = saved?.page === 'explore' ? {
+    page: 'community', line: saved.tab === 'articles' ? 'tutorials' : 'examples', sub: null, item: null,
+    fromHome: { query: saved.query ?? '', category: saved.tab?.startsWith('category:') ? saved.tab.slice(9) : null },
+  } : saved;
   if (!spot) return;
   const now = Date.now();
   if (spot.page === 'chat') {
@@ -136,6 +144,12 @@ export const sideHistory = {
     if (apply) { pendingSpot = null; host?.show(spot.page); apply(spot); return; }
     pendingSpot = spot;
     host?.show(spot.page);
+  },
+  /** A direct return also works when a quick navigation was not recorded during history restoration. */
+  backToHome(): void {
+    const { entries, index } = read();
+    if (entries[index - 1]?.page === 'home') go(-1);
+    else sideHistory.open({ page: 'home' });
   },
   back: () => go(-1),
   forward: () => go(1),

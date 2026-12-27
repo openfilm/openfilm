@@ -17,6 +17,7 @@
  *   ← { type: 'working', folders }                   the folders the chat's agents are working in now (not deletable)
  *   → { type: 'release', id, folder }                a project folder about to be renamed: the chat's idle agents in it stop
  *   ← { type: 'released', id }                       they have
+ *   ← { type: 'proxy', value }                       the computer's proxy changed: its variables, {} for none
  *   ← { type: 'account:read', id }                   read the Services account for the built-in agent
  *   → { type: 'account', id, account | error }       credentials, only on this private process channel
  *   → { type: 'account:changed' }                    invalidate the desktop account view on every switch
@@ -29,7 +30,8 @@
  * keys are sealed in providers.json with the vault (the `openfilm` package's keys.mjs).
  */
 import { spawn } from 'node:child_process';
-import { configureRepositoryProxy } from './repository-proxy.mjs';
+import { nodeProxyVariables, proxyIn } from './environment.mjs';
+import { followProxy, putProxy } from './system-network.mjs';
 import { watchShellInstallation } from './installed-shell.mjs';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -79,8 +81,11 @@ const asking = new Map();
 const hearing = new Map();
 /** the folders being let go of before a rename, by id */
 const releasing = new Map();
+/* Studio's requests, and the programs it runs (git and Node by their variables), go through the computer's proxy */
+const useProxy = (proxy) => { putProxy(process.env, { ...proxy, ...nodeProxyVariables(proxy) }); followProxy(proxy); };
+useProxy(proxyIn(process.env));
 parent.on('message', ({ data }) => {
-  if (data?.type === 'repository-proxy') configureRepositoryProxy(data.value);
+  if (data?.type === 'proxy') useProxy(data.value);
   if (data?.type === 'ffmpeg:setup') installation.finish(data.error);
   if (data?.type === 'quit') void stop();
   if (data?.type === 'working' && Array.isArray(data.folders)) working = data.folders.filter((f) => typeof f === 'string');
@@ -142,8 +147,7 @@ const RELEASE_WAIT_MS = 5000;
 const finish = process.platform === 'darwin' || process.platform === 'win32' ? beginHeadlessInstallation() : null;
 const port = Number(process.env.OPENFILM_STUDIO_PORT);
 try {
-  const { key, vault, preparingFfmpeg, repositoryProxy } = await secrets;
-  if (repositoryProxy) configureRepositoryProxy(repositoryProxy);
+  const { key, vault, preparingFfmpeg } = await secrets;
   studio = await startStudio({
     ...(key && vault ? { key, keepKey: true, sealer: vaultSealer(Buffer.from(vault, 'hex')) } : {}),
     port: Number.isInteger(port) ? port : 0,

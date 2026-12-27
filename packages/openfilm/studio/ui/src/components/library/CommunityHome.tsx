@@ -1,50 +1,37 @@
-/** The Community home, tutorials and creator profiles. */
+/** Community articles and creator profiles. */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, ArrowUpDown, BadgeCheck, Bookmark, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, Play, Plus, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowUpDown, BadgeCheck, Bookmark, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Plus, UserRound, X, type LucideIcon } from 'lucide-react';
 import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from '../feature-kinds';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
 import { useLanguage, useT } from '@/i18n';
 import type { CommunityTutorial } from '@/lib/community-tutorials';
-import { homeKinds, type HeroSlide, type HomeMain, type HomeMore } from '@/lib/community-featured';
-import { useCoverTones, type CoverTone } from '@/lib/cover-tone';
+import { sideHistory } from '@/lib/side-history';
 import { ArticlePage } from './ArticlePage';
 import { ShareButton } from '../ShareButton';
 import { ArticlesPage, ArticleTile, PostColumn } from './ArticlesPage';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
-import { showPluginsLine, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
+import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
 import { createPortal } from 'react-dom';
 import { useSocial } from '@/lib/community-social';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { cached, readCached, setCached } from '@/lib/community-cache';
-import { CardPicture } from './CardPicture';
-import { HERO_SLIDE_MS, slideClock } from '@/lib/slide-clock';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
-import { SidePageMenuButton, useSidePageLead } from '../SidePage';
+import { SidePageMenuButton } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
-import { Shelf, ShelfCards, ShelfSkeleton } from './CommunityShelf';
 import { MakerPicture, WorkCount } from './WorkPage';
 import { ReportButton, ReportDialog } from './ReportDialog';
 import { FilmCard as CommunityFilmCard } from './FilmCard';
 import { CollectionGrid } from './FilmCollections';
 import { useCollections } from '@/lib/film-collections';
-import type { FilmExample, PictureLook } from '@/lib/film-pages';
+import type { FilmExample } from '@/lib/film-pages';
 import styles from './CommunityHome.module.css';
-
-/** A film in the banner. */
-export interface HeroTile {
-  key: string; title: string; owner?: string; length?: string | null;
-  src?: string | null; direct?: string; look?: PictureLook;
-  /** what to do with it at once, the banner's first button (做同款); none: its page alone */
-  act?: { text: string; title?: string; icon: LucideIcon; run: () => void };
-  onOpen: () => void;
-}
 
 /** A colour of someone's own, the same every time: a hue from their name. */
 const hueOf = (name: string): number => {
@@ -78,167 +65,6 @@ export function Byline({ owner }: { owner?: string | undefined }) {
   );
 }
 
-const lessMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** Its cover; an upright one stands whole, on its own colours. */
-function HeroArtwork({ tile, lead = false }: { tile: HeroTile; lead?: boolean }) {
-  const [failed, setFailed] = React.useState<string | null>(null);
-  const src = failed === tile.src ? null : tile.src;
-  return (
-    <span className={styles.heroArtwork} data-contain={(tile.look?.shape ?? 1) < 1 || undefined} aria-hidden>
-      {src ? (
-        <>
-          <img className={styles.heroBlur} src={tile.look?.lqip ?? tile.direct ?? src} loading={lead ? 'eager' : 'lazy'} alt="" draggable={false} />
-          <CardPicture src={src} direct={tile.direct} look={tile.look} lazy={!lead} onFailed={() => setFailed(src)} />
-        </>
-      ) : <span className={styles.heroMark}><FILM_ICON size={lead ? 50 : 32} /></span>}
-    </span>
-  );
-}
-
-function HeroByline({ tile }: { tile: HeroTile }) {
-  return (
-    <span className={styles.heroByline}>
-      <Byline owner={tile.owner} />
-      {tile.length && <span>{tile.length}</span>}
-    </span>
-  );
-}
-
-function HeroPicture({ tile, lead = false }: { tile: HeroTile; lead?: boolean }) {
-  return (
-    <button type="button" className={styles.heroFrame} aria-label={tile.title}
-      data-hero-picture={tile.key} onClick={tile.onOpen}>
-      <HeroArtwork tile={tile} lead={lead} />
-      {!lead && <span className={styles.heroCaption}>
-        <span className={styles.ellipsis}>{tile.title}</span>
-        <HeroByline tile={tile} />
-      </span>}
-    </button>
-  );
-}
-
-/** One turn of the banner: the lead's words on its cover's own ground (lib/cover-tone), what to do with it, then the covers. */
-function HeroFace({ slide, tone, steps, heading, live = 'off' }: {
-  slide: HeroSlide<HeroTile>; tone: CoverTone | null; /** back, on and stop, after its buttons */ steps?: React.ReactNode;
-  heading?: React.Ref<HTMLButtonElement>; live?: 'off' | 'polite';
-}) {
-  const t = useT();
-  const { lead: tile, preview } = slide;
-  const { act } = tile;
-  return (
-    <div className={styles.hero} data-hero-turn={tile.key} data-tone={tone ? (tone.light ? 'light' : 'dark') : undefined}
-      style={tone ? { '--ground': tone.ground } as React.CSSProperties : undefined}>
-      <div className={styles.heroStory} aria-live={live}>
-        <div className={styles.heroMeta}><FILM_ICON size={15} aria-hidden />{t('communityHome.heroFilm')}</div>
-        <h1><button ref={heading} type="button" onClick={tile.onOpen} title={tile.title}>{tile.title}</button></h1>
-        <HeroByline tile={tile} />
-      </div>
-      <div className={styles.heroActions}>
-        {act ? (
-          <button type="button" onClick={act.run} title={act.title} data-hero-act=""><act.icon size={15} aria-hidden />{act.text}</button>
-        ) : null}
-        <button type="button" onClick={tile.onOpen} data-hero-open=""><Play size={14} fill="currentColor" aria-hidden /><span className={styles.ellipsis}>{t('film.watch')}</span></button>
-        {steps}
-      </div>
-      <div className={styles.heroArt}>
-        {[tile, ...preview].map(item => <HeroPicture key={item.key} tile={item} lead={item === tile} />)}
-      </div>
-    </div>
-  );
-}
-
-/* how long the turn before stays over the next while it fades out */
-const HERO_FADE_MS = 320;
-
-/**
- * The first page's banner: films put forward, one after another, each turn 7 seconds. Pointed at or reached by the
- * keyboard it waits. After its buttons are its steps: back, on, and stop, whose thin ring says how far this turn is
- * (River, 2026-12-22: a bar filling under the banner drew the eye). The same clock drives turns at every width, even
- * without animations.
- */
-function Hero({ slides, held = false }: { slides: readonly HeroSlide<HeroTile>[]; /** something is open over the page */ held?: boolean }) {
-  const t = useT();
-  /* the film shown stays as more of them are read */
-  const [selected, select] = React.useState<string | null>(null);
-  const total = slides.length;
-  const index = Math.max(0, slides.findIndex(slide => slide.lead.key === selected));
-  const step = React.useCallback((by: number) => select(slides[(index + by + total) % total]!.lead.key), [slides, index, total]);
-  const slide = slides[index]!;
-  const tones = useCoverTones(slides.map(({ lead }) => lead));
-  const [paused, setPaused] = React.useState(lessMotion);
-  const [hidden, setHidden] = React.useState(() => document.hidden);
-  const [pointed, setPointed] = React.useState(false);
-  const [focused, setFocused] = React.useState(false);
-  const [visible, setVisible] = React.useState(true);
-  const box = React.useRef<HTMLElement>(null);
-  const heading = React.useRef<HTMLButtonElement>(null);
-  React.useEffect(() => {
-    const update = () => setHidden(document.hidden);
-    document.addEventListener('visibilitychange', update);
-    const watch = new IntersectionObserver(([entry]) => setVisible(Boolean(entry?.isIntersecting)));
-    if (box.current) watch.observe(box.current);
-    return () => { watch.disconnect(); document.removeEventListener('visibilitychange', update); };
-  }, []);
-
-  const clock = React.useMemo(() => slideClock(), [slide.lead.key]);
-  const running = total > 1 && !paused && !hidden && visible && !held && !pointed && !focused;
-  React.useEffect(() => {
-    if (!running) return;
-    clock.run(performance.now());
-    const timer = window.setTimeout(() => step(1), clock.left(performance.now()));
-    return () => { window.clearTimeout(timer); clock.stop(performance.now()); };
-  }, [running, clock, step]);
-
-  /* the turn before, as it was drawn last, fades out over this one, which is drawn in place, so what has the focus keeps it */
-  const face = { slide, tone: tones[index] ?? null };
-  const drawn = React.useRef(face);
-  const [leaving, setLeaving] = React.useState<typeof face | null>(null);
-  React.useLayoutEffect(() => {
-    const before = drawn.current;
-    drawn.current = face;
-    if (before.slide.lead.key !== slide.lead.key) setLeaving(before);
-  });
-  React.useEffect(() => {
-    if (!leaving) return undefined;
-    const gone = window.setTimeout(() => setLeaving(null), HERO_FADE_MS);
-    return () => window.clearTimeout(gone);
-  }, [leaving]);
-
-  const toggle = t(paused ? 'communityHome.heroPlay' : 'communityHome.heroPause');
-  const steps = total > 1 ? (
-    <div className={styles.heroSteps}>
-      <button type="button" aria-label={t('communityHome.heroPrev')} title={t('communityHome.heroPrev')} onClick={() => step(-1)}><ArrowLeft size={15} aria-hidden /></button>
-      <button type="button" aria-label={t('communityHome.heroNext')} title={t('communityHome.heroNext')} onClick={() => step(1)}><ArrowRight size={15} aria-hidden /></button>
-      <button type="button" aria-label={toggle} title={toggle} onClick={() => {
-        if (paused) { setPointed(false); setFocused(false); }
-        setPaused(!paused);
-      }}>
-        <svg viewBox="0 0 32 32" className={styles.heroProgress} aria-hidden>
-          <circle key={slide.lead.key} cx="16" cy="16" r="15" pathLength="1"
-            style={{ animationDuration: `${HERO_SLIDE_MS}ms`, animationPlayState: running ? 'running' : 'paused' }} />
-        </svg>
-        {paused ? <Play size={13} fill="currentColor" aria-hidden /> : <Pause size={14} aria-hidden />}
-      </button>
-    </div>
-  ) : null;
-  return (
-    <section ref={box} className={styles.banner} aria-roledescription="carousel" aria-label={t('communityHome.heroEyebrow')} data-community-hero={slide.lead.key}
-      onPointerEnter={e => { if (e.pointerType === 'mouse') setPointed(true); }} onPointerLeave={() => setPointed(false)}
-      onFocus={e => setFocused(e.target.matches(':focus-visible'))} onBlur={() => setFocused(false)}
-      onKeyDown={e => {
-        if (total < 2 || e.altKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-        e.preventDefault();
-        // The pictures are replaced on each turn. Keep keyboard focus in the banner.
-        if (e.target instanceof HTMLElement && e.target.hasAttribute('data-hero-picture')) heading.current?.focus({ preventScroll: true });
-        step(e.key === 'ArrowLeft' ? -1 : 1);
-      }}>
-      <HeroFace {...face} steps={steps} heading={heading} live={paused || focused ? 'polite' : 'off'} />
-      {leaving ? <div key={leaving.slide.lead.key} className={styles.heroLeaving} aria-hidden inert><HeroFace {...leaving} steps={steps} /></div> : null}
-    </section>
-  );
-}
-
 export function CreatorSearchCaption({ name }: { name: string }) {
   const t = useT();
   const language = useLanguage();
@@ -259,63 +85,6 @@ export function CreatorCard({ name, identity, onOpen }: { name: string; identity
         <span className={styles.creatorHandle}><CreatorSearchCaption name={handle} /></span>
       </span>
     </button>
-  );
-}
-
-/* where each kind's name leads, on the first page */
-const HOME_LINES: Record<HomeMain | HomeMore, PluginsLine> = {
-  films: 'examples', posts: 'tutorials', creators: 'creators', benchmark: 'benchmark',
-};
-
-/**
- * The Community's first page: a banner with a film to watch or make one like, the places, then a shelf each of films, of
- * posts and of the people who make them, with a few words of what can be done there; what else there is, is named at its
- * foot and shown on its own page.
- */
-export function CommunityHome({ status, waiting = false, held = false, heroSlides, films, posts, creators, homeOrder }: {
-  status: React.ReactNode; heroSlides: readonly HeroSlide<HeroTile>[];
-  /** what orders the shelves is still read (the first time ever, a moment at most): their places, not cards that would move */
-  waiting?: boolean;
-  /** something is open over the page (a film being copied): the banner waits */
-  held?: boolean;
-  films: readonly React.ReactNode[];
-  /** null: they are still being read, the first time ever; a shelf with nothing on it is left out */
-  posts: readonly React.ReactNode[] | null;
-  creators: readonly React.ReactNode[];
-  homeOrder?: readonly string[] | undefined;
-}) {
-  const t = useT();
-  const lead = useSidePageLead();
-  if (waiting) {
-    return (
-      <div className={styles.page} data-community-scroll="" data-community-home="">
-        {/* the banner's place kept, so nothing moves down as it comes (River, 2026-12-05: on each start the page jumped) */}
-        <div className={styles.column}><div className={styles.banner} aria-busy="true"><div className={styles.hero} /></div>{lead}<div className={styles.notes}>{status}</div><ShelfSkeleton /></div>
-      </div>
-    );
-  }
-  const shelves: Record<HomeMain, { title: string; note: string; cards: readonly React.ReactNode[] | null; grid: string }> = {
-    films: { title: t('communityHome.films'), note: t('communityHome.filmsNote'), cards: films, grid: styles.gridFilms! },
-    posts: { title: t('communityHome.tutorials'), note: t('communityHome.postsNote'), cards: posts, grid: styles.gridPosts! },
-    creators: { title: t('communityHome.creators'), note: t('communityHome.makersNote'), cards: creators, grid: styles.gridMakers! },
-  };
-  const names: Record<HomeMore, string> = { benchmark: t('communityHome.benchmark') };
-  const { main, more } = homeKinds(homeOrder);
-  return (
-    <div className={styles.page} data-community-scroll="" data-community-home="">
-      <div className={styles.column}>
-        {heroSlides.length ? <Hero slides={heroSlides} held={held} /> : null}
-        {lead}
-        <div className={styles.notes}>{status}</div>
-        {main.map((kind) => {
-          const { title, note, cards, grid } = shelves[kind];
-          return cards && !cards.length ? null : <Shelf key={kind} title={title} note={note} all={() => showPluginsLine(HOME_LINES[kind])}><ShelfCards grid={grid} cards={cards} scroll /></Shelf>;
-        })}
-        <nav className={styles.homeMore} aria-label={t('communityHome.moreKinds')} data-community-more="">
-          {more.map((kind) => <button key={kind} type="button" onClick={() => showPluginsLine(HOME_LINES[kind])}>{names[kind]}<ChevronRight size={14} aria-hidden /></button>)}
-        </nav>
-      </div>
-    </div>
   );
 }
 
@@ -626,7 +395,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
             <p className={styles.makerBio}>{t('communityHome.noAccountTitle')}</p>
             <p className={styles.profileHandle}>{t('communityHome.noAccountNote')}</p>
             <div className={`${styles.makerActions} mt-4`}>
-              <button type="button" className={styles.makerEdit} onClick={() => showPluginsLine('featured')} data-creator-missing-back="">{t('communityHome.pageFailedBack')}</button>
+              <button type="button" className={styles.makerEdit} onClick={sideHistory.backToHome} data-creator-missing-back="">{t('communityHome.pageFailedBack')}</button>
             </div>
           </header>
         </div>

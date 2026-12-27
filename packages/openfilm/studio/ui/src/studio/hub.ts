@@ -120,6 +120,8 @@ export function provide(name: string, workbench: Workbench): () => void {
   const asked = waiting.get(name) ?? [];
   waiting.delete(name);
   for (const what of asked) give(workbench, what);
+  /* the message being written may have pointed at its things before it was there */
+  if (workbench.draft && drafted.length) draftReferences(drafted);
   takers.tell();
   return () => { if (provided.get(name) === workbench) { provided.delete(name); takers.tell(); } };
 }
@@ -295,8 +297,10 @@ export function hoverReference(reference: Reference | null): void {
   for (const holder of holders) holder.hover?.(reference);
 }
 
+let drafted: readonly Reference[] = [];
 /** The shell's: the references of the message being written, in order, each workbench told of those that are its things. */
 export function draftReferences(references: readonly Reference[]): void {
+  drafted = references;
   const byHolder = new Map<Workbench, { references: Reference[]; numbers: number[] }>();
   references.forEach((reference, i) => {
     for (const holder of holdersOf(reference)) {

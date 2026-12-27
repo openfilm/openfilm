@@ -836,6 +836,7 @@ export function ExportCenter(props: ExportCenterProps) {
   })();
 
   /* ── doing it ── */
+  const whyNot = (e: unknown) => (e instanceof TypeError ? t('plugin.cut.exportCenter.engineDown') : e instanceof Error ? e.message : String(e));
   const queue = async (jobs: ExportRequest[]) => {
     if (working || rangeInvalid || scopeUnavailable) return;
     setResult(null);
@@ -864,12 +865,25 @@ export function ExportCenter(props: ExportCenterProps) {
         previousVideo.current = { id: queued[0].id, key: videoKey };
         setPreviousJob(null);
       }
-      /* the others as their files are now (their pages save as they are edited) */
-      for (const other of otherTimelines) queued.push(...await startExports(other.id, forTimeline(other.label), s.folder || undefined));
+      /* the others as their files are now (their pages save as they are edited); one refused keeps no other from going
+         out, and is what stays ticked, so exporting again makes no second copy of the rest */
+      const refused: { id: string; text: string }[] = [];
+      for (const other of otherTimelines) {
+        try {
+          queued.push(...await startExports(other.id, forTimeline(other.label), s.folder || undefined));
+        } catch (e) {
+          refused.push({ id: other.id, text: t('plugin.cut.exportCenter.timelineRefused').replace(/\{(name|error)\}/g, (_, key: string) => (key === 'name' ? other.label : whyNot(e))) });
+        }
+      }
       props.onQueued?.(queued);
       /* the ticked covers, as pictures beside the video */
       if (dest === 'video' && scope !== 'timeline' && thisTimeline && props.covers && coversTicked.length) {
         void coversApi.draw(props.covers.projectId, [...coversTicked], 'jpg', { folder: folder || undefined, reveal: false }).catch(() => {});
+      }
+      if (refused.length) {
+        setPicked(new Set(refused.map((r) => r.id)));
+        setResult({ ok: false, text: refused.map((r) => r.text).join('\n') });
+        return;
       }
       onClose();
     } catch (e) {
@@ -877,7 +891,7 @@ export function ExportCenter(props: ExportCenterProps) {
         props.refreshPreview?.();
         setResult({ ok: false, text: t('plugin.cut.exportCenter.previewRefreshing') });
       } else {
-        setResult({ ok: false, text: e instanceof TypeError ? t('plugin.cut.exportCenter.engineDown') : (e instanceof Error ? e.message : String(e)) });
+        setResult({ ok: false, text: whyNot(e) });
       }
     } finally {
       setWorking(null);
@@ -1757,12 +1771,23 @@ export function ExportCenter(props: ExportCenterProps) {
       label={x('timelines')}
       text={pickedLabels.length ? `${pickedLabels[0]}${pickedLabels.length > 1 ? ` +${pickedLabels.length - 1}` : ''}` : x('pickTimeline')}
     >
-      <div data-export-timelines="" className="flex flex-col p-1">
-        {props.timelines!.map((tl) => {
-          const here = tl.id === props.projectId;
-          const off = range && !here;
-          return timelineCheck(tl.id, tl.label, here ? thisTimeline : !off && picked.has(tl.id), off || (here && range), toggleIn(setPicked, tl.id));
-        })}
+      <div data-export-timelines="" className="flex min-h-0 flex-col p-1">
+        {range ? null : <>
+          <label data-export-timelines-all="" className="flex h-8 shrink-0 cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-[13px] text-[var(--text)] hover:bg-[var(--bg-hover)]">
+            <input type="checkbox" className="h-[15px] w-[15px] shrink-0 accent-[var(--accent)]" checked={pickedLabels.length === props.timelines!.length}
+              ref={(input) => { if (input) input.indeterminate = pickedLabels.length > 0 && pickedLabels.length < props.timelines!.length; }}
+              onChange={(e) => { setPicked(new Set(e.currentTarget.checked ? props.timelines!.map((tl) => tl.id) : [])); setResult(null); }} />
+            <span className="min-w-0 flex-1 truncate">{x('timelinesAll').replace('{n}', String(props.timelines!.length))}</span>
+          </label>
+          <div aria-hidden className="mx-2 my-1 h-px shrink-0 bg-[var(--border)]" />
+        </>}
+        <div className="min-h-0 overflow-y-auto overscroll-contain">
+          {props.timelines!.map((tl) => {
+            const here = tl.id === props.projectId;
+            const off = range && !here;
+            return timelineCheck(tl.id, tl.label, here ? thisTimeline : !off && picked.has(tl.id), off || (here && range), toggleIn(setPicked, tl.id));
+          })}
+        </div>
         {timelinesNote(range ? x('timelinesRange') : undefined)}
       </div>
     </TimelinesButton>
@@ -2047,7 +2072,7 @@ export function ExportCenter(props: ExportCenterProps) {
               {result ? (
                 <span className={`flex items-center justify-end gap-1.5 text-[12.5px] leading-[1.35] ${result.ok ? 'text-[var(--ok)]' : 'text-[var(--text)]'}`}>
                   {result.ok ? null : <AlertTriangle size={15} className="shrink-0 text-[var(--warn)]" />}
-                  <span className="min-w-0">{result.text}</span>
+                  <span className="min-w-0 whitespace-pre-line">{result.text}</span>
                 </span>
               ) : emptyReason ? (
                 <span data-export-reason="" className="block text-[12px] leading-[1.4] text-[var(--text-faint)]">{emptyReason}</span>
@@ -2449,7 +2474,7 @@ function TimelinesButton({ label, text, children }: { label: string; text: strin
         <ChevronsUpDown size={12} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
       </button>
     )}>
-      <div className="of-menu w-[280px]">{children}</div>
+      <div className="of-menu flex max-h-[min(420px,var(--popover-max-h,420px))] w-[280px] flex-col">{children}</div>
     </Popover>
   );
 }

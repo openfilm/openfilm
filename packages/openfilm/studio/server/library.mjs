@@ -416,11 +416,14 @@ const FAVORITES = 'libraryFavorites';
 /** A file of the person's own library starred: by its identity there (asset-library.mjs), so it stays starred as it moves. */
 export const SAVED_STAR = /^saved:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** A connector starred, by its plugin's id or its skill's uid; and one of the person's own voices, by its identity. */
+const TOOL_STAR = /^(?:connector:[\w.-]{1,80}(?:\/[\w.-]{1,80})?|own-voice:[\w-]{1,80})$/;
+
 /** Keep skill stars by UID so they survive going offline or moving between Installed and Discover. */
 function favoriteIds(/** @type {unknown} */ ids) {
   if (!Array.isArray(ids)) return [];
   const known = starrable();
-  return [...new Set(ids.filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
+  return [...new Set(ids.filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || TOOL_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
 }
 
 export function libraryFavorites() {

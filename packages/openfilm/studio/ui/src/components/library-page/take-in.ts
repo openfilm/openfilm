@@ -9,10 +9,10 @@ import { useT } from '@/i18n';
 import { brandsNow } from '@/lib/library-brands';
 import { dropped } from '@/lib/held-files';
 import { studioHost } from '@/lib/host';
-import { BIN, filmOf, folderOf, MADE, showLibrarySpot, smartOf, type LibrarySpot } from '@/lib/library-kinds';
+import { filmOf, folderOf, MADE, showLibrarySpot, type LibrarySpot } from '@/lib/library-kinds';
 import { placeInFront, useLibraryPlace } from '@/lib/library-place';
 import { filmNow } from '@/lib/library-put';
-import { ROLE_KINDS, rolesNow } from '@/lib/library-roles';
+import { SUBJECT_TYPES, rolesNow } from '@/lib/library-roles';
 import { realPathOf } from '@/lib/library-wall';
 import { isMediaFileDrop, isWebDrop } from '@/lib/media-drop';
 import { SAVED } from '@/lib/saved';
@@ -33,7 +33,7 @@ function dropOnRoles(photos: { files?: readonly File[]; own?: readonly string[] 
   if (role) { morePhotosOf(role, photos); return; }
   const among = target.closest<HTMLElement>('[data-role-kind], [data-library-role-add]');
   const kind = among?.dataset.roleKind ?? among?.dataset.libraryRoleAdd;
-  newRole(ROLE_KINDS.find((one) => one === kind) ?? 'person', photos);
+  newRole(SUBJECT_TYPES.find((one) => one === kind) ?? 'person', photos);
 }
 
 /** What is held is from outside: files, or something of a browser's. */
@@ -70,7 +70,7 @@ export function useTakesIn(spot: LibrarySpot, root: React.RefObject<HTMLElement 
     if (spot.kind === 'role') { if (files.length) dropOnRoles({ files }, spot.at, on); return true; }
     if (spot.kind === 'brand') { const [file] = files; if (file) onBrand(studioHost?.folders?.pathOf(file) ?? '', file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(file.name), () => newBrand({ logo: file })); return true; }
     /* where what comes in is not seen by itself, one is taken to where it is; among a film's, it goes into the film too */
-    if (spot.kind === 'files' && (spot.at === MADE || spot.at === BIN || smartOf(spot.at) !== null)) showLibrarySpot({ kind: 'files', at: '' });
+    if (spot.kind === 'files' && spot.at === MADE) showLibrarySpot({ kind: 'files', at: '' });
     return come(landFiles(spot.kind, files.map(named), dirs.map((one) => one.file), folder || landing));
   };
   /* ⌘V: files copied in the Finder, a picture copied from a page or a chat, a link. Left to what else may have the keyboard;

@@ -19,7 +19,7 @@ import { useT, useVideoPlayback } from 'openfilm/studio/react';
 import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { placeWindow, type ReselectWindow } from '../lib/clip-reselect';
-import { parseStripCell, stripCell, stripCellStyle, type ThumbStrip } from '../lib/thumb-strips';
+import { parseStripCell, stripCell, stripCellStyle, type ThumbStrip } from '@openfilm/film/page';
 import { BlockWaveform } from './BlockWaveform';
 import { useTimeUnit } from './inspector-fields';
 

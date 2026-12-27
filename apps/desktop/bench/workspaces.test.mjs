@@ -37,6 +37,12 @@ async function openSidebar(page) {
   return sidebar;
 }
 
+async function showProjects(page) {
+  const sidebar = await openSidebar(page);
+  await sidebar.locator('[data-navigation-page="projects"]').click();
+  await page.locator('[data-projects-page] [data-project-browser]').waitFor();
+}
+
 async function closeSidebar(page) {
   const sidebar = page.locator('[data-project-sidebar]');
   await page.mouse.move(700, 22);
@@ -234,27 +240,22 @@ async function checkNavigation(page, chat, output) {
   await name.press('Enter');
   await header.getByRole('button', { name: 'Rough cut updated' }).waitFor();
 
-  // Picking Community again keeps it open. Picking the current chat brings the project back.
+  // Projects stays open when picked twice. More on Home opens the community films.
+  await showProjects(page);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'projects are managed in the main window');
+  await showProjects(page);
   await openSidebar(page);
-  await navigator.locator('[data-navigation-page="projects"]').click();
-  const library = page.locator('[data-side-page-host="projects"]');
-  await library.getByRole('heading', { name: 'Projects', exact: true }).waitFor();
-  assert.equal(await page.getByRole('dialog').count(), 0, 'the projects are a page, not a window');
-  await openSidebar(page);
-  await navigator.locator('[data-navigation-page="community"]').click();
-  await page.locator('[data-side-page-host="community"]').waitFor();
-  await library.waitFor({ state: 'detached' });
-  await openSidebar(page);
-  await navigator.locator('[data-navigation-page="community"][aria-current="page"]').click();
-  await page.locator('[data-side-page-host="community"]').waitFor();
+  assert.equal(await navigator.locator('[data-navigation-page="community"]').count(), 0);
+  await navigator.locator('[data-navigation-page="home"]').click();
+  await page.locator('[data-home-inspiration] [data-inspiration-browse]').click();
+  await page.locator('[data-community-films]').waitFor();
   await openSidebar(page);
   await navigator.locator('[data-navigation-session="rough-cut"]').click();
   await page.locator('[data-side-page-host]').waitFor({ state: 'detached' });
 
-  // A project with nothing in it, made from New, opens in its own window view. Closing it restores the original conversation.
-  await openSidebar(page);
-  await navigator.locator('[data-navigation-page="home"]').click();
-  await page.locator('[data-home-blank]').click();
+  // Creating a blank project opens its own view. Closing it restores the original conversation.
+  await showProjects(page);
+  await page.locator('[data-projects-new] [data-start="new"]').click();
   const opened = await until(async () => page.context().pages().find(p => p.url() !== currentProject && /\/projects\//.test(p.url())));
   await opened.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
   // Until the new view is raised the pointer still belongs to the previous page.
@@ -434,6 +435,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home', 'run.json'), 'utf8')));
     /* Switch once from the home page. inStudio would force Studio again when Chat loads its preview frames. */
     const home = await until(async () => context.pages().find(page => page.url().startsWith(run.origin)));
+    await home.locator('[data-first="welcome"]').press('Escape');
     await home.locator('[data-app-mode-option="studio"]').click();
     await home.locator('[data-app-mode="studio"]').waitFor();
     const checkStart = async pane => {
@@ -494,7 +496,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     const sidebar = page.locator('[data-project-sidebar][data-docked]');
     const pinned = sidebar.getByRole('region', { name: 'Pinned' });
     const pinnedToggle = pinned.getByRole('button', { name: 'Pinned', exact: true });
-    const projectsToggle = sidebar.locator('h2').getByRole('button', { name: 'Projects', exact: true });
+    const projectsToggle = sidebar.locator('h2').getByRole('button', { name: 'Chats', exact: true });
     const group = name => sidebar.locator('[data-navigation-project-group]').filter({
       has: page.locator('[data-navigation-project]').filter({ hasText: name }),
     });
@@ -507,7 +509,8 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     const notes = '[data-navigation-session="notes"]';
     const sessionsOf = list => list.locator('[data-navigation-session]').evaluateAll(rows => rows.map(row => row.dataset.navigationSession));
     const projectOrder = () => sidebar.locator('[data-navigation-project]').evaluateAll(rows => rows.map(row => row.dataset.navigationProject));
-    const top = { targetPosition: { x: 20, y: 3 } };
+    // Give Electron pointer moves between drag start and drop, including over a folded section.
+    const top = { targetPosition: { x: 20, y: 3 }, steps: 6 };
     await pinned.locator(roughCut).waitFor();
     const pinnedArrow = pinnedToggle.locator('svg');
     const projectsArrow = projectsToggle.locator('svg');
@@ -547,7 +550,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     await pinnedToggle.press('Enter');
     await pinned.locator(roughCut).waitFor();
     assert.equal(await firstRow.isVisible(), false);
-    await pinned.locator(roughCut).dragTo(projectsToggle);
+    await pinned.locator(roughCut).dragTo(projectsToggle, { steps: 6 });
     await firstRow.waitFor();
     assert.equal(await pinned.locator(roughCut).isVisible(), true);
     if (await secondRow.getAttribute('aria-expanded') === 'true') await secondRow.click();
@@ -573,11 +576,29 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     assert.deepEqual(reordered.slice(0, 2), [secondListed, firstListed]);
     await sidebar.locator('[data-app-mode-option="chat"]').click();
     await sidebar.locator('[data-app-mode="chat"]').waitFor();
+    const assets = page.locator('#of-chat').getByRole('button', { name: 'Library', exact: true }).and(page.locator('.openfilm-composer-tool'));
+    await assets.locator('[data-library-icon]').waitFor();
+    assert.equal(await assets.innerText(), '', 'the Chat composer Library button shows only the icon');
     assert.deepEqual(await projectOrder(), reordered, 'Chat keeps the project order dragged in Studio');
+    assert.equal(await firstRow.getAttribute('aria-current'), 'page');
+    assert.equal(await secondRow.getAttribute('aria-current'), null);
+    for (const selector of ['[data-navigation-pinned]', '[data-navigation-session]', '[data-navigation-disclosure]', '[data-navigation-project][aria-expanded]', '[data-project-new-chat]']) {
+      assert.equal(await sidebar.locator(selector).count(), 0, `Chat omits ${selector}`);
+    }
+    /* The project's history is still available from the conversation itself. */
+    await page.locator('[data-chat-header] [data-conversation-more]').click();
+    await page.getByRole('menuitem', { name: 'Chat history', exact: true }).click();
+    const history = page.locator('[data-conversation-menu]');
+    await history.getByRole('button', { name: 'Notes', exact: true }).waitFor();
+    await history.getByRole('button', { name: 'Storyboard', exact: true }).click();
+    await history.waitFor({ state: 'detached' });
     await heading(firstListed).dragTo(heading(secondListed), top);
     await until(async () => (await projectOrder()).join() === projectsBefore.join(), 3000);
     await sidebar.locator('[data-app-mode-option="studio"]').click();
     await firstGroup.locator(notes).waitFor();
+    await pinned.locator(roughCut).waitFor();
+    assert.deepEqual(await sessionsOf(firstGroup), [lower, upper], 'Studio restores the conversation order');
+    await firstGroup.locator(`${storyboard}[aria-current="page"]`).waitFor();
     assert.deepEqual(await projectOrder(), projectsBefore, 'Studio keeps the project order dragged in Chat');
 
     const pinMenu = page.locator('#ctxmenu-pin');
@@ -617,8 +638,8 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     await until(async () => readSessions(second).sessions.find(session => session.id === 'rough-cut').pinned === false);
     assert.deepEqual(await openProjects(), openBefore, 'dragging back leaves the open tabs alone');
 
-    const assets = page.locator('#of-chat').getByRole('button', { name: 'Library', exact: true }).and(page.locator('.openfilm-composer-tool'));
-    await assets.locator('.lucide-inbox').waitFor();
+    await assets.locator('[data-library-icon]').waitFor();
+    assert.equal(await assets.innerText(), '', 'the Studio composer Library button shows only the icon');
     await assets.click();
     await page.locator('[data-workspace-library]').waitFor();
     assert.equal(await assets.getAttribute('aria-pressed'), 'true');
@@ -657,8 +678,8 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     assert.equal(await composer.innerText(), 'An unsent draft');
     const starterAssets = page.locator('[data-project-starters]').getByRole('button', { name: '资源库', exact: true });
     const composerAssets = page.locator('#of-chat').getByRole('button', { name: '资源库', exact: true }).and(page.locator('.openfilm-composer-tool'));
-    await starterAssets.locator('.lucide-inbox').waitFor();
-    await composerAssets.locator('.lucide-inbox').waitFor();
+    await starterAssets.locator('[data-library-icon]').waitFor();
+    await composerAssets.locator('[data-library-icon]').waitFor();
     await starterAssets.click();
     await page.locator('[data-workspace-library]').waitFor();
     assert.equal(await composerAssets.getAttribute('aria-pressed'), 'true');
@@ -683,7 +704,7 @@ test('Remove project hides only the sidebar row until the project is reopened, w
     await inStudio(context, run.origin);
     const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
     const home = await pageAt('/');
-    await home.locator('[data-project-browser]').waitFor();
+    await home.locator('[data-chat-home-page]').waitFor();
     const response = await fetch(`${run.origin}/api/projects`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ name: 'Sidebar film' }),
     });
@@ -701,12 +722,14 @@ test('Remove project hides only the sidebar row until the project is reopened, w
     // A listed project with no tab can be removed via the row's context menu.
     await home.reload();
     await home.locator('[data-project-sidebar-trigger]').first().click();
+    await showProjects(home);
+    await card.waitFor();
     await home.locator(row).click({ button: 'right' });
     await home.getByRole('menuitem', { name: 'Remove project', exact: true }).click();
     await home.locator(row).waitFor({ state: 'detached' });
     const page = await open();
 
-    // The same command in More closes the tab, leaving its card available on the Projects page.
+    // The same command in More closes the tab, leaving its card available in Projects.
     await page.locator(row).hover();
     await page.locator(`[data-project-more="${id}"]`).click();
     const remove = page.getByRole('menuitem', { name: 'Remove project', exact: true });
@@ -716,6 +739,7 @@ test('Remove project hides only the sidebar row until the project is reopened, w
     await home.locator('[data-project-sidebar][data-docked]').waitFor();
     await home.locator(row).waitFor({ state: 'detached' });
     assert.deepEqual(await home.evaluate(async () => (await window.openfilmNative.tabs.list()).tabs), []);
+    await showProjects(home);
     await open();
   } finally {
     await browser?.close();
@@ -738,8 +762,8 @@ test('deleting the current project in Projects shows the remaining films without
     await inStudio(context, run.origin);
     const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
     const home = await pageAt('/');
-    // Home has already read the empty library. It must refresh when the deleted tab gives way to it.
-    await home.locator('[data-project-browser]').waitFor();
+    // The project browser reads the empty library. It must refresh when the deleted tab gives way to it.
+    await showProjects(home);
     const open = async name => {
       const response = await fetch(`${run.origin}/api/projects`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ name }),
@@ -753,8 +777,7 @@ test('deleting the current project in Projects shows the remaining films without
     };
     const other = await open('Surviving film');
     const current = await open('Deleted film');
-    await current.page.locator('[data-project-sidebar-trigger]').first().click();
-    await current.page.locator('[data-navigation-page="projects"]').click();
+    await showProjects(current.page);
     const card = id => `[data-browser-item="project:${id}"]`;
     await current.page.locator(card(current.id)).click({ button: 'right' });
     await current.page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
@@ -809,7 +832,7 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
         localStorage.setItem('openfilm.language', 'en');
       }
     }, run.origin);
-    // The Studio service can be ready before the Projects page subscribes to open requests.
+    // The Studio service can be ready before Home subscribes to open requests.
     const response=await fetch(`${run.origin}/api/open`,{method:'POST',headers:{'content-type':'application/json','x-studio-key':run.key},body:JSON.stringify({path:root,fallback:0,pages:1})});
     assert.equal(response.ok,true);
     page=await until(async()=>browser.contexts()[0].pages().find(p=>/\/projects\//.test(p.url())));
@@ -959,8 +982,10 @@ test('a project can start without preview, reload safely, then resume from the e
     browser = await chromium.connectOverCDP(app.cdp);
     const context = browser.contexts()[0];
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    // Pausing and resuming the preview uses Studio's Cut viewer.
+    await inStudio(context, run.origin);
     const home = await until(async () => context.pages().find(p => p.url().startsWith(run.origin)));
-    await home.locator('[data-project-browser]').waitFor();
+    await home.locator('[data-chat-home-page]').waitFor();
     await home.evaluate(() => localStorage.setItem('openfilm.language', 'en'));
     const response = await fetch(`${run.origin}/api/projects`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
@@ -969,6 +994,7 @@ test('a project can start without preview, reload safely, then resume from the e
     assert.ok(response.ok);
     const { project: { id } } = await response.json();
     await home.reload();
+    await showProjects(home);
     await home.locator(`[data-browser-item="project:${id}"]`).click({ button: 'right' });
     await home.getByRole('menuitem', { name: 'Open without preview', exact: true }).click();
     const page = await until(async () => context.pages().find(p => new URL(p.url()).pathname === `/projects/${id}`));

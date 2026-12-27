@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gains, levels, sourceWindow, unpack, type Channel } from './repair.ts';
+import { gains, sourceWindow, unpack, type Channel } from './repair.ts';
 
 test('a bounded preview stays on the original clock across trims, speed, the end and reverse', () => {
   const clip = { id: 'a', src: 'a.mp4', kind: 'video' as const, stream: 1, startMs: 5000, endMs: 25000,
@@ -23,13 +23,11 @@ test('what was removed plus the repaired output reconstructs the input at every 
   }
 });
 
-test('the displayed difference follows the neural blend, including the zero-strength null', () => {
-  const encode = (v: number) => Buffer.from(new Float32Array(280).fill(v).buffer).toString('base64');
+test('a passage as it is sent is read as three recordings of one length', () => {
+  const encode = (v: number) => Buffer.from(new Float32Array(960).fill(v).buffer).toString('base64');
   const sample = unpack({ raw: encode(.12), wet: encode(.04), revision: '1', duration: 1, channels: 2 });
-  for (const [a, b, removed] of levels(sample, 0)) {
-    assert.equal(a, b);
-    assert.equal(removed, 0);
-  }
-  const [a, b, diff] = levels(sample, 100)[0];
-  assert.ok(a > diff && diff > b && b > 0);
+  assert.equal(sample.base, sample.raw, 'cleaned by the network alone');
+  assert.equal(sample.wet.length, sample.raw.length);
+  assert.equal(sample.duration, 0.01);
+  assert.notEqual(unpack({ raw: encode(.12), base: encode(.1), wet: encode(.04), revision: '1', duration: 1, channels: 2 }).base[0], sample.raw[0]);
 });

@@ -1,6 +1,6 @@
 /** What the agent can do, by what comes out of it (chat-home/Shown). */
 import * as React from 'react';
-import { Star } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import { useLanguage } from '@/i18n';
 import { useIsPicked } from '@/lib/library-picked';
 import { pickedFirst } from '@/lib/scenes';
@@ -27,7 +27,7 @@ export const SkillTile = React.memo(function SkillTile({ thing }: { thing: Thing
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
       <div className={css.picture}>
         {near ? <span className={css.sample}><Shown scene={scene} look={look ?? (scene.look && first[scene.look])} picks={first} playing={plays} /></span> : null}
-        {starred ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
+        {starred ? <span className={css.starred}><Heart size={14} fill="currentColor" strokeWidth={0} /></span> : null}
         <CellActs thing={thing} starred={starred} css={css} />
       </div>
       <p title={thing.name}>{thing.name}</p>

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sound",
-  "description": "Repair noisy dialogue on device and mix it with music in Cut.",
+  "description": "Repair noisy dialogue on device and set a whole film's sound right at once.",
   "author": { "name": "OpenFilm", "url": "https://openfilm.dev" },
   "homepage": "https://openfilm.dev",
   "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/sound",
@@ -12,20 +12,20 @@
       "icon": "audio-lines",
       "title": { "en": "Sound", "zh-CN": "声音", "ja": "サウンド", "ko": "사운드", "es": "Sonido" },
       "summary": {
-        "en": "Repair dialogue with on-device AI, balance voices and lower music under speech.",
-        "zh-CN": "在剪辑中用本地 AI 修复人声、平衡音量，让配乐在说话时自然降低。",
-        "ja": "端末上の AI で音声を修復し、声の音量をそろえて会話中の音楽を下げます。",
-        "ko": "기기에서 AI로 음성을 복원하고 목소리 크기를 맞추며 대화 중에 음악을 낮춥니다.",
-        "es": "Restaura el diálogo con IA local, equilibra las voces y baja la música cuando alguien habla."
+        "en": "Repair a voice with on-device AI, and have the AI set a whole film's sound right at once.",
+        "zh-CN": "用本地 AI 修复人声，也可以让 AI 把整部影片的声音一次调好。",
+        "ja": "端末上の AI で声を修復し、作品全体の音も AI にまとめて整えてもらえます。",
+        "ko": "기기에서 AI로 음성을 복원하고, 영상 전체의 소리도 AI가 한 번에 맞춰 줍니다.",
+        "es": "Repara la voz con IA local y deja que la IA ajuste de una vez el sonido de toda la película."
       },
       "details": {
-        "en": "Open Mix in Cut to analyse local audio and compare the mix with the original.\nApply once to keep editable clip levels and music keyframes in the film.",
-        "zh-CN": "在剪辑的「混音」面板中本地分析声音，边看画面边对比试听。\n应用后可以在时间线上继续调整人声音量和配乐关键帧。",
-        "ja": "編集のミックスパネルで音声をローカル分析し、原音と比較します。\n適用後も音量と音楽のキーフレームを調整できます。",
-        "ko": "편집의 믹스 패널에서 소리를 로컬로 분석하고 원본과 비교합니다.\n적용 후에도 음량과 음악 키프레임을 수정할 수 있습니다.",
-        "es": "Analiza el sonido localmente y compara la mezcla con el original en Edición.\nPuedes seguir editando los niveles y fotogramas clave de la música."
+        "en": "Select a clip in Cut and turn on AI voice repair under Sound.\nSay \"set the sound right\" in the chat: voices are brought to one loudness, and music goes down while someone speaks.",
+        "zh-CN": "在剪辑里选中片段，到「声音」中打开「AI 人声修复」。\n在对话里说「把声音调好」：人声响度变得一致，配乐在有人说话时自动压低。",
+        "ja": "編集でクリップを選び、「サウンド」の「AI 音声修復」をオンにします。\nチャットで「音を整えて」と伝えると、声の大きさがそろい、話し声のときに音楽が下がります。",
+        "ko": "편집에서 클립을 선택하고 ‘소리’에서 ‘AI 음성 복원’을 켭니다.\n채팅에서 “소리를 맞춰 줘”라고 하면 목소리 크기가 같아지고 말할 때 음악이 낮아집니다.",
+        "es": "Elige un clip en Edición y activa «Reparar voz con IA» en Sonido.\nEscribe «ajusta el sonido» en el chat: las voces quedan a la misma sonoridad y la música baja cuando alguien habla."
       },
-      "about": "the Mix panel in Cut for local AI speech repair, voice balancing and editable music ducking",
+      "about": "AI voice repair in Cut's inspector, and the actions that measure, repair and set right a film's sound",
       "category": "sound",
       "difficulty": 1,
       "ease": 4,
@@ -40,6 +40,20 @@
       "extends": ["cut"],
       "requires": ["film"],
       "actions": {
+        "mix": {
+          "title": { "en": "Set the film's sound right", "zh-CN": "调好全片声音", "ja": "作品全体の音を整える", "ko": "영상 전체 소리 맞추기", "es": "Ajustar el sonido de la película" },
+          "description": "Set the whole film's sound right in one step of its history: every voice brought to one loudness, music that is louder than that turned down under it, and music set to go down by itself while someone speaks, wherever the voices are moved later. Volume drawn over time, locked, muted and disabled clips and sound effects stay as they are. What a clip is comes from its data-sound-role (voice, music, sfx, ambience), else its file's name, else what is heard in it. Says what it took each clip for and what it did to it.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "target": { "type": "number", "minimum": -40, "maximum": -5, "description": "How loud the voices are to be, in LUFS, default -16." },
+              "duck": { "type": "number", "minimum": 0, "maximum": 30, "description": "How many dB music goes down while someone speaks. Default: what each clip has, 10 where it has none. 0: not at all." }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#mix"
+        },
         "analyze": {
           "title": { "en": "Measure a recording", "zh-CN": "分析录音", "ja": "録音を分析", "ko": "녹음 분석", "es": "Analizar una grabación" },
           "description": "Measure a project audio or video file locally. Returns active RMS, peak, estimated noise floor in dBFS and activity ranges in source seconds. With a current transcript, ranges follow speech. Otherwise they describe audible activity. The project stays unchanged.",
@@ -53,7 +67,8 @@
               "from": { "type": "number", "minimum": 0, "description": "Start in file seconds, default 0." },
               "to": { "type": "number", "minimum": 0, "description": "End in file seconds, default the end of the recording." }
             },
-            "required": ["src"], "additionalProperties": false
+            "required": ["src"],
+            "additionalProperties": false
           },
           "run": "actions.mjs#analyze"
         },
@@ -71,19 +86,23 @@
               "room": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Late room reflection reduction, default 0." },
               "declip": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Reconstruction of short clipped peaks, default 50." }
             },
-            "required": ["clip"], "additionalProperties": false
+            "required": ["clip"],
+            "additionalProperties": false
           },
           "run": "actions.mjs#repair"
         },
         "restore": {
           "title": { "en": "Restore original clip audio", "zh-CN": "恢复片段原声", "ja": "クリップの原音に戻す", "ko": "클립 원음 복원", "es": "Restaurar el audio original" },
-          "description": "Remove the repair from one clip in film.html. Keeps the repaired file available to other clips and project history. Existing mix settings stay in place.",
+          "description": "Remove the repair from one clip in film.html. Keeps the repaired file available to other clips and project history. Its volume and everything else stay as they are.",
           "effects": "write",
           "args": ["clip"],
           "input": {
             "type": "object",
-            "properties": { "clip": { "type": "string", "description": "Clip ID in film.html." } },
-            "required": ["clip"], "additionalProperties": false
+            "properties": {
+              "clip": { "type": "string", "description": "Clip ID in film.html." }
+            },
+            "required": ["clip"],
+            "additionalProperties": false
           },
           "run": "actions.mjs#restore"
         }

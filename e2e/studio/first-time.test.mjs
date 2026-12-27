@@ -181,15 +181,12 @@ test('the sample photos are there in a folder of their own; each first step is t
   });
 });
 
-test('whoever used the app before is not shown round, unless they ask', { skip, timeout: 120_000 }, async () => {
-  await withApp({ used: true }, async ({ page, step, scene, list }) => {
+test('whoever used the app before is not shown round', { skip, timeout: 120_000 }, async () => {
+  await withApp({ used: true }, async ({ page, scene, list }) => {
     await page.waitForTimeout(400);
     assert.equal(await scene.count() + await list.count(), 0);
     await page.locator('[data-sidebar-account]').click();
-    await page.locator('[data-account-row="first"]').click();
-    await step('welcome');
-    await page.keyboard.press('Escape');
-    await scene.waitFor({ state: 'detached' });
-    await list.waitFor();
+    await page.locator('[data-account-row]').first().waitFor();
+    assert.equal(await page.locator('[data-account-row="first"]').count(), 0, 'nor offered it in the account\'s menu');
   });
 });

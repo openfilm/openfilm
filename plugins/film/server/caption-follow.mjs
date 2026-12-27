@@ -224,6 +224,30 @@ function layByPlace(xs, ys, groups) {
   return out;
 }
 
+/**
+ * The same for captions the editor has moved with their clips already: laid by what is said where they are now (`is`),
+ * each on a line left of the same place of the same file. None when more of the captions are where the lines
+ * were, or as many and none of them went with a clip.
+ * @param {readonly Laid[]} xs @param {readonly (Laid & { key: string })[]} ys @param {readonly { x: number[], y: number[] }[]} groups
+ * @param {readonly (Laid & { key: string })[]} is @returns {{ x: number[], y: number[] }[]}
+ */
+function layMoved(xs, ys, groups, is) {
+  const on = (/** @type {readonly Laid[]} */ list) => xs.filter((x) => list.some((l) => near(x, l))).length;
+  const moved = on(is) - on(ys);
+  if (moved < 0 || (!moved && xs.length >= ys.length)) return [];
+  const left = new Set(ys.keys());
+  for (const g of groups) for (const j of g.y) left.delete(j);
+  return layByPlace(xs, is, groups.map((g) => ({ x: g.x, y: [] }))).flatMap(({ x, y }) => {
+    const lines = y.flatMap((s) => {
+      const j = [...left].find((k) => ys[k].key === is[s].key);
+      if (j === undefined) return [];
+      left.delete(j);
+      return [j];
+    });
+    return lines.length === y.length ? [{ x, y: lines.sort((a, b) => a - b) }] : [];
+  });
+}
+
 /** A cue's words' timestamps, each moved by `map` (seconds to seconds). @param {string} text @param {(s: number) => number} map */
 const retimed = (text, map) => text.replace(/<(\d[\d:.]*)>/g, (all, at) => {
   const s = vttSeconds(at);
@@ -293,6 +317,36 @@ function saidNowOf(base, pieces) {
   const time = [];
   for (const [b, n] of kept) { piece[b] = now[n].k; time[b] = now[n].at; }
   return { piece, time };
+}
+
+/**
+ * Lines of one place of one file (`ones`, each where its captions are now) and what is said of it now (`is`), both in
+ * time order, paired in that order: as many as there are of the fewer, those saying the same words first, then those
+ * nearest in time. So of a file placed twice, the one still there is known when the other is deleted.
+ * @param {readonly Laid[]} ones @param {readonly Laid[]} is @returns {[number, number][]} places in the two lists
+ */
+function inOrder(ones, is) {
+  const few = Math.min(ones.length, is.length);
+  /** @returns {[number, number][]} */
+  const first = () => Array.from({ length: few }, (_, k) => [k, k]);
+  if (ones.length === is.length || !few || ones.length * is.length > COMMON_MAX) return first();
+  const turned = ones.length > is.length;
+  const [a, b] = turned ? [is, ones] : [ones, is];
+  const cost = (/** @type {Laid} */ x, /** @type {Laid} */ y) => Math.abs(x.startMs - y.startMs) + (wordsOf([x]) === wordsOf([y]) ? 0 : 1e9);
+  const w = b.length + 1;
+  const best = new Float64Array((a.length + 1) * w).fill(Infinity);
+  best.fill(0, 0, w);
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = i; j <= b.length; j += 1) best[i * w + j] = Math.min(best[i * w + j - 1], best[(i - 1) * w + j - 1] + cost(a[i - 1], b[j - 1]));
+  }
+  /** @type {[number, number][]} */
+  const pairs = [];
+  for (let i = a.length, j = b.length; i > 0; j -= 1) {
+    if (j > i && best[i * w + j] === best[i * w + j - 1]) continue;
+    pairs.push(turned ? [j - 1, i - 1] : [i - 1, j - 1]);
+    i -= 1;
+  }
+  return pairs.reverse();
 }
 
 /**
@@ -394,14 +448,25 @@ export function followSpeech(was, said) {
     now.flatMap((s, k) => (texts[k] ? [{ cue: { ...s.cue, text: texts[k] } }] : [])), mine,
   );
   /* the person's captions moved onto the speech's new stretch, as it moved: where they cut it, in the same proportion */
-  const stretch = (/** @type {readonly { cue: VttCue, startMs: number, endMs: number }[]} */ mine, /** @type {{ startMs: number, endMs: number }} */ to) => {
+  const stretch = (/** @type {readonly { cue: VttCue, startMs: number, endMs: number }[]} */ mine, /** @type {{ startMs: number, endMs: number }} */ to, copied = false) => {
     const from = spanOf(mine);
     const k = from.endMs > from.startMs ? (to.endMs - to.startMs) / (from.endMs - from.startMs) : 1;
     const map = (/** @type {number} */ s) => r3((to.startMs + (s * 1000 - from.startMs) * k) / 1000);
     for (const { cue } of mine) {
       const start = map(cue.start), end = map(cue.end);
-      placed.push({ cue: { ...cue, start, end, text: retimed(cue.text, (s) => Math.min(end, Math.max(start, map(s)))) } });
+      const there = { ...cue, start, end, text: retimed(cue.text, (s) => Math.min(end, Math.max(start, map(s)))) };
+      placed.push(copied ? { cue: { ...there, id: '' }, look: cue.id, settings: cue.settings } : { cue: there });
     }
+  };
+  /* what a copy of their clip says: the captions once more, new ones with their look, the person's words in them */
+  const copy = (/** @type {typeof sayings[number]} */ s, /** @type {typeof theirs} */ mine, /** @type {readonly Laid[]} */ once) => {
+    const own = mine[0].cue;
+    const one = (/** @type {string} */ text) => { placed.push({ cue: { ...s.cue, id: '', text }, look: own.id, settings: own.settings }); };
+    if (mine.length === 1 && textOf(mine) === textOf(once)) { one(s.cue.text); return; }
+    if (wordsOf(once) === wordsOf([s])) { stretch(mine, s, true); return; }
+    const written = once.flatMap((l) => l.units), where = saidNowOf(written, [s.cue]);
+    const texts = where && spread(mine.map((c) => c.cue), written, where, [s.cue]);
+    if (!texts) one(s.cue.text); else if (texts[0]) one(texts[0]);
   };
   /** Speech new to the film: Studio's caption, placed on the picture as the caption before it. @param {{ cue: VttCue }} s */
   const add = (s) => placed.push({ cue: { ...s.cue, id: '' }, settings: null });
@@ -411,9 +476,12 @@ export function followSpeech(was, said) {
     const then = base.map((l) => ({ key: keyOf(l), units: unitsOf(l.words), text: printed(l.words), startMs: l.startMs, endMs: l.endMs }))
       .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
     /* each line said then, with what it is now: the same piece of the same line of the same file (a clip of it cut in
-       two plays it in two pieces; a file placed twice, in order); none when it is no longer heard */
+       two plays it in two pieces; a file placed twice, in order); none when it is no longer heard. `again`: the copies
+       of it, when it is said whole and more is said of it besides */
     /** @type {number[][]} */
     const now = then.map(() => []);
+    /** @type {number[][]} */
+    const again = then.map(() => []);
     const paired = new Set();
     /** @param {readonly { key: string }[]} list */
     const byKey = (list) => {
@@ -423,20 +491,38 @@ export function followSpeech(was, said) {
       return m;
     };
     const later = byKey(sayings);
+    const groups = layCaptions(theirs, then);
+    groups.push(...layMoved(theirs, then, groups, sayings));
+    groups.push(...layByPlace(theirs, then, groups));
+    /* where each line's captions are now: the editor moves those riding on a clip with it, before what is said is read */
+    const at = then.map((l) => l.startMs);
+    for (const g of groups) {
+      const by = spanOf(g.x.map((i) => theirs[i])).startMs - spanOf(g.y.map((i) => then[i])).startMs;
+      for (const i of g.y) at[i] += by;
+    }
     for (const [key, ones] of byKey(then)) {
       const is = later.get(key) ?? [];
-      ones.forEach((i, k) => {
-        now[i] = ones.length === 1 ? is : k < is.length ? [is[k]] : [];
-        for (const j of now[i]) paired.add(j);
-      });
+      const whole = (/** @type {number} */ i, /** @type {number} */ j) => wordsOf([then[i]]) === wordsOf([sayings[j]]);
+      if (ones.length === 1 && !is.some((j) => whole(ones[0], j))) now[ones[0]] = is;
+      else {
+        const there = ones.length === is.length ? ones : [...ones].sort((x, y) => at[x] - at[y] || x - y);
+        for (const [k, l] of inOrder(there.map((i) => ({ ...then[i], startMs: at[i] })), is.map((j) => sayings[j]))) now[there[k]] = [is[l]];
+        const had = new Set(ones.flatMap((i) => now[i]));
+        for (const j of is) {
+          if (had.has(j)) continue;
+          const of = ones.length === 1 ? ones : ones.filter((i) => whole(i, j));
+          const away = (/** @type {number} */ i) => Math.abs(at[i] - sayings[j].startMs);
+          if (of.length) again[of.reduce((x, i) => (away(i) < away(x) ? i : x))].push(j);
+        }
+      }
+      for (const i of ones) for (const j of [...now[i], ...again[i]]) paired.add(j);
     }
-    const groups = layCaptions(theirs, then);
-    groups.push(...layByPlace(theirs, then, groups));
     const laid = new Set(groups.flatMap((g) => g.x));
     for (const g of groups) {
       const mine = g.x.map((i) => theirs[i]);
       const once = g.y.map((i) => then[i]);
       const is = [...new Set(g.y.flatMap((i) => now[i]))].sort((a, b) => a - b).map((j) => sayings[j]);
+      for (const j of new Set(g.y.flatMap((i) => again[i]))) copy(sayings[j], mine, once);
       /* its speech cut out: the captions go with it */
       if (!is.length) continue;
       const sameWords = wordsOf(once) === wordsOf(is);

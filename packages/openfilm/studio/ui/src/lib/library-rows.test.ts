@@ -30,11 +30,12 @@ test('what is put away is taken out again, one by one or all at once', () => {
 });
 
 test('what storage holds is read back; a kind that came since is last in its class, one that is gone is left out', () => {
-  const rows = folded(putAway(carried(AS_IT_COMES, 'voice', 'skill', 'before'), 'role', true), 'help', true);
+  const rows = folded(putAway(carried(AS_IT_COMES, 'music', 'template', 'before'), 'role', true), 'ready', true);
   assert.deepEqual(parseRows(JSON.stringify(rows)), rows);
-  assert.deepEqual(folded(rows, 'help', false).shut, []);
-  const old = parseRows('{"order":{"help":["connector","tags","skill","skill"],"other":["files"]},"away":["tags","sound",3],"shut":["mine","nothing"]}');
-  assert.deepEqual(orderOf(old, 'help'), ['connector', 'skill', 'voice', 'plugin']);
+  assert.deepEqual(folded(rows, 'ready', false).shut, []);
+  const old = parseRows('{"order":{"help":["connector","skill"],"mine":["brand","tags","role","role"],"other":["files"]},"away":["tags","voice","sound",3],"shut":["mine","help","nothing"]}');
+  assert.deepEqual(old.order, { mine: ['brand', 'role'] });
+  assert.deepEqual(orderOf(old, 'mine'), ['brand', 'role', 'files', 'fav']);
   assert.deepEqual(old.away, ['sound']);
   assert.deepEqual(old.shut, ['mine']);
   for (const raw of [null, 'not json', '3', '[]']) assert.deepEqual(orderOf(parseRows(raw), 'mine'), LIBRARY_GROUPS[0].kinds);

@@ -345,6 +345,8 @@ export const CAPTION_BASE_CSS = `
 [data-film-captions] .cue-auto > .cue { position: relative; width: 100%; }
 [data-film-captions] .cue-region { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
 [data-film-captions] .cue-region > .cue { position: relative; width: 100%; }
+/* a caption taller than its region's lines (large type, a box around the words) is shown whole: the page that draws it says so */
+[data-film-captions] .cue-region[data-tall] { overflow: visible; }
 /* The words wrap inside their own animation box. Give the background its full height even on a multi-line cue. */
 [data-film-captions] .cue-text { display: inline-block; box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere;
   color: var(--color, #fff); background: var(--box, rgba(0, 0, 0, .8)); padding: var(--box-pad, 0 .25em);

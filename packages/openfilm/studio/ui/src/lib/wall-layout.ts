@@ -25,15 +25,16 @@ const off = (height: number, asked: number) => Math.abs(Math.log(height / asked)
 /**
  * Rows of pictures of these `shapes` (width ÷ height) across `width`, about `height` high, `gap` between them. A row
  * ends where its height comes nearest what is asked; the last, not full, keeps that height and its room at the right.
+ * `widest`: in that one none is wider than so many times its height: a panorama is as wide as the others and lower.
  */
-export function wallRows(shapes: readonly number[], width: number, height: number, gap = 8): WallRow[] {
+export function wallRows(shapes: readonly number[], width: number, height: number, gap = 8, widest = Infinity): WallRow[] {
   const rows: WallRow[] = [];
   if (!(width > 0) || !(height > 0)) return rows;
   const heightOf = (sum: number, n: number) => (width - gap * (n - 1)) / sum;
   let from = 0;
   let sum = 0;
-  const close = (to: number, high: number) => {
-    rows.push({ from, to, height: high, widths: shapes.slice(from, to).map((shape) => shape * high) });
+  const close = (to: number, high: number, most = Infinity) => {
+    rows.push({ from, to, height: high, widths: shapes.slice(from, to).map((shape) => Math.min(shape, most) * high) });
     from = to;
     sum = 0;
   };
@@ -49,16 +50,19 @@ export function wallRows(shapes: readonly number[], width: number, height: numbe
   if (from < shapes.length) {
     /* what is left over: at the height asked, or filled out when it nearly is */
     const full = heightOf(sum, shapes.length - from);
-    close(shapes.length, full < height * 1.25 ? full : height);
+    if (full < height * 1.25) close(shapes.length, full); else close(shapes.length, height, Math.max(widest, 1));
   }
   return rows;
 }
 
+/** How high a picture is on a page, as it comes: a wider window has more of them, not larger ones. */
+const HIGH = 138;
 /**
- * How high a row is on a page this wide: a sixth of it, and `size` times that (the person's own, 1 as it comes); in a
- * room beside something else (`narrow`), a quarter, for three or four to a row there.
+ * How high a row is, and `size` times that (the person's own, 1 as it comes); in a room this wide beside something else
+ * (`narrow`), a quarter of it, for three or four to a row there; with names under them (`named`) two or three, so that
+ * a name can be read under the narrowest.
  */
-export const rowHeight = (width: number, size = 1, narrow = false): number => Math.round((narrow ? Math.min(120, Math.max(64, width / 4)) : Math.min(224, Math.max(120, width / 6))) * size);
+export const rowHeight = (width: number, size = 1, narrow = false, named = false): number => Math.round((narrow ? Math.min(120, Math.max(named ? 96 : 64, width / 4)) : HIGH) * size);
 
 /** A line of the wall: how far down it stands, how high it is, and its pictures (none: a part's name). */
 export interface WallLine { top: number; height: number; part: number; row: WallRow | null }

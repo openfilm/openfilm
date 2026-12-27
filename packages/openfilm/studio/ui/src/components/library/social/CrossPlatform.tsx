@@ -8,6 +8,7 @@ import { applyBatch, comparisons, csvTemplate, portfolio, previewBatch, type Bat
 import { metricsFor, type Metric, type PlatformReport, type Scope } from './metrics';
 import { platformLabel, type Account, type Draft } from './model';
 import { maxFileBytes, readReport } from './report';
+import { Choose } from './Choose';
 import { Channel } from './Channel';
 import styles from './CrossPlatform.module.css';
 
@@ -61,10 +62,8 @@ export function CrossPlatform(props: Props) {
     <header className={styles.head}>
       <h3>{c.summary} <small>{c.available} {count}/{rows.length}</small></h3>
       <div className={styles.tools}>
-        {available.length > 1 && <select data-social-cross-metric="" aria-label={c.metric} value={key}
-          onChange={e => setMetric(e.target.value as Metric)}>
-          {available.map(k => <option key={k} value={k}>{label(k, lang)}</option>)}
-        </select>}
+        {available.length > 1 && <Choose data-social-cross-metric="" label={c.metric} value={key} block={false} onPick={v => setMetric(v as Metric)}
+          choices={available.map(k => ({ value: k, label: label(k, lang) }))} />}
         <button type="button" className={styles.action} data-social-batch-open="" aria-expanded={open}
           disabled={saving} onClick={() => { setSaved(0); setOpen(!open); }}>
           <FileSpreadsheet size={15} aria-hidden />{c.batch}

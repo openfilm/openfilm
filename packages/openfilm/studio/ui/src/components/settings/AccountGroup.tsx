@@ -8,7 +8,9 @@ import { useLanguage, useT } from '@/i18n';
 import { accountOf, accountState } from '@/lib/account';
 import { useOwnCommunityProfile } from '@/lib/community-profiles';
 import { useLogoutWarning, useOpenFilmAccount } from '@/lib/providers';
+import { pictureEdge } from '@/lib/picture-edge';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsLinkButton, settingsError } from './ui';
+import styles from './settings.module.css';
 
 /** The account's picture, else the first letter of its name on the app's color. */
 export function Avatar({ src, fallbackSrc, name, size = 40 }: { src: string | null | undefined; fallbackSrc?: string | null; name: string; size?: number }) {
@@ -26,6 +28,41 @@ export function Avatar({ src, fallbackSrc, name, size = 40 }: { src: string | nu
 }
 
 type Props = { onClose: () => void };
+
+/** What the account goes by: its own name, never an address in its place. */
+const nameOf = (own: { profile?: { name?: string | null } | null }) => (own.profile?.name && !own.profile.name.includes('@') ? own.profile.name : 'OpenFilm');
+
+/** Whether an account is signed in here: its page then begins with the person, not with a title. */
+export function useSignedIn() {
+  const { own, signingIn } = useOpenFilmAccount();
+  return own ? accountState(own, signingIn) === 'signed-in' : false;
+}
+
+/** Two letters of a name in the Latin script, else its first character. */
+const lettersOf = (name: string) => {
+  const words = name.trim().split(/\s+/);
+  return (words.length > 1 && /^[a-z]/i.test(words[0]!) && /^[a-z]/i.test(words.at(-1)!) ? words[0]![0]! + words.at(-1)![0]! : [...name.trim()][0] ?? '').toUpperCase();
+};
+
+/**
+ * Whose account it is, in the middle: their picture, their name, their @name. The account's own document stands over
+ * this (`PrivateAccount`), draws the light of their plan round the picture and writes the line under the name, which
+ * has the plan in it: it has these very places (apps/desktop/src/account/style.css header). `line` false: it does.
+ */
+function Person({ name, handle, pictures, line, onPicture }: { name: string; handle: string; pictures: string[]; line: boolean; onPicture: (src: string | null) => void }) {
+  const [failed, setFailed] = React.useState<string[]>([]);
+  const src = pictures.find((url) => !failed.includes(url)) ?? null;
+  React.useEffect(() => onPicture(src), [src, onPicture]);
+  return (
+    <div className="flex flex-col items-center pt-[26px] text-center">
+      {src
+        ? <img key={src} src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed((urls) => [...urls, src])} className="size-[104px] rounded-full bg-[var(--bg-field)] object-cover" />
+        : <span aria-hidden className={`grid size-[104px] place-items-center rounded-full text-[38px] tracking-[-0.02em] text-white ${styles.letters}`}>{lettersOf(name)}</span>}
+      <div className="mt-[26px] h-[29px] max-w-full truncate text-[21px] font-medium leading-[29px] tracking-[-0.01em] text-[var(--text)]">{name}</div>
+      <div className="h-[21px] text-[13px] leading-[21px] text-[var(--text-faint)]">{line && handle ? `@${handle}` : null}</div>
+    </div>
+  );
+}
 
 /** Signed out or outside the desktop app, keep the same destinations on the website. */
 function Website() {
@@ -48,18 +85,22 @@ function Website() {
   </>;
 }
 
+/* the account's rows, as the document over them has its own (style.css button.row) */
+const row = 'flex h-[34px] w-full items-center gap-1 text-[13px] text-[var(--text-muted)]';
+
 function Email({ email }: { email: string }) {
   const t = useT();
   const [shown, show] = React.useState(false);
   const at = email.lastIndexOf('@');
   const hidden = at > 0 ? email[0] + '••••' + email.slice(at) : '••••';
-  return <span className="flex items-center gap-1">
-    <span className="min-w-0 truncate">{shown ? email : hidden}</span>
-    <button type="button" className="grid size-6 shrink-0 place-items-center rounded-md hover:bg-[var(--bg-hover)]"
+  return <div className={row}>
+    <span className="mr-auto shrink-0">{t('settings.account.email')}</span>
+    <span className="min-w-0 truncate text-[var(--text)]">{shown ? email : hidden}</span>
+    <button type="button" className="grid size-5 shrink-0 place-items-center rounded-md text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
       aria-label={t(shown ? 'settings.account.conceal' : 'settings.account.reveal')} aria-pressed={shown} onClick={() => show(!shown)}>
-      {shown ? <EyeOff size={15} /> : <Eye size={15} />}
+      {shown ? <EyeOff size={13} /> : <Eye size={13} />}
     </button>
-  </span>;
+  </div>;
 }
 
 function SignOut({ disabled, run }: { disabled: boolean; run: () => void }) {
@@ -69,7 +110,8 @@ function SignOut({ disabled, run }: { disabled: boolean; run: () => void }) {
   const description = React.useId();
   const close = () => dialog.current?.close();
   return <>
-    <SettingsButton disabled={disabled} onClick={() => dialog.current?.showModal()}>{t('settings.account.signOut')}</SettingsButton>
+    <button type="button" className={`${row} -mx-3 !w-[calc(100%+24px)] rounded-[8px] px-3 transition enabled:hover:bg-[var(--bg-hover)] enabled:hover:text-[var(--text)] disabled:opacity-40`} disabled={disabled}
+      onClick={() => dialog.current?.showModal()}>{t('settings.account.signOut')}</button>
     {createPortal(
       <dialog ref={dialog} aria-modal="true" aria-labelledby={title} aria-describedby={description}
         className="m-auto w-[400px] max-w-[calc(100vw-32px)] rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] p-0 text-[var(--text)] shadow-[var(--dialog-shadow)] backdrop:bg-black/45 backdrop:backdrop-blur-[2px]"
@@ -102,9 +144,12 @@ export function AccountGroup({ onClose }: Props) {
   const hook = useOpenFilmAccount();
   const logout = useLogoutWarning();
   const { own, signingIn: signing } = hook;
-  const profile = useOwnCommunityProfile(accountOf(own));
   const busy = hook.busy === 'openfilm';
   const [reconnectId, setReconnectId] = React.useState<string>();
+  const community = useOwnCommunityProfile(accountOf(own));
+  const [picture, setPicture] = React.useState<string | null>(null);
+  /* whether the account's own document is up, over the person */
+  const [over, setOver] = React.useState(false);
   const problem = (hook.problemFor === 'openfilm' ? hook.problem : null)
     ?? (signing?.errorFor === 'openfilm' && (!own?.source || reconnectId === own.accountId) ? signing.error : null)
     ?? own?.connectionError;
@@ -118,7 +163,7 @@ export function AccountGroup({ onClose }: Props) {
 
   if (!own) return <>
     <SettingsGroup>
-      <SettingsItem mark={<User size={18} aria-hidden />} title="OpenFilm"
+      <SettingsItem mark={<User size={18} strokeWidth={1.75} aria-hidden />} title="OpenFilm"
         description={<span role="status">{t(hook.accountLoadFailed ? 'settings.account.loadFailed' : 'settings.account.loading')}</span>}
         control={hook.accountLoadFailed ? <SettingsButton onClick={hook.retryAccount}>{t('settings.account.retry')}</SettingsButton> : null} />
     </SettingsGroup>
@@ -130,85 +175,130 @@ export function AccountGroup({ onClose }: Props) {
   const email = own.account;
   const accountId = own.accountId;
   const reconnect = accountId && accountId === reconnectId;
-  const name = own.profile?.name && !own.profile.name.includes('@') ? own.profile.name : 'OpenFilm';
   const line = state === 'env' ? t('settings.account.env').replace('{env}', own.env)
-    : signedIn ? (email ? <Email key={email} email={email} /> : t('settings.account.signedIn'))
-      : state === 'signing-in' ? t('settings.account.signingIn') : t('settings.account.localHint');
+    : state === 'signing-in' ? t('settings.account.signingIn') : t('settings.account.localHint');
   const connected = signedIn && !busy && !signing?.provider && !own.connectionError && own.account &&
     own.keysUrl === 'https://openfilm.dev/account' && studioHost?.settings?.accountView && own.accountId;
+  const again = reconnect && signedIn && !signing?.provider;
+  const cancel = signing?.provider === 'openfilm' ? (
+    <SettingsButton variant="quiet" disabled={busy} onClick={() => void hook.cancelSignIn('openfilm')}>{t('settings.account.cancel')}</SettingsButton>
+  ) : null;
+  const handle = community?.name ?? '';
+  const name = community?.displayName || nameOf(own);
+  const pictures = [community?.avatar, own.profile?.avatar].filter((url): url is string => Boolean(url));
   return <>
-    <div className="mb-6 flex flex-wrap items-center gap-3.5" key={own.accountId ?? email}>
-      {signedIn ? <Avatar src={profile?.avatar} fallbackSrc={own.profile?.avatar} name={name} size={46} /> : (
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--bg-field)] text-[var(--text-muted)]"><User size={19} strokeWidth={1.75} /></span>
-      )}
-      <div className="min-w-36 flex-1">
-        <div className="truncate text-[16px] font-medium text-[var(--text)]">{signedIn || state === 'env' ? name : t('settings.account.local')}</div>
-        <div className="mt-0.5 text-[14px] leading-[1.55] text-[var(--text-muted)]">{line}</div>
-        {problem ? <p className={`mt-1 ${settingsError}`} role="alert">{problem}</p> : null}
+    {signedIn ? (problem || again || cancel ? (
+      /* what is the matter, and what can be done about it */
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-2 text-center">
+        {problem ? <p className={settingsError} role="alert">{problem}</p> : null}
+        {again ? <SettingsButton variant="primary" disabled={busy} onClick={() => void hook.signIn('openfilm', { add: true })}>{t('settings.account.signInAgain')}</SettingsButton> : null}
+        {cancel}
       </div>
-      {reconnect && signedIn && !signing?.provider && (
-        <SettingsButton variant="primary" disabled={busy} onClick={() => void hook.signIn('openfilm', { add: true })}>
-          {t('settings.account.signInAgain')}
-        </SettingsButton>
-      )}
-      {state === 'env' ? null : signing?.provider === 'openfilm' ? (
-        <SettingsButton variant="quiet" disabled={busy} onClick={() => void hook.cancelSignIn('openfilm')}>{t('settings.account.cancel')}</SettingsButton>
-      ) : signedIn ? <SignOut disabled={busy || !accountId} run={() => {
-        if (accountId) void hook.signOutAccount('openfilm', accountId);
-      }} /> : (
-        <SettingsButton variant="primary" disabled={busy} onClick={() => void hook.signIn('openfilm')}>{t('settings.account.signIn')}</SettingsButton>
-      )}
-    </div>
-    {logout.warning && <div role="alert" className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] p-4 text-[14px]">
+    ) : null) : (
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-field)] text-[var(--text-muted)]"><User size={17} strokeWidth={1.75} aria-hidden /></span>
+        <div className="min-w-36 flex-1">
+          <div className="truncate text-[14px] font-medium leading-[1.4] text-[var(--text)]">{state === 'env' ? nameOf(own) : t('settings.account.local')}</div>
+          <div className="text-[12.5px] leading-[1.5] text-[var(--text-muted)]">{line}</div>
+          {problem ? <p className={`mt-1 ${settingsError}`} role="alert">{problem}</p> : null}
+        </div>
+        {cancel ?? (state === 'env' ? null : (
+          <SettingsButton variant="primary" disabled={busy} onClick={() => void hook.signIn('openfilm')}>{t('settings.account.signIn')}</SettingsButton>
+        ))}
+      </div>
+    )}
+    {logout.warning && <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 text-[13px]">
       <p className="min-w-48 flex-1">{t(logout.warning === 'pending' ? 'settings.account.revokePending' : 'settings.account.revokeUnconfirmed')}</p>
       <SettingsLinkButton href="https://openfilm.dev/account#account">
         {t('settings.account.page')}<ExternalLink size={13} />
       </SettingsLinkButton>
       {logout.warning === 'manual' && <SettingsButton variant="quiet" onClick={logout.dismiss}>{t('project.close')}</SettingsButton>}
     </div>}
-    {signedIn && signing?.provider === 'openfilm' ? <p role="status" className="text-sm text-[var(--text-muted)]">{t('settings.account.signingIn')}</p> :
-      connected ? <PrivateAccount key={connected} id={connected} showSignIn={setReconnectId} onClose={onClose} /> :
-      !busy && state !== 'signing-in' && <Website />}
+    {signedIn ? <Person key={`person ${own.accountId ?? email}`} name={name} handle={handle} pictures={pictures} line={!connected || !over} onPicture={setPicture} /> : null}
+    {signedIn && signing?.provider === 'openfilm' ? <p role="status" className="mt-4 text-center text-[13px] text-[var(--text-muted)]">{t('settings.account.signingIn')}</p> :
+      connected ? <PrivateAccount key={connected} id={connected} handle={handle} picture={picture} showSignIn={setReconnectId} onClose={onClose} onOver={setOver} /> :
+      !busy && state !== 'signing-in' && <div className={signedIn ? 'mt-10' : ''}><Website /></div>}
+    {signedIn && signing?.provider !== 'openfilm' ? <>
+      {email ? <Email key={email} email={email} /> : null}
+      <SignOut disabled={busy || !accountId} run={() => {
+        if (accountId) void hook.signOutAccount('openfilm', accountId);
+      }} />
+    </> : null}
   </>;
 }
 
-/** The only messages from the dedicated renderer are layout and navigation hints.
+const FRAME = 'openfilm-account://view';
+/** How tall each account's page last was: opened again, it has its room from the start. */
+const heights = new Map<string, number>();
+/** Each picture's edge as read in this run (null: it could not be). */
+const edges = new Map<string, number[] | null>();
+
+/** The only messages from the dedicated renderer are layout and navigation hints; it is told the @name and the colours
+ * at the picture's edge, and what it draws with them stands over `Person`, nothing of this page over it (a button that
+ * something covers takes no press there).
  * A missing protocol handler (for example after an update) falls back to the site. */
-function PrivateAccount({ id, onClose, showSignIn }: Props & { id: string; showSignIn: (id: string) => void }) {
+function PrivateAccount({ id, handle, picture, onClose, showSignIn, onOver }: Props & { id: string; handle: string; picture: string | null; showSignIn: (id: string) => void; onOver: (over: boolean) => void }) {
   const t = useT();
   const language = useLanguage();
   const frame = React.useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = React.useState<number | 'failed'>(0);
+  const [height, setHeight] = React.useState<number | 'failed'>(() => heights.get(id) ?? 0);
+  const [tries, setTries] = React.useState(0);
+  const heard = React.useRef(false);
   const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  const person = React.useRef<{ handle: string; edge: number[] | null }>({ handle, edge: null });
+  /* it asks as it starts (`who`); changed after that, it is told */
+  const tell = React.useCallback(() => frame.current?.contentWindow?.postMessage(person.current, FRAME), []);
+  React.useEffect(() => {
+    let live = true;
+    const known = picture ? edges.get(picture) : null;
+    person.current = { handle, edge: known ?? null };
+    if (heard.current) tell();
+    if (picture && known === undefined) void pictureEdge(picture).then((edge) => {
+      edges.set(picture, edge);
+      if (!live) return;
+      person.current = { handle, edge };
+      if (heard.current) tell();
+    });
+    return () => { live = false; };
+  }, [handle, picture, tell]);
   // The bundled document reports its layout before waiting for any network request.
   React.useEffect(() => {
-    if (height) return;
-    const timer = window.setTimeout(() => setHeight(current => current || 'failed'), 2000);
+    heard.current = false;
+    const timer = window.setTimeout(() => { if (!heard.current) setHeight('failed'); }, 2000);
     return () => window.clearTimeout(timer);
-  }, [height]);
+  }, [tries]);
+  React.useEffect(() => () => onOver(false), [onOver]);
   React.useLayoutEffect(() => {
     function receive(event: MessageEvent) {
-      if (event.origin !== 'openfilm-account://view' || !frame.current || event.source !== frame.current.contentWindow) return;
+      if (event.origin !== FRAME || !frame.current || event.source !== frame.current.contentWindow) return;
       // This message can only reveal a button. Only a separate click in
       // Studio can start its existing sign-in flow in the browser.
       if (event.data?.action === 'showSignIn') showSignIn(id);
       if (event.data?.action === 'close') onClose();
+      if (event.data?.action === 'who') tell();
       if (Number.isInteger(event.data?.height)) {
-        setHeight(Math.min(2400, Math.max(72, event.data.height)));
+        const next = Math.min(2400, Math.max(72, event.data.height));
+        heard.current = true;
+        heights.set(id, next);
+        setHeight(next);
+        onOver(true);
       }
     }
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, [onClose, id, showSignIn]);
-  if (height === 'failed') return <>
-    <SettingsItem title={<span role="status">{t('settings.account.loadFailed')}</span>}
-      control={<SettingsButton onClick={() => setHeight(0)}>{t('settings.account.retry')}</SettingsButton>} />
+  }, [onClose, id, showSignIn, onOver, tell]);
+  if (height === 'failed') return <div className="mt-10">
+    <SettingsGroup>
+      <SettingsItem title={<span role="status">{t('settings.account.loadFailed')}</span>}
+        control={<SettingsButton onClick={() => { setHeight(0); setTries((n) => n + 1); }}>{t('settings.account.retry')}</SettingsButton>} />
+    </SettingsGroup>
     <Website />
-  </>;
+  </div>;
   return <>
-    {!height && <p role="status" className="text-sm text-[var(--text-muted)]">{t('settings.account.loading')}</p>}
+    {!height && <p role="status" className="sr-only">{t('settings.account.loading')}</p>}
+    {/* from the top of `Person`, which is 206 high; of its document's own theme, or it would not be transparent */}
     <iframe ref={frame} title={t('settings.sections.account')} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer"
-      className="block w-full border-0" style={{ height: height || 1 }}
-      src={'openfilm-account://view/index.html?' + new URLSearchParams({ id, language, theme, page: 'account' })} />
+      className="relative -mx-3 -mt-[206px] block w-[calc(100%+24px)] border-0" style={{ height: Math.max(206, height), colorScheme: theme }}
+      src={FRAME + '/index.html?' + new URLSearchParams({ id, language, theme, page: 'account' })} />
   </>;
 }

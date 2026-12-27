@@ -8,15 +8,16 @@ import { kept } from '@/lib/sidebar-state';
 import { Popover } from '../Popover';
 import { Tooltip } from '../Tooltip';
 import { alikeCell } from './alike';
-import { AudioRows, Songs, Sounds } from './audio';
+import { Songs, Sounds } from './audio';
 import { cell } from './cell';
 import { useDesk, useTarget } from './desk';
 import { useFitting } from './fitting';
 import { Blank, Frame, Section } from './Frame';
-import { useItems } from './items';
-import { OwnOf, useOwnFiles, useStarredOf } from './Own';
+import { Mine, useOwnFirst } from './kept';
+import { NoneOfOwn } from './Own';
+import { useOwnChips, useOwnPart } from './own-part';
 import page from './page.module.css';
-import { partCell, partChips, showPart, useParted, useWithPack } from './parted';
+import { showPart, useParted, useWithPack } from './parted';
 import { columnsOf, roomCell, rowOf } from './room';
 import type { ThingOf } from './things';
 import { Waiting } from './Waiting';
@@ -25,7 +26,6 @@ import { fillIn } from './words';
 type Song = ThingOf<'item'>;
 const NONE: readonly Song[] = [];
 const itemOf = (thing: Song): LibraryItem => thing.item;
-const idOf = (thing: Song): string => thing.item.id;
 
 /* how fast, how long: for as long as the window is open; rows without pictures stay chosen */
 const onlyCell = cell<{ pace?: Pace; length?: Length }>({});
@@ -36,17 +36,15 @@ export function MusicPage() {
   const t = useT();
   const lang = useLanguage();
   const { place, tools } = useDesk();
-  const all = useItems()?.music;
   const alike = alikeCell.use();
   const only = onlyCell.use();
   const close = useTight();
-  const part = partCell.use().music ?? '';
-  const own = useOwnFiles('music');
-  const starred = useStarredOf(all ?? NONE, idOf);
+  const { all, own, mine, part } = useOwnPart('music');
   const narrowed = Boolean(only.pace || only.length);
   const songs = React.useMemo(() => (all ?? NONE).filter(({ item }) => (!only.pace || (bpmOf(item) !== undefined && paceOf(bpmOf(item)!) === only.pace)) && (!only.length || lengthOf(item.durationMs ?? 0) === only.length)), [all, only]);
   const parts = React.useMemo(() => shelved('music', all ?? NONE, itemOf, lang), [all, lang]);
   const whole = useWithPack(part, all ?? NONE, parts);
+  const chips = useOwnChips('music', whole);
   const shelves = useWithPack(part, songs, React.useMemo(() => (narrowed ? shelved('music', songs, itemOf, lang) : parts), [narrowed, songs, parts, lang]));
   const like = React.useMemo(() => { const one = alike ? all?.find((song) => song.item.id === alike) : undefined; return one ? { one, list: alikeOf(one, all!, itemOf) } : null; }, [alike, all]);
   const draw = (things: readonly Song[]) => <Songs things={things} tight={close && tools} />;
@@ -55,7 +53,8 @@ export function MusicPage() {
   const { target } = useTarget();
   const fitting = useFitting((tools || place === 'film') && !part && !narrowed && !like ? target : null, all ?? NONE, rowOf(columnsOf('songs', roomCell.use(), place), place));
   const why = React.useMemo(() => new Map(fitting.map((one) => [one.song.key, one.why])), [fitting]);
-  const order = like ? like.list : part === 'mine' ? [...own, ...starred] : [...fitting.map((one) => one.song), ...parted.order];
+  const first = useOwnFirst({ kind: 'music', own, grid: 'songs', on: !part && !narrowed });
+  const order = like ? like.list : part === 'mine' ? mine : [...first.shown, ...fitting.map((one) => one.song), ...parted.order];
 
   if (like) return (
     <Frame at={`music:like:${like.one.key}`} title={fillIn(t('libraryPage.likeOne'), { name: like.one.name })} back={{ label: t('libraryKinds.music'), onBack: () => alikeCell.set(null) }} order={order}>
@@ -63,14 +62,16 @@ export function MusicPage() {
     </Frame>
   );
   return (
-    <Frame at={`music:${part}:${only.pace ?? ''}:${only.length ?? ''}`} title={t('libraryKinds.music')} say={t('libraryKinds.musicSay')} order={order}
-      chips={partChips(t('libraryPage.everything'), t('libraryPage.mine'), whole)} chip={part} onChip={(id) => showPart('music', id)}
+    <Frame at={`music:${part}:${only.pace ?? ''}:${only.length ?? ''}`} title={t('libraryKinds.music')} order={order}
+      chips={chips} chip={part} onChip={(id) => showPart('music', id)} listed
       tools={!tools || part === 'mine' ? undefined : <SongFilter only={only} close={close} />}>
       {!all ? <Waiting as="rows" />
-        : part === 'mine' ? <OwnOf kind="music" own={own} ownDrawn={<AudioRows things={own} />} starred={starred} starredDrawn={draw(starred)} />
+        : part === 'mine' ? mine.length ? <Mine kind="music" things={mine} /> : <NoneOfOwn kind="music" />
         : all.length && !parted.order.length ? <Blank title={t('libraryPage.noSong')} actions={<button type="button" className={`${page.button} ${page.soft}`} onClick={() => onlyCell.set({})}>{t('libraryPage.showAll')}</button>}>{t('libraryPage.noSongNote')}</Blank>
         : <>
+          {first.head}
           {fitting.length ? <><Section name={fillIn(t('libraryPage.fitting'), { film: target!.name })} /><Songs things={fitting.map((one) => one.song)} tight={close} why={(song) => why.get(song.key)} /></> : null}
+          {parted.flat ? first.rest : null}
           {parted.body}
         </>}
     </Frame>
@@ -103,17 +104,15 @@ function SongFilter({ only, close }: { only: { pace?: Pace; length?: Length }; c
 export function SoundPage() {
   const t = useT();
   const lang = useLanguage();
-  const all = useItems()?.sound;
-  const part = partCell.use().sound ?? '';
-  const own = useOwnFiles('sound');
-  const starred = useStarredOf(all ?? NONE, idOf);
+  const { all, own, mine, part } = useOwnPart('sound');
   const shelves = useWithPack(part, all ?? NONE, React.useMemo(() => shelved('sound', all ?? NONE, itemOf, lang), [all, lang]));
   const draw = (things: readonly Song[]) => <Sounds things={things} />;
   const parted = useParted<Song>({ of: 'sound', all: all ?? NONE, shelves, part: part === 'mine' ? '' : part, grid: 'sounds', draw, onPart: (id) => showPart('sound', id) });
+  const first = useOwnFirst({ kind: 'sound', own, grid: 'sounds', on: !part });
   return (
-    <Frame at={`sound:${part}`} title={t('libraryKinds.sound')} say={t('libraryKinds.soundSay')} order={part === 'mine' ? [...own, ...starred] : parted.order}
-      chips={partChips(t('libraryPage.everything'), t('libraryPage.mine'), shelves)} chip={part} onChip={(id) => showPart('sound', id)}>
-      {!all ? <Waiting as="rows" /> : part === 'mine' ? <OwnOf kind="sound" own={own} ownDrawn={<AudioRows things={own} />} starred={starred} starredDrawn={draw(starred)} /> : parted.body}
+    <Frame at={`sound:${part}`} title={t('libraryKinds.sound')} order={part === 'mine' ? mine : [...first.shown, ...parted.order]}
+      chips={useOwnChips('sound', shelves)} chip={part} onChip={(id) => showPart('sound', id)} listed>
+      {!all ? <Waiting as="rows" /> : part === 'mine' ? mine.length ? <Mine kind="sound" things={mine} /> : <NoneOfOwn kind="sound" /> : <>{first.head}{parted.flat ? first.rest : null}{parted.body}</>}
     </Frame>
   );
 }

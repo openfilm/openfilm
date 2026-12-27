@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { Shapes } from 'lucide-react';
-import { AssetsIcon } from './ConversationSessionBar';
+import { LibraryIcon } from 'openfilm/studio-ui/components/LibraryIcon.tsx';
 import { useAppMode } from 'openfilm/studio-ui/lib/app-mode.ts';
 import { useT } from '@/i18n';
 import { app } from '../app-bridge';
@@ -16,7 +16,7 @@ export function ProjectStarters({ compact = false, assetsOpen = false }: { compa
   const plain = useAppMode().mode === 'chat';
   const cards = [
     ...(app.showExamples && !plain ? [{ id: 'community', icon: <Shapes size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.communityName'), note: t('starter.communityNote'), open: () => app.showExamples?.({ kind: 'plugins' }) }] : []),
-    { id: 'library', icon: <AssetsIcon size={14} />, name: t('project.assets'), note: t('starter.libraryNote'), open: () => app.setAssetsOpen(!assetsOpen) },
+    { id: 'library', icon: <LibraryIcon size={14} />, name: t('project.assets'), note: t('starter.libraryNote'), open: () => app.setAssetsOpen(!assetsOpen) },
   ];
   return (
     <div className="mx-auto flex w-full max-w-[360px] flex-col items-center py-2 text-center" data-project-starters="">

@@ -1,9 +1,9 @@
 /**
  * The services at the top of Settings → Services (ServicesBar): what `openfilm media get` gets voices, music, sound
- * effects, transcripts, images, video and web searches from, each a chip, the connected ones first, then the
- * recommended ones (lib/providers RECOMMENDED_PROVIDERS), the rest and adding one behind "N more".
+ * effects, transcripts, images, video and web searches from: the connected ones a row each, then those that can be
+ * added, a mark each in even lines, the recommended ones first (lib/providers RECOMMENDED_PROVIDERS).
  *
- * A chip opens the service's card (ProviderDialog): who it is, Connect (or how it is connected, its account page for one
+ * Each opens the service's own card (ProviderDialog): who it is, Connect (or how it is connected, its account page for one
  * signed in to, and Disconnect), how it is paid, and every kind it could make with the models it makes it with.
  * Connect is the same for every service:
  * ElevenLabs, OpenAI, Google, Microsoft Azure, fal.ai, OpenRouter, Groq, Pexels, Pixabay, Brave Search and Tavily then
@@ -14,13 +14,14 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { AudioWaveform, Captions, ChevronRight, Clapperboard, createLucideIcon, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors, Speech } from 'lucide-react';
+import { AudioWaveform, Captions, ChevronRight, ChevronUp, Clapperboard, createLucideIcon, Ellipsis, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors, Speech } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { AZURE_SERVICES, SERVICE_VERBS, providerAbout, siteOf, azureKey, dashscopeKey, foldGroups, membersOf, providerOrder, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
 import { customProblem } from './CustomServices';
 import { ProviderMark } from './ProviderMark';
 import { DialogClose, DialogIdentity } from './DialogIdentity';
-import { SettingsButton, SettingsField, SettingsLinkButton, settingsError, settingsLink } from './ui';
+import { SettingsButton, SettingsField, SettingsGroup, SettingsLinkButton, settingsError, settingsLink, settingsOpen } from './ui';
+import css from './settings.module.css';
 
 /** Where a new built-in provider is proposed, and what it needs. */
 const ADDING_PROVIDERS = 'https://github.com/openfilm/openfilm/blob/main/CONTRIBUTING.md#adding-a-media-provider';
@@ -38,50 +39,104 @@ export const KIND_ICON: Partial<Record<ProviderVerb, React.ComponentType<{ size?
   tts: Mic, sts: Speech, music: Music, sfx: AudioWaveform, asr: Captions, cutout: Scissors, image: Image, 'image-search': ScanSearch, video: Clapperboard, 'video-search': VideoSearch, 'web-search': Globe,
 };
 
-const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[14px] transition hover:border-[var(--border-strong)] hover:text-[var(--text)]';
+/** A service as the page lists it. */
+export interface ServiceEntry {
+  id: string;
+  mark: React.ReactNode;
+  name: string;
+  on: boolean;
+  /** what it makes, or how, under its name while it is connected */
+  about?: string;
+  /** what pays for it, at the row's end */
+  by?: string;
+}
+
+/** One connected: its mark, its name over what it makes, what pays for it. */
+function ServiceRow({ service, onOpen }: { service: ServiceEntry; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} data-service={service.id} className={`${css.service} ${settingsOpen}`}>
+      <span className={css.tile}>{service.mark}</span>
+      <span className={css.words}><b>{service.name}</b>{service.about ? <small title={service.about}>{service.about}</small> : null}</span>
+      {service.by ? <em>{service.by}</em> : null}
+      <ChevronRight size={15} strokeWidth={1.75} aria-hidden />
+    </button>
+  );
+}
+
+/** One that can be added: its mark, its name under it. */
+function ServiceTile({ mark, name, onOpen, ...rest }: { mark: React.ReactNode; name: string; onOpen: () => void } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" {...rest} onClick={onOpen} title={name} className={css.app}>
+      <span className={css.tile}>{mark}</span>
+      <span>{name}</span>
+    </button>
+  );
+}
+
+/** How many marks a line of the ones to add has (settings.module.css `.apps`): one line at first, its last the way to the rest. */
+const LINE = 8;
 
 /**
- * Every service as chips: OpenFilm's own first, then the connected ones (with a dot), the recommended ones, each part in
- * the default order (lib/providers providerOrder); then `local` (this computer's models, the person's ComfyUI), and "N
- * more" opening the rest.
- * A chip opens the service's card (`onOpen` with its id).
+ * Every service: the connected ones first, a row each, OpenFilm's own at their head; then those that can be added,
+ * in the default order (lib/providers providerOrder), `local` (this computer's models, the
+ * person's ComfyUI) after the recommended ones. Each opens the service's card (`onOpen` with its id).
  */
-export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode }) {
+export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOpen: (id: string) => void; local: ServiceEntry[] }) {
   const t = useT();
   /* the services as the person sees them (Volcengine's Ark and Doubao Speech one) */
   const rows = foldGroups(hook.state?.providers ?? []);
-  /* OpenFilm's own first, then the others */
   const own = rows.find((p) => p.id === 'openfilm');
-  /* Local services and ComfyUI, on the person's own computer, have chips of their own (`local`) */
+  /* Local services and ComfyUI, on the person's own computer, are said by `local` */
   const order = providerOrder(rows.filter((p) => p !== own && p.id !== 'local' && p.id !== 'comfyui'));
   const [all, setAll] = React.useState(false);
-  const chip = (p: OwnProvider) => (
-    <button key={p.id} type="button" onClick={() => onOpen(p.id)}
-      className={`${chipClass} ${p.source ? 'border-[var(--border-strong)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>
-      <ProviderMark id={p.id} size={15} />
-      {p.name}
-      {p.source ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" aria-label={t('settings.providers.connected')} /> : null}
-    </button>
-  );
   if (!hook.state) return null;
+  const entry = (p: OwnProvider): ServiceEntry => ({
+    id: p.id, name: p.name, on: Boolean(p.source), mark: <ProviderMark id={p.id} size={18} />,
+    about: SERVICE_VERBS.filter((verb) => p.verbs.includes(verb)).map((verb) => t(`settings.providers.verbs.${verb}`)).join(' · '),
+    by: p.signIn ? t('settings.models.credits') : p.source === 'env' ? t('settings.models.yourEnvKey').replace('{env}', p.env)
+      : p.last4 ? t('settings.models.yourKey').replace('{last4}', p.last4) : undefined,
+  });
+  const connected = [...(own?.source ? [entry(own)] : []), ...order.connected.map(entry), ...local.filter((s) => s.on)];
+  const others = [...(own && !own.source ? [entry(own)] : []), ...order.recommended.map(entry), ...local.filter((s) => !s.on), ...order.more.map(entry)];
+  const folds = others.length > LINE;
+  const shown = folds && !all ? others.slice(0, LINE - 1) : others;
   return (
-    <div className="mb-10">
-      <div className="flex flex-wrap gap-2">
-        {own ? chip(own) : null}
-        {order.connected.map(chip)}
-        {order.recommended.map(chip)}
-        {all ? order.more.map(chip) : null}
-        {local}
-        {order.more.length ? (
-          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} data-services-more=""
-            className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-[14px] text-[var(--text-faint)] transition hover:text-[var(--text)]">
-            {all ? t('settings.providers.fewer') : t('settings.providers.moreCount').replaceAll('{n}', String(order.more.length))}
-            <ChevronRight size={14} className={`transition-transform ${all ? 'rotate-180' : ''}`} aria-hidden />
-          </button>
-        ) : null}
-      </div>
+    <>
+      {connected.length ? (
+        <SettingsGroup title={t('settings.providers.connected')}>
+          {connected.map((s) => <ServiceRow key={s.id} service={s} onOpen={() => onOpen(s.id)} />)}
+        </SettingsGroup>
+      ) : null}
+      {others.length ? (
+        <SettingsGroup title={t('settings.providers.add')} plain>
+          <div className={css.apps}>
+            {shown.map((s) => <ServiceTile key={s.id} data-service={s.id} mark={React.isValidElement<{ size?: number }>(s.mark) ? React.cloneElement(s.mark, { size: 22 }) : s.mark} name={s.name} onOpen={() => onOpen(s.id)} />)}
+            {folds ? <ServiceTile data-services-more="" aria-expanded={all} onOpen={() => setAll(!all)}
+              mark={all ? <ChevronUp size={20} strokeWidth={1.75} /> : <Ellipsis size={20} strokeWidth={1.75} />}
+              name={all ? t('settings.providers.fewer') : t('settings.providers.moreCount').replaceAll('{n}', String(others.length - shown.length))} /> : null}
+          </div>
+        </SettingsGroup>
+      ) : null}
+      {own?.source && own.modelsStatus ? <ModelNotice provider={own} hook={hook} /> : null}
       {/* a key that was refused says why in its card; a custom service's under its form */}
       {hook.problem && !rows.some((p) => p.id === hook.problemFor) && !customProblem(hook) ? <p className={settingsError}>{hook.problem}</p> : null}
+    </>
+  );
+}
+
+function ModelNotice({ provider, hook }: { provider: OwnProvider; hook: ProvidersHook }) {
+  const t = useT();
+  const [retrying, setRetrying] = React.useState(false);
+  const loading = retrying || provider.modelsStatus === 'loading';
+  return (
+    <div className="mt-3 flex items-center gap-3 px-1 text-[13px] text-[var(--text-muted)]">
+      <span role="status">{t(loading ? 'settings.providers.modelsLoading' : 'settings.providers.modelsUnavailable')}</span>
+      {!loading ? (
+        <SettingsButton onClick={() => {
+          setRetrying(true);
+          void hook.reload('openfilm').finally(() => setRetrying(false));
+        }}>{t('settings.providers.retryModels')}</SettingsButton>
+      ) : null}
     </div>
   );
 }
@@ -172,7 +227,9 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
       )}
       <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.added ? t('settings.providers.aboutAdded') : (parts ?? [provider]).map((p) => providerAbout(p, language) ?? t(`settings.providers.about.${p.id}`)).join(' ')}</p>
       <h3 className="mb-1 mt-7 text-[13px] font-medium text-[var(--text-faint)]">{t('settings.providers.makes')}</h3>
-      <ProviderMakes provider={provider} kinds={kinds} />
+      {provider.modelsStatus ? (
+        <div data-provider-makes={provider.id}><ModelNotice provider={provider} hook={hook} /></div>
+      ) : <ProviderMakes provider={provider} kinds={kinds} />}
       <p className="mt-5 inline-flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-[var(--text-faint)]">{paid}{provider.pricingUrl ? <PricingLink provider={provider} /> : null}</p>
     </Card>
   );

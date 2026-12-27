@@ -1,25 +1,28 @@
-/** A thing's small picture wherever it is only named: in the bar at the foot, a list, a menu. */
+/** A thing's small picture wherever it is only named: in a list, a menu. */
 import * as React from 'react';
-import { File as FileIcon, Folder, Image as ImageIcon } from 'lucide-react';
+import { File as FileIcon, Image as ImageIcon } from 'lucide-react';
 import { useLanguage } from '@/i18n';
 import { libraryUrl, posterUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
 import type { OwnFile } from '@/lib/library-wall';
 import { voiceLook } from '@/lib/library-voices';
+import { useLookOf } from '@/lib/own-look';
+import { isOwnPage } from '@/lib/own-page';
 import { PLAIN } from '@/lib/plain-picture';
 import { pickedFirst } from '@/lib/scenes';
 import { usePart } from '@/studio/parts';
 import { Shown } from '../chat-home/Shown';
 import { Cover } from './Cover';
-import css from './dock.module.css';
+import css from './parts.module.css';
 import { isLine, Small, WaveOf } from './FileCell';
 import { ImgOr } from './ImgOr';
 import { kindOf } from './items';
 import { KindMark } from './kind-mark';
 import { LiveTitle } from './live-title';
 import { middleOf, momentsCell } from './moments';
+import { OwnPage } from './OwnPage';
 import { useSeenOn } from './seen-on';
 import { ItemWave } from './sound';
-import type { Thing } from './things';
+import { itemThing, type Thing } from './things';
 import { wordsCell } from './tried';
 
 /** A filter, on the picture its page shows filters on (looks.tsx). */
@@ -32,6 +35,7 @@ export function Picture({ thing, square, large }: { thing: Thing; square?: boole
   const TextSample = usePart('library.textSample');
   const own = wordsCell.use().text.trim();
   const moments = momentsCell.use();
+  const look = useLookOf(thing.kind === 'file' ? thing.file : null);
   const box = (children: React.ReactNode, how: { square?: boolean; clear?: boolean; round?: boolean; line?: boolean } = {}) => (
     <span className={large ? css.pictureLarge : css.picture} data-square={(!large && (square || how.square)) || undefined} data-clear={how.clear || undefined} data-line={how.line || undefined} style={how.round && !large ? { borderRadius: '50%' } : undefined}>{children}</span>
   );
@@ -42,8 +46,12 @@ export function Picture({ thing, square, large }: { thing: Thing; square?: boole
     return box(<Small file={file} at={moment && middleOf(moment)} />, { line: isLine(file) });
   };
   switch (thing.kind) {
-    case 'file': case 'liked': return ofFile(thing.file);
-    case 'gone': return thing.gone.folder && !thing.gone.file ? box(<Folder size={18} strokeWidth={1.6} />, { square: true }) : ofFile(thing.gone.file);
+    case 'file': {
+      /* a material of one's own: as what it does, not as the file it is */
+      if (isOwnPage(thing.file)) return box(<OwnPage file={thing.file} playing={Boolean(large)} />);
+      if (look?.item) return <Picture thing={itemThing(look.item, lang)} {...(square ? { square } : {})} {...(large ? { large } : {})} />;
+      return ofFile(thing.file);
+    }
     case 'item': {
       const { item } = thing;
       if (item.cat === 'music') return box(<Cover item={item} />, { square: true });

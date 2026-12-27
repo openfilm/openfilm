@@ -8,9 +8,9 @@
  * menu beside it. Choosing leaves both open (a model and an effort are often changed together); a click elsewhere
  * closes them.
  *
- * The chat is a view of its own and nothing can be drawn outside it, and the two never cover each other: the side menu
- * takes the room beside the card (a long name wraps to fit), the card slides left to make that room, and in a narrow
- * chat the card narrows to half of it.
+ * Nothing can be drawn outside the window, and the two never cover each other: the side menu stands at the card's right,
+ * or at its left where the right has no room, and the card stays under its button. Only where neither side has room
+ * enough does the card slide left to make it (a long name wraps to fit), and in a narrow window it narrows to half of it.
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -110,9 +110,11 @@ function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {
  * The composer's agent menu. In a conversation, `agent` and `prefs` are the ones it goes on with (lib/conversation-agent),
  * and `onPick` and `onPref` keep a change on it too; without them, the agent and options picked last.
  */
-export function ModelPopover({ placement = 'bottom', align = 'start', agent: conversationAgent, prefs: conversationPrefs, onPick, onPref, triggerClassName, isolated }: {
+export function ModelPopover({ placement = 'bottom', align = 'start', agent: conversationAgent, prefs: conversationPrefs, onPick, onPref, triggerClassName, isolated, compact }: {
   placement?: 'top' | 'bottom' | 'auto';
   align?: 'start' | 'end';
+  /** Chat's home: the model alone, in the page's own button */
+  compact?: boolean;
   triggerClassName?: string;
   agent?: LocalAgentId;
   prefs?: Partial<Record<LocalAgentId, Record<string, unknown>>>;
@@ -124,7 +126,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
   const [open, setOpen] = React.useState(false);
   /** the option whose side menu is open */
   const [side, setSide] = React.useState<string | null>(null);
-  /** how far the card has slid left to make room for a side menu; kept within the window on resize */
+  /** how far the card has slid left to make room for a side menu, where neither side of it had enough; kept within the window on resize */
   const [cardShift, setCardShift] = React.useState(0);
   const [sideStyle, setSideStyle] = React.useState<React.CSSProperties | null>(null);
   const cardRef = React.useRef<HTMLDivElement | null>(null);
@@ -223,13 +225,14 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       const w = Math.min(sideMax, Math.max(minWidth, el.offsetWidth));
       const h = Math.min(el.offsetHeight, maxHeight);
       const baseLeft = c.left + cardShift;
-      let shift = Math.min(cardShift, Math.max(0, baseLeft - EDGE));
-      let left = c.right + cardShift - shift + SIDE_GAP;
-      const need = left + w - (width - EDGE);
-      if (need > 0) {
-        const slide = Math.min(need, Math.max(0, baseLeft - shift - EDGE));
-        shift += slide;
-        left -= slide;
+      const baseRight = c.right + cardShift + SIDE_GAP;
+      let shift = 0;
+      let left = baseRight;
+      const need = baseRight + w - (width - EDGE);
+      if (need > 0 && baseLeft - SIDE_GAP - w >= EDGE) left = baseLeft - SIDE_GAP - w;
+      else if (need > 0) {
+        shift = Math.min(need, Math.max(0, baseLeft - EDGE));
+        left -= shift;
       }
       if (shift !== cardShift) setCardShift(shift);
       left = Math.max(EDGE, Math.min(left, width - EDGE - w));
@@ -298,16 +301,21 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       insideRefs={[sideRef]}
       trigger={
         <Tooltip label={t('composer.model')}>
-          <button type="button" onMouseDown={keepFocus}
+          <button type="button" onMouseDown={keepFocus} data-home-agent={compact ? '' : undefined}
+            aria-expanded={open}
             className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex min-h-8 max-w-full items-center rounded-xl px-2 py-1 text-left text-[12.5px] leading-4 font-medium transition hover:bg-[var(--bg-hover)]'}>
-            <span className="inline-flex min-w-0 items-center gap-1.5">
+            {compact ? <>
+              <ChatAgentIcon id={agent} size={15} />
+              <span>{(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}</span>
+              <ChevronDown size={14} aria-hidden />
+            </> : <span className="inline-flex min-w-0 items-center gap-1.5">
               <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
               <span className={triggerClassName ? 'truncate' : 'min-w-0 whitespace-normal [overflow-wrap:anywhere] text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
                 {(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}
               </span>
               {ready(agent) && triggerEffort ? <span className="shrink-0 whitespace-nowrap text-[var(--text-muted)]">{triggerEffort}</span> : null}
-            </span>
-            {triggerClassName ? <ChevronDown size={13} className="shrink-0" /> : null}
+            </span>}
+            {!compact && triggerClassName ? <ChevronDown size={13} className="shrink-0" /> : null}
           </button>
         </Tooltip>
       }

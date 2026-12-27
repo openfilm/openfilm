@@ -514,14 +514,16 @@ test('words are read aloud from their panel: written in the voice\'s dialog alre
 
 test('a film made with an older page of words takes the new looks too; the picture shown and the one exported are the same', { timeout: 300_000 }, async () => {
   /* the page as films had it before: no arc in it, its lines' own height, its wipes at the words' own edges */
-  const old = (html) => html.replace(/\n\/\* a letter by itself[\s\S]*?(?=\n\/\* coming in \*\/)/, '\n').replace(/\n {2}--arc: 0;/, '')
-    .replace(/<script>[\s\S]*<\/script>/, `<script>
+  const old = (html) => {
+    const bare = html.replace(/\n\/\* a letter by itself[\s\S]*?(?=\n\/\* coming in \*\/)/, '\n').replace(/\n {2}--arc: 0;/, '');
+    return `${bare.slice(0, bare.indexOf('<script>'))}<script>
 const box = document.querySelector('.box'), stage = document.querySelector('.stage');
 const fit = () => { box.style.setProperty('--fit', '1'); const side = parseFloat(getComputedStyle(stage).paddingLeft) || 0;
   const most = Math.min((innerWidth - 2 * side) / box.offsetWidth, (innerHeight * 0.98) / box.offsetHeight); box.style.setProperty('--fit', String(most > 0.99 ? 1 : most)); };
 new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
 window.film = { frame() { fit(); } };
-</script>`);
+</script>${bare.slice(bare.lastIndexOf('</script>') + '</script>'.length)}`;
+  };
   const s = await studioWith({ captions: CAPTIONS, lines: [['one', 'Hello world', [340, 200, 600, 130]]], words: 'Hello world', oldPage: old });
   const { page, inspector, change, slide, typed, clip, root } = s;
   try {

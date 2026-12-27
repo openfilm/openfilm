@@ -1,0 +1,30 @@
+.air { --glow: 95 152 165; position: absolute; z-index: -1; inset: 0 0 auto; height: 368px; overflow: hidden; pointer-events: none; user-select: none; }
+:global([data-theme='dark']) .air { --glow: 191 233 242; }
+.air > i { position: absolute; }
+
+/* wider than the page by as much as it moves, so that its edges are never seen */
+.light { inset: 0 -12%; }
+.light:first-child { background: radial-gradient(ellipse 46% 89% at 47% 0, var(--lamp, rgb(67 176 185 / .13)), transparent); }
+.light:nth-child(2) { background: radial-gradient(ellipse 26% 58% at 62% 0, var(--lamp-by, rgb(255 190 140 / .13)), transparent); }
+:global([data-theme='dark']) .light:first-child { background: radial-gradient(ellipse 620px 88% at 47% -20%, var(--lamp, rgb(9 112 148 / .34)), transparent); }
+:global([data-theme='dark']) .light:nth-child(2) {
+  background: radial-gradient(ellipse 520px 80% at 60% -18%, var(--lamp-by, rgb(34 76 122 / .26)), transparent), radial-gradient(ellipse 300px 46% at 40% -14%, var(--lamp-by, rgb(214 142 104 / .12)), transparent);
+}
+
+.star { --star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 7Q10 10 13 10Q10 10 10 13Q10 10 7 10Q10 10 10 7'/%3E%3C/svg%3E"); }
+.grid {
+  inset: 0; opacity: .12; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%238b979c' d='M10 7Q10 10 13 10Q10 10 10 13Q10 10 7 10Q10 10 10 7'/%3E%3C/svg%3E") center top / 21px 21px;
+  mask-image: radial-gradient(ellipse 480px 94% at 50% 18%, black, transparent);
+}
+/* one of the ground's own, over itself */
+.star { width: 44px; height: 44px; margin: -22px; opacity: 0; background: rgb(var(--glow)); mask: var(--star) center / contain no-repeat; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .light { animation: drift 26s ease-in-out infinite alternate; }
+  .light + .light { animation: drift-back 34s ease-in-out infinite alternate; }
+  .star { animation: twinkle 7s ease-in-out infinite; }
+  .air[data-paused] *, .air[data-paused] > i { animation-play-state: paused; }
+}
+@keyframes drift { from { transform: translate3d(-7%, 0, 0); opacity: .82; } to { transform: translate3d(8%, 0, 0); } }
+@keyframes drift-back { from { transform: translate3d(9%, 0, 0); } to { transform: translate3d(-10%, 0, 0); opacity: .7; } }
+@keyframes twinkle { 0%, 36%, 100% { opacity: 0; transform: scale(.4); } 18% { opacity: .85; transform: scale(1); } }

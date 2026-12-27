@@ -17,6 +17,8 @@ export const KEEP_WORLD = 1078;
 const MOST_PIXELS = 30e6;
 const LONGEST = 65_000;
 const NOT_THERE = 'openfilm:not there';
+/** A value as it is written into code a page runs: JSON, without the signs a page or an old engine reads as its own. @param {unknown} value */
+const inCode = (value) => (JSON.stringify(value) ?? 'undefined').replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /**
  * @typedef {Pick<import('electron').WebContents, 'executeJavaScriptInIsolatedWorld' | 'isDestroyed'> & { on: (event: any, listener: () => void) => any }} Page
@@ -37,11 +39,11 @@ export function inPage(page) {
   const turn = () => { left(null); gone = new Promise((done) => { left = done; }); };
   for (const event of ['did-navigate', 'render-process-gone', 'destroyed']) page.on(event, turn);
   return async (fn, ...args) => {
-    const here = gone, given = args.map((one) => JSON.stringify(one) ?? 'undefined').join(',');
+    const here = gone, given = args.map(inCode).join(',');
     const call = (/** @type {string} */ code) => (page.isDestroyed() ? null : Promise.race([page.executeJavaScriptInIsolatedWorld(KEEP_WORLD, [{ code }], false), here]).catch(() => null));
     if (!fn.name) return call(`(${fn})(${given})`);
-    const name = JSON.stringify(fn.name);
-    const named = `(() => { const one = globalThis.openfilmPage?.[${name}]; return one ? one(${given}) : ${JSON.stringify(NOT_THERE)}; })()`;
+    const name = inCode(fn.name);
+    const named = `(() => { const one = globalThis.openfilmPage?.[${name}]; return one ? one(${given}) : ${inCode(NOT_THERE)}; })()`;
     const said = await call(named);
     if (said !== NOT_THERE) return said ?? null;
     await call(`((globalThis.openfilmPage ??= {})[${name}] = ${fn}, null)`);

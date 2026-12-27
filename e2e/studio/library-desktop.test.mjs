@@ -1,4 +1,4 @@
-/* The Library in the desktop app (studio/ui components/library-page, LibraryNavigation): its kinds under its row in the
+/* The Library in the desktop app (studio/ui components/library-page, LibraryNavigation): its three sections under Assets in the
    sidebar, one press to pick, into a film and out again, looked for, thrown away and brought back, dragged. In a browser,
    with what the app would give the page made up. */
 import { test } from 'node:test';
@@ -15,7 +15,6 @@ import { keepWords } from '../../packages/openfilm/src/i18n/page-keep.mjs';
 import { pageKeeping } from '../../packages/openfilm/src/page-keep.mjs';
 import { renameWithRetry } from '../../packages/openfilm/src/media-tools.mjs';
 import { catalogListing } from '../../packages/openfilm/studio/server/asset-library.mjs';
-import { throwAway } from '../../packages/openfilm/studio/server/library-bin.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
 import { reading } from '../../packages/openfilm/studio/server/providers/web.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
@@ -60,7 +59,7 @@ async function withLibrary({ mode = 'studio', chosen = false, asked = true, item
       await new Promise((done) => setTimeout(done, 5));
     }
     await before(at);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     /* as many connections as the app has (apps/desktop/src/main.mjs): what waits for the service holds nothing back */
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required', '--ignore-connections-limit=127.0.0.1'] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
@@ -90,9 +89,10 @@ async function withLibrary({ mode = 'studio', chosen = false, asked = true, item
     const row = page.locator('[data-navigation-page="library"]');
     await row.waitFor();
     if (asked) await row.click();
-    const kind = (id) => page.locator(`[data-library-kind="${id}"]`);
+    const kind = (id) => page.locator(`[data-library-list] [data-library-kind="${id}"]`);
     const thing = (path) => page.locator(`[data-library-body] [data-thing="f:saved/${path}"]`);
-    const dock = page.locator('[data-library-dock]');
+    /* what is done with what is picked, at the foot of what is known of it */
+    const dock = page.locator('[data-library-info] [data-library-acts]');
     const said = page.locator('[data-library-said]');
     await run({ page, studio, at, films, row, kind, thing, dock, said, assets: async (film) => (await readdir(join(films[film].root, 'assets')).catch(() => [])).sort() });
     assert.deepEqual(errors, []);
@@ -128,15 +128,34 @@ async function withSite(run) {
     await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
-const MINE = ['files', 'role', 'brand', 'fav'];
-const READY = ['template', 'music', 'sound', 'text', 'sticker', 'effect', 'transition', 'filter'];
-const HELP = ['skill', 'voice', 'plugin', 'connector'];
-const GROUPS = ['Yours', 'Ready-made', 'Tools'];
-const groups = (page) => page.locator('[data-library-class] > span').allInnerTexts();
-/** The rows of the list, as they stand. */
-const kindsOf = (page) => page.locator('[data-library-kind]').evaluateAll((rows) => rows.map((one) => one.dataset.libraryKind));
+const SECTIONS = ['files', 'role', 'template'];
+const SUBJECT_TYPES = ['person', 'avatar', 'place', 'object', 'product', 'style', 'other'];
+const MATERIALS = ['template', 'text', 'music', 'sound', 'sticker', 'effect', 'transition', 'filter'];
+const kindsOf = (page) => page.locator('[data-library-list] [data-library-kind]').evaluateAll((rows) => rows.map((one) => one.dataset.libraryKind));
+const category = (page, id) => page.locator(`[data-library-list] [data-asset-kind="${id}"]`);
+const subject = (page, type) => page.locator(`[data-library-list] [data-asset-subject="${type}"]`);
+const primaryLibrary = (page) => page.locator('[data-library-list] [data-file-library="default"]');
+const activeLibrary = (page) => page.locator('[data-library-list] [data-file-library][aria-current="page"]');
+const expandedSections = (page) => page.locator('[data-library-list] [data-asset-section][aria-expanded="true"]').evaluateAll(rows => rows.map(row => row.dataset.assetSection));
+async function expandSection(page, section) {
+  const header = page.locator(`[data-library-list] [data-asset-section="${section}"]`);
+  if (await header.getAttribute('aria-expanded') === 'false') await header.click();
+  assert.equal(await header.getAttribute('aria-expanded'), 'true');
+}
+async function openCategory(page, kind) {
+  if (kind === 'files') {
+    await expandSection(page, 'files');
+    await primaryLibrary(page).click();
+  } else {
+    await expandSection(page, kind === 'brand' ? 'subjects' : 'materials');
+    await category(page, kind).click();
+  }
+  await page.locator(`[data-library-kind-shown="${kind}"]`).waitFor();
+}
 /** Pressed, moved a little (a drag begins), held over a place and let go of there. */
 async function drag(page, from, to) {
+  await from.scrollIntoViewIfNeeded();
+  await to.scrollIntoViewIfNeeded();
   const [a, b] = [await from.boundingBox(), await to.boundingBox()];
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
@@ -146,168 +165,413 @@ async function drag(page, from, to) {
   await page.mouse.up();
 }
 
-test('the Library opens under its row, the same in Chat and in Studio: sixteen kinds in three classes; the button at its right only folds', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, row, kind, thing }) => {
-    await thing('Kitchen/bread.jpg').waitFor();
-    assert.deepEqual(await kindsOf(page), [...MINE, ...READY, ...HELP]);
-    assert.deepEqual(await groups(page), GROUPS);
-    assert.equal(await page.locator('[data-library-more]').count(), 0, 'nothing is put away');
-    assert.equal(await kind('files').getAttribute('aria-current'), 'page');
-    await row.hover();
-    await page.locator('[data-library-fold="list"]').click();
-    await kind('music').waitFor({ state: 'detached' });
-    assert.equal(await thing('Kitchen/bread.jpg').count(), 1, 'the page stays');
-    await page.locator('[data-library-fold="list"]').click();
-    await kind('music').click();
-    await page.locator('[data-thing="i:audio/music/song-0.wav"]').waitFor();
-    /* a page of its own is a step of the window's history */
-    await page.keyboard.press('Meta+[');
-    await thing('Kitchen/bread.jpg').waitFor();
-  });
-  await withLibrary({ mode: 'chat' }, async ({ page, kind }) => {
-    await kind('files').waitFor();
-    assert.deepEqual(await kindsOf(page), [...MINE, ...READY, ...HELP]);
-    assert.deepEqual(await groups(page), GROUPS);
+test('Assets opens all three groups in Chat and Studio; headings fold independently and only children navigate', { skip, timeout: 120_000 }, async () => {
+  for (const mode of ['chat', 'studio']) {
+    await withLibrary({ mode, asked: false }, async ({ page, row, kind, thing }) => {
+      const list = page.locator('[data-library-list]');
+      const body = page.locator('[data-library-page]');
+      const all = ['files', 'subjects', 'materials'];
+      assert.equal(await row.innerText(), 'Assets');
+      assert.equal(await row.getAttribute('aria-expanded'), 'false');
+      assert.equal(await page.locator('[data-asset-toggle]').count(), 0);
+      assert.deepEqual(await kindsOf(page), []);
+      await row.click();
+      await thing('Kitchen/bread.jpg').waitFor();
+      assert.equal(await row.getAttribute('aria-expanded'), 'true');
+      assert.equal(await page.locator('[data-asset-toggle], [data-library-fold-folders]').count(), 0);
+      assert.equal(await list.locator('[data-asset-section] svg').count(), 3, 'each heading has its mark and no disclosure arrow');
+      assert.deepEqual(await kindsOf(page), SECTIONS);
+      assert.deepEqual(await list.locator('[data-asset-section]').allInnerTexts(), ['File libraries', 'Subjects', 'Materials']);
+      assert.deepEqual(await expandedSections(page), all);
+      assert.deepEqual(await list.locator('[data-file-library]').allInnerTexts(), ['My library']);
+      assert.equal(await primaryLibrary(page).getAttribute('aria-current'), 'page');
+      const add = list.locator('[data-create-library]');
+      const addState = () => add.evaluate(el => [getComputedStyle(el).opacity, getComputedStyle(el).pointerEvents]);
+      await body.hover();
+      assert.deepEqual(await addState(), ['0', 'none']);
+      /* ＋ is there with the pointer on its own row, and not on what is under it */
+      await primaryLibrary(page).hover();
+      assert.deepEqual(await addState(), ['0', 'none']);
+      await list.locator('[data-asset-section="files"]').hover();
+      assert.deepEqual(await addState(), ['1', 'auto']);
+      await kind('role').hover();
+      assert.deepEqual(await addState(), ['0', 'none']);
+      await row.press('ArrowRight');
+      assert.deepEqual(await addState(), ['1', 'auto']);
+      await page.keyboard.press('Tab');
+      assert.equal(await add.evaluate(el => el === document.activeElement), true);
+      assert.equal(await list.locator('[data-library-column], [data-place], [data-space-picker]').count(), 0);
+      await body.locator('[data-library-column] [data-place=""][aria-selected="true"]').waitFor();
+      assert.equal(await body.locator('[data-space-picker]').count(), 0, 'which library is in front is said by the sidebar alone');
+      assert.equal(await body.locator('[data-file-library], [data-asset-kind], [data-asset-subject]').count(), 0);
+      assert.deepEqual(await list.locator('[data-asset-subject]').evaluateAll(rows => rows.map(row => row.dataset.assetSubject)), SUBJECT_TYPES);
+      const kinds = await list.locator('[data-asset-kind]').evaluateAll(rows => rows.map(row => row.dataset.assetKind));
+      assert.deepEqual(kinds.sort(), ['brand', ...MATERIALS].sort());
+      assert.equal(await row.getAttribute('aria-current'), null);
+      await row.click();
+      await list.waitFor({ state: 'detached' });
+      assert.equal(await row.getAttribute('aria-current'), 'page');
+      assert.equal(await row.getAttribute('aria-expanded'), 'false');
+      assert.equal(await thing('Kitchen/bread.jpg').count(), 1, 'closing Assets keeps the current page');
+      await row.press('ArrowRight');
+      await primaryLibrary(page).waitFor();
+      assert.deepEqual(await expandedSections(page), all);
+
+      await kind('files').click();
+      await primaryLibrary(page).waitFor({ state: 'detached' });
+      assert.deepEqual(await expandedSections(page), ['subjects', 'materials']);
+      await body.locator('[data-library-column] [data-place="dir:Kitchen"]').waitFor();
+      assert.equal(await thing('Kitchen/bread.jpg').count(), 1, 'the File libraries heading only hides the library names');
+      await kind('role').click();
+      await category(page, 'brand').waitFor({ state: 'detached' });
+      assert.deepEqual(await expandedSections(page), ['materials']);
+      await expandSection(page, 'files');
+      assert.deepEqual(await expandedSections(page), ['files', 'materials']);
+      await expandSection(page, 'subjects');
+      assert.equal(await thing('Kitchen/bread.jpg').count(), 1, 'opening Subjects leaves the file page in view');
+      await subject(page, 'product').click();
+      await body.locator('[data-role-kind="product"]').waitFor();
+      assert.equal(await subject(page, 'product').getAttribute('aria-current'), 'page');
+      await subject(page, 'person').click();
+      await body.locator('[data-role-kind="person"]').waitFor();
+      assert.equal(await subject(page, 'person').getAttribute('aria-current'), 'page');
+      assert.equal(await list.locator('[aria-current="page"]').count(), 1);
+      await kind('role').click();
+      assert.deepEqual(await expandedSections(page), ['files', 'materials']);
+      await body.locator('[data-role-kind="person"]').waitFor();
+      await openCategory(page, 'brand');
+      assert.deepEqual(await expandedSections(page), all);
+      assert.equal(await category(page, 'brand').getAttribute('aria-current'), 'page');
+      await openCategory(page, 'music');
+      await page.locator('[data-thing="i:audio/music/song-0.wav"]').waitFor();
+      assert.equal(await category(page, 'music').getAttribute('aria-current'), 'page');
+      assert.deepEqual(await expandedSections(page), all);
+      await kind('template').click();
+      assert.deepEqual(await expandedSections(page), ['files', 'subjects']);
+      await page.locator('[data-library-kind-shown="music"]').waitFor();
+      await openCategory(page, 'sound');
+      await page.keyboard.press('Meta+[');
+      await page.locator('[data-library-kind-shown="music"]').waitFor();
+      assert.equal(await category(page, 'music').getAttribute('aria-current'), 'page');
+      await openCategory(page, 'files');
+      await thing('Kitchen/bread.jpg').waitFor();
+      assert.equal(await activeLibrary(page).getAttribute('data-file-library'), 'default');
+    });
+  }
+});
+
+test('Assets in the sidebar: a tree of three levels, none cut in any language, the way to the one shown lit without a colour, arrows go up and down it', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({ asked: false }, async ({ page, row }) => {
+    const list = page.locator('[data-library-list]');
+    const show = async (language, width) => {
+      await page.addInitScript(([language, width]) => { localStorage.setItem('openfilm.language', language); localStorage.setItem('openfilm.sidebar.width', String(width)); }, [language, width]);
+      await page.reload();
+      await row.waitFor();
+      if (await row.getAttribute('aria-expanded') !== 'true') await row.click();
+      await category(page, 'filter').waitFor();
+      return list.evaluate((nav) => {
+        const middles = (marks) => [...new Set([...marks].map((mark) => { const box = mark.getBoundingClientRect(); return Math.round(box.left + box.width / 2); }))];
+        return {
+          width: Math.round(document.querySelector('[data-project-navigator]').getBoundingClientRect().width),
+          cut: [...nav.querySelectorAll('button span')].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent),
+          bare: [...nav.querySelectorAll('[data-asset-section], [data-asset-items] button:not([aria-haspopup])')].filter((one) => one.querySelectorAll('svg').length !== 1).length,
+          levels: [middles(document.querySelectorAll('[data-navigation-page] svg')), middles(nav.querySelectorAll('[data-asset-section] svg')), middles(nav.querySelectorAll('[data-asset-items] button:not([aria-haspopup]) svg'))],
+        };
+      });
+    };
+    for (const [language, width] of [['zh-CN', 200], ['zh-CN', 224], ['en', 200], ['en', 224], ['ja', 224], ['ko', 200], ['es', 224]]) {
+      const seen = await show(language, width);
+      const said = `${language} at ${width}: ${JSON.stringify(seen)}`;
+      /* its edge is a pixel of it */
+      assert.equal(seen.width, width - 1, said);
+      assert.deepEqual([seen.cut, seen.bare], [[], 0], said);
+      const [places, groups, things] = seen.levels;
+      assert.deepEqual([places.length, groups.length, things.length], [1, 1, 1], said);
+      assert.ok(places[0] + 16 < groups[0] && groups[0] + 16 < things[0], said);
+    }
+    await show('zh-CN', 224);
+    assert.deepEqual(await list.locator('[data-asset-section]').allInnerTexts(), ['文件库', '主体', '素材']);
+    assert.deepEqual(await list.locator('[data-library-row="role"] button').allInnerTexts(), ['主体', '角色', '数字人', '场景', '道具', '商品', '品牌', '风格', '其他']);
+    assert.deepEqual(await list.locator('[data-library-row="template"] button').allInnerTexts(), ['素材', '模板', '文字', '音乐', '音效', '贴纸', '特效', '转场', '滤镜']);
+    /* The path stays grey. The selected label and its mark reach full contrast together. */
+    const line = (row, part) => row.evaluate((el, part) => getComputedStyle(el, part).borderLeftColor, part);
+    const mark = (row) => row.locator('svg').evaluate((el) => getComputedStyle(el).color);
+    const [quiet, own] = [await line(category(page, 'music'), '::after'), await mark(category(page, 'music'))];
+    await category(page, 'music').click();
+    await page.locator('[data-library-kind-shown="music"]').waitFor();
+    const lit = await line(category(page, 'music'), '::before');
+    const parts = lit.match(/[\d.]+/g).slice(0, 3).map(Number);
+    assert.ok(Math.max(...parts) - Math.min(...parts) < 0.02 * Math.max(...parts), `a grey: ${lit}`);
+    assert.notEqual(lit, quiet);
+    assert.deepEqual([await line(category(page, 'text'), '::after'), await line(category(page, 'music'), '::after'), await line(category(page, 'filter'), '::before')], [lit, quiet, quiet]);
+    /* the line bends into the last of a group and the one shown, into no other */
+    assert.deepEqual(await list.evaluate(nav => [...nav.querySelectorAll('[data-asset-items] > *')].filter(one => getComputedStyle(one, '::before').content !== 'none').map(one => one.innerText.trim())), ['我的文件库', '其他', '音乐', '滤镜']);
+    assert.equal(await list.evaluate(nav => [...nav.querySelectorAll('[data-library-row] > :has(h3)')].filter(one => getComputedStyle(one, '::before').content !== 'none').length), 3);
+    assert.deepEqual([await line(list.locator('[data-library-row="role"]'), '::after'), await line(subject(page, 'other'), '::before')], [lit, quiet]);
+    await page.mouse.move(900, 500);
+    assert.equal(await mark(category(page, 'sound')), own);
+    for (const [theme, ink] of [['dark', 'rgb(255, 255, 255)'], ['light', 'rgb(0, 0, 0)']]) {
+      await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+      assert.equal(await mark(category(page, 'music')), ink);
+      assert.notEqual(await mark(category(page, 'sound')), ink);
+      const mismatches = await list.evaluate(nav => [...nav.querySelectorAll('[data-asset-section], [data-asset-items] button:not([aria-haspopup])')]
+        .filter(row => getComputedStyle(row.querySelector('svg')).color !== getComputedStyle(row.querySelector('span')).color)
+        .map(row => row.innerText));
+      assert.deepEqual(mismatches, [], theme);
+    }
+    const at = () => page.evaluate(() => document.activeElement.innerText.trim());
+    await category(page, 'text').focus();
+    for (const [key, name] of [['ArrowDown', '音乐'], ['ArrowUp', '文字'], ['ArrowLeft', '素材'], ['ArrowRight', '模板'], ['ArrowUp', '素材'], ['ArrowUp', '其他'], ['ArrowLeft', '主体'], ['ArrowUp', '我的文件库'], ['ArrowUp', '文件库'], ['ArrowLeft', '文件库'], ['ArrowLeft', '资产']]) {
+      await page.keyboard.press(key);
+      assert.equal(await at(), name, key);
+    }
   });
 });
 
-test('the list is one\'s own: a row is carried among those of its class, put away and taken out again, a class is folded; and it stays so', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, kind, thing }) => {
-    await thing('Kitchen/bread.jpg').waitFor();
-    const carry = async (from, to) => {
-      const [a, b] = [await kind(from).boundingBox(), await kind(to).boundingBox()];
+test('Assets are dragged into order, a row in its own group and a group among the groups, or with ⌥ and the arrows; it is kept', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({ asked: false }, async ({ page, row }) => {
+    await row.click();
+    const names = (list) => page.locator(`[data-sort-list="${list}"] > [data-sort-row]`).evaluateAll(rows => rows.map(one => one.dataset.sortRow));
+    const carry = async (from, to, part, during = async () => {}) => {
+      const [a, b] = [await from.boundingBox(), await to.boundingBox()];
       await page.mouse.move(a.x + 40, a.y + a.height / 2);
       await page.mouse.down();
-      await page.mouse.move(b.x + 40, b.y + b.height / 2, { steps: 8 });
+      await page.mouse.move(a.x + 44, a.y + a.height / 2 + 8, { steps: 3 });
+      await page.mouse.move(b.x + 50, b.y + b.height * part, { steps: 5 });
+      await page.mouse.move(b.x + 52, b.y + b.height * part);
+      await during();
       await page.mouse.up();
     };
-    await carry('filter', 'template');
-    assert.deepEqual(await kindsOf(page), [...MINE, 'filter', ...READY.slice(0, -1), ...HELP]);
-    assert.equal(await kind('files').getAttribute('aria-current'), 'page', 'carried is not pressed');
-    /* no further than its class */
-    await carry('role', 'connector');
-    assert.deepEqual((await kindsOf(page)).slice(0, 5), ['files', 'brand', 'fav', 'role', 'filter']);
-    await kind('role').focus();
+    const lands = page.locator('[data-library-list] [data-edge]');
+    const shown = await page.locator('[data-library-kind-shown]').getAttribute('data-library-kind-shown');
+    await carry(category(page, 'filter'), category(page, 'music'), 0.2, async () => { await lands.waitFor(); assert.equal(await lands.count(), 1); });
+    assert.deepEqual(await names('materials'), ['template', 'text', 'filter', 'music', 'sound', 'sticker', 'effect', 'transition']);
+    await carry(subject(page, 'person'), subject(page, 'other'), 0.9);
+    assert.deepEqual(await names('subjects'), ['avatar', 'place', 'object', 'product', 'brand', 'style', 'other', 'person']);
+    /* not into another group */
+    await carry(category(page, 'text'), subject(page, 'place'), 0.2, async () => assert.equal(await lands.count(), 0));
+    assert.equal((await names('materials')).indexOf('text'), 1);
+    const heading = (id) => page.locator(`[data-library-list] [data-asset-section="${id}"]`);
+    await carry(heading('materials'), heading('files'), 0.2);
+    assert.deepEqual(await names('groups'), ['materials', 'files', 'subjects']);
+    assert.equal(await lands.count(), 0);
+    await category(page, 'music').focus();
     await page.keyboard.press('Alt+ArrowUp');
-    assert.deepEqual((await kindsOf(page)).slice(0, 4), ['files', 'brand', 'role', 'fav']);
-    /* put away: it waits behind More, in its place */
-    await kind('sound').hover();
-    await page.locator('[data-library-eye="sound"]').click();
-    await kind('sound').waitFor({ state: 'detached' });
-    assert.match(await page.locator('[data-library-more]').innerText(), /More\s*1/);
-    /* one that is put away and gone to is there for as long as it is the one shown */
-    await page.evaluate(() => localStorage.setItem('openfilm.library.spot', JSON.stringify({ kind: 'sound', at: '' })));
+    assert.deepEqual((await names('materials')).slice(0, 4), ['template', 'text', 'music', 'filter']);
+    await page.waitForFunction(() => document.activeElement?.dataset.assetKind === 'music');
+    await heading('files').focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    assert.deepEqual(await names('groups'), ['materials', 'subjects', 'files']);
+    assert.deepEqual(await expandedSections(page), ['materials', 'subjects', 'files'], 'carried, a heading does not fold');
+    assert.equal(await page.locator('[data-library-kind-shown]').getAttribute('data-library-kind-shown'), shown, 'nor does the page change');
     await page.reload();
-    await page.locator('[data-navigation-page="library"]').click();
-    await page.locator('[data-library-kind="sound"][aria-current="page"]').waitFor();
-    await kind('files').click();
-    await kind('sound').waitFor({ state: 'detached' });
-    assert.deepEqual((await kindsOf(page)).slice(0, 7), ['files', 'brand', 'role', 'fav', 'filter', 'template', 'music'], 'kept as it was arranged');
-    /* a class is folded by its name, which says how many it holds; something held over it opens it */
-    await page.locator('[data-library-class="help"]').click();
-    await kind('skill').waitFor({ state: 'detached' });
-    assert.match(await page.locator('[data-library-class="help"]').innerText(), /Tools\s*4/);
-    await page.locator('[data-library-class="ready"]').click();
-    await kind('music').waitFor({ state: 'detached' });
-    const [from, over] = [await thing('Kitchen/bread.jpg').boundingBox(), await page.locator('[data-library-class="ready"]').boundingBox()];
+    await row.waitFor();
+    if (await row.getAttribute('aria-expanded') !== 'true') await row.click();
+    await category(page, 'music').waitFor();
+    assert.deepEqual([await names('groups'), (await names('materials')).slice(0, 4), (await names('subjects')).at(-1)], [['materials', 'subjects', 'files'], ['template', 'text', 'music', 'filter'], 'person']);
+  });
+});
+
+test('old library preferences keep the page but cannot hide a section, and hovering a drag expands Assets', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({ asked: false }, async ({ page, row, kind, thing }) => {
+    await page.evaluate(() => {
+      localStorage.setItem('openfilm.library.spot', JSON.stringify({ kind: 'sound', at: '' }));
+      localStorage.setItem('openfilm.sidebar.library', JSON.stringify(['list', 'more']));
+      localStorage.setItem('openfilm.library.rows', JSON.stringify({ away: ['sound', 'files'], shut: ['mine'] }));
+    });
+    await page.reload();
+    await row.waitFor();
+    assert.equal(await row.getAttribute('aria-expanded'), 'false');
+    await row.click();
+    await page.locator('[data-library-kind-shown="sound"]').waitFor();
+    assert.deepEqual(await kindsOf(page), SECTIONS);
+    assert.equal(await category(page, 'sound').getAttribute('aria-current'), 'page');
+    await openCategory(page, 'files');
+    await thing('Kitchen/bread.jpg').waitFor();
+    await row.click();
+    await page.locator('[data-library-list]').waitFor({ state: 'detached' });
+    const [from, over] = [await thing('Kitchen/bread.jpg').boundingBox(), await row.boundingBox()];
     await page.mouse.move(from.x + 30, from.y + 30);
     await page.mouse.down();
     await page.mouse.move(from.x + 10, from.y + 40, { steps: 3 });
     await page.mouse.move(over.x + 40, over.y + over.height / 2, { steps: 6 });
     await page.mouse.move(over.x + 42, over.y + over.height / 2, { steps: 2 });
-    await kind('music').waitFor();
+    await kind('role').waitFor();
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    /* and all of it as it comes, from the menu of any row */
-    await kind('music').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Back to the original order' }).click();
-    await kind('sound').waitFor();
-    assert.deepEqual(await kindsOf(page), [...MINE, ...READY]);
-    await page.locator('[data-library-class="help"]').click();
-    await kind('connector').waitFor();
+    assert.deepEqual(await kindsOf(page), SECTIONS);
+    await activeLibrary(page).waitFor();
+    await page.locator('[data-library-page] [data-place=""][aria-selected="true"]').waitFor();
   });
 });
 
-test('what was a kind of its own is where it belongs: to learn from and free ones in Files, captions in Text, what is installed under Tools', { skip, timeout: 120_000 }, async () => {
+test('what was saved to look at once is a folder among the others; free stock is in Files, captions in Text', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ before: async (at) => {
     await mkdir(at('saved', 'OpenFilm Inspiration'), { recursive: true });
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360', '-frames:v', '1', '-update', '1', at('saved', 'OpenFilm Inspiration', 'rain.jpg')]);
-  } }, async ({ page, kind, thing }) => {
+  } }, async ({ page, thing }) => {
     await thing('Kitchen/bread.jpg').waitFor();
     const heading = (name) => page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
     const back = page.locator('[data-library-back]');
-    /* it is no footage: not on the wall, a place beside one's folders */
-    assert.equal(await page.locator('[data-library-body] [data-thing*="rain.jpg"]').count(), 0);
-    await page.locator('[data-place="ref"]').click();
+    /* on the wall with everything else, and in a folder called by its word */
+    await thing('OpenFilm Inspiration/rain.jpg').waitFor();
+    const liked = place(page, 'dir:OpenFilm Inspiration');
+    assert.match(await liked.innerText(), /^References/);
+    await liked.click();
     await heading('References');
-    assert.equal(await kind('files').getAttribute('aria-current'), 'page');
-    await page.locator('[data-library-body] [data-thing*="rain.jpg"]').click();
-    await page.locator('[data-library-liked]').waitFor();
-    await back.click();
-    await heading('References');
-    await back.click();
+    await thing('Kitchen/bread.jpg').waitFor({ state: 'detached' });
+    await thing('OpenFilm Inspiration/rain.jpg').click();
+    await card(page, 'one').getByRole('button', { name: 'References' }).waitFor();
+    await place(page, '').click();
     await thing('Kitchen/bread.jpg').waitFor();
-    await page.locator('[data-library-add]').click();
-    await page.getByRole('menuitem', { name: 'Look for free ones online' }).click();
+    await place(page, 'sites').click();
+    await page.locator('[data-site="free"]').click();
     await heading('Free stock');
     await back.click();
-    await kind('text').click();
-    await page.locator('[data-chip="caption"]').click();
+    await openCategory(page, 'text');
+    await place(page, 'caption').click();
     await page.locator('[data-library-captions]').waitFor();
-    await heading('Text');
-    await page.locator('[data-chip=""]').click();
+    await heading('Caption styles');
+    await place(page, 'community').click();
     await page.locator('[data-library-captions]').waitFor({ state: 'detached' });
-    for (const [id, name, shows] of [['plugin', 'Plugins', '[data-library-pane="tools"]'], ['connector', 'Connectors', '[data-library-services] [data-library-service]']]) {
-      await kind(id).click();
-      await heading(name);
-      await page.locator(shows).first().waitFor();
-      assert.equal(await back.count(), 0);
-    }
   });
 });
 
-test('folded until it is asked for; open, all of it is there and the projects are below it, in one column', { skip, timeout: 120_000 }, async () => {
+/** Insert a step saved by an older desktop immediately before the current page. */
+async function backToTool(page, place) {
+  await page.waitForFunction(() => {
+    const history = JSON.parse(localStorage.getItem('openfilm.history'));
+    return history?.entries[history.index]?.page === 'library';
+  });
+  await page.evaluate((place) => {
+    const history = JSON.parse(localStorage.getItem('openfilm.history'));
+    history.entries.splice(history.index, 0, { page: 'library', place, at: '' });
+    history.index += 1;
+    localStorage.setItem('openfilm.history', JSON.stringify(history));
+  }, place);
+  await page.keyboard.press('Meta+[');
+}
+
+test('the Library resumes at Files after a saved tool, with old tool links still reachable through history', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({ asked: false }, async ({ page, row, thing }) => {
+    await page.evaluate(() => {
+      localStorage.setItem('openfilm.library.spot', JSON.stringify({ kind: 'connector', at: '' }));
+      localStorage.setItem('openfilm.sidebar.library', JSON.stringify(['list', 'more']));
+      localStorage.setItem('openfilm.library.rows', JSON.stringify({ away: ['skill'] }));
+    });
+    await page.reload();
+    await row.click();
+    await thing('Kitchen/bread.jpg').waitFor();
+    await activeLibrary(page).waitFor();
+    await page.locator('[data-library-page] [data-place=""][aria-selected="true"]').waitFor();
+    assert.equal(await page.locator('[data-library-more], [data-library-less]').count(), 0);
+    for (const [id, name, shows] of [['tools:editors', 'Plugins', '[data-library-pane="tools"]'], ['tools:connectors', 'Connectors', '[data-library-services] [data-library-service]']]) {
+      await backToTool(page, id);
+      await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
+      await page.locator(shows).first().waitFor();
+      assert.equal(await page.locator('[data-library-back]').count(), 0);
+      assert.deepEqual(await kindsOf(page), SECTIONS);
+    }
+    /* A real connector from that page does not appear in ordinary Library search. */
+    const service = await page.locator('[data-library-service]').first().getAttribute('data-library-service');
+    await openCategory(page, 'files');
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.locator('input[data-library-search]').fill(service);
+    await page.locator('[data-library-blank]').waitFor();
+    assert.equal(await page.locator('[data-library-service]').count(), 0);
+  });
+});
+
+test('The Chats heading and its projects below all expanded Assets groups are reachable by scrolling the same column', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ asked: false }, async ({ page, row, kind }) => {
     await page.setViewportSize({ width: 1440, height: 560 });
     const list = page.locator('[data-library-list]');
-    const heading = page.getByRole('heading', { name: 'Projects', exact: true }).getByRole('button');
+    const heading = page.locator('[data-navigation-column]').getByRole('heading', { name: 'Chats', exact: true }).getByRole('button');
     const project = page.locator('[data-navigation-project]').first();
     const at = async (what) => (await what.boundingBox())?.y ?? null;
     await project.waitFor();
     assert.equal(await list.count(), 0, 'it does not stand open by itself');
     const before = await at(heading);
     await row.click();
-    await kind('skill').waitFor();
+    await kind('template').waitFor();
     /* the list scrolls nothing of its own: it is as long as it is, and the column with it and the projects scrolls */
     assert.deepEqual(await list.evaluate((nav) => [getComputedStyle(nav).overflowY, nav.scrollHeight === nav.clientHeight, nav.closest('[data-navigation-column]').contains(document.querySelector('[data-navigation-project]'))]), ['visible', true, true]);
-    /* the projects went down with it, their heading still in sight at the foot; pressed there, it brings them up */
+    const column = page.locator('[data-navigation-column]');
+    assert.deepEqual(await expandedSections(page), ['files', 'subjects', 'materials']);
+    await page.locator('[data-library-page] [data-library-column]').waitFor();
     const foot = await at(page.locator('[data-navigation-footer]'));
     const down = await at(heading);
     assert.ok(down > before && down < foot, `the heading is in sight: ${before}, ${down}, ${foot}`);
-    assert.ok(await at(project) > foot - 8, 'the projects are out of sight');
-    await heading.click();
-    await page.waitForFunction((foot) => document.querySelector('[data-navigation-project]').getBoundingClientRect().bottom < foot, foot);
+    assert.ok(await column.evaluate(node => node.scrollHeight > node.clientHeight));
+    await project.scrollIntoViewIfNeeded();
+    await project.click({ trial: true });
+    assert.ok(await column.evaluate(node => node.scrollTop > 0), 'the column scrolls to the projects');
+    const firstProject = await project.boundingBox();
+    assert.ok(firstProject.y > await at(heading) && firstProject.y + firstProject.height <= foot);
+    assert.deepEqual(await expandedSections(page), ['files', 'subjects', 'materials']);
+    await page.locator('[data-library-kind-shown="files"]').waitFor();
     assert.equal(await heading.getAttribute('aria-expanded'), 'true');
     await heading.click();
     await project.waitFor({ state: 'detached' });
     await heading.click();
     await project.waitFor();
-    /* the page of every project, and back to the page it was opened over */
-    const all = page.locator('[data-navigation-page="projects"]');
-    const shown = (name) => page.locator(`[data-side-page-host="${name}"]`).waitFor();
-    await all.click();
-    await shown('projects');
+    /* Projects is one step away from the Library, and Back returns to the same place. */
+    await page.locator('[data-navigation-page="projects"]').click();
+    const projects = page.locator('[data-projects-page] [data-project-browser]');
+    await projects.getByRole('option', { name: 'Sea film', exact: true }).waitFor();
     await page.keyboard.press('Meta+[');
-    await shown('library');
-    assert.equal(await kind('files').getAttribute('aria-current'), 'page');
+    await page.locator('[data-side-page-host="library"]').waitFor();
+    await activeLibrary(page).waitFor();
+    await page.locator('[data-library-page] [data-place=""][aria-selected="true"]').waitFor();
+  });
+});
+
+test('what is known of things always stands beside one\'s files: of the one picked and what is done with it, of several together; there is nothing to fold it with', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, thing, dock, said, assets }) => {
+    const info = page.locator('[data-library-info]');
+    const like = dock.locator('button[aria-pressed]');
+    await page.locator('[data-library-info="here"]').waitFor();
+    assert.equal(await dock.count(), 0, 'nothing picked, nothing to do with it');
+    await thing('Harbour/boats.jpg').click();
+    await page.locator('[data-library-info="one"]').waitFor();
+    assert.equal(await info.locator('[data-library-file-name]').inputValue(), 'boats.jpg');
+    /* a few pictures are as high as many are: three do not fill the page */
+    const { height, width } = await thing('Harbour/boats.jpg').locator('> div').first().boundingBox();
+    assert.ok(height < 175 && width < 280, `${width} by ${height}`);
+    /* what stands at the top of the page is pressed, not the window carried about by it: no button there is in what drags it */
+    const caught = await page.locator('[data-library-page]').evaluate((all) => [...all.querySelectorAll('button, input, [role="slider"]')].filter((one) => {
+      const { top, height } = one.getBoundingClientRect();
+      if (!height || top > 48) return false;
+      for (let at = one; at; at = at.parentElement) { const region = getComputedStyle(at).getPropertyValue('-webkit-app-region') || getComputedStyle(at).getPropertyValue('app-region'); if (region === 'no-drag') return false; if (region === 'drag') return true; }
+      return false;
+    }).map((one) => one.getAttribute('aria-label') ?? one.textContent));
+    assert.deepEqual(caught, []);
+    /* liked: a heart after its name */
+    await like.click();
+    await thing('Harbour/boats.jpg').locator('[data-name-starred]').waitFor();
+    assert.equal(await like.getAttribute('aria-pressed'), 'true');
+    /* into the film named there */
+    const put = info.locator('[data-library-put]');
+    const film = (await put.innerText()).includes('Sea film') ? 'Sea film' : 'Bread film';
+    await put.click();
+    await said.getByRole('button', { name: 'Undo' }).waitFor();
+    assert.deepEqual(await assets(film), ['boats.jpg']);
+    /* several: how many, and what can be done with all of them */
+    await thing('Harbour/gulls.jpg').click({ modifiers: ['Meta'] });
+    await page.locator('[data-library-info="many"]').getByText('2 selected').waitFor();
+    await dock.locator('[data-library-info-more]').click();
+    await page.getByRole('menuitem', { name: 'Move to', exact: true }).hover();
+    await page.getByRole('menuitem', { name: 'Kitchen' }).click();
+    await thing('Kitchen/gulls.jpg').waitFor();
   });
 });
 
 test('one press picks; into the film named on the button, told where it is used, and out again', { skip, timeout: 120_000 }, async () => {
   await withLibrary({}, async ({ page, thing, dock, said, assets }) => {
     await thing('Harbour/boats.jpg').click();
-    await dock.waitFor();
     const card = page.locator('[data-library-info="one"]');
+    await card.waitFor();
+    assert.equal(await dock.count(), 1);
     assert.equal(await card.locator('[data-library-file-name]').inputValue(), 'boats.jpg');
     assert.equal(await thing('Harbour/boats.jpg').getAttribute('data-picked') !== null, true);
     /* another press takes its place; with ⌘ it is one more */
@@ -326,21 +590,21 @@ test('one press picks; into the film named on the button, told where it is used,
     assert.deepEqual(await assets(film), []);
     /* the keys: Esc lets go of it, then leaves the Library */
     await page.keyboard.press('Escape');
-    await dock.waitFor({ state: 'detached' });
+    await card.waitFor({ state: 'detached' });
     await page.keyboard.press('Escape');
     await page.locator('[data-library-body]').waitFor({ state: 'detached' });
   });
 });
 
 test('looked for in all there is: one\'s files and what comes with the app; a kind\'s words are let go of with it', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, kind, thing }) => {
+  await withLibrary({}, async ({ page, thing }) => {
     await thing('Harbour/boats.jpg').waitFor();
     await page.keyboard.press('Meta+f');
     await page.keyboard.type('boats');
     await page.locator('[data-library-body] [data-thing="i:audio/music/song-2.wav"]').waitFor();
     await thing('Kitchen/bread.jpg').waitFor({ state: 'detached' });
     assert.equal(await thing('Harbour/boats.jpg').count(), 1);
-    await kind('music').click();
+    await openCategory(page, 'music');
     await page.locator('[data-library-body] [data-thing="i:audio/music/song-0.wav"]').waitFor();
     assert.equal(await page.locator('[data-library-search] input, input[data-library-search]').first().inputValue(), '');
   });
@@ -360,10 +624,11 @@ const HARBOUR = {
 const sail = (at) => execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=10:duration=20', '-pix_fmt', 'yuv420p', '-g', '10', at('saved', 'Harbour', 'sail.mp4')]);
 
 test('a photo is found by what is in it, a clip by the moment it is, which it shows and opens at; and what looks like one', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ before: async (at) => { sail(at); await seenBefore(at, HARBOUR); } }, async ({ page, thing, dock }) => {
+  await withLibrary({ before: async (at) => { sail(at); await seenBefore(at, HARBOUR); } }, async ({ page, thing }) => {
     await thing('Harbour/boats.jpg').waitFor();
     const field = page.locator('input[data-library-search]');
-    assert.equal(await field.getAttribute('placeholder'), 'Search what is in the picture');
+    assert.equal(await field.getAttribute('placeholder'), 'Search');
+    assert.equal(await field.getAttribute('title'), 'Search what is in the picture');
     await page.keyboard.press('Meta+f');
     /* a few things there are in them, to be pressed: only a computer that can look by itself has them */
     if (process.platform === 'darwin') {
@@ -379,18 +644,20 @@ test('a photo is found by what is in it, a clip by the moment it is, which it sh
     assert.equal(await thing('Harbour/boats.jpg').count(), 1);
     assert.equal(await clip.getAttribute('data-seen-at'), '5');
     assert.match(await clip.innerText(), /0:05/);
-    /* picked, all of it is laid out at the foot, where the beach is standing out; pressed near its end, it is large from there */
+    /* picked, all of it is laid out under its picture, where the beach is standing out; pressed near its end, it is large from there */
     await clip.click();
-    const strip = dock.locator('[data-library-strip]');
+    const known = card(page, 'one');
+    const strip = known.locator('[data-library-strip]');
     await strip.waitFor();
-    assert.match(await dock.innerText(), /0:05–0:09/);
+    assert.match(await known.innerText(), /0:05–0:09/);
     const { x, y, width, height } = await strip.boundingBox();
     await page.mouse.click(x + width * 0.72, y + height / 2);
     await page.waitForFunction(() => { const video = document.querySelector('[data-viewer-room] video'); return video && video.currentTime >= 14 && video.currentTime < 19; });
     await page.keyboard.press('Escape');
     await page.locator('[data-viewer-room]').waitFor({ state: 'detached' });
     /* those that look like that moment of it; Esc: what was looked for again */
-    await dock.getByRole('button', { name: 'More like this' }).click();
+    await known.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'More like this' }).click();
     await page.getByRole('heading', { name: 'Like “sail”' }).waitFor();
     await thing('Harbour/boats.jpg').waitFor();
     assert.equal(await clip.count(), 0);
@@ -404,8 +671,13 @@ test('a photo is found by what is in it, a clip by the moment it is, which it sh
 const picked = (page) => page.locator('[data-library-body] [data-picked]').evaluateAll((all) => all.map((one) => one.dataset.thing.split('/').pop()).sort());
 
 test('a box drawn over them picks several at once, with ⌘ beside those that were; Esc leaves it as it was; the empty room lets go of them, and has a menu of its own', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, thing, dock }) => {
+  await withLibrary({}, async ({ page, thing }) => {
+    const several = page.locator('[data-library-info="many"]');
     await thing('Harbour/ropes.jpg').waitFor();
+    await page.locator('[data-library-arrange]').click();
+    await page.getByRole('switch', { name: 'Group by folder and date' }).click();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-library-body] h2').filter({ hasText: 'Harbour' }).waitFor();
     /* a row is laid out again once the shapes of its pictures are read, a moment after they are listed: it stands still first */
     await page.waitForFunction((path) => {
       const { width, height } = document.querySelector(`[data-library-body] [data-thing="f:saved/${path}"]`).getBoundingClientRect(), now = `${width} ${height}`;
@@ -428,11 +700,10 @@ test('a box drawn over them picks several at once, with ⌘ beside those that we
     };
     await over('Harbour/ropes.jpg', 'Harbour/gulls.jpg', async () => {
       await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-picked]').length === 2);
-      assert.equal(await dock.count(), 0, 'what can be done with them comes once it is let go of');
+      assert.equal(await several.count(), 0, 'what can be done with them comes once it is let go of');
     });
     assert.deepEqual(await picked(page), ['gulls.jpg', 'ropes.jpg']);
-    await dock.waitFor();
-    await card(page, 'many').getByText('2 selected').waitFor();
+    await several.getByText('2 selected').waitFor();
     await page.keyboard.down('Meta');
     await over('Kitchen/kettle.jpg', 'Kitchen/kettle.jpg');
     await page.keyboard.up('Meta');
@@ -443,12 +714,13 @@ test('a box drawn over them picks several at once, with ⌘ beside those that we
       await page.keyboard.press('Escape');
     });
     assert.deepEqual(await picked(page), ['gulls.jpg', 'kettle.jpg', 'ropes.jpg']);
-    const empty = await where('Harbour/ropes.jpg');
-    await page.mouse.click(empty.middle.x, empty.bottom + 30);
-    await dock.waitFor({ state: 'detached' });
+    const all = await page.locator('[data-library-body]').boundingBox();
+    const empty = [all.x + all.width / 2, all.y + all.height - 20];
+    await page.mouse.click(...empty);
+    await page.locator('[data-library-info="here"]').waitFor();
     assert.deepEqual(await picked(page), []);
     /* what belongs to the place, not to one of them */
-    await page.mouse.click(empty.middle.x, empty.bottom + 30, { button: 'right' });
+    await page.mouse.click(...empty, { button: 'right' });
     await page.getByRole('menuitem', { name: /New folder/ }).waitFor();
     await page.getByRole('menuitem', { name: /Select all/ }).click();
     assert.equal((await picked(page)).length, 5);
@@ -508,7 +780,7 @@ async function takePart(page, thing) {
 }
 
 test('a part of a clip is taken where it is seen large, and that is what goes into the film, after what is there; undone, nothing of it is left; the frame in sight is kept as a photo beside it', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ before: sail }, async ({ page, at, thing, dock, said, assets }) => {
+  await withLibrary({ before: sail }, async ({ page, at, thing, said, assets }) => {
     await takePart(page, thing);
     const put = page.locator('[data-viewer-put]');
     const film = (await put.innerText()).includes('Sea film') ? 'Sea film' : 'Bread film';
@@ -535,12 +807,12 @@ test('a part of a clip is taken where it is seen large, and that is what goes in
 
     /* the part is known on the page as well: in what is told of the clip, and in what puts it into the film; all of it again */
     await thing('Harbour/sail.mp4').click();
-    const part = card(page, 'one').locator('[data-library-info-part]');
+    const part = card(page, 'one').locator('[data-library-info-part]'), into = card(page, 'one').locator('[data-library-put]');
     await part.getByText('Only 0:05–0:09').waitFor();
-    assert.match(await dock.locator('[data-library-put]').innerText(), /Add 4 s of it/);
+    assert.match(await into.innerText(), /Add 4 s of it/);
     await part.getByRole('button').click();
     await part.waitFor({ state: 'detached' });
-    assert.equal(await dock.locator('[data-library-put]').innerText(), `Add to “${film}”`);
+    assert.equal(await into.innerText(), `Add to “${film}”`);
   });
 });
 
@@ -575,12 +847,15 @@ for (const holdPreview of [false, true]) test('the film that is open here takes 
 });
 
 test('a computer that can not look by itself is offered none of it', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ platform: 'win32', before: (at) => seenBefore(at, HARBOUR) }, async ({ page, thing, dock }) => {
+  await withLibrary({ platform: 'win32', before: (at) => seenBefore(at, HARBOUR) }, async ({ page, thing }) => {
     await thing('Harbour/boats.jpg').click();
-    await dock.waitFor();
-    assert.equal(await dock.getByRole('button', { name: 'More like this' }).count(), 0);
+    await card(page, 'one').getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Enlarge' }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: 'More like this' }).count(), 0);
+    await page.keyboard.press('Escape');
     const field = page.locator('input[data-library-search]');
-    assert.equal(await field.getAttribute('placeholder'), 'Search media, music…');
+    assert.equal(await field.getAttribute('placeholder'), 'Search');
+    assert.equal(await field.getAttribute('title'), 'Search files, subjects or materials');
     await field.focus();
     await page.waitForTimeout(400);
     assert.equal(await page.locator('[data-library-seen-panel]').count(), 0);
@@ -590,10 +865,10 @@ test('a computer that can not look by itself is offered none of it', { skip, tim
 test('every title says one\'s own words as they are typed, made smaller until they fit (what stands beside them stays as it is), and large too', { skip, timeout: 120_000 }, async () => {
   const card = { id: 'titles/lower-handle', cat: 'text', kind: 'page', group: 'name', name: { en: 'Account' }, src: 'index.html', w: 1200, h: 300, durationMs: 3000 };
   const title = { id: 'titles/title-bold', cat: 'text', kind: 'page', group: 'title', name: { en: 'Bold' }, src: 'index.html', w: 1920, h: 1080, durationMs: 3000 };
-  await withLibrary({ items: [...ITEMS, title, card] }, async ({ page, kind }) => {
+  await withLibrary({ items: [...ITEMS, title, card] }, async ({ page }) => {
     await page.route('**/api/library/pages/titles/lower-handle/files/index.html', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head></head><body style="margin:0;font:700 6vw sans-serif"><div id="card" style="position:absolute;left:3vw;top:20vh;display:flex;align-items:center;gap:2vw;padding:3vw;background:#fff"><b>K</b><i>Kai Walker</i><u>@kai</u><button style="font:700 3vw sans-serif;border:0;padding:1vw 2vw;background:#f36">Follow</button></div></body></html>' }));
     await page.route('**/api/library/pages/titles/title-bold/files/index.html', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head></head><body style="margin:0"><h1 style="position:absolute;left:15vw;top:40vh;margin:0;font:700 8vw sans-serif;white-space:nowrap">THE CITY WAKES</h1></body></html>' }));
-    await kind('text').click();
+    await openCategory(page, 'text');
     const tile = page.locator('[data-library-body] [data-thing="i:titles/title-bold"]');
     const words = page.frameLocator('[data-library-body] [data-thing="i:titles/title-bold"] iframe').locator('h1');
     const says = (what) => words.filter({ hasText: what }).waitFor();
@@ -626,131 +901,51 @@ test('every title says one\'s own words as they are typed, made smaller until th
   });
 });
 
-/** What was thrown away, in the bin's page. */
-const gone = (page, name) => page.locator('[data-library-body] [data-thing^="g:"]').filter({ hasText: name });
 /** Until a file is where it is said to be, or is not there any more. */
 async function until(page, is) { for (let i = 0; i < 100 && !is(); i += 1) await page.waitForTimeout(50); assert.ok(is()); }
 
-test('thrown away it is gone at once and waits in the bin by the day it was; back with Undo, from its tile, from the bar, and into another folder', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, at, thing, dock, said }) => {
-    const row = page.locator('[data-place="bin"]');
+test('thrown away it is gone at once, into the system\'s own trash and no bin of the Library\'s; back where it was with Undo', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, at, thing, said }) => {
     const here = (path) => existsSync(at('saved', path));
     await thing('Kitchen/kettle.jpg').click();
     await page.keyboard.press('Backspace');
     await thing('Kitchen/kettle.jpg').waitFor({ state: 'detached' });
+    await said.getByText(/kettle\.jpg.* is in the Trash/).waitFor();
+    await until(page, () => !here('Kitchen/kettle.jpg') && existsSync(at('trash_dir', 'kettle.jpg')));
     await said.getByRole('button', { name: 'Undo' }).click();
     await thing('Kitchen/kettle.jpg').click();
-    assert.ok(here('Kitchen/kettle.jpg'));
-    await page.keyboard.press('Meta+Backspace');
+    await until(page, () => here('Kitchen/kettle.jpg'));
+    /* two together, and back together */
+    await page.locator('[data-place="dir:Harbour"]').click();
     await thing('Kitchen/kettle.jpg').waitFor({ state: 'detached' });
-    await until(page, () => !here('Kitchen/kettle.jpg'));
-    assert.deepEqual(await readdir(at('trash_dir')), [], 'it is not in the system\'s trash');
-
-    /* the bin: it is there under its day, seen as it was, and is told of */
-    await row.filter({ hasText: '1' }).click();
-    await gone(page, 'kettle.jpg').waitFor();
-    assert.equal(await page.locator('[data-library-body] h2').innerText(), 'Today');
-    await page.waitForFunction(() => document.querySelector('[data-thing^="g:"] img')?.naturalWidth > 0);
-    await gone(page, 'kettle.jpg').click();
-    const card = page.locator('[data-library-info]');
-    await card.getByText('Kitchen', { exact: true }).waitFor();
-    assert.match(await card.innerText(), /30 days left, then to the Trash/);
-    assert.equal(await dock.locator('[data-library-put]').count(), 0, 'it does not go into a film from here');
-    /* large, and put back from there */
-    await page.keyboard.press('Space');
-    await page.locator('[data-asset-viewer] img').first().waitFor();
-    await page.keyboard.press('Escape');
-    await dock.locator('[data-library-put-back]').click();
-    await gone(page, 'kettle.jpg').waitFor({ state: 'detached' });
-    await page.getByText('The Recycle Bin is empty').waitFor();
-    await until(page, () => here('Kitchen/kettle.jpg'));
-
-    /* two of them: one goes where it is let go of, the other back where it was */
-    await page.locator('[data-place="dir:Kitchen"]').click();
+    await thing('Harbour/boats.jpg').click();
+    await thing('Harbour/gulls.jpg').click({ modifiers: ['Meta'] });
+    await page.keyboard.press('Meta+Backspace');
+    await said.getByText('2 moved to the Trash').waitFor();
+    await until(page, () => !here('Harbour/boats.jpg') && !here('Harbour/gulls.jpg'));
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await thing('Harbour/gulls.jpg').waitFor();
+    await until(page, () => here('Harbour/boats.jpg') && here('Harbour/gulls.jpg'));
+    assert.equal(await page.locator('[data-place="bin"]').count(), 0);
+    /* a place an older version had: all of one's files */
+    await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes('library')) localStorage.setItem(key, localStorage.getItem(key).replace('dir:Harbour', 'bin')); });
+    await page.reload();
+    await page.locator('[data-navigation-page="library"]').click();
     await thing('Kitchen/bread.jpg').waitFor();
-    await page.keyboard.press('Meta+a');
-    await page.keyboard.press('Backspace');
-    await row.filter({ hasText: '2' }).click();
-    await drag(page, gone(page, 'bread.jpg'), page.locator('[data-place="dir:Harbour"]'));
-    await gone(page, 'bread.jpg').waitFor({ state: 'detached' });
-    await until(page, () => here('Harbour/bread.jpg'));
-    await gone(page, 'kettle.jpg').hover();
-    await gone(page, 'kettle.jpg').locator('[data-act="back"]').click();
-    await until(page, () => here('Kitchen/kettle.jpg'));
-    assert.equal(here('Kitchen/bread.jpg'), false);
-    /* and thrown away once more by dragging */
-    await page.locator('[data-place=""]').click();
-    await drag(page, thing('Harbour/boats.jpg'), row);
-    await thing('Harbour/boats.jpg').waitFor({ state: 'detached' });
-    await until(page, () => !here('Harbour/boats.jpg'));
   });
 });
 
-test('nothing is deleted before that was asked: one, then all there is; what goes within a week says so', { skip, timeout: 120_000 }, async () => {
-  const before = async (at) => {
-    await catalogListing('saved', 'all');
-    const { thrown: [old] } = await throwAway(at('saved'), ['Harbour/gulls.jpg']);
-    await throwAway(at('saved'), ['Harbour/boats.jpg', 'Harbour/ropes.jpg', 'Kitchen/kettle.jpg']);
-    const record = at('saved', '.openfilm-bin', `${old.id}.json`);
-    await writeFile(record, JSON.stringify({ ...JSON.parse(await readFile(record, 'utf8')), at: Date.now() - 26 * 86_400_000 }));
-  };
-  await withLibrary({ before }, async ({ page, at, thing, said }) => {
-    const bin = at('saved', '.openfilm-bin');
-    await thing('Kitchen/bread.jpg').waitFor();
-    await page.locator('[data-place="bin"]').click();
-    await gone(page, 'gulls.jpg').getByText('4 days left').waitFor();
-    assert.deepEqual(await page.locator('[data-library-body] h2').allInnerTexts(), ['Today', 'Before that']);
-    assert.equal(await gone(page, 'boats.jpg').locator('[data-library-left]').count(), 0);
-    /* found by its name, and by the folder it was in */
-    const field = page.locator('[data-library-search]');
-    await field.fill('gulls');
-    await gone(page, 'boats.jpg').waitFor({ state: 'detached' });
-    assert.equal(await page.locator('[data-library-empty-bin]').count(), 0, 'not while some of it is out of sight');
-    await field.fill('harbour');
-    await gone(page, 'boats.jpg').waitFor();
-    assert.equal(await gone(page, 'kettle.jpg').count(), 0);
-    await field.fill('');
-
-    const asked = page.getByRole('dialog');
-    await gone(page, 'gulls.jpg').click();
-    await page.keyboard.press('Backspace');
-    await asked.getByText('Delete “gulls.jpg” for good?').waitFor();
-    await page.keyboard.press('Enter');
-    await asked.waitFor({ state: 'detached' });
-    assert.equal(await gone(page, 'gulls.jpg').count(), 1, 'Enter alone is not a yes');
-    await page.keyboard.press('Backspace');
-    await asked.getByRole('button', { name: 'Delete for good' }).click();
-    await gone(page, 'gulls.jpg').waitFor({ state: 'detached' });
-    await said.getByText('Deleted for good').waitFor();
-    assert.equal((await readdir(bin)).filter((name) => name.endsWith('.json')).length, 3);
-
-    await page.locator('[data-library-empty-bin]').click();
-    await asked.getByText(/All 3 are deleted for good/).waitFor();
-    await asked.getByRole('button', { name: 'Empty', exact: true }).click();
-    await page.getByText('The Recycle Bin is empty', { exact: true }).waitFor();
-    await until(page, () => !existsSync(bin));
-    assert.deepEqual(await readdir(at('trash_dir')), []);
-  });
-});
-
-test('a folder is thrown away with all that is in it, by its menu or by dragging, and stands in the bin as one; Chat has the bin after its folders', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, at, thing }) => {
+test('a folder is thrown away with all that is in it, by its menu, and is back whole with Undo', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, at, thing, said }) => {
     const folder = page.locator('[data-place="dir:Harbour"]');
-    const row = page.locator('[data-place="bin"]');
     await folder.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Move to Recycle Bin' }).click();
+    await page.getByRole('menuitem', { name: 'Move to the Trash' }).click();
     await folder.waitFor({ state: 'detached' });
     await thing('Harbour/boats.jpg').waitFor({ state: 'detached' });
-    await row.filter({ hasText: '1' }).click();
-    assert.match(await gone(page, 'Harbour').innerText(), /Harbour\s*3/);
-    await gone(page, 'Harbour').click({ button: 'right' });
-    assert.equal(await page.getByRole('menuitem', { name: /View large/i }).count(), 0, 'a folder is not looked at large');
-    await page.getByRole('menuitem', { name: 'Put back' }).click();
+    await until(page, () => !existsSync(at('saved/Harbour')) && existsSync(at('trash_dir/Harbour/boats.jpg')));
+    await said.getByRole('button', { name: 'Undo' }).click();
     await folder.waitFor();
     await until(page, () => existsSync(at('saved/Harbour/ropes.jpg')));
-    await drag(page, folder, row);
-    await folder.waitFor({ state: 'detached' });
-    await until(page, () => !existsSync(at('saved/Harbour')));
   });
 });
 
@@ -773,8 +968,8 @@ test('where what is in no folder would go, and why; one that does not belong is 
   await withLibrary({ before: shot }, async ({ page, at, thing, said }) => {
     const here = (path) => existsSync(at('saved', path));
     const homes = page.locator('[data-library-chore="place"]');
-    await page.locator('[data-place="loose"]').click();
-    await page.locator('[data-library-found-homes]').click();
+    await page.locator('[data-library-arrange]').click();
+    await page.locator('[data-library-tidy]').click();
     await homes.getByRole('heading', { name: 'Folders found for 5 files' }).waitFor();
     const harbour = page.locator('[data-library-home="saved/Harbour"]'), made = page.locator('[data-library-home^="+"]');
     assert.match(await harbour.innerText(), /Harbour\s+Same shoot as what is in it/);
@@ -809,7 +1004,7 @@ test('where what is in no folder would go, and why; one that does not belong is 
     await page.keyboard.press('Enter');
     await until(page, () => here('Harbour/IMG_0011.jpg'));
     await page.locator('[data-library-back]').click();
-    await page.getByRole('heading', { name: 'Not filed yet' }).waitFor();
+    await homes.waitFor({ state: 'detached' });
     await thing('My files/IMG_0033.jpg').waitFor();
   });
 });
@@ -817,6 +1012,7 @@ test('where what is in no folder would go, and why; one that does not belong is 
 test('those that only have a number are called what is seen in them: each name to be written over, one left as it is; and back again', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ before: shot }, async ({ page, at, said }) => {
     const files = async () => (await readdir(at('saved', 'My files'))).filter((name) => name.endsWith('.jpg')).sort();
+    await page.locator('[data-library-arrange]').click();
     await page.locator('[data-library-tidy]').click();
     const names = page.locator('[data-library-chore="name"]');
     await names.getByRole('heading', { name: 'Names for 4 that only have a number' }).waitFor();
@@ -848,29 +1044,34 @@ test('those that only have a number are called what is seen in them: each name t
   });
 });
 
-test('dragged onto a film in the sidebar it goes into that one; onto Favorites it is starred', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, films, kind, thing, said, assets }) => {
+test('dragged onto a film in the sidebar it goes into that one, and a starred file is found by the filter', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, films, thing, said, assets }) => {
     await thing('Kitchen/bread.jpg').waitFor();
     const film = page.locator(`[data-navigation-project-group="${films['Bread film'].id}"]`);
     await drag(page, thing('Kitchen/bread.jpg'), film);
     await said.getByText('Bread film').first().waitFor();
     assert.deepEqual(await assets('Bread film'), ['bread.jpg']);
     assert.deepEqual(await assets('Sea film'), []);
-    await drag(page, thing('Kitchen/kettle.jpg'), kind('fav'));
+    await thing('Kitchen/kettle.jpg').hover();
+    await thing('Kitchen/kettle.jpg').locator('[data-act="star"]').click();
     await page.waitForFunction(async () => Object.values((await (await fetch('/api/saved/wall')).json()).catalog?.items ?? {}).length > 0);
-    await kind('fav').click();
-    await thing('Kitchen/kettle.jpg').waitFor();
-    assert.equal(await thing('Kitchen/bread.jpg').count(), 0);
+    await page.locator('[data-library-filter]').click();
+    await page.locator('[data-condition="starred"]').click();
+    await thing('Kitchen/bread.jpg').waitFor({ state: 'detached' });
+    assert.equal(await thing('Kitchen/kettle.jpg').count(), 1);
   });
 });
 
-test('with the folders beside them folded away they stand over the wall, with how many are in each; pressed, one is the page, with a way back; what is let go of on one goes into it', { skip, timeout: 120_000 }, async () => {
+test('in a narrow window folder tiles replace the file tree, show counts, open, go back and accept drops', { skip, timeout: 120_000 }, async () => {
   await withLibrary({}, async ({ page, at, thing, said }) => {
     await thing('Kitchen/bread.jpg').waitFor();
     const tile = (name) => page.locator(`[data-library-folder-tile="${name}"]`);
     assert.equal(await tile('Harbour').count(), 0, 'they are not in two places at once');
-    await page.locator('[data-library-fold-folders]').click();
-    await page.locator('[data-library-column]').waitFor({ state: 'detached' });
+    const tree = page.locator('[data-library-page] [data-library-column]');
+    await tree.waitFor();
+    await page.setViewportSize({ width: 840, height: 900 });
+    await tree.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('[data-library-page] [data-space-picker]').count(), 0);
     const back = page.locator('[data-library-back]');
     assert.match(await tile('Harbour').innerText(), /Harbour\s+3 files/);
     assert.match(await tile('Kitchen').innerText(), /Kitchen\s+2 files/);
@@ -888,24 +1089,30 @@ test('with the folders beside them folded away they stand over the wall, with ho
     await said.getByRole('button', { name: 'Undo' }).click();
     await thing('Kitchen/bread.jpg').waitFor();
     assert.match(await tile('Harbour').innerText(), /3 files/);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await tree.waitFor();
+    await tile('Harbour').waitFor({ state: 'detached' });
   });
 });
 
 /** The folders beside one's files: their names as they stand, a row of them, and how many files it says it has. */
+const FIRST_PLACES = ['', 'recent', 'starred', 'tags'];
+/** Always in sight at the column's foot, under what adds: the Community, which for one's files is the websites. */
+const FOOT = ['sites'];
 const placesOf = (page) => page.locator('[data-place]').evaluateAll((rows) => rows.filter((row) => row.offsetHeight).map((row) => row.dataset.place));
 const place = (page, at) => page.locator(`[data-place="${at}"]`);
-const says = (page, at, count) => page.waitForFunction(({ at, count }) => document.querySelector(`[data-place="${at}"] small`)?.textContent === count, { at, count });
+const says = (page, at, count) => page.waitForFunction(({ at, count }) => document.querySelector(`[data-place="${at}"]`)?.dataset.n === count, { at, count });
 
 test('one\'s folders stand beside one\'s files, each in the one it is in: pressed, one is the page and shows those in it; what is let go of on one goes into it', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ before: async (at) => { await mkdir(at('saved', 'Harbour', 'Morning', 'Fog'), { recursive: true }); execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240', '-frames:v', '1', '-update', '1', at('saved', 'Harbour', 'Morning', 'Fog', 'mist.jpg')]); } }, async ({ page, at, kind, thing, said }) => {
+  await withLibrary({ before: async (at) => { await mkdir(at('saved', 'Harbour', 'Morning', 'Fog'), { recursive: true }); execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240', '-frames:v', '1', '-update', '1', at('saved', 'Harbour', 'Morning', 'Fog', 'mist.jpg')]); } }, async ({ page, at, thing, said }) => {
     await thing('Kitchen/bread.jpg').waitFor();
-    assert.deepEqual(await placesOf(page), ['', 'ref', 'dir:Harbour', 'dir:Kitchen', 'bin']);
+    assert.deepEqual(await placesOf(page), [...FIRST_PLACES, 'dir:Harbour', 'dir:Kitchen', ...FOOT]);
     await says(page, '', '6');
     await says(page, 'dir:Harbour', '4');
     await place(page, 'dir:Harbour').click();
     await thing('Kitchen/bread.jpg').waitFor({ state: 'detached' });
     await page.getByRole('heading', { name: 'Harbour', level: 1 }).waitFor();
-    assert.deepEqual(await placesOf(page), ['', 'ref', 'dir:Harbour', 'dir:Harbour/Morning', 'dir:Kitchen', 'bin']);
+    assert.deepEqual(await placesOf(page), [...FIRST_PLACES, 'dir:Harbour', 'dir:Harbour/Morning', 'dir:Kitchen', ...FOOT]);
     /* pressed again it folds; its own files stay the page */
     await place(page, 'dir:Harbour').click();
     await place(page, 'dir:Harbour/Morning').waitFor({ state: 'detached' });
@@ -935,18 +1142,21 @@ test('one\'s folders stand beside one\'s files, each in the one it is in: presse
     await page.locator('[data-place="dir:Harbour/Morning"][aria-expanded="false"]').waitFor();
     /* it stays as it was left */
     await page.reload();
-    await kind('files').click();
+    await page.locator('[data-navigation-page="library"]').click();
+    await openCategory(page, 'files');
     await place(page, 'dir:Harbour/Morning').waitFor();
     assert.equal(await place(page, 'dir:Harbour/Morning').getAttribute('aria-expanded'), 'false');
   });
 });
 
 test('a folder is carried into another and back, out to the top, and among those that stand first; it keeps the color it was given', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ before: async (at) => { await mkdir(at('saved', 'Market'), { recursive: true }); } }, async ({ page, at, kind, thing, said }) => {
+  await withLibrary({ before: async (at) => { await mkdir(at('saved', 'Market'), { recursive: true }); } }, async ({ page, at, thing, said }) => {
     await thing('Kitchen/bread.jpg').waitFor();
     /* a row of it, held a little under its top, over it, or a little above its foot */
     const carry = async (from, to, part = 0.5) => {
-      const [a, b] = [await from.boundingBox(), await to.boundingBox()];
+      await from.scrollIntoViewIfNeeded();
+  await to.scrollIntoViewIfNeeded();
+  const [a, b] = [await from.boundingBox(), await to.boundingBox()];
       await page.mouse.move(a.x + 60, a.y + a.height / 2);
       await page.mouse.down();
       await page.mouse.move(a.x + 64, a.y + a.height / 2 + 4, { steps: 3 });
@@ -978,27 +1188,25 @@ test('a folder is carried into another and back, out to the top, and among those
     await page.waitForFunction(() => [...document.querySelectorAll('[data-place^="dir:"]')][0]?.dataset.place === 'dir:Market');
     const kept = await order();
     await page.reload();
-    await kind('files').click();
+    await page.locator('[data-navigation-page="library"]').click();
+    await openCategory(page, 'files');
     await place(page, 'dir:Kitchen').locator('svg[data-color="orange"]').waitFor();
     assert.deepEqual(await order(), kept);
   });
 });
 
-test('what has no folder yet is a place of its own until it has one; the films that have something from here are places too, and take what is let go of on them', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, at, films, thing, assets }) => {
+test('what is dropped nowhere in particular is simply in the library, and goes into a folder from there; films appear after receiving their first file', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, at, films, thing, said, assets }) => {
     await thing('Kitchen/bread.jpg').waitFor();
-    assert.equal(await place(page, 'loose').count(), 0, 'nothing is waiting');
     await page.evaluate(() => {
       const data = new DataTransfer();
       data.items.add(new File(['Hello'], 'notes.txt', { type: 'text/plain' }));
       for (const type of ['dragenter', 'dragover', 'drop']) document.querySelector('[data-library-body]').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
     });
-    /* dropped nowhere in particular, it waits there; nothing else is among it */
-    await says(page, 'loose', '1');
-    await place(page, 'loose').click();
-    await thing('Kitchen/bread.jpg').waitFor({ state: 'detached' });
     const notes = page.locator('[data-library-body] [data-thing$="notes.txt"]');
-    assert.equal(await page.locator('[data-library-body] [data-thing]').count(), 1);
+    await notes.waitFor();
+    await says(page, '', '6');
+    assert.deepEqual(await placesOf(page), [...FIRST_PLACES, 'dir:Harbour', 'dir:Kitchen', ...FOOT], 'no place is made of what is in no folder');
     /* put into a folder there is none of yet, by its name */
     await notes.click();
     await page.keyboard.press('Meta+Shift+j');
@@ -1007,24 +1215,35 @@ test('what has no folder yet is a place of its own until it has one; the films t
     await page.keyboard.press('Enter');
     await says(page, 'dir:Papers', '1');
     assert.ok(existsSync(at('saved', 'Papers', 'notes.txt')));
-    await page.getByText('Everything is filed').waitFor();
 
-    /* a film is there once it has one of them */
-    const film = `film:${films['Bread film'].id}`;
+    /* a film is asked for in the filter once it has one of them, and what was used last stands first in that place */
+    const { id } = films['Bread film'], film = `film:${id}`, row = page.locator(`[data-navigation-project-group="${id}"]`);
     await place(page, '').click();
-    await place(page, 'loose').waitFor({ state: 'detached' });
-    assert.equal(await place(page, film).count(), 0);
-    await drag(page, thing('Kitchen/bread.jpg'), page.locator(`[data-navigation-project-group="${films['Bread film'].id}"]`));
-    await says(page, film, '1');
-    await drag(page, thing('Kitchen/kettle.jpg'), place(page, film));
-    await says(page, film, '2');
-    assert.deepEqual(await assets('Bread film'), ['bread.jpg', 'kettle.jpg']);
-    await place(page, film).click();
+    await filter(page).click();
+    await condition(page, 'wide').waitFor();
+    assert.equal(await condition(page, film).count(), 0);
+    await page.keyboard.press('Escape');
+    await drag(page, thing('Kitchen/bread.jpg'), row);
+    await said.getByText('Bread film').first().waitFor();
+    assert.deepEqual(await assets('Bread film'), ['bread.jpg']);
+    await drag(page, thing('Kitchen/kettle.jpg'), row);
+    await page.waitForFunction(async (id) => (await (await fetch('/api/saved/wall')).json()).files.filter((file) => file.used?.includes(id)).length === 2, id);
+    await filter(page).click();
+    await condition(page, film).click();
+    await found(page, '2 found');
+    assert.deepEqual(await files(page), ['bread.jpg', 'kettle.jpg']);
+    assert.equal(await page.locator(`[data-drop-condition="${film}"]`).innerText(), 'Bread film');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-library-clear]').click();
+    await place(page, 'recent').click();
+    await page.getByRole('heading', { name: 'Recently used', level: 1 }).waitFor();
+    assert.deepEqual(await files(page), ['bread.jpg', 'kettle.jpg']);
+    /* a film's own files are gone to by its name */
+    await page.keyboard.press('Meta+j');
+    await page.keyboard.type('bread film');
+    await page.keyboard.press('Enter');
     await page.getByRole('heading', { name: 'Bread film', level: 1 }).waitFor();
-    await thing('Harbour/boats.jpg').waitFor({ state: 'detached' });
     assert.equal(await page.locator('[data-library-body] [data-thing]').count(), 2);
-    await page.keyboard.press('Meta+z');
-    await thing('Kitchen/kettle.jpg').waitFor({ state: 'detached' });
     await page.locator('[data-library-this-film]').click();
     await page.waitForFunction((id) => window.opened.some((asked) => JSON.stringify(asked).includes(id)) || location.pathname.includes(id), films['Bread film'].id);
   });
@@ -1035,17 +1254,19 @@ const TODAY = (at) => { for (const [name, size] of [['tall', '300x600'], ['tile'
 const filter = (page) => page.locator('[data-library-filter]');
 const condition = (page, id) => page.locator(`[data-condition="${id}"]`);
 /** How many there are of each thing the filter has, by its id. */
-const counted = (page) => page.locator('[data-facet]:not([data-facet="color"]) [data-condition]').evaluateAll((all) => Object.fromEntries(all.map((one) => [one.dataset.condition, Number(one.querySelector('small').textContent)])));
+const counted = (page) => page.locator('[data-facet]:not([data-facet="color"]) [data-condition]').evaluateAll((all) => Object.fromEntries(all.map((one) => [one.dataset.condition, Number(one.dataset.n)])));
 const found = (page, words) => page.waitForFunction((words) => document.querySelector('[data-library-found]')?.textContent === words, words);
 const files = (page) => page.locator('[data-library-body] [data-thing^="f:"]').evaluateAll((all) => all.map((one) => one.dataset.thing.split('/').at(-1)).sort());
 
 test('the filter unfolds over the files: what they differ in, with how many there are; any of a kind, all kinds together; folded it stays in a line', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ before: TODAY }, async ({ page, kind, thing }) => {
+  await withLibrary({ before: TODAY }, async ({ page, thing }) => {
     await thing('Kitchen/tall.jpg').waitFor();
     await filter(page).click();
     await condition(page, 'tall').waitFor();
     /* all are pictures, none is a clip or starred, and all are one's own: neither is asked */
-    assert.deepEqual(await page.locator('[data-facet]').evaluateAll((all) => all.map((one) => one.dataset.facet)), ['shape', 'day']);
+    /* Colour analysis may already have finished when the filter opens. */
+    const facets = await page.locator('[data-facet]').evaluateAll((all) => all.map((one) => one.dataset.facet));
+    assert.deepEqual(facets, facets.includes('color') ? ['color', 'shape', 'day'] : ['shape', 'day']);
     const all = await counted(page);
     assert.deepEqual([all.wide, all.tall, all.square, all.today, all.week], [5, 1, 1, 2, 4]);
     await condition(page, 'tall').click();
@@ -1058,7 +1279,7 @@ test('the filter unfolds over the files: what they differ in, with how many ther
     assert.deepEqual([(await counted(page)).wide, (await counted(page)).week], [0, 2]);
     assert.deepEqual(await files(page), ['tall.jpg', 'tile.jpg']);
     /* folded away, each is there to be taken off */
-    await filter(page).click();
+    await page.keyboard.press('Escape');
     await page.locator('[data-facet]').first().waitFor({ state: 'detached' });
     assert.deepEqual(await page.locator('[data-drop-condition]').allInnerTexts(), ['vertical', 'square', 'today']);
     await page.locator('[data-drop-condition="square"]').click();
@@ -1076,97 +1297,483 @@ test('the filter unfolds over the files: what they differ in, with how many ther
     const month = new Intl.DateTimeFormat('en', { month: 'short' }).format(new Date(Date.now() - 40 * 86_400_000));
     await page.getByRole('menuitem', { name: new RegExp(`${month}.*3`) }).click();
     await found(page, '3 found');
+    await page.keyboard.press('Escape');
     /* what is typed is asked beside what is pressed, and is taken off as it is */
     await page.locator('input[data-library-search]').fill('vertical');
     await found(page, '0 found');
-    await condition(page, 'tall').click();
+    await page.locator('[data-drop-condition="tall"]').click();
     assert.equal(await page.locator('input[data-library-search]').inputValue(), '');
     await found(page, '3 found');
     /* Esc: all of them again; another kind, and it is done with */
     await page.keyboard.press('Escape');
-    await found(page, '7 files');
+    await page.locator('[data-library-band="line"]').waitFor({ state: 'detached' });
+    assert.equal((await files(page)).length, 7);
+    await filter(page).click();
     await condition(page, 'tall').click();
-    await kind('music').click();
+    await page.keyboard.press('Escape');
+    await openCategory(page, 'music');
     await page.locator('[data-library-band]').waitFor({ state: 'detached' });
-    await kind('files').click();
-    await found(page, '7 files');
+    await openCategory(page, 'files');
+    await thing('Kitchen/tall.jpg').waitFor();
+    assert.equal((await files(page)).length, 7);
   });
 });
 
-test('what the filter has is kept as a folder that fills itself: named, changed, of one folder alone, taken away and brought back', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ before: TODAY }, async ({ page, kind, thing, said }) => {
-    const kept = () => page.evaluate(() => fetch('/api/saved/places').then((response) => response.json()).then(({ smart }) => smart.map(({ name, conditions, words, within }) => ({ name, conditions, words, ...(within ? { within } : {}) }))));
-    const smart = page.locator('[data-place^="smart:"]');
-    await thing('Kitchen/tall.jpg').waitFor();
-    await filter(page).click();
-    await condition(page, 'wide').click();
-    await condition(page, 'week').click();
-    await page.locator('[data-library-keep-smart]').click();
-    /* one is in it, its name to be written over */
-    await page.locator('[data-place^="smart:"][aria-selected="true"]').waitFor();
-    assert.equal(await page.locator('[data-library-band]').getAttribute('data-library-band'), '');
-    await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT' && document.activeElement.value === 'horizontal this week');
-    await page.keyboard.type('Wide and new');
+/** The part of the app that shows websites inside the page (apps/desktop/src/library-sites.mjs), made up: its tabs as the app keeps them, and what it was asked in `window.asked`. */
+const APP_SITES = () => {
+  let tell = () => {}, now = { active: null, tabs: [] }, n = 0;
+  const reached = [], blank = { blank: true, title: '', icon: null, address: '', host: '', loading: false, failed: false, crashed: false, back: false, forward: false, keepable: false, keeping: null };
+  const set = (next) => { now = next; tell(next); };
+  const change = (id, what) => set({ ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, ...what } : tab)) });
+  const load = (id, address) => {
+    const { hostname: host } = new URL(address);
+    change(id, { ...blank, blank: false, address, host, loading: true });
+    setTimeout(() => change(id, { loading: false, title: `At ${host}`, back: true, keepable: true, failed: host.startsWith('away') }), 20);
+  };
+  const make = (front = true) => { const id = `t${n += 1}`; set({ active: front || !now.active ? id : now.active, tabs: [...now.tabs, { ...blank, id }] }); return id; };
+  window.asked = [];
+  window.siteAddress = () => { for (const one of reached) one(); };
+  window.openfilmHost.sites = {
+    address: (text) => (/^[^\s]+\.[^\s]+$/.test(text) ? (/^https?:/.test(text) ? text : `https://${text}/`) : null),
+    open: async (address, behind = false) => { window.asked.push(`${behind ? 'behind' : 'open'} ${address}`); const front = now.tabs.find((tab) => tab.id === now.active); load(!behind && front?.blank ? front.id : make(!behind), address); return true; },
+    go: async (text) => { window.asked.push(`go ${text}`); load(now.active ?? make(), /^https?:/.test(text) ? text : `https://search.example/?q=${encodeURIComponent(text)}`); },
+    state: async () => now, onState: (listener) => { tell = listener; return () => { tell = () => {}; }; },
+    onAddress: (listener) => { reached.push(listener); return () => { reached.splice(reached.indexOf(listener), 1); }; },
+    act: async (what, id = now.active) => {
+      window.asked.push(what);
+      if (what === 'new') make();
+      else if (what === 'select') set({ ...now, active: id });
+      else if (what === 'close') { const tabs = now.tabs.filter((tab) => tab.id !== id); set({ active: now.active === id ? tabs.at(-1)?.id ?? null : now.active, tabs }); }
+    },
+    place: async (box) => { window.placed = box; }, away: async () => { window.asked.push('away'); }, about: async () => ({ name: 'Slow pictures', icon: null }),
+    marks: async () => ({}), onMarks: () => () => {},
+  };
+};
+/** What the app was asked of its websites, but for what goes by itself. */
+const askedOf = (page) => page.evaluate(() => window.asked.splice(0).filter((one) => one !== 'away'));
+
+test('websites open in tabs on the page, between the folders and what is known of the one in front: one\'s own first, added by its address, taken away and brought back', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({ asked: false }, async ({ page, row, thing, said }) => {
+    await page.evaluate(APP_SITES);
+    await row.click();
+    await thing('Kitchen/bread.jpg').waitFor();
+    await place(page, 'sites').click();
+    const list = page.locator('[data-library-sites]'), tabs = page.locator('[data-site-tab]');
+    await list.waitFor();
+    assert.equal(await tabs.count(), 1, 'a new tab, as a browser begins with');
+    assert.ok(await list.locator('[data-own-site]').count() >= 4, 'some are there from the start');
+    assert.ok(await list.locator('[data-site^="https://"]').count() >= 40 && await list.locator('[data-site-group]').count() >= 6, 'and many offered, by what one goes to them for');
+    assert.equal(await list.locator('[data-site="https://huaban.com/"]').count(), 0, 'China\'s own only for whoever reads Chinese');
+    /* its icons are in the middle over their names */
+    const centred = await list.locator('[data-site^="https://"]').first().evaluate((tile) => { const at = (el) => { const b = el.getBoundingClientRect(); return b.x + b.width / 2; }; return Math.abs(at(tile.children[0]) - at(tile.children[1])); });
+    assert.ok(centred < 1, `${centred} px beside the middle`);
+    /* added: what is no address is said, and what is one is called as it calls itself */
+    await page.locator('[data-site-add]').click();
+    await page.keyboard.type('nothing');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.querySelector('[data-place^="smart:"]')?.textContent === 'Wide and new2');
-    assert.deepEqual(await files(page), ['bread.jpg', 'kettle.jpg']);
-    assert.deepEqual(await kept(), [{ name: 'Wide and new', conditions: ['wide', 'week'], words: '' }]);
-    /* what no longer fits is out of it by itself: here, one that was thrown away */
-    await thing('Kitchen/bread.jpg').click();
-    await page.keyboard.press('Backspace');
-    await page.waitForFunction(() => document.querySelector('[data-place^="smart:"] small')?.textContent === '1');
-    await said.getByRole('button', { name: 'Undo' }).click();
-    await page.waitForFunction(() => document.querySelector('[data-place^="smart:"] small')?.textContent === '2');
-    /* changed by the filter, over all the files */
-    await smart.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Change what fits…' }).click();
-    await page.locator('[data-condition="wide"][aria-pressed="true"]').waitFor();
-    await condition(page, 'tall').click();
-    await found(page, '3 found');
-    await page.getByRole('button', { name: 'Save to “Wide and new”' }).click();
-    await thing('Kitchen/tall.jpg').waitFor();
-    assert.deepEqual(await kept(), [{ name: 'Wide and new', conditions: ['wide', 'week', 'tall'], words: '' }]);
-    /* gone back on, it is as it was */
-    await smart.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Change what fits…' }).click();
-    await condition(page, 'week').click();
-    await page.locator('[data-library-band] button', { hasText: 'Cancel' }).click();
-    await page.locator('[data-place^="smart:"][aria-selected="true"]').waitFor();
-    assert.equal((await kept())[0].conditions.length, 3);
-    /* made in a folder it is of that folder, and goes on being so as the folder is called something else */
-    await place(page, 'dir:Kitchen').click();
-    await filter(page).click();
-    await condition(page, 'square').click();
-    await page.locator('[data-library-keep-smart]').click();
-    await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT' && document.activeElement.value === 'square');
+    await page.getByText(/not a web address|address/i).first().waitFor();
+    await page.keyboard.press('Meta+a');
+    await page.keyboard.type('slow.example');
+    await page.keyboard.press('Enter');
+    const own = list.locator('[data-site="https://slow.example/"]');
+    await own.getByText('Slow pictures').waitFor();
+    /* opened in the new tab: the app is told the room of it, and nothing of the page is under it */
+    await own.click();
+    await page.locator('[data-library-site]').waitFor();
+    await page.waitForFunction(() => window.placed?.width > 300);
+    const [placed, folders, info, bar] = [await page.evaluate(() => window.placed), await page.locator('[data-library-column]').boundingBox(), await page.locator('[data-library-info]').boundingBox(), await page.locator('[data-library-site]').boundingBox()];
+    assert.ok(placed.x >= folders.x + folders.width - 1 && placed.x + placed.width <= info.x + 1 && placed.y >= bar.y + bar.height - 1, JSON.stringify({ placed, folders, info, bar }));
+    await page.locator('[data-library-info]').getByText('At slow.example').waitFor();
+    assert.equal(await page.locator('[data-library-search]').isVisible(), false);
+    assert.equal(await page.locator('[data-site-address]').inputValue(), 'slow.example');
+    await page.locator('[data-site-act="back"]').click();
+    await page.locator('[data-site-act="keep"]').click();
+    assert.deepEqual(await askedOf(page), ['open https://slow.example/', 'back', 'keep']);
+    /* a menu over it is not covered by it */
+    await tabs.first().click({ button: 'right' });
+    await page.waitForFunction(() => window.placed === null);
     await page.keyboard.press('Escape');
-    await place(page, 'dir:Kitchen').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Rename' }).click();
-    await page.keyboard.type('Larder');
-    await page.keyboard.press('Enter');
-    await place(page, 'dir:Larder').waitFor();
-    await page.waitForFunction(() => [...document.querySelectorAll('[data-place^="smart:"]')].some((row) => row.textContent === 'square1'));
-    assert.deepEqual((await kept())[1], { name: 'square', conditions: ['square'], words: '', within: 'saved/Larder' });
-    /* there again after the window was closed; taken away, and back */
-    await page.reload();
-    await kind('files').click();
-    await smart.first().waitFor();
-    assert.equal(await smart.count(), 2);
-    await smart.first().click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Remove this smart folder' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-place^="smart:"]').length === 1);
-    assert.equal((await kept()).length, 1);
+    await page.waitForFunction(() => window.placed !== null);
+    /* the last one closed is a new one again */
+    await tabs.locator('[data-site-tab-close]').click();
+    await list.waitFor();
+    assert.equal(await tabs.count(), 1);
+    await own.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Remove from favorites' }).click();
+    await own.waitFor({ state: 'detached' });
     await said.getByRole('button', { name: 'Undo' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-place^="smart:"]').length === 2);
+    await own.waitFor();
+  });
+});
+
+test('several websites at once: beside each other, behind the one in front, gone to by address, by name or by words; closed, and there again after another page', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({ asked: false }, async ({ page, row, thing }) => {
+    await page.evaluate(APP_SITES);
+    await row.click();
+    await thing('Kitchen/bread.jpg').waitFor();
+    await place(page, 'sites').click();
+    const list = page.locator('[data-library-sites]'), tabs = page.locator('[data-site-tab]'), field = page.locator('[data-site-address]');
+    const names = async () => (await tabs.allInnerTexts()).map((name) => name.trim());
+    const front = (name) => page.locator('[data-site-tab][aria-selected="true"]').filter({ hasText: name }).waitFor();
+    /* what is typed finds one of them, else is gone to */
+    await list.waitFor();
+    await field.fill('behan');
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-sites] [data-site^="https://"]').length <= 2);
+    await field.press('Enter');
+    await front('At www.behance.net');
+    /* behind it, from a menu and with ⌘ */
+    await page.locator('[data-site-act="new"]').click();
+    await front('New tab');
+    /* one types at once */
+    await page.waitForFunction(() => document.activeElement?.matches('[data-site-address]'));
+    await list.locator('[data-site="https://vimeo.com/"]').first().click({ modifiers: ['Meta'] });
+    await tabs.nth(2).waitFor();
+    await list.locator('[data-site="https://unsplash.com/"]').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open in new tab' }).click();
+    await tabs.nth(3).waitFor();
+    await front('New tab');
+    await field.fill('warm light');
+    await field.press('Enter');
+    await front('At search.example');
+    assert.deepEqual(await names(), ['At www.behance.net', 'At search.example', 'At vimeo.com', 'At unsplash.com']);
+    assert.deepEqual(await askedOf(page), ['go https://www.behance.net/', 'new', 'behind https://vimeo.com/', 'behind https://unsplash.com/', 'go warm light']);
+    /* pressed, another is in front, with its own address; what was typed and not gone to is let go of */
+    await field.click();
+    await field.fill('never');
+    await tabs.nth(2).click();
+    await front('At vimeo.com');
+    assert.equal(await field.inputValue(), 'vimeo.com');
+    /* the keyboard is sent to the address by the app, from inside a website */
+    await page.evaluate(() => { document.activeElement?.blur(); window.siteAddress(); });
+    await page.waitForFunction(() => document.activeElement?.matches('[data-site-address]'));
+    await page.keyboard.press('Escape');
+    await tabs.nth(1).locator('[data-site-tab-close]').click();
+    await tabs.nth(3).waitFor({ state: 'detached' });
+    await front('At vimeo.com');
+    /* another page of the Library and back: the tabs are as they were */
+    await place(page, '').click();
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.waitForFunction(() => window.asked.includes('away'));
+    await place(page, 'sites').click();
+    await front('At vimeo.com');
+    assert.deepEqual(await names(), ['At www.behance.net', 'At vimeo.com', 'At unsplash.com']);
+    /* one that can not be reached says so where it would be, and nothing is laid over that */
+    await field.click();
+    /* its whole address, all of it picked to be written over */
+    await page.waitForFunction(() => { const { value, selectionStart, selectionEnd } = document.activeElement; return value === 'https://vimeo.com/' && selectionStart === 0 && selectionEnd === value.length; });
+    await page.keyboard.type('https://away.example/');
+    await field.press('Enter');
+    await page.locator('[data-library-site-room]').getByText('Can’t open away.example').waitFor();
+    await page.waitForFunction(() => window.placed === null);
+    await tabs.first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Close other tabs' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-site-tab]').length === 1);
+    await front('At www.behance.net');
+  });
+});
+
+/** The boards as they are kept (studio/server/boards.mjs), and one of them. */
+const boards = (page) => page.evaluate(async () => (await (await fetch('/api/library/boards')).json()).boards);
+const boardOf = (page, id) => page.evaluate(async (id) => { const all = await (await fetch(`/api/library/boards/${id}`)).json(); return all.board ?? all; }, id);
+/** Until what is kept of a board is so. */
+const keptSo = async (page, id, so) => { for (let i = 0; ; i += 1) { const board = await boardOf(page, id); if (so(board)) return board; assert.ok(i < 200, JSON.stringify(board.things)); await page.waitForTimeout(50); } };
+/** The part of the column they stand in, and what makes one. */
+const boardsPart = (page) => page.locator('[data-library-part="boards"]');
+const freshBoard = async (page) => { await boardsPart(page).hover(); await boardsPart(page).getByRole('button', { name: 'New mood board' }).click(); };
+const onBoard = (page, kind = '') => page.locator(`[data-board-world] [data-board-thing]${kind ? `[data-kind="${kind}"]` : ''}`);
+
+test('a mood board: made and named, pictures chosen for it, moved, cropped, written beside, put in order; undone and done again; it is kept as it is', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, thing, said }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    /* a part of its own beside the folders, which says what it is for while there is none */
+    await boardsPart(page).locator('[data-library-none]').waitFor();
+    await freshBoard(page);
+    await page.locator('[data-library-name]').waitFor();
+    await boardsPart(page).locator('[data-library-none]').waitFor({ state: 'detached' });
+    await page.keyboard.type('Evening light');
+    await page.keyboard.press('Enter');
+    await page.locator('[data-board-empty]').waitFor();
+    const [{ id }] = await boards(page);
+    /* chosen from the library, a row of them at once */
+    await page.locator('[data-board-pick]').click();
+    const picker = page.locator('[data-board-picker]');
+    await picker.locator('[data-path]').nth(4).waitFor();
+    await picker.locator('[data-path]').first().click();
+    await picker.locator('[data-path]').nth(3).click({ modifiers: ['Shift'] });
+    await picker.locator('[data-board-pick-done]').click();
+    await picker.waitFor({ state: 'detached' });
+    await onBoard(page, 'picture').nth(3).waitFor();
+    let board = await keptSo(page, id, ({ things }) => things.length === 4);
+    assert.deepEqual([board.name, board.things.every((one) => one.path.startsWith('saved/'))], ['Evening light', true]);
+    const lie = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    assert.ok(board.things.every((one, i) => board.things.slice(i + 1).every((other) => !lie(one, other))), 'none lies over another');
+    /* what is known of the board stands beside it, of the one picked when one is */
+    const sheet = await page.locator('[data-board]').boundingBox();
+    await page.mouse.click(sheet.x + 12, sheet.y + 12);
+    await page.locator('[data-library-info] textarea').waitFor();
+    assert.equal(await page.locator('[data-library-info] textarea').first().inputValue(), 'Evening light');
+    const first = onBoard(page, 'picture').first(), name = await first.getAttribute('data-path');
+    await first.click();
+    await card(page, 'one').waitFor();
+    /* carried: it is where it was let go of, and back with one key, and there again */
+    const was = board.things.find((one) => one.path === name);
+    const box = await first.boundingBox();
+    await page.mouse.move(box.x + 30, box.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, box.y - 120, { steps: 6 });
+    await page.mouse.up();
+    board = await keptSo(page, id, ({ things }) => things.find((one) => one.path === name).y < was.y - 60);
+    await page.keyboard.press('Meta+z');
+    await keptSo(page, id, ({ things }) => Math.abs(things.find((one) => one.path === name).y - was.y) < 1);
+    await page.keyboard.press('Meta+Shift+z');
+    await keptSo(page, id, ({ things }) => things.find((one) => one.path === name).y < was.y - 60);
+    /* cropped at its right edge: its left stays where it is */
+    await page.locator('[data-board-acts] [data-board-act="crop"]').click();
+    const edge = await page.locator('[data-board-cut] [data-edge="e"]').boundingBox();
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(edge.x - 50, edge.y + edge.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await page.locator('[data-board-act="cut"]').click();
+    board = await keptSo(page, id, ({ things }) => things.find((one) => one.path === name).w < was.w - 20);
+    /* words beside them, and all put in order again */
+    await page.locator('[data-board-bar] [data-board-act="text"]').click();
+    await page.keyboard.type('Colder mornings');
+    await page.keyboard.press('Escape');
+    await keptSo(page, id, ({ things }) => things.some((one) => one.kind === 'text' && one.text === 'Colder mornings'));
+    await page.keyboard.press('Escape');
+    await page.locator('[data-board-bar] [data-board-act="tidy"]').click();
+    board = await keptSo(page, id, ({ things }) => { const its = things.filter((one) => one.kind === 'picture'); return Math.abs(Math.min(...its.map(({ x }) => x)) - its[0].x) < 1 && its.every((one, i) => its.slice(i + 1).every((other) => !lie(one, other))) && new Set(its.map(({ y }) => Math.round(y))).size === 2; });
+    /* taken off, it stays in the library */
+    await onBoard(page, 'picture').first().click();
+    await page.keyboard.press('Backspace');
+    await keptSo(page, id, ({ things }) => things.length === 4);
+    /* it is lit beside the folders, and what can be done with it is asked for there */
+    const row = place(page, `board:${id}`);
+    await row.getByText('Evening light').waitFor();
+    assert.equal(await row.getAttribute('aria-selected'), 'true');
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+    await boardsPart(page).locator('[data-place]').nth(1).waitFor();
+    /* more than one: all of them seen at once, with their pictures on their covers */
+    await boardsPart(page).hover();
+    await boardsPart(page).getByRole('button', { name: 'See all mood boards' }).click();
+    await page.getByRole('heading', { name: 'Mood boards', level: 1 }).waitFor();
+    const cardOf = page.locator(`[data-board-card="${id}"]`);
+    await cardOf.getByText('Evening light').waitFor();
+    await cardOf.locator('img').nth(2).waitFor();
+    await page.locator('[data-board-card]').nth(1).waitFor();
+    assert.deepEqual((await boards(page)).map((one) => one.name).sort(), ['Evening light', 'Evening light copy']);
+    await cardOf.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await cardOf.waitFor({ state: 'detached' });
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await cardOf.waitFor();
+    /* it is where one was, after the app was closed */
+    await place(page, `board:${id}`).click();
+    await onBoard(page).nth(3).waitFor();
+    await page.reload();
+    await page.locator('[data-navigation-page="library"]').click();
+    await openCategory(page, 'files');
+    await place(page, `board:${id}`).click();
+    await onBoard(page).nth(3).waitFor();
+    assert.equal((await boardOf(page, id)).things.length, 4);
+  });
+});
+
+test('a mood board in parts: made round what is picked and named, an arrow between two, words on a card; carried and put in order together', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await freshBoard(page);
+    /* called what it is, and the name is there to be typed over */
+    await page.waitForFunction(() => document.activeElement?.matches('[data-library-name]'));
+    assert.equal(await page.evaluate(() => getSelection().toString() || document.activeElement.value), 'Untitled');
+    await page.keyboard.press('Enter');
+    const [{ id }] = await boards(page);
+    /* what is put on it stands in the bar, on an empty one too */
+    await page.locator('[data-board-bar] [data-board-act="picture"]').click();
+    const picker = page.locator('[data-board-picker]');
+    await picker.locator('[data-path]').nth(3).waitFor();
+    for (let i = 0; i < 4; i += 1) await picker.locator('[data-path]').nth(i).click();
+    await picker.locator('[data-board-pick-done]').click();
+    await onBoard(page, 'picture').nth(3).waitFor();
+    await keptSo(page, id, ({ things }) => things.length === 4);
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Escape');
+    const pic = (i) => onBoard(page, 'picture').nth(i);
+    await pic(0).click();
+    await pic(1).click({ modifiers: ['Shift'] });
+    await page.locator('[data-board-acts] [data-board-act="part"]').click();
+    await page.locator('[data-board-name] input').waitFor();
+    await page.keyboard.type('Light');
+    await page.keyboard.press('Enter');
+    let board = await keptSo(page, id, ({ things }) => things.some((one) => one.kind === 'part' && one.name === 'Light'));
+    const [part] = board.things, first = board.things.filter((one) => one.kind === 'picture');
+    assert.ok(first.slice(0, 2).every((one) => one.x >= part.x && one.y >= part.y && one.x + one.w <= part.x + part.w && one.y + one.h <= part.y + part.h), 'it is round them');
+    /* from the one to the other of two that are picked */
+    await page.keyboard.press('Escape');
+    await pic(1).click();
+    await pic(3).click({ modifiers: ['Shift'] });
+    await page.keyboard.press('l');
+    board = await keptSo(page, id, ({ things }) => things.some((one) => one.kind === 'arrow'));
+    const arrow = board.things.find((one) => one.kind === 'arrow');
+    assert.deepEqual([arrow.tail, arrow.head].sort(), [first[1].id, first[3].id].sort());
+    /* the part taken by its ground: what is in it goes along, and the arrow follows */
+    await page.keyboard.press('Escape');
+    const ground = await onBoard(page, 'part').boundingBox();
+    await page.mouse.move(ground.x + 3, ground.y + 3);
+    await page.mouse.down();
+    await page.mouse.move(ground.x + 3, ground.y - 90, { steps: 6 });
+    await page.mouse.up();
+    board = await keptSo(page, id, ({ things }) => things.find((one) => one.kind === 'part').y < part.y - 40);
+    const now = (one) => board.things.find((each) => each.id === one.id), gone = now(part).y - part.y;
+    assert.ok(first.slice(0, 2).every((one) => Math.abs(now(one).y - one.y - gone) < 1) && first.slice(2).every((one) => now(one).y === one.y), 'those in it, and only those');
+    assert.notDeepEqual([now(arrow).x, now(arrow).y, now(arrow).w, now(arrow).h], [arrow.x, arrow.y, arrow.w, arrow.h]);
+    assert.deepEqual([now(arrow).tail, now(arrow).head], [arrow.tail, arrow.head], 'it still holds on to both');
+    /* words, given a card */
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('t');
+    await page.keyboard.type('Before sunrise');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-board-acts] [data-board-act="note"]').click();
+    await keptSo(page, id, ({ things }) => things.some((one) => one.kind === 'text' && one.note));
+    /* in order: all of the part in it, nothing else over it */
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Meta+p');
+    board = await keptSo(page, id, ({ things }) => { const at = things.find((one) => one.kind === 'part'); return things.filter((one) => one.kind === 'picture').every((one, i) => { const inside = one.x >= at.x && one.x + one.w <= at.x + at.w && one.y >= at.y && one.y + one.h <= at.y + at.h; return inside === (i < 2) && (inside || one.x >= at.x + at.w || one.x + one.w <= at.x || one.y >= at.y + at.h || one.y + one.h <= at.y); }); });
+    /* the picture an arrow came from taken off, the arrow goes too; the part taken off, what was in it stays */
+    await pic(1).click();
+    await page.keyboard.press('Backspace');
+    await keptSo(page, id, ({ things }) => !things.some((one) => one.kind === 'arrow') && things.filter((one) => one.kind === 'picture').length === 3);
+    const at = await onBoard(page, 'part').boundingBox();
+    await page.mouse.click(at.x + 3, at.y + 3);
+    await page.keyboard.press('Backspace');
+    await keptSo(page, id, ({ things }) => !things.some((one) => one.kind === 'part') && things.filter((one) => one.kind === 'picture').length === 3);
+    /* how large it is seen is said, and made more and less */
+    const said = () => page.locator('[data-board-zoom] [data-board-act="whole-size"]').innerText();
+    const before = Number.parseInt(await said(), 10);
+    await page.locator('[data-board-zoom] [data-board-act="in"]').click();
+    await page.waitForFunction((least) => Number.parseInt(document.querySelector('[data-board-act="whole-size"]').innerText, 10) > least * 1.3, before);
+  });
+});
+
+test('pictures go on a board from what is known of one, by dragging, and out of the web and the computer into the library too; one thrown away leaves its place, and is back with it', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, at, thing, said }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    /* the first is made from there, and the next goes on it */
+    await thing('Kitchen/bread.jpg').click();
+    await page.locator('[data-library-to-board]').click();
+    await page.getByRole('menuitem', { name: 'New mood board' }).click();
+    await said.getByText(/^Added to/).waitFor();
+    const [{ id }] = await boards(page);
+    await drag(page, thing('Harbour/boats.jpg'), place(page, `board:${id}`));
+    await keptSo(page, id, ({ things }) => things.length === 2);
+    assert.ok(existsSync(at('saved', 'Harbour', 'boats.jpg')), 'it stays in its folder');
+    await place(page, `board:${id}`).click();
+    await onBoard(page, 'picture').nth(1).waitFor();
+    /* a file of the computer dropped on it is in the library as well; what is no picture is said, and is not on it */
+    const drop = (files) => page.locator('[data-board]').evaluate(async (el, files) => {
+      const data = new DataTransfer();
+      for (const { name, type } of files) {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 300, height: 200 });
+        canvas.getContext('2d').fillRect(0, 0, 200, 100);
+        data.items.add(new File([type ? await new Promise((done) => canvas.toBlob(done, type)) : 'words'], name, { type: type || 'text/plain' }));
+      }
+      const b = el.getBoundingClientRect();
+      for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: b.x + 200, clientY: b.y + 200 }));
+    }, files);
+    await drop([{ name: 'dusk.png', type: 'image/png' }, { name: 'list.txt' }]);
+    await page.getByText('Only pictures and videos go on a mood board').waitFor();
+    const board = await keptSo(page, id, ({ things }) => things.length === 3);
+    const dusk = board.things.find((one) => one.path.endsWith('/dusk.png'));
+    assert.ok(dusk && existsSync(at(...dusk.path.split('/'))));
+    /* called something else, it is the same one here */
+    await place(page, '').click();
+    await drag(page, thing('Kitchen/bread.jpg'), place(page, 'dir:Harbour'));
+    await thing('Harbour/bread.jpg').waitFor();
+    await place(page, `board:${id}`).click();
+    await page.locator('[data-board-thing][data-path="saved/Harbour/bread.jpg"]:not([data-gone])').waitFor();
+    /* thrown away: a quiet frame where it was; back, it is itself again */
+    await place(page, '').click();
+    await thing('Harbour/boats.jpg').click();
+    await page.keyboard.press('Meta+Backspace');
+    await thing('Harbour/boats.jpg').waitFor({ state: 'detached' });
+    await place(page, `board:${id}`).click();
+    await page.locator('[data-board-thing][data-gone]').waitFor();
+    assert.equal(await onBoard(page).count(), 3);
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await page.locator('[data-board-thing][data-gone]').waitFor({ state: 'detached' });
+    /* out as one picture and as a page */
+    for (const [kind, starts] of [['PNG', '89504e47'], ['PDF', '25504446']]) {
+      await page.locator('[data-board-export]').click();
+      const saves = page.waitForEvent('download');
+      await page.getByRole('menuitem', { name: `Export as ${kind}` }).click();
+      const file = await saves;
+      assert.equal((await readFile(await file.path())).subarray(0, 4).toString('hex'), starts);
+      assert.match(file.suggestedFilename(), new RegExp(`\\.${kind.toLowerCase()}$`));
+    }
+  });
+});
+
+test('all tags: each with how many files, opened, called something else over all of them, and back', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, thing }) => {
+    const tagged = async (path, tag) => { await thing(path).click(); const field = page.locator('[data-asset-tag]'); await field.fill(tag); await field.press('Enter'); await page.locator('[data-library-info]').getByText(tag, { exact: true }).waitFor(); };
+    await tagged('Harbour/boats.jpg', 'sea');
+    await tagged('Harbour/gulls.jpg', 'sea');
+    await tagged('Kitchen/bread.jpg', 'home');
+    await place(page, 'tags').click();
+    const tags = page.locator('[data-tag-page]');
+    await tags.first().waitFor();
+    assert.deepEqual(await tags.evaluateAll((all) => all.map((one) => `${one.dataset.tagPage} ${one.querySelector('small').textContent}`)), ['sea 2', 'home 1']);
+    await tags.first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+    await page.keyboard.press('Meta+a');
+    await page.keyboard.type('coast');
+    await page.keyboard.press('Enter');
+    await page.locator('[data-tag-page="coast"]').click();
+    await thing('Harbour/boats.jpg').waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 2);
+    assert.deepEqual(await files(page), ['boats.jpg', 'gulls.jpg']);
+    assert.equal(await place(page, 'tags').getAttribute('aria-selected'), 'true');
+  });
+});
+
+test('file browser keeps the wall visible when dismissing Arrange and switches views from the toolbar', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({}, async ({ page, thing }) => {
+    const body = page.locator('[data-library-body]');
+    await thing('Kitchen/bread.jpg').waitFor();
+    await primaryLibrary(page).click();
+    await page.locator('[data-library-arrange]').click();
+    await page.locator('[data-library-arrange-panel]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-library-arrange-panel]').waitFor({ state: 'detached' });
+    await thing('Kitchen/bread.jpg').waitFor();
+    assert.equal(await body.locator('h2').count(), 0);
+    /* how large they are is set over them; as a list, in what the button by it opens */
+    const zoom = page.locator('[data-library-size]').getByRole('slider');
+    const as = async (way) => { await page.locator('[data-library-arrange]').click(); await page.locator(`[data-as="${way}"]`).click(); await page.keyboard.press('Escape'); };
+    assert.equal(await page.locator('[data-library-info-count]').innerText(), '5');
+    await zoom.press('ArrowRight');
+    assert.equal(await zoom.inputValue(), '1.05');
+    await as('list');
+    assert.equal(await zoom.count(), 0, 'a list has one size');
+    await body.getByRole('button', { name: 'Date' }).click();
+    assert.match(await body.locator('[data-thing]').first().getAttribute('data-thing'), /Harbour/);
+    await as('wall');
+    assert.equal(await zoom.inputValue(), '1.05');
+    await page.locator('[data-library-places] [data-place="dir:Kitchen"]').click();
+    await page.getByRole('heading', { name: 'Kitchen', level: 1 }).waitFor();
+    assert.equal(await page.locator('[data-library-info-count]').innerText(), '2');
   });
 });
 
 test('the wall as one likes it: the first ones first, with their names, larger; what is picked stays in sight; and so it is kept', { skip, timeout: 120_000 }, async () => {
   const many = (at) => { for (let i = 0; i < 24; i += 1) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `testsrc=size=${400 + i * 8}x300`, '-frames:v', '1', '-update', '1', at('saved', 'Kitchen', `more-${String(i).padStart(2, '0')}.jpg`)]); };
-  await withLibrary({ before: many }, async ({ page, kind, thing }) => {
+  await withLibrary({ before: many }, async ({ page, thing }) => {
     const first = () => page.locator('[data-library-body] [data-thing]').first().getAttribute('data-thing');
     const arrange = page.locator('[data-library-arrange]');
     const panel = page.locator('[data-library-arrange-panel]');
+    const size = page.locator('[data-library-size]').getByRole('slider');
     await thing('Kitchen/more-23.jpg').waitFor();
     await arrange.click();
     await panel.locator('[data-sort="old"]').click();
@@ -1175,30 +1782,32 @@ test('the wall as one likes it: the first ones first, with their names, larger; 
     await page.waitForFunction(() => /boats/.test(document.querySelector('[data-library-body] [data-thing]')?.dataset.thing ?? ''));
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'detached' });
-    /* far down, one is picked; twice as large with a name under each, it is still where it was */
-    const one = thing('Kitchen/more-20.jpg');
-    await page.locator('[data-library-body]').evaluate((body) => { body.scrollTop = body.scrollHeight; });
+    /* far down, one is picked; twice as large with no name under any, it is still where it was */
+    const one = thing('Kitchen/more-12.jpg');
+    await page.locator('[data-library-body]').evaluate((body) => { body.scrollTop = (body.scrollHeight - body.clientHeight) / 2; });
     await one.click();
     const top = async () => Math.round((await one.boundingBox()).y);
+    assert.match(await one.innerText(), /more-12\.jpg\s+496 × 300/);
     const before = await top();
     await arrange.click();
     await panel.getByRole('switch', { name: 'Show names' }).click();
-    await panel.getByRole('slider').fill('1.4');
+    await size.fill('1.4');
     await page.waitForTimeout(100);
     assert.ok(Math.abs((await top()) - before) <= 2, `${before} → ${await top()}`);
-    assert.match(await one.innerText(), /more-20\.jpg/);
+    await one.locator('small').waitFor({ state: 'detached' });
     /* and it is kept, in the list too, where what is longest or largest is a press on its name */
     await panel.locator('[data-as="list"]').click();
     await page.keyboard.press('Escape');
     await page.reload();
-    await kind('files').click();
+    await page.locator('[data-navigation-page="library"]').click();
+    await openCategory(page, 'files');
     await page.locator('[data-library-body] [data-thing]').first().waitFor();
     assert.match(await first(), /boats/);
     await arrange.click();
     assert.equal(await panel.locator('[data-as="list"]').getAttribute('aria-checked'), 'true');
     await panel.locator('[data-as="wall"]').click();
-    assert.equal(await panel.getByRole('slider').inputValue(), '1.4');
-    assert.equal(await panel.getByRole('switch').getAttribute('aria-checked'), 'true');
+    assert.equal(await size.inputValue(), '1.4');
+    assert.equal(await panel.getByRole('switch', { name: 'Show names' }).getAttribute('aria-checked'), 'false');
   });
 });
 
@@ -1221,15 +1830,17 @@ test('what is known of things stands beside them: of the whole place, each line 
   await withLibrary({ before }, async ({ page, at, thing, dock, films }) => {
     /* nothing picked: what the place holds. A kind pressed is shown alone, and all of them again */
     const here = card(page, 'here');
-    await here.locator('[data-library-info-count]').getByText('8 files').waitFor();
+    await here.locator('[data-library-info-count]').getByText('8', { exact: true }).waitFor();
     const kind = (id) => here.locator(`[data-library-info-kind="${id}"]`);
     assert.deepEqual(await here.locator('[data-library-info-kind]').evaluateAll((all) => all.map((one) => `${one.dataset.libraryInfoKind} ${one.querySelector('small').textContent}`)), ['video 1', 'image 7']);
     await kind('video').click();
-    await here.locator('[data-library-info-count]').getByText('1 file').waitFor();
+    await here.locator('[data-library-info-count]').getByText('1', { exact: true }).waitFor();
     assert.deepEqual(await files(page), ['sail.mp4']);
-    assert.equal(await page.locator('[data-chip="video"]').getAttribute('aria-current'), 'true');
+    await filter(page).click();
+    assert.equal(await page.locator('[data-facet="kind"] [data-kind="video"]').getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('Escape');
     await kind('video').click();
-    await here.locator('[data-library-info-count]').getByText('8 files').waitFor();
+    await here.locator('[data-library-info-count]').getByText('8', { exact: true }).waitFor();
     /* the colors they are of, told by this computer: one pressed narrows them, and is there in the filter */
     await here.locator('[data-tone="blue"]').click();
     await found(page, '3 found');
@@ -1239,15 +1850,15 @@ test('what is known of things stands beside them: of the whole place, each line 
     await page.locator('[data-facet="color"] [data-condition="color:red"]').click();
     await found(page, '3 found');
     assert.deepEqual(await files(page), ['door.png', 'gulls.jpg', 'kettle.jpg']);
+    await page.keyboard.press('Escape');
     await page.locator('[data-library-clear]').click();
-    await filter(page).click();
 
     /* one picked: that one. A thing seen in it finds the others that show it, and it stays picked */
     await thing('Harbour/boats.jpg').click();
     const one = card(page, 'one');
     const name = one.locator('[data-library-file-name]');
     assert.equal(await name.inputValue(), 'boats.jpg');
-    assert.equal((await dock.innerText()).includes('boats'), false, 'it is not said twice');
+    assert.equal(await dock.count(), 1);
     await one.locator('[data-library-info-sees="beach"]').click();
     await found(page, '2 found');
     assert.deepEqual(await files(page), ['boats.jpg', 'sail.mp4']);
@@ -1285,8 +1896,8 @@ test('what is known of things stands beside them: of the whole place, each line 
   });
 });
 
-test('several picked are a small wall of their own, one pressed there let go; the card is folded away and stays so; in a small window and on other kinds it comes when it is asked for', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, kind, thing, dock }) => {
+test('several picked are a small wall of their own, one pressed there let go; in the smallest window the three columns still stand side by side; on every other kind it is there too', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, thing, dock }) => {
     await thing('Harbour/boats.jpg').click();
     await thing('Harbour/gulls.jpg').click({ modifiers: ['Meta'] });
     await thing('Kitchen/bread.jpg').click({ modifiers: ['Meta'] });
@@ -1297,42 +1908,36 @@ test('several picked are a small wall of their own, one pressed there let go; th
     await many.locator('[data-library-info-one]').last().click();
     await many.getByText('2 selected').waitFor();
     assert.equal(await thing('Kitchen/bread.jpg').getAttribute('aria-pressed'), 'false');
-    /* folded away: what is picked is told in the bar at the foot; and so it is kept */
-    const button = page.locator('[data-library-info-button]');
-    await button.click();
-    await page.locator('[data-library-info]').waitFor({ state: 'detached' });
-    assert.match(await dock.innerText(), /2 selected/);
-    await page.reload();
-    await kind('files').click();
-    await thing('Harbour/boats.jpg').click();
-    assert.match(await dock.innerText(), /boats\.jpg/);
-    assert.equal(await page.locator('[data-library-info]').count(), 0);
-    await page.keyboard.press('Meta+i');
-    await card(page, 'one').waitFor();
-    /* a small window has the room for the things; asked for, the card is there, and one's folders give way */
-    await page.setViewportSize({ width: 1100, height: 800 });
-    await page.locator('[data-library-info]').waitFor({ state: 'detached' });
-    await button.click();
-    await card(page, 'one').waitFor();
-    await page.locator('[data-library-column]').waitFor({ state: 'detached' });
-    await button.click();
-    await page.locator('[data-library-column]').waitFor();
+    /* the smallest window there is: folders, files and what is known of them side by side, none over another */
+    await page.setViewportSize({ width: 980, height: 600 });
+    await page.waitForFunction(() => {
+      const box = (name) => document.querySelector(`[data-library-page] ${name}`)?.getBoundingClientRect();
+      const [folders, files, info] = ['[data-library-column]', '[data-library-body]', '[data-library-info]'].map(box);
+      /* over the things: how they are looked at, then the search; what adds is at the folders' foot, over the Community; over what is known stands nothing */
+      const [finder, add, sites, layout, title] = ['[data-library-finder]', '[data-library-add]', '[data-place="sites"]', '[data-library-arrange]', 'h1'].map(box);
+      return folders?.width && files?.width && info?.width && folders.right <= files.left + 1 && files.right <= info.left + 1 && info.right <= innerWidth
+        && title.right <= layout.left && layout.right <= finder.left && finder.right <= info.left && info.top <= 1
+        && add.right <= folders.right && add.bottom <= sites.top + 1 && sites.bottom <= innerHeight && add.top > innerHeight - 120;
+    });
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await card(page, 'one').waitFor();
-    /* a song: only when it is asked for, with the way to put it away */
-    await kind('music').click();
+    const edge = page.locator('[data-library-page] [data-library-column-edge]');
+    await page.locator('[data-library-page] [data-library-column-edge][aria-valuenow="240"]').waitFor();
+    const width = Number(await edge.getAttribute('aria-valuenow'));
+    await edge.press('ArrowRight');
+    assert.ok(Number(await edge.getAttribute('aria-valuenow')) > width);
+    await edge.press('ArrowLeft');
+    assert.equal(Number(await edge.getAttribute('aria-valuenow')), width);
+    /* a song: what the kind is for while none is picked; then the song, heard and put into the film in the same places */
+    await openCategory(page, 'music');
+    await card(page, 'here').getByRole('heading', { name: 'Music' }).waitFor();
     await page.locator('[data-thing="i:audio/music/song-0.wav"]').click();
-    await dock.waitFor();
-    assert.equal(await page.locator('[data-library-info]').count(), 0);
-    await page.keyboard.press('Meta+i');
     await card(page, 'one').getByText('Slow river').waitFor();
-    await page.locator('[data-library-info] header button').click();
-    await page.locator('[data-library-info]').waitFor({ state: 'detached' });
+    await dock.locator('[data-library-put]').waitFor();
   });
 });
 
 test('a folder added from the computer stays where it is and is put in order there; one that is gone says so and takes nothing', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, at, kind, thing, said }) => {
+  await withLibrary({}, async ({ page, at, thing, said }) => {
     for (const name of ['Wedding', 'Old card']) {
       await mkdir(at('elsewhere', name), { recursive: true });
       await writeFile(at('elsewhere', name, 'words.txt'), name);
@@ -1340,10 +1945,17 @@ test('a folder added from the computer stays where it is and is put in order the
     await page.evaluate((paths) => fetch('/api/saved/files/bring', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paths, into: 'saved', mode: 'link' }) }), [at('elsewhere', 'Wedding'), at('elsewhere', 'Old card')]);
     await rename(at('elsewhere', 'Old card'), at('elsewhere', 'Put away'));
     await page.reload();
-    await kind('files').click();
+    await page.locator('[data-navigation-page="library"]').click();
+    await openCategory(page, 'files');
     await thing('Wedding/words.txt').waitFor();
     const folder = (name) => page.locator(`[data-place="dir:${name}"]`);
     await folder('Old card').getByText('Not found').waitFor();
+    /* added again it is the one there: said, with nothing to undo; the files in it stay too */
+    await page.evaluate((path) => { window.openfilmHost.folders.pick = async () => path; }, at('elsewhere', 'Wedding'));
+    await page.locator('[data-library-column] [data-library-add]').click();
+    await page.getByRole('menuitem', { name: /Import folder/ }).click();
+    await said.getByText('“Wedding” is here now, and stays where it is').waitFor();
+    assert.equal(await said.getByRole('button', { name: 'Undo' }).count(), 0);
     /* a name is changed there, and a picture goes there and comes back */
     await thing('Wedding/words.txt').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Rename' }).click();
@@ -1366,7 +1978,7 @@ test('a folder added from the computer stays where it is and is put in order the
 });
 
 test('files dropped on the page are kept and picked; one that can not come is said, with why, and keeps none of the rest out', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, at, kind, thing, dock, said }) => {
+  await withLibrary({}, async ({ page, at, thing, dock, said }) => {
     await thing('Kitchen/bread.jpg').waitFor();
     const drop = (files) => page.locator('[data-library-body]').evaluate((body, files) => {
       const data = new DataTransfer();
@@ -1379,8 +1991,21 @@ test('files dropped on the page are kept and picked; one that can not come is sa
     await said.getByText('Added 2; 1 could not be added: there is nothing in it').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-picked]').length === 2);
     await said.getByRole('button', { name: 'Undo' }).click();
-    for (let i = 0; i < 100 && (await readdir(at('saved'), { recursive: true })).some((name) => /lines|more/.test(name)); i += 1) await page.waitForTimeout(50);
+    await said.getByText('Undone').waitFor();
     assert.deepEqual((await readdir(at('saved'), { recursive: true })).filter((name) => name.endsWith('.txt')), []);
+    /* one that is there already, dropped again with another: Undo takes back the other only; by itself there is none */
+    const texts = async () => (await readdir(at('saved'), { recursive: true })).filter((name) => name.endsWith('.txt')).map((name) => name.split(/[\\/]/).at(-1)).sort();
+    await drop([['lines.txt', 'Hello']]);
+    await said.getByText('“lines.txt” is in your Assets').waitFor();
+    await drop([['lines.txt', 'Hello'], ['more.txt', 'Goodbye']]);
+    await said.getByText('2 files are in your Assets').waitFor();
+    assert.deepEqual(await texts(), ['lines.txt', 'more.txt']);
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await said.getByText('Undone').waitFor();
+    assert.deepEqual(await texts(), ['lines.txt']);
+    await drop([['lines.txt', 'Hello']]);
+    await said.getByText('“lines.txt” is in your Assets').waitFor();
+    assert.equal(await said.getByRole('button', { name: 'Undo' }).count(), 0);
     /* what was copied comes in as what is dropped does, a picture without a name of its own by when it came; a paste into a field is the field's */
     const paste = (where, files) => page.locator(where).evaluate((el, files) => {
       const data = new DataTransfer();
@@ -1391,16 +2016,17 @@ test('files dropped on the page are kept and picked; one that can not come is sa
     }, files);
     assert.equal(await paste('[data-library-search] input, input[data-library-search]', [['image.png', 'PNG', 'image/png']]), false);
     assert.equal(await paste('body', [['image.png', 'PNG', 'image/png']]), true);
-    await said.getByText(/Pasted picture \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d.* added/).waitFor();
+    await said.getByText(/Pasted picture \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d.* is in your Assets/).waitFor();
     await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-picked]').length === 1);
     await said.getByRole('button', { name: 'Undo' }).click();
     /* a song dropped among the songs is one's own there, picked there, and not on the page one goes to next */
-    await kind('music').click();
+    await openCategory(page, 'music');
     await page.locator('[data-thing="i:audio/music/song-0.wav"]').waitFor();
     await drop([['hum.wav', 'RIFF', 'audio/wav']]);
-    await dock.getByText('hum.wav').waitFor();
+    await dock.waitFor();
+    assert.equal(await page.locator('[data-library-info] [data-library-file-name]').inputValue(), 'hum');
     assert.equal(await page.locator('[data-library-body] [data-picked]').count(), 1);
-    await kind('files').click();
+    await openCategory(page, 'files');
     await thing('Kitchen/bread.jpg').waitFor();
     await dock.waitFor({ state: 'detached' });
   });
@@ -1417,7 +2043,7 @@ test('a link pasted shows the pictures of its page, all of them ticked: what is 
     const box = page.locator('[data-library-link]');
     const shows = (what) => page.locator(`[data-library-link="${what}"]`).waitFor();
     const ticked = (on) => box.locator(`[data-web-picture][aria-pressed="${on}"]`);
-    const kept = async () => (await readdir(at('saved', 'OpenFilm Inspiration')).catch(() => [])).filter((name) => name.endsWith('.jpg')).sort();
+    const kept = async () => (await readdir(at('saved', 'My files')).catch(() => [])).filter((name) => name.endsWith('.jpg')).sort();
     const until = async (many) => { for (let i = 0; i < 200 && (await kept()).length !== many; i += 1) await page.waitForTimeout(50); assert.equal((await kept()).length, many); };
     /* words are no link */
     await paste('Buy bread');
@@ -1429,7 +2055,7 @@ test('a link pasted shows the pictures of its page, all of them ticked: what is 
     await box.getByRole('button', { name: 'Street 2' }).click();
     await box.getByRole('button', { name: 'Save 3' }).click();
     await box.waitFor({ state: 'detached' });
-    await said.getByText('3 saved to “References”').waitFor();
+    await said.getByText('3 saved to “Files”').waitFor();
     assert.deepEqual(await kept(), ['Street 1.jpg', 'Street 3.jpg', 'Street 4.jpg']);
     await said.getByRole('button', { name: 'Undo' }).click();
     await until(0);
@@ -1460,8 +2086,11 @@ test('a link pasted shows the pictures of its page, all of them ticked: what is 
     await tile.waitFor();
     assert.match(await tile.innerText(), /3:25/);
     await tile.click();
-    await page.locator('[data-library-liked]').waitFor();
-    assert.equal(await page.locator('[data-library-original]').first().getAttribute('href'), `${web}/film`);
+    /* the way to it stands with what is known of it, and so does making one like it */
+    await page.locator(`[data-library-info="one"] a[href="${web}/film"]`).waitFor();
+    await tile.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Make one like it' }).waitFor();
+    await page.keyboard.press('Escape');
   }));
 });
 
@@ -1486,7 +2115,7 @@ test('kept from a page in the app’s browser, its pictures are in the Library b
     const inside = (css) => tab.evaluate((q) => { for (const host of document.querySelectorAll('[data-openfilm]')) { const one = host.shadowRoot.querySelector(q); if (one) { const b = one.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, text: one.textContent }; } } return null; }, css);
     const until = async (css) => { for (let i = 0; i < 300; i += 1) { const now = await inside(css); if (now) return now; await tab.waitForTimeout(40); } throw new Error(`never came: ${css}`); };
     const press = async (css) => { const { x, y } = await until(css); await tab.mouse.click(x, y); };
-    /* the Library in front, at what was saved to look at: they come into it with nothing done there */
+    /* the Library in front: they come into it with nothing done there */
     await row.click();
     await kind('files').waitFor();
     void keep.ask();
@@ -1494,12 +2123,13 @@ test('kept from a page in the app’s browser, its pictures are in the Library b
     await tab.keyboard.press('Alt+Digit1');
     await until('.grid');
     await tab.keyboard.press('Enter');
-    assert.match((await until('[data-open]')) && (await inside('.said')).text, /4 saved to “References”/);
+    assert.match((await until('[data-open]')) && (await inside('.said')).text, /4 saved to “Library”/);
     await press('[data-open]');
-    await page.locator('[data-library-body] [data-thing^="r:"]').nth(3).waitFor();
+    for (const i of [1, 2, 3, 4]) await thing(`My files/Street ${i}.jpg`).waitFor();
     /* another page in front, a picture of what is in view kept, put into a folder from there, and shown */
-    await page.locator('[data-navigation-page="community"]').click();
-    await page.locator('[data-side-page-host="community"]').waitFor();
+    await page.locator('[data-navigation-page="home"]').click();
+    await page.locator('[data-home-inspiration] [data-inspiration-browse]').click();
+    await page.locator('[data-community-films]').waitFor();
     void keep.keep('seen');
     await press('[data-move]');
     await press('[data-place="saved/Harbour"]');
@@ -1519,8 +2149,8 @@ test('kept from a page in the app’s browser, its pictures are in the Library b
   }));
 });
 
-test('dragged out of a browser, a picture lands where it is let go of, with where it is from; a link is looked behind; on Roles it is somebody new', { skip, timeout: 120_000 }, async () => {
-  await withSite((web) => withLibrary({}, async ({ page, at, kind, thing, said }) => {
+test('dragged out of a browser, a picture lands where it is let go of, with where it is from; a link is looked behind; on Subjects it starts a new subject', { skip, timeout: 120_000 }, async () => {
+  await withSite((web) => withLibrary({}, async ({ page, at, thing, said }) => {
     await thing('Kitchen/bread.jpg').waitFor();
     /* as a browser hands them over: the picture's address beside the piece of its page, or the link alone */
     const drop = (where, { picture, link }) => page.locator(where).first().evaluate((el, { picture, link }) => {
@@ -1532,22 +2162,26 @@ test('dragged out of a browser, a picture lands where it is let go of, with wher
     }, { picture, link });
     const there = async (...path) => { for (let i = 0; i < 200 && !existsSync(at('saved', ...path)); i += 1) await page.waitForTimeout(50); assert.ok(existsSync(at('saved', ...path)), path.join('/')); };
     await drop('[data-library-body]', { picture: `${web}/1.jpg` });
-    await said.getByText('Saved to “References”').waitFor();
-    await there('OpenFilm Inspiration', 'Rain on glass.jpg');
+    await said.getByText('Saved to “Files”').waitFor();
+    await there('My files', 'Rain on glass.jpg');
     await drop('[data-place="dir:Harbour"]', { picture: `${web}/2.jpg` });
     await said.getByText('Saved to “Harbour”').waitFor();
     await there('Harbour', 'Rain on glass.jpg');
-    /* on a row of the sidebar it is of that kind */
-    await drop('[data-library-kind="fav"]', { picture: `${web}/3.jpg` });
-    await page.locator('[data-library-kind="fav"][aria-current="page"]').waitFor();
+    /* Favorites has no row of its own: where one was last still opens it, its group lit. A picture dropped into it is starred. */
+    await page.evaluate(() => localStorage.setItem('openfilm.library.spot', JSON.stringify({ kind: 'fav', at: '' })));
+    await page.reload();
+    await page.locator('[data-navigation-page="library"]').click();
+    await page.locator('[data-library-list] [data-asset-section="materials"][aria-current="page"]').waitFor();
+    await drop('[data-library-kind-shown="fav"]', { picture: `${web}/3.jpg` });
     await page.locator('[data-library-body] [data-thing*="Rain on glass"]').waitFor();
-    await drop('[data-library-kind="role"]', { picture: `${web}/4.jpg` });
-    await page.locator('[data-library-role-pick] [aria-pressed="true"] img').waitFor();
+    await expandSection(page, 'subjects');
+    await drop('[data-library-list] [data-library-kind="role"]', { picture: `${web}/4.jpg` });
+    await page.locator('[data-library-role-new] figure img').waitFor();
     /* what is said while a window is open stands in the middle under it */
     const line = await said.boundingBox();
     assert.ok(Math.abs(line.x + line.width / 2 - 720) < 2 && line.y > 800, JSON.stringify(line));
     await page.keyboard.press('Escape');
-    await kind('files').click();
+    await openCategory(page, 'files');
     await drop('[data-library-body]', { link: `${web}/walk` });
     await page.locator('[data-library-link="pictures"]').waitFor();
   }));
@@ -1565,9 +2199,9 @@ test('the library is not where it was: said, with nothing shown as if it were em
     assert.equal(await page.locator('[data-library-body] [data-thing]').count(), 0);
     assert.match(await kind('files').innerText(), /Not found/);
     /* the other kinds go on; what would have to be kept there says why it is not */
-    await kind('music').click();
+    await openCategory(page, 'music');
     await page.locator('[data-thing="i:audio/music/song-0.wav"]').waitFor();
-    await kind('files').click();
+    await openCategory(page, 'files');
     await away.waitFor();
     await page.evaluate(() => {
       const data = new DataTransfer();
@@ -1597,14 +2231,15 @@ test('a Library that can not be reached says so on each of its pages, and is the
     await page.reload();
     await page.locator('[data-navigation-page="library"]').click();
     const said = page.locator('[data-library-blank]');
+    await expandSection(page, 'materials');
     for (const kind of ['music', 'text', 'sticker', 'template']) {
-      await page.locator(`[data-library-kind="${kind}"]`).click();
+      await category(page, kind).click();
       await said.filter({ hasText: 'The Library cannot be reached' }).waitFor();
     }
     /* what one has oneself is there all the same */
-    await page.locator('[data-library-kind="files"]').click();
+    await openCategory(page, 'files');
     await page.locator('[data-library-body] [data-thing^="f:"]').first().waitFor();
-    await page.locator('[data-library-kind="music"]').click();
+    await openCategory(page, 'music');
     await said.waitFor();
     there = true;
     await page.locator('[data-library-body] [data-thing]').filter({ hasText: 'Slow river' }).waitFor();
@@ -1613,8 +2248,8 @@ test('a Library that can not be reached says so on each of its pages, and is the
 });
 
 test('a browser of one\'s own that was let in stands among the connectors in use, and is cut off there', { skip }, async () => {
-  await withLibrary({}, async ({ page, kind }) => {
-    await kind('connector').click();
+  await withLibrary({}, async ({ page }) => {
+    await backToTool(page, 'connector');
     await page.locator('[data-library-services]').first().waitFor();
     assert.equal(await page.locator('[data-library-browser]').count(), 0, 'nothing of it before there is one');
     await page.evaluate(() => { window.browsersIn = [{ id: 'a', name: 'Chrome', since: 1 }, { id: 'b', name: 'Edge', since: 2 }]; window.browserChanged(); });
@@ -1627,16 +2262,529 @@ test('a browser of one\'s own that was let in stands among the connectors in use
   });
 });
 
-for (const mode of ['chat', 'studio']) test(`${mode}: over the home's picture the projects' heading has a ground of its own while the Library's list goes on under it`, { skip }, async () => {
+for (const mode of ['chat', 'studio']) test(`${mode}: the Chats heading stays opaque over the Assets list when returning Home`, { skip }, async () => {
   await withLibrary({ mode }, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 480 });
     await page.locator('[data-library-page]').waitFor();
     await page.locator('[data-navigation-page="home"]').click();
-    await page.waitForFunction(() => 'homeUnder' in document.documentElement.dataset);
-    await page.waitForFunction(() => {
-      let heading = [...document.querySelectorAll('[data-navigation-column] h2')].find((one) => one.textContent.trim() === 'Projects');
-      while (heading && getComputedStyle(heading).position !== 'sticky') heading = heading.parentElement;
-      return heading && getComputedStyle(heading, '::after').backgroundColor !== 'rgba(0, 0, 0, 0)';
+    await page.locator('[data-chat-home-page]').waitFor();
+    const heading = page.locator('[data-navigation-column]').getByRole('heading', { name: 'Chats', exact: true });
+    await heading.hover();
+    assert.ok(await heading.evaluate(el => {
+      const sticky = el.closest('[data-projects-heading]').parentElement;
+      return getComputedStyle(sticky).position === 'sticky' && getComputedStyle(sticky).backgroundColor !== 'rgba(0, 0, 0, 0)';
+    }));
+    await page.locator('[data-navigation-new-project]').click({ trial: true });
+  });
+});
+
+test('file libraries can be created, renamed and switched in the sidebar and keep imports, folders, search, tags and subjects in scope', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, thing, at }) => {
+    const group = page.locator('[data-library-list] [data-library-row="files"]');
+    const libraries = page.locator('[data-library-list] [data-file-library]');
+    const field = page.locator('input[data-library-search]');
+    const save = async name => {
+      await page.locator('[data-space-name]').fill(name);
+      await page.locator('[data-space-submit]').click();
+      await page.locator('[data-space-dialog]').waitFor({ state: 'detached' });
+      await activeLibrary(page).filter({ hasText: name }).waitFor();
+    };
+    const create = async name => {
+      await group.hover();
+      await group.locator('[data-asset-section="files"]').hover();
+      await group.locator('[data-create-library]').click();
+      await save(name);
+    };
+    await thing('Kitchen/bread.jpg').waitFor();
+    assert.deepEqual(await libraries.allInnerTexts(), ['My library']);
+    await create('Pacific');
+    assert.equal(await libraries.count(), 2);
+    await page.locator('[data-library-hello]').waitFor();
+    assert.equal(await page.locator('[data-place="dir:Kitchen"]').count(), 0);
+    const folders = page.locator('[data-library-part="folders"]');
+    await folders.locator('[data-library-none]').waitFor();
+    await folders.getByRole('button', { name: 'New folder' }).click();
+    const folderName = page.locator('form[role="dialog"] input');
+    await folderName.fill('Rushes');
+    await folderName.press('Enter');
+    const folder = page.locator('[data-library-places] [data-place$="/Rushes"]');
+    await folder.waitFor();
+    await folder.click();
+    const dir = (await folder.getAttribute('data-place')).slice(4);
+    assert.ok(dir.endsWith('/Rushes'));
+    assert.ok(existsSync(at('saved', dir)));
+    const bytes = await readFile(at('saved', 'Kitchen', 'bread.jpg'));
+    await page.locator('[data-library-body]').evaluate((el, bytes) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(bytes)], 'tide.jpg', { type: 'image/jpeg' }));
+      for (const type of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+    }, Array.from(bytes));
+    const tide = thing(dir + '/tide.jpg');
+    await tide.waitFor();
+    assert.deepEqual(await files(page), ['tide.jpg']);
+    await tide.click();
+    const tag = page.locator('[data-asset-tag]');
+    await tag.fill('dawn');
+    await tag.press('Enter');
+    await card(page, 'one').getByText('dawn', { exact: true }).waitFor();
+    await field.fill('dawn');
+    await tide.waitFor();
+    await create('Alps');
+    await page.locator('[data-library-hello]').waitFor();
+    assert.equal(await field.inputValue(), '');
+    assert.equal(await folder.count(), 0);
+    await activeLibrary(page).hover();
+    await activeLibrary(page).locator('..').locator('[data-rename-library]').click();
+    assert.equal(await page.locator('[data-space-name]').inputValue(), 'Alps');
+    await save('Summit');
+    assert.deepEqual((await libraries.allInnerTexts()).sort(), ['My library', 'Pacific', 'Summit']);
+    await libraries.filter({ hasText: 'Pacific' }).click();
+    await activeLibrary(page).filter({ hasText: 'Pacific' }).waitFor();
+    await tide.waitFor();
+    await subject(page, 'product').click();
+    await page.locator('[data-library-role-add]').first().click();
+    const form = page.locator('[data-library-role-new]');
+    await form.locator('input[required]').fill('Camera');
+    assert.equal(await form.getAttribute('data-type'), 'product', 'it is made of the kind one is on');
+    await form.locator('[data-library-role-type]').click();
+    await page.locator('[role="menu"]').getByText('Style', { exact: true }).click();
+    assert.equal(await form.getAttribute('data-type'), 'style');
+    await form.locator('[data-library-role-type]').click();
+    await page.locator('[role="menu"]').getByText('Product', { exact: true }).click();
+    await page.locator('[data-library-role-photos]').click();
+    const photos = page.locator('[data-library-role-pick]');
+    await photos.getByRole('button', { name: 'tide.jpg' }).click();
+    assert.equal(await photos.getByRole('button', { name: 'bread.jpg' }).count(), 0);
+    await page.locator('[data-library-role-use]').click();
+    await page.locator('[data-library-role-save]').click();
+    await form.waitFor({ state: 'detached' });
+    await page.locator('[data-library-role]').waitFor();
+    assert.equal(await page.locator('[data-library-role-name]').inputValue(), 'Camera');
+    const camera = page.locator('[data-library-page] [data-thing][aria-label="Camera"]');
+    await subject(page, 'product').click();
+    await camera.waitFor();
+    await subject(page, 'person').click();
+    await page.locator('[data-library-page] [data-role-kind="person"]').waitFor();
+    assert.equal(await camera.count(), 0, 'products stay out of the Characters filter');
+    await subject(page, 'product').click();
+    await camera.waitFor();
+    await libraries.filter({ hasText: 'Pacific' }).click();
+    await tide.waitFor();
+    await activeLibrary(page).filter({ hasText: 'Pacific' }).waitFor();
+    await primaryLibrary(page).click();
+    await activeLibrary(page).filter({ hasText: 'My library' }).waitFor();
+    await thing('Kitchen/bread.jpg').waitFor();
+    assert.equal(await tide.count(), 0);
+    assert.equal(await folder.count(), 0);
+    assert.ok(existsSync(at('saved', 'Kitchen', 'bread.jpg')));
+    assert.ok(existsSync(at('saved', dir, 'tide.jpg')));
+    // Dropping an external file on a different library must never import into the current one.
+    const summit = libraries.filter({ hasText: 'Summit' });
+    await summit.evaluate((el, bytes) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(bytes)], 'peak.jpg', { type: 'image/jpeg' }));
+      for (const type of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    }, Array.from(bytes));
+    await activeLibrary(page).filter({ hasText: 'Summit' }).waitFor();
+    await page.locator('[data-library-body] [data-thing$="/peak.jpg"]').waitFor();
+    assert.deepEqual(await files(page), ['peak.jpg']);
+    assert.ok(existsSync(at('saved', 'Space-' + await summit.getAttribute('data-file-library'), 'peak.jpg')));
+    await primaryLibrary(page).click();
+    await thing('Kitchen/bread.jpg').waitFor();
+    assert.equal(await page.locator('[data-library-body] [data-thing$="/peak.jpg"]').count(), 0);
+  });
+});
+
+test('subjects: a kind with none says how to begin, with ready-made ones under it, each one\'s own at a press; a card is told of at the right, opens on a sheet, and is let go of with a way back; a brand the same', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, said }) => {
+    await expandSection(page, 'subjects');
+    await subject(page, 'place').click();
+    const blank = page.locator('[data-library-blank]');
+    await blank.getByText('No scenes yet').waitFor();
+    const cards = page.locator('[data-library-page] [data-library-subject][data-thing]:not([data-library-ready])');
+    const ready = page.locator('[data-library-page] [data-library-subject="place"][data-library-ready="openfilm"]');
+    await ready.nth(3).waitFor();
+    assert.equal(await cards.count(), 0, 'what is ready-made is not one\'s own');
+    const info = page.locator('[data-library-info]');
+    /* one of them is read of at the right, with nothing to write in, and is one's own from there */
+    await ready.first().click();
+    await info.getByText('OpenFilm', { exact: true }).waitFor();
+    assert.equal(await info.locator('input, textarea').count(), 0, 'a ready-made one is not to be changed');
+    await info.locator('[data-library-take-main]').click();
+    await said.getByText('“The white café” is yours now').waitFor();
+    /* it is one's own by name beside them, and the page is not turned */
+    const named = page.locator('[data-library-part="subjects:mine"] [data-place]').filter({ hasText: 'The white café' });
+    await named.waitFor();
+    await blank.waitFor({ state: 'detached' });
+    await page.locator('[data-place="community"][aria-selected="true"]').waitFor();
+    /* its mark is pressed in where it stood; again, and it is let go of; undone, it is there */
+    const mark = ready.first().locator('[data-library-take]');
+    assert.equal(await mark.getAttribute('aria-pressed'), 'true');
+    await mark.click();
+    await named.waitFor({ state: 'detached' });
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await named.waitFor();
+    assert.equal(await mark.getAttribute('aria-pressed'), 'true');
+    /* the ready-made ones stand by their sorts, and are not among one's own */
+    assert.ok(await page.locator('[data-library-body] [data-library-sort]').count() > 1);
+    assert.equal(await cards.count(), 0);
+    await place(page, 'mine').click();
+    await cards.first().waitFor();
+    assert.equal(await ready.count(), 0);
+    /* picked: what is known of it, written where it stands */
+    await cards.first().click();
+    const name = info.locator('[data-library-role-name]');
+    assert.equal(await name.inputValue(), 'The white café');
+    await info.locator('[data-library-info-view] img').waitFor();
+    assert.equal(await info.locator('[data-library-role-choose-voice]').count(), 0, 'a place has no voice');
+    await name.fill('Corner café');
+    await name.press('Enter');
+    const cafe = page.locator('[data-library-page] [data-thing][aria-label="Corner café"]');
+    await cafe.waitFor();
+    /* opened: the sheet, and the same beside it without its picture again; the way back says where to, and it is picked there */
+    await cafe.dblclick();
+    await page.locator('[data-library-role] figure img').nth(2).waitFor();
+    /* the hours of a day are places of their own; what is missing is pressed to be drawn or brought */
+    assert.equal(await page.locator('[data-library-role-fill^="look:"]').count(), 4);
+    await page.locator('[data-library-role-fill="look:3"]').click();
+    await page.getByRole('menuitem', { name: 'Choose from computer' }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await info.locator('[data-library-info-view]').count(), 0);
+    assert.equal(await name.inputValue(), 'Corner café');
+    /* its name in the column beside is where one is; all of them are a press away there, and no way back is said twice */
+    const here = page.locator('[data-library-part="subjects:mine"] [data-place]').filter({ hasText: 'Corner café' });
+    assert.equal(await here.getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('[data-library-back]').isVisible(), false);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-library-page] [data-thing][aria-label="Corner café"][data-picked]').waitFor();
+    await here.click();
+    await page.locator('[data-library-role]').waitFor();
+    await place(page, 'mine').click();
+    /* taken out, and back again */
+    await cafe.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Corner café/ }).click();
+    await cafe.waitFor({ state: 'detached' });
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await cafe.waitFor();
+    /* someone can speak: a few voices at hand, all of them behind */
+    await subject(page, 'avatar').click();
+    await page.locator('[data-library-subject="avatar"][data-library-ready] [data-library-take]').first().click();
+    await says(page, 'mine', '1');
+    await place(page, 'mine').click();
+    await cards.first().waitFor();
+    await cards.first().click();
+    await info.locator('[data-library-role-choose-voice]').click();
+    await page.locator('[data-library-role-voices-near]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-library-role-voices-near]').waitFor({ state: 'detached' });
+    /* a brand, begun with its name alone */
+    await page.locator('[data-library-list] [data-asset-kind="brand"]').click();
+    await page.locator('[data-library-subject="brand"][data-library-ready]').nth(2).waitFor();
+    await blank.locator('[data-library-brand-add]').click();
+    const begun = page.locator('[data-library-brand-new]');
+    await begun.locator('[data-library-brand-name]').click();
+    await begun.locator('input').fill('Tideline');
+    await begun.locator('input').press('Enter');
+    await begun.waitFor({ state: 'detached' });
+    await page.locator('[data-library-brand] [data-brand-tile="mark"]').waitFor();
+    assert.equal(await info.locator('[data-library-brand-rename]').inputValue(), 'Tideline');
+    await page.locator('[data-library-part="subjects:mine"] [data-place][aria-selected="true"]').filter({ hasText: 'Tideline' }).waitFor();
+    await place(page, 'mine').click();
+    await page.locator('[data-library-page] [data-library-subject="brand"][data-thing]:not([data-library-ready])').waitFor();
+  });
+});
+
+test('subjects and the Community: a pack of someone\'s is one subject there, one\'s own at a press; one of one\'s own is written of and given, and stands as waiting; a real person is not', { skip, timeout: 120_000 }, async () => {
+  const { serveCommunity, published, thing: listed, useFakeCommunity } = await import('../../packages/openfilm/studio/fake-community.mjs');
+  const scratch = await mkdtemp(join(tmpdir(), 'of-library-subjects-'));
+  const shot = async (hue) => { const file = join(scratch, `${hue}.jpg`); execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x480', '-vf', `hue=h=${hue}`, '-frames:v', '1', '-update', '1', file]); return readFile(file); };
+  const [front, detail] = [await shot(20), await shot(140)];
+  const one = (slug, tags, about, body) => listed(`media/${slug}`, { name: { en: 'Red kettle', 'zh-CN': '红水壶', ja: 'x', ko: 'x', es: 'x' }, by: 'mina', about, tags: ['subject', 'subject-object', ...tags], media: 'image', durationMs: 0 }, { [`community-media-${slug}.jpg`]: body });
+  const community = await serveCommunity({ pub: published([{ id: 'mina/red-kettle', items: [
+    one('red-kettle-01', ['view-front'], 'Red kettle · Front | size: 22 × 18 cm | stuff: Enamel', front), one('red-kettle-02', ['view-detail'], 'Red kettle · Detail', detail),
+  ] }]) });
+  const restore = useFakeCommunity(community.url, scratch);
+  try {
+    await withLibrary({}, async ({ page, at }) => {
+      let sent = null;
+      const works = () => (sent ? [{ key: `ana/${sent.pack.name}`, entry: null, kind: 'media', title: sent.pack.title, state: 'reviewing', pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: sent.items.length, latest: 'sub-1', versions: [] }] : []);
+      await page.route('**/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile: { name: 'ana', displayName: 'Ana' } } }));
+      await page.route('**/api/community/mine', (route) => route.fulfill({ json: { signedIn: true, works: works() } }));
+      await page.route('**/api/community/share', (route) => { if (route.request().method() !== 'POST') return route.fulfill({ json: { shares: [] } }); sent = route.request().postDataJSON(); return route.fulfill({ json: { job: 'job-1' } }); });
+      await page.route('**/api/community/share/job-1', (route) => route.fulfill({ json: { id: 'job-1', state: 'done', sent: 1, total: 1 } }));
+      await page.unroute('**/api/library');
+      await page.unroute('**/api/library/file?*');
+      await page.reload();
+      await page.locator('[data-navigation-page="library"]').click();
+      await expandSection(page, 'subjects');
+      await subject(page, 'object').click();
+      const kettle = page.locator('[data-library-subject="object"][data-library-ready="mina"]');
+      await kettle.waitFor();
+      assert.equal(await kettle.getAttribute('aria-label'), 'red-kettle', 'a pack is one subject, by the name of the pack');
+      await kettle.locator('[data-library-take]').click();
+      await says(page, 'mine', '1');
+      await place(page, 'mine').click();
+      const own = page.locator('[data-library-page] [data-library-subject][data-thing]:not([data-library-ready])');
+      await own.waitFor();
+      await own.dblclick();
+      await page.locator('[data-library-role] figure img').nth(1).waitFor();
+      const info = page.locator('[data-library-info]');
+      assert.equal(await info.locator('[data-library-role-fact="stuff"]').inputValue(), 'Enamel');
+      assert.equal(await page.locator('[data-library-role-card="size"]').inputValue(), '22 × 18 cm');
+      /* one of someone else's is not given again in one's own name */
+      await info.locator('[data-library-info-more]').click();
+      await page.getByRole('menuitem', { name: 'Rename' }).waitFor();
+      assert.equal(await page.getByRole('menuitem', { name: 'Publish to the Community' }).count(), 0);
+      await page.keyboard.press('Escape');
+
+      /* one's own, and a real person */
+      const keep = (body) => page.evaluate(async (body) => (await fetch('/api/library/roles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, body);
+      assert.equal(await keep({ name: 'Bread bin', kind: 'object', subtype: null, paths: [at('saved/Kitchen/bread.jpg')], facts: { owner: 'Nana' }, note: 'Ours, never lend it' }), 200);
+      assert.equal(await keep({ name: 'Uncle Bo', kind: 'person', subtype: null, paths: [at('saved/Harbour/boats.jpg')], real: true }), 200);
+      await page.reload();
+      await page.locator('[data-navigation-page="library"]').click();
+      await subject(page, 'person').click();
+      const publish = page.locator('[data-library-subject-publish]');
+      const give = async (name) => { await page.locator(`[data-library-page] [data-thing][aria-label="${name}"]`).click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Publish to the Community' }).click(); await publish.locator('[data-library-subject-form]').waitFor(); };
+      await give('Uncle Bo');
+      await publish.locator('[data-library-subject-refused="noReal"]').waitFor();
+      await publish.locator('[data-publish-about]').fill('A man on a boat, for a film about the sea.');
+      await publish.locator('[data-publish-agree]').check({ force: true });
+      assert.equal(await publish.locator('[data-publish-go]').isDisabled(), true, 'a real person can not go');
+      await page.keyboard.press('Escape');
+      await publish.waitFor({ state: 'detached' });
+      await subject(page, 'object').click();
+      await give('Bread bin');
+      await publish.locator('[data-publish-about]').fill('A tin box for bread, for kitchens in films.');
+      assert.equal(await publish.locator('[data-publish-go]').isDisabled(), true, 'nothing goes before one agrees');
+      await publish.locator('[data-publish-agree]').check({ force: true });
+      await publish.locator('[data-publish-go]').click();
+      await publish.locator('[data-library-subject-sent]').waitFor();
+      assert.deepEqual([sent.category, sent.agreed, sent.pack.title, sent.items.length], ['media', true, 'Bread bin', 1]);
+      assert.deepEqual(sent.items[0].tags, ['subject', 'subject-object', 'view-front']);
+      assert.match(sent.items[0].about, /owner: Nana/);
+      assert.doesNotMatch(JSON.stringify(sent), /never lend/, 'a note is for oneself');
+      await page.keyboard.press('Escape');
+      /* told of where it stands, and to be taken back while it waits */
+      await page.locator('[data-library-page] [data-thing][aria-label="Bread bin"]').click();
+      await info.locator('[data-standing="reviewing"]').waitFor();
+      await info.locator('[data-library-info-more]').click();
+      await page.getByRole('menuitem', { name: 'Withdraw' }).waitFor();
     });
+  } finally { restore(); await community.close(); await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+});
+
+test('materials: a kind with none of one\'s own says how to begin; brought in, made and added stand in one list; one is given to the Community, and a kind it does not take yet says so', { skip, timeout: 120_000 }, async () => {
+  const cube = ['LUT_3D_SIZE 2', ...[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r * 0.9 + 0.1} ${g} ${b * 0.8}`)))].join('\n');
+  const wipe = '<!doctype html><style>body{margin:0;background:#a33}</style><script>window.film={duration:.8,frame(t){document.body.style.opacity=t/.8}}</script>';
+  await withLibrary({ before: async (at) => {
+    await mkdir(at('computer'), { recursive: true });
+    for (const [name, text] of [['Evening.cube', cube], ['Broken.cube', 'no table'], ['Red wipe.html', wipe], ['Letter.html', '<p>Dear Ana</p>']]) await writeFile(at('computer', name), text);
+  } }, async ({ page, at, said }) => {
+    let chosen = [], sent = null, takes = ['media', 'sticker', 'music', 'sound'];
+    const works = () => (sent ? [{ key: `ana/${sent.items[0].name}`, entry: null, kind: 'media', title: sent.items[0].title, state: 'reviewing', pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: 1, latest: 'sub-1', versions: [] }] : []);
+    await page.route('**/api/pick-files', (route) => route.fulfill({ json: { paths: chosen.map((name) => at('computer', name)) } }));
+    /* the songs here are the page's only: what is added of them is kept here too */
+    let had = [];
+    await page.route('**/api/library/favorites', (route) => { const { on = [], off = [] } = route.request().method() === 'PUT' ? route.request().postDataJSON() : {}; had = [...on, ...had.filter((id) => !on.includes(id) && !off.includes(id))]; return route.fulfill({ json: { ids: had } }); });
+    await page.route('**/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile: { name: 'ana', displayName: 'Ana' } } }));
+    await page.route('**/api/community/mine', (route) => route.fulfill({ json: { signedIn: true, works: works() } }));
+    await page.route('**/api/community/share/kinds', (route) => route.fulfill({ json: { takes } }));
+    await page.route('**/api/community/share', (route) => { if (route.request().method() !== 'POST') return route.fulfill({ json: { shares: [] } }); sent = route.request().postDataJSON(); return route.fulfill({ json: { job: 'job-1' } }); });
+    await page.route('**/api/community/share/job-1', (route) => route.fulfill({ json: { id: 'job-1', state: 'done', sent: 1, total: 1 } }));
+    const mine = async (kind) => { await openCategory(page, kind); await place(page, 'mine').click(); };
+    const own = (name) => page.locator(`[data-library-body] [data-thing][aria-label="${name}"]`);
+    const add = async (what) => { await page.locator('[data-library-page]').getByRole('button', { name: 'Add', exact: true }).first().click(); await page.getByRole('menuitem', { name: what }).click(); };
+
+    /* none yet: the same two ways everywhere */
+    await mine('filter');
+    await page.getByText('No filters of your own yet').waitFor();
+    chosen = ['Evening.cube', 'Broken.cube', 'Red wipe.html'];
+    await page.getByRole('button', { name: 'Import a filter' }).click();
+    await own('Evening').waitFor();
+    await said.filter({ hasText: 'Broken.cube' }).waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 1);
+    assert.deepEqual((await readdir(at('saved/OpenFilm Packs/My filters'))).filter((name) => !name.startsWith('.')), ['Evening.cube']);
+
+    /* a page of one's own is drawn by itself; one that draws nothing stays out */
+    await mine('transition');
+    chosen = ['Red wipe.html', 'Letter.html'];
+    await add('Import a transition');
+    await own('Red wipe').locator('iframe').waitFor();
+    await said.filter({ hasText: 'Letter' }).waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 1);
+
+    /* a ready-made song added with its ＋ is one of mine, and taken out again */
+    await openCategory(page, 'music');
+    const song = page.locator('[data-library-body] [data-thing][aria-label="Late train"]').first();
+    await song.hover();
+    await song.locator('[data-act="star"]').click();
+    await place(page, 'mine').click();
+    await own('Late train').waitFor();
+
+    /* what the Community does not take yet is said, and can not be sent */
+    await mine('transition');
+    const publish = page.getByRole('dialog', { name: 'Publish to the Community' });
+    const give = async () => { await own('Red wipe').click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Publish to the Community' }).click(); await publish.locator('textarea').fill('A red wipe between two shots.'); await publish.locator('[data-publish-agree]').check({ force: true }); };
+    await give();
+    await publish.locator('[data-material-later="transition"]').waitFor();
+    assert.equal(await publish.locator('[data-publish-go]').isDisabled(), true);
+    await page.keyboard.press('Escape');
+    takes = [...takes, 'transition'];
+    await page.reload();
+    await page.locator('[data-navigation-page="library"]').click();
+    await mine('transition');
+    await give();
+    await publish.locator('[data-publish-go]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-publish-go]'));
+    assert.deepEqual([sent.category, sent.items.length, sent.items[0].path, sent.items[0].title], ['transition', 1, 'saved/OpenFilm Packs/My transitions/Red wipe.html', 'Red wipe']);
+  });
+});
+
+test('the line under the sidebar\'s places is there only while some of the list has gone under them, also when the list has grown shorter', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page }) => {
+    await expandSection(page, 'subjects');
+    await page.setViewportSize({ width: 1207, height: 600 });
+    const line = (shown) => page.waitForFunction((shown) => getComputedStyle(document.querySelector('[data-navigation-column]'), '::before').opacity === shown, shown);
+    await line('0');
+    await page.evaluate(() => { document.querySelector('[data-navigation-column]').scrollTop = 200; });
+    await line('1');
+    await page.evaluate(() => { for (const one of document.querySelectorAll('[data-library-list] [data-asset-subject], [data-library-list] [data-asset-kind]')) one.style.display = 'none'; });
+    await page.waitForFunction(() => { const list = document.querySelector('[data-navigation-column]'); return list.scrollTop === 0 && list.scrollHeight <= list.clientHeight; });
+    await line('0');
+  });
+});
+
+test('beside the subjects stand one\'s own by name, one with several looks unfolds to them, and at the foot what adds and the Community; the arrows go through them; in a narrow page the two sides are buttons over the cards', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, at }) => {
+    const keep = (body) => page.evaluate(async (body) => (await fetch('/api/library/roles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, body);
+    await expandSection(page, 'subjects');
+    await subject(page, 'person').click();
+    const column = page.locator('[data-library-column="role"]');
+    /* none yet: it opens on what the Community has, by sort; what to do is said, and what adds is at the foot */
+    await column.locator('[data-place="community"][aria-selected="true"]').waitFor();
+    assert.ok(await page.locator('[data-library-body] [data-library-sort]').count() > 1);
+    await column.locator('[data-library-none]').waitFor();
+    await column.locator('[data-library-add]').click();
+    await page.getByRole('menuitem', { name: 'New character' }).waitFor();
+    await page.keyboard.press('Escape');
+    const looks = [{ id: 'day', name: 'Day' }, { id: 'rain', name: 'Raincoat' }];
+    assert.equal(await keep({ name: 'Uncle Bo', kind: 'person', subtype: null, paths: [at('saved/Harbour/boats.jpg')], looks }), 200);
+    assert.equal(await keep({ name: 'Ana', kind: 'person', subtype: null, paths: [at('saved/Kitchen/bread.jpg')] }), 200);
+    await page.reload();
+    await page.locator('[data-navigation-page="library"]').click();
+    await subject(page, 'person').click();
+    const row = (name) => column.locator('[data-place]').filter({ hasText: name });
+    await row('Ana').waitFor();
+    /* with some of one's own it opens on those */
+    await column.locator('[data-place="mine"][aria-selected="true"]').waitFor();
+    assert.equal(await row('Raincoat').isVisible(), false);
+    /* pressed, the sheet; its looks under it, and one of them pressed is the one on the sheet */
+    await row('Uncle Bo').click();
+    await page.locator('[data-library-role]').waitFor();
+    await row('Raincoat').click();
+    await column.locator('[data-place][aria-selected="true"]').filter({ hasText: 'Raincoat' }).waitFor();
+    await page.locator('[data-library-role] [aria-pressed="true"], [data-library-role] [aria-current="true"], [data-library-role] [aria-selected="true"]').filter({ hasText: 'Raincoat' }).waitFor();
+    /* the arrows, once the keyboard is in it */
+    await row('Raincoat').focus();
+    await page.keyboard.press('ArrowUp');
+    await column.locator('[data-place][aria-selected="true"]').filter({ hasText: /^Uncle Bo|Day/ }).waitFor();
+    /* what can be done with one, asked for on its row */
+    await row('Ana').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Rename/ }).waitFor();
+    await page.keyboard.press('Escape');
+    /* the two sides: as many as it says are one's own; one added from the Community is one's own by name, and does not turn the page */
+    const cards = page.locator('[data-library-page] [data-library-subject="person"][data-thing]');
+    await place(page, 'mine').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-page] [data-library-subject="person"][data-thing]').length === 2);
+    await says(page, 'mine', '2');
+    await place(page, 'community').click();
+    await page.locator('[data-library-body] [data-library-take][aria-pressed="false"]').first().click();
+    await says(page, 'mine', '3');
+    await column.locator('[data-place="community"][aria-selected="true"]').waitFor();
+    assert.ok(await cards.count() > 3);
+    /* narrow: no column, the two are buttons, and what adds is after the search */
+    await page.setViewportSize({ width: 740, height: 800 });
+    await column.waitFor({ state: 'detached' });
+    await page.locator('[data-library-corner] [data-library-add]').waitFor();
+    await page.locator('[data-chip="mine"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-page] [data-library-subject="person"][data-thing]').length === 3);
+  });
+});
+
+test('beside a material stand one\'s own, the parts it is looked for by with how many are in each, and at the foot what adds and the Community; one pressed is the page, what was looked for is let go of', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, said }) => {
+    await openCategory(page, 'music');
+    const column = page.locator('[data-library-column="music"]');
+    const things = page.locator('[data-library-body] [data-thing]');
+    await things.first().waitFor();
+    assert.equal(await page.locator('[data-chip]').count(), 0, 'no buttons for what stands in the column');
+    const shelves = column.locator('[data-library-part="by:music"] [data-place]');
+    await shelves.first().waitFor();
+    const first = shelves.first();
+    await first.click();
+    const [name, n] = [(await first.innerText()).split('\n')[0], Number(await first.getAttribute('data-n'))];
+    await page.waitForFunction((n) => document.querySelectorAll('[data-library-body] [data-thing]').length === n, n);
+    await page.locator('[data-library-page] h1, [data-library-page] h2').filter({ hasText: name }).first().waitFor();
+    /* looked for: nothing of the column is where one is; a row of it, and that is over */
+    const search = page.locator('[data-library-search] input, input[data-library-search]').first();
+    await search.fill('train');
+    await page.waitForFunction(() => !document.querySelector('[data-library-column] [aria-selected="true"]'));
+    await place(page, 'community').click();
+    assert.equal(await search.inputValue(), '');
+    await column.locator('[data-place="community"][aria-selected="true"]').waitFor();
+    await page.locator('[data-library-page] h1').filter({ hasText: 'Community' }).waitFor();
+    assert.ok((await column.locator('[data-library-add]').boundingBox()).y < (await place(page, 'community').boundingBox()).y);
+    /* one's own: none yet, and how to have some */
+    await place(page, 'mine').click();
+    await page.locator('[data-library-body] [data-material-new="music"]').waitFor();
+    /* a kind of its own parts each */
+    await openCategory(page, 'text');
+    await page.locator('[data-library-column="text"] [data-place="caption"]').waitFor();
+    assert.equal(await column.count(), 0);
+  });
+});
+
+test('a colour on a mood board is chosen in Studio\'s own picker, over the board, and one step back undoes it', { skip }, async () => {
+  await withLibrary({}, async ({ page }) => {
+    const boards = () => page.evaluate(() => fetch('/api/library/boards', { cache: 'no-store' }).then((answer) => answer.json()).then(async ({ boards: all }) => Promise.all(all.map((one) => fetch(`/api/library/boards/${one.id}`, { cache: 'no-store' }).then((answer) => answer.json())))));
+    await page.locator('[data-library-part="boards"] button[title]').click();
+    const board = page.locator('[data-board]');
+    await board.waitFor();
+    await board.locator('[data-board-bar] [data-board-act="colour"]').click();
+    const tint = board.locator('[data-board-act="tint"]');
+    const shown = () => tint.locator('i').evaluate((el) => getComputedStyle(el).backgroundColor);
+    assert.equal(await shown(), 'rgb(140, 140, 136)');
+    await tint.click();
+    const picker = page.locator('[data-color-picker]');
+    await picker.waitFor();
+    assert.equal(await page.locator('input[type="color"]').count(), 0);
+    /* typed: a letter that is a key of the board (`t` writes on it) and Backspace are the field's */
+    const hex = picker.locator('input').first();
+    await hex.click();
+    await hex.press('Backspace');
+    await hex.press('t');
+    await hex.fill('2f9f64');
+    await hex.press('Enter');
+    assert.equal(await shown(), 'rgb(47, 159, 100)');
+    assert.equal(await tint.count(), 1, 'the colour is still there, and still the one picked');
+    /* drawn over the board: a press in the picker moves nothing on it, and one drag is one step */
+    const at = await board.locator('[data-board-acts]').boundingBox();
+    const field = await picker.locator('.cursor-crosshair').boundingBox();
+    await page.mouse.move(field.x + 30, field.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(field.x + 90, field.y + 60, { steps: 4 });
+    await page.mouse.move(field.x + 150, field.y + 20, { steps: 4 });
+    await page.mouse.up();
+    assert.notEqual(await shown(), 'rgb(47, 159, 100)');
+    assert.deepEqual(await board.locator('[data-board-acts]').boundingBox(), at);
+    await page.keyboard.press('Escape');
+    await picker.waitFor({ state: 'detached' });
+    assert.equal(await tint.count(), 1, 'Escape closes the picker, not what is picked');
+    await page.keyboard.press('Meta+z');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-board-act="tint"] i')).backgroundColor === 'rgb(47, 159, 100)');
+    /* and so it is kept, a moment later */
+    for (let i = 0; i < 50 && !/"colour":"#2f9f64"/.test(JSON.stringify(await boards())); i += 1) await page.waitForTimeout(100);
+    assert.match(JSON.stringify(await boards()), /"colour":"#2f9f64"/);
   });
 });

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clock,
-  linkIntoPart, linkOutOfPart, plainReference, readReference, referenceId, referenceIntoPart, referenceLinkOk, referenceOutOfPart, sameReference,
+  fileAroundPart, linkIntoPart, linkOutOfPart, plainReference, readReference, referenceId, referenceIntoPart, referenceLinkOk, referenceOutOfPart, sameReference,
 } from './references.ts';
 
 test('a plugin\'s reference is kept to its fields and sizes; its owner is who gave it', () => {
@@ -72,6 +72,10 @@ test('a part of the project shown (a timeline, a compound clip\'s film): its lin
   assert.equal(linkIntoPart('scene.html#c3', within), null, 'the main film is not in the timeline');
   assert.equal(linkIntoPart('timelines/竖版 9-16/', within), null);
   assert.equal(linkIntoPart('https://openfilm.dev/a', within), 'https://openfilm.dev/a');
+  assert.equal(linkOutOfPart('.openfilm/board.json#n7', within), '.openfilm/board.json#n7', 'a board is the project\'s, in a timeline too');
+  assert.equal(linkIntoPart('.openfilm/board.json#n7', within), '.openfilm/board.json#n7');
+  for (const path of ['assets/a b.mp4', 'timelines/竖版 9-16/still.png', 'outputs/cut.mp4']) assert.equal(linkOutOfPart(fileAroundPart(path, within), within), path, 'a file named for the part, and back');
+  assert.deepEqual([fileAroundPart('assets/a.mp4', within), fileAroundPart('timelines/竖版 9-16/still.png', within), fileAroundPart('assets/a.mp4', '')], ['../../assets/a.mp4', 'still.png', 'assets/a.mp4']);
 
   const clip = { id: 'scene.html#c3', link: 'scene.html#c3', owner: 'edit', kind: 'clip', label: 'Intro', facts: 'clip `c3`', data: { id: 'c3' } };
   const out = referenceOutOfPart(clip, within);

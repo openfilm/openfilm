@@ -52,7 +52,7 @@ import { footageOf, type FollowReader } from './inspector-follow';
 import type { ClipKeys, ClipsKeys } from '../lib/clip-keys';
 import { makeLook, type Look, type LookRead, type LookSet } from '../lib/look';
 import type { MaskSession } from '../lib/stage-mask';
-import { pieceMotion, stretchOf, wholeMotion, wholeShot, wholeVolumeKeys, type WholeShot } from '../lib/whole-shot';
+import { pieceMotion, saidInPage, shotInHand, stretchOf, wholeMotion, wholeVolumeKeys, type WholeShot } from '../lib/whole-shot';
 import { volumeKeysWithin, type MaskShape, type VolumePoint } from '@openfilm/film/page';
 import type { FadeMs } from '../lib/clip-fade';
 import { AddProperty, offersProperties, PictureInput, PropertiesSection, type PropsHost } from './PropertiesSection';
@@ -376,7 +376,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   const clip = !layer && clips?.length === 1 ? clips[0]! : null;
   const many = !layer && clips && clips.length > 1 ? clips : null;
   /* a shot its transition cut in two is one clip here */
-  const shot = React.useMemo(() => (many ? wholeShot(many) : null), [many]);
+  const shot = React.useMemo(() => (many ? shotInHand(many, (b) => saidInPage(b.kind === 'mg' ? propsHostOf?.(b)?.overrides() : null)) : null), [many, propsHostOf]);
   const stageSize = stage ?? FILM_DEFAULT_STAGE;
 
   return (

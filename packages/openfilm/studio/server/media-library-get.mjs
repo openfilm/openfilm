@@ -52,6 +52,12 @@ export function meansRole(role, words) {
   const name = role.name.toLowerCase();
   return !said || said.includes(name) || name.includes(said) || Boolean(role.about?.toLowerCase().includes(said));
 }
+const FACT_WORDS = /** @type {Readonly<Record<string, string>>} */ ({
+  age: 'How old', tall: 'How tall', temper: 'What they are like', speech: 'How they speak', good: 'What it speaks of', tone: 'In what tone', weather: 'The weather', where: 'Where it is', owner: 'Whose it is', size: 'Its size', stuff: 'What it is made of',
+  point1: 'What it is sold for', point2: 'And', point3: 'And', text: 'What is written on it, to the letter', say: 'How its name is said', light: 'Its light', texture: 'Its texture', line: 'Its lines', comp: 'How it places things', avoid: 'What it never has', use: 'What it is for',
+});
+/** @param {Record<string, string> | undefined} facts */
+const factsOf = (facts) => Object.entries(facts ?? {}).map(([key, said]) => `${FACT_WORDS[key] ?? key}: ${JSON.stringify(said)}`);
 /** Taken into the project at `folder`, and how it is used there. @param {string} id @param {string} folder */
 async function takeRole(id, folder) {
   const { roleInto } = await import('./roles.mjs');
@@ -60,9 +66,13 @@ async function takeRole(id, folder) {
   const { role, pictures } = got;
   const { name } = role;
   return { code: 0, lines: [
-    `${name} (${IS[role.kind]}) is in the project: ${pictures.map((p) => p.path).join(', ')}`,
+    `${name} (${IS[role.kind]}) is in the project: ${pictures.map((p) => { const said = [p.look, p.shows].filter(Boolean).join(', '); return `${p.path}${said ? ` (${said})` : ''}`; }).join(', ')}`,
+    ...(role.looks && role.looks.length > 1 ? [`${name} comes in ${role.looks.length} looks: ${role.looks.map((look) => JSON.stringify(look.name)).join(', ')}. Use the one the shot is about, and only its pictures; when nothing says which, the first.`] : []),
     `Look at the pictures, then give them as references in every shot ${name} is in, the first one always, so ${name} is the same each time: \`openfilm media get image --ref <path>\`, \`openfilm media get video --input-reference <path>\`. A shot can also start from a picture made so (\`--first-frame\`).`,
     ...(role.about ? [`How ${name} looks, in the person's words: ${JSON.stringify(role.about)}`] : []),
+    ...(role.note ? [`And of ${name}: ${JSON.stringify(role.note)}`] : []),
+    ...(role.inks?.length ? [`The colors ${name} is made of: ${role.inks.join(' ')}`] : []),
+    ...factsOf(role.facts),
     ...(role.kind === 'person' && role.real ? ['These are photos of someone real, who agreed to it: keep the face true to them.'] : []),
     ...(role.voice ? [`${name} speaks with the voice ${JSON.stringify(role.voice.name)}: \`openfilm media get tts ${voiceFlags(role.voice)}\`.`] : role.kind === 'person' ? [`No voice is chosen for ${name}: choose one that fits and keep to it, and say which.`] : []),
   ] };

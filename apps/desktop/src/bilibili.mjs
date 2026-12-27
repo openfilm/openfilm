@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { adapters } from './social-adapters.mjs';
 import { createSocialBatches } from './social-batch.mjs';
 import { confirmBatch } from './batch-confirm.mjs';
+import { connectCreator } from './creator-account.mjs';
 import { createCreatorBrowser } from './creator-browser.mjs';
 import * as bilibili from './bilibili-page.mjs';
 import * as douyin from './douyin-page.mjs';
@@ -83,8 +84,12 @@ async function recordOutcome(store, args, result, source) {
 
 async function lookupAccount(store, owner, accountId, platform) {
   if (accountId === platform) return { platform, id: accountId, label: '' };
-  const { accounts } = await store.read(owner, 'accounts');
-  return accounts.find(account => account.platform === platform && account.id === accountId);
+  const { accounts } = await store.read(owner, 'accounts').catch(error => {
+    if (error.code === 'ENOENT') return { accounts: [] };
+    throw error;
+  });
+  const matches = accounts.filter(a => a.id === accountId);
+  return matches.length === 1 && matches[0].platform === platform ? matches[0] : null;
 }
 
 // A work card can have a title and publication time but no permalink.
@@ -193,7 +198,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       task.revoke = () => stop(entry);
       grant.signal.addEventListener('abort', task.revoke, { once: true });
     }
-    const account = lookup ? await lookupAccount(store, owner, accountId, platform) : target.account;
+    // A saved draft is historical, not authority to reopen a removed account.
+    // Batches independently pin the directory row throughout their approval.
+    const usesDirectory = lookup || (!batch && accountId !== platform);
+    const account = usesDirectory ? await lookupAccount(store, owner, accountId, platform) : target.account;
     const picker = task.picker;
     if (picker && (entry.picker !== picker || !account || (cardKey && picker.label !== account.label))) {
       picker.clear();
@@ -314,8 +322,9 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
         const bytes = site.prepareCover ? site.prepareCover(cover.bytes, nativeImage) : cover.bytes;
         writeFileSync(coverPath, bytes, { mode: 0o600, flag: 'wx' });
       }
-      const stillApproved = async part => (!task.grant || await task.grant.valid()) &&
-        await matches(media, source) && active() && !event.sender.isDestroyed() && fromPage(event) &&
+      const stillApproved = async part => await matches(media, source) &&
+        (task.grant ? await task.grant.valid() : !usesDirectory || await sameAccount()) &&
+        active() && !event.sender.isDestroyed() && fromPage(event) &&
         (ready() || (part === 'cover' && !page.isDestroyed() && canOperate(page.getURL(), 'compose')));
       let result = await (fill ?? site.fillPost)({
         page, signal, videoPath: source.path, coverPath, progress, awaitVerification,
@@ -373,14 +382,15 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
           if (!ready()) return prompt();
           progress('checking');
           if (reporting) {
-            const valid = lookup ? await sameAccount() : (await store.read(owner, draftId)).revision === revision;
+            const valid = (lookup || (await store.read(owner, draftId)).revision === revision) &&
+              (!usesDirectory || await sameAccount());
             if (!valid) { progress(picker ? 'refreshList' : 'changed'); return task.resolve(changed); }
             if (!active()) return;
             if (current !== version || !ready()) return prompt();
             const result = listing ? await (list ?? site.listPosts)({ page, signal }) :
               await (read ?? site.readPost)({ page, signal, ...(cardKey ? { cardKey } : { [idKey]: postId }) });
             if (!active()) return;
-            if (lookup && !await sameAccount()) {
+            if (usesDirectory && !await sameAccount()) {
               progress(picker ? 'refreshList' : 'changed');
               return task.resolve(changed);
             }
@@ -490,6 +500,13 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       return { status: 'closed' };
     }
     if (accountId !== platform && !uuid(accountId)) return unavailable;
+    if (op === 'connect' && args.update !== undefined && (args.update !== true || accountId === platform)) return unavailable;
+    // Connecting creates a partition before the account exists. Focusing or
+    // cancelling it, and clearing an orphan, must work without a directory row.
+    if (op === 'login' && accountId !== platform) {
+      if (!await lookupAccount(store, owner, accountId, platform)) return changed;
+      if (event.sender.isDestroyed() || !fromPage(event)) return cancelled;
+    }
     // The picker and its subsequent lookup share one page, including the user's scroll
     // position. They share the account's partition with the uploader but never its document.
     const primaryKey = JSON.stringify([owner, platform, accountId]);
@@ -511,12 +528,13 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       win?.focus();
       return { status: win ? 'opened' : 'closed' };
     }
-    if (!['login', 'clear', 'prepare', 'report', 'lookup', 'list', 'review'].includes(op)) return unavailable;
+    if (!['login', 'connect', 'clear', 'prepare', 'report', 'lookup', 'list', 'review'].includes(op)) return unavailable;
     if (op === 'review') {
       if (!uuid(args.draftId)) return unavailable;
       const current = await store.read(owner, args.draftId);
       if (accountTarget(current, accountId, platform)?.status !== 'checking') return changed;
-      if (existing !== sessions.get(key) || existing?.clearing) return cancelled;
+      if (accountId !== platform && !await lookupAccount(store, owner, accountId, platform)) return changed;
+      if (existing !== sessions.get(key) || existing?.clearing || event.sender.isDestroyed() || !fromPage(event)) return cancelled;
       if (existing?.browser.isOpen()) {
         const win = existing.browser.window();
         if (win?.isMinimized()) win.restore();
@@ -526,7 +544,9 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
         return { status: 'busy' };
       }
     }
-    if ((op === 'lookup' || op === 'list') && !uuid(requestId)) return unavailable;
+    if ((op === 'lookup' || op === 'list' || op === 'connect') && !uuid(requestId)) return unavailable;
+    // Never replace a previously opened editor with an account setup page.
+    if (op === 'connect' && (primary?.browser.isOpen() || manager?.browser.isOpen())) return { status: 'busy' };
     if (cardKey && (manager?.picker?.sender !== event.sender || !manager.picker.choices?.has(cardKey))) return changed;
     if (op === 'lookup' && !cardKey && !site.validId(args[site.idKey])) return unavailable;
     if (primary?.clearing || sessions.get(primaryKey)?.task || sessions.get(managerKey)?.task) return { status: 'busy' };
@@ -566,9 +586,25 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const abort = () => stop(entry);
     event.sender.once('destroyed', abort);
     event.sender.once('did-navigate', abort);
-    try { return await operate(event, args, entry, task); }
-    catch {
+    try {
+      if (op === 'connect') {
+        const live = () => entry.task === task && !task.controller.signal.aborted && !event.sender.isDestroyed() && fromPage(event);
+        task.controller.signal.addEventListener('abort', () => entry.browser.close(), { once: true });
+        const update = args.update === true;
+        const canUpdate = async () => {
+          const row = await lookupAccount(store, owner, accountId, platform);
+          return row && !row.profile?.subject;
+        };
+        if (update && !await canUpdate()) return changed;
+        if (!live()) return cancelled;
+        const result = await connectCreator({ site, browser: entry.browser, task, language: language(), live, update });
+        if (update && result.status === 'connected' && !await canUpdate()) return changed;
+        return live() ? result : cancelled;
+      }
+      return await operate(event, args, entry, task);
+    } catch {
       if (task.controller.signal.aborted) return cancelled;
+      if (op === 'connect') return unavailable;
       const words = wordsFor(language(), platform);
       entry.browser.toolbar({ text: op === 'prepare' ? words.unavailable : words.reportUnavailable });
       return unavailable;
@@ -583,6 +619,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       event.sender.removeListener('destroyed', abort);
       event.sender.removeListener('did-navigate', abort);
       if (entry.task === task) delete entry.task;
+      if (op === 'connect') entry.browser.close();
       // Never leave an unreachable login, error, or blank window behind.
       if (task.grant && !wasOpen && !entry.post && entry.browser.isOpen() &&
           !entry.browser.window()?.isVisible?.()) entry.browser.close();

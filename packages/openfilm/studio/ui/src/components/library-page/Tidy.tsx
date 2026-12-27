@@ -8,8 +8,7 @@ import * as React from 'react';
 import { Check, File as FileIcon, Film, Folder, Image as ImageIcon, Maximize2, Music } from 'lucide-react';
 import { api, type StorageUsage } from '@/api';
 import { useLanguage, useT } from '@/i18n';
-import { useBinned } from '@/lib/library-binned';
-import { BIN, LOOSE, TIDY } from '@/lib/library-kinds';
+import { TIDY } from '@/lib/library-kinds';
 import { conditionWord } from '@/lib/library-search';
 import { alikeKey, howMuch, lostKey, mayGo, poorKey, type Alike, type Lost, type Poor } from '@/lib/library-tidy';
 import { say, sayError } from '@/lib/library-undo';
@@ -52,7 +51,7 @@ export function TidyPage() {
   const left = Math.max(tidy.left, sorting.left);
   return (
     <Frame at={`files:${TIDY}`} title={t('libraryPage.tidy')} order={NONE} say={left ? fillIn(t('libraryPage.tidyLooking'), { n: left.toLocaleString() }) : undefined}
-      back={{ label: t(from === LOOSE ? 'libraryKinds.loose' : 'libraryKinds.files'), onBack: () => desk.go({ kind: 'files', at: from }) }}>
+      back={{ label: t('libraryKinds.files'), onBack: () => desk.go({ kind: 'files', at: from }) }}>
       {away ? <Away at={away} /> : !ready || !tidy.ready || !sorting.ready ? null : (
         <div className={css.chores} data-library-chores="">
           {tidy.lost.length ? <Missing lost={tidy.lost} /> : null}
@@ -215,9 +214,7 @@ function Spoiled({ poor, byPath }: { poor: readonly Poor[]; byPath: Files }) {
 function Room({ byPath }: { byPath: Files }) {
   const t = useT();
   const lang = useLanguage();
-  const desk = useDesk();
   const { links } = useLibraryWall();
-  const { items: gone } = useBinned();
   const [usage, setUsage] = React.useState<StorageUsage | null>(null);
   const [busy, setBusy] = React.useState(false);
   React.useEffect(() => { let live = true; void api.storage().then((next) => { if (live) setUsage(next); }, () => {}); return () => { live = false; }; }, []);
@@ -231,7 +228,6 @@ function Room({ byPath }: { byPath: Files }) {
   const lines = [
     { id: 'used', name: t('libraryPage.spaceUsed'), size: used, action: null },
     { id: 'unused', name: t('libraryPage.spaceNew'), size: unused, action: <Quiet onClick={() => searchIn('files', conditionWord('unused', lang))}>{t('libraryPage.seeWhich')}</Quiet> },
-    { id: 'bin', name: t('recycleBin.title'), size: gone.reduce((sum, one) => sum + one.size, 0), action: <Quiet onClick={() => desk.go({ kind: 'files', at: BIN })}>{t('libraryPage.look')}</Quiet> },
     /* only once it is known, and worth a press */
     ...(cache > 50e6 ? [{ id: 'cache', name: t('libraryPage.spaceCache'), size: cache, action: <Quiet disabled={busy} onClick={() => void clear()}>{t(busy ? 'libraryPage.clearing' : 'libraryPage.clearCache')}</Quiet> }] : []),
   ].filter((line) => line.size > 0);

@@ -1,17 +1,16 @@
 /**
- * The desktop sidebar, the same in the app's two modes, which are switched at its top (AppModeSwitch). Its places: New, where a film is begun (components/chat-home), the projects, the
- * Community and the Library, each shown right of it in place of the chat and the editor (shell/top-bar). The search is
- * ⌘K's alone (River, 2026-12-16, "cut the search button, keep the shortcut"). The Library unfolds under
- * its row into its kinds of things (LibraryNavigation; River, 2026-12-22: "click it, and it opens under it"), all of it, and
+ * The desktop sidebar. Create, Projects and the Library open to its right (shell/top-bar). The search is
+ * ⌘K's alone (River, 2026-12-16, "cut the search button, keep the shortcut"). Assets unfolds under
+ * its row into Files, Subjects and Materials (LibraryNavigation), and
  * moves what is below down: under the places, which stay, the sidebar scrolls as one.
- * Below them are the rest: pinned conversations, then the person's projects and their
- * other conversations; a share on its way (PublishingNotice),
+ * Below them are projects, a share on its way (PublishingNotice),
  * a remix's download minimized (RemixingNotice), a disk short
  * of room (StorageNotice) and the app's update
  * above the account at its foot.
  *
- * Projects' heading folds them, and has no button of its own: a project is begun and all of them are seen from the
- * places above (River, 2026-12-24). It is always in sight, at the foot while the Library's list is long. Under it, a folder is
+ * The Chats heading folds the list. Its plus button opens the project creation choices.
+ * Chat shows one cover per project and resumes its conversation. History lives inside the project.
+ * Studio also shows pinned conversations and a tree under each project. A folder is
  * open when selected or showing its conversations.
  * A click on it folds or unfolds its conversations, listed under it in line with its
  * name, a gap between one project and the next, and pointed at, More (rename, show its folder, take it off this list: the
@@ -26,25 +25,27 @@
  * conversation is listed once something is written in it. A project with no conversations under it opens directly.
  */
 import * as React from 'react';
-import { Archive, ChevronDown, FolderClosed, FolderOpen, Folders, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
+import { Archive, ChevronDown, FolderClosed, FolderOpen, Folders, SquarePen, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
+import { useAppMode } from '@/lib/app-mode';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
-import { onProjectRenamed } from '@/lib/projects-page';
+import { onProjectCoverChange, onProjectRenamed, opensOnClick, posterUrl } from '@/lib/projects-page';
 import { warmCommunityMedia } from '@/lib/project-sources';
 import { renameProjectError } from '@/lib/rename-error';
-import { inOrder, moveInList, recentSession, sidebarProjects, useCollapsedSidebarSections, useOpenProjects, useSharedScroll, useSidebarOrder } from '@/lib/sidebar-state';
+import { inOrder, keepChats, keptChats, moveInList, recentSession, sidebarProjects, useCollapsedSidebarSections, useOpenProjects, useSharedScroll, useSidebarOrder } from '@/lib/sidebar-state';
 import { AppModeSwitch } from './AppModeSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
-import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { LibraryHub, LibraryList } from './LibraryNavigation';
 import { useHostTabs } from './ProjectCard';
+import { ProjectPoster } from './ProjectPoster';
 import { PublishingNotice } from './PublishingNotice';
 import { StartList } from './first/StartList';
 import { RemixingNotice } from './RemixingNotice';
 import { StorageNotice } from './StorageNotice';
+import { Tooltip } from './Tooltip';
 import { Unfold } from './Unfold';
 import { UpdateNotice } from './UpdateNotice';
 import styles from './DesktopNavigation.module.css';
@@ -53,7 +54,7 @@ type OpenChat = (project: string, session: string) => void;
 /** A page the sidebar shows right of it, in place of the chat and the editor. */
 /** `profile`: the person's own Community profile (from the account menu); `studio`: their creator studio (its dashboard,
     works, comments, followers); none of the sidebar's places lit for either */
-/** `chats`: a project's archived conversations (ArchivedChats), from its More; `home`: New, where a film is begun (ChatHome) */
+/** `chats`: a project's archived conversations (ArchivedChats), from its More; `home`: start a film or return to a project (ChatHome) */
 export type SidePage = 'home' | 'projects' | 'community' | 'library' | 'store' | 'profile' | 'studio' | 'chats';
 /* `owner`: the line it is of (kept lit, its … pressed, while it is open) */
 type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
@@ -91,6 +92,23 @@ function SectionDisclosure({ label, expanded, controls, onToggle }: {
     <span>{label}</span><ChevronDown size={13} aria-hidden />
   </button>;
 }
+
+/* Keep the decoded cover in its slot across mode switches. A Studio-only sidebar never requests posters. */
+const ProjectIcon = React.memo(function ProjectIcon({ id, poster, chat, open }: {
+  id: string; poster?: string; chat: boolean; open: boolean;
+}) {
+  const [cover, setCover] = React.useState(() => chat ? { id, poster } : null);
+  if (chat && (cover?.id !== id || cover.poster !== poster)) setCover({ id, poster });
+  const FolderIcon = open ? FolderOpen : FolderClosed;
+  return <span className={styles.projectIcon} data-chat={chat || undefined} aria-hidden>
+    <span className={styles.cover} data-project-cover={chat ? id : undefined}>
+      {cover && <ProjectPoster project={cover} plain paused={!chat} />}
+    </span>
+    <span className={styles.folder}>
+      <FolderIcon size={16} strokeWidth={1.6} data-navigation-disclosure={chat ? undefined : id} />
+    </span>
+  </span>;
+});
 
 /** A name edited where it is shown: Enter keeps it, Esc or leaving it empty does not. */
 function InlineName({ value, label, onDone, onCancel }: { value: string; label: string; onDone: (name: string) => void; onCancel: () => void }) {
@@ -153,13 +171,17 @@ const emptyConversations = () => null;
 const noConversationSubscription = () => () => {};
 /* each project's conversations as this page last read them: the sidebar is the page in front's alone, drawn again as
    another of the project's timelines comes to the front, and starts from them (then reads them again), never with
-   every other project's conversations gone for a moment */
-const readLists = new Map<string, HostConversationList | null>();
+   every other project's conversations gone for a moment. A page that has read none yet starts from another's
+   (lib/sidebar-state) */
+let readLists: Map<string, HostConversationList | null> | null = null;
+const lastRead = () => (readLists ??= new Map(Object.entries(keptChats())));
 
-function useConversationLists(projectKeys: string, shownAgain: number) {
-  const bridge = projectKeys ? studioHost?.conversations : undefined;
-  const current = React.useSyncExternalStore(bridge?.subscribe ?? noConversationSubscription, bridge?.get ?? emptyConversations);
-  const [lists, setLists] = React.useState(() => new Map(readLists));
+function useConversationLists(projectKeys: string, shownAgain: number, enabled: boolean) {
+  const bridge = studioHost?.conversations;
+  const live = enabled ? bridge : undefined;
+  const current = React.useSyncExternalStore(live?.subscribe ?? noConversationSubscription, live?.get ?? emptyConversations);
+  const currentId = current?.projectId;
+  const [lists, setLists] = React.useState(() => new Map(lastRead()));
   const requests = React.useRef(new Map<string, symbol>());
   const read = React.useCallback((ids: string[]) => {
     if (!bridge || !ids.length) return;
@@ -168,10 +190,15 @@ function useConversationLists(projectKeys: string, shownAgain: number) {
     const apply = (results: Record<string, HostConversationList>) => {
       const fresh = ids.filter(id => requests.current.get(id) === request);
       if (!fresh.length) return;
-      for (const id of fresh) readLists.set(id, Object.hasOwn(results, id) ? results[id] : null);
+      for (const id of fresh) {
+        const list = Object.hasOwn(results, id) ? results[id] : null;
+        lastRead().set(id, list);
+        if (!list) requests.current.delete(id);
+      }
+      keepChats(Object.fromEntries(fresh.map(id => [id, lastRead().get(id) ?? null])));
       setLists(previous => {
         const next = new Map(previous);
-        for (const id of fresh) next.set(id, readLists.get(id) ?? null);
+        for (const id of fresh) next.set(id, lastRead().get(id) ?? null);
         return next;
       });
     };
@@ -182,14 +209,26 @@ function useConversationLists(projectKeys: string, shownAgain: number) {
     void pending.then(apply, () => apply({}));
   }, [bridge]);
 
+  /* this page's own project too: another page starts from what is kept */
+  React.useEffect(() => { if (current) keepChats({ [current.projectId]: current }); }, [current]);
+
+  /* A request covers its project until it changes, even across a trip through Chat. In Chat only
+     invalidate it. Returning from another tab or changing the project list still checks everything. */
+  React.useEffect(() => {
+    const known = requests.current;
+    return () => known.clear();
+  }, [projectKeys, shownAgain]);
   React.useEffect(() => {
     const ids = projectKeys ? projectKeys.split('\n') : [];
-    const known = new Set(ids);
-    const pending = requests.current;
-    const stop = bridge?.onChanged?.(id => { if (known.has(id)) read([id]); });
-    read(ids);
-    return () => { stop?.(); pending.clear(); };
-  }, [bridge, projectKeys, read, shownAgain]);
+    const known = requests.current;
+    if (currentId) known.delete(currentId);
+    if (enabled) read(ids.filter(id => id !== currentId && (!bridge?.onChanged || !known.has(id))));
+    return bridge?.onChanged?.(id => {
+      if (id === currentId || !ids.includes(id)) return;
+      if (enabled) read([id]);
+      else known.delete(id);
+    });
+  }, [bridge, currentId, enabled, projectKeys, read, shownAgain]);
 
   return {
     list: (id: string) => current?.projectId === id ? current : lists.get(id),
@@ -197,12 +236,10 @@ function useConversationLists(projectKeys: string, shownAgain: number) {
   };
 }
 
-function ConversationRow({ projectId, session, active, draft = false, onOpen, onMenu, menuOwner, onChange, dropKey, dropEdge, dragged, onDragStart, onDragEnd }: {
+function ConversationRow({ projectId, session, active, onOpen, onMenu, menuOwner, onChange, dropKey, dropEdge, dragged, onDragStart, onDragEnd }: {
   projectId: string;
   session: Session;
   active: boolean;
-  /** nothing is sent in it yet: neither changed nor moved */
-  draft?: boolean;
   onOpen: OpenChat;
   onMenu: (menu: Menu) => void;
   menuOwner?: string;
@@ -219,7 +256,7 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   const [renaming, setRenaming] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const more = React.useRef<HTMLButtonElement>(null);
-  const canEdit = !draft && Boolean(studioHost?.conversations?.edit);
+  const canEdit = Boolean(studioHost?.conversations?.edit);
   const change = (edit: HostConversationEdit) => void onChange(projectId, session.id, edit);
   const title = session.title || t('desktopNavigation.newChat');
   const items: ContextMenuEntry[] = [
@@ -233,7 +270,7 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   ];
   const owner = `session:${projectId}:${session.id}`;
   const light = session.state ?? (session.unread ? 'done' : null);
-  const draggable = !draft && !renaming && Boolean(onDragStart);
+  const draggable = !renaming && Boolean(onDragStart);
   return <div className={styles.sessionRow} data-renaming={renaming || undefined}
     data-drop-key={dropKey} data-drop-edge={dropEdge} data-dragging={dragged || undefined}
     data-menu-open={menuOwner === owner || undefined} aria-current={active ? 'page' : undefined}
@@ -242,11 +279,9 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
       ? <InlineName value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(false)}
           onDone={name => { setRenaming(false); change({ title: name }); }} />
       : <button type="button" className={styles.session} data-navigation-session={session.id} data-unread={session.unread || undefined}
-          data-has-draft={session.hasDraft || undefined}
           aria-current={active ? 'page' : undefined} onClick={() => onOpen(projectId, session.id)}
           draggable={draggable} onDragStart={draggable ? onDragStart : undefined} onDragEnd={draggable ? onDragEnd : undefined}>
           <span>{title}</span>
-          {session.hasDraft && <span className={styles.draftBadge}>{t('desktopNavigation.draft')}</span>}
         </button>}
     {light && !renaming && <span className={styles.light} data-light={light} role="img"
       aria-label={t(light === 'running' ? 'desktopNavigation.stateRunning' : light === 'waiting' ? 'desktopNavigation.stateWaiting' : 'desktopNavigation.stateDone')} />}
@@ -263,12 +298,13 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   </div>;
 }
 
-export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatShown = false, onArchived, onRename, footer }: {
+export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProject, newChatShown = false, onArchived, onRename, footer }: {
   projectId: string;
   onDismiss(): void;
   page: SidePage | null;
   /** show a page (null: back to the project) */
   onPage(page: SidePage | null): void;
+  onNewProject(): void;
   /** a new conversation fills the window (lib/side-page `useChatStart`): none of those listed is the one shown */
   newChatShown?: boolean;
   /** show a project's archived conversations (its More's Archived) */
@@ -278,6 +314,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
   footer: React.ReactNode;
 }) {
   const t = useT();
+  const projectsOnly = useAppMode().mode === 'chat';
   const { tabs, self, offSidebar = [] } = useHostTabs();
   const panel = React.useRef<HTMLElement>(null);
   const [projects, setProjects] = React.useState<Project[]>(keptProjects);
@@ -315,7 +352,11 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
   const [order, setOrder] = useSidebarOrder();
   /* the projects open in the tree, the same in every tab: coming to a project opens it and folds none of the others
      (lib/sidebar-state) */
-  const [expanded, setOpen] = useOpenProjects(projectId);
+  const [expanded, setOpen] = useOpenProjects(projectsOnly ? '' : projectId);
+  // Disclosure belongs to this page. A newly opened project starts with room for its own tree.
+  const [assetsOpen, setAssetsOpen] = React.useState(page === 'library');
+  React.useLayoutEffect(() => setAssetsOpen(page === 'library'), [page, projectId]);
+  const assetsId = React.useId();
   const [collapsedSections, setSectionCollapsed] = useCollapsedSidebarSections();
   const pinnedOpen = !collapsedSections.includes('pinned');
   const projectsOpen = !collapsedSections.includes('projects');
@@ -328,12 +369,20 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
      every page's list is the same, so going from one to another never changes it */
   const tabProjects = tabs.map(tab => tab.projectId).join('\n');
   /* Removing a project in Projects takes it off both lists. The sidebar can also hide a project on its own. */
-  const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.missing)), []);
   React.useEffect(() => {
-    let live = true;
-    void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [load, tabProjects, shownAgain]);
+    let request = 0;
+    const load = () => {
+      const turn = ++request;
+      void api.projects().then(rows => {
+        if (turn !== request) return;
+        setFailed(false);
+        setProjects(rows.filter(project => !project.missing));
+      }, () => { if (turn === request) setFailed(true); });
+    };
+    load();
+    const stop = onProjectCoverChange(load);
+    return () => { request++; stop(); };
+  }, [tabProjects, shownAgain]);
   /* projects deleted or taken off the list, in this page or another (main.mjs closeGoneTabs): off the tree at once, the
      home's too before it is shown in place of the project deleted */
   React.useEffect(() => studioHost?.tabs?.onGone?.(ids => {
@@ -377,6 +426,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
   /* With no conversation named, the one last at work in there. Passing null explicitly starts a new one. */
   const openChat = async (project: string, session?: string | null) => {
     const asked = { project, session };
+    const openFailed = projectsOnly ? 'projects.loadFailed' : 'desktopNavigation.openChatFailed';
     setOpening(asked);
     try {
       const bridge = studioHost?.conversations;
@@ -384,11 +434,14 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
       const target = session === undefined
         ? recentSession(await bridge.list(project), tabOf.has(project) || project === projectId)
         : session;
+      /* its page comes with this conversation lit, not the one it was left at */
+      const list = keptChats()[project];
+      if (list) keepChats({ [project]: { ...list, current: target } });
       const opened = await bridge.open(project, target);
-      if (opened === false) setError(t('desktopNavigation.openChatFailed'));
+      if (opened === false) setError(t(openFailed));
       else leave();
     } catch {
-      setError(t('desktopNavigation.openChatFailed'));
+      setError(t(openFailed));
     } finally {
       setOpening(now => (now === asked ? null : now));
     }
@@ -406,16 +459,17 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
      the host supplies its creation time. Opening an existing project only changes its selection. */
   const tabOf = new Map(tabs.map(tab => [tab.projectId, tab]));
   const listedIds = new Set(visibleProjects.map(project => project.id));
-  const baseRows: { id: string; name: string; path?: string; tab?: HostTab; createdAt?: number }[] = [
+  const baseRows: { id: string; name: string; path?: string; tab?: HostTab; createdAt?: number; poster?: string }[] = [
     ...[...tabOf.values()].filter(tab => !listedIds.has(tab.projectId))
       .map(tab => ({ id: tab.projectId, name: tab.title || t('project.untitled'), tab, createdAt: Number.MAX_SAFE_INTEGER })),
     ...visibleProjects.map(project => ({ id: project.id, name: project.name || t('project.untitled'), path: project.path,
-      tab: tabOf.get(project.id), createdAt: project.createdAt })),
+      tab: tabOf.get(project.id), createdAt: project.createdAt, poster: posterUrl(project) })),
   ];
   const rows = sidebarProjects(baseRows, order.projects);
-  const chats = useConversationLists(rows.map(row => row.id).sort().join('\n'), shownAgain);
+  /* Chat only needs the conversation of the project being opened. */
+  const chats = useConversationLists(rows.map(row => row.id).sort().join('\n'), shownAgain, !projectsOnly);
   /* a project's conversations under its heading: neither archived nor pinned, in the order dragged */
-  const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned && !session.draftOnly),
+  const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned),
     session => session.id, order.chats?.[id]);
   const change: SessionChange = async (id, sessionId, edit) => {
     try {
@@ -429,7 +483,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
       chats.refresh(id);
     }
   };
-  const pinned = inOrder(rows.flatMap(({ id }) => (chats.list(id)?.sessions ?? [])
+  const pinned = projectsOnly ? [] : inOrder(rows.flatMap(({ id }) => (chats.list(id)?.sessions ?? [])
     .filter(session => session.pinned && !session.archived).map(session => ({ id, session })))
     .sort((a, b) => (b.session.updatedAt ?? '').localeCompare(a.session.updatedAt ?? '')),
   ({ id, session }) => pinKey(id, session.id), order.pinned);
@@ -508,17 +562,17 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
       if (from.pinned) void change(from.projectId, from.sessionId, { pinned: false }).then(ok => { if (ok) setOpen(from.projectId, true); });
     }
   };
-  /* `zone` and `key`: the list it is in and its place there (none: a draft, never dragged nor dropped on) */
-  const conversationRow = (id: string, session: Session, zone: string, key?: string) => {
+  /* `zone` and `key`: the list it is in and its place there */
+  const conversationRow = (id: string, session: Session, zone: string, key: string) => {
     const dragged = drag?.kind === 'chat' && drag.projectId === id && drag.sessionId === session.id;
-    return <ConversationRow key={`${id}:${session.id}`} projectId={id} session={session} draft={key === undefined}
+    return <ConversationRow key={`${id}:${session.id}`} projectId={id} session={session}
       active={opening ? opening.project === id && opening.session === session.id : id === projectId && !page && !newChatShown && session.id === chats.list(id)?.current}
       onOpen={openChat} onMenu={setMenu} menuOwner={menu?.owner} onChange={change}
-      dropKey={key} dragged={dragged} dropEdge={key !== undefined && !dragged && drop?.zone === zone && drop.key === key ? drop.edge : undefined}
+      dropKey={key} dragged={dragged} dropEdge={!dragged && drop?.zone === zone && drop.key === key ? drop.edge : undefined}
       onDragStart={event => startDrag(event, { kind: 'chat', projectId: id, sessionId: session.id, pinned: Boolean(session.pinned) })}
       onDragEnd={endDrag} />;
   };
-  const showPinned = pinned.length > 0 || (drag?.kind === 'chat' && !drag.pinned);
+  const showPinned = !projectsOnly && (pinned.length > 0 || (drag?.kind === 'chat' && !drag.pinned));
 
   const locations = new Map<string, string[][]>();
   for (const row of rows) {
@@ -527,50 +581,57 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
     if (group) group.push(parts);
     else locations.set(row.name, [parts]);
   }
-  const place = (id: SidePage, icon: React.ReactNode, label: string) => (
-    <button type="button" className={styles.place} data-navigation-page={id} aria-current={page === id ? 'page' : undefined}
-      /* a place shows itself: clicked again it stays (the Community from its first page), never back to where one was */
-      onClick={() => onPage(id)}
-      /* the Community's films' pictures come from its CDN: the connection opened as the pointer comes to it */
-      onPointerEnter={id === 'community' ? warmCommunityMedia : undefined}>{icon}{label}
+  const place = (id: 'home' | 'projects', icon: React.ReactNode, label: string) => (
+    <button type="button" className={styles.place} data-navigation-page={id}
+      aria-current={page === id || (page === 'community' && id === 'home') ? 'page' : undefined}
+      onClick={() => onPage(id)} onPointerEnter={id === 'home' ? warmCommunityMedia : undefined}>{icon}{label}
     </button>
   );
   return <section ref={panel} className={styles.panel} data-project-navigator aria-label={t('launcher.projects')}>
     <AppModeSwitch />
     <nav className={styles.places} aria-label={t('desktopNavigation.pages')}>
-      {place('home', <Plus size={16} aria-hidden />, t('desktopNavigation.begin'))}
+      {place('home', <SquarePen size={16} aria-hidden />, t('desktopNavigation.create'))}
       {place('projects', <Folders size={16} aria-hidden />, t('projects.sideProjects'))}
-      {place('community', <Community size={16} aria-hidden />, t('assetDrawer.pluginsWindow'))}
-      <LibraryHub shown={page === 'library'} lit={page === 'store'} onShow={() => onPage('library')} />
+      <LibraryHub shown={page === 'library'} lit={page === 'store'} listId={assetsId} open={assetsOpen} setOpen={setAssetsOpen} onShow={() => onPage('library')} />
     </nav>
     <div ref={tree} className={styles.tree} data-navigation-column
       /* over no place a drag can land (or out of the tree): no line */
       onDragOver={event => { if (!event.isDefaultPrevented()) aim(null); }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) aim(null); }}>
-      <LibraryList shown={page === 'library'} onShow={() => onPage('library')} column={tree} />
-      {showPinned && <section className={styles.pinnedSection} data-navigation-pinned aria-labelledby={pinnedHeadingId}
-        onDragOver={event => dragOver(event, pinnedTarget(event))} onDrop={event => land(event, pinnedTarget(event))}>
-        <div className={styles.heading} data-drop-over={(drop?.zone === 'pinned' && drop.key === null) || undefined}>
-          <h2 id={pinnedHeadingId}><SectionDisclosure label={t('desktopNavigation.pinned')} expanded={pinnedOpen} controls={pinnedListId}
-            onToggle={() => setSectionCollapsed('pinned', pinnedOpen)} /></h2>
-        </div>
-        <Unfold id={pinnedListId} open={pinnedOpen}>
-          {pinned.map(({ id, session }) => conversationRow(id, session, 'pinned', pinKey(id, session.id)))}
-        </Unfold>
-      </section>}
-      <div className={`${styles.heading} ${styles.projects}`} onDragOver={() => {
+      <LibraryList shown={page === 'library'} listId={assetsId} open={assetsOpen} onShow={() => onPage('library')} column={tree} />
+      <Unfold open={showPinned} rememberHeight>
+        {showPinned && <section className={styles.pinnedSection} data-navigation-pinned aria-labelledby={pinnedHeadingId}
+          onDragOver={event => dragOver(event, pinnedTarget(event))} onDrop={event => land(event, pinnedTarget(event))}>
+          <div className={styles.heading} data-drop-over={(drop?.zone === 'pinned' && drop.key === null) || undefined}>
+            <h2 id={pinnedHeadingId}><SectionDisclosure label={t('desktopNavigation.pinned')} expanded={pinnedOpen} controls={pinnedListId}
+              onToggle={() => setSectionCollapsed('pinned', pinnedOpen)} /></h2>
+          </div>
+          <Unfold id={pinnedListId} open={pinnedOpen}>
+            {pinned.map(({ id, session }) => conversationRow(id, session, 'pinned', pinKey(id, session.id)))}
+          </Unfold>
+        </section>}
+      </Unfold>
+      <div className={styles.projects} onDragOver={() => {
         /* a pinned conversation taken back to its project: the projects open to take it */
         if (!projectsOpen && dragging.current?.kind === 'chat' && dragging.current.pinned) setSectionCollapsed('projects', false);
       }}>
-        <h2><SectionDisclosure label={t('projects.sideProjects')} expanded={projectsOpen} controls={projectListId}
-          onToggle={() => {
-            if (projectsOpen && bringProjects()) return;
-            setSectionCollapsed('projects', projectsOpen);
-          }} /></h2>
+        <div className={styles.heading} data-projects-heading="">
+          <h2><SectionDisclosure label={t('desktopNavigation.chatsTitle')} expanded={projectsOpen} controls={projectListId}
+            onToggle={() => {
+              if (projectsOpen && bringProjects()) return;
+              setSectionCollapsed('projects', projectsOpen);
+            }} /></h2>
+          <span className={styles.rowActions}>
+            <Tooltip label={t('projects.newProject')}>
+              <button type="button" className={styles.rowAction} data-navigation-new-project="" aria-label={t('projects.newProject')}
+                aria-haspopup="dialog" onClick={onNewProject}><Plus size={16} aria-hidden /></button>
+            </Tooltip>
+          </span>
+        </div>
       </div>
       <Unfold id={projectListId} open={projectsOpen} onOpened={() => { bringProjects(); }} data-navigation-recent>
         {failed && <p className={styles.notice} role="status">{t('projects.loadFailed')}</p>}
-        {rows.map(({ id, name, path, tab }) => {
+        {rows.map(({ id, name, path, tab, poster }) => {
           const peers = locations.get(name)!;
           let location: string | undefined;
           if (peers.length > 1) {
@@ -579,14 +640,14 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
             const firstDifference = parts.findIndex((part, index) => peers.some(peer => peer[index] !== part));
             location = firstDifference < 0 ? fullPath : parts.slice(firstDifference).join('/');
           }
-          const list = chats.list(id);
+          const list = projectsOnly ? undefined : chats.list(id);
           const listed = list ? listedOf(id) : [];
-          /* a conversation with nothing sent in it yet, only something being written: listed, not among those put in order */
-          const drafts = list?.sessions.filter(session => session.draftOnly) ?? [];
-          const opensDirectly = list != null && listed.length + drafts.length === 0;
+          const opensDirectly = projectsOnly || (list != null && listed.length === 0);
           const isExpanded = !opensDirectly && expanded.has(id);
-          const selected = opensDirectly && (opening ? opening.project === id : id === projectId && !page && !newChatShown)
+          const currentProject = opening ? opening.project === id : id === projectId && !page && (projectsOnly || !newChatShown);
+          const selected = opensDirectly && currentProject
             && !list?.sessions.some(session => session.id === list.current && session.pinned && !session.archived);
+          const activity = projectsOnly && (tab?.asking ? 'waiting' : tab?.working ? 'running' : null);
           const openFromRow = (fresh = false) => {
             /* Leave the folder ready to show the first real turn, even if it used to be folded. */
             if (!expanded.has(id)) setOpen(id, true);
@@ -595,12 +656,13 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
           const childrenId = `${treeId}-${encodeURIComponent(id)}`;
           const zone = `chats:${id}`;
           const moving = drag?.kind === 'project' && drag.id === id;
-          const FolderIcon = selected || isExpanded ? FolderOpen : FolderClosed;
           const items: ContextMenuEntry[] = [
             { id: 'rename', icon: <Pencil aria-hidden />, label: t('desktopNavigation.rename'), shortcut: 'R', onSelect: () => setRenaming(id) },
             { id: 'reveal', icon: <FolderOpen aria-hidden />, label: t('exportTray.reveal'), shortcut: 'O', onSelect: () => { void api.revealProject(id).catch(() => {}); } },
-            { id: 'sep-chats', separator: true },
-            { id: 'archived', icon: <Archive aria-hidden />, label: t('desktopNavigation.archivedChats'), shortcut: 'A', onSelect: () => onArchived(id) },
+            ...(projectsOnly ? [] : [
+              { id: 'sep-chats', separator: true as const },
+              { id: 'archived', icon: <Archive aria-hidden />, label: t('desktopNavigation.archivedChats'), shortcut: 'A', onSelect: () => onArchived(id) },
+            ]),
             { id: 'sep-remove', separator: true },
             { id: 'remove', icon: <X aria-hidden />, label: t('desktopNavigation.removeProject'), onSelect: () => {
               if (tab?.id === self) onDismiss();
@@ -619,26 +681,30 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, newChatSh
                     onDone={next => { setRenaming(null); void rename(id, next); }} />
                 : <button type="button" className={styles.projectName} data-navigation-project={id}
                     aria-current={selected ? 'page' : undefined} aria-expanded={opensDirectly ? undefined : isExpanded} aria-controls={isExpanded ? childrenId : undefined}
-                    aria-label={location ? `${name} (${location})` : undefined} title={path || name} onClick={() => {
-                      if (newChatShown && id === projectId) { setOpen(id, true); leave(); }
+                    aria-label={location ? `${name} (${location})` : undefined} title={path || name} onClick={event => {
+                      if (projectsOnly) {
+                        if (id === projectId) leave();
+                        else if (opensOnClick(event)) void openChat(id);
+                      } else if (newChatShown && id === projectId) { setOpen(id, true); leave(); }
                       else if (opensDirectly) openFromRow();
                       else toggle(id);
                     }}
                     draggable onDragStart={event => startDrag(event, { kind: 'project', id })} onDragEnd={endDrag}>
-                    <FolderIcon size={16} strokeWidth={1.6} aria-hidden className={styles.folder} data-navigation-disclosure={id} />
+                    <ProjectIcon id={id} poster={poster} chat={projectsOnly} open={selected || isExpanded} />
                     <span className={styles.projectLabel}>{name}</span>
                   </button>}
+              {activity && renaming !== id && <span className={styles.light} data-light={activity} role="img"
+                aria-label={t(activity === 'waiting' ? 'desktopNavigation.stateWaiting' : 'desktopNavigation.stateRunning')} />}
               {renaming !== id && <span className={styles.rowActions}>
                 <button type="button" className={styles.rowAction} data-project-more={id} aria-haspopup="menu" aria-expanded={menu?.owner === `project:${id}`}
                   aria-label={t('desktopNavigation.more')} title={t('desktopNavigation.more')}
-                  onClick={event => setMenu(menuAt(event.currentTarget, items, `project:${id}`))}><MoreHorizontal size={14} aria-hidden /></button>
-                <button type="button" className={styles.rowAction} data-project-new-chat={id} aria-label={t('desktopNavigation.newChat')} title={t('desktopNavigation.newChat')}
-                  onClick={() => openFromRow(true)}><Plus size={15} aria-hidden /></button>
+                  onClick={event => setMenu(menuAt(event.currentTarget, items, `project:${id}`))}><MoreHorizontal size={16} aria-hidden /></button>
+                {!projectsOnly && <button type="button" className={styles.rowAction} data-project-new-chat={id} aria-label={t('desktopNavigation.newChat')} title={t('desktopNavigation.newChat')}
+                  onClick={() => openFromRow(true)}><Plus size={15} aria-hidden /></button>}
               </span>}
             </div>
-            <Unfold id={childrenId} open={isExpanded}>
+            <Unfold id={childrenId} open={isExpanded && list !== undefined} rememberHeight>
               {list === null && <p role="status" className={styles.notice}>{t('desktopNavigation.loadChatsFailed')}</p>}
-              {drafts.map(session => conversationRow(id, session, zone))}
               {listed.map(session => conversationRow(id, session, zone, session.id))}
             </Unfold>
           </div>;

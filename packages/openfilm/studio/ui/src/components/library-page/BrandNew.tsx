@@ -1,6 +1,6 @@
 /**
  * A brand begun: of the address of its web site, where its logo, colors and fonts are read; of a logo; or of a name
- * alone. The same few lines are the page while there is none yet, and a small window for another one.
+ * alone.
  */
 import * as React from 'react';
 import { Globe, LoaderCircle } from 'lucide-react';
@@ -72,18 +72,6 @@ function Begin({ onDone, onMark, focused, site: given = '' }: { onDone?: () => v
       </div>
       {picker.input}
     </form>
-  );
-}
-
-/** While there is none: what a brand is good for, and how it is begun. */
-export function FirstBrand() {
-  const t = useT();
-  return (
-    <div className={page.blank} data-library-blank="">
-      <b>{t('libraryPage.brandNone')}</b>
-      <p style={{ whiteSpace: 'pre-line' }}>{t('libraryPage.brandNoneNote')}</p>
-      <div style={{ width: '100%', marginTop: 16 }}><Begin onMark={(logo) => newBrandCell.set({ ...(logo ? { logo } : {}), named: true })} /></div>
-    </div>
   );
 }
 

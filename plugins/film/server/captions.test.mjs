@@ -247,6 +247,20 @@ test('the same source cut in two places says each part once', async () => {
   assert.deepEqual((await filmCaptions(root, noProbe)).cues.map((c) => [c.clip, c.startMs, c.text]), [['a', 0, 'One two three.'], ['b', 4100, 'Four five six.']]);
 });
 
+test('a cut inside a line parts no subtitle: its two sides, played one after the other, are one, no word lost', async () => {
+  const film = async (clips) => (await filmCaptions(project([{ clips }], { 'assets/vo.vtt': VTT }), noProbe)).cues.map((c) => [c.startMs, c.durMs, c.text, c.words?.map((w) => w.text).join('|')]);
+  const clip = (id, at, from, to) => ({ id, src: 'assets/vo.mp3', at, time: [from, to] });
+  const whole = await film([clip('a', 0, 0, 3)]);
+  /* parted 0.3 s into the line, too short to be shown alone: only to frame it anew */
+  assert.deepEqual(await film([clip('a', 0, 0, 0.29), clip('b', 0.29, 0.29, 3)]), whole);
+  assert.deepEqual(await film([clip('a', 0, 0, 0.31), clip('b', 0.31, 0.31, 0.62), clip('c', 0.62, 0.62, 3)]), whole);
+  /* a word taken out between them: the others stand side by side, each where it is heard */
+  const cues = await film([clip('a', 0, 0, 1.8), clip('b', 1.8, 2.1, 3)]);
+  assert.deepEqual(cues[1], [1500, 1200, 'Four six.', 'Four|six.']);
+  /* elsewhere on the film each side is its own, and a scrap is none */
+  assert.deepEqual((await film([clip('a', 0, 0, 0.29), clip('b', 3, 0.29, 1.4)])).map((c) => [c[0], c[2]]), [[3000, 'two three.']]);
+});
+
 test('a transcript names who speaks; the subtitles name them only when two do', async () => {
   const files = {
     'assets/a.vtt': vttOf(spokenLines(TEXT, WORDS, 3000), { speaker: 'Ann' }),

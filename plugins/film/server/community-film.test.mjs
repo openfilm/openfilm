@@ -1244,6 +1244,15 @@ test('an isolated publication collects only reachable assets and repairs portabl
   assert.ok(!seen.asked.files.some(f => f.path === 'assets/unused.mov'));
 });
 
+test('a file:// address written on a Mac is a path on Windows too, one with a disk or a computer as Windows reads it', async () => {
+  const { fileAddress } = await import('./publication.mjs');
+  assert.equal(fileAddress('file:///old/a%20still.png', true), '/old/a still.png');
+  assert.equal(fileAddress('file:///C:/old/still.png', true), 'C:\\old\\still.png');
+  assert.equal(fileAddress('file://nas/old/still.png', true), '\\\\nas\\old\\still.png');
+  assert.equal(fileAddress('file:///old/a%20still.png', false), '/old/a still.png');
+  assert.throws(() => fileAddress('file:///old%2Fstill.png', true));
+});
+
 test('publish preflight uses on-disk spellings for nested CSS, fonts, srcset and a moved image, never guesses duplicate takes', async (t) => {
   const { publicationPlan } = await import('./publication.mjs');
   const { root } = project(t, { more: {

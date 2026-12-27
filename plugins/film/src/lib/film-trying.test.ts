@@ -86,7 +86,7 @@ function bench(tracks: (Partial<Track> & { clips: Clip[] })[], vtt?: string, vie
       if (it.late) setTimeout(written, it.late); else written();
       return null;
     },
-    ...(view ? { view: { of: (where) => where.on === 'after', show: (thing) => { it.viewed = thing; }, part: () => it.part } } : {}),
+    ...(view ? { view: { show: (thing) => { it.viewed = thing; }, part: () => it.part } } : {}),
     went: (ids) => { it.went = ids; },
     changed: () => {},
     later: (fn, ms) => { const timer = { at: it.ms + ms, fn }; timers.push(timer); return () => { timers = timers.filter((t) => t !== timer); }; },
@@ -169,7 +169,7 @@ test('a filter leaves the film playing or standing as it is', async () => {
   assert.equal(b.it.playing, true, 'and so does letting go');
 });
 
-test('a transition is played over its joint again and again, a dip to white on a page lent for it', async () => {
+test('a transition is played over its joint once, a dip to white on a page lent for it', async () => {
   const b = three();
   b.it.head = 5000;
   await b.tried(FADE);
@@ -178,14 +178,15 @@ test('a transition is played over its joint again and again, a dip to white on a
   const clips = b.it.given!.tracks.flatMap((t) => t.clips);
   assert.equal(clips.some((c) => c.src === WHITE_SRC), false);
   assert.equal(clips.find((c) => c.src === '__tried/see/layer.html')?.style, 'background: #fff');
-  b.plays(1980);
-  assert.ok(b.it.head < 4000, 'round again');
-  assert.equal(b.it.playing, true);
+  b.plays(3000);
+  assert.deepEqual([b.it.playing, b.it.head], [false, 4000 - 250 - 700], 'once, and it stands before it');
+  b.pass(5000);
+  assert.equal(b.it.playing, false);
   await b.tried(null);
   assert.deepEqual([b.it.playing, b.it.head], [false, 5000], 'back where the film stood');
 });
 
-test('put elsewhere while a transition goes round, the film goes on from there', async () => {
+test('put elsewhere while a transition plays, the film goes on from there', async () => {
   const b = three();
   b.it.head = 5000;
   await b.tried(FADE);
@@ -197,12 +198,39 @@ test('put elsewhere while a transition goes round, the film goes on from there',
   assert.deepEqual([b.it.playing, b.it.head], [true, 10_400]);
 });
 
-test('the last joint of a film goes round before the film ends', async () => {
+test('the last joint of a film is over before the film ends', async () => {
   const b = bench([{ clips: [shot('a', 0, 4), shot('b', 4, 0.8)] }]);
   await b.tried(FADE);
   b.plays(3000);
-  assert.equal(b.it.playing, true);
-  assert.ok(b.it.head < 4800 - 60);
+  assert.deepEqual([b.it.playing, b.it.head], [false, 4000 - 250 - 700], 'the player did not stop at its end first');
+});
+
+test('what goes by itself goes once, and stands there', async () => {
+  const b = three();
+  b.it.head = 6000;
+  await b.tried(SNOW);
+  assert.ok(b.it.alone);
+  b.pass(3900);
+  assert.ok(b.it.alone);
+  b.pass(200);
+  assert.equal(b.it.alone, null);
+  assert.deepEqual([b.rows(b.it.given), b.it.head, b.it.playing], [['x@4+5', 'a@0+4 b@4+5 c@9+3'], 6000, false], 'still seen there');
+  /* looked at without it and with it again, it does not go anew */
+  b.trying.hold(true);
+  b.trying.hold(false);
+  assert.equal(b.it.alone, null);
+  await b.tried(RAIN);
+  assert.ok(b.it.alone, 'another one goes');
+  await b.tried(null);
+  b.pass(5000);
+  assert.deepEqual([b.it.given, b.it.alone, b.it.head], [null, null, 6000]);
+  /* where it has not come in yet, the film goes to where it is all there, and back again */
+  b.it.head = 4100;
+  await b.tried(SNOW);
+  b.pass(4100);
+  assert.ok(b.it.head > 5000 && b.it.head < 6000);
+  await b.tried(null);
+  assert.equal(b.it.head, 4100);
 });
 
 test('songs are heard from the same moment, one after another', async () => {
@@ -265,6 +293,29 @@ test('the editor looks at a file by itself, the film left as it is', async () =>
   assert.equal(b.it.given, null);
   await b.tried(SNOW);
   assert.equal(b.it.viewed, null);
+  /* a film that plays stands while a file is looked at, and is there again once it is let go of */
+  b.it.head = 3000;
+  await b.tried(null);
+  b.it.playing = true;
+  await b.tried(CLIP);
+  assert.deepEqual([b.it.playing, b.it.viewed], [false, CLIP]);
+  await b.tried(null);
+  assert.deepEqual([b.it.viewed, b.it.given], [null, null]);
+});
+
+test('what says where it is read from is looked at by itself, whatever it is, and nothing is asked of its file', async () => {
+  const sources = { file: () => '/x', wave: () => '' };
+  const b = three([], undefined, true);
+  for (const thing of [
+    { of: 'file', path: 'assets/audio/music/song.mp3', name: 'song', kind: 'audio', saved: false, sources },
+    { of: 'file', path: 'notes.pdf', name: 'notes', kind: 'other', saved: false, sources },
+    { of: 'file', path: 's:sea', name: 'sea', kind: 'video', saved: true, sources },
+  ] satisfies HandThing[]) {
+    await b.tried(thing);
+    assert.deepEqual([b.it.viewed, b.trying.bare, b.it.playing, b.it.given, b.it.measured], [thing, true, false, null, 0]);
+  }
+  /* a document has no place in a film */
+  assert.equal('error' in await b.trying.put({ of: 'file', path: 'notes.pdf', name: 'notes', kind: 'other', saved: false }), true);
 });
 
 test('a file nobody knows the length of is read, once, before it is laid in', async () => {
@@ -348,6 +399,18 @@ test('put in, it is in the film where it was tried, and nothing of the try is le
   b.it.head = 7000;
   await b.trying.put(RAIN);
   assert.equal(b.it.head, 7000);
+});
+
+test('pressed as the project opens, before its film is there, it goes in as soon as it is', async () => {
+  const b = three();
+  const film = b.it.film;
+  b.it.film = { ...film, tracks: [] };
+  const put = b.trying.put(CLIP);
+  await new Promise((done) => { setTimeout(done, 60); });
+  assert.equal(b.it.went, null);
+  b.it.film = film;
+  b.it.head = 10_000;
+  assert.deepEqual(await put, { where: { on: 'after', n: 3, from: 12_000, to: 15_000 } });
 });
 
 test('put in without being tried, it goes where the film stands; a file is gone to', async () => {

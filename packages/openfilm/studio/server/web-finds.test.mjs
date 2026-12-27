@@ -37,6 +37,7 @@ const site = {
   '/closed': { type: 'text/html', body: 'no', status: 403 },
 };
 const server = createServer((req, res) => {
+  if (req.url === '/cut.mp4') { res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': 900_000 }); res.write(film.subarray(0, 40_000)); setTimeout(() => res.destroy(), 0); return; }
   asked.push({ url: req.url ?? '', ...(req.headers.referer ? { referer: req.headers.referer } : {}) });
   if (req.url === '/short') { res.writeHead(302, { location: '/walk' }); res.end(); return; }
   const file = site[req.url ?? ''];
@@ -121,6 +122,13 @@ test('what is no picture is not kept, and nothing half got is left behind', asyn
   assert.deepEqual((await readdir(join(lib, REFS))).filter((name) => name.startsWith('.') && name.endsWith('.importing')), []);
 });
 
+test('a file whose site breaks off as it begins is refused, and Studio goes on', async () => {
+  for (let i = 0; i < 5; i += 1) await assert.rejects(takeFromWeb(lib, '', { kind: 'file', url: `${web}/cut.mp4`, name: 'cut' }, now()));
+  /* an error nothing listened to would come now, and end the process */
+  await new Promise((done) => setTimeout(done, 100));
+  assert.deepEqual((await readdir(lib)).filter((name) => name.includes('cut') || name.endsWith('.importing')), []);
+});
+
 test('a picture the app got itself is kept the same way', async () => {
   const path = await takeFromWeb(lib, REFS, { kind: 'picture', url: 'https://closed.example/a', name: 'from the app', page: 'https://closed.example/' }, { ...now(), bytes: jpg });
   assert.equal(path, `saved/${REFS}/from the app.jpg`);
@@ -153,9 +161,9 @@ test('one that shows the page itself is told where things can go, in the Library
   await takeFromWeb(lib, '海边', { kind: 'picture', url: `${web}/b.png`, name: '沙滩', page: `${web}/walk` }, now());
   await takeFromWeb(lib, REFS, { kind: 'video', url: `${web}/cover.jpg`, name: '风', page: `${web}/clip`, length: 1000 }, now());
   const shot = await takeFromWeb(lib, REFS, { kind: 'shot', url: `${web}/empty`, name: '一页', page: `${web}/empty`, site: 'walks' }, { ...now(), bytes: png });
-  const { liked, loose, folders, had } = await forPage(lib, [`${web}/b.png`, `${web}/clip`, `${web}/empty`, `${web}/walk`, `${web}/cover.jpg`]);
-  assert.deepEqual([liked, loose], ['saved/OpenFilm Inspiration', 'saved/我的文件']);
-  assert.deepEqual(folders.map(({ name, deep }) => `${'>'.repeat(deep)}${name}`), ['海边', '客户', ...['第二季', '第十季'].sort(new Intl.Collator().compare).flatMap((name) => (name === '第二季' ? ['>第二季', '>>片头'] : [`>${name}`])), '半成品']);
+  const { library, folders, had } = await forPage(lib, [`${web}/b.png`, `${web}/clip`, `${web}/empty`, `${web}/walk`, `${web}/cover.jpg`]);
+  assert.equal(library, 'saved/我的文件');
+  assert.deepEqual(folders.map(({ name, deep }) => `${'>'.repeat(deep)}${name}`), ['海边', '客户', ...['第二季', '第十季'].sort(new Intl.Collator().compare).flatMap((name) => (name === '第二季' ? ['>第二季', '>>片头'] : [`>${name}`])), REFS, '半成品']);
   /* a picture by its own address, a video by its page's; a picture taken of a page makes neither that page nor its pictures had */
   assert.deepEqual(had, { [`${web}/b.png`]: 'saved/海边/沙滩.png', [`${web}/clip`]: `saved/${REFS}/风.jpg` });
   const { catalog } = await catalogListing('saved', 'all');

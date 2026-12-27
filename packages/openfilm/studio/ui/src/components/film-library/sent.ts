@@ -17,7 +17,6 @@ import { kindOf } from '../library-page/items';
 import { keptLook } from '../library-page/kept-look';
 import { packPart, sentCell, showPart } from '../library-page/parted';
 import { itemThing, voiceThing, type Thing } from '../library-page/things';
-import { filmPartCell } from './FilmPage';
 import { paneCell } from './side';
 
 export function openWhole(): void {
@@ -89,7 +88,6 @@ export function useSentHere(projectId: string, front: boolean, file: number | un
     last.current = file;
     paneCell.set(null, 'film');
     queryCell.set('', 'film');
-    filmPartCell.set('all', 'film');
     showLibrarySpot({ kind: 'files', at: filmPlace(projectId) }, 'film');
   }, [file, projectId]);
 }

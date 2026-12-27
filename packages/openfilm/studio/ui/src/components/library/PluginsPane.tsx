@@ -7,33 +7,35 @@
  * Featured, where the window opens: films, posts and the people who make them, those a maintainer put forward first
  * (lib/community-featured), some of each with the way to all of it.
  *
- * Mine: the person's workbenches as tiles in their order (dragged to change it), their skills as lines, what an agent
- * brings of its own folded; each with its switch (a plugin: on, its workbench or its tab of the library is shown and
- * agents are given its skills; a skill: on, agents take it up when it fits; off, neither, and a film made with it
- * plays and exports the same). Discover and Favorites show each kind as what it is (library/CommunityViews). A click
+ * Mine: the person's workbenches in their order (dragged to change it), their skills and connectors as lines, what an
+ * agent brings of its own folded. A plugin, a skill or a connector is the person's or is not, with no state between: one
+ * that is not has Install (or Connect), one that is its Open or Use, and taking it out in its More. Out, its workbench
+ * and its tab of the library are gone and agents are not given its skills; a film made with it plays and exports the
+ * same. Discover and Favorites show each kind as what it is (library/CommunityViews). A click
  * opens its page, which sums it up at the top as a model's page does (library/PluginProfile), then
  * says what it does, where to open it and what it brings: a plugin of OpenFilm's own here, any other its skill's
  * (SkillPage). Discover lists everything there is to install, OpenFilm's and then the community's, each with Install,
- * or said installed once it is (it stays there). Turning on a plugin with a workbench says where it now is, with the
- * way to show it (`onWorkbenchOn`).
+ * or said installed once it is (it stays there). An editor installed says where it now is,
+ * with the way to show it (`onShowWorkbench`).
  */
 import React from 'react';
-import { ArrowUpRight, Blocks, BookOpenText, Boxes, Check, Clapperboard, CopyPlus, Download, Flag, Gauge, Globe, Heart, Loader2, MessageSquarePlus, Plug, Plus, Power, Puzzle, RefreshCw, Scale, Search, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UsersRound } from 'lucide-react';
+import { ArrowUpRight, Blocks, BookOpenText, Boxes, Check, Clapperboard, Download, Flag, Gauge, Globe, Heart, Loader2, MessageSquarePlus, Plug, Plus, Puzzle, RefreshCw, Scale, Search, Sparkles, Tag, Trash2, type LucideIcon, Unplug, Upload, UsersRound } from 'lucide-react';
+import { LibraryIcon } from '../LibraryIcon';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
 import { preconnect } from '@/lib/film-stream';
-import { canRemix, type FilmExample } from '@/lib/film-pages';
+import { type FilmExample } from '@/lib/film-pages';
 import { inPersonsOrder, isConnector, isInstalled, pluginFileUrl, pluginHere, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useActionName, useKeyHint } from '@/lib/keymap-store';
 import { comboText } from '@/lib/keymap';
 import { closePlugins, COLLECTION_PAGE, EXAMPLE_PAGE, openExample, openPlugins, openTutorial, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, type PluginsLine } from '@/lib/plugins-window';
 import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { orderSearchGroups, searchHits, type CommunitySearchState, type SearchCreator } from '@/lib/community-search';
-import { ExamplePage, useRemix } from './ExamplePage';
+import { ExamplePage } from './ExamplePage';
 import { connectorIdOf, isPlugin, pluginOfSkill } from '@/lib/project-plugins';
 import { authorOf, communityOf, forgetSeenSkills, makerOf, ownCopyOf, seenCatalog, seenExamples, seenFeatured, seenSkills, seenStats, replacedWith, sourcesApi, SourceError, watchSkills, type Example, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
-import { assetNamed, featuredFirst as featuredOnShelves, homeFirst, homeHero, homeKinds, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
+import { assetNamed, homeKinds, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
 import { installError } from '@/lib/install-error';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
@@ -52,16 +54,17 @@ import { useInSidePage } from '../SidePage';
 import { CommunityPageHead, StoreTools, usePublishItems, type CommunityMenuItem } from '../CommunityFrame';
 import { StoreSearch } from './StoreSearch';
 import { filmCategoryLabel } from '@/lib/community-films';
-import { BrowseTabs, Shelf as KindShelf, ShelfCards, SHELF_MOST, type BrowseChoice } from './CommunityShelf';
+import { BrowseTabs, Shelf as KindShelf, ShelfCards, type BrowseChoice } from './CommunityShelf';
 import { StoreBar } from './StoreBar';
-import { CreatorsFront, MakerCard, StorePage, type MakerShown, type MakerWork } from './CommunityStores';
+import { CreatorsFront, StorePage, type MakerShown, type MakerWork } from './CommunityStores';
 import home from './CommunityHome.module.css';
-import { Byline, CommunityHome, CreatorCard, CreatorPage, CreatorSearchCaption, MakerMark, CreatorsPage, ProfileStart, TutorialsPage, type CreatorKind, type CreatorResource, type HeroTile } from './CommunityHome';
+import { Byline, CreatorCard, CreatorPage, CreatorSearchCaption, MakerMark, CreatorsPage, ProfileStart, TutorialsPage, type CreatorKind, type CreatorResource } from './CommunityHome';
 import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview, StudioProfileLink } from './CreatorStudio';
 import { CollectionGrid, CollectionPage, NewCollectionButton, StudioCollections } from './FilmCollections';
 import { useCollections } from '@/lib/film-collections';
 import { AssetDetail } from './AssetDetail';
 import { cached, dropCached, readCached } from '@/lib/community-cache';
+import { ActivityPage } from './ActivityPage';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
@@ -78,8 +81,8 @@ import { ReportDialog } from './ReportDialog';
 import { AuthorHead, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
 import { PublishWindow } from './PublishFlows';
-import { shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
-import { articleEntry, articleTitle, hasPicture, postsInOrder, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
+import { ENTRY_TAG, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
+import { articleEntry, articleTitle, hasPicture, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
 import { ArticleTile } from './ArticlesPage';
 import { ArticleWritePage } from './ArticleWritePage';
 import { FilmEditPage, FilmPublishPage } from './FilmPublishPage';
@@ -125,32 +128,12 @@ type AgentGroup = { id: HostAgentId; name: string; skills: AgentSkill[] };
 /** An agent's connectors (its own MCP servers): `filtered` false, it cannot be told, and has them all. */
 type McpGroup = { id: HostAgentId; name: string; filtered: boolean; servers: Array<{ name: string; detail: string; allowed: boolean }> };
 
-/* the Community's first page was drawn in this run: from then on it is drawn at once */
-let homeDrawn = false;
-/**
- * Whether the Community's first page may be drawn: once what orders its cards is here (`have`: its films, shelves,
- * plugins and skills, how many use each, the library's packs), or a moment after it was asked for, whichever
- * comes first; from then on in this run, at once. Drawn before, its cards would come in one read at a time and move as
- * the next answered. Since what it read last is kept (lib/project-sources), only a first start ever waits.
- */
-function useHomeReady(asked: boolean, have: boolean): boolean {
-  const [waited, setWaited] = React.useState(false);
-  React.useEffect(() => {
-    if (!asked || homeDrawn) return undefined;
-    const timer = window.setTimeout(() => setWaited(true), 1500);
-    return () => window.clearTimeout(timer);
-  }, [asked]);
-  const ready = homeDrawn || have || waited;
-  if (asked && ready) homeDrawn = true;
-  return ready;
-}
-
 /** The Library's plugin pages, with the dialog a connector's key is asked in (any of their Connects may open it). */
 export function PluginsPane(props: React.ComponentProps<typeof PluginsPaneBody>) {
   return <><PluginsPaneBody {...props} /><ConnectorKeyDialog /></>;
 }
 
-function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, onOpen, onWorkbenchOn, onShowWorkbench, bare = false, state = 'all', onPageTitle, onWorkTitle, searchResults, storeSearch }: {
+function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, onOpen, onShowWorkbench, bare = false, onPageTitle, onWorkTitle, searchResults, storeSearch }: {
   line: PluginsLine;
   /** what a store's search (a field of its page, held by PluginsWindow) holds, changing it, and what the field says */
   storeSearch?: { value: string; onChange: (value: string) => void; placeholder: string } | undefined;
@@ -164,14 +147,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /** the page shown (a skill's uid or the name agents know it by; `plugin:<id>` one of OpenFilm's own plugins), none: the list */
   opened: string | null;
   onOpen: (key: string | null) => void;
-  /** a plugin with a workbench was turned on here */
-  onWorkbenchOn?: (plugin: Plugin) => void;
   /** an editor's Open: its workbench shown in the project (none: no project here, so it is said to be installed) */
   onShowWorkbench?: ((plugin: Plugin) => void) | undefined;
   /** drawn as a page of the Library (its head and search are the page's): its things only, in the Library's margins */
   bare?: boolean;
-  /** the person's own (`tools`), as the Library's filter shows them: all, those on, those off */
-  state?: 'all' | 'on' | 'off';
   /** the name of the page opened (a plugin's, a skill's), none: the list; the Library's bar shows it */
   onPageTitle?: (title: string | null) => void;
   /** the name of the work opened in the creator studio's Works (`publish` and its entry), for the way to it at the top */
@@ -188,8 +167,9 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   const collections = useCollections();
   /* what the person bookmarked in the Community (its 已收藏) */
   const social = useSocial();
-  /* the Community's posts, for its first page and a maker's (their posts, after their films) */
-  const { articles, failed: postsFailed } = useArticles();
+  /* what was saved to come back to; a skill or a plugin is installed instead, and is with the person's own */
+  const savedOnes = React.useMemo(() => social.saved.filter((entry) => !entry.startsWith('skill:')), [social.saved]);
+  const { articles } = useArticles();
   /* library files a menu asked to share (Publish shows them being shared), and how many shares ended here (the list of
      submissions is read again after each) */
   const [sharing, endSharing] = useAskedShare();
@@ -199,11 +179,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* the person adding a connector of their own, by its address (the desktop app) */
   const [addingConnector, setAddingConnector] = React.useState(false);
   const [skills, setSkills] = React.useState<SkillEntry[]>(() => seenSkills(projectId) ?? []);
-  const [skillsRead, setSkillsRead] = React.useState(() => seenSkills(projectId) !== null);
   React.useEffect(() => {
     let live = true;
     /* watching reads them at once too: one read, not two */
-    const stop = watchSkills(projectId, (list) => { if (live) { setSkills(list); setSkillsRead(true); } });
+    const stop = watchSkills(projectId, (list) => { if (live) setSkills(list); });
     return () => { live = false; stop(); };
   }, [projectId]);
   const [error, setError] = React.useState<string | null>(null);
@@ -216,9 +195,9 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   const [discover, setDiscover] = React.useState<'reading' | 'read' | 'failed' | 'partial'>(() => (seenCatalog() ? discoverFailed ?? 'read' : 'reading'));
   const [retry, setRetry] = React.useState(0);
   React.useEffect(() => {
-    /* the places that list Discover's plugins and skills (the home's shelves, Plugins, Skills): what failed to come down
+    /* the places that list Discover's plugins and skills (Plugins, Skills): what failed to come down
        as Studio started (a plugin of many files on a slow connection) is asked again here, not hours later */
-    if (line !== 'featured' && line !== 'plugins' && line !== 'skills') return;
+    if (line !== 'plugins' && line !== 'skills') return;
     let live = true;
     const request = ++discoverRequest;
     setDiscover(seenCatalog() ? 'read' : 'reading');
@@ -238,7 +217,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* read again when what the Community lists changes */
   const indexEra = useCommunityIndexEra();
   /* the stores read what Admin picked too: each kind's front page puts its picks first (library/CommunityStores) */
-  const picksRead = line === 'featured' || line === 'assets' || line.startsWith('kind:') || line === 'creators';
+  const picksRead = line === 'assets' || line.startsWith('kind:') || line === 'creators';
   React.useEffect(() => {
     if (!searching && line !== 'examples' && !picksRead && line !== 'me' && !line.startsWith('author:')) return undefined;
     let live = true;
@@ -267,13 +246,8 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* how many use each community item (anonymous counts; none when unknown) */
   /* as read last (this run or the one before) at once, so the shelves ordered by them do not move when they are read again */
   const [stats, setStats] = React.useState<Record<string, { installs: number }>>(() => seenStats() ?? {});
-  const [statsRead, setStatsRead] = React.useState(() => seenStats() !== null);
-  React.useEffect(() => { let live = true; void sourcesApi.communityStats().then((r) => { if (live) { setStats(r); setStatsRead(true); } }); return () => { live = false; }; }, []);
+  React.useEffect(() => { let live = true; void sourcesApi.communityStats().then((r) => { if (live) setStats(r); }); return () => { live = false; }; }, []);
   const library = useLibraryIndex();
-  /* 做同款 on the first page's films, its dialog drawn while a film is being copied */
-  const { remix, dialog: remixing } = useRemix();
-  /* the Community's first page is drawn once what orders its cards is here (useHomeReady) */
-  const homeReady = useHomeReady(line === 'featured', filmCatalog !== null && featured !== null && (articles !== null || postsFailed) && statsRead && skillsRead && library !== null);
   /* the community's packs and things added to the library; OpenFilm's own are in it unless taken out of the drawer */
   const added = useLibraryAdded();
   const packIn = (p: LibraryPack) => added.includes(p.id);
@@ -352,34 +326,37 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     .map((g) => ({ ...g, skills: g.skills.filter((k) => matches(k.name, k.description)) }))
     .filter((g) => g.skills.length);
 
-  /* a plugin with a workbench turned on: where it now is said, with the way to show it */
-  const workbenchOn = (plugin: Plugin) => { if (plugin.workbench && pluginHere(plugin)) onWorkbenchOn?.(plugin); };
+  /* one turned off in an earlier OpenFilm is on again once it is used */
+  const awake = (skill: SkillEntry): Promise<void> => (skill.off
+    ? sourcesApi.setSkillOn(skill.uid, true).then(() => sourcesApi.skills(projectId)).then(setSkills)
+    : Promise.resolve());
+  /* an editor's Open: its workbench shown in the project */
   const showEditor = (plugin: Plugin) => plugin.workbench && pluginHere(plugin) && onShowWorkbench ? () => onShowWorkbench(plugin) : undefined;
   const editorNotice = (plugin: Plugin) => {
     const run = showEditor(plugin);
     return run ? { label: t('assetDrawer.workbenchOpen'), run } : undefined;
   };
-  /* one of OpenFilm's own plugins: its skills go on and off with it, so what was last seen of them is let go and read again */
+  /* one of OpenFilm's own plugins got, or let go: its skills come and go with it, so what was last seen of them is let go and read again */
   const turnPlugin = (plugin: Plugin, on: boolean) => {
     setError(null);
-    /* got here (not turned on again): where it now is, said once, with the way to it */
+    /* got: where it now is, said once, with the way to it */
     const getting = on && !isInstalled(plugin) && !plugin.mcpServers;
     void setPluginOn(plugin.id, on).then(() => {
       if (getting && plugin.commandLine) {
         const tried = tryOwn(plugin);
-        consent.told(t('assetDrawer.installedSkill').replace('{name}', pluginWords(plugin).title), tried ? { label: t('gallery.tryNow'), run: tried } : undefined);
+        consent.told(t('assetDrawer.installedSkill').replace('{name}', pluginWords(plugin).title), tried ? { label: t('homePage.use'), run: tried } : undefined);
       } else if (getting) consent.told(t('assetDrawer.installedEditor').replace('{name}', pluginWords(plugin).title), editorNotice(plugin));
-      else if (on) workbenchOn(plugin);
       forgetSeenSkills();
       return sourcesApi.skills(projectId).then(setSkills);
     }).catch((e: unknown) => setError(e instanceof Error && e.message !== 'failed' ? e.message : t('assetDrawer.pluginFailed')));
   };
-  /* a connector got: turned on, and its sign-in opened in the browser at once */
-  const getConnector = (plugin: Plugin) => { turnPlugin(plugin, true); void connectConnector(connectorIdOf(plugin)); };
-  /* one of OpenFilm's own the person got, removed: back in the store to get (one OpenFilm comes with is only turned off) */
+  /* a connector got: its sign-in opened in the browser at once (none while it is still signed in to) */
+  const signIn = (id: string) => { if (!connectorStates?.get(id)?.connected) void connectConnector(id); };
+  const getConnector = (plugin: Plugin) => { turnPlugin(plugin, true); signIn(connectorIdOf(plugin)); };
+  /* one of OpenFilm's own taken out: in the store again, there at once when it is installed */
   const dropPlugin = (plugin: Plugin) => {
     setError(null);
-    void removePlugin(plugin.id).then(() => { forgetSeenSkills(); return sourcesApi.skills(projectId).then(setSkills); })
+    void (plugin.builtIn ? setPluginOn(plugin.id, false) : removePlugin(plugin.id)).then(() => { forgetSeenSkills(); return sourcesApi.skills(projectId).then(setSkills); })
       .catch((e: unknown) => setError(e instanceof Error && e.message !== 'failed' ? e.message : t('assetDrawer.pluginFailed')));
   };
   /* a skill (or a plugin someone made) removed: an official one back in the store, the person's own or a project's to the trash */
@@ -388,34 +365,32 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const done = skill.source === 'official' ? sourcesApi.setSkillInstalled(skill.uid, false) : sourcesApi.removeSkill(skill.uid, projectId);
     void Promise.resolve(done).catch(() => {}).finally(() => { void sourcesApi.skills(projectId).then(setSkills); });
   };
-  /* a connector's own lines in its gear: connect (again), or disconnect */
-  const connectorItems = (p: Plugin): ContextMenuEntry[] => {
-    const id = connectorIdOf(p);
-    const state = connectorStates?.get(id);
-    return state?.connected
-      ? [{ id: 'disconnect', label: t('assetDrawer.connectorDisconnect'), icon: <Unplug size={15} />, onSelect: () => { void studioHost?.connectors?.disconnect(id); } }, { id: 'sep-c', separator: true }]
-      : [{ id: 'connect', label: t(state?.expired ? 'assetDrawer.connectorReconnect' : 'assetDrawer.connectorConnect'), icon: <Plug size={15} />, onSelect: () => { void connectConnector(id); } }, { id: 'sep-c', separator: true }];
+  /* a connector let go: signed out of, and out of the person's (one they added themselves goes to the trash) */
+  const dropConnector = (plugin: Plugin, skill?: SkillEntry) => {
+    void Promise.resolve(connectorStates?.get(connectorIdOf(plugin))?.connected ? studioHost?.connectors?.disconnect(connectorIdOf(plugin)) : undefined)
+      .catch(() => {}).then(() => (skill ? dropSkill(skill) : dropPlugin(plugin)));
   };
-  /* what can be done with one of the person's own, from its gear: turn it off or on, remove it, see its page */
-  const manageItems = (o: { on: boolean; title: string; onTurn: (on: boolean) => void; onRemove?: (() => void) | undefined; onOpen: () => void; trash?: boolean }): ContextMenuEntry[] => [
-    { id: 'turn', label: t(o.on ? 'assetDrawer.manageOff' : 'assetDrawer.manageOn'), icon: <Power size={15} />, onSelect: () => o.onTurn(!o.on) },
-    { id: 'page', label: t('assetDrawer.managePage'), icon: <ArrowUpRight size={15} />, onSelect: o.onOpen },
-    ...(o.onRemove ? [{ id: 'sep', separator: true } as ContextMenuEntry, { id: 'remove', label: t(o.trash ? 'gallery.remove' : 'assetDrawer.manageRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: o.onRemove }] : []),
-  ];
-  /* a skill, or a plugin someone made (turned as the skill it is) */
-  const turnSkill = (skill: SkillEntry, on: boolean) => {
-    setSkills((list) => list.map((k) => (k.uid === skill.uid ? (on ? { ...k, off: undefined, plugin: undefined } : { ...k, off: true as const }) : k)));
-    void sourcesApi.setSkillOn(skill.uid, on).then(() => { if (on && isPlugin(skill)) workbenchOn(pluginOfSkill(skill)); },
-      () => { void sourcesApi.skills(projectId).then(setSkills); });
-  };
+  /* what goes to the trash is asked about first; what is in a store can be got again, so it is not */
+  const [leaving, setLeaving] = React.useState<{ title: string; go: () => void } | null>(null);
+  const letGo = (title: string, skill: SkillEntry | undefined, go: () => void) => { if (skill && skill.source !== 'official') setLeaving({ title, go }); else go(); };
+  const leavingDialog = <ConfirmDialog open={leaving !== null} danger title={t('gallery.removeTitle').replace('{name}', leaving?.title ?? '')} description={t('gallery.removeHint')} confirmLabel={t('gallery.remove')}
+    onCancel={() => setLeaving(null)} onConfirm={() => { leaving?.go(); setLeaving(null); }} />;
+  /* one of the person's own in the list: what it is for (Open, Use, Connect), and its More: its page, and taking it out */
+  const mineControl = (o: { title: string; does?: React.ReactNode; onOpen: () => void; onLeave?: (() => void) | undefined; leave?: string }) => (
+    <span className="flex items-center gap-1.5">{o.does ?? null}<ManageButton label={t('assetDrawer.manageNamed').replace('{name}', o.title)} items={[
+      { id: 'page', label: t('assetDrawer.managePage'), icon: <ArrowUpRight size={15} />, onSelect: o.onOpen },
+      ...(o.onLeave ? [{ id: 'sep', separator: true } as ContextMenuEntry, { id: 'remove', label: o.leave ?? t('assetDrawer.manageRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: o.onLeave }] : []),
+    ]} /></span>
+  );
   /* named in the message as agents know it (`as`: another of its name is beside it) */
   const tryIt = (skill: SkillEntry, say?: string) => studioHost?.useSkill?.({ name: skill.as ?? skill.uid.replace('/', '-'), description: skill.description, title: words(skill).title, newConversation: true, ...(say ? { say } : {}) });
-  /* Try now of a connector through a company's command line: a new conversation with its skill named, where the agent
+  /* Use of a connector through a company's command line: a new conversation with its skill named, where the agent
      helps install it and sign in (none: no chat here to name it in) */
   const tryOwn = (plugin: Plugin): (() => void) | undefined => {
     const skill = plugin.commandLine && studioHost?.useSkill ? skills.find((k) => k.core && k.uid === `openfilm/${plugin.id}`) : undefined;
     return skill ? () => { tryIt(skill); } : undefined;
   };
+  const use = (skill: SkillEntry) => consent.ask(skill, () => { void awake(skill).then(() => tryIt(skill), (e: unknown) => setError(e instanceof Error ? e.message : String(e))); });
   /* installed from Discover's list, as its page installs it: it stays there, said installed */
   const [installing, setInstalling] = React.useState<string | null>(null);
   /* one made by someone else that brings scripts: asked before it is installed (scripts-consent) */
@@ -432,7 +407,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const name = words(skill).title;
     const bench = isPlugin(skill) ? pluginOfSkill(skill) : null;
     if (bench) consent.told(t('assetDrawer.installedEditor').replace('{name}', name), editorNotice(bench));
-    else consent.told(t('assetDrawer.installedSkill').replace('{name}', name), studioHost?.useSkill ? { label: t('gallery.tryNow'), run: () => tryIt(skill) } : undefined);
+    else consent.told(t('assetDrawer.installedSkill').replace('{name}', name), studioHost?.useSkill ? { label: t('homePage.use'), run: () => tryIt(skill) } : undefined);
   };
   /** installed from Discover; whether it was */
   const install = (skill: SkillEntry): Promise<boolean> => {
@@ -446,8 +421,8 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* a connector from the Community (or the person's own, off): got, and its sign-in opened in the browser at once, as
      one of OpenFilm's own is (getConnector) */
   const getSkillConnector = (skill: SkillEntry) => {
-    const got = installedOf(skill) ? (skill.off ? sourcesApi.setSkillOn(skill.uid, true).then(() => sourcesApi.skills(projectId).then(setSkills)).then(() => true, () => false) : Promise.resolve(true)) : install(skill);
-    return got.then((ok) => { if (ok && skill.connector) void connectConnector(skill.connector); });
+    const got = installedOf(skill) ? awake(skill).then(() => true, () => false) : install(skill);
+    return got.then((ok) => { if (ok && skill.connector) signIn(skill.connector); });
   };
   /* to its newer version, as its page does it; one that asks for more than it had is updated from its page, where that is said */
   const updateOne = (skill: SkillEntry) => {
@@ -533,7 +508,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     return <>{consent.dialog}<PluginPage plugin={ownPage} counts={pluginCounts(ownPage)} error={error} onBack={() => open(null)}
       onShow={showEditor(ownPage)}
       related={related(relatedFor({ plugin: ownPage }))} onTry={tryOwn(ownPage)}
-      onTurn={ownPage.soon ? undefined : (on) => turnPlugin(ownPage, on)} onRemove={ownPage.builtIn || !isInstalled(ownPage) ? undefined : () => dropPlugin(ownPage)}
+      onGet={ownPage.soon ? undefined : () => turnPlugin(ownPage, true)} onRemove={isInstalled(ownPage) ? () => (isConnector(ownPage) ? dropConnector(ownPage) : dropPlugin(ownPage)) : undefined}
       {...(ownPage.mcpServers && connectorStates ? { connector: { state: isInstalled(ownPage) ? connectorStates.get(connectorIdOf(ownPage)) : undefined, onGet: () => getConnector(ownPage) } } : {})} /></>;
   }
   /* (a Community entry names it in lowercase: `skill:webgrs/beat-cut` for WEBGRS/beat-cut) */
@@ -544,10 +519,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* a connector from the Community or the person's own: its page as OpenFilm's own connectors' (its sign-in, its tools) */
   if (page?.connector) {
     const plugin = { ...pluginOfSkill(page), installed: installedOf(page) };
-    return <>{consent.dialog}<PluginPage plugin={plugin} counts={pluginCounts(plugin)} error={error} onBack={() => open(from)}
+    return <>{consent.dialog}{leavingDialog}<PluginPage plugin={plugin} counts={pluginCounts(plugin)} error={error} onBack={() => open(from)}
       related={page.source === 'official' ? related(relatedFor({ skill: page })) : undefined}
-      onTurn={(on) => { if (!installedOf(page)) void install(page); else turnSkill(page, on); }}
-      onRemove={installedOf(page) ? () => dropSkill(page) : undefined}
+      onGet={() => { void getSkillConnector(page); }}
+      onRemove={installedOf(page) ? () => letGo(words(page).title, page, () => dropConnector(plugin, page)) : undefined} {...(page.source === 'official' ? {} : { leave: t('gallery.remove') })}
       {...(connectorStates ? { connector: { state: installedOf(page) ? connectorStates.get(page.connector) : undefined, onGet: () => { void getSkillConnector(page); } } } : {})} /></>;
   }
   if (page) {
@@ -558,7 +533,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       <div className="flex min-h-0 flex-1 flex-col">
         <SkillPage key={page.uid} skill={page} {...(copy ? { copy } : {})} setSkills={setSkills} projectId={projectId} onBack={() => open(from)} onAuthor={(owner) => showPluginsLine(`author:${owner}`)}
           onSkill={(uid) => open(uid)} opensReplaced={page !== asked}
-          onOn={() => { if (isPlugin(here)) workbenchOn(pluginOfSkill(here)); }} {...(studioHost?.useSkill ? { onTry: tryIt } : {})}
+          {...(studioHost?.useSkill ? { onTry: tryIt } : {})}
           onShow={isPlugin(here) ? showEditor(pluginOfSkill(here)) : undefined}
           related={page.source === 'official' && !page.core ? related(relatedFor({ skill: page })) : undefined} />
       </div>
@@ -699,45 +674,42 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   const metaOf = (kind: string | undefined, counts: React.ReactNode) => (kind && counts
     ? <span className="inline-flex min-w-0 items-center gap-2"><span className="truncate">{kind}</span><span aria-hidden className="opacity-60">·</span>{counts}</span>
     : kind ?? counts);
-  /* a card's button, the next step with it: Install; once here Open (an editor), Try now (a skill), Connect, Add a key;
-     Turn on when it is off; Update when the Community has a newer one; with nothing left to do, said installed */
+  /* a card's button, the next step with it: Install; once here Open (an editor), Use (a skill), Connect, Add a key;
+     Update when the Community has a newer one; with nothing left to do, said installed */
   const step = (text: string, title: string, run: () => void, o: { busy?: boolean; disabled?: boolean } = {}) =>
     <AddButton label={`${text} ${title}`} text={text} onClick={run} busy={Boolean(o.busy)} disabled={Boolean(o.disabled)} />;
-  const openBench = (plugin: Plugin, title: string) => {
+  const openBench = (plugin: Plugin, title: string, skill?: SkillEntry) => {
     const run = showEditor(plugin);
-    return run ? step(t('assetDrawer.workbenchOpen'), title, run) : <StateMark />;
+    return run ? step(t('assetDrawer.workbenchOpen'), title, () => (skill?.off ? void awake(skill).then(run, () => {}) : run())) : <StateMark />;
   };
-  /* one of OpenFilm's own plugins' next step: Install; once here, Open (an editor), Connect (a connector) or Try now (a
-     connector through a company's command line); Turn on when off */
+  /* one of OpenFilm's own plugins' next step: Install; once here, Open (an editor), Connect (a connector) or Use (a
+     connector through a company's command line) */
   const pluginAction = (p: Plugin, title: string) => (p.soon ? <SoonMark />
     : !isInstalled(p) ? step(t('gallery.install'), title, () => (p.mcpServers && connectorStates ? getConnector(p) : turnPlugin(p, true)))
-    : !p.on ? step(t('assetDrawer.manageOn'), title, () => turnPlugin(p, true))
     : p.mcpServers && connectorStates ? <ConnectorMark state={connectorStates.get(connectorIdOf(p))} onConnect={() => { void connectConnector(connectorIdOf(p)); }} />
-    : tryOwn(p) ? step(t('gallery.tryNow'), title, tryOwn(p)!)
+    : tryOwn(p) ? step(t('homePage.use'), title, tryOwn(p)!)
     : openBench(p, title));
   const pluginBadges = (p: Plugin) => (p.builtIn || (p.beta && !p.soon) ? <>{p.builtIn ? <Beta>{t('assetDrawer.factBuiltIn')}</Beta> : null}{p.beta && !p.soon ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : null}</> : null);
   const pluginCard = (p: Plugin) => {
     const { title, summary } = pluginWords(p);
-    const got = isInstalled(p);
     const { likes, installs } = pluginCounts(p);
     /* a connector is OpenFilm's as a provider is, of no account in the Community: no byline, as a provider's card has none */
     return <StoreCard key={p.id} icon={<WorkbenchMark plugin={p} size={48} />} title={title} summary={summary} onOpen={() => open(`${PLUGIN_PAGE}${p.id}`)}
-      by={isConnector(p) ? undefined : publisher()} meta={p.soon ? undefined : countsOf(likes, installs)} dim={got && !p.on}
+      by={isConnector(p) ? undefined : publisher()} meta={p.soon ? undefined : countsOf(likes, installs)}
       badges={pluginBadges(p)} action={pluginAction(p, title)} />;
   };
   /* a plugin or a skill of the catalog (OpenFilm's or the community's): Install, asked first when it runs code of
-     someone else's; once here, Open (a plugin) or Try now (a skill), Update, Turn on. A skill says its category before
+     someone else's; once here, Open (a plugin) or Use (a skill), Update. A skill says its category before
      its counts. `onShelf`: among other kinds of things on a picked shelf, where each has a picture (a plugin its mark
      large) and says what kind of thing it is */
   /* what is to be done next with a skill (or a plugin someone made), on its card and in the first page's banner:
-     Install, Update, Turn on, Try now; null: a connector's or an editor's own, or nothing */
-  const skillNext = (k: SkillEntry): { kind: 'install' | 'update' | 'on' | 'try'; text: string; run: () => void; busy?: boolean; disabled?: boolean } | null => {
+     Install, Update, Use; null: a connector's or an editor's own, or nothing */
+  const skillNext = (k: SkillEntry): { kind: 'install' | 'update' | 'use'; text: string; run: () => void; busy?: boolean; disabled?: boolean } | null => {
     const waits = { busy: installing === k.uid, disabled: installing != null };
     if (!installedOf(k)) return { kind: 'install', text: t('gallery.install'), run: () => consent.ask(k, () => { void (k.connector ? getSkillConnector(k) : install(k)); }), ...waits };
     if (k.update && !k.update.needsOpenFilm && !k.revoked) return { kind: 'update', text: t('assetDrawer.update'), run: () => updateOne(k), ...waits };
-    if (k.off) return { kind: 'on', text: t('assetDrawer.manageOn'), run: () => turnSkill(k, true) };
     if (k.revoked || k.waits || k.connector || isPlugin(k) || !studioHost?.useSkill) return null;
-    return { kind: 'try', text: t('gallery.tryNow'), run: () => consent.ask(k, () => tryIt(k)) };
+    return { kind: 'use', text: t('homePage.use'), run: () => use(k) };
   };
   /* that step as its card's button; else a connector's sign-in, an editor's Open, or said here */
   const skillAction = (listed: SkillEntry) => {
@@ -748,22 +720,20 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     if (next?.kind === 'update') return <UpdatePill label={`${next.text} ${title}`} busy={Boolean(next.busy)} disabled={Boolean(next.disabled)} onClick={next.run} />;
     if (next) return step(next.text, title, next.run, next);
     if (k.revoked || k.waits) return <StateMark />;
-    if (k.connector && connectorStates) return <ConnectorMark state={connectorStates.get(k.connector)} onConnect={() => { void connectConnector(k.connector!); }} />;
-    return isPlugin(k) ? openBench(pluginOfSkill(k), title) : <StateMark />;
+    if (k.connector && connectorStates) return <ConnectorMark state={k.off ? undefined : connectorStates.get(k.connector)} onConnect={() => { void getSkillConnector(k); }} />;
+    return isPlugin(k) ? openBench(pluginOfSkill(k), title, k) : <StateMark />;
   };
   const skillCard = (k: SkillEntry, onShelf: boolean, row = !onShelf) => {
     const title = words(k).title;
     const plugin = isPlugin(k);
     const bench = plugin ? pluginOfSkill(k) : null;
-    const copy = ownCopyOf(k, skills, isMine);
-    const here = installedOf(copy ?? k);
     const counts = countsOf(social.counts[skillEntry(k.uid)]?.likes, stats[k.uid]?.installs);
     return (
     <StoreCard key={k.uid} icon={bench ? <WorkbenchMark plugin={bench} size={48} /> : <SkillMark skill={k} size={48} />}
       cover={row ? undefined : bench ? () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><WorkbenchMark plugin={bench} size={64} /></span>
         : k.cover ? () => <img src={k.cover} alt="" loading="lazy" decoding="async" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
         : () => <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]"><SkillMark skill={k} size={72} /></span>}
-      title={title} summary={words(k).summary} onOpen={() => open(k.uid)} by={publisher(k)} dim={here && Boolean((copy ?? k).off)}
+      title={title} summary={words(k).summary} onOpen={() => open(k.uid)} by={publisher(k)}
       /* a row says whose it is, then how many like and use it; a card with a picture its category too */
       meta={onShelf && !plugin ? t('assetDrawer.featuredKind_skill') : metaOf(plugin || (inPage && row) ? undefined : t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), counts)}
       action={skillAction(k)} />
@@ -971,7 +941,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
         for (const p of library?.packs ?? []) { const entry = packEntry(p); if (entry && !p.retired) byEntry.set(entry, packWork(p)); }
       }
       const worksOf = (entries: Iterable<string>) => [...entries].map((entry) => byEntry.get(entry)).filter((r): r is CreatorResource => Boolean(r));
-      const savedWorks = worksOf(social.saved);
+      const savedWorks = worksOf(savedOnes);
       const likedWorks = worksOf(social.liked);
       return (
         <>
@@ -1024,23 +994,16 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const benchList = inPersonsOrder([...ownPlugins.filter((p) => isInstalled(p) && !isConnector(p)), ...theirBenches.map(pluginOfSkill).filter(pluginHere)], benchOrder);
     const connectorRows = [...ownPlugins.filter((p) => isInstalled(p) && isConnector(p)).map((p): GroupItem => {
       const { title, summary } = pluginWords(p);
-      /* connected or not is said of one the app connects; through a company's command line, there is nothing here to connect */
-      const states = p.mcpServers ? connectorStates : undefined;
-      return { key: p.id, icon: <WorkbenchMark plugin={p} size={36} />, title, summary, dim: !p.on, onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
+      const onOpen = () => open(`${PLUGIN_PAGE}${p.id}`);
+      return { key: p.id, icon: <WorkbenchMark plugin={p} size={36} />, title, summary, onOpen,
         badges: p.beta ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : undefined,
-        control: <MineControl off={!p.on} label={t('assetDrawer.manageNamed').replace('{name}', title)}
-          note={states ? t(states.get(connectorIdOf(p))?.connected ? 'assetDrawer.connectorConnected' : 'assetDrawer.connectorNotConnected') : undefined}
-          items={[...(states ? connectorItems(p) : []),
-            ...manageItems({ on: p.on, title, onTurn: (on) => turnPlugin(p, on), onRemove: () => dropPlugin(p), onOpen: () => open(`${PLUGIN_PAGE}${p.id}`) })]} /> };
+        control: mineControl({ title, onOpen, does: pluginAction(p, title), onLeave: () => dropConnector(p), leave: t('assetDrawer.connectorDisconnect') }) };
     }), ...theirConnectors.map((k): GroupItem => {
       const p = pluginOfSkill(k);
       const title = words(k).title;
-      return { key: k.uid, icon: <WorkbenchMark plugin={p} size={36} />, title, summary: words(k).summary, dim: Boolean(k.off), onOpen: () => open(k.uid),
+      return { key: k.uid, icon: <WorkbenchMark plugin={p} size={36} />, title, summary: words(k).summary, onOpen: () => open(k.uid),
         badges: rowBadges(k),
-        control: <MineControl off={Boolean(k.off)} label={t('assetDrawer.manageNamed').replace('{name}', title)}
-          note={connectorStates ? t(connectorStates.get(connectorIdOf(p))?.connected ? 'assetDrawer.connectorConnected' : 'assetDrawer.connectorNotConnected') : undefined}
-          items={[...(connectorStates ? connectorItems(p) : []),
-            ...manageItems({ on: !k.off, title, onTurn: (on) => turnSkill(k, on), onRemove: () => dropSkill(k), onOpen: () => open(k.uid), trash: k.source !== 'official' })]} /> };
+        control: mineControl({ title, onOpen: () => open(k.uid), does: skillAction(k), onLeave: () => letGo(title, k, () => dropConnector(p, k)), leave: t(k.source === 'official' ? 'assetDrawer.connectorDisconnect' : 'gallery.remove') }) };
     })];
     /* the keys the top right's menu gives them */
     const keyed = benchList.filter((p) => p.on && p.workbench);
@@ -1052,14 +1015,12 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
         const title = words(k).title;
         return { plugin: p, title, summary: words(k).summary, keyHint, onOpen: () => open(k.uid),
           badges: rowBadges(k),
-          control: <MineControl off={Boolean(k.off)} label={t('assetDrawer.manageNamed').replace('{name}', title)}
-            items={manageItems({ on: !k.off, title, onTurn: (on) => turnSkill(k, on), onRemove: () => dropSkill(k), onOpen: () => open(k.uid), trash: k.source !== 'official' })} /> };
+          control: mineControl({ title, onOpen: () => open(k.uid), does: skillAction(k), onLeave: () => letGo(title, k, () => dropSkill(k)), ...(k.source === 'official' ? {} : { leave: t('gallery.remove') }) }) };
       }
       const { title, summary } = pluginWords(p);
       return { plugin: p, title, summary, keyHint, onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
         badges: p.beta ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : undefined,
-        control: <MineControl off={!p.on} label={t('assetDrawer.manageNamed').replace('{name}', title)}
-          items={manageItems({ on: p.on, title, onTurn: (on) => turnPlugin(p, on), onRemove: p.builtIn ? undefined : () => dropPlugin(p), onOpen: () => open(`${PLUGIN_PAGE}${p.id}`) })} /> };
+        control: mineControl({ title, onOpen: () => open(`${PLUGIN_PAGE}${p.id}`), does: pluginAction(p, title), onLeave: () => dropPlugin(p) }) };
     });
     const connectors = agents.mcp.map((g) => ({ ...g, servers: g.servers.filter((k) => matches(k.name, k.detail)) })).filter((g) => g.servers.length);
     const mineSkills = inOrder(listed.filter((k) => !isPlugin(k)), categoryOfSkill);
@@ -1068,19 +1029,17 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const skillRows: GroupItem[] = [
       ...ownSkills.map((p): GroupItem => {
         const { title, summary } = pluginWords(p);
-        return { key: p.id, icon: <WorkbenchMark plugin={p} size={36} />, title, summary, dim: !p.on, onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
+        return { key: p.id, icon: <WorkbenchMark plugin={p} size={36} />, title, summary, onOpen: () => open(`${PLUGIN_PAGE}${p.id}`),
           badges: p.beta ? <Beta>{t('assetDrawer.pluginBeta')}</Beta> : undefined,
-          control: <MineControl off={!p.on} label={t('assetDrawer.manageNamed').replace('{name}', title)}
-            items={manageItems({ on: p.on, title, onTurn: (on) => turnPlugin(p, on), onRemove: p.builtIn ? undefined : () => dropPlugin(p), onOpen: () => open(`${PLUGIN_PAGE}${p.id}`) })} /> };
+          control: mineControl({ title, onOpen: () => open(`${PLUGIN_PAGE}${p.id}`), does: pluginAction(p, title), onLeave: () => dropPlugin(p) }) };
       }),
       ...mineSkills.map((k): GroupItem => ({
-        key: k.uid, icon: <SkillMark skill={k} size={36} />, title: words(k).title, dim: Boolean(k.off), onOpen: () => open(k.uid),
+        key: k.uid, icon: <SkillMark skill={k} size={36} />, title: words(k).title, onOpen: () => open(k.uid),
         summary: k.revoked ? t('gallery.revokedNote').replace('{reason}', t(`gallery.revoked_${k.revoked.reason}`)) : k.waits ? t('assetDrawer.waitsNote') : words(k).summary,
         badges: rowBadges(k),
         control: k.revoked ? <span className="text-[13px] font-medium text-[var(--err)]">{t('gallery.revokedShort')}</span>
           : k.waits ? <AddButton label={t('assetDrawer.reviewAndAllow')} text={t('assetDrawer.reviewAndAllow')} onClick={() => open(k.uid)} />
-          : <MineControl off={Boolean(k.off)} label={t('assetDrawer.manageNamed').replace('{name}', words(k).title)}
-            items={manageItems({ on: !k.off, title: words(k).title, onTurn: (on) => turnSkill(k, on), onRemove: k.core ? undefined : () => dropSkill(k), onOpen: () => open(k.uid), trash: k.source !== 'official' })} />,
+          : mineControl({ title: words(k).title, onOpen: () => open(k.uid), does: skillAction(k), onLeave: k.core ? undefined : () => letGo(words(k).title, k, () => dropSkill(k)), ...(k.source === 'official' ? {} : { leave: t('gallery.remove') }) }),
       })),
     ];
     /* the library's packs the person got from the Community (OpenFilm's own taken out are put back from the drawer's + 添加) */
@@ -1106,36 +1065,21 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
           ) };
       }),
     ];
-    /* the Library's filter: those on, or those off (what an agent brings of its own: under all only) */
-    const kept = (on: boolean) => state === 'all' || (state === 'on') === on;
-    const benchShown = benchItems.filter((it) => kept(it.plugin.on));
-    const connectorShown = connectorRows.filter((it) => kept(!it.dim));
-    const skillShown = skillRows.filter((it) => kept(!it.dim));
-    const agentSkills = state === 'all' ? agentsOwn : [];
-    const agentConnectors = state === 'all' ? connectors : [];
-    /* dragged while some are filtered out: those keep their places, the ones shown take theirs in the new order */
-    const orderWith = (ids: string[]) => {
-      const shownIds = new Set(ids);
-      let i = 0;
-      return benchItems.map((it) => (shownIds.has(it.plugin.id) ? ids[i++]! : it.plugin.id));
-    };
     const selfFresh = selfUpdates.filter((u) => u.at > selfSeen);
     /* a connector of the person's own, added by its address: in the app, among their tools */
     const canAddConnector = tools && Boolean(studioHost?.connectors?.add);
-    const nothing = line === 'mine' ? !social.saved.length : line === 'packs' ? !packRows.length
-      : !(showEditors && benchShown.length) && !(showConnectors && (connectorShown.length || agentConnectors.length || canAddConnector))
-        && !(showSkills && (skillShown.length || agentSkills.length));
+    const nothing = line === 'mine' ? !savedOnes.length : line === 'packs' ? !packRows.length
+      : !(showEditors && benchItems.length) && !(showConnectors && (connectorRows.length || connectors.length || canAddConnector))
+        && !(showSkills && (skillRows.length || agentsOwn.length));
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
     return (
       <PluginsPage key={`${line}:${sort ?? ''}`} bare={bare} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors'
           : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
         : line === 'packs' ? t('desktopNavigation.libPacks') : t('communityHome.saved')} note={nothing || !tools || sort ? undefined : count}>
-        {consent.dialog}
+        {consent.dialog}{leavingDialog}
         {status}
         {/* what the person bookmarked in the Community to come back to, the newest first */}
         {line === 'mine' ? <SavedShelf card={shelfCard} find={(entry) => {
-          const skill = listed.find((k) => skillEntry(k.uid) === entry);
-          if (skill) return { kind: 'skill', key: entry, skill };
           const example = examples.find((e) => e.owner && exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) === entry);
           if (example) return { kind: 'example', key: entry, example };
           const pack = (library?.packs ?? []).find((p) => packEntry(p) === entry);
@@ -1183,14 +1127,14 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
             })} />
           </Shelf>
         ) : null}
-        {showEditors && benchShown.length ? (
+        {showEditors && benchItems.length ? (
           group(t('assetDrawer.tab_plugins'), undefined, <>
-            <BenchGrid items={benchShown} onOrder={(ids) => { void setWorkbenchOrder(orderWith(ids)); }} />
+            <BenchGrid items={benchItems} onOrder={(ids) => { void setWorkbenchOrder(ids); }} />
           </>)
         ) : null}
-        {showConnectors && (connectorShown.length || agentConnectors.length || canAddConnector) ? (
+        {showConnectors && (connectorRows.length || connectors.length || canAddConnector) ? (
           group(t('assetDrawer.connectors'), undefined, <>
-            {connectorShown.length ? <GroupList items={connectorShown} /> : null}
+            {connectorRows.length ? <GroupList items={connectorRows} /> : null}
             {canAddConnector ? (
               <button type="button" onClick={() => setAddingConnector(true)} data-add-connector-open=""
                 className="mt-1 inline-flex h-9 items-center gap-2 rounded-[8px] px-2 text-[13.5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
@@ -1198,7 +1142,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
               </button>
             ) : null}
             <AddConnectorDialog open={addingConnector} onClose={() => setAddingConnector(false)} onAdded={() => { forgetSeenSkills(); void sourcesApi.skills(projectId).then(setSkills); }} />
-            {agentConnectors.map((g) => (
+            {connectors.map((g) => (
               <FoldedGroup key={`mcp:${g.id}`} icon={Puzzle} title={t('assetDrawer.agentConnectorsTitle').replace('{name}', g.name)}
                 count={t('assetDrawer.agentConnectorsCount').replace('{n}', String(g.servers.length))}
                 footnote={g.filtered ? t('assetDrawer.connectorsNote').replace('{name}', g.name) : t('assetDrawer.connectorsAll').replace('{name}', g.name)}>
@@ -1210,10 +1154,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
             ))}
           </>)
         ) : null}
-        {showSkills && (skillShown.length || agentSkills.length) ? (
+        {showSkills && (skillRows.length || agentsOwn.length) ? (
           group(t('assetDrawer.tab_skills'), undefined, <>
-            {skillShown.length ? <GroupList items={skillShown} /> : null}
-            {agentSkills.map((g) => (
+            {skillRows.length ? <GroupList items={skillRows} /> : null}
+            {agentsOwn.map((g) => (
               <FoldedGroup key={`skills:${g.id}`} icon={BookOpenText} title={t('assetDrawer.agentSkillsTitle').replace('{name}', g.name)}
                 count={t('assetDrawer.agentSkillsCount').replace('{n}', String(g.skills.length)).replace('{on}', String(g.skills.filter((k) => k.allowed).length))}
                 footnote={t('assetDrawer.agentOwnNote').replace('{name}', g.name)}>
@@ -1230,10 +1174,10 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
             <GroupList items={packRows} />
           </Shelf>
         ) : null}
-        {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('assetDrawer.place_featured'), run: () => showPluginsLine('featured') }} />
+        {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('communityHome.films'), run: () => showPluginsLine('examples') }} />
           : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
-          : <Empty text={t(q || state !== 'all' ? 'desktopNavigation.libToolsNoneHere' : sort === 'connectors' ? 'libraryPage.noConnectors' : sort === 'skills' ? 'libraryPage.noSkills' : 'assetDrawer.mineNone')}
-            action={q || state !== 'all' ? undefined : { label: t(sort === 'connectors' ? 'libraryPage.fromCommunity' : sort === 'skills' ? 'libraryPage.othersSkills' : 'assetDrawer.tab_plugins'),
+          : <Empty text={t(q ? 'desktopNavigation.libToolsNoneHere' : sort === 'connectors' ? 'libraryPage.noConnectors' : sort === 'skills' ? 'libraryPage.noSkills' : 'assetDrawer.mineNone')}
+            action={q ? undefined : { label: t(sort === 'connectors' ? 'libraryPage.fromCommunity' : sort === 'skills' ? 'libraryPage.othersSkills' : 'assetDrawer.tab_plugins'),
               run: () => openPlugins(sort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: sort }) }} />) : null}
       </PluginsPage>
     );
@@ -1261,7 +1205,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     return [...counts].map(([name, count]) => ({ name, count })).filter((m) => matches(m.name, makerName(m.name))).sort((a, b) => b.count - a.count);
   };
   /* Each result type shows its full set of matches in the same place under the search tabs. */
-  if ((inPage || line === 'featured') && q && searchResults) {
+  if ((inPage || line === 'examples') && q && searchResults) {
     const result = searchResults.term === query.trim() ? searchResults.matches : null;
     const films = searchHits(result?.films ?? [], examples, filmKey);
     const posts = searchHits(result?.posts ?? [], articles ?? [], articleEntry);
@@ -1295,7 +1239,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
                 {selected.render()}
               </div>
             </> : <Empty text={t('communityHome.searchNone').replace('{q}', query.trim())} action={onQuery ? { label: t('communityHome.searchClear'), run: () => onQuery('') } : undefined} />}
-          {result ? <p className={home.searchElsewhere}>{t('communityHome.toolsElsewhere')}<button type="button" onClick={() => { closePlugins(); sideHistory.open({ page: 'library', place: 'skill', at: '' }); }} data-search-library="">{t('homePage.toLibrary')}</button></p> : null}
+          {result ? <p className={home.searchElsewhere}>{t('communityHome.toolsElsewhere')}<button type="button" onClick={() => { closePlugins(); sideHistory.open({ page: 'library', place: 'skill', at: '' }); }} data-search-library=""><LibraryIcon size={15} />{t('homePage.toLibrary')}</button></p> : null}
         </div>
         {consent.dialog}
         {lightbox}
@@ -1311,7 +1255,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* a project published as a film (`film-publish:<project>`), or one of the person's films edited (`film-publish:@<owner>/<name>`) */
   if (line.startsWith('film-publish:')) {
     const edited = editedFilm(line);
-    return edited ? <FilmEditPage key={line} owner={edited.owner} name={edited.name} /> : <FilmPublishPage key={line} projectId={line.slice('film-publish:'.length)} />;
+    return edited ? <FilmEditPage key={line} owner={edited.owner} name={edited.name} /> : <FilmPublishPage key={line} projectId={line.slice('film-publish:'.length)} entry={sub?.startsWith(ENTRY_TAG) ? sub.slice(ENTRY_TAG.length) : null} />;
   }
   if (line.startsWith('pack-publish:')) { const paths = packPublishPaths(line); return paths ? <PackPublishPage key={line} paths={paths} /> : null; }
   /* a plugin or a skill published: which one first (`code-publish:plugin`, `code-publish:skill`), then its page (its uid) */
@@ -1320,6 +1264,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     return what.includes('/') ? <CodePublishPage key={line} uid={what} /> : <CodeSourcePage key={line} kind={what === 'skill' ? 'skill' : 'plugin'} />;
   }
   if (line === 'benchmark') return <BenchmarkPage />;
+  if (line.startsWith('activity:')) return <ActivityPage key={line} id={line.slice('activity:'.length)} />;
   /* everyone who shared something, each with the sorts of work they made and some of their works, counted as creatorsOf
      counts them */
   const makersHere = (): MakerShown[] => {
@@ -1416,44 +1361,6 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       return { key, label: t(title), count: list.length, cards: () => list };
     });
   };
-
-  if (line === 'featured') {
-    const homeItems = featured?.homeItems;
-    const picked = shelvesShown(featured, { skills: [], examples, packs: [], assets: [] });
-    /* The first ten films can be placed directly, ahead of the shelves. */
-    const newest = [...examples].sort((a, b) => (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0));
-    const homeFilms = homeFirst(featuredOnShelves(newest, film => `example:${film.id}`, picked), filmKey, homeItems?.films);
-    /* those pinned, then as the Posts page has them */
-    const homePosts = articles && homeFirst(postsInOrder(articles, 'hot', social.counts, featured?.pins), articleEntry, homeItems?.posts).slice(0, SHELF_MOST);
-    const named = (names?: readonly string[]) => names?.map((name) => name.toLowerCase());
-    const homeMakers = homeFirst(homeFirst(makersHere(), maker => maker.name, named(featured?.makers)), maker => maker.name, named(homeItems?.creators)).slice(0, SHELF_MOST);
-
-    const posterFilms = homeFilms.filter((f: FilmExample) => f.picture || f.poster);
-    const filmRow = posterFilms.length ? posterFilms : homeFilms;
-    /* The film the banner opens on is not on the shelf under it too, which shows up to the next five. The homepage
-       picks past those stand beside it before any cover is shown twice. The banner can put forward one that is on
-       neither. */
-    const moreFilms = homeItems?.films?.slice(6);
-    const bannerFilms = homeFirst(filmRow[0] && moreFilms?.length ? homeFirst(filmRow, filmKey, [filmKey(filmRow[0]), ...moreFilms]) : filmRow,
-      filmKey, homeItems?.hero, homeFilms).slice(0, 5);
-    const shelfFilms = homeFilms.length > 1 ? homeFilms.filter(film => film !== bannerFilms[0]) : homeFilms;
-    const heroSlides = homeHero<HeroTile>(bannerFilms.map((film: FilmExample) => ({
-      key: filmKey(film), title: wordIn(film.words, 'title', lang, film.title), owner: film.owner, length: lengthOf(film.duration),
-      src: film.picture ?? film.poster, direct: film.pictureAt, look: film.look, onOpen: () => openExample(film.id),
-      ...(canRemix(film) ? { act: { text: t('film.remix'), title: t('film.remixHow'), icon: CopyPlus, run: () => remix(film) } } : {}),
-    })));
-    return (
-      <>
-        {consent.dialog}
-        {remixing}
-        <CommunityHome status={status} waiting={!homeReady} held={remixing !== null} homeOrder={featured?.homeOrder} heroSlides={heroSlides}
-          films={shelfFilms.slice(0, SHELF_MOST).map(film => <FilmCard key={film.id} film={film} onRemix={remix} />)}
-          posts={homePosts ? homePosts.map(post => <ArticleTile key={articleEntry(post)} article={post} />) : postsFailed ? [] : null}
-          creators={homeMakers.map(maker => <MakerCard key={maker.name} maker={maker} say={(text) => savedNote.show(text)} onMaker={(name) => showPluginsLine(`author:${name}`)} />)} />
-        {lightbox}
-      </>
-    );
-  }
 
   if (line === 'examples') return <ExamplesStore examples={filmCatalog} query={q} projectId={projectId} />;
   if (line === 'plugins') {
@@ -1607,23 +1514,25 @@ function UpdatePill({ label, text, busy = false, disabled = false, onClick }: { 
 
 /**
  * One of OpenFilm's own plugins on its page, as an editor's extension page: its mark, name, whose and what it is for;
- * what to do (Get; once got Turn off or Turn on, and Remove, which one OpenFilm comes with has not: it is turned off);
- * then what it does, how to use it and what it brings, its facts at the side.
+ * what to do (Install; once here Open or Use, and taking it out in its More); then what it does, how to use it and what
+ * it brings, its facts at the side.
  */
-function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, onTry, related, connector }: {
+function PluginPage({ plugin, counts, error, onBack, onGet, onRemove, leave, onShow, onTry, related, connector }: {
   plugin: Plugin; counts: { likes: number | null; installs: number | null }; error: string | null; onBack: () => void;
   /** related plugins, at its side's end */
   related?: React.ReactNode;
   /** Open: its workbench shown in the project (none: no project here) */
   onShow?: (() => void) | undefined;
-  /** Try now, of a connector through a company's command line: a conversation with its skill named (none: no chat here) */
+  /** Use, of a connector through a company's command line: a conversation with its skill named (none: no chat here) */
   onTry?: (() => void) | undefined;
   /** a connector in the app: its sign-in's state, and Get (connecting follows) */
   connector?: { state: HostConnector | undefined; onGet: () => void } | undefined;
-  /** got and turned on, or off (none: not made yet) */
-  onTurn?: ((on: boolean) => void) | undefined;
-  /** removed (none: OpenFilm comes with it) */
+  /** installed (none: not made yet) */
+  onGet?: (() => void) | undefined;
+  /** taken out: in the store again (none: not here) */
   onRemove?: (() => void) | undefined;
+  /** its word, where it goes to the trash instead */
+  leave?: string | undefined;
 }) {
   const t = useT();
   const lang = useLanguage();
@@ -1638,22 +1547,20 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, o
   const onThisComputer = Object.values(plugin.mcpServers ?? {}).some((server) => server.type === 'stdio');
   const kind = t(connects ? 'assetDrawer.kind_connector' : plugin.workbench || plugin.tab ? 'assetDrawer.kind_editor' : 'assetDrawer.kind_skill');
   const needs = inLanguage(plugin.needs, lang);
-  /* a request of its can be put in the chat, once the agent is given it (one that works by its skill: not while off) */
-  const sayable = !plugin.commandLine || (got && plugin.on);
-  /* what to do: Get when it is not here; once here, Turn off (or on); a connector, its own (connect, sign in) */
-  const main = plugin.soon ? <SoonMark /> : !onTurn ? null : connector
-    ? <ConnectorActions plugin={plugin} title={title} state={connector.state} got={got} onGet={connector.onGet} onTurn={onTurn} onRemove={onRemove} />
-    : !got ? <WorkButton onClick={() => onTurn(true)}>{t('gallery.install')}</WorkButton>
-    : !plugin.on ? <WorkButton onClick={() => onTurn(true)}>{t('assetDrawer.manageOn')}</WorkButton>
+  /* a request of its can be put in the chat, once the agent is given it (one that works by its skill: once it is here) */
+  const sayable = !plugin.commandLine || got;
+  /* what to do: Install when it is not here; once here, Open or Use; a connector, its own (connect, sign in) */
+  const main = plugin.soon ? <SoonMark /> : !onGet ? null : connector
+    ? <ConnectorActions plugin={plugin} title={title} state={connector.state} got={got} onGet={connector.onGet} onLeave={onRemove} leave={leave} />
+    : !got ? <WorkButton onClick={onGet}>{t('gallery.install')}</WorkButton>
     : onShow ? <WorkButton onClick={onShow}>{t('assetDrawer.workbenchOpen')}</WorkButton>
-    : onTry ? <WorkButton onClick={onTry}><MessageSquarePlus size={15} strokeWidth={1.9} aria-hidden />{t('gallery.tryNow')}</WorkButton>
-    : <WorkButton kind="secondary" onClick={() => onTurn(false)}>{t('assetDrawer.manageOff')}</WorkButton>;
-  /* turning it off and removing it are in its More, once Open or Try now is the button */
-  const more: ContextMenuEntry[] = connector || !got ? [] : [
-    ...(onTurn && plugin.on && (onShow || onTry) ? [{ id: 'off', label: t('assetDrawer.manageOff'), icon: <Power size={15} />, onSelect: () => onTurn(false) }] : []),
-    ...(onRemove ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t('assetDrawer.manageRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: onRemove }] : []),
+    : onTry ? <WorkButton onClick={onTry}><MessageSquarePlus size={15} strokeWidth={1.9} aria-hidden />{t('homePage.use')}</WorkButton>
+    : null;
+  /* taking it out is in its More */
+  const more: ContextMenuEntry[] = connector || !got || !onRemove ? [] : [
+    { id: 'remove', label: leave ?? t(connects ? 'assetDrawer.connectorDisconnect' : 'assetDrawer.manageRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: onRemove },
   ];
-  const status = plugin.soon ? t('assetDrawer.pluginSoonNote') : !got ? t('work.comesWith') : t(plugin.on ? 'assetDrawer.stateInstalled' : 'assetDrawer.stateOff');
+  const status = plugin.soon ? t('assetDrawer.pluginSoonNote') : !got ? t('work.comesWith') : t('assetDrawer.stateInstalled');
   const highlights = plugin.showcase?.highlights?.[lang] ?? plugin.showcase?.highlights?.en ?? [];
   const video = plugin.showcase?.video;
   const pictures = plugin.showcase?.pictures ?? [];
@@ -1664,7 +1571,7 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, o
   const about = examples.length ? sorted.about.filter((line) => !/智能体|agent|エージェント|에이전트|agente/i.test(line.lead ?? '')) : sorted.about;
   const keys = (plugin.showcase?.keys ?? []).flatMap((k) => {
     if (typeof k !== 'string') return [{ keys: k.keys, label: inLanguage(k.label, lang) ?? '' }];
-    /* an action, its keys as the person set them; one of a plugin that is off, as its manifest declares them */
+    /* an action, its keys as the person set them; one of a plugin that is not here, as its manifest declares them */
     const own = plugin.shortcuts?.actions?.find((a) => a.id === k);
     const hint = keyHint(k) ?? (own?.keys?.[0] ? comboText(own.keys[0], MAC) : undefined);
     const label = actionName(k) ?? inLanguage(own?.title, lang);
@@ -1693,7 +1600,7 @@ function PluginPage({ plugin, counts, error, onBack, onTurn, onRemove, onShow, o
         ],
         /* a connector is OpenFilm's as a provider is, of no account in the Community: no maker, as a provider's page */
         ...(connects ? {} : { maker: <WorkMaker name="openfilm" mark={<MakerMark name="openfilm" size={24} />} onOpen={() => showPluginsLine('author:openfilm')} /> }),
-        actions: <>{main}{entry ? <WorkSocial entry={entry} /> : null}<WorkMore items={more} /></>,
+        actions: <>{main}{entry ? <WorkSocial entry={entry} kept={false} /> : null}<WorkMore items={more} /></>,
         status,
         notice: error ? <p role="alert" className="text-[13.5px] text-[var(--warn)]">{error}</p> : undefined,
       }}
@@ -2000,9 +1907,9 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
   const main = onUse ? <><WorkButton onClick={onUse} data-pack-use=""><Clapperboard size={15} aria-hidden />{t('communityAssets.useInFilm')}</WorkButton>{!here ? <WorkButton kind="secondary" onClick={onAdd}>{t('assetDrawer.get')}</WorkButton> : update}</>
     : !here ? <WorkButton onClick={onAdd}>{t('assetDrawer.get')}</WorkButton>
     : newer ? update
-    : seeInLibrary ? <WorkButton onClick={seeInLibrary}><ArrowUpRight size={15} aria-hidden />{t('desktopNavigation.libSeeInLibrary')}</WorkButton> : null;
+    : seeInLibrary ? <WorkButton onClick={seeInLibrary}><LibraryIcon size={15} />{t('desktopNavigation.libSeeInLibrary')}</WorkButton> : null;
   const menu: ContextMenuEntry[] = [
-    ...(here && (newer || onUse) && seeInLibrary ? [{ id: 'library', label: t('desktopNavigation.libSeeInLibrary'), icon: <ArrowUpRight size={15} />, onSelect: seeInLibrary }] : []),
+    ...(here && (newer || onUse) && seeInLibrary ? [{ id: 'library', label: t('desktopNavigation.libSeeInLibrary'), icon: <LibraryIcon size={15} />, onSelect: seeInLibrary }] : []),
     ...(own && entry ? [{ id: 'manage', label: t('ownWork.manage'), icon: <Boxes size={15} />, onSelect: () => showPluginsLine('publish', entry) }] : []),
     ...(entry && !own ? [{ id: 'rule-report', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
     ...(here ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t('assetDrawer.packRemove'), icon: <Trash2 size={15} />, danger: true, onSelect: onRemove }] : []),
@@ -2046,20 +1953,6 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
       {more}
       {reporting && entry ? <ReportDialog entry={entry} onClose={() => setReporting(false)} /> : null}
     </WorkPage>
-  );
-}
-
-/**
- * One of the person's own in Mine: a switch that turns it on or off (its menu's "turn"); removing it and its page are
- * on the page it opens. A connector says whether it is connected beside it.
- */
-function MineControl({ off, label, items, note }: { off: boolean; label: string; items: readonly ContextMenuEntry[]; note?: string | undefined }) {
-  const turn = items.find((item): item is ContextMenuEntry & { onSelect: () => void } => 'id' in item && item.id === 'turn' && 'onSelect' in item);
-  return (
-    <span className="flex items-center gap-2.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      {note && !off ? <span className="rounded-full bg-[var(--bg-pressed)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-muted)]">{note}</span> : null}
-      {turn ? <SettingsSwitch checked={!off} label={label} onChange={() => turn.onSelect()} /> : null}
-    </span>
   );
 }
 

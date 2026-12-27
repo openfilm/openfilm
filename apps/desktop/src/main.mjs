@@ -11,7 +11,7 @@
  */
 import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, sharedTexture, shell, webFrameMain } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfilm/problems';
@@ -19,7 +19,7 @@ import { engineFeatures, engineSwitches } from 'openfilm/engine';
 import { libraryDefault } from 'openfilm/kernel/locations';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
-import { childEnvironment, lastPathSource, loginShellEnvironment, regQuery } from './environment.mjs';
+import { childEnvironment, currentProxy, lastPathSource, loginShellEnvironment, loginShellVariables, proxyIn, regQuery } from './environment.mjs';
 import { gatherAppReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
 import { registerHevcBridge, studioFilmFolder } from './hevc-bridge.mjs';
@@ -39,12 +39,13 @@ import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { firstMessageOf } from './first-message.mjs';
 import { navigationSessions } from './session-navigation.mjs';
-import { configureRepositoryProxy, repositoryProxy, testRepositoryProxy } from './repository-proxy.mjs';
+import { followProxy, putProxy, sameProxy } from './system-network.mjs';
 import { createChatDrafts } from './chat-drafts.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
 import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
 import { registerBilibili } from './bilibili.mjs';
+import { registerSocialIdentityIpc } from './social-identity.mjs';
 import { registerSocialMediaIpc } from './social-media.mjs';
 import { registerSocialStoreIpc } from './social-store.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
@@ -73,6 +74,7 @@ import { PROTOCOL, createLinks, linkFromArgv, schemeOf } from './deep-links.mjs'
 import { createBrowser } from './browser.mjs';
 import { browserUpdates } from './browser-updates.mjs';
 import { createBrowserDoor } from './browser-door.mjs';
+import { registerLibrarySites, SITES } from './library-sites.mjs';
 import { driverOf } from './browser-drive.mjs';
 import { createExtensionDoor } from './extension-door.mjs';
 import { EXTENSION_IDS, EXTENSION_PORTS } from './extension-known.mjs';
@@ -338,6 +340,9 @@ let agentUpdates = null;
 /** the web, in tabs of its own beside a project's chat (browser.mjs) */
 /** @type {ReturnType<typeof createBrowser> | null} */
 let browser = null;
+/** the Library's websites, each a tab of that browser with no project (library-sites.mjs) */
+/** @type {ReturnType<typeof registerLibrarySites> | null} */
+let librarySites = null;
 /** where each tab's page shows its project's browser, as the page last said, in its px (none: nowhere) */
 /** @type {Map<string, { x: number, y: number, width: number, height: number }>} */
 const browserBounds = new Map();
@@ -349,6 +354,8 @@ let browserDoor = null;
 /** The browser of the page in front, where that page says; `raise`: above the page just brought to the front. */
 function placeBrowser(raise = false) {
   const id = pagePresentation?.currentId() ?? null;
+  const site = librarySites?.boundsOf(id);
+  if (site) { browser?.place(SITES, windowRect(site, views.get(id ?? '')?.webContents.getZoomFactor() ?? 1), { raise }); return; }
   const projectId = id && id !== HOME ? tabs?.get(id)?.projectId ?? null : null;
   const at = projectId && id ? browserBounds.get(id) ?? null : null;
   /* in the window's px: the page zoomed (View → Zoom In / Out), drawn where the page said it was too small, over
@@ -710,6 +717,7 @@ function destroyView(id) {
   views.delete(id);
   /* a page gone says nothing of where its browser goes: said again when it is back */
   browserBounds.delete(id);
+  librarySites?.gone(id);
   win?.contentView.removeChildView(v);
   if (!v.webContents.isDestroyed()) v.webContents.close();
 }
@@ -1259,14 +1267,13 @@ function answerStudio(message, reply) {
 
 /** Studio's own key and the vault of the person's service keys, opened from the keychain once (studio-secrets.mjs) */
 let secrets;
-let downloadProxy = readPreferences(DATA).repositoryProxy ?? { mode: 'system' };
 
 async function runStudio(env, ffmpegSetup) {
   if (quitting) return;
   if (secrets === undefined) secrets = studioSecrets({ dataDir: DATA, available: safeStorage.isEncryptionAvailable(), seal, unseal, log });
   let startedAt;
   const next = await startWindowStudio({
-    secrets, ffmpegSetup, repositoryProxy: downloadProxy,
+    secrets, ffmpegSetup,
     onAsk: answerStudio,
     onAccountRemoved: id => openfilmAgent?.dropCredential(id),
     onAccountChanged: () => {
@@ -1413,7 +1420,26 @@ async function start() {
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
   Object.assign(env, browsers);
 
-  configureRepositoryProxy(downloadProxy, env);
+  /* the computer's proxy, for this process's own requests, Studio's and the agents': looked at again as the window comes
+     to the front (a proxy app is switched on and one comes back) and once a minute while it is not */
+  followProxy(proxyIn(env));
+  let lookingAtProxy = false;
+  const checkProxy = async () => {
+    if (lookingAtProxy || quitting) return;
+    lookingAtProxy = true;
+    const next = await currentProxy().catch(() => null);
+    lookingAtProxy = false;
+    if (!next || quitting || sameProxy(next, env)) return;
+    putProxy(env, next);
+    followProxy(next);
+    /* the next agent started is given it too */
+    void loginShellVariables({ maxAgeMs: 0 });
+    if (studio?.child.pid != null) studio.child.postMessage({ type: 'proxy', value: next });
+    log(`${new Date().toISOString()} the computer's proxy changed: ${Object.keys(next).length ? 'on' : 'off'}\n`);
+  };
+  setInterval(checkProxy, 60_000).unref();
+  app.on('browser-window-focus', checkProxy);
+  powerMonitor.on('resume', checkProxy);
   const display = screen.getPrimaryDisplay().workArea;
   const width = Math.min(1480, display.width);
   const height = Math.min(920, display.height);
@@ -1487,6 +1513,12 @@ async function start() {
     const page = views.get(id ?? '')?.webContents;
     if (page && !page.isDestroyed()) page.send(channel, what);
   };
+  /* a site of the Library is over the page in front, whichever that is; a project's page of the web, over its own */
+  const webPageOf = (projectId) => {
+    if (projectId === SITES) return pagePresentation?.currentId();
+    newTab(projectId);
+    return tabs?.byProject(projectId)?.id;
+  };
   browser = createBrowser({
     window: () => win,
     dataDir: DATA,
@@ -1494,8 +1526,9 @@ async function start() {
     /* Studio and the agents' doors are the app's own: no page of the web reaches them */
     ownOrigins: () => [...(studio ? [studio.origin] : []), ...agentDoors],
     language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
-    tell: (projectId) => browserFeed.tell(projectId, pagesOfProject(projectId)),
+    tell: (projectId) => (projectId === SITES ? librarySites?.tell() : browserFeed.tell(projectId, pagesOfProject(projectId))),
     focusAddress: (projectId, where) => {
+      if (projectId === SITES) { librarySites?.focusAddress(); return; }
       const bench = where && where !== win ? [...benchPages.values()].find((b) => b.window === where && b.projectId === projectId) : null;
       const page = bench ? bench.view.webContents : views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
       if (!page || page.isDestroyed()) return;
@@ -1507,11 +1540,13 @@ async function start() {
       ask: (path, { method, body, bytes } = {}) => studioApi(path, method ?? (body ? 'POST' : 'GET'), bytes ?? body),
       changed: () => broadcast('desktop:library:changed'),
       /* the Library is a page of the main window: asked for from an editor's own, that one comes to the front */
-      open: (projectId, paths) => { newTab(projectId); overStudio(tabs?.byProject(projectId)?.id, 'desktop:library:show', paths); },
-      follow: (projectId, address) => { newTab(projectId); overStudio(tabs?.byProject(projectId)?.id, 'desktop:library:follow', address); },
+      open: (projectId, paths) => overStudio(webPageOf(projectId), 'desktop:library:show', paths),
+      follow: (projectId, address) => overStudio(webPageOf(projectId), 'desktop:library:follow', address),
     },
     log,
   });
+
+  librarySites = registerLibrarySites({ ipcMain, fromPage, browser: () => browser, tabOf, placeAgain: () => placeBrowser(), openOutside: (address) => { void openWeb(address); }, marks: { read: () => { try { return readFileSync(join(DATA, 'site-marks.json'), 'utf8'); } catch { return '{}'; } }, write: (text) => writeFileSync(join(DATA, 'site-marks.json'), text) } });
 
   if (filmTextures) {
     const closePreview = registerHevcBridge({
@@ -1601,18 +1636,6 @@ async function start() {
     if (!fromPage(event)) throw new Error('not the window\'s page');
     return fn(tabOf(event.sender), opts ?? {});
   });
-  tabHandle('desktop:repository-proxy:get', () => downloadProxy);
-  tabHandle('desktop:repository-proxy:test', (_self, value) => testRepositoryProxy(value, env));
-  tabHandle('desktop:repository-proxy:set', (_self, value) => {
-    const next = repositoryProxy(value);
-    if (!next) return null;
-    writePreferences(DATA, { repositoryProxy: next });
-    downloadProxy = next;
-    configureRepositoryProxy(next, env);
-    if (studio?.child.pid != null) studio.child.postMessage({ type: 'repository-proxy', value: next });
-    broadcast('desktop:repository-proxy:changed', next);
-    return next;
-  });
   // Unsent messages stay on this computer, outside the project's history and agent logs.
   const chatDrafts = createChatDrafts(join(DATA, 'chat-drafts'), {
     seal, unseal,
@@ -1672,8 +1695,8 @@ async function start() {
     /* a list that cannot be read now (chat-store.mjs readList) shows none here; it is not written, and read next time */
     let kept = { sessions: [], last: null };
     try { kept = readSessions(project.path); } catch (e) { log(`desktop:conversations:list: ${e.message}\n`); }
-    const pending = chatDrafts.list(project.id);
-    return navigationSessions(kept.sessions, pending.last ?? kept.last, {}, pending.ids);
+    const writing = chatDrafts.current(project.id);
+    return { ...navigationSessions(kept.sessions, writing ?? kept.last), ...(writing ? { writing: true } : {}) };
   };
   tabHandle('desktop:conversations:list', async (_self, { projectId }) => listConversations(await navigationProject(projectId)));
   tabHandle('desktop:conversations:list-many', async (_self, { projectIds }) => {
@@ -2266,6 +2289,9 @@ async function start() {
   ipcMain.handle('desktop:pick-folder', (event, options) => (fromPage(event) ? pickFolder(options, pageOf(event.sender)?.window) : null));
   ipcMain.handle('desktop:pick-files', (event, options) => (fromPage(event) ? pickFiles(options, pageOf(event.sender)?.window) : []));
   const store = registerSocialStoreIpc({ ipcMain, fromPage, dataDir: DATA });
+  registerSocialIdentityIpc({ ipcMain, fromPage, dataDir: DATA, shell, nativeImage,
+    language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+  });
   const media = registerSocialMediaIpc({
     ipcMain, app, dialog, shell, nativeImage, studioApi, fromPage, windowOf: (event) => pageOf(event.sender)?.window ?? win,
     dataDir: DATA, env: { ...process.env, PATH: env.PATH },

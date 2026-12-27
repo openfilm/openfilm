@@ -1,0 +1,65 @@
+/* an activity (ActivityPage): its picture and what is said of it beside each other, what to read in a column, the films across */
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
+.column { box-sizing: border-box; width: 100%; max-width: 1240px; margin-inline: auto; padding: 12px 32px 96px; }
+.head { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 40px; }
+.head[data-plain] { grid-template-columns: minmax(0, 720px); }
+.head > img { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; background: var(--bg-field); object-fit: cover; }
+.head h1 { margin: 10px 0 0; font-size: 30px; line-height: 40px; font-weight: 600; text-wrap: balance; }
+.when { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--text-muted); font-size: 13px; line-height: 20px; }
+.when > b { padding: 2px 10px; border-radius: 12px; background: color-mix(in srgb, var(--text) 8%, transparent); font-size: 12px; font-weight: 500; }
+.when > b[data-running] { background: var(--primary); color: var(--on-primary); }
+.text { margin: 8px 0 0; color: var(--text-muted); font-size: 15px; line-height: 24px; }
+.head dl { display: grid; gap: 10px; margin: 22px 0 0; }
+.head dl > div { display: flex; gap: 12px; font-size: 14px; line-height: 22px; }
+.head dt { display: flex; flex: none; align-items: center; gap: 7px; height: 22px; min-width: 76px; color: var(--text-muted); }
+.head dd { min-width: 0; margin: 0; }
+.join { display: inline-flex; align-items: center; gap: 8px; height: 40px; margin-top: 26px; padding: 0 26px; border-radius: 20px; background: var(--primary); color: var(--on-primary); font-size: 14px; font-weight: 500; }
+.join:hover { background: var(--primary-hover); }
+.join[data-joined], .join[data-joined]:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.signup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 26px; color: var(--text-muted); font-size: 13px; line-height: 20px; }
+.signup > .join { margin-top: 0; }
+/* what is won, a prize beside the other */
+.prizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 16px 12px; margin: 24px 0 0; padding: 0; list-style: none; }
+.prizes > li { display: grid; gap: 2px; color: var(--text-muted); font-size: 13px; line-height: 20px; }
+.prizes b { color: var(--text); font-size: 24px; line-height: 32px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.note { margin: 14px 0 0; color: var(--text-muted); font-size: 13px; line-height: 20px; }
+/* the film and its post, a line each */
+.both { display: grid; gap: 8px; width: 100%; }
+.hand { --soft: var(--text); --over: color-mix(in srgb, var(--text) 6%, transparent); display: flex; align-items: center; width: 100%; height: 44px; box-sizing: border-box; padding: 4px; border-radius: 22px; background: var(--bg-field); }
+.hand:focus-within { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.hand > input { flex: 1; min-width: 0; padding: 0 8px 0 16px; border: 0; background: none; color: var(--text); font-size: 14px; outline: none; }
+.hand > input::placeholder { color: var(--text-faint); }
+.hand > p { flex: 1; min-width: 0; margin: 0; padding-left: 16px; color: var(--text-faint); font-size: 14px; line-height: 20px; }
+.hand > span { display: flex; flex: 1; min-width: 0; padding-left: 8px; }
+.hand > span > button { flex: 0 1 auto; min-width: 0; font-size: 14px; }
+.hand > span > button > span { max-width: none; }
+.hand > .join { flex: none; height: 36px; margin: 0; padding: 0 20px; border-radius: 18px; }
+.handed { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--text); font-size: 14px; }
+.hand > .join[data-quiet], .hand > .join[data-quiet]:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.handed > svg { flex: none; }
+.handed > b { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.handed > a { min-width: 0; margin-left: 4px; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.handed > a:hover, .named a:hover { color: var(--text); }
+.signup [data-failed] { color: var(--err); }
+.prize { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; font-size: 14px; line-height: 20px; font-weight: 500; }
+.prize > a { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-muted); font-size: 13px; font-weight: 400; }
+.prize > a:hover { color: var(--text); }
+.prize > a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prize > a > svg { flex: none; }
+.named { display: grid; gap: 2px; max-width: 720px; margin: 0; padding: 0; list-style: none; }
+.grid + .named { margin-top: 28px; }
+.named > li { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 12px; min-height: 40px; font-size: 14px; }
+.named span { color: var(--text-muted); }
+.named b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.named a { display: inline-flex; align-items: center; justify-self: start; gap: 4px; max-width: 100%; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.leave { color: var(--text-muted); font-size: 13px; }
+.leave:hover { color: var(--text); }
+.join:focus-visible, .leave:focus-visible { outline: 2px solid var(--border-strong); outline-offset: 2px; }
+.column > section { margin-top: 44px; }
+.column > section > h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; font-size: 18px; line-height: 26px; font-weight: 600; }
+.column > section > h2 > small { color: var(--text-faint); font-size: 13px; font-weight: 400; }
+.body { max-width: 720px; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 16px; }
+.none { margin: 0; color: var(--text-faint); font-size: 14px; }
+.page > .none { padding: 96px 24px; text-align: center; }
+@container (max-width: 860px) { .head { grid-template-columns: minmax(0, 1fr); gap: 24px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

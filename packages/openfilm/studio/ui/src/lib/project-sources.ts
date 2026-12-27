@@ -191,6 +191,8 @@ export type News = {
   popup?: 'corner' | 'modal';
   /** an https address, or `openfilm://community/<line>` */
   link: string | null; from: string; until: string | null;
+  /** what one takes part in: it leads to its page (lib/activities) */
+  activity?: true;
 };
 
 export class SourceError extends Error {
@@ -268,6 +270,8 @@ export const forgetListReads = (): void => { listReads.clear(); };
 const skillReads = new Map<string, number>();
 /* the read of each list started last: one overtaken by a later read answers with that one's, never with what was seen before */
 const skillReading = new Map<string, Promise<SkillEntry[]>>();
+/* those whose last read did not come: what is shown of them is what was seen before, or nothing */
+const skillsMissed = new Set<string>();
 /** The examples read last, or null. */
 export const seenExamples = (): Example[] | null => seen.examples;
 /** What took the place of a retired skill, by its uid, as the skills read last say (none: nothing). */
@@ -286,16 +290,22 @@ export const seenSkills = (projectId?: string | null): SkillEntry[] | null => se
 /** The desktop's add dialog and Studio's gallery share the window. */
 export const SKILLS_CHANGED = 'openfilm:skills-changed';
 
-/** Read an open gallery's skills again after an addition; a stale request must not replace the newer list. */
+/** Read an open gallery's skills again after an addition; a stale request must not replace the newer list. A read that
+ * did not come (a busy computer as it starts) is made again a little later, and later still each time after. */
 export function watchSkills(projectId: string | null | undefined, changed: (skills: SkillEntry[]) => void, events: EventTarget = window): () => void {
-  let revision = 0;
-  const refresh = () => {
+  let revision = 0, later: ReturnType<typeof setTimeout> | undefined;
+  const refresh = (_event?: Event, wait = 2000) => {
     const request = ++revision;
-    void sourcesApi.skills(projectId).then((skills) => { if (request === revision) changed(skills); });
+    clearTimeout(later);
+    void sourcesApi.skills(projectId).then((skills) => {
+      if (request !== revision) return;
+      changed(skills);
+      if (skillsMissed.has(projectId ?? '')) later = setTimeout(() => refresh(undefined, Math.min(wait * 2, 60_000)), wait);
+    });
   };
   events.addEventListener(SKILLS_CHANGED, refresh);
   refresh();
-  return () => { ++revision; events.removeEventListener(SKILLS_CHANGED, refresh); };
+  return () => { ++revision; clearTimeout(later); events.removeEventListener(SKILLS_CHANGED, refresh); };
 }
 
 /** An installed one's versions the Community keeps (newest first), and how it updates here. */
@@ -365,10 +375,11 @@ export const sourcesApi = {
         seen.replaced = r.replaced ?? {};
         if (r.catalog?.read && Number.isFinite(Date.parse(r.catalog.read)) && (!seen.catalog || Date.parse(r.catalog.read) >= Date.parse(seen.catalog))) seen.catalog = r.catalog.read;
         if (revision !== skillReads.get(key)) return skillReading.get(key) ?? r.skills;
+        skillsMissed.delete(key);
         seen.skills.set(key, r.skills);
         if (!key) keepHome({ skills: r.skills, ...(seen.catalog ? { catalog: seen.catalog } : {}) });
         return r.skills;
-      }, () => seenSkills(projectId) ?? []);
+      }, () => { if (revision === skillReads.get(key)) skillsMissed.add(key); return seenSkills(projectId) ?? []; });
     skillReading.set(key, read);
     return read;
   },

@@ -165,7 +165,11 @@ export function studioRefOf(reference: Pick<Reference, 'owner' | 'kind' | 'data'
   if (!reference) return null;
   if (reference.data && typeof reference.data.kind === 'string') {
     if (OWN_KIND_OWNER[reference.data.kind as StudioRef['kind']] !== reference.owner) return null;
-    return reference.data as unknown as StudioRef;
+    const ref = reference.data as unknown as StudioRef;
+    /* a file by its link, which names it for the page shown (a timeline's names it from its own folder): `data` is as
+       the page it was pointed at in had it */
+    const at = ref.kind === 'file' && reference.link ? parseLink(reference.link) : null;
+    return at && ref.kind === 'file' ? { ...ref, path: at.path } : ref;
   }
   if (!reference.owner && reference.kind === 'file' && reference.link) {
     const read = parseLink(reference.link);

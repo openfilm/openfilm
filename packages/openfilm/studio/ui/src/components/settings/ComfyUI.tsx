@@ -12,25 +12,16 @@ import { AudioLines, Clapperboard, Image, Plus, RefreshCw, Trash2, Upload } from
 import { useT } from '@/i18n';
 import { useComfyUI, type ComfyRefusal, type ComfyWorkflow } from '@/lib/comfyui';
 import type { OwnProvider } from '@/lib/providers';
-import { Card } from './ProvidersSection';
+import { Card, type ServiceEntry } from './ProvidersSection';
 import { DialogIdentity } from './DialogIdentity';
 import { ProviderMark } from './ProviderMark';
 import { SettingsButton, SettingsField, settingsError } from './ui';
 
-const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[14px] transition hover:border-[var(--border-strong)] hover:text-[var(--text)]';
 
-/** Its chip among the services': a dot while it is connected (it has a workflow that runs). */
-export function ComfyUIChip({ provider, onOpen }: { provider: OwnProvider | undefined; onOpen: () => void }) {
-  const t = useT();
+/** The person's ComfyUI among the services: connected while it has a workflow that runs. */
+export function comfyEntry(t: ReturnType<typeof useT>, provider: OwnProvider | undefined): ServiceEntry {
   const on = Boolean(provider?.source);
-  return (
-    <button type="button" onClick={onOpen} data-service-chip="comfyui"
-      className={`${chipClass} ${on ? 'border-[var(--border-strong)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>
-      <ProviderMark id="comfyui" size={15} />
-      ComfyUI
-      {on ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" aria-label={t('settings.providers.connected')} /> : null}
-    </button>
-  );
+  return { id: 'comfyui', mark: <ProviderMark id="comfyui" size={18} />, name: 'ComfyUI', on, about: (provider?.verbs ?? []).map((verb) => t(`settings.providers.verbs.${verb}`)).join(' · ') };
 }
 
 /** Why a workflow cannot be run, in the person's language when it is one of the usual two refusals. */

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'of-begin-')));
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'of-begin-')));
 const places = { HOME: 'home', SHARED_HOME: 'shared', LIBRARY: 'projects', SKILLS: 'skills', TRASH_DIR: 'trash', PLUGINS: 'plugins', BUILT_IN_LIBRARY: 'things' };
 for (const [name, folder] of Object.entries(places)) {
   process.env[`OPENFILM_${name}`] = join(scratch, folder);

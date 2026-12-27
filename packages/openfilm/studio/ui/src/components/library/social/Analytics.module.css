@@ -66,8 +66,8 @@
 .editor { padding: 14px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); align-items: end; gap: 10px; }
 .editor label { display: grid; min-width: 0; gap: 4px; color: var(--text-muted); font-size: 12.5px; }
-.recent { max-width: 100%; }
-.recent, .editor select, .editor input:not([type='checkbox']) {
+.recent { min-width: 0; max-width: 100%; }
+.editor input:not([type='checkbox']) {
   width: 100%;
   min-width: 0;
   min-height: 34px;
@@ -80,10 +80,9 @@
   border: 1px solid var(--frame-line);
   border-radius: 7px;
 }
-.head .recent { width: auto; }
 .editor input[aria-invalid='true'] { border-color: var(--warn); }
 .editor input[type='datetime-local'], .editor input[type='date'] { max-width: 250px; }
-.editor select:focus, .editor input:focus { outline: 1px solid var(--accent); }
+.editor input:focus { outline: 1px solid var(--accent); }
 .editor input[type='file']::file-selector-button { margin-right: 10px; font-weight: 600; cursor: pointer; }
 .editor label.confirm { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .confirm input { flex: none; width: 15px; height: 15px; accent-color: var(--accent); }

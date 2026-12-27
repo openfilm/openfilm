@@ -66,7 +66,7 @@ try {
   });
   const menu = page.getByRole('menu').first();
   const prompt = page.locator('[data-prompt-shell]');
-  await prompt.getByText('描述你的影片，/ 选技能，@ 引用', { exact: true }).waitFor();
+  await prompt.getByText('描述你的影片，/ 选工具，@ 引用', { exact: true }).waitFor();
   await prompt.getByRole('button', { name: '添加', exact: true }).click();
   await menu.getByText('添加文件', { exact: true }).waitFor();
   await menu.getByText('添加文件夹', { exact: true }).waitFor();
@@ -232,11 +232,9 @@ try {
   writeFileSync(join(local, 'one.txt'), 'local');
   await app.evaluate((_, path) => { globalThis.mediaMenuPath = path; }, local);
   await prompt.locator('[data-composer-add]').click();
-  await menu.getByText('添加文件夹', { exact: true }).click();
-  await menu.getByText('上传到项目', { exact: true }).waitFor();
   const [linked] = await Promise.all([
     page.waitForResponse('**/files/bring'),
-    menu.getByText('链接原位置', { exact: true }).click(),
+    menu.getByText('添加文件夹', { exact: true }).click(),
   ]);
   assert.ok(linked.ok(), await linked.text());
   assert.equal(linked.request().postDataJSON().mode, 'link');
@@ -245,17 +243,16 @@ try {
   await folderPill.locator('.lucide-folder-open').waitFor();
   assert.equal(await folderPill.textContent(), '外拍素材');
   await prompt.locator('[data-composer-add]').click();
-  await menu.getByText('添加文件', { exact: true }).click();
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
-    menu.getByText('上传到项目', { exact: true }).click(),
+    menu.getByText('添加文件或图片', { exact: true }).click(),
   ]);
   const [uploaded] = await Promise.all([
     page.waitForResponse('**/files/bring'),
     chooser.setFiles(join(local, 'one.txt')),
   ]);
   assert.ok(uploaded.ok(), await uploaded.text());
-  assert.equal(uploaded.request().postDataJSON().mode, 'copy');
+  assert.equal(uploaded.request().postDataJSON().mode, 'link', 'no picture: by its address');
   assert.equal(readFileSync(join(film, 'assets', 'one.txt'), 'utf8'), 'local');
   assert.deepEqual(errors, []);
   console.log('Media menus passed: project files and folders, blank areas, search, global file navigation, import, file actions and chat attachments.');

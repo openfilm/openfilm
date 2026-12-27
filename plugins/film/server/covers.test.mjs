@@ -63,6 +63,21 @@ test('a cover from a moment of the film: the frame fills its stage, a look over 
   assert.deepEqual((await listCovers(root)).map((c) => [c.folder, c.stage.w, c.stage.h]), [['covers/portrait', 270, 360]]);
 });
 
+test('a film some of whose files are gone still gives a cover its frame: drawn without them, as the editor shows it', ffmpeg, async () => {
+  const root = project();
+  mkdirSync(join(root, 'parts', 'intro'), { recursive: true });
+  writeFileSync(join(root, 'parts', 'intro', 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [], captions: { src: 'gone.vtt', kind: 'captions' } }, { clips: [{ id: 'in', src: 'gone.png', time: [0, 2] }] }] }));
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [], captions: { src: 'captions/gone.vtt', kind: 'captions' } },
+    { clips: [{ id: 'words', src: 'gone.html', time: [0, 2] }, { id: 'part', src: 'parts/intro/film.html', at: 2, time: [0, 2] }] },
+    { clips: [{ id: 'red', src: 'assets/red.png', time: [0, 2] }, { id: 'gone', src: 'assets/gone.png', at: 2, time: [0, 2] }] },
+  ] }));
+  const folder = await makeCover(root, { name: 'poster', stage: { w: 320, h: 180 }, at: 1 });
+  const seen = execFileSync('ffmpeg', ['-v', 'error', '-i', join(root, folder, 'frame-1000.jpg'), '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  assert.ok(seen[0] > 200 && seen[1] < 60 && seen[2] < 60, `the film's red: ${[...seen]}`);
+  assert.ok((await coverFrame(root, folder, 3)), 'and where nothing of it is there');
+});
+
 test('another moment and another look for a cover already made, beside its files', ffmpeg, async () => {
   const root = project();
   const folder = await makeCover(root, { name: 'wide', stage: { w: 320, h: 180 } });

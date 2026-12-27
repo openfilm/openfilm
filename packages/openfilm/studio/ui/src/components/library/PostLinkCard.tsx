@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { ChevronRight, FileText, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { articleSub, articleTitle, tutorialsApi, useArticles } from '@/lib/community-tutorials';
+import { articleSub, articleTitle, tutorialsApi, useTutorialIndex } from '@/lib/community-tutorials';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { makerName } from '@/lib/library';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -15,7 +15,7 @@ import styles from './FilmPublishParts.module.css';
 export function PostLinkCard({ post, onRemove, data }: { post: Pick<ReadmePost, 'owner' | 'name' | 'title'>; onRemove?: () => void; data?: string }) {
   const t = useT();
   const language = useLanguage();
-  const { articles } = useArticles();
+  const { articles } = useTutorialIndex();
   const listed = React.useMemo(() => (articles ?? []).find((a) => a.owner.toLowerCase() === post.owner.toLowerCase() && a.name === post.name) ?? null, [articles, post.owner, post.name]);
   const maker = usePublicMaker(post.owner);
   const title = listed ? articleTitle(listed, language) : post.title || post.name;

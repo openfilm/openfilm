@@ -1,0 +1,53 @@
+/* The parts what is known of a thing is built of: its picture, a sound's shape, a clip from end to end, into a film. */
+.picture { position: relative; display: block; flex: none; overflow: hidden; width: 64px; height: 40px; border-radius: 6px; background: var(--cell); color: var(--text); }
+.pictureLarge { position: relative; display: block; overflow: hidden; background: var(--cell); color: var(--text); }
+.pictureLarge[data-clear] > img { padding: 12%; object-fit: contain; }
+:is(.picture, .pictureLarge) > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.picture[data-square] { width: 40px; }
+:is(.picture, .pictureLarge)[data-line] { background: #000; }
+:is(.picture, .pictureLarge)[data-line] > img { object-fit: contain; }
+.picture[data-clear] { background: none; }
+.picture[data-clear] > img { object-fit: contain; }
+:is(.picture, .pictureLarge) > svg { position: absolute; inset: 0; margin: auto; }
+.wave { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 5px; background: color-mix(in srgb, var(--accent) 10%, var(--cell)); color: color-mix(in srgb, var(--accent) 56%, var(--text)); }
+.wave svg { width: 100%; height: 60%; }
+
+/* heard: its shape, how far along, how long */
+.heard { display: flex; align-items: center; gap: 10px; }
+.heard > div { position: relative; flex: 1; height: 28px; cursor: pointer; }
+.heard small { flex: none; min-width: 34px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
+.wide { position: absolute; inset: 0; }
+/* as wide and as high as its room, whatever its own shape */
+.wide svg { width: 100%; height: 100%; }
+.now { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--text); pointer-events: none; }
+.filmEnds { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 1px dashed color-mix(in srgb, var(--text) 60%, transparent); }
+
+/* a clip from its beginning to its end; where it is not what was looked for it is dimmed */
+.strip > span { position: relative; display: block; overflow: hidden; flex-shrink: 1; width: 336px; min-width: 128px; height: 40px; margin-right: 8px; border-radius: 6px; background: var(--cell); cursor: pointer; }
+.strip > small { flex: none; margin-right: 8px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.frames { position: absolute; inset: 0; display: flex; }
+.frames > span { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.frames img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.strip i { position: absolute; top: 0; bottom: 0; background: rgba(14, 14, 16, .68); }
+.strip em { position: absolute; top: 0; bottom: 0; border-radius: 4px; box-shadow: inset 0 0 0 2px #fff; }
+/* the part that was taken, as it is marked where it is seen large */
+.strip em[data-taken] { box-shadow: inset 0 0 0 2px var(--accent); }
+.strip b { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff; pointer-events: none; }
+.strip b small { position: absolute; bottom: 2px; left: 4px; color: #fff; font-size: 11px; font-weight: 500; line-height: 14px; text-shadow: 0 0 3px #000; }
+
+/* into the film: the words do it, the chevron chooses another */
+.put { position: relative; display: flex; height: 36px; border-radius: 8px; background: var(--text); color: var(--bg-panel); font-weight: 500; }
+.put > button { display: flex; align-items: center; }
+.put > button:first-child { gap: 6px; max-width: 240px; padding: 0 14px; border-radius: 8px; }
+.put > button:first-child:not(:last-child) { padding-right: 8px; border-radius: 8px 0 0 8px; }
+.put > button:first-child > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.put > button:nth-child(2) { justify-content: center; width: 30px; margin-left: -1px; border-radius: 0 8px 8px 0; }
+.put > button:hover:not(:disabled) { background: color-mix(in srgb, var(--bg-panel) 14%, transparent); }
+.put > button:disabled { opacity: .5; }
+
+/* on a page of its own: quieter, and as low as the tools it stands among */
+.put[data-quiet] { height: 28px; border-radius: 6px; background: var(--bg-field); color: var(--text); }
+.put[data-quiet] > button:first-child { padding: 0 10px; border-radius: 6px; }
+.put[data-quiet] > button:first-child:not(:last-child) { padding-right: 4px; border-radius: 6px 0 0 6px; }
+.put[data-quiet] > button:nth-child(2) { width: 24px; border-radius: 0 6px 6px 0; }
+.put[data-quiet] > button:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }

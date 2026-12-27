@@ -4,6 +4,7 @@
  */
 import * as React from 'react';
 import { lookup, useLanguage } from '@/i18n';
+import { spaceRoot } from '@/lib/file-spaces';
 import { movesInto, movesNamed, sortedNow, type Called, type Home, type Sorted } from '@/lib/library-sorted';
 import { libraryWall, onLibraryWall, useLibraryWall } from '@/lib/library-wall';
 import { SAVED, useSavedRevision, type MovedMany } from '@/lib/saved';
@@ -81,7 +82,7 @@ export const foldersCalled = cell<ReadonlyMap<string, string>>(new Map(), true);
 export const filesCalled = cell<ReadonlyMap<string, string>>(new Map(), true);
 export function writeOver(over: typeof filesCalled, of: string, name: string): void { const now = new Map(over.get()); if (name) now.set(of, name); else now.delete(of); over.set(now); }
 /** Where a home is: a new one, by the name it is given here. */
-export const homeOf = (home: Home): string => home.to ?? `${SAVED}/${safeName(foldersCalled.get().get(home.name) ?? '') || home.name}`;
+export const homeOf = (home: Home): string => home.to ?? `${spaceRoot()}/${safeName(foldersCalled.get().get(home.name) ?? '') || home.name}`;
 
 /** All of these into the folder thought of for them, the new ones made. */
 export async function putAway(homes: readonly Home[]): Promise<void> {

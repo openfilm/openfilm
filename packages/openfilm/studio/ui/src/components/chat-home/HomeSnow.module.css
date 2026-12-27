@@ -1,0 +1,3 @@
+/* over the page as far down as the composer's upper edge, and never in the way of it */
+.snow { --flake: 183 207 219; --body: 252 254 255; --shade: 170 199 214; --glint: 255 255 255; --warm: 242 154 76; --glow: 246 150 70 / 0.22; position: absolute; z-index: 3; top: 0; left: 0; pointer-events: none; user-select: none; }
+[data-tone='dark'] .snow { --flake: 224 237 245; --body: 238 246 251; --shade: 132 164 184; --glint: 255 255 255; --warm: 255 195 124; --glow: 255 158 78 / 0.34; }

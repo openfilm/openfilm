@@ -26,8 +26,8 @@ test('a page or another plugin lists a project\'s actions and runs one, apart in
   writeFileSync(join(project.path, 'assets', 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>');
   writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }));
   const listed = (await (await api(`/api/actions?project=${project.id}`)).json()).actions;
-  assert.deepEqual(listed.map((a) => a.id), ['film.look', 'film.render', 'film.track', 'cut.add', 'media.get',
-    'canvas.read', 'canvas.apply', 'canvas.add', 'canvas.save-library', 'sound.analyze', 'sound.repair', 'sound.restore']);
+  assert.deepEqual(listed.map((a) => a.id), ['film.look', 'film.render', 'film.track', 'film.captions', 'cut.add', 'media.get',
+    'canvas.read', 'canvas.apply', 'canvas.add', 'canvas.save-library', 'sound.mix', 'sound.analyze', 'sound.repair', 'sound.restore']);
   assert.deepEqual(listed.find((a) => a.id === 'cut.add').input.required, ['files']);
   /* run as a command runs it: its files named from the project's folder */
   const run = await (await api(`/api/actions/cut/add?project=${project.id}`, { method: 'POST', body: { input: { files: ['assets/card.svg'] } } })).json();

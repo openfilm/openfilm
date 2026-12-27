@@ -1,20 +1,18 @@
 /**
  * The composer of Chat's home (Studio's components/chat-home), which Studio's page draws where its sentence is written
  * (lib/host.ts `composer`): a project's composer with nothing in it of a project yet. Its buttons are the same ones
- * (ComposerTools, the agent's ModelPopover), on a line of their own under the words: what to add at its left, who
- * makes it and Send at its right. `slim`, all of it is on one line, until what is written needs more of them. `/` names a
- * skill, and the agent and model picked here are what the film's conversation begins with, as a new conversation takes
- * those picked last.
+ * (ComposerTools, the agent's ModelPopover), on a line of their own under the words: what goes into it at the left (files,
+ * the assets, the tools), the model that makes it and Send at the right. `slim`, the words begin one line high. What is
+ * typed after `/` or `@` is asked of the page (`asks`), and the agent and model picked here are what the film's
+ * conversation begins with, as a new conversation takes those picked last.
  *
  * What it says is given to the page as it is written: the film is begun there, and its conversation sends the words.
  */
 import React from 'react';
 import { ArrowUp, Loader2 } from 'lucide-react';
-import type { AddMode, HostComposerProps } from 'openfilm/studio-ui/lib/host.ts';
+import type { HostComposerProps, Reference } from 'openfilm/studio-ui/lib/host.ts';
 import { useT } from '@/i18n';
 import { conversationAgent } from '@/lib/conversation-agent';
-import { useRoleMentions } from '@/lib/role-mentions';
-import { useLibraryMentions } from '@/lib/library-mentions';
 import { refFromPill, refPill } from '../studio-refs';
 import { useSkillNames } from '@/lib/skill-names';
 import { currentAgent, useLocalAgents } from '@/state/local-agent-store';
@@ -43,24 +41,32 @@ function useGrowing(card: React.RefObject<HTMLElement | null>) {
   });
 }
 
-export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, busy, wordless = false, slim = false, tools, assets, onAssets, onFiles, onFolder, onSend, control, children }: HostComposerProps) {
+export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, busy, wordless = false, slim = false, tools, actions, assets, onAssets, onFiles, onFolder, onSend, control, asks, children }: HostComposerProps) {
   const t = useT();
   const editor = React.useRef<PromptEditorHandle>(null);
   const agents = useLocalAgents();
   React.useEffect(() => { agents.hydrate(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const { nameable, words, pills, menu } = useSkillNames('', conversationAgent(undefined, agents.roster, currentAgent(agents)), draft.skills);
-  const roles = useRoleMentions({ write: (said) => editor.current?.insertText(said) });
+  const { listing, nameable, words, pill, pills } = useSkillNames('', conversationAgent(undefined, agents.roster, currentAgent(agents)), draft.skills);
   const [resources, setResources] = React.useState<PromptReference[]>(() => (draft.refs ?? []).map(ref => refPill(undefined, ref)));
   const references = React.useMemo(() => [...pills, ...resources], [pills, resources]);
-  const librarySearch = useLibraryMentions(menu, refs => {
+  const pillsOf = (refs: Reference[]) => {
     const added = refs.map(ref => refPill(undefined, ref));
     setResources(kept => [...kept, ...added.filter(row => !kept.some(other => other.id === row.id))]);
     return added;
-  }, file => { onAssets([file]); return null; }, true);
+  };
   React.useImperativeHandle(control, () => ({
     focus: () => editor.current?.focus(),
     say: (text) => { editor.current?.setText(text); editor.current?.focus(); },
-  }), []);
+    take: () => editor.current?.takeAsk(),
+    write: (text) => editor.current?.insertText(text),
+    refer: (refs) => editor.current?.insertReferences(pillsOf(refs)),
+    name: (skill) => editor.current?.insertReference(pill(skill)),
+  }), [pill]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* what the agent brings itself is found with the page's own skills */
+  const own = listing?.own;
+  React.useEffect(() => {
+    if (own) asks?.own(own.skills.filter((skill) => !own.filtered || skill.allowed).map(({ name, description }) => ({ name, description })));
+  }, [own, asks]);
 
   const latest = React.useRef({ nameable, words, onDraft });
   latest.current = { nameable, words, onDraft };
@@ -76,25 +82,16 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
     });
   }, []);
   const ready = (wordless || Boolean(draft.text.trim())) && !busy;
-  /* once a line is full the words have the card's width, and keep it till they are gone: taken back and forth, what is
-     written would jump about under the caret */
   const card = React.useRef<HTMLDivElement>(null);
-  const [full, setFull] = React.useState(false);
-  React.useLayoutEffect(() => {
-    if (!draft.text) setFull(false);
-    else if (slim && !full && (draft.text.includes('\n') || (card.current?.querySelector('[data-prompt-editor]')?.scrollHeight ?? 0) > LINE * 1.6)) setFull(true);
-  }, [draft.text, slim, full]);
-  const line = slim && !full;
   useGrowing(card);
-  const search = () => { editor.current?.focus(); editor.current?.insertText('@'); };
-  const pickFolder = async (mode: AddMode) => {
+  const pickFolder = async () => {
     const path = await app.pickFolder?.({ title: t('project.addFolder') });
-    if (path) onFolder(path, mode);
+    if (path) onFolder(path);
   };
   return (
     /* the chat's styles, without the ground it stands on: the page's own shows round the card */
     <div className="of-chat text-left" style={{ background: 'none' }}>
-      <div ref={card} data-prompt-shell="" data-home-composer="" data-slim={line || undefined}
+      <div ref={card} data-prompt-shell="" data-home-composer=""
         className="cursor-text border border-[var(--border)] bg-[var(--chat-composer-bg)]"
         onMouseDown={(event) => {
           /* anywhere on the card is the sentence, but what is pressed on it */
@@ -103,9 +100,8 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
           editor.current?.focus();
         }}>
         {children}
-        {/* the same three in both shapes, only placed otherwise: the caret stays where it is */}
-        <div className="grid items-center" style={{ gridTemplateColumns: 'auto minmax(0, 1fr) auto', gridTemplateAreas: line ? '"add words send"' : '"words words words" "add . send"' }}>
-          <div className={line ? 'px-2' : 'px-5 pt-[18px]'} style={{ gridArea: 'words' }}>
+        <div data-home-layout="">
+          <div data-home-input="">
             <PromptEditor
               ref={editor}
               defaultValue={draft.text}
@@ -115,21 +111,24 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
               onPasteFiles={onFiles}
               removeLabel={t('library.removeReference')}
               placeholder={placeholder}
+              placeholderContent={slim || wordless ? placeholder : placeholder.split(/([/@])/).map((part, index) =>
+                part === '/' || part === '@' ? <kbd key={index}>{part}</kbd> : part)}
               ariaLabel={label}
-              multilinePlaceholder={!line}
-              minHeight={line ? LINE : LINE * 2}
+              multilinePlaceholder={!slim}
+              minHeight={slim ? LINE : 72}
               maxHeight={LINE * 9}
-              contentClassName="text-[16px] leading-[26px] text-[var(--text)]"
-              mentions={{ providers: [...roles.groups, ...librarySearch.providers], onMention: () => { librarySearch.load(); return roles.load(); }, label: t('mention.menu') }}
+              contentClassName="text-[14px] leading-[26px] text-[var(--text)]"
+              asks={asks}
             />
           </div>
-          <div className={`flex min-w-0 flex-wrap items-center gap-1 ${line ? 'h-[62px] pl-3' : 'min-h-[60px] py-3 pl-3'}`} style={{ gridArea: 'add' }}>
-            <AddMenu placement="auto" onFiles={onFiles} {...(app.pickFolder ? { onFolder: pickFolder } : {})} onReference={search} />
+          <div data-home-options="">
+            <AddMenu placement="auto" onFiles={onFiles} {...(app.pickFolder ? { onFolder: pickFolder } : {})} />
             {assets}
             {tools}
           </div>
-          <div className={`flex items-center gap-2 pr-[11px] ${line ? '' : 'self-end pb-[11px]'}`} style={{ gridArea: 'send' }}>
-            <ModelPopover placement="auto" align="end" />
+          <div data-home-actions="">
+            {actions}
+            <ModelPopover placement="auto" align="end" compact />
             <Tooltip label={sendLabel} shortcut="Enter">
               <button type="button" aria-label={sendLabel} disabled={!ready} onClick={onSend} data-home-send=""
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--text)] text-[var(--bg-panel)] transition duration-150 hover:opacity-85 active:scale-95 disabled:cursor-not-allowed disabled:bg-[var(--bg-field)] disabled:text-[var(--text-faint)] disabled:hover:opacity-100 disabled:active:scale-100">

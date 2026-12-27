@@ -27,9 +27,13 @@ export interface OwnPack {
   parts: string[];
   /** the pack the person's presets of its kind are kept in (`presetsPack`) */
   presets?: boolean;
+  /** what its files were given to the Community as: the name of each, by its `saved/` path */
+  shared?: Readonly<Record<string, string>>;
 }
 
 let packs: OwnPack[] | null = null;
+/* the packs' folder on this computer, for an agent that puts something there */
+let root = '';
 let readAt = -1;
 const listeners = new Set<() => void>();
 async function read(revision: number) {
@@ -38,7 +42,9 @@ async function read(revision: number) {
   try {
     const response = await fetch('/api/saved/packs', { cache: 'no-store' });
     if (!response.ok) return;
-    packs = ((await response.json()) as { packs?: OwnPack[] }).packs ?? [];
+    const answer = (await response.json()) as { packs?: OwnPack[]; root?: string };
+    packs = answer.packs ?? [];
+    root = answer.root ?? '';
     for (const fn of listeners) fn();
   } catch { /* offline Studio: none */ }
 }
@@ -65,6 +71,10 @@ export const packTitle = (pack: OwnPack, lang: string) => pack.name[lang] || pac
 export const inOwnPacks = (path: string) => path === OWN_PACKS || path.startsWith(`${OWN_PACKS}/`);
 /** The kind of the pack a file is in; none for one that is in no pack, or while the packs have not been read. */
 export const packKindOf = (path: string): string | undefined => packs?.find((pack) => path.startsWith(`${pack.path}/`))?.kind;
+/** What a file of one's own was given to the Community as; none: it never was. */
+export const sharedNameOf = (path: string): string | undefined => packs?.find((pack) => path.startsWith(`${pack.path}/`))?.shared?.[path];
+/** A pack's folder on this computer, as an agent is told of it. */
+export const folderOnDisk = (path: string): string => (root ? `${root}/${path.slice(OWN_PACKS.length + 1)}` : '');
 /** The same, by a path from the library's top (as a listing names its folders: no `saved/`). */
 export const inOwnPacksRel = (rel: string) => inOwnPacks(`${SAVED}/${rel}`);
 

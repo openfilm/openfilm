@@ -287,8 +287,10 @@
   overflow: auto;
   position: relative;
   outline: none;
-  scrollbar-gutter: stable;
+  --page-bar: 1;
 }
+/* a list wider than its place keeps the bar it is moved sideways by */
+.surface::-webkit-scrollbar { width: 0; }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--resource-tile, 180px)), 1fr));
@@ -661,25 +663,53 @@
 /* In the desktop sidebar's projects page (components/SidePage): its head and toolbar, then the list in the page's
    column under them. Each project is its cover, with its name and when it was last opened under it, as a design
    tool's file browser lists files: no box round it, the cover's edge lit when pointed at, the accent when picked. */
+.folderTitle { width: 100%; cursor: text; user-select: none; }
+.folderTitleInput {
+  min-width: 0;
+  width: 100%;
+  height: 1lh;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+.folderTitle:focus-visible, .folderTitleInput:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 /* a project whose folder is gone */
 .missingCover { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text-faint); }
-:global([data-side-page-frame='projects']) .surface { scrollbar-gutter: auto; }
 :global([data-side-page-frame='projects']) .grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--resource-tile, 180px) * 1.4)), 1fr));
   gap: 28px 20px;
   padding: 4px var(--page-x) 40px;
 }
 :global([data-side-page-frame='projects']) .card,
 :global([data-side-page-frame='projects']) .card:hover,
 :global([data-side-page-frame='projects']) .card[aria-selected='true'] { padding: 0; border: 0; border-radius: 10px; background: none; }
-:global([data-side-page-frame='projects']) .card .cover { aspect-ratio: 16 / 9; margin-bottom: 10px; border-radius: 10px; box-shadow: none; }
+:global([data-side-page-frame='projects']) .card .cover { aspect-ratio: 1; margin-bottom: 10px; border-radius: 10px; box-shadow: none; }
+:global([data-side-page-frame='projects']) .row .thumbnail { width: 26px; border-radius: 5px; }
+:global([data-side-page-frame='projects']) :is(.cover, .thumbnail) > img { object-fit: cover; }
+.cover > [data-project-placeholder] {
+  background: color-mix(in srgb, var(--bg-app), var(--text) 4%);
+  color: color-mix(in srgb, var(--bg-app), var(--text) 15%);
+}
+.cover > [data-project-placeholder] svg { width: 40%; height: 40%; }
+.cover:has(> [data-project-placeholder]) { --cover-line: color-mix(in srgb, var(--text) 5%, transparent); }
+.thumbnail > [data-project-placeholder] {
+  background: color-mix(in srgb, var(--bg-titlebar), var(--text) 5%);
+  color: light-dark(#666, #79797e);
+}
+.thumbnail > [data-project-placeholder] svg { width: 50%; height: 50%; }
 :global([data-side-page-frame='projects']) .card .cover::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 1;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--frame-line);
+  box-shadow: inset 0 0 0 1px var(--cover-line, var(--frame-line));
   pointer-events: none;
   transition: box-shadow 120ms ease;
 }
@@ -696,3 +726,16 @@
 :global([data-side-page-frame='projects']) .list { padding: 0 var(--page-x) 32px; }
 :global([data-side-page-frame='projects']) .listHeader { background: var(--bg-panel); }
 :global([data-side-page-frame='projects']) .row[aria-selected='true'] { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: transparent; }
+
+/* Keep the bin's restore and delete controls reachable when the sidebar leaves little space. */
+.binPage { container: project-bin / inline-size; --page-x: clamp(16px, 3.4vw, 48px); }
+.binPage [data-side-page-toolbar] { flex-wrap: wrap; row-gap: 8px; }
+.binPage [data-side-page-toolbar] [role='toolbar'] { margin: 0; max-width: 100%; flex-wrap: wrap; height: auto; padding-block: 3px; }
+@container project-bin (max-width: 730px) {
+  .binPage [data-layout='list'] [data-recycled-id] { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; }
+  .binPage [data-layout='list'] [data-recycled-id] > :is(:nth-child(3), :nth-child(4)) { display: none; }
+}
+@container project-bin (max-width: 430px) {
+  .binPage [data-layout='list'] [data-recycled-id] { grid-template-columns: minmax(0, 1fr) auto; }
+  .binPage [data-layout='list'] [data-recycled-id] > :first-child { display: none; }
+}

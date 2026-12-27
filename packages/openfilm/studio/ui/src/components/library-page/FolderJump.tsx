@@ -4,19 +4,18 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, FolderPlus, HardDrive, Inbox, LayoutGrid, Sparkles, WandSparkles } from 'lucide-react';
+import { FolderOutput, FolderPlus, HardDrive, LayoutGrid, Sparkles } from 'lucide-react';
 import { useT } from '@/i18n';
 import { comesAndGoes } from '@/lib/library-away';
 import { filesByFilm, type FolderNode } from '@/lib/library-folders';
-import { LIKED } from '@/lib/library-kept';
-import { filmPlace, folderPlace, LOOSE, MADE, REFS, showLibrarySpot, smartPlace } from '@/lib/library-kinds';
+import { filmPlace, folderPlace, MADE, showLibrarySpot } from '@/lib/library-kinds';
 import { useLibraryPlaces } from '@/lib/library-places';
 import { sayError } from '@/lib/library-undo';
 import { useLibraryWall } from '@/lib/library-wall';
 import { SAVED, savedActions } from '@/lib/saved';
 import { safeName } from '@/lib/workspace-resources';
 import { queryCell, useTarget } from './desk';
-import { FilmPicture } from './Dock';
+import { FilmPicture } from './put-into';
 import { FolderMark } from './folder-menu';
 import { awayWord, useFolders } from './folders';
 import css from './jump.module.css';
@@ -39,7 +38,7 @@ function Opened({ files }: { files?: readonly OwnFile[] | undefined }) {
   const t = useT();
   const wall = useLibraryWall();
   const folders = useFolders();
-  const { smart, colors } = useLibraryPlaces();
+  const { colors } = useLibraryPlaces();
   const { list: films } = useTarget();
   const [typed, setTyped] = React.useState('');
   const [active, setActive] = React.useState(0);
@@ -50,21 +49,17 @@ function Opened({ files }: { files?: readonly OwnFile[] | undefined }) {
   const all = React.useMemo((): Goal[] => {
     const goals: Goal[] = [];
     const icon = { size: 16, strokeWidth: 1.7, 'aria-hidden': true } as const;
-    const loose = wall.files.filter(folders.loose).length;
-    const pictures = files?.every((file) => file.kind === 'image' || file.kind === 'video') ?? true;
     if (!files) goals.push({ id: 'all', at: '', name: t('libraryPage.everything'), mark: <LayoutGrid {...icon} />, count: wall.files.length });
-    if (files ? folders.inbox : loose) goals.push({ id: LOOSE, at: LOOSE, name: t('libraryKinds.loose'), mark: <Inbox {...icon} />, count: loose, path: folders.landing });
     if (!files && wall.files.some((file) => file.made)) goals.push({ id: MADE, at: MADE, name: t('libraryPage.kind_made'), mark: <Sparkles {...icon} /> });
-    if (pictures) goals.push({ id: REFS, at: REFS, name: t('libraryKinds.ref'), mark: <Bookmark {...icon} />, count: wall.liked.length, path: LIKED });
-    if (!files) for (const one of smart) goals.push({ id: smartPlace(one.id), at: smartPlace(one.id), name: one.name, mark: <WandSparkles {...icon} /> });
     const walk = (node: FolderNode, path: string, name: string, under: readonly string[], drive: boolean) => {
-      goals.push({ id: path, at: folderPlace(node.dir), name, under: under.join(' / '), mark: drive ? <HardDrive {...icon} /> : <FolderMark color={colors[path]} kids={node.kids.length > 0} />, count: node.n, path });
+      goals.push({ id: path, at: folderPlace(node.dir), name, under: under.join(' / '), mark: drive ? <HardDrive {...icon} /> : <FolderMark color={colors[path]} />, count: node.n, path });
       for (const kid of node.kids) walk(kid, `${SAVED}/${kid.dir}`, kid.name, [...under, name], false);
     };
     for (const { node, path, name, own } of folders.top) if (!files || !awayWord(own ?? {})) walk(node, path, name, [], Boolean(own?.link && comesAndGoes(own.link.to)));
+    if (files && folders.inbox && !files.every(folders.loose)) goals.push({ id: 'out', at: 'out', name: t('libraryPage.outOfFolder'), mark: <FolderOutput {...icon} />, path: folders.inbox });
     if (!files) { const used = filesByFilm(wall.files); for (const film of films ?? []) if (used.has(film.id)) goals.push({ id: filmPlace(film.id), at: filmPlace(film.id), name: film.name, under: t('libraryPage.inFilms'), mark: <FilmPicture film={film} square />, count: used.get(film.id)! }); }
     return goals;
-  }, [files, wall.files, wall.liked, folders, smart, colors, films, t]);
+  }, [files, wall.files, folders, colors, films, t]);
 
   const words = fold(typed).split(/\s+/).filter(Boolean);
   const shown = React.useMemo(() => {

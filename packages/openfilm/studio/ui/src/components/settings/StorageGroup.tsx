@@ -25,8 +25,9 @@ import { api, LIBRARY_EVENT, type AppPart, type AutoClean, type ProjectUsage, ty
 import { studioHost } from '@/lib/host';
 import { refreshSaved } from '@/lib/saved';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { SettingsButton, SettingsField, SettingsGroup, SettingsItem, SettingsSwitch, settingsError } from './ui';
+import { SettingsButton, SettingsField, SettingsGroup, SettingsItem, SettingsSwitch, settingsError, settingsOpen, settingsRows } from './ui';
 import { takeOffList } from '@/lib/project-listing';
+import css from './settings.module.css';
 
 type Which = keyof StudioLocations;
 /* the projects folder (null: its default); the library to where it belongs, or to a place of its own (`to`; null:
@@ -51,20 +52,21 @@ function budgetSize(bytes: number): string {
 /* OpenFilm's areas, as the sidebar has them (its projects, those linked from elsewhere, the library, the person's
    skills) and the rest it keeps (the cache, its own): the bar draws them and the list under it names them,
    each in its color. Apart from one another (a project's cache is counted in the cache), so they add up to the whole */
+const ink = (percent: number) => `color-mix(in srgb, var(--text) ${percent}%, var(--settings-page))`;
 const KINDS = [
-  { key: 'projects', color: '#ff5f57' },
-  { key: 'linked', color: '#ff9f0a' },
-  { key: 'saved', color: '#30d158' },
-  { key: 'skills', color: '#bf5af2' },
-  { key: 'cache', color: '#64d2ff' },
-  { key: 'app', color: '#8e8e93' },
+  { key: 'projects', color: ink(100) },
+  { key: 'linked', color: ink(74) },
+  { key: 'saved', color: ink(58) },
+  { key: 'skills', color: ink(45) },
+  { key: 'cache', color: ink(33) },
+  { key: 'app', color: ink(22) },
 ] as const;
 type Kind = (typeof KINDS)[number]['key'];
 /** The areas with a page of their own. */
 export type StorageArea = 'projects' | 'linked' | 'cache' | 'app';
 const AREAS: readonly string[] = ['projects', 'linked', 'cache', 'app'];
 export const isStorageArea = (k: string): k is StorageArea => AREAS.includes(k);
-export const colorOf = (k: Kind) => KINDS.find((x) => x.key === k)?.color ?? '#8e8e93';
+export const colorOf = (k: Kind) => KINDS.find((x) => x.key === k)?.color ?? ink(22);
 /** Under this a kind is too small to draw or list (it reads as 0 MB). */
 const SHOWN = 5e5;
 
@@ -90,29 +92,36 @@ function Overview({ kinds, free }: { kinds: Record<Kind, number> | null; free: n
   const total = kinds ? Object.values(kinds).reduce((a, b) => a + b, 0) : 0;
   const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   return (
-    <div data-storage-overview="" className="rounded-[12px] bg-[var(--bg-field)] px-5 py-4">
-      <div className="flex items-baseline gap-3">
-        <span className="text-[14px] text-[var(--text-muted)]">{t('settings.storage.ours')}</span>
-        <span className="text-[22px] font-semibold tabular-nums tracking-[-0.02em] text-[var(--text)]">{kinds ? amount(total) : '…'}</span>
-        {free != null ? <span className="ml-auto text-[13px] tabular-nums text-[var(--text-faint)]">{t('settings.storage.free').replace('{size}', size(free))}</span> : null}
+    <div data-storage-overview="" className="pb-5 pt-1">
+      <div className="flex items-baseline gap-2">
+        <span className="text-[32px] font-normal leading-[1.2] tabular-nums tracking-[-0.03em] text-[var(--text)]">{kinds ? amount(total) : '…'}</span>
+        <span className="text-[13px] text-[var(--text-muted)]">{t('settings.storage.ours')}</span>
+        {free != null ? <span className="ml-auto text-[12.5px] tabular-nums text-[var(--text-faint)]">{t('settings.storage.free').replace('{size}', size(free))}</span> : null}
       </div>
-      <div className="mt-3 flex h-[18px] gap-[2px] overflow-hidden rounded-[5px] bg-[var(--bg-panel)]" role="img"
+      <div className="mt-3.5 flex h-1 gap-[2px] overflow-hidden rounded-[2px] bg-[var(--bg-field)]" role="img"
         aria-label={kinds ? KINDS.filter((k) => kinds[k.key] >= SHOWN).map((k) => `${t(`settings.storage.area.${k.key}`)} ${amount(kinds[k.key])}`).join(', ') : t('settings.storage.usageLoading')}>
         {kinds ? KINDS.map((k) => kinds[k.key] >= SHOWN ? <span key={k.key} title={`${t(`settings.storage.area.${k.key}`)} · ${amount(kinds[k.key])}`}
           className="h-full" style={{ width: pct(kinds[k.key]), minWidth: 3, background: k.color }} /> : null)
-          : <span className="h-full w-full animate-pulse bg-[#3a3a3c] motion-reduce:animate-none" />}
-      </div>
-      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[var(--text-muted)]">
-        {KINDS.filter((k) => !kinds || kinds[k.key] >= SHOWN).map((k) => (
-          <span key={k.key} className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-full" style={{ background: k.color }} />{t(`settings.storage.area.${k.key}`)}</span>
-        ))}
+          : <span className="h-full w-full animate-pulse bg-[var(--bg-field)] motion-reduce:animate-none" />}
       </div>
     </div>
   );
 }
 
-/** A kind's mark in a row: a square in its bar color. */
-const Swatch = ({ color }: { color: string }) => <span className="h-3 w-3 rounded-[3px]" style={{ background: color }} />;
+/** Whether single files brought into the library stay where they are; not on, they are kept in it. */
+function FilesStayRow() {
+  const t = useT();
+  const [on, setOn] = React.useState<boolean | null>(null);
+  React.useEffect(() => { let live = true; void api.prefs().then((prefs) => { if (live) setOn(prefs.filesStay); }, () => {}); return () => { live = false; }; }, []);
+  const change = (filesStay: boolean) => { setOn(filesStay); void api.setPrefs({ filesStay }).then((prefs) => setOn(prefs.filesStay), () => setOn(!filesStay)); };
+  return (
+    <SettingsItem title={t('settings.storage.filesStay')} description={t('settings.storage.filesStayNote')}
+      control={<SettingsSwitch label={t('settings.storage.filesStay')} checked={on === true} disabled={on === null} onChange={change} />} />
+  );
+}
+
+/** A kind's mark in a row: a dot in its bar color. */
+const Swatch = ({ color }: { color: string }) => <span className="h-2 w-2 rounded-full" style={{ background: color }} />;
 
 
 /** A row of the list: its mark, name and what it says, its size; `onOpen`: its page a click away. */
@@ -121,17 +130,17 @@ function StorageRow({ icon, name, note, bytes, onOpen }: {
 }) {
   const head = (
     <>
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--bg-field)] text-[var(--text-muted)]">{icon}</span>
+      <span className="flex w-4 shrink-0 items-center justify-center">{icon}</span>
       <span className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-[14px] text-[var(--text)]">{name}</span>
+        <span className="block truncate text-[13.5px] leading-[1.45] text-[var(--text)]">{name}</span>
         {note ? <span className="block truncate text-[12px] text-[var(--text-faint)]">{note}</span> : null}
       </span>
-      <span className="shrink-0 text-[13.5px] tabular-nums text-[var(--text-muted)]">{bytes == null ? '…' : amount(bytes)}</span>
+      <span className="shrink-0 text-[13px] tabular-nums text-[var(--text-muted)]">{bytes == null ? '…' : amount(bytes)}</span>
       {onOpen ? <ChevronRight size={15} aria-hidden className="shrink-0 text-[var(--text-faint)]" /> : <span className="w-[15px] shrink-0" />}
     </>
   );
   return onOpen ? (
-    <button type="button" onClick={onOpen} data-storage-area="" className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-[8px] px-2 py-2.5 transition hover:bg-[var(--bg-hover)]">{head}</button>
+    <button type="button" onClick={onOpen} data-storage-area="" className={`flex w-full items-center gap-3 py-2.5 ${settingsOpen}`}>{head}</button>
   ) : <div className="flex items-center gap-3 py-2.5">{head}</div>;
 }
 
@@ -170,8 +179,8 @@ function EntryRow({ name, note, title, bytes, most, color, actions }: {
 /** An area's page above its list: how much is in it, and what can be done with all of it. */
 function AreaHead({ line, action }: { line: string; action?: React.ReactNode }) {
   return (
-    <div className="flex min-h-10 items-center gap-4 border-b border-[var(--border)] pb-3">
-      <span className="flex-1 text-[14px] tabular-nums text-[var(--text-muted)]">{line}</span>
+    <div className="mb-2 flex min-h-8 items-center gap-4">
+      <span className="flex-1 text-[13px] tabular-nums text-[var(--text-muted)]">{line}</span>
       {action}
     </div>
   );
@@ -225,7 +234,7 @@ export function StorageAreaPage({ area }: { area: StorageArea }) {
           })}>{busy === 'all' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Eraser size={14} aria-hidden />}{t('settings.storage.clearAll')}</SettingsButton>} />
         {notice ? <p className="pt-3 text-[13px] text-[var(--text-muted)]" role="status">{notice}</p> : null}
         {list.length ? (
-          <ul className="divide-y divide-[var(--border)]">
+          <ul className={settingsRows}>
             {list.map((p) => (
               <EntryRow key={p.key} name={p.name} title={p.title} bytes={p.cache} most={list[0].cache} color={colorOf('cache')}
                 note={t('settings.storage.clearable').replace('{size}', amount(p.clearable))}
@@ -255,7 +264,7 @@ export function StorageAreaPage({ area }: { area: StorageArea }) {
       <AreaHead line={t('settings.storage.count').replace('{count}', String(list.length)).replace('{size}', amount(total))} />
       {notes}
       {list.length ? (
-        <ul className="divide-y divide-[var(--border)]">
+        <ul className={settingsRows}>
           {list.map((p) => (
             <EntryRow key={p.id} name={p.name} title={p.path} bytes={projectOwn(p)} most={projectOwn(list[0])} color={colorOf(area)}
               note={linked ? p.path : parts(p)}
@@ -321,7 +330,7 @@ function AppArea() {
     <div data-storage-page="app">
       <AreaHead line={t('settings.storage.count').replace('{count}', String(shown.length)).replace('{size}', amount(total))} />
       {notice ? <p className={`pt-3 ${notice.error ? settingsError : 'text-[13px] text-[var(--text-muted)]'}`} role={notice.error ? 'alert' : 'status'}>{notice.text}</p> : null}
-      <ul className="divide-y divide-[var(--border)]">
+      <ul className={settingsRows}>
         {shown.map((p) => {
           const name = t(`settings.storage.part.${p.key}`);
           const note = t(`settings.storage.partNote.${p.key}`).replace('{count}', String(bin?.length ?? 0));
@@ -336,7 +345,7 @@ function AppArea() {
                         run: () => api.deleteRecycled(null) })}><Trash2 size={15} aria-hidden /></IconAction></>} />
                 </ul>
                 {bin?.length ? (
-                  <ul data-storage-bin="" className="mb-2 ml-4 border-l border-[var(--border)] pl-4">
+                  <ul data-storage-bin="" className="mb-2 ml-8 border-l border-[var(--border)]">
                     {bin.map((item) => (
                       <EntryRow key={item.id} name={item.name} title={item.from} bytes={item.size} most={bin[0] ? Math.max(...bin.map((b) => b.size)) : 0} color={color}
                         note={`${t('recycleBin.deletedAt')} ${when(item.at)} · ${item.from}`}
@@ -399,7 +408,7 @@ function AutoCleanRow() {
         <>
           {t('settings.storage.autoHint').replace('{cache}', String(auto.cacheDays)).replace('{budget}', budgetSize(auto.budget ?? 20e9))
             .replace('{bin}', String(auto.binDays)).replace('{app}', String(auto.appCacheDays)).replaceAll('{versions}', String(auto.versionDays))}
-          {auto.on && auto.last && auto.last.freed >= SHOWN ? <span className="mt-1 block text-[13px] text-[var(--text-faint)]">{t('settings.storage.autoLast').replace('{when}', when).replace('{size}', amount(auto.last.freed))}</span> : null}
+          {auto.on && auto.last && auto.last.freed >= SHOWN ? <span className="mt-1 block text-[12.5px] text-[var(--text-faint)]">{t('settings.storage.autoLast').replace('{when}', when).replace('{size}', amount(auto.last.freed))}</span> : null}
         </>
       )}
       control={<SettingsSwitch checked={auto.on} label={t('settings.storage.auto')} onChange={turn} />}
@@ -424,13 +433,13 @@ export function StorageEntry({ onOpen }: { onOpen: () => void }) {
     ...(free != null ? [t('settings.storage.free').replace('{size}', size(free))] : []),
   ].join(' · ');
   return (
-    <button type="button" onClick={onOpen} data-storage-row="" className="-mx-3 flex w-[calc(100%+24px)] items-center gap-4 rounded-[10px] px-3 py-4 text-left transition hover:bg-[var(--bg-hover)]">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[var(--bg-field)] text-[var(--text)]"><HardDrive size={17} strokeWidth={1.7} aria-hidden /></span>
+    <button type="button" onClick={onOpen} data-storage-row="" className={`flex w-full items-center gap-3.5 py-3 text-left ${settingsOpen}`}>
+      <span className={css.tile}><HardDrive size={17} strokeWidth={1.75} aria-hidden /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] text-[var(--text)]">{t('settings.storage.manage')}</span>
-        <span className="mt-1 block text-[14px] tabular-nums text-[var(--text-muted)]">{line}</span>
+        <span className="block text-[13.5px] leading-[1.45] text-[var(--text)]">{t('settings.storage.manage')}</span>
+        <span className="mt-0.5 block text-[12.5px] leading-[1.55] tabular-nums text-[var(--text-muted)]">{line}</span>
       </span>
-      <ChevronRight size={18} className="shrink-0 text-[var(--text-faint)]" aria-hidden />
+      <ChevronRight size={16} className="shrink-0 text-[var(--text-faint)]" aria-hidden />
     </button>
   );
 }
@@ -530,10 +539,10 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
               <SettingsButton type="submit" variant="primary" disabled={Boolean(busy) || !typing.trim()}>{t('settings.storage.save')}</SettingsButton>
             </form>
           ) : (
-            <span className="mt-1 block break-all font-mono text-[13px]" title={projects.path}>{projects.path}</span>
+            <span className="mt-1 block break-all font-mono text-[12px]" title={projects.path}>{projects.path}</span>
           )}
-          {projects.free != null ? <span className="mt-0.5 block text-[13px]">{t('settings.storage.free').replace('{size}', size(projects.free))}</span> : null}
-          {projectNote ? <span className="mt-1 block text-[13px]" role="status">{projectNote}</span> : null}
+          {projects.free != null ? <span className="mt-0.5 block text-[12.5px]">{t('settings.storage.free').replace('{size}', size(projects.free))}</span> : null}
+          {projectNote ? <span className="mt-1 block text-[12.5px]" role="status">{projectNote}</span> : null}
           {error?.which === 'projects' ? <span className={`mt-1 block ${settingsError}`} role="alert">{error.text}</span> : null}
         </>
       )}
@@ -560,14 +569,15 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
     ].filter(Boolean).join(' ');
 
   return (
+    <>
     <SettingsGroup title={titled ? t('settings.storage.group') : undefined}>
-      <div className="pb-2 pt-2"><Overview kinds={usage ? byKind(usage) : null} free={where.projects.free ?? null} /></div>
+      <Overview kinds={usage ? byKind(usage) : null} free={where.projects.free ?? null} />
       {(() => {
         const kinds = usage ? byKind(usage) : null;
         const count = (linked: boolean) => usage ? String(usage.projects.filter((p) => Boolean(p.linked) === linked).length) : '…';
         const note = (k: Kind) => t(`settings.storage.areaNote.${k}`).replace('{count}', k === 'projects' ? count(false) : count(true));
         return (
-          <div data-storage-list="" className="pt-3">
+          <div data-storage-list="" className="pb-1 pt-2">
             {/* measured, an area that takes nothing is left out (the projects and the cache stay) */}
             {KINDS.filter((k) => !kinds || k.key === 'projects' || k.key === 'cache' || kinds[k.key] >= SHOWN).map((k) => {
               const area = k.key;
@@ -579,17 +589,18 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
           </div>
         );
       })()}
-      <AutoCleanRow />
+    </SettingsGroup>
+    <SettingsGroup>
       {projectRow}
       <SettingsItem
         title={t('settings.storage.savedFolder')}
         description={(
           <>
-            <span className="mt-1 block break-all font-mono text-[13px]" title={saved.path}>{saved.path}</span>
-            {saved.free != null ? <span className="mt-0.5 block text-[13px]">{t('settings.storage.free').replace('{size}', size(saved.free))}</span> : null}
-            {saved.chosen ? <span className="mt-0.5 block text-[13px]">{t('settings.storage.savedOwnPlace')}</span> : null}
-            {busy ? <span className="mt-1 block text-[13px]" role="status">{t('settings.storage.moving')}</span> : null}
-            {savedNote ? <span className="mt-1 block text-[13px]" role="status">{savedNote}</span> : null}
+            <span className="mt-1 block break-all font-mono text-[12px]" title={saved.path}>{saved.path}</span>
+            {saved.free != null ? <span className="mt-0.5 block text-[12.5px]">{t('settings.storage.free').replace('{size}', size(saved.free))}</span> : null}
+            {saved.chosen ? <span className="mt-0.5 block text-[12.5px]">{t('settings.storage.savedOwnPlace')}</span> : null}
+            {busy ? <span className="mt-1 block text-[12.5px]" role="status">{t('settings.storage.moving')}</span> : null}
+            {savedNote ? <span className="mt-1 block text-[12.5px]" role="status">{savedNote}</span> : null}
             {error?.which === 'saved' ? <span className={`mt-1 block ${settingsError}`} role="alert">{error.text}</span> : null}
           </>
         )}
@@ -604,6 +615,9 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
           </>
         )}
       />
+      <FilesStayRow />
+      <AutoCleanRow />
+    </SettingsGroup>
       <ConfirmDialog
         open={!!asking}
         title={t(asksForProjects ? 'settings.storage.moveTitle' : 'settings.storage.savedMove')}
@@ -614,6 +628,6 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
         onAlt={() => { const a = asking; setAsking(null); if (a) void apply(a); }}
         onCancel={() => setAsking(null)}
       />
-    </SettingsGroup>
+    </>
   );
 }

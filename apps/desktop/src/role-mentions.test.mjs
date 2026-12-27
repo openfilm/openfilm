@@ -30,11 +30,3 @@ test('one picked in a project is a pill: its picture, and for the agent who it i
   assert.equal(roleReference(cafe, '场景').image, undefined);
   assert.match(roleReference(cafe, '场景').facts, /a place/);
 });
-
-test('where there is no project yet its name is written in the sentence', () => {
-  const written = [];
-  const [first] = roleItems([mia], word, { write: (words) => written.push(words) });
-  assert.equal(first.action, true);
-  assert.equal(first.select(), null);
-  assert.deepEqual(written, ['@小满 ']);
-});

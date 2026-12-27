@@ -123,7 +123,7 @@ export function startCommunityLive({ key, told, changed = () => {}, fetch: get =
     /** @type {Response} */
     let res;
     try {
-      res = await get(`${base()}/v1/community/events`, {
+      res = await get(`${base()}/v1/community/events?with=award`, {
         signal: control.signal, cache: 'no-store', redirect: 'error',
         headers: { accept: 'text/event-stream', ...(keyed ? { authorization: `Bearer ${keyed}` } : {}) },
       });

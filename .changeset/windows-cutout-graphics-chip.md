@@ -3,4 +3,4 @@
 "openfilm": patch
 ---
 
-On Windows, the desktop app's exports, smooth previews and `openfilm film look` cut people out on the graphics chip instead of one processor core.
+On Windows, package the shader compiler beside the exact Playwright browser used for exports. Keep the fallback when only a different browser version has the compiler.

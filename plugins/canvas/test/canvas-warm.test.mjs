@@ -107,6 +107,115 @@ test('an open video node picks up a service sign-in without reloading the canvas
   });
 });
 
+/** A signed-in account and one other service that could be connected. */
+function signedInVideo(status) {
+  const pending = status === 'loading' || status === 'unavailable';
+  const model = 'test/test-video', name = 'Test video';
+  const ready = status === 'ready';
+  return {
+    providers: [
+      { id: 'openfilm', name: 'OpenFilm', source: 'file', signIn: true, account: 'test@example.test', keysUrl: '',
+        ...(pending ? { verbs: [], models: {}, modelsStatus: status } : { verbs: ['video'], models: { video: [{ id: model, name }] } }) },
+      { id: 'google', name: 'Google', source: null, verbs: ['video'], models: { video: [{ id: 'other', name: 'Other video' }] } },
+    ],
+    catalog: { video: [
+      ...(pending ? [] : [{ key: model, name, maker: 'test', ways: [{ via: 'openfilm', model, pays: 'credits', ready: true }] }]),
+      { key: 'google/other', name: 'Other video', maker: 'google', ways: [{ via: 'google', model: 'other', pays: 'key', ready: false }] },
+    ] },
+    defaults: { video: status === 'off' ? { off: true } : pending ? null : { key: model, via: 'openfilm', model, chosen: true } },
+    use: { video: ready ? 'openfilm' : null }, model: { video: ready ? model : null }, custom: [],
+    signingIn: { provider: null, error: null, errorFor: null }, librarySearch: null,
+  };
+}
+
+test('a signed-in canvas shows a missing catalog and recovers without reconnecting or leaving the board', { timeout: 120_000 }, async () => {
+  await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', prompt: 'A sailboat.' }], async ({ page, url }) => {
+    let status = 'loading';
+    await page.context().route('**/api/providers', (route) => route.fulfill({ json: signedInVideo(status) }));
+    await page.goto(url);
+    await page.locator('[data-work-mode]').waitFor();
+    await showWorkbench(page, 'canvas');
+    await page.getByTestId('rf__node-video').click();
+    const make = page.getByRole('button', { name: 'Make', exact: true });
+    await page.getByRole('button', { name: 'Loading models…' }).waitFor();
+    assert.equal(await make.isDisabled(), true);
+    status = 'unavailable';
+    await page.getByRole('button', { name: 'Models unavailable', exact: true }).click();
+    await page.locator('[data-connect="google"]').waitFor();
+    await page.getByRole('button', { name: 'OpenFilm · Models unavailable' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Connect a service', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Models unavailable', exact: true }).click();
+    status = 'ready';
+    await page.getByRole('button', { name: 'Test video', exact: true }).waitFor();
+    assert.equal(await make.isEnabled(), true);
+    assert.equal(await page.getByPlaceholder(/^Describe how the camera moves/).inputValue(), 'A sailboat.');
+  });
+});
+
+test('the OpenFilm card retries its catalog from Canvas without asking for a new sign-in', { timeout: 120_000 }, async () => {
+  await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', prompt: 'A sailboat.' }], async ({ page, url }) => {
+    let status = 'unavailable';
+    const posts = [];
+    await page.route('**/api/providers**', (route) => {
+      const request = route.request();
+      if (request.method() === 'POST') {
+        const path = new URL(request.url()).pathname;
+        posts.push(path);
+        if (path === '/api/providers/openfilm/refresh') status = 'ready';
+      }
+      return route.fulfill({ json: signedInVideo(status) });
+    });
+    await page.goto(url);
+    await page.locator('[data-work-mode]').waitFor();
+    await showWorkbench(page, 'canvas');
+    await page.getByTestId('rf__node-video').click();
+    await page.getByRole('button', { name: 'Models unavailable', exact: true }).click();
+    await page.getByRole('button', { name: 'OpenFilm · Models unavailable' }).click();
+    const card = page.getByRole('dialog', { name: 'OpenFilm', exact: true });
+    await card.getByText(/Connected · test@example.test/).waitFor();
+    assert.equal(await card.getByText('—', { exact: true }).count(), 0);
+    await card.getByRole('button', { name: 'Retry', exact: true }).click();
+    await card.getByText('Test video', { exact: true }).waitFor();
+    assert.deepEqual(posts, ['/api/providers/openfilm/refresh']);
+    await card.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Services', exact: true }).getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('button', { name: 'Test video', exact: true }).waitFor();
+  });
+});
+
+test('a disabled kind opens Services to choose a default and cannot run with a remembered node model', { timeout: 120_000 }, async () => {
+  await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', via: 'openfilm', model: 'test/test-video', prompt: 'A sailboat.' }], async ({ page, url }) => {
+    const requests = [];
+    let status = 'off';
+    await page.context().route('**/api/providers', (route) => route.fulfill({ json: signedInVideo(status) }));
+    await page.context().route('**/api/get', (route) => { requests.push('make'); return route.abort(); });
+    await page.context().route('**/api/providers/use', (route) => {
+      requests.push(route.request().postDataJSON());
+      status = 'ready';
+      return route.fulfill({ json: signedInVideo(status) });
+    });
+    await page.goto(url);
+    await page.locator('[data-work-mode]').waitFor();
+    await showWorkbench(page, 'canvas');
+    await page.getByTestId('rf__node-video').click();
+    const off = page.getByRole('button', { name: 'Off · Choose a default model' });
+    await off.waitFor();
+    const make = page.getByRole('button', { name: 'Make', exact: true });
+    assert.equal(await make.isDisabled(), true);
+    await page.getByPlaceholder(/^Describe how the camera moves/).press('Control+Enter');
+    await off.click();
+    const settings = page.getByRole('dialog', { name: 'Services', exact: true });
+    await settings.locator('[data-model-tag="video"]').click();
+    assert.deepEqual(requests, []);
+    await page.locator('[data-model="openfilm|test/test-video"]').click();
+    await settings.locator('[data-model-tag="video"]').getByText('Test video').waitFor();
+    await settings.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('button', { name: 'Test video', exact: true }).waitFor();
+    assert.equal(await make.isEnabled(), true);
+    assert.deepEqual(requests, [{ verb: 'video', key: 'test/test-video', via: 'openfilm' }]);
+  });
+});
+
 test('new videos keep the ratio picked while the canvas stays open, including their generation requests', { timeout: 120_000 }, async () => {
   await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', prompt: 'A camera moves toward the sea.' }], async ({ page, url, file }) => {
     const requests = [];

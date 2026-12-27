@@ -38,12 +38,12 @@ test('how many files each film has', () => {
 });
 
 test('the column as it is kept: anything else is as it comes', () => {
-  const first = { open: true, width: 208, opened: [], films: false };
+  const first = { open: true, width: 240, opened: [], films: false, shut: [] };
   assert.deepEqual(parseColumn(null), first);
   assert.deepEqual(parseColumn('{'), first);
   assert.deepEqual(parseColumn('[]'), first);
-  assert.deepEqual(parseColumn(JSON.stringify({ open: false, width: 999, opened: ['a', 3], films: true })), { open: false, width: 320, opened: ['a'], films: true });
-  assert.equal(clampColumn(10), 168);
+  assert.deepEqual(parseColumn(JSON.stringify({ open: false, width: 999, opened: ['a', 3], films: true, shut: ['smart', 1] })), { open: false, width: 340, opened: ['a'], films: true, shut: ['smart'] });
+  assert.equal(clampColumn(10), 188);
 });
 
 test('days and seasons counted in characters stand in the order they are counted in', () => {

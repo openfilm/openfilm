@@ -27,7 +27,7 @@ export interface CommunityProfile {
 export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
 /** What a page says that its owner writes (`PUT community/profile`): '' clears one. */
 export interface CommunityProfileWords { name?: string; displayName?: string; avatar?: string; bio?: string; pronouns?: string; headline?: string; location?: string; links?: string[]; banner?: string }
-export type ShareProblem = 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large';
+export type ShareProblem = 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large' | 'no-film' | 'outside' | 'no-look';
 /** A library file as it would be shared; `problem`: why the Community would not take it as it is. */
 /** `part`: the folder it is in, inside a pack of one's own shared whole: a part of the pack (a tab over what it holds) */
 export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; durationMs: number; name: string; title: string; problem?: ShareProblem; part?: string;
@@ -37,12 +37,12 @@ export type ShareSource = { kind: 'own' } | { kind: 'ai'; tool: string } | { kin
 export interface ShareRequest {
   language: string;
   agreed: true;
-  items: { path: string; name: string; title: string; about: string; tags: string[]; source: ShareSource; part?: string }[];
+  items: { path: string; name: string; title: string; about: string; tags: string[]; source: ShareSource; part?: string; /** a style for words that has no file: its values */ vars?: Record<string, string> }[];
   /** `cover`: one of its items' paths, the picture its cover is drawn from (none: its first picture or video) */
   pack?: { name: string; title: string; about: string; cover?: string };
   /** what changed, when it is shared again */
   notes?: string;
-  /** what it is in the Community: pictures and videos (media), stickers, music or sounds */
+  /** what it is in the Community: pictures and videos (media), or a material of the kind (sticker, music, sound, filter, text, template, effect, transition) */
   category?: string;
   /** its licence: CC0 when not said, or CC BY 4.0 (a film using it credits its maker; not for a CC0 work from elsewhere) */
   license?: 'CC0-1.0' | 'CC-BY-4.0';
@@ -166,7 +166,9 @@ export const shareApi = {
       .catch((): { profile: CommunityProfile | null; unreached?: true } => ({ profile: null, unreached: true }));
   },
   /** what would go, and for a folder shared before, the pack's name it went out under (`pack`) */
-  check: (paths: string[]) => call<{ items: Shareable[]; folder?: string; pack?: string }>('community/share/check', 'POST', { paths }),
+  check: (paths: string[], category?: string) => call<{ items: Shareable[]; folder?: string; pack?: string }>('community/share/check', 'POST', { paths, ...(category ? { category } : {}) }),
+  /** the kinds the Community takes now, as its service says */
+  takes: () => call<{ takes: string[] }>('community/share/kinds').then((r) => r.takes),
   share: (request: ShareRequest) => call<{ job: string }>('community/share', 'POST', request),
   job: (id: string) => call<ShareJob>(`community/share/${encodeURIComponent(id)}`),
   /** every share Studio knows, newest first: on its way, failed until put away, done in the last two minutes */
@@ -206,7 +208,7 @@ export type PublishKind = 'pack' | 'film' | 'tutorial' | 'code';
  * What was asked to be published: files of the library, a project as a film, a film's notes (a draft to start from:
  * their next version), or a kind of work with what of it still to choose (`pick`: the Publish menu's).
  */
-export type AskedShare = { paths: string[] } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'>; /** a plugin or a skill (code); an asset's sort (pack) */ sort?: string };
+export type AskedShare = { paths: string[] } | { tutorial: import('./community-tutorials').TutorialDraft | null } | { pick: Exclude<PublishKind, 'tutorial'>; /** a plugin or a skill (code); an asset's sort (pack) */ sort?: string; /** a film's: of the activity it is for */ tag?: string };
 
 /* taken up by the Publish page */
 let asked: AskedShare | null = null;
@@ -236,9 +238,18 @@ export function packPublishPaths(line: string): string[] | null {
 }
 
 /** Share this project as a film: its own Publish page in the Community window (library/FilmPublishPage). */
-export function askShareFilm(projectId: string) {
-  if (!requireAccount('publish', () => askShareFilm(projectId))) return;
-  openPlugins({ line: `film-publish:${projectId}` });
+export function askShareFilm(projectId: string, tag?: string) {
+  if (!requireAccount('publish', () => askShareFilm(projectId, tag))) return;
+  openPlugins({ line: `film-publish:${projectId}`, ...(tag ? { sub: `${ENTRY_TAG}${tag}` } : {}) });
+}
+/** What a film published for an activity comes to its page with: the activity's tag. */
+export const ENTRY_TAG = 'tag:';
+/** Take part in an activity (library/ActivityPage): the project chosen, then its publish page with the activity's tag on it. */
+export function askEntry(tag: string) {
+  if (!requireAccount('publish', () => askEntry(tag))) return;
+  asked = { pick: 'film', tag };
+  tell();
+  openPlugins({ line: 'publish' });
 }
 
 /**

@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from '../../../packages/openfilm/studio/ui/src/lib/workspaces.ts';
-import { linkIntoPart, referenceIntoPart, referenceOutOfPart } from '../../../packages/openfilm/studio/ui/src/lib/references.ts';
+import { parseLink } from '../../../packages/openfilm/studio/ui/src/lib/links.ts';
+import { fileAroundPart, linkIntoPart, referenceId, referenceIntoPart, referenceOutOfPart } from '../../../packages/openfilm/studio/ui/src/lib/references.ts';
 
 const bridgeSource = readFileSync(new URL('../shell/bridge.ts', import.meta.url), 'utf8');
 const apiSource = readFileSync(new URL('../../../packages/openfilm/studio/ui/src/api.ts', import.meta.url), 'utf8');
@@ -16,6 +17,7 @@ function loadSource(context, source) {
 }
 function harness(pathname = '/projects/a') {
   const requests = [], sockets = [], timers = [];
+  const parts = { now: null, told: [], asked: [] };
   const events = new Map();
   const element = () => ({ style: {}, dataset: {}, toggleAttribute() {} });
   const column = element();
@@ -45,9 +47,9 @@ function harness(pathname = '/projects/a') {
     innerWidth: 1280,
     DESKTOP_TITLEBAR_HEIGHT,
     workspaceChatWidth,
-    linkIntoPart, referenceIntoPart, referenceOutOfPart,
-    /* Studio's record of a project's parts (lib/part-tabs), which the bridge reads and tells: none here */
-    partTabs: { get: () => null, subscribe: () => () => {} }, setRunningTurns() {}, showPart() {}, setPartAim() {}, answerPartTabs: () => () => {},
+    parseLink, fileAroundPart, linkIntoPart, referenceId, referenceIntoPart, referenceOutOfPart,
+    /* Studio's record of a project's parts (lib/part-tabs), which the bridge reads and tells: none until a test lists some */
+    partTabs: { get: () => parts.now, subscribe: (listener) => { parts.told.push(listener); return () => {}; } }, setRunningTurns() {}, showPart: (id) => { parts.asked.push(id); }, setPartAim() {}, answerPartTabs: () => () => {},
     /* the projects page's word that a project was renamed (lib/projects-page): no other list here to tell */
     notifyProjectRenamed() {},
     addEventListener: (name, listener) => events.set(name, listener),
@@ -69,6 +71,8 @@ function harness(pathname = '/projects/a') {
     subscribe: (id = 'a', listener = () => {}) => projectEvents(id, listener),
     reconnect: () => { sockets.at(-1).onclose(); timers.at(-1)(); sockets.at(-1).onopen(); },
     navigate: (path) => context.history.pushState(null, '', path),
+    /* the parts shown as they went to `showPart`, and Studio saying which are there and which is in front */
+    partsAsked: parts.asked, listParts: (next) => { parts.now = next; for (const listener of parts.told) listener(); },
   };
 }
 const project = (name = 'Untitled', id = 'a') => ({ id, name, path: `/projects/${name}`, openedAt: 1, missing: false });
@@ -319,10 +323,8 @@ test('a timeline of the project shown (a project in a folder of it): the chat st
 
   h.bridge.showInStudio(refers.at(-1));
   assert.deepEqual(commands.at(-1), { type: 'show-reference', reference: clip }, 'shown in Studio as Studio named it');
-  const before = commands.length;
-  h.bridge.showInStudio(clip);
   h.bridge.openInStudio('film.html#t=3');
-  assert.equal(commands.length, before, 'the main film is not in the timeline shown');
+  assert.deepEqual(commands.at(-1), { type: 'open', link: 'film.html' }, 'the main film is not in the timeline shown: the edit first, which lists the project\'s timelines');
   h.bridge.openInStudio('timelines/Vertical/film.html#t=3');
   assert.deepEqual(commands.at(-1), { type: 'open', link: 'film.html#t=3' });
   h.bridge.draftRefsInStudio([refers.at(-1), clip]);
@@ -330,6 +332,114 @@ test('a timeline of the project shown (a project in a folder of it): the chat st
 
   h.navigate('/projects/a');
   assert.equal(h.bridge.shownPart(), '', 'the project itself again');
+});
+
+test('what an unsent message points at is told to Studio once it listens: after a reload the chat is there first', async () => {
+  const h = harness();
+  await opened(h);
+  h.native.takeLink = async () => null;
+  h.native.onOpenLink = () => {};
+  const box = { id: 'film.html#t=0&xywh=1,2,30,40', link: 'film.html#t=0&xywh=1,2,30,40', owner: '', kind: 'region', label: 'c1', facts: '' };
+  const listen = () => { const commands = []; h.host.onCommand((command) => commands.push(JSON.parse(JSON.stringify(command)))); return commands; };
+  h.bridge.draftRefsInStudio([box]);
+  assert.deepEqual(listen().map((c) => [c.type, c.references.map((r) => r.id)]), [['draft-references', [box.id]]]);
+  h.bridge.draftRefsInStudio([]);
+  assert.deepEqual(listen(), [], 'a message that points at nothing any more: nothing to tell');
+});
+
+test('a moment or a clip of another timeline pressed in the chat: that timeline comes to the front, then the place in it', async () => {
+  const h = harness();
+  await opened(h);
+  h.native.takeLink = async () => null;
+  h.native.onOpenLink = () => {};
+  const commands = [];
+  h.host.onCommand((command) => commands.push(JSON.parse(JSON.stringify(command))));
+  const tabs = [{ id: 'a', label: 'Timeline 01', file: 'film.html' }, { id: 't5', label: '05', file: 'timelines/05 Same budget/film.html' }, { id: 't6', label: '06', file: 'timelines/06/film.html' }];
+  const front = async (shown) => { h.listParts(shown && { owner: 'a', shown, tabs }); await tick(); };
+  const pill = (link, more) => ({ id: link, link, owner: '', kind: 'time', label: 'film.html', facts: link, ...more });
+  await front('a');
+
+  h.bridge.showInStudio(pill('timelines/05 Same budget/film.html#t=0'));
+  assert.deepEqual(h.partsAsked, ['t5']);
+  assert.equal(commands.length, 0, 'nothing is told to the timeline it leaves');
+  await front(null); // between two pages
+  assert.equal(commands.length, 0);
+  await front('t5');
+  assert.deepEqual(commands, [{ type: 'show-reference', reference: pill('film.html#t=0', { facts: 'timelines/05 Same budget/film.html#t=0' }) }]);
+  await front('t5');
+  assert.equal(commands.length, 1, 'told once');
+
+  /* the one shown already: at once; a link with its folder written as an address writes it; a link's own menu */
+  h.bridge.openInStudio('timelines/05%20Same%20budget/film.html#s3');
+  assert.deepEqual([commands.at(-1), h.partsAsked.length], [{ type: 'open', link: 'film.html#s3' }, 1]);
+  h.bridge.openInStudio('film.html#t=2');
+  await front('a');
+  assert.deepEqual([commands.at(-1), h.partsAsked.at(-1)], [{ type: 'open', link: 'film.html#t=2' }, 'a'], 'and back to the project\'s own film');
+
+  /* two pressed one after the other: the last one's place, and nothing in the one passed on the way */
+  const told = commands.length;
+  h.bridge.openInStudio('timelines/05 Same budget/film.html#t=1');
+  h.bridge.openInStudio('timelines/06/film.html#t=6');
+  await front('t5');
+  assert.deepEqual([commands.length, h.partsAsked.slice(-2)], [told, ['t5', 't6']]);
+  await front('t6');
+  assert.deepEqual(commands.slice(told), [{ type: 'open', link: 'film.html#t=6' }]);
+
+  /* another workbench shown, which lists no timelines: the edit first, then the same */
+  await front(null);
+  h.bridge.showInStudio(pill('timelines/05 Same budget/film.html#t=4'));
+  assert.deepEqual(commands.at(-1), { type: 'open', link: 'film.html' });
+  await front('t6');
+  assert.equal(h.partsAsked.at(-1), 't5');
+  await front('t5');
+  assert.equal(commands.at(-1).reference.link, 'film.html#t=4');
+
+  /* a timeline that is gone leaves things as they are */
+  const asked = h.partsAsked.length;
+  h.bridge.openInStudio('timelines/07/film.html#t=1');
+  assert.equal(h.partsAsked.length, asked);
+});
+
+test('the project\'s media and boards pressed in the chat while a timeline is shown are shown there', async () => {
+  const h = harness();
+  await opened(h);
+  h.native.takeLink = async () => null;
+  h.native.onOpenLink = () => {};
+  const commands = [];
+  h.host.onCommand((command) => commands.push(JSON.parse(JSON.stringify(command))));
+  const tabs = [{ id: 'a', label: 'Timeline 01', file: 'film.html' }, { id: 't5', label: '05', file: 'timelines/05/film.html' }];
+  const last = () => commands.at(-1);
+  h.listParts({ owner: 'a', shown: 't5', tabs });
+
+  const media = { id: 'assets/a.mp4', link: 'assets/a.mp4', owner: '', kind: 'file', label: 'a.mp4', facts: 'assets/a.mp4' };
+  h.bridge.showInStudio(media);
+  assert.deepEqual(last(), { type: 'show-file', path: '../../assets/a.mp4' }, 'as the timeline\'s library lists it');
+  h.bridge.openInStudio('assets/two%20words.mp4#t=3,6');
+  assert.deepEqual(last(), { type: 'show-file', path: '../../assets/two words.mp4' });
+  h.bridge.openInStudio('timelines/05/still.png');
+  assert.deepEqual(last(), { type: 'open', link: 'still.png' }, 'its own');
+  h.bridge.openInStudio('.openfilm/canvas.json#n7');
+  assert.deepEqual(last(), { type: 'open', link: '.openfilm/canvas.json#n7' }, 'a board is the project\'s');
+
+  /* one pointed at in the timeline (its library, its canvas) is the project's to the chat, and shown wherever it is pressed */
+  const refers = [];
+  h.bridge.onRefer((reference) => refers.push(reference));
+  h.navigate('/projects/t5');
+  h.requests[1].respond({ projects: [project()] });
+  await tick();
+  h.requests[2].respond({ project: { id: 't5', name: '05', path: '/projects/Untitled/timelines/05' } });
+  await tick();
+  h.host.refer({ ...media, id: '../../assets/a.mp4', link: '../../assets/a.mp4', owner: 'library', data: { kind: 'file', path: '../../assets/a.mp4', fileKind: 'video' } });
+  await tick();
+  assert.equal(refers.at(-1).link, 'assets/a.mp4');
+  h.host.refer({ id: '.openfilm/canvas.json#n7', link: '.openfilm/canvas.json#n7', owner: 'canvas', kind: 'node', label: 'n7', facts: 'node n7' });
+  await tick();
+  assert.equal(refers.at(-1).link, '.openfilm/canvas.json#n7');
+  h.bridge.showInStudio(refers.at(0));
+  assert.deepEqual(last(), { type: 'show-file', path: '../../assets/a.mp4' });
+  h.listParts({ owner: 'a', shown: 'a', tabs });
+  h.bridge.showInStudio(refers.at(0));
+  assert.deepEqual([last().type, last().reference.link], ['show-reference', 'assets/a.mp4']);
 });
 
 test('a page opened on a timeline (reloaded there, the app reopened on it): the chat is the project\'s around it', async () => {

@@ -50,11 +50,11 @@ import styles from './ProjectsView.module.css';
 import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
-import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
-import { openExampleFilms } from './ProjectStarts';
+import { SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, TILE_SIZES, useInSidePage } from './SidePage';
+import { NewProjectButton, openExampleFilms, ProjectStarts, type ProjectStartWays } from './ProjectStarts';
 
 /**
- * A project as the popover lists it: `poster` (an image URL; a gradient when it fails), `duration` (seconds, when
+ * A project as the popover lists it: `poster` (an image URL), `duration` (seconds, when
  * Studio knows the film's length), `createdAt` (when its folder was made) and `folderId` (its folder in the list).
  */
 export type LibraryProject = Project & { poster?: string; duration?: number; createdAt?: number; folderId?: string };
@@ -87,14 +87,10 @@ export function ProjectsView({
   display,
   onDisplay,
   navigation, onBin,
-  firstStarts, barEnd, onFolder,
+  onFolder,
 }: {
   /** the folder looked at now (null: the top level), told as it changes (the sidebar pages' history) */
   onFolder?: (folderId: string | null) => void;
-  /** in a sidebar page: the ways to start, shown while there is no project yet (in place of the list) */
-  firstStarts?: React.ReactNode;
-  /** in a sidebar page: the page's main button at the end of its bar (New project and the other ways to start) */
-  barEnd?: React.ReactNode;
   projects: LibraryProject[];
   /** A project is being created or opened; "New project" does not take a second click meanwhile. */
   creating?: boolean;
@@ -155,7 +151,7 @@ export function ProjectsView({
   const view = display === 'list' ? 'list' : 'cards';
   const [query, setQuery] = React.useState('');
   const [location, setLocation] = React.useState<{ entries: (string | null)[]; index: number }>({
-    entries: [null],
+    entries: [navigation.folderId],
     index: 0,
   });
   const folderId = location.entries[location.index] ?? null;
@@ -165,9 +161,6 @@ export function ProjectsView({
   const [moving, setMoving] = React.useState<string[] | null>(null);
   const [context, setContext] = React.useState<{ x: number; y: number; keys: string[] } | null>(null);
   const surface = React.useRef<HTMLDivElement>(null);
-  /* ⌘ (Ctrl) + the wheel, or a pinch, over the covers: a size bigger or smaller */
-  /* ⌘ and the scroll, or a pinch: four steps, the list the smallest */
-  useWheelZoom(surface, (bigger) => onDisplay(nextView(display, bigger)), inPage);
   const search = React.useRef<HTMLInputElement>(null);
   const dragging = React.useRef<string[]>([]);
   const [dropTarget, setDropTarget] = React.useState<string | null | undefined>(undefined);
@@ -213,7 +206,7 @@ export function ProjectsView({
   React.useEffect(() => {
     navigate(navigation.folderId);
   }, [navigation]);
-  React.useEffect(() => { onFolder?.(folderId); }, [folderId]);
+  React.useEffect(() => { onFolder?.(folderId); }, [folderId, onFolder]);
   const history = (step: number) => {
     setLocation((was) => ({ ...was, index: Math.max(0, Math.min(was.entries.length - 1, was.index + step)) }));
     setQuery('');
@@ -229,7 +222,18 @@ export function ProjectsView({
     }
   }, [folderId, folders]);
   const trail = folderTrail(folders, folderId);
+  const currentFolder = trail.at(-1);
+  // A global search can also show the current folder as a result. Only one name should be edited.
+  const heading = currentFolder && { key: `heading:${currentFolder.id}`, name: currentFolder.name, folder: currentFolder };
   const counts = folderCounts(projects, folders);
+  const folderCount = (id: string) =>
+    t(counts[id] === 1 ? 'projects.folderCountOne' : 'projects.folderCount').replace('{n}', String(counts[id] ?? 0));
+  const ways: ProjectStartWays = {
+    busy: creating,
+    onNew: () => onNewProject(folderId),
+    onFolder: onOpenFolder,
+    onGitHub: onGetFromGitHub,
+  };
   const visible = React.useMemo(
     () => visibleProjects(projects, { query, folderId, sort, folders, titleOf: (p) => titleOf(p, t) }),
     [projects, query, folderId, sort, folders, t],
@@ -381,21 +385,31 @@ export function ProjectsView({
       },
     ];
   };
+  const viewOptions: ContextMenuEntry[] = [
+    ...TILE_SIZES.map((size) => ({
+      id: size,
+      label: t(`resourceCenter.view_${size}`),
+      checked: display === size,
+      onSelect: () => onDisplay(size),
+    })),
+    { id: 'list', label: t('projectBrowser.list'), checked: view === 'list', onSelect: () => onDisplay('list') },
+  ];
   const backgroundActions: ContextMenuEntry[] = [
     {
       id: 'new',
       icon: <Plus size={14} />,
       label: t('projects.newProject'),
       disabled: creating,
-      onSelect: () => onNewProject(folderId),
+      onSelect: ways.onNew,
     },
     { id: 'folder', icon: <FolderPlus size={14} />, label: t('projects.newFolder'), onSelect: () => void newFolder() },
     { id: 'import', icon: <FolderOpen size={14} />, label: t('projects.openFolder'), onSelect: onOpenFolder },
     { id: 'github', icon: <Github size={14} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
-    /* the desktop's page: an example film to start from, in the Community */
-    ...(inPage ? [{ id: 'example', icon: <ArrowUpRight size={14} />, label: t('desktopNavigation.startExample'), onSelect: openExampleFilms }] : []),
-    ...(inPage && display !== 'list' ? [{ id: 'sep-size', separator: true } as const, { id: 'size', icon: <LayoutGrid size={14} />, label: t('resourceCenter.view'),
-      submenu: TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })) }] : []),
+    ...(inPage ? [
+      { id: 'example', icon: <ArrowUpRight size={14} />, label: t('desktopNavigation.startExample'), onSelect: openExampleFilms },
+      { id: 'sep-view', separator: true } as const,
+      { id: 'view', icon: <LayoutGrid size={14} />, label: t('desktopNavigation.libView'), submenu: viewOptions },
+    ] : []),
     { id: 'sep', separator: true },
     { id: 'all', label: t('library.selectAll'), disabled: !keys.length, onSelect: () => setSelected(new Set(keys)) },
   ];
@@ -528,7 +542,7 @@ export function ProjectsView({
       return folders.some((f) => f.id === id) ? id! : null;
     }) ?? [];
   const movingCurrent = new Set(movingParents).size === 1 ? movingParents[0] : undefined;
-  const itemName = (entry: BrowserEntry) =>
+  const itemName = (entry: BrowserEntry, isHeading = false) =>
     renaming === entry.key ? (
       <InlineNameInput
         key={entry.key}
@@ -545,10 +559,25 @@ export function ProjectsView({
           setRenaming(null);
           surface.current?.focus({ preventScroll: true });
         }}
-        className="h-6 w-full min-w-0 rounded border border-[var(--accent)] bg-[var(--bg-raised)] px-1 text-[12px] text-[var(--text)] outline-none"
+        className={isHeading ? styles.folderTitleInput : 'h-6 w-full min-w-0 rounded border border-[var(--accent)] bg-[var(--bg-raised)] px-1 text-[12px] text-[var(--text)] outline-none'}
       />
     ) : (
-      <span title={'project' in entry ? entry.project.path : entry.name}>{entry.name}</span>
+      <span
+        className={isHeading ? styles.folderTitle : undefined}
+        title={isHeading ? t('projectMenu.rename') : 'project' in entry ? entry.project.path : entry.name}
+        tabIndex={isHeading ? 0 : undefined}
+        onKeyDown={isHeading ? (event) => {
+          if (event.key === 'F2' || event.key === 'Enter') {
+            event.preventDefault();
+            rename(entry);
+          }
+        } : undefined}
+        onDoubleClick={(event) => {
+          if (!inPage || event.ctrlKey || event.metaKey || ('project' in entry && entry.project.missing)) return;
+          event.stopPropagation();
+          rename(entry);
+        }}
+      >{entry.name}</span>
     );
   const itemMenu = (entry: BrowserEntry) => (
     <button
@@ -572,12 +601,16 @@ export function ProjectsView({
     const folder = 'folder' in entry ? entry.folder : null;
     const project = 'project' in entry ? entry.project : null;
     const isDropTarget = folder != null && dropTarget === folder.id;
-    const folderArtwork = folder && (
+    const artwork = folder ? (
       <span className={styles.folderArtwork} data-drop-target={isDropTarget || undefined} aria-hidden>
         <Folder strokeWidth={1.4} />
       </span>
+    ) : inPage && project?.missing ? (
+      <div className={styles.missingCover}><FolderX size={view === 'cards' ? 26 : 16} strokeWidth={1.5} aria-hidden /></div>
+    ) : (
+      <ProjectPoster project={project!} plain={inPage} />
     );
-    const date = project?.openedAt ?? folder!.createdAt;
+    const date = project?.openedAt ?? project?.createdAt ?? folder?.createdAt ?? 0;
     const status = project?.missing
       ? t('projects.missing')
       : project?.working
@@ -629,11 +662,7 @@ export function ProjectsView({
         {view === 'cards' ? (
           <>
             <div className={styles.cover}>
-              {folderArtwork ?? (inPage && project?.missing ? (
-                <div className={styles.missingCover}><FolderX size={26} strokeWidth={1.5} aria-hidden /></div>
-              ) : (
-                <ProjectPoster project={project!} />
-              ))}
+              {artwork}
               {project?.duration ? <span className={styles.duration}>{formatDuration(project.duration)}</span> : null}
             </div>
             <div className={styles.name}>
@@ -641,21 +670,13 @@ export function ProjectsView({
               <div className={styles.itemMenu}>{itemMenu(entry)}</div>
             </div>
             <div className={`${styles.meta} ${project?.missing ? styles.error : ''}`}>
-              {status ||
-                (folder
-                  ? t(counts[folder.id] === 1 ? 'projects.folderCountOne' : 'projects.folderCount').replace(
-                      '{n}',
-                      String(counts[folder.id] ?? 0),
-                    )
-                  : inPage ? formatWhen(date, language) : formatDate(date, language))}
+              {status || (folder ? folderCount(folder.id) : inPage ? formatWhen(date, language) : formatDate(date, language))}
             </div>
           </>
         ) : (
           <>
             <div className={styles.name}>
-              <div className={styles.thumbnail}>
-                {folderArtwork ?? <ProjectPoster project={project!} />}
-              </div>
+              <div className={styles.thumbnail}>{artwork}</div>
               {itemName(entry)}
             </div>
             <span>{formatDate(date, language)}</span>
@@ -686,13 +707,10 @@ export function ProjectsView({
             })}
           </nav>
         </SidePageBar>
-        {/* the place's head: its name, what the page is (at the top level), the recycle bin and New at its right */}
         <SidePageHead
-          title={<span>{trail.at(-1)?.name ?? t('projects.sideProjects')}</span>}
-          note={!folderId ? t('desktopNavigation.projectsNote') : undefined}
-          actions={<>
-            {folderId ? <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button> : barEnd}
-          </>} />
+          title={heading ? itemName(heading, true) : <span>{t('projects.sideProjects')}</span>}
+          note={currentFolder ? folderCount(currentFolder.id) : t('desktopNavigation.projectsNote')}
+          actions={<NewProjectButton {...ways} />} />
         {/* as every page's toolbar (the Library's files'): the search at the left; at the right the order and the view
             (marks only), a rule, then what is done here (a new folder, the recycle bin). The bin's mark is the recycling
             arrows its name says, quiet as the others: a red bin read as Delete (a person, 2026-12-01, took it for a
@@ -706,9 +724,7 @@ export function ProjectsView({
             data={{ 'data-projects-sort': sort }}
             items={SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))} />
           <SidePageMenuButton iconOnly icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />}
-            label={`${t('desktopNavigation.libView')} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`}
-            items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })),
-              { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => onDisplay('list') }]} />
+            label={t('desktopNavigation.libView')} items={viewOptions} />
           <span className="side-page-tool-sep" aria-hidden />
           <Tooltip label={t('projects.newFolder')} side="bottom">
             <button type="button" className="side-page-icon" aria-label={t('projects.newFolder')} data-projects-new-folder="" onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button>
@@ -890,12 +906,12 @@ export function ProjectsView({
                 {entries.map(renderEntry)}
               </div>
             )}
-            {!entries.length && inPage && firstStarts && !folderId && !query ? firstStarts : !entries.length ? (
+            {!entries.length && inPage && !query ? <ProjectStarts {...ways} /> : !entries.length ? (
               <div className={styles.empty}>
                 <FolderOpen size={36} strokeWidth={1} />
                 <span>{t(query ? 'library.noMatches' : 'projectBrowser.empty')}</span>
                 {!query ? (
-                  <button type="button" className={styles.action} onClick={() => onNewProject(folderId)}>
+                  <button type="button" className={styles.action} disabled={creating} onClick={ways.onNew}>
                     <Plus size={14} />
                     {t('projects.newProject')}
                   </button>
@@ -981,6 +997,7 @@ function InlineNameInput({
   onCancel: () => void;
   className?: string;
 }) {
+  const t = useT();
   const [value, setValue] = React.useState(initial);
   const committed = React.useRef(false);
   const commit = () => {
@@ -992,6 +1009,7 @@ function InlineNameInput({
     <input
       autoFocus
       value={value}
+      aria-label={placeholder ?? t('projectMenu.rename')}
       placeholder={placeholder}
       maxLength={40}
       onChange={(event) => setValue(event.target.value)}

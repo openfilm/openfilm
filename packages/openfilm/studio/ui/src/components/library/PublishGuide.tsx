@@ -26,7 +26,7 @@ const TINT: Record<GuidePage, string> = { film: '#f2b36b', plugin: '#9db7ff', sk
 const PUBLISH: Record<GuideKind, [PublishKind, string?]> = { film: ['film'], plugin: ['code', 'plugin'], skill: ['code', 'skill'], assets: ['pack'], article: ['tutorial'] };
 
 /** A kind's guide: what it is, then what to prepare, its limits, its review, why one is sent back (an article: taken down), its licence. */
-function KindGuide({ kind, onPublish }: { kind: GuideKind; onPublish?: (() => void) | undefined }) {
+export function KindGuide({ kind, onPublish }: { kind: GuideKind; onPublish?: (() => void) | undefined }) {
   const t = useT();
   const k = (key: string) => t(`publishGuide.${kind}_${key}`);
   const list = (key: string) => [1, 2, 3].map((n) => k(`${key}${n}`)).filter((line) => line && !line.startsWith('publishGuide.'));

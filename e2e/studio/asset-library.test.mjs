@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -181,13 +181,13 @@ test('the library drawer keeps Files global, reveals chat files in Project, and 
     assert.equal(await section(pack).getAttribute('aria-pressed'), 'true', 'its line shows the whole again');
     assert.equal(await section(pack).getAttribute('aria-expanded'), 'true', 'without folding');
 
-    /* a pack thrown away waits in the Library's own bin */
+    /* a pack thrown away goes to the system's own trash */
     await section(pack).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Move to Recycle Bin', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Move to the Trash', exact: true }).click();
     await section(pack).waitFor({ state: 'detached' });
-    const libraryBin = join(process.env.OPENFILM_SAVED, '.openfilm-bin');
-    const [thrown] = (await readdir(libraryBin)).filter((name) => !name.endsWith('.json'));
-    assert.equal(await readFile(join(libraryBin, thrown, logos.id, 'Dark', 'night.svg'), 'utf8'), svg('#111111'));
+    const thrown = join(process.env.OPENFILM_TRASH_DIR, logos.id, 'Dark', 'night.svg');
+    for (let i = 0; i < 100 && !await readFile(thrown).catch(() => null); i += 1) await page.waitForTimeout(50);
+    assert.equal(await readFile(thrown, 'utf8'), svg('#111111'));
     await assert.rejects(readFile(join(logosDir, 'Dark', 'night.svg')), { code: 'ENOENT' });
     await page.getByRole('button', { name: 'Switch project', exact: true }).click();
     await page.getByRole('button', { name: /All projects/ }).click();

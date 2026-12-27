@@ -430,12 +430,21 @@ export function withSystemProxy(env, proxy) {
   return { ...proxy, ...env };
 }
 
-/** The system's proxy as proxy variables (Windows, macOS); {} when none is on, or it could not be read. */
+/** The proxy variables `env` has, as it has them. */
+export function proxyIn(env) {
+  return Object.fromEntries(Object.entries(env).filter(([key, value]) => value && [...SET_PROXY_KEYS, 'no_proxy'].includes(key.toLowerCase())));
+}
+
+/** The system's proxy as proxy variables (Windows, macOS); {} when none is on. Rejects when it could not be read. */
 async function systemProxyVariables(timeoutMs) {
-  if (windows) return proxyVariables(windowsProxy((await regQuery(REG_INTERNET, timeoutMs, ['REG_SZ', 'REG_DWORD']))?.values ?? {}));
+  if (windows) {
+    const settings = await regQuery(REG_INTERNET, timeoutMs, ['REG_SZ', 'REG_DWORD']);
+    if (!settings) throw new Error('The Internet settings could not be read.');
+    return proxyVariables(windowsProxy(settings.values));
+  }
   if (process.platform !== 'darwin') return {};
-  const text = await new Promise((resolve) => {
-    execFile('/usr/sbin/scutil', ['--proxy'], { timeout: timeoutMs, encoding: 'utf8' }, (error, stdout) => resolve(error ? '' : stdout));
+  const text = await new Promise((resolve, reject) => {
+    execFile('/usr/sbin/scutil', ['--proxy'], { timeout: timeoutMs, encoding: 'utf8' }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
   });
   return proxyVariables(macProxy(parseScutilProxy(text)));
 }
@@ -446,7 +455,20 @@ async function readPersonVariables(source, timeoutMs) {
     windows ? readRegistry(source, timeoutMs) : readLoginShell(source, timeoutMs),
     systemProxyVariables(timeoutMs).catch(() => ({})),
   ]);
+  if (env) ownProxy = proxyIn(env);
   return env && withSystemProxy(env, proxy);
+}
+
+/** the proxy variables the person's own shell sets, as last read: before the system's */
+let ownProxy = {};
+/**
+ * The proxy to use now, as variables ({}: none), the system's read again. Null: the one in use stays (the person's
+ * shell names it, or the system's could not be read).
+ */
+export async function currentProxy({ timeoutMs = 5000 } = {}) {
+  if (withSystemProxy(ownProxy, {}) === ownProxy) return null;
+  const system = await systemProxyVariables(timeoutMs).catch(() => null);
+  return system && withSystemProxy(ownProxy, system);
 }
 
 let shellCache = null;

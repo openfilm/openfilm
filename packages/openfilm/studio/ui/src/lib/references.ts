@@ -152,6 +152,8 @@ export function referenceId(link: string): string {
  * part's own folder; the app's chat is the project's, and names its files from the project's folder.
  */
 const ADDRESS = /^(?:[a-z][a-z0-9+.-]*:|[\\/#?])/i;
+/** What the project's own workbenches keep in Studio's folder (a board): the project's whichever part is shown, and named alike in all. */
+const KEPT = /^\.openfilm\//;
 /** `within` as a link's path writes it, ending in `/`. */
 const linkFolder = (within: string) => `${within.replace(/\/+$/, '').replace(/%/g, '%25').replace(/#/g, '%23')}/`;
 
@@ -161,7 +163,7 @@ const linkFolder = (within: string) => `${within.replace(/\/+$/, '').replace(/%/
  */
 export function linkOutOfPart(link: string, within: string): string {
   const text = link.trim().replace(/^\.\//, '');
-  if (!within || !text || ADDRESS.test(text)) return link;
+  if (!within || !text || ADDRESS.test(text) || KEPT.test(text)) return link;
   const hash = text.indexOf('#');
   const parts: string[] = [];
   for (const part of `${linkFolder(within)}${hash < 0 ? text : text.slice(0, hash)}`.split('/')) {
@@ -173,13 +175,22 @@ export function linkOutOfPart(link: string, within: string): string {
 
 /**
  * A link of the project as the part shown names it (`timelines/Vertical/film.html#c3` → `film.html#c3`); null for one
- * that is not in the part (the main film, a file of the project's): Studio cannot show it there. An address stays.
+ * that is not in the part (the main film; a file of the project's, which `fileAroundPart` names). An address stays.
  */
 export function linkIntoPart(link: string, within: string): string | null {
   const text = link.trim().replace(/^\.\//, '');
-  if (!within || !text || ADDRESS.test(text)) return link;
+  if (!within || !text || ADDRESS.test(text) || KEPT.test(text)) return link;
   const folder = linkFolder(within);
   return text.startsWith(folder) && text.length > folder.length ? text.slice(folder.length) : null;
+}
+
+/**
+ * The path of a file of the project as the part shown names it, as its library lists it: its own from its folder, the
+ * project's media around it (`assets/a.mp4` → `../../assets/a.mp4`).
+ */
+export function fileAroundPart(path: string, within: string): string {
+  const folder = within ? `${within.replace(/\/+$/, '')}/` : '';
+  return path.startsWith(folder) ? path.slice(folder.length) : `${'../'.repeat(folder.split('/').length - 1)}${path}`;
 }
 
 /** A reference of the part shown, as the chat has it: its link (and so its id) named from the project. */

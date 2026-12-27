@@ -54,7 +54,7 @@ async function on(at, { had = {}, away = false, slow = 0, settings = {}, follow 
       run: (fn, ...args) => tab.evaluate(`(${fn})(...${JSON.stringify(args)})`).catch(() => null),
       ask: async (path, { body, bytes } = {}) => {
         if (away) throw new Error('away');
-        if (path === '/api/saved/web/page') return { liked: LIKED, loose: INBOX, folders: [{ path: `${INBOX}/Kyoto`, name: 'Kyoto', deep: 0 }], had: Object.fromEntries(body.addresses.flatMap((url) => (kept.has(url) ? [[url, kept.get(url)]] : []))) };
+        if (path === '/api/saved/web/page') return { library: INBOX, folders: [{ path: LIKED, name: 'OpenFilm Inspiration', deep: 0 }, { path: `${INBOX}/Kyoto`, name: 'Kyoto', deep: 0 }], had: Object.fromEntries(body.addresses.flatMap((url) => (kept.has(url) ? [[url, kept.get(url)]] : []))) };
         if (path === '/api/saved/files') { seen.moved.push(...body.moves); return { moved: body.moves.map(([from, to]) => ({ from, path: to })), failed: [] }; }
         const one = body ?? { ...Object.fromEntries(new URL(path, web).searchParams), bytes: bytes.length };
         if (slow) await new Promise((go) => { setTimeout(go, slow); });
@@ -86,11 +86,13 @@ test('a page’s pictures are ticked but for those that are had; what came is sa
     const ticks = () => tab.evaluate(() => [...document.querySelector('[data-openfilm="card"]').shadowRoot.querySelectorAll('.grid > button')].map((one) => one.getAttribute('aria-pressed')));
     assert.deepEqual(await ticks(), ['true', 'false', 'true']);
     assert.equal((await inside('[data-keep]')).text, 'Save 2');
+    /* into the library itself when nobody says where; what was saved to look at once is a folder among the others */
     await press('.into');
+    assert.deepEqual([(await until(`[data-place="${INBOX}"]`)).text, (await inside(`[data-place="${LIKED}"]`)).text], ['Library', 'References']);
     await press(`[data-place="${INBOX}"]`);
     await tab.keyboard.press('Enter');
     /* one of them is given to nobody */
-    await said('1 saved to “Not filed yet”, 1 could not be');
+    await said('1 saved to “Library”, 1 could not be');
     assert.deepEqual(seen.taken.map(({ kind, url, name, into, page: from, site: by }) => [kind, url, name, into, from, by]), [['picture', `${web}/a11.png`, 'Street a11', INBOX, `${web}/walk`, 'walks']]);
     assert.equal(settings().into, INBOX, 'the next one goes there too');
     await press('[data-move]');
@@ -105,7 +107,7 @@ test('a page’s pictures are ticked but for those that are had; what came is sa
     /* one that is there already is not kept again: where it is, is said, and it goes elsewhere from there too */
     const spot = await tab.evaluate(() => { const b = document.querySelector('a img').getBoundingClientRect(); return { x: b.x + 20, y: b.y + 20 }; });
     void page.one(await page.at(spot.x, spot.y), `${INBOX}/Kyoto`);
-    await said('Saved already, in “Not filed yet”');
+    await said('Saved already, in “Library”');
     await press('[data-move]');
     await press(`[data-place="${INBOX}/Kyoto"]`);
     await said('Moved to “Kyoto”');
@@ -126,7 +128,7 @@ test('a button on the picture under the pointer, through what lies over it; pres
     assert.ok(mark.front && mark.x < at.left + 60, 'at the corner of the picture');
     await press('.mark');
     await until('.mark[data-kept]');
-    assert.deepEqual(seen.taken.map((one) => [one.name, one.into]), [['Street b22', LIKED]]);
+    assert.deepEqual(seen.taken.map((one) => [one.name, one.into]), [['Street b22', INBOX]]);
     assert.equal(await tab.evaluate(() => location.pathname), '/walk', 'the link under it was not followed');
     await tab.mouse.move(at.x, 20);
     await until(async () => !(await inside('.mark')));
@@ -153,7 +155,7 @@ test('a part of the page: the one pressed, or a frame drawn; Esc leaves it', asy
     assert.deepEqual([(await until('.hole')).w, (await inside('.hole small')).text], [1000, '1000 × 563']);
     await tab.mouse.click(310, 310);
     await ran;
-    await said('Saved to “References”');
+    await said('Saved to “Library”');
     assert.deepEqual(seen.cut[0].box, { x: 0, y: 40, w: 1000, h: 562.5, wide: 1000, long: 562.5 });
     assert.deepEqual([seen.taken[0].kind, seen.taken[0].name, seen.taken[0].page], ['shot', 'A walk', `${web}/walk`]);
     assert.ok(Number(seen.taken[0].bytes) > 1000);
@@ -196,7 +198,7 @@ test('a video’s page is that video: its cover is kept, with how long it lasts'
     void page.ask();
     assert.match((await until('.video')).text, /3:05Three days by the sea/);
     await press('[data-way="video"]');
-    await said('Saved to “References”');
+    await said('Saved to “Library”');
     assert.deepEqual(seen.taken.map(({ kind, url, name, length, page: from }) => [kind, url, name, length, from]), [['video', `${web}/d44.png`, 'Three days by the sea', 185_000, `${web}/film`]]);
     /* there already: the way to it */
     void page.ask();

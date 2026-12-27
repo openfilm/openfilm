@@ -73,7 +73,7 @@ import {
   type ResourceDragItem,
 } from 'openfilm/studio';
 import { libraryItemOfClip } from '@openfilm/film/page';
-import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '../lib/thumb-frame';
+import { clipThumbId, CoverTile, indexClipThumbs, thumbIntoOrigin, type FilmCoverTile } from '@openfilm/film/page';
 import { THUMB_CELL_PX } from '../lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '../lib/timeline-prefs';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '../lib/chat-marks';
@@ -95,7 +95,6 @@ import {
   CategoryIcon, CcMark, ConfirmDialog, ContextMenu, inHostPanel, isTypingTarget, Popover, Tooltip,
   type ContextMenuEntry, type ContextMenuItem,
 } from 'openfilm/studio/ui';
-import { CoverTile } from './cover/CoverChrome';
 import { labelClipEdits, toggleClipEdits } from '../lib/film-clip-edits';
 import type { PlaybackClock } from './LiveTime';
 import { MarkerGlyph } from './TimelineMarkers';
@@ -106,7 +105,7 @@ import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } f
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
 import { mediaExportClip } from '../lib/export-media';
 import { canDetachAudio, clipKeys, copiedVolumeKey, curveAfter, hasSoundToDetach, hasVolume, keyLevelAt, keySec, movedKey, pastedVolumeKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withCurve, withKeyAt, withLevels, withoutKey, type CopiedVolumeKey, type VolumeCurve, type VolumeKeys } from '../lib/clip-volume';
-import { wholeShot } from '../lib/whole-shot';
+import { shotInHand } from '../lib/whole-shot';
 import { TriedOnTimeline } from './TriedOnTimeline';
 import { VolumeKeysLine } from './VolumeKeysLine';
 
@@ -683,7 +682,7 @@ export interface TimelineProps {
   /** What comes first on the toolbar, at its left (the project's timelines' `+`, TimelineTabs). */
   toolbarLead?: React.ReactNode;
   /** The film's cover, at the head of the main track: its picture (null: none yet), what a click and the menu do (components/cover). */
-  cover?: { thumb: string | null; open: () => void; warm?: () => void; menu: () => ContextMenuEntry[] };
+  cover?: FilmCoverTile;
   /**
    * Thumbnails: key (`mtime:clipId@intoMs#v`, see thumb-frame) → image address. Shot outside; keyed by the
    * clip's own millisecond, not film time, so moving a clip does not change its pictures.
@@ -1732,7 +1731,10 @@ export const Timeline = React.memo(function Timeline({
         const delta = pixels(e, e.deltaY || e.deltaX);
         if (!delta) return;
         e.preventDefault();
-        factor *= Math.exp(-delta / 180);
+        /* Keep fine pinch deltas intact; count only a third of a coarse wheel step beyond 24 px. */
+        const amount = Math.abs(delta);
+        const step = amount <= 24 ? delta : Math.sign(delta) * (24 + (amount - 24) / 3);
+        factor *= Math.exp(-step / 180);
         anchorX = e.clientX;
         if (!raf) raf = requestAnimationFrame(flush);
         return;
@@ -2024,6 +2026,8 @@ export const Timeline = React.memo(function Timeline({
     const edge = edgeAutoScroll(scrollRef, frames.queue);
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
+      /* let go where the page could not hear it (another desktop, a system window): the scrub is over */
+      if (!ev.buttons) { finish(); return; }
       atX = ev.clientX;
       dragged ||= Math.abs(atX - startX) >= DRAG_THRESHOLD_PX;
       frames.queue();
@@ -3742,7 +3746,7 @@ export const Timeline = React.memo(function Timeline({
   const keysCopiedRef = React.useRef<'motion' | 'volume' | null>(null);
   pickedMotionKeyRef.current = pickedMotionKey;
   /* one clip in hand: one block, or the two a transition cut a clip in, picked together (lib/whole-shot) */
-  const oneInHand = React.useMemo(() => selected.length === 1 || (selected.length > 1 && Boolean(wholeShot(allBlocks.filter((b) => selectedIds.has(b.id))))), [selected, selectedIds, allBlocks]);
+  const oneInHand = React.useMemo(() => selected.length === 1 || (selected.length > 1 && Boolean(shotInHand(allBlocks.filter((b) => selectedIds.has(b.id))))), [selected, selectedIds, allBlocks]);
   const oneInHandRef = React.useRef(oneInHand);
   oneInHandRef.current = oneInHand;
   const [motionKeyDrag, setMotionKeyDrag] = React.useState<{ block: string; fromMs: number; toMs: number } | null>(null);
@@ -5646,7 +5650,7 @@ export const Timeline = React.memo(function Timeline({
             {cover && coverTrack && !coverTrack.folded ? (
               <div data-zoom-layer="cover" className="absolute left-0 z-10"
                 style={{ width: coverInset, top: trackSlotTop(tracks, coverLane, padTop), height: baseRowH(coverTrack) }}>
-                <CoverTile thumb={cover.thumb} size={COVER_TILE} leftGap={COVER_LEFT_GAP} onOpen={cover.open} onWarm={cover.warm} menu={cover.menu} />
+                <CoverTile tile={cover} size={COVER_TILE} className="absolute top-1/2 z-10 -translate-y-1/2" style={{ left: COVER_LEFT_GAP }} />
               </div>
             ) : null}
             {!hasLanes && !landings.length ? (

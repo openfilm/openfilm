@@ -40,9 +40,13 @@ async function withDesktop(dir, run) {
       throw new Error('Desktop did not open ' + pathname);
     };
     const home = await find('/');
-    await home.waitForFunction(() => window.openfilmNative?.tabs);
-    /* its folder is a fresh one, and whoever is new is shown round first (lib/first-time) */
-    await home.evaluate(() => localStorage.setItem('openfilm.first-time', '{}'));
+    await home.locator('[data-chat-home-page]').waitFor();
+    /* Skip onboarding and use Studio's conversation tree to switch between drafts. */
+    await home.evaluate(() => {
+      localStorage.setItem('openfilm.first-time', '{}');
+      localStorage.setItem('openfilm.mode', 'studio');
+      localStorage.setItem('openfilm.project-sidebar.docked', '1');
+    });
     const studio = JSON.parse(await readFile(join(dir, 'home', 'run.json'), 'utf8'));
     assert.equal(studio.origin, new URL(home.url()).origin);
     await run(async root => {
@@ -69,17 +73,17 @@ async function chat(page, id) {
   const editor = page.locator('#of-chat [data-prompt-editor]').first();
   await editor.waitFor();
   const sidebar = page.locator('[data-project-sidebar][data-docked]');
-  if (!await sidebar.isVisible()) await page.locator('[data-project-sidebar-trigger]').first().click();
+  await sidebar.locator('[data-app-mode="studio"]').waitFor();
   const group = sidebar.locator(`[data-navigation-project-group="${id}"]`);
   const project = group.locator('[data-navigation-project]');
   if (await project.getAttribute('aria-expanded') === 'false') await project.click();
   const row = key => group.locator(`[data-navigation-session="${key}"]`);
-  const marked = key => group.locator(`[data-navigation-session="${key}"][data-has-draft="true"]`);
   const expect = async (key, text) => {
     await page.locator(`[data-chat-header] [data-conversation-title="${key}"]`).waitFor();
-    await row(key).waitFor();
+    // A new conversation joins the tree with its first message. Only 'saved' has any, whatever is being written.
+    await row('saved').waitFor();
+    assert.equal(await group.locator('[data-navigation-session]').count(), 1);
     await page.waitForFunction(value => document.querySelector('#of-chat [data-prompt-editor]')?.innerText.trim() === value, text);
-    await marked(key).waitFor({ state: text ? 'visible' : 'detached' });
   };
   return {
     expect,
@@ -97,16 +101,15 @@ async function chat(page, id) {
       await row(key).click();
       await expect(key, text);
     },
-    async start() {
+    async start(text = '') {
       await project.hover();
       await group.locator('[data-project-new-chat]').click();
       const title = page.locator('[data-chat-header] [data-conversation-title]:not([data-conversation-title="saved"])');
       const key = await title.getAttribute('data-conversation-title');
       assert.ok(key);
-      await expect(key, '');
+      await expect(key, text);
       return key;
     },
-    removed: key => row(key).waitFor({ state: 'detached' }),
   };
 }
 
@@ -130,13 +133,12 @@ test('chat drafts survive switching and a full restart, stay private to each pro
       const a = await open(first);
       await a.expect('saved', '');
       await a.edit('saved', saved);
-      const blank = await a.start();
+      await a.start();
       await a.select('saved', saved);
-      await a.removed(blank);
       key = await a.start();
       await a.edit(key, draft);
       await a.select('saved', saved);
-      await a.select(key, draft);
+      assert.equal(await a.start(draft), key, 'New conversation goes back to what was being written');
       // Quit before the next scheduled save can be relied on.
       await a.append(key, draft, revised.slice(draft.length));
     });
@@ -148,16 +150,16 @@ test('chat drafts survive switching and a full restart, stay private to each pro
       await a.expect(key, revised);
       await a.select('saved', saved);
       await a.edit('saved', '');
-      await a.select(key, revised);
+      assert.equal(await a.start(revised), key);
       await a.edit(key, '');
       await a.select('saved', '');
-      await a.removed(key);
+      assert.notEqual(await a.start(), key, 'cleared, the next one is new');
+      await a.select('saved', '');
       await (await open(second)).expect('saved', other);
     });
     await withDesktop(dir, async open => {
       const a = await open(first);
       await a.expect('saved', '');
-      await a.removed(key);
       await (await open(second)).expect('saved', other);
     });
   } finally {

@@ -1,15 +1,17 @@
 /**
  * The Library's desk: what every page of it shares. Who is at it (Chat or Studio), the film things go into, what the
  * page in front shows and in what order, and the few things that can be done to anything on it, by a press, a key, a
- * menu, a drag or the bar at the foot alike: pick it, hear it, enlarge it, star it, put it into the film.
+ * menu, a drag or the ＋ at its corner alike: pick it, hear it, enlarge it, star it, put it into the film.
  */
 import * as React from 'react';
 import type { Project } from '@/api';
 import { lookup, useLanguage, useT, type Language } from '@/i18n';
 import { BUILT_IN, byOpenFilm, setAdded, starFavorites, useLibraryFavorites } from '@/lib/library';
 import type { Brand } from '@/lib/library-brands';
+import { putBrand } from './brand-acts';
+import { ownBrand, ownRole } from './subject-ready';
 import { packKey, shelfActions } from '@/lib/library-places';
-import { librarySpot, refOf, refPlace, REFS, sameSpot, showLibrarySpot, type LibraryKind, type LibrarySpot } from '@/lib/library-kinds';
+import { boardOf, BOARDS, librarySpot, sameSpot, showLibrarySpot, type LibraryKind, type LibrarySpot } from '@/lib/library-kinds';
 import { clearPicked, isPicked, pickedNow, pressed, setPicked } from '@/lib/library-picked';
 import { useLibraryPlace, type Place } from '@/lib/library-place';
 import { putInto, takeOut, useFilms, type Films, type Put, type PutIn } from '@/lib/library-put';
@@ -61,6 +63,10 @@ export interface Desk {
   beside?: {
     /** what the button says that puts these into the film; null: a film takes none of them */
     putWords: (things: readonly Thing[]) => string | null;
+    /** what ＋ on a thing does, as Enter does with what is picked: into the film; of what a film does not take, said to the AI, a voice read with, a skill begun */
+    plus: (thing: Thing) => { words: string; run: () => void; /** it is said to the AI, and marked so */ says?: boolean } | null;
+    /** what takes it out of the film again; null: it is not in it */
+    takeOut: (thing: Thing) => (() => void) | null;
     /** said to the AI: a tag in what one writes to it; undefined: there is none to write to */
     tell?: ((what: readonly Thing[] | Brand | Reference) => void) | undefined;
     /** what they are said to the AI by, let go of on what one writes to it; null: they are used some other way, which has begun */
@@ -78,14 +84,12 @@ export type DeskOver = (desk: Desk) => Partial<Desk>;
 
 /** What is seen large over the page, among what; `from`: a clip, at that moment (s). */
 export const largeCell = cell<{ list: readonly Thing[]; at: number; from?: number } | null>(null);
-/** Whether what is known of the thing picked is beside the page (Studio). */
-export const infoCell = cell(false);
 /** What is looked for, in every kind. */
 export const queryCell = cell('');
 /* where a thing was opened from, and what had been looked for: back from its page is back to that */
 let cameFrom: { from: LibrarySpot; words: string; to: string } | null = null;
-/** The list a thing's own page belongs to: of what one learns from, all of that; of one's people and brands, all of them. */
-const listOf = ({ kind, at }: LibrarySpot): LibrarySpot => ({ kind, at: kind !== 'files' ? '' : refOf(at) === null ? at : REFS });
+/** The list a thing's own page belongs to: of a mood board, all of those; of one's people and brands, all of them. */
+const listOf = ({ kind, at }: LibrarySpot): LibrarySpot => ({ kind, at: kind !== 'files' ? '' : boardOf(at) === null ? at : BOARDS });
 /* words on their way to another place, where they are looked for next: going anywhere is done with what was looked for */
 let carried = '';
 export function searchIn(kind: LibraryKind, words: string, at = ''): void {
@@ -99,9 +103,11 @@ export const takeCarried = (): string => { const words = carried; carried = ''; 
 export const DeskContext = React.createContext<Desk | null>(null);
 /** The film things go into, and the others there are. Beside a film it is that one, whichever the page has things go into. */
 export function useTarget(): Films {
-  const { projectId, place } = useDesk();
+  const desk = React.useContext(DeskContext);
+  const projectId = desk?.projectId ?? null, beside = desk?.place === 'film', away = !desk;
   const films = useFilms(projectId);
-  return React.useMemo(() => (place === 'film' ? { ...films, target: films.list?.find((one) => one.id === projectId) ?? null } : films), [films, place, projectId]);
+  /* a thing drawn outside the Library (the home's card of assets) goes into no film yet */
+  return React.useMemo(() => (away ? { ...films, target: null } : beside ? { ...films, target: films.list?.find((one) => one.id === projectId) ?? null } : films), [films, away, beside, projectId]);
 }
 export function useDesk(): Desk {
   const desk = React.useContext(DeskContext);
@@ -110,9 +116,9 @@ export function useDesk(): Desk {
 }
 
 /** What a star is kept under: a thing of the library's by its id, one's own file by its place. */
-export const starId = (thing: Thing): string | null => (thing.kind === 'item' ? isKeptLook(thing) ? null : thing.item.id : thing.kind === 'voice' ? thing.key : thing.kind === 'own-voice' ? `voice:${thing.voice.uid}` : thing.kind === 'skill' ? `skill:${thing.skill.id}` : null);
+export const starId = (thing: Thing): string | null => (thing.kind === 'item' ? isKeptLook(thing) ? null : thing.item.id : thing.kind === 'voice' ? thing.key : thing.kind === 'own-voice' ? `own-voice:${thing.voice.uid}` : thing.kind === 'skill' ? `skill:${thing.skill.id}` : null);
 /** Whether it can be seen as large as the window (Large). */
-const isSeen = (thing: Thing): boolean => ['file', 'item', 'stock', 'liked'].includes(thing.kind) || (thing.kind === 'gone' && !thing.gone.folder && Boolean(thing.gone.file));
+const isSeen = (thing: Thing): boolean => ['file', 'item', 'stock'].includes(thing.kind);
 /** Whether a thing is starred, for a tile. */
 export function useStarred(thing: Thing): boolean {
   const favorites = useLibraryFavorites();
@@ -120,7 +126,7 @@ export function useStarred(thing: Thing): boolean {
   /* a free photo is starred by being in one's library, starred there */
   const got = useStockPath(thing.kind === 'stock' ? thing.stock : null);
   if (thing.kind === 'stock') return Boolean(got) && files.has(got);
-  if (thing.kind === 'file' || thing.kind === 'liked') return files.has(thing.file.path);
+  if (thing.kind === 'file') return files.has(thing.file.path);
   const id = starId(thing);
   return id !== null && favorites.includes(id);
 }
@@ -139,7 +145,7 @@ export function DeskProvider({ projectId, over, children }: { projectId: string 
   now.current = { films, favorites, starredFiles, t };
 
   const desk = React.useMemo<Desk>(() => {
-    const isStarred = (thing: Thing) => (thing.kind === 'file' || thing.kind === 'liked' ? now.current.starredFiles.has(thing.file.path) : now.current.favorites.includes(starId(thing) ?? ''));
+    const isStarred = (thing: Thing) => (thing.kind === 'file' ? now.current.starredFiles.has(thing.file.path) : now.current.favorites.includes(starId(thing) ?? ''));
     /* free photos and clips: into one's library, where they are starred */
     const starStock = async (things: readonly ThingOf<'stock'>[], give?: true) => {
       const { t: words, starredFiles: had } = now.current;
@@ -159,7 +165,7 @@ export function DeskProvider({ projectId, over, children }: { projectId: string 
       const free = given.filter((thing): thing is ThingOf<'stock'> => thing.kind === 'stock');
       if (free.length) await starStock(free, give);
       const things = free.length ? given.filter((thing) => thing.kind !== 'stock') : given;
-      const all = things.filter((thing) => thing.kind === 'file' || thing.kind === 'liked' || starId(thing));
+      const all = things.filter((thing) => thing.kind === 'file' || starId(thing));
       if (!all.length) return;
       /* all of them already: none; else those that are not yet */
       const on = give ?? !all.every(isStarred);
@@ -167,18 +173,21 @@ export function DeskProvider({ projectId, over, children }: { projectId: string 
       if (!change.length) { say(words('libraryPage.starredThere')); return; }
       const set = async (starred: boolean) => {
         starFavorites(change.flatMap((thing) => starId(thing) ?? []), starred);
-        for (const thing of change) if (thing.kind === 'file' || thing.kind === 'liked') await starSaved(thing.file.path, starred);
+        for (const thing of change) if (thing.kind === 'file') await starSaved(thing.file.path, starred);
       };
       await set(on);
       /* one star is seen where it is given; several, or one taken away on the page that lists them, is said */
-      if (change.length > 1 || !on || give) say(on ? fill(words(change.length > 1 ? 'libraryPage.starredMany' : 'libraryPage.starredOne'), { n: change.length }) : change.length > 1 ? fill(words('libraryPage.unstarredMany'), { n: change.length }) : words('libraryPage.unstarred'), { undo: () => set(!on) });
+      /* what is ready-made is put among one's own; one's files are liked */
+      const own = change.every((thing) => thing.kind !== 'file');
+      const said = (one: string, many: string) => fill(words(change.length > 1 ? many : one), { n: change.length });
+      if (change.length > 1 || !on || give) say(own ? said(on ? 'libraryPage.mineOne' : 'libraryPage.unmineOne', on ? 'libraryPage.mineMany' : 'libraryPage.unmineMany') : on ? said('libraryPage.starredOne', 'libraryPage.starredMany') : said('libraryPage.unstarred', 'libraryPage.unstarredMany'), { undo: () => set(!on) });
     };
     const desk: Desk = {
       place, tools: place === 'page', lang, projectId, order, star,
       find: (key) => order.current.find((thing) => thing.key === key) ?? pickedNow<Thing>().list.find((thing) => thing.key === key),
       go: (spot) => showLibrarySpot(spot),
       open: (thing) => {
-        const spot: LibrarySpot | null = thing.kind === 'role' ? { kind: 'role', at: thing.role.id } : thing.kind === 'liked' ? { kind: 'files', at: refPlace(thing.file.path) } : null;
+        const spot: LibrarySpot | null = thing.kind === 'role' ? { kind: 'role', at: thing.role.id } : thing.kind === 'brand' ? { kind: 'brand', at: thing.brand.id } : null;
         if (!spot) return;
         const words = queryCell.get();
         const from = listOf(librarySpot());
@@ -233,7 +242,8 @@ export function DeskProvider({ projectId, over, children }: { projectId: string 
         const material = things.filter(isMaterial);
         /* someone of one's films: their pictures go in, where the agent and the canvas look for them */
         const roles = things.filter((thing): thing is ThingOf<'role'> => thing.kind === 'role');
-        const looks = things.filter((thing) => !isMaterial(thing) && thing.kind !== 'role');
+        for (const thing of things) if (thing.kind === 'brand') { const brand = await ownBrand(thing.brand).catch(() => null); if (brand) await putBrand(desk, brand, film); else sayError(words('libraryPage.failed')); }
+        const looks = things.filter((thing) => !isMaterial(thing) && thing.kind !== 'role' && thing.kind !== 'brand');
         const all = material.length + roles.length;
         if (all) {
           /* a free photo that is in the library already goes from there; another is downloaded into the film */
@@ -244,7 +254,7 @@ export function DeskProvider({ projectId, over, children }: { projectId: string 
           const cast: string[][] = [];
           if (put) {
             for (const { role } of roles) {
-              const fresh = await roleActions.into(role.id, film.id).catch(() => null);
+              const fresh = await ownRole(role).then((own) => roleActions.into(own.id, film.id)).catch(() => null);
               if (!fresh) put.failed += 1; else if (fresh.length) cast.push(fresh); else put.had += 1;
             }
             const got = await Promise.all(free.map(async ({ stock }) => (inFilm(stock, film.id) ? 'had' as const : putStock(stock, film.id).then((to) => ({ from: stock.uid, to }), () => 'failed' as const))));

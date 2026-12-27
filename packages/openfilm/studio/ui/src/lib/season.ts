@@ -1,6 +1,6 @@
 /**
- * The time of year Chat's home is dressed for (components/chat-home): its scene, the words over it and the shelf of
- * what people make then (lib/scene-cards). By this computer's own day. season.test.ts runs it.
+ * The time of year Chat's home is dressed for: the snow behind it and the small scene on its composer
+ * (components/chat-home NewYear), and what people make then (lib/scene-cards). By this computer's own day. season.test.ts runs it.
  */
 import { within } from './scenes.ts';
 

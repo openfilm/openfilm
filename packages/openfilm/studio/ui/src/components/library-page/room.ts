@@ -9,7 +9,7 @@ export const wideCell = cell(typeof window === 'undefined' ? 1200 : Math.max(640
 
 /** The least width of a thing in each grid, and the space between two: as tiles.module.css and folders.module.css have them. */
 const GRIDS = {
-  page: { songs: [400, 24], tiles: [200, 16], wide: [248, 16], stickers: [88, 8], sounds: [232, 8], voices: [232, 8], folders: [192, 8] },
+  page: { songs: [400, 24], tiles: [200, 16], wide: [248, 16], stickers: [88, 8], sounds: [232, 8], voices: [232, 8], folders: [150, 16] },
   /* beside a film: what is small is told apart all the same, and what is heard is a line */
   film: { songs: [300, 16], tiles: [76, 8], wide: [100, 8], stickers: [58, 4], sounds: [300, 16], voices: [300, 16], folders: [130, 8] },
 } as const satisfies Record<Place, unknown>;

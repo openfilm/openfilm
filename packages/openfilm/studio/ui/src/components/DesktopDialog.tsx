@@ -9,7 +9,8 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeftRight, Bot, Check, Folders, Gauge, LibraryBig, Minus, PackageCheck, Palette, Users, X } from 'lucide-react';
+import { ArrowLeftRight, Bot, Check, Folders, Gauge, Minus, PackageCheck, Palette, Users, X } from 'lucide-react';
+import { LibraryIcon } from './LibraryIcon';
 import { useT } from '@/i18n';
 import { desktopBuild, desktopSystem } from '@/lib/desktop-build';
 import { BrandLogo } from './BrandLogo';
@@ -21,7 +22,7 @@ import { Tooltip } from './Tooltip';
 const FEATURES: { key: string; icon: React.ReactNode; fresh?: boolean }[] = [
   { key: 'community', icon: <Users size={15} strokeWidth={1.75} />, fresh: true },
   { key: 'projects', icon: <Folders size={15} strokeWidth={1.75} />, fresh: true },
-  { key: 'library', icon: <LibraryBig size={15} strokeWidth={1.75} />, fresh: true },
+  { key: 'library', icon: <LibraryIcon size={15} />, fresh: true },
   { key: 'workbenches', icon: <Palette size={15} strokeWidth={1.75} />, fresh: true },
   { key: 'sync', icon: <ArrowLeftRight size={15} strokeWidth={1.75} /> },
   { key: 'agents', icon: <Bot size={15} strokeWidth={1.75} /> },

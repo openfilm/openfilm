@@ -119,7 +119,7 @@ function Source({ board, view }: { board: Board; view: BoardView }) {
 }
 
 /** A board on the first view: its first rows and its best value, the whole of it a way in (its name's ::after). */
-function BoardCard({ board }: { board: Board }) {
+function BoardCard({ board, onOpen }: { board: Board; onOpen: (key: BoardKey) => void }) {
   const words = useWords();
   const view = board.views[0]!;
   const rows = ranked(board.metric, view.rows).slice(0, 5);
@@ -127,7 +127,7 @@ function BoardCard({ board }: { board: Board }) {
   return (
     <article className={styles.card} data-board-card={board.key}>
       <h3 className={styles.cardHead}>
-        <button type="button" className={styles.cardLink} onClick={() => showPluginsLine('benchmark', board.key)}>
+        <button type="button" className={styles.cardLink} onClick={() => onOpen(board.key)}>
           <b>{words.w(`board_${board.key}`)}</b><small>{words.w(`about_${board.key}`)}</small>
         </button>
         <ChevronRight size={16} aria-hidden />
@@ -192,10 +192,10 @@ function About() {
 }
 
 /** All the boards, and where their figures come from. */
-function Overview() {
+export function BenchmarkOverview({ onOpen }: { onOpen: (key: BoardKey) => void }) {
   return (
     <div className={styles.overview}>
-      {BOARDS.map(board => <BoardCard key={board.key} board={board} />)}
+      {BOARDS.map(board => <BoardCard key={board.key} board={board} onOpen={onOpen} />)}
       <About />
     </div>
   );
@@ -599,7 +599,7 @@ export function BenchmarkPage() {
             </button>
           ))}
         </div>
-        {board ? <BoardPage key={board.key} board={board} /> : <Overview />}
+        {board ? <BoardPage key={board.key} board={board} /> : <BenchmarkOverview onOpen={key => showPluginsLine('benchmark', key)} />}
       </div>
     </div>
   );

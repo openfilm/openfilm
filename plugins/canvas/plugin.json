@@ -235,6 +235,7 @@
         "es": "Quien genera imágenes, planos y personajes"
       },
       "workbench": "canvas",
+      "home": true,
       "kept": true,
       "fixedLayout": true,
       "web": true,

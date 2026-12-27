@@ -119,7 +119,8 @@ async function preview(run, { reverse = false, style = '', neighbours = [], laye
   } finally {
     await browser?.close();
     await site?.close();
-    rmSync(dir, { recursive: true, force: true });
+    /* Windows lets go of a film's video a moment after the browser is closed */
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 

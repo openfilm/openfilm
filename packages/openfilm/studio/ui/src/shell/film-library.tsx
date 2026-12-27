@@ -37,7 +37,7 @@ export function FilmLibraryPlace({ frame, front, open, files }: {
   /** the project's files, or another project's, in their pane */
   files: React.ReactNode;
 }) {
-  const { projectId, loaded, showing, filesTo, requestFiles, refOfFile, mediaScope, switchMedia, revealMedia, toast, showWorkbench, setSettingsOpen, libraryPane: pane, openLibrary } = frame;
+  const { projectId, loaded, showing, filesTo, requestFiles, refOfFile, mediaScope, switchMedia, revealMedia, toast, showWorkbench, setSettingsOpen, libraryPane: pane, openLibrary, libraryHere } = frame;
   const library = useWiring('library')?.library;
   const hands = useWiringsOf('hand');
   const [owner] = hands.keys();
@@ -69,10 +69,10 @@ export function FilmLibraryPlace({ frame, front, open, files }: {
     give: !hand && filesTo ? (path) => requestFiles(filesTo, path, path.startsWith(`${SAVED}/`) || path.startsWith(`${BUILT_IN}/`)) : null,
     showFilm: !hand && !coming && owner !== undefined ? () => showWorkbench(owner) : null,
     refOf: chat.refer ? refOf : null,
-    files: { of, choose: switchMedia },
+    files: { of, choose: switchMedia, viewed: libraryHere },
     speak: library?.speak, recorder: library?.recorder, captions: library?.captions, generation: library?.actions.generation,
     onServices: () => setSettingsOpen('models'),
-  }), [projectId, folder, hand, coming, filesTo, requestFiles, owner, showWorkbench, refOf, of, switchMedia, library, setSettingsOpen]);
+  }), [projectId, folder, hand, coming, filesTo, requestFiles, owner, showWorkbench, refOf, of, switchMedia, library, libraryHere, setSettingsOpen]);
   const close = React.useCallback(() => openLibrary(false), [openLibrary]);
-  return <FilmLibrary side={side} open={open && !covered} under={pane.under} headed={pane.dock === 'top'} files={files} onClose={close} onWhole={openWhole} />;
+  return <FilmLibrary side={side} open={open && !covered} under={pane.under} beside={pane.beside} headed={pane.dock === 'top'} files={files} onClose={close} onWhole={openWhole} />;
 }

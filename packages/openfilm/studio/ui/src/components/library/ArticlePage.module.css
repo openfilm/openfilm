@@ -5,7 +5,7 @@
    bar's expand); a short one is a post. In the window's own shades; the pictures, a pick's gold and an article's own
    blocks carry the colour. Its type: the title 36, an article's headings 28, 23 and 19, its words 17. */
 
-.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
 /* the Posts page's frame (ArticlesPage.module.css .frame), so the side column stays where it was between the list and a post */
 .frame { display: grid; justify-content: center; width: 100%; margin: 0 auto; padding: 0 24px; }
 

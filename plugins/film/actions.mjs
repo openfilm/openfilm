@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The film library's actions (its plugin.json `actions`, src/actions.mjs in openfilm): `look` and `render`, which an
- * agent, a person or a script runs as `openfilm film look` and `openfilm film render`. Each runs the film's own
+ * The film library's actions (its plugin.json `actions`, src/actions.mjs in openfilm): `look`, `render`, `track` and
+ * `captions`, which an agent, a person or a script runs as `openfilm film look`, `openfilm film render`…. Each runs the film's own
  * look or render as its command does (`openfilm/plugin-command` runFilmCommand): a new terminal project shown in Studio first,
  * ffmpeg needed, the browser fetched once.
  */
@@ -37,4 +37,13 @@ export async function track(input, { cwd, say }) {
   const path = 'cutouts/' + result.id + '.ofmask';
   const style = `--of-cutout: 1; --of-cutout-mode: 5; --of-cutout-track: ${result.id};`;
   return { ok: true, lines: [path, style], data: { path, style }, written: result.cached ? [] : [path] };
+}
+
+/** @param {Record<string, unknown>} input @param {Context} context */
+export async function captions(input, { cwd }) {
+  const { projectAround } = await import('openfilm/kernel/project-folder');
+  const root = projectAround(cwd);
+  if (!root) return { ok: false, lines: ['Run film captions inside an OpenFilm project.'] };
+  const { captionsOf } = await import('./server/caption-write.mjs');
+  return captionsOf(root, input, cwd);
 }

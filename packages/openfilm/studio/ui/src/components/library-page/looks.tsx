@@ -3,7 +3,7 @@
  * picture beside it as it was, an effect or a transition moving under the pointer, a title in one's own words.
  */
 import * as React from 'react';
-import { Star } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useLanguage } from '@/i18n';
 import { libraryUrl, nameOf, posterUrl, previewUrl, templatePreviewUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
 import { useIsPicked } from '@/lib/library-picked';
@@ -12,10 +12,12 @@ import { PLAIN } from '@/lib/plain-picture';
 import { usePart } from '@/studio/parts';
 import { useNearViewport } from '../MediaPreview';
 import { CellActs } from './cell-acts';
+import { useDesk } from './desk';
 import { useStarred } from './desk';
 import { drawnOf, lookAt } from './drawn';
 import { LiveTitle } from './live-title';
 import { useSeenOn } from './seen-on';
+import { ImgOr } from './ImgOr';
 import css from './tiles.module.css';
 import type { ThingOf } from './things';
 import { clock } from './words';
@@ -33,15 +35,17 @@ export const Tile = React.memo(function Tile({ thing, small, words, on }: {
   const starred = useStarred(thing);
   const [ref, near] = useNearViewport<HTMLDivElement>(700);
   const [over, setOver] = React.useState(false);
+  /* beside a film the one picked is seen there: its card stands still */
+  const { beside } = useDesk();
   const { item } = thing;
   return (
     <div ref={ref} className={css.tile} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={thing.name}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}
       onPointerMove={item.kind === 'look' ? (event) => { const box = event.currentTarget.getBoundingClientRect(); event.currentTarget.style.setProperty('--x', `${((event.clientX - box.left) / box.width) * 100}%`); } : undefined}>
       <div className={css.picture}>
-        {near ? <Drawn item={item} over={over} words={words} on={on} /> : null}
+        {near ? <Drawn item={item} over={over && !(beside && picked)} words={words} on={on} /> : null}
         {item.cat === 'template' && item.durationMs ? <span className={css.length}>{clock(item.durationMs)}</span> : null}
-        {starred ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
+        {starred ? <span className={css.had}><Check size={12} strokeWidth={2.6} /></span> : null}
         <CellActs thing={thing} starred={starred} css={css} />
       </div>
       <p title={thing.name}>{thing.name}</p>
@@ -50,7 +54,7 @@ export const Tile = React.memo(function Tile({ thing, small, words, on }: {
   );
 });
 
-function Drawn({ item, over, words, on }: { item: LibraryItem; over: boolean; words?: string | undefined; on?: string | undefined }) {
+export function Drawn({ item, over, words, on }: { item: LibraryItem; over: boolean; words?: string | undefined; on?: string | undefined }) {
   const lang = useLanguage();
   const TextSample = usePart('library.textSample');
   if (item.kind === 'look') return <Graded item={item} />;
@@ -75,7 +79,7 @@ function Moving({ item, over }: { item: LibraryItem; over: boolean }) {
   const [there, setThere] = React.useState(false);
   React.useEffect(() => { if (!plays) setThere(false); }, [plays]);
   return <>
-    {poster ? <img src={poster} alt="" draggable={false} /> : null}
+    {poster ? <ImgOr src={poster} /> : null}
     {plays ? <video src={item.kind === 'group' ? templatePreviewUrl(item) : previewUrl(item)} autoPlay muted loop playsInline style={{ opacity: there ? 1 : 0 }} onPlaying={() => setThere(true)} onError={() => setFailed(true)} /> : null}
   </>;
 }
@@ -89,15 +93,17 @@ export const Sticker = React.memo(function Sticker({ thing }: { thing: ThingOf<'
   const poster = useMediaImage(near ? posterUrl(item) : undefined, near, 'visible');
   const [over, setOver] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
-  const moves = useWait(over && !item.still && !failed, 120);
+  const { beside } = useDesk();
+  const moves = useWait(over && !item.still && !failed && !(beside && picked), 120);
   const grounded = /\.jpe?g$/i.test(item.poster ?? '');
   const [, look] = React.useReducer((n: number) => n + 1, 0);
   const drawn = grounded ? drawnOf(poster) : undefined;
   return (
     <div ref={ref} className={css.sticker} data-grounded={grounded || undefined} style={drawn ? { '--nearer': drawn.near, background: drawn.ground } as React.CSSProperties : undefined} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={thing.name} title={thing.name}>
-      {poster ? <img src={poster} alt="" draggable={false} {...(grounded ? { style: drawn ? undefined : { opacity: 0 }, onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => { lookAt(event.currentTarget, poster); look(); } } : {})} /> : null}
+      {poster ? <ImgOr src={poster} {...(grounded ? { style: drawn ? undefined : { opacity: 0 }, onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => { lookAt(event.currentTarget, poster); look(); } } : {})} /> : null}
       {moves && grounded ? <video src={previewUrl(item)} autoPlay muted loop playsInline onError={() => setFailed(true)} /> : null}
-      {starred ? <span className={css.starred}><Star size={12} fill="currentColor" strokeWidth={0} /></span> : null}
+      {starred ? <span className={css.had}><Check size={11} strokeWidth={2.6} /></span> : null}
+      <CellActs thing={thing} starred={starred} css={css} large={false} />
     </div>
   );
 });

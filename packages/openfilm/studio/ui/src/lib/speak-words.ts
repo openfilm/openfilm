@@ -1,7 +1,7 @@
 /**
  * Words of the film to be read aloud (a line of words, a caption: their inspector's button). The library opens on its
  * voices with the words kept here: the voice picked there has them written in its dialog already (SpeakDialog; the
- * drawer's VoicesPane, and the foot of the Library beside a film, film-library/Bar), and what it says goes on the film
+ * drawer's VoicesPane, and the foot of the Library beside a film, film-library/Foot), and what it says goes on the film
  * where the words are, not at the playhead. Kept until they are on the film as a sound, or put away.
  */
 import * as React from 'react';

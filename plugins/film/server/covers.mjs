@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { open } from '../lib/shared.mjs';
-import { launch } from '../lib/host.mjs';
+import { FrameError, launch } from '../lib/host.mjs';
 import { builtInRoot, fetchLibrary, libraryAdded, libraryIndex } from 'openfilm/kernel/server/library';
 import { COVERS } from './compound.mjs';
 import { trimEnds } from '../lib/text-scan.mjs';
@@ -330,14 +330,14 @@ let kept = null;
  * `run` on the film's page, opened once and kept open a while (until film.html changes or KEEP_MS passes unused): picking
  * one moment after another seeks the open page instead of opening the film again each time. A page kept at a larger
  * scale serves a smaller one as it is (its pictures are taken at the width asked); a larger one opens it again. Runs one
- * at a time.
+ * at a time. A film some of whose files are gone is drawn without them, as the editor shows it.
  * @template T @param {string} root @param {number} scale @param {(film: any) => Promise<T>} run @returns {Promise<T>}
  */
 async function keptFilm(root, scale, run) {
   const file = join(root, FILM_FILE);
   const key = `${file}\0${(await stat(file)).mtimeMs}`;
   if (kept && (kept.key !== key || kept.scale < scale)) closeKept();
-  if (!kept) kept = { key, scale, film: open(file, /** @type {{ root: string, playable: boolean }} */ ({ root, playable: true, scale })), queue: Promise.resolve(), timer: null };
+  if (!kept) kept = { key, scale, film: openThere(file, { root, playable: true, scale }), queue: Promise.resolve(), timer: null };
   const here = kept;
   if (here.timer) clearTimeout(here.timer);
   const done = here.queue.then(async () => run(await here.film));
@@ -346,6 +346,15 @@ async function keptFilm(root, scale, run) {
   catch (e) { if (kept === here) closeKept(); throw e; }
   finally {
     if (kept === here) { here.timer = setTimeout(() => { if (kept === here) closeKept(); }, KEEP_MS); here.timer.unref?.(); }
+  }
+}
+
+/** @param {string} file @param {{ root: string, playable: boolean, scale: number }} how */
+async function openThere(file, how) {
+  try { return await open(file, how); }
+  catch (e) {
+    if (!(e instanceof FrameError) || !e.missingFiles.length) throw e;
+    return open(file, /** @type {typeof how} */ ({ ...how, skipMissing: true }));
   }
 }
 

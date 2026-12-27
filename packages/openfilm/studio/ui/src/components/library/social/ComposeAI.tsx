@@ -12,6 +12,7 @@ import { useProviders } from '@/lib/providers';
 import { quoteWords, useMediaQuote } from '@/lib/quote';
 import { connectService, openSettings } from '@/studio';
 import { PublishDialog } from '../PublishDialog';
+import { Choose } from './Choose';
 import { suggestedText, textFields, writingFrames, type TextField } from './compose';
 import { localJPEG } from './Cover';
 import type { Copy, Source } from './model';
@@ -156,9 +157,8 @@ export function ComposeAI({ mode, source, projectId, copy, platform, overrides, 
                 <ModelTag compact verb="image" label={t('assetGeneration.model')} state={state} follow pick={pick} disabled={busy}
                   layer={10080} onPick={setPick} onConnect={(provider) => { onClose(); connectService(provider); }}
                   onManage={() => { onClose(); openSettings('models'); }} />
-                <select value={shape} disabled={busy} className={styles.secondary} aria-label={t('assetGeneration.ratio')} onChange={(e) => setRatio(e.target.value)}>
-                  {shapes.map((ratio) => <option key={ratio}>{ratio}</option>)}
-                </select>
+                <Choose label={t('assetGeneration.ratio')} value={shape} disabled={busy} block={false} onPick={setRatio}
+                  choices={shapes.map((ratio) => ({ value: ratio, label: ratio }))} />
               </>
             ) : Picker ? (
               <div className="min-w-0" inert={busy}><Picker isolated onSelection={setWriting} triggerClassName={styles.secondary} /></div>

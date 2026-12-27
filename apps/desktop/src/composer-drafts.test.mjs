@@ -36,6 +36,19 @@ test('a draft restores studio targets, skills, workspace files and attachment pa
   }
 });
 
+test('a place pointed at in the film comes back with its picture, and without it past what a draft may take', () => {
+  const place = (n, size) => ({ id: `film.html#t=${n}&xywh=1,2,3,4`, kind: 'thing', label: 'c1', icon: 'crop',
+    target: { id: `film.html#t=${n}&xywh=1,2,3,4`, label: 'c1', facts: 'region' }, image: { src: `data:image/jpeg;base64,${'A'.repeat(size)}` } });
+  const references = [place(1, 60_000), place(2, 1_400_000), place(3, 900_000), place(4, 20_000)];
+  const { rows } = restored(storeDraft({ text: references.map(ref => promptReferenceToken(ref.id)).join(' '), quotes: [], references }, []));
+  const kept = rows.get('new').references;
+  assert.deepEqual(kept.map(pill => pill.id), references.map(pill => pill.id));
+  assert.deepEqual(kept.map(pill => pill.image?.src.length ?? 0), [references[0].image.src.length, references[1].image.src.length, 0, 0]);
+  assert.equal(rows.get('new').studio.size, 4);
+  const broken = restored({ text: promptReferenceToken('x'), quotes: [], references: [{ ...place(1, 10), id: 'x', image: { src: 'data:text/html,no' } }] });
+  assert.equal(broken.rows.get('new').references[0]?.image?.src.startsWith('data:image') ?? false, false);
+});
+
 test('quote-only drafts retain comments and source anchors without trusting stale keys or malformed rows', () => {
   const anchors = [{ messageId: 'm', blockIndex: 0, startOffset: 2, endOffset: 6, quotedText: 'shot', turnLabel: 'Opening' }];
   const quote = { id: 'q', key: 'old key', anchors, comment: 'use this' };

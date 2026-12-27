@@ -53,13 +53,19 @@ function wordsOf(voice: LibraryVoice): string {
   if (words === undefined) { words = ` ${[...voice.tags, voice.description ?? ''].join(' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `; said.set(voice, words); }
   return words;
 }
+/* told once of each voice: there are hundreds, and their list is drawn up again whenever anything it is made from comes in */
+const sounds = new WeakMap<LibraryVoice, readonly Names[]>();
+const has = (text: string, words: string) => words.split(' ').some((word) => text.includes(` ${word} `));
 /** How it sounds, at most `most` words of it: what its tags say before what its description does. */
 export function mannersOf(voice: LibraryVoice, lang: Language, most = 2): string[] {
-  const tags = ` ${voice.tags.join(' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
-  const all = wordsOf(voice);
-  const has = (text: string, words: string) => words.split(' ').some((word) => text.includes(` ${word} `));
-  const found = [...MANNERS.filter(([words]) => has(tags, words)), ...MANNERS.filter(([words]) => !has(tags, words) && has(all, words))];
-  return found.slice(0, most).map(([, names]) => say(names, lang));
+  let found = sounds.get(voice);
+  if (!found) {
+    const tags = ` ${voice.tags.join(' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+    const all = wordsOf(voice);
+    found = [...MANNERS.filter(([words]) => has(tags, words)), ...MANNERS.filter(([words]) => !has(tags, words) && has(all, words))].map(([, names]) => names);
+    sounds.set(voice, found);
+  }
+  return found.slice(0, most).map((names) => say(names, lang));
 }
 /**
  * Voices in the order they are offered in: for one's own language those of a service that speaks it at home (Doubao, in

@@ -3,11 +3,12 @@
  * and the one things land in when nobody says where, which is where what was not put anywhere yet is found.
  */
 import * as React from 'react';
-import { LANGUAGES } from '@/i18n';
+import { useFileSpaces } from '@/lib/file-spaces';
+import { LANGUAGES, useT } from '@/i18n';
 import { comesAndGoes } from '@/lib/library-away';
 import { useOut } from '@/lib/library-bin';
 import { folderTree, inboxOf, topFolders, type FolderNode, type TopFolder } from '@/lib/library-folders';
-import { relOf, useLibraryPlaces, type OwnFolder } from '@/lib/library-places';
+import { inOrder, relOf, useLibraryPlaces, type OwnFolder } from '@/lib/library-places';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { SAVED } from '@/lib/saved';
 import type { MediaLink } from '@/lib/workspace-resources';
@@ -33,23 +34,31 @@ export interface Folders {
 }
 
 /* walked through once for all that show them */
-let walked: { dirs: readonly string[]; files: readonly OwnFile[]; tree: ReadonlyMap<string, FolderNode> } | null = null;
-function treeOf(dirs: readonly string[], files: readonly OwnFile[]): ReadonlyMap<string, FolderNode> {
-  if (walked?.dirs !== dirs || walked.files !== files) walked = { dirs, files, tree: folderTree(dirs, files) };
+let walked: { dirs: readonly string[]; files: readonly OwnFile[]; liked: string; tree: ReadonlyMap<string, FolderNode> } | null = null;
+function treeOf(dirs: readonly string[], files: readonly OwnFile[], liked: string): ReadonlyMap<string, FolderNode> {
+  if (walked?.dirs !== dirs || walked.files !== files || walked.liked !== liked) {
+    walked = { dirs, files, liked, tree: folderTree(dirs, files) };
+    const node = walked.tree.get(relOf(LIKED));
+    if (node) node.name = liked;
+  }
   return walked.tree;
 }
 
 export function useFolders(): Folders {
-  const { folders } = useLibraryPlaces();
-  const { dirs, files } = useLibraryWall();
+  const { folders, order } = useLibraryPlaces();
+  const { dirs, files, links } = useLibraryWall();
+  const { scope } = useFileSpaces();
   const out = useOut();
+  const liked = useT()('libraryKinds.ref');
   return React.useMemo(() => {
-    const own = folders.filter((folder) => !out(folder.path));
-    const inbox = inboxOf(own, INBOX_NAMES);
+    const own = folders.filter((folder) => !out(folder.path)).map((folder) => (folder.path === LIKED ? { ...folder, name: liked } : folder));
+    const inbox = scope.active.dir ? scope.root : inboxOf(own, INBOX_NAMES);
     const into = inbox ? relOf(inbox) : '';
-    const tree = treeOf(dirs, files);
-    return { top: topFolders(own, tree, inbox), tree, inbox, landing: inbox ?? own.find((folder) => !folder.link)?.path ?? SAVED, loose: (file) => !file.dir || file.dir === into };
-  }, [folders, out, dirs, files]);
+    const tree = treeOf(dirs, files, liked);
+    const list = topFolders(own, tree, inbox);
+    const top = scope.active.dir ? inOrder(list, item => item.path, order).map(item => ({ ...item, own: { path: item.path, name: item.name, ...(links[item.path] ? { link: links[item.path] } : {}) } })) : list;
+    return { top, tree, inbox, landing: inbox ?? own.find((folder) => !folder.link && folder.path !== LIKED)?.path ?? SAVED, loose: (file) => !file.dir || file.dir === into };
+  }, [folders, order, out, dirs, files, links, scope, liked]);
 }
 
 /** A folder with what is in it, however deep: how many files, and the last of them that is a picture. `dir`: its path among one's files. */
@@ -76,25 +85,25 @@ export function coversOf(dirs: ReadonlySet<string>, files: readonly OwnFile[]): 
 /** What a folder whose files can not be reached is said to be: its disk is away, or it is not where it was. */
 export const awayWord = ({ link }: { link?: MediaLink | undefined }): string | null => (!link?.missing ? null : comesAndGoes(link.to) ? 'libraryKinds.away' : 'libraryKinds.lost');
 
+/** What a folder is called, by its path among one's files. */
+export const nameOfDir = (dir: string, t: (key: string) => string): string => (dir === relOf(LIKED) ? t('libraryKinds.ref') : dir.slice(dir.lastIndexOf('/') + 1));
 /** What a folder of the library is called where something goes into it: the one things land in by what is found in it. */
 export const folderName = (path: string, { top, inbox }: Pick<Folders, 'top' | 'inbox'>, t: (key: string) => string): string =>
-  (path === LIKED ? t('libraryKinds.ref') : path === inbox || path === SAVED ? t('libraryKinds.loose') : top.find((one) => one.path === path)?.name ?? path.split('/').at(-1)!);
+  (path === inbox || path === SAVED ? t('libraryKinds.files') : top.find((one) => one.path === path)?.name ?? nameOfDir(relOf(path), t));
 
 /** How many of the folders a menu names; the rest are looked for by name. */
 const NAMED = 12;
-/** Where these files can be put, as entries of a menu: the folders that stand first, any other by its name, what is only to look at, a new one. One that can not be reached says so and takes nothing. */
+/** Where these files can be put, as entries of a menu: the folders that stand first, any other by its name, a new one. One that can not be reached says so and takes nothing. */
 export function moveEntries({ top, tree, inbox }: Folders, files: readonly OwnFile[], t: (key: string) => string): ContextMenuEntry[] {
   const all = (path: string) => files.every((file) => parentOf(file.path) === path);
-  const pictures = files.every((file) => file.kind === 'video' || file.kind === 'image');
   return [
-    ...(inbox ? [{ id: inbox, label: t('libraryKinds.loose'), disabled: all(inbox), onSelect: () => void moveFiles(files, inbox, t('libraryKinds.loose')) }] : []),
     ...top.slice(0, NAMED).map(({ path, name, own }): ContextMenuEntry => {
       const away = awayWord(own ?? {});
       return { id: path, label: name, ...(away ? { note: t(away) } : {}), disabled: Boolean(away) || all(path), onSelect: () => void moveFiles(files, path, name) };
     }),
     ...(tree.size - 1 > Math.min(top.length, NAMED) + (inbox ? 1 : 0) ? [{ id: 'other', label: t('libraryPage.otherFolder'), shortcut: '⇧⌘J', onSelect: () => jumpCell.set({ files }) }] : []),
-    { id: 'line', separator: true as const },
-    ...(pictures ? [{ id: 'liked', label: t('libraryKinds.ref'), note: t('libraryPage.toLookAt'), onSelect: () => void moveFiles(files, LIKED, t('libraryKinds.ref')) }] : []),
+    ...(top.length ? [{ id: 'line', separator: true as const }] : []),
     { id: 'new', label: t('libraryPage.newFolder'), onSelect: () => newFolderFor(files) },
+    ...(inbox && !all(inbox) ? [{ id: 'out', label: t('libraryPage.outOfFolder'), onSelect: () => void moveFiles(files, inbox, t('libraryKinds.files')) }] : []),
   ];
 }

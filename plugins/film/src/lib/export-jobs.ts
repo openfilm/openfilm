@@ -66,7 +66,7 @@ export interface ExportJob {
   /** The queued timeline is fixed. Its source files are still read during export. */
   timelineCaptured?: boolean;
   /** Use the requested format to explain a draft fallback, even when the job has no display label. */
-  ask?: { kind: ExportRequest['kind']; format?: string };
+  ask?: { kind: ExportRequest['kind']; format?: string; timelines?: readonly string[] };
   status: ExportJobStatus;
   phase: ExportPhase | null;
   phaseAt?: number | null;
@@ -167,6 +167,11 @@ async function call<T>(url: string, init?: RequestInit & { json?: unknown }): Pr
 /** The queue is fetched independently of media probes and project folder scans. */
 export function listExports(projectId: string, includeHistory = false): Promise<{ exports: ExportJob[] }> {
   return call(`${endpoint(projectId)}?view=${includeHistory ? 'history' : 'queue'}`, { cache: 'no-store' });
+}
+
+/** The exports of the project's other timelines, since Studio started: a page shows them beside its own. */
+export function listTimelineExports(projectId: string): Promise<{ exports: ExportJob[] }> {
+  return call(`${endpoint(projectId)}?view=timelines`, { cache: 'no-store' });
 }
 
 export function exportSettings(projectId: string, signal: AbortSignal): Promise<{ folder: string; can: ExportCapabilities; drafts: { jianying: boolean; capcut: boolean } }> {

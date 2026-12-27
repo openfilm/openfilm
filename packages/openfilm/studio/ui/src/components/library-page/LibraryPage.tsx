@@ -1,38 +1,42 @@
 /**
  * The Library (资源库): what a person makes films with, whatever it is, in one place. The sidebar lists its kinds
  * (components/LibraryNavigation); this is the page of the one chosen there, or what the search found in all of them.
- * What every page shares stands around it once: the search and ＋ at its top, one's folders beside one's files, the bar
- * at the foot with what is picked, what was just done with its way back, a thing seen large, what is known of it, the
- * keys.
+ * What every page shares stands around it once: one line at its top, with the search and what adds at its right end; one's
+ * folders beside one's files; at the right what is known of what is picked, with what can be done with it; what was just
+ * done with its way back, a thing seen large, the keys.
  */
 import * as React from 'react';
-import { folderOf, LOOSE, refOf, REFS, spotNamed, showLibrarySpot, useLibrarySpot } from '@/lib/library-kinds';
+import { boardOf, folderOf, FREE, librarySpot, SITES, spotNamed, showLibrarySpot, tagOf, TAGS, useLibrarySpot } from '@/lib/library-kinds';
+import { letGoAll, usePicked } from '@/lib/library-picked';
 import { relOf } from '@/lib/library-places';
 import { seesHere } from '@/lib/library-seen';
 import { sideHistory } from '@/lib/side-history';
 import { SidePageFrame } from '../SidePage';
 import { likeCell } from './moments';
 import { Ask } from './ask';
-import { BinAsk } from './Bin';
+import { LeavingAsk } from './Leaving';
 import { BrandNew } from './BrandNew';
 import { useColumn } from './column-here';
 import { Corner } from './Corner';
 import { DeskProvider } from './desk';
-import { Dock } from './Dock';
 import { FolderColumn } from './FolderColumn';
+import { MaterialColumn } from './MaterialColumn';
+import { isMaterialKind } from './part-marks';
+import { BrandColumn, RoleColumn } from './SubjectColumn';
 import { FolderJump } from './FolderJump';
 import { useFolders } from './folders';
 import { Info } from './Info';
 import { Keys } from './Keys';
 import { Large } from './Large';
 import { LinkBox } from './LinkBox';
+import { heardNow, stopHearing } from './listen';
 import { ThingMenu } from './menu';
 import { useAsked } from './narrow';
 import { Notice } from './Notice';
 import { KindPage, searches, useLeaving } from './pages';
 import { RoleNew } from './RoleNew';
-import { SkillDialog } from './skill-dialog';
 import { useTakesIn } from './take-in';
+import type { Thing } from './things';
 import css from './page.module.css';
 import { wideCell } from './room';
 
@@ -51,10 +55,15 @@ function Room() {
 
   /* the window's one history: where one is here, and going to a place of it from elsewhere. This page's own place, also
      while the Library beside the film, from which it was opened, has not made way for it yet */
-  const [opening] = React.useState(() => sideHistory.pending('library'));
-  React.useLayoutEffect(() => { if (opening) showLibrarySpot(spotNamed(opening.place, opening.at), 'page'); }, [opening]);
+  /* A render can be discarded while the page loads. Only consume the destination on mount. */
+  React.useLayoutEffect(() => {
+    const opening = sideHistory.pending('library');
+    if (opening) showLibrarySpot(spotNamed(opening.place, opening.at), 'page');
+  }, []);
   React.useEffect(() => sideHistory.register('library', (to) => { if (to.page === 'library') showLibrarySpot(spotNamed(to.place, to.at), 'page'); }), []);
-  React.useEffect(() => { sideHistory.here({ page: 'library', place: spot.kind, at: spot.at }); }, [spot]);
+  React.useEffect(() => {
+    if (spot === librarySpot('page')) sideHistory.here({ page: 'library', place: spot.kind, at: spot.at });
+  }, [spot]);
 
   useLeaving(spot, asked);
   /* what is new among one's pictures is looked at from now on, so that it is known by the time it is looked for */
@@ -71,30 +80,34 @@ function Room() {
     return () => watch.disconnect();
   }, []);
 
+  /* what is heard goes on while it is picked, on any page; let go of, it stops */
+  const { list: picked } = usePicked<Thing>();
+  React.useEffect(() => { const now = heardNow(); if (now && !picked.some((thing) => thing.key === now)) stopHearing(); }, [picked]);
+  React.useEffect(() => () => { letGoAll('page'); stopHearing(); }, []);
+
   const column = useColumn();
   const { inbox } = useFolders();
   const { dropping, leave, over } = useTakesIn(spot, whole);
   const like = likeCell.use();
   /* the place among one's files that is shown, for the folders beside them: none, while something is looked for */
-  const lit = searches(spot, asked) || like ? null : refOf(spot.at) !== null ? REFS : inbox && folderOf(spot.at) === relOf(inbox) ? LOOSE : spot.at;
+  const sought = searches(spot, asked);
+  const lit = spot.kind !== 'files' || sought || like ? null : boardOf(spot.at) !== null ? spot.at : spot.at === FREE ? SITES : tagOf(spot.at) !== null ? TAGS : inbox && folderOf(spot.at) === relOf(inbox) ? '' : spot.at;
   return (
-    <div ref={whole} className={`${css.page} ${dropping ? css.dropping : ''}`} data-library-kind-shown={spot.kind} {...over}>
+    <div ref={whole} className={`${css.page} ${dropping ? css.dropping : ''}`} data-library-kind-shown={spot.kind} data-library-desk="" {...over}>
       <div className={css.column}>
         <KindPage spot={spot} asked={asked} />
-        {column.open ? <FolderColumn lit={lit} onOver={leave} /> : null}
+        {!column.open ? null : column.of === 'role' ? <RoleColumn sought={sought} /> : column.of === 'brand' ? <BrandColumn sought={sought} /> : isMaterialKind(spot.kind) ? <MaterialColumn key={spot.kind} kind={spot.kind} sought={sought} /> : <FolderColumn lit={lit} onOver={leave} />}
         <Info />
         <Corner field={field} />
-        <Dock />
         <Notice />
       </div>
       <Large />
       <ThingMenu />
-      <SkillDialog />
       <RoleNew />
       <BrandNew />
       <Ask />
       <LinkBox />
-      <BinAsk />
+      <LeavingAsk />
       <FolderJump />
       <Keys field={field} />
     </div>

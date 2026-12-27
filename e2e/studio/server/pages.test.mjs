@@ -108,7 +108,7 @@ test('short retimed narration is served as pitch-preserved PCM on the export sam
       `sine=frequency=${hz}:duration=1.25,adelay=370:all=1,apad=pad_dur=1`, '-q:a', '3', file]);
     make(440);
     const at = `${pages.folderUrl(project)}旁白.mp3?sound=1&sound-tempo=`;
-    for (const invalid of ['0,2,0.12', '0,2,8.01', '0,31,1.5', '0,16,0.5', '1,0,1', '0,1,NaN', '0,1,1.0000001', '0,1,1&sound-reverse=0,1']) {
+    for (const invalid of ['0,2,0.12', '0,2,8.01', '0,38,1.5', '0,18,0.5', '1,0,1', '0,1,NaN', '0,1,1.0000001', '0,1,1&sound-reverse=0,1']) {
       assert.equal((await fetch(at + invalid)).status, 400, invalid);
     }
     const url = at + '0.370000,1.62,1.25';

@@ -14,12 +14,12 @@ import { startStudio } from 'openfilm/server';
  * inspector and rows under the clip in hand, named for its uid. Its tab changes the clips in hand through `cut.edit`.
  */
 const MODULE = `import * as React from 'react';
-import { cut } from 'openfilm/workbench/cut';
+import { ToggleRow, cut } from 'openfilm/workbench/cut';
 const h = React.createElement;
 export function activate({ plugin }) {
   cut.inspector.add({
-    plugin, id: 'project', scope: 'film', title: 'Whole film',
-    Section: ({ cut: now }) => h('button', { type: 'button', 'data-test-whole-film': plugin }, String(now.clips.length)),
+    plugin, id: 'words', within: 'speech', title: 'Words', when: (clips) => clips[0].kind === 'sound',
+    Section: ({ cut: now }) => h(ToggleRow, { label: 'Shorter pauses ' + now.clips[0].id, on: false, onChange() {} }),
   });
   cut.inspector.add({
     plugin, id: 'tint', title: { en: 'Tint', 'zh-CN': '色调' },
@@ -55,7 +55,12 @@ test('a plugin that extends Cut adds a tab of the inspector and rows under the c
     await writeFile(join(root, 'card.html'), '<!doctype html><body style="margin:0;background:#357"><script>window.film={duration:2,width:320,height:180,frame(){}}</script>');
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
       { clips: [{ id: 'first', src: 'card.html', time: [0, 2] }, { id: 'second', src: 'card.html', at: 2, time: [0, 2] }] },
+      { clips: [{ id: 'line', src: 'line.wav', time: [0, 2] }] },
     ] }));
+    const wav = Buffer.alloc(44 + 2 * 2 * 8000);
+    wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16_000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+    await writeFile(join(root, 'line.wav'), wav);
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     const api = (path, body) => fetch(studio.origin + path, { method: 'PUT', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -68,22 +73,20 @@ test('a plugin that extends Cut adds a tab of the inspector and rows under the c
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     const blocks = page.locator('[data-block-id][data-block-kind="mg"]');
     await blocks.nth(1).waitFor({ state: 'visible' });
-    /* A whole-film tab can be opened without a selection. It only runs while shown. */
-    const whole = page.locator('[data-plugin-tab="local/grade:project"]');
-    const panel = page.locator('[data-test-whole-film="local/grade"]');
-    await whole.waitFor({ state: 'visible', timeout: 20_000 });
-    assert.equal(await panel.count(), 0);
-    assert.equal(await page.locator('[data-plugin-tab="local/grade:tint"]').count(), 0);
-    await whole.click();
-    assert.equal(await panel.textContent(), '0');
+    /* nothing in hand: the film's own settings, with no tabs over them */
+    await page.locator('[data-draft-panel]').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('[data-plugin-tab]').count(), 0);
+    /* its rows in Cut's own section: at the end of what is done to a voice, drawn as Cut's, and no tab */
+    await page.locator('[data-block-id][data-block-kind="voice"]').first().click({ position: { x: 20, y: 8 } });
+    const words = page.locator('[data-section="speech"] [data-plugin-section="local/grade:words"]').getByRole('switch', { name: 'Shorter pauses line' });
+    await words.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => assert.fail(`no rows of the plugin's: ${problems.join(' | ')}`));
+    assert.equal(await page.locator('[data-plugin-tab]').count(), 0);
     await blocks.nth(0).click({ position: { x: 20, y: 10 } });
     const tab = page.locator('[data-plugin-tab="local/grade:tint"]');
     await tab.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => assert.fail(`no tab of the plugin's: ${problems.join(' | ')}`));
     assert.equal(await tab.textContent(), 'Tint');
-    await whole.click();
-    assert.equal(await panel.textContent(), '1');
     await tab.click();
-    assert.equal(await panel.count(), 0);
+    assert.equal(await words.count(), 0, 'not for a page');
     const button = page.locator('[data-test-tint="local/grade"]');
     await button.waitFor({ state: 'visible' });
     assert.equal(await button.textContent(), 'Tint first:page');

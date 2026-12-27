@@ -145,7 +145,7 @@ async function bytesOf(res, most = MAX_PAGE) {
 
 /** The text of bytes in the character set the page says (its header, else its own meta tag), UTF-8 otherwise. @param {Buffer} bytes @param {string} type */
 function decode(bytes, type) {
-  const label = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(bytes.subarray(0, 4096).toString('latin1'))?.[1] ?? 'utf-8';
+  const label = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^<>]+charset=["']?([\w-]+)/i.exec(bytes.subarray(0, 4096).toString('latin1'))?.[1] ?? 'utf-8';
   try { return new TextDecoder(label).decode(bytes); } catch { return new TextDecoder('utf-8').decode(bytes); }
 }
 

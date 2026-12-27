@@ -1,7 +1,7 @@
 /**
  * 技能: what the agent does when it is asked, each shown by what comes out of it. They are the cards of the home (components/chat-home), so
- * a skill is known by the same picture and words wherever it stands; a press picks one, and its window (SkillDialog)
- * takes what it needs. 我的 has the ones starred and the person's own, each with a page where it is looked at.
+ * a skill is known by the same picture and words wherever it stands; a press picks one, and used
+ * (skill-dialog) it is picked on the home, which takes what it needs. 我的 has the ones starred and the person's own, each with a page where it is looked at.
  */
 import * as React from 'react';
 import { useLanguage, useT } from '@/i18n';

@@ -35,7 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream, mkdirSync, readFileSync, writeFile, writeFileSync } from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { TILE_ICON, bookmarkIcon, bookmarkable, downloadName, iconSize, manifestIcons, pageIcons, withBookmarkIcon, isLocalHost, navigation, permission, permissionKeys, plainUserAgent, popupGate, readAnswers, readBookmarks, request, riskyDownload, shownAddress, siteOf, typedAddress, withBookmark } from './browser-policy.mjs';
+import { TILE_ICON, bookmarkIcon, bookmarkable, downloadName, iconSize, manifestIcons, pageIcons, withBookmarkIcon, isLocalHost, navigation, permission, permissionKeys, plainUserAgent, popupGate, readAnswers, readBookmarks, request, riskyDownload, shownAddress, siteNameIn, siteOf, typedAddress, withBookmark } from './browser-policy.mjs';
 import { keepWords } from 'openfilm/kernel/i18n/page-keep';
 import { videoAddress } from 'openfilm/kernel/page-finds';
 import { BROWSER_WORDS } from './i18n/browser.mjs';
@@ -1177,6 +1177,15 @@ export function createBrowser(o) {
         .finally(() => asking.delete(id));
       asking.set(id, answered);
       return answered.then((a) => a.allow);
+    },
+    /**
+     * What a site calls itself and its own mark, as its page says them, for one the person adds to the Library.
+     * @param {string} address @returns {Promise<{ name: string | null, icon: string | null }>}
+     */
+    async about(address) {
+      const s = theSession();
+      const [page, mark] = await Promise.all([fetchText(s, address, PAGE_HEAD_MAX, 'text/html').catch(() => null), siteIcon(s, address).catch(() => null)]);
+      return { name: page && /html/.test(page.type) ? siteNameIn(page.text) : null, icon: mark?.icon ?? null };
     },
     look: lookAt,
     /** The looking at a page given up. */

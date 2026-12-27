@@ -7,12 +7,14 @@ import { socialWords } from '@/i18n/social';
 import { analyticsWords } from '@/i18n/social-analytics';
 import type { CreatorRequest } from '@/lib/host';
 import { Editor, HistoryList, ReadingPreview, ReadingSummary, StudioReader, useStudioRead } from './Analytics';
-import { reportsUrl, creatorPlatforms, creatorRoute, postLink, supportsCreator, type Account, type CreatorPlatform, type Draft } from './model';
+import { isSavedAccount, reportsUrl, creatorPlatforms, creatorRoute, postLink, supportsCreator, type Account, type CreatorPlatform, type Draft } from './model';
 import { cardReading, linkedPostId, listedCards, listedPosts, matchingExports, postIdFor, replacePlatformReport, type Observation, type PlatformReport } from './metrics';
+import { Choose } from './Choose';
 import { useOwner } from './store';
 import styles from './Analytics.module.css';
 
 interface Props {
+  initialAccount?: Account;
   binding?: { account: Account; title: string; onLink: (postId: string) => Promise<void> };
   accounts: Account[];
   drafts: Draft[];
@@ -27,20 +29,21 @@ type ListPage = { request: Extract<CreatorRequest, { op: 'list' }>; revision: nu
 type CardRequest = Extract<CreatorRequest, { op: 'lookup'; cardKey: string }>;
 
 /** A direct lookup is keyed by platform, account and post. Never manufacture an export or a submission. */
-export function PlatformLookup({ binding, accounts, drafts, reports, saving, revision, onChange, onExport }: Props) {
+export function PlatformLookup({ binding, initialAccount, accounts, drafts, reports, saving, revision, onChange, onExport }: Props) {
   const lang = useLanguage();
   const owner = useOwner();
   const w = analyticsWords[lang];
   const f = flowWords(lang);
   const [failed, setFailed] = React.useState(false);
   const s = socialWords(lang);
-  const [platform, setPlatform] = React.useState<CreatorPlatform>(binding?.account.platform ?? 'bilibili');
+  const preferred = binding?.account ?? initialAccount ?? accounts.find(isSavedAccount);
+  const [platform, setPlatform] = React.useState<CreatorPlatform>(preferred?.platform ?? 'bilibili');
   const bili = platform === 'bilibili';
   const note = platform === 'xiaohongshu' ? w.redNote : undefined;
   const general = !note && !bili && platform !== 'douyin';
   const choosePost = note?.choose ?? (bili ? w.choosePost : general ? f('choose') + ' · ' + s(platform) : w.chooseDouyin);
   const available = accounts.filter(a => a.platform === platform);
-  const [accountId, setAccountId] = React.useState(binding?.account.id ?? available[0]?.id ?? '');
+  const [accountId, setAccountId] = React.useState(preferred?.id ?? available[0]?.id ?? '');
   const choices = binding ? reports.filter(r => r.account.platform === binding.account.platform && r.account.id === binding.account.id) : reports;
   const [input, setInput] = React.useState('');
   const [reading, setReading] = React.useState<{ revision: number; csv?: boolean; cardRequest?: CardRequest }>();
@@ -92,36 +95,29 @@ export function PlatformLookup({ binding, accounts, drafts, reports, saving, rev
       <section className={styles.card}>
         <header className={styles.head}>
           <h3>{w.lookup}</h3>
-          {choices.length > 0 && <select data-social-lookup-recent="" className={styles.recent} aria-label={w.savedPosts}
-            disabled={busy} value={saved ? choices.indexOf(saved) : ''} onChange={event => {
-              const item = event.target.value ? choices[Number(event.target.value)] : undefined;
+          {choices.length > 0 && <div className={styles.recent}><Choose data-social-lookup-recent="" label={w.savedPosts}
+            disabled={busy} value={saved ? String(choices.indexOf(saved)) : ''} onPick={index => {
+              const item = index ? choices[Number(index)] : undefined;
               if (item && supportsCreator(item.account.platform)) {
                 selectAccount(item.account.platform, item.account.id, postIdFor(item.account.platform, item));
               } else {
                 selectAccount(platform);
               }
-            }}>
-            <option value="">{w.savedPosts}</option>
-            {choices.map((r, index) => <option value={index} key={r.account.platform + r.account.id + (r.bvid ?? r.postId)}>
-              {[r.title, r.bvid ?? r.postId, label(r.account)].filter(Boolean).join(' · ')}</option>)}
-          </select>}
+            }}
+            choices={[{ value: '', label: w.savedPosts }, ...choices.map((r, index) => ({ value: String(index), label: [r.title, r.bvid ?? r.postId, label(r.account)].filter(Boolean).join(' · ') }))]} /></div>}
         </header>
         {binding && <p>{f('link')} · <bdi>{binding.title}</bdi></p>}
         <p>{platform === 'youtube' ? f('linkHint') : w.lookupNote}</p>
         <div className={styles.editor}>
           <div className={styles.lookupRow}>
             <label>{w.platform}
-              <select data-social-lookup-platform="" value={platform} disabled={busy || !!binding}
-                onChange={event => selectAccount(event.target.value as CreatorPlatform)}>
-                {creatorPlatforms.map(item => <option key={item} value={item}>{s(item)}</option>)}
-              </select>
+              <Choose data-social-lookup-platform="" label={w.platform} value={platform} disabled={busy || !!binding}
+                onPick={next => selectAccount(next as CreatorPlatform)} choices={creatorPlatforms.map(item => ({ value: item, label: s(item) }))} />
             </label>
             <label>{w.account}
-              <select data-social-lookup-account="" value={accountId} disabled={busy || !!binding}
-                onChange={event => selectAccount(platform, event.target.value)}>
-                {!account && <option disabled value={accountId}>{w.removedAccount}</option>}
-                {available.map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}
-              </select>
+              <Choose data-social-lookup-account="" label={w.account} value={accountId} disabled={busy || !!binding}
+                onPick={next => selectAccount(platform, next)}
+                choices={[...(account ? [] : [{ value: accountId, label: w.removedAccount, disabled: true }]), ...available.map(item => ({ value: item.id, label: label(item) }))]} />
             </label>
             {!busy && general && <button type="button" data-social-reports-url={platform}
               onClick={() => void studioHost!.social!.open(reportsUrl(platform)).catch(() => setFailed(true))}>{f('stats')}</button>}

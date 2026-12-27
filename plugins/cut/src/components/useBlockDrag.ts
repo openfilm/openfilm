@@ -486,8 +486,13 @@ export function useBlockDrag(opts: {
       const doc = hoverRow?.docIndex;
       const opensAt = band !== 'body' && doc != null && !copy && !beforeStart && !homeLane?.captions && !crowd.some((b) => b.cue)
         ? doc + (band === 'below' ? 1 : 0) : null;
+      /*
+       * A clip snapped to the playhead keeps that moment: a plain drop (⌥ not held) over a neighbor must not become an
+       * insert beside it or a replace, unless the main track's magnet arranges it. Overlap still follows the rules.
+       */
       const onTrack = hovered && band === 'body' && !grouped && doc != null && !hoverRow?.captions
-        && (hoverRow?.role === 'audio') === isSound(block);
+        && (hoverRow?.role === 'audio') === isSound(block)
+        && !(out.snappedTo?.kind === 'playhead' && !magnetOn(m, doc, p.magnet) && !altNow);
       const insertAtMs = onTrack && hovered.zone !== 'replace'
         ? hovered.zone === 'before' ? hovered.block.startMs : hovered.block.endMs : undefined;
       const replaceId = onTrack && hovered.zone === 'replace' ? hovered.block.clipId : undefined;

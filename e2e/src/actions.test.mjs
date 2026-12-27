@@ -50,15 +50,16 @@ test('OpenFilm lists the actions of enabled plugins and their shared libraries',
   const { root, home, film } = places();
   try {
     const ids = async () => (await actionTable({ home, project: film })).map((a) => a.id);
-    const filmActions = ['film.look', 'film.render', 'film.track'];
+    const filmActions = ['film.look', 'film.render', 'film.track', 'film.captions'];
     const canvasActions = ['media.get', 'canvas.read', 'canvas.apply', 'canvas.add', 'canvas.save-library'];
-    const soundActions = ['sound.analyze', 'sound.repair', 'sound.restore'];
+    const soundActions = ['sound.mix', 'sound.analyze', 'sound.repair', 'sound.restore'];
     assert.deepEqual(await ids(), [...filmActions, 'cut.add', ...canvasActions, ...soundActions]);
     setPluginOn('cut', false, home);
     assert.deepEqual(await ids(), [...filmActions, ...canvasActions, ...soundActions], 'Sound keeps Film available');
     setPluginOn('sound', false, home);
-    assert.deepEqual(await ids(), canvasActions);
-    for (const p of PLUGINS) if (!p.library && !p.chat) setPluginOn(p.id, false, home);
+    /* Screening keeps the film library's */
+    assert.deepEqual(await ids(), [...filmActions, ...canvasActions]);
+    for (const p of PLUGINS) if (!p.library) setPluginOn(p.id, false, home);
     assert.deepEqual(await ids(), []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -179,7 +180,7 @@ test('as a command: Cut\'s add puts files in the film, the film\'s look says whe
     assert.match(catalogue, /openfilm sound analyze +.+? {2}\[read\]/);
     assert.match(catalogue, /openfilm sound repair +.+? {2}\[write\]/);
     assert.match(catalogue, /openfilm sound restore +.+? {2}\[write\]/);
-    for (const p of PLUGINS) if (!p.library && !p.chat) setPluginOn(p.id, false, home);
+    for (const p of PLUGINS) if (!p.library) setPluginOn(p.id, false, home);
     const off = cli(['film', 'look'], { cwd: film, home });
     assert.equal(off.status, 1);
     assert.match(off.stderr, /^openfilm film look: it is the film library's, and no plugin on uses it now/);
@@ -198,9 +199,9 @@ test('as an agent\'s tools (openfilm mcp): each action a tool by its schema, cal
     assert.deepEqual([init.result.protocolVersion, init.result.serverInfo.name, init.result.capabilities], ['2025-03-26', 'openfilm', { tools: { listChanged: false } }]);
     assert.equal(await answerMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, where), null);
     const listed = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, where)).result.tools;
-    assert.deepEqual(listed.map((t) => t.name), ['film_look', 'film_render', 'film_track', 'cut_add', 'media_get',
-      'canvas_read', 'canvas_apply', 'canvas_add', 'canvas_save-library', 'sound_analyze', 'sound_repair', 'sound_restore']);
-    assert.deepEqual(listed.filter((t) => t.name.startsWith('sound_')).map((t) => t.annotations.readOnlyHint), [true, false, false]);
+    assert.deepEqual(listed.map((t) => t.name), ['film_look', 'film_render', 'film_track', 'film_captions', 'cut_add', 'media_get',
+      'canvas_read', 'canvas_apply', 'canvas_add', 'canvas_save-library', 'sound_mix', 'sound_analyze', 'sound_repair', 'sound_restore']);
+    assert.deepEqual(listed.filter((t) => t.name.startsWith('sound_')).map((t) => t.annotations.readOnlyHint), [false, true, false, false]);
     const cutAdd = listed.find((t) => t.name === 'cut_add');
     assert.deepEqual([cutAdd.inputSchema.required, cutAdd.annotations.readOnlyHint, cutAdd.annotations.openWorldHint], [['files'], false, false]);
     assert.equal(listed.find((t) => t.name === 'film_look').annotations.readOnlyHint, true);

@@ -5,14 +5,14 @@
    the picks' page in the same frame. Also the card the first page shows a post by, and a maker's page's row. In the
    window's own shades; a pick its gold, the covers theirs; no board's colour anywhere. */
 
-.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
 .frame { display: grid; grid-template-columns: minmax(0, 680px) 320px; justify-content: center; gap: 0 32px; width: 100%; min-height: 100%; margin: 0 auto; padding: 0 24px; }
 
 /* ---- the column: a line each side */
 .feed { min-width: 0; padding-bottom: 96px; box-shadow: 1px 0 0 var(--border), -1px 0 0 var(--border); }
 /* its head, held at the top as it scrolls: the tabs */
 .feedHead { position: sticky; top: 0; z-index: 3; background: color-mix(in srgb, var(--bg-panel) 88%, transparent); backdrop-filter: blur(12px); box-shadow: inset 0 -1px 0 var(--border); }
-.feedTabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.feedTabs { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .feedTab { display: flex; justify-content: center; height: 52px; color: var(--text-faint); font-size: 15px; font-weight: 600; transition: background .12s ease, color .12s ease; }
 .feedTab:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text-muted); }
 .feedTab span { position: relative; display: flex; align-items: center; height: 100%; }
@@ -21,41 +21,9 @@
 .feedTab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 
-/* the box to write in: the person's picture, what they write (growing as they do), its picture, then a picture
-   to add, Write article and Post; under them, once something is written, the word that it is theirs to share */
-.composer { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 12px 16px 10px; box-shadow: inset 0 -1px 0 var(--border); }
-.composerNobody { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--bg-field); color: var(--text-faint); }
-.composerMain { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.composerField { display: block; width: 100%; min-height: 40px; max-height: 320px; margin: 0; padding: 7px 0 3px; border: 0; outline: 0; resize: none; overflow-y: auto; background: none; color: var(--text); font: inherit; font-size: 19px; line-height: 28px; }
-.composerField::placeholder { color: var(--text-faint); }
-.composerField:disabled { opacity: .6; }
-.composerPicture { position: relative; display: block; width: min(100%, 360px); aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: var(--bg-field); box-shadow: inset 0 0 0 1px var(--border); }
-.composerPicture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.composerPicture button { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgb(0 0 0 / .62); color: #fff; backdrop-filter: blur(6px); }
-.composerTools { display: flex; align-items: center; gap: 4px; margin-left: -8px; }
-.composerTool { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--accent); transition: background .12s ease; }
-.composerTool:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.composerTool:disabled { opacity: .45; }
-.composerGap { flex: 1; min-width: 4px; }
-/* the room a post has left (PostRoom), a ring; a rule between it and the buttons */
-.room { flex: none; position: relative; display: grid; place-items: center; min-width: 30px; height: 36px; }
-.room svg { display: block; }
-.roomTrack { fill: none; stroke: color-mix(in srgb, var(--text) 16%, transparent); stroke-width: 2; }
-.roomFill { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; transition: stroke-dashoffset .12s ease, stroke .12s ease; }
-.room[data-tone='near'] .roomFill { stroke: #ffd400; }
-.room[data-tone='over'] .roomFill { stroke: #f4212e; }
-.room b { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.room[data-tone='over'] b { color: #f4212e; }
-.composerRule { flex: none; width: 1px; height: 26px; margin: 0 6px 0 2px; background: var(--border); }
-.composerArticle { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .12s ease; }
-.composerArticle:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.composerPost { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 18px; border-radius: 999px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 14px; font-weight: 700; white-space: nowrap; }
-.composerPost:hover:not(:disabled) { opacity: .9; }
-.composerPost:disabled { opacity: .45; }
-.composerAgree, .composerError { margin: 0; color: var(--text-faint); font-size: 12.5px; line-height: 1.5; }
-.composerError { color: var(--warn, #ff8a4c); }
-.spin { animation: postsSpin 1s linear infinite; }
-@keyframes postsSpin { to { transform: rotate(360deg); } }
+.articleBar { display: flex; align-items: center; gap: 12px; padding-right: 16px; }
+.writeArticle { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .12s ease; }
+.writeArticle:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 88px 24px; color: var(--text-faint); font-size: 14px; text-align: center; }
 .empty p { max-width: 360px; margin: 0; line-height: 1.6; }

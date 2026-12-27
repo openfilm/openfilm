@@ -23,6 +23,10 @@ export const OWN_KINDS = ['media', 'filter', 'music', 'template', 'sound', 'text
 const LANGUAGES = ['en', 'zh-CN', 'ja', 'ko', 'es'];
 /* a pack's things: pictures, films, sounds; a page (a template, an effect, a transition, a text's motion); a look (a LUT) */
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|png|jpe?g|gif|webp|avif|svg|bmp|mp3|wav|m4a|aac|flac|ogg|opus|html?|cube|3dl)$/i;
+/* the values of a style for words, in a pack of those (studio/ui lib/own-look.ts) */
+const STYLE = /\.json$/i;
+/** What a folder of the library was given to the Community as, kept in it (community-share.mjs): `pack`, and each file's name. */
+export const SHARED_AS = '.openfilm-community.json';
 
 const clean = (/** @type {unknown} */ text) => String(text ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
 /** A folder's name from a pack's: what a file system takes, never hidden. */
@@ -36,17 +40,28 @@ async function readMeta(/** @type {string} */ dir) {
 const coverOrder = new Intl.Collator('en');
 
 /** The media files under a folder, any depth (its hidden ones left out), by their paths from it. */
-async function filesUnder(/** @type {string} */ dir, rel = '') {
+async function filesUnder(/** @type {string} */ dir, /** @type {boolean} */ styles, rel = '') {
   /** @type {string[]} */
   const found = [];
   const entries = await readdir(join(dir, rel), { withFileTypes: true }).catch(() => []);
   for (const entry of entries.sort((a, b) => coverOrder.compare(a.name, b.name))) {
     if (entry.name.startsWith('.')) continue;
     const path = rel ? `${rel}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) found.push(...await filesUnder(dir, path));
-    else if (MEDIA.test(entry.name)) found.push(path);
+    if (entry.isDirectory()) found.push(...await filesUnder(dir, styles, path));
+    else if (MEDIA.test(entry.name) || (styles && STYLE.test(entry.name))) found.push(path);
   }
   return found;
+}
+
+/** The names a pack's files went out to the Community under, by their paths in it: its own folder's and those a level down. */
+async function sharedIn(/** @type {string} */ dir, /** @type {readonly string[]} */ parts) {
+  /** @type {Record<string, string>} */
+  const names = {};
+  for (const part of ['', ...parts]) {
+    const kept = await readFile(join(dir, part, SHARED_AS), 'utf8').then(JSON.parse).catch(() => null);
+    for (const [file, name] of Object.entries(kept?.items && typeof kept.items === 'object' ? kept.items : {})) if (typeof name === 'string') names[part ? `${part}/${file}` : file] = name;
+  }
+  return names;
 }
 
 /** A pack named by its folder: one of the packs', and there. */
@@ -56,6 +71,9 @@ async function packDir(/** @type {unknown} */ id) {
   if (!(await stat(dir).catch(() => null))?.isDirectory() || !(await readMeta(dir))) throw new HttpError(404, 'No such pack.');
   return dir;
 }
+
+/** Its first file that can be a picture of it. */
+const coverOf = (/** @type {readonly string[]} */ files, /** @type {string} */ at) => { const first = files.find((file) => !STYLE.test(file)); return first ? `${at}/${first}` : null; };
 
 /** Every pack of the person's own: what it is, where, how much it holds, its parts, its first file (its cover). */
 export async function ownPacks() {
@@ -67,17 +85,19 @@ export async function ownPacks() {
     const dir = join(root, entry.name);
     const meta = await readMeta(dir);
     if (!meta) continue;
-    const files = await filesUnder(dir);
+    const files = await filesUnder(dir, meta.kind === 'text');
     const parts = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort((a, b) => a.localeCompare(b));
     const at = `saved/${PACKS}/${entry.name}`;
+    const shared = Object.entries(await sharedIn(dir, parts));
     packs.push({
       id: entry.name, path: at, name: meta.name ?? {}, about: meta.about ?? '', kind: OWN_KINDS.includes(meta.kind) ? meta.kind : 'media',
-      version: Number(meta.version) || 1, count: files.length, cover: files[0] ? `${at}/${files[0]}` : null, parts, createdAt: meta.createdAt ?? '',
+      version: Number(meta.version) || 1, count: files.length, cover: coverOf(files, at), parts, createdAt: meta.createdAt ?? '',
       ...(meta.presets === true ? { presets: true } : {}),
+      ...(shared.length ? { shared: Object.fromEntries(shared.map(([file, name]) => [`${at}/${file}`, name])) } : {}),
     });
   }
   packs.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
-  return { packs };
+  return { packs, root };
 }
 
 /**

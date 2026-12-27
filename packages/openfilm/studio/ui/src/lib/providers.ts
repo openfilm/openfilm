@@ -16,6 +16,8 @@ export interface OwnProvider {
   id: string;
   name: string;
   verbs: ProviderVerb[];
+  /** OpenFilm's first model list is still missing, independently of sign-in. */
+  modelsStatus?: 'loading' | 'unavailable';
   /** the models it can make each kind of media with, its default first, each with the name people know it by; `legacy`: a
       newer one took its place, so no menu lists it */
   models: Partial<Record<ProviderVerb, { id: string; name: string; spec?: import('./make').ModelSpec; legacy?: boolean }[]>>;
@@ -261,6 +263,31 @@ function followSignIn() {
   }
 }
 
+/* Settings and all open nodes share one retry. A successful /api/providers read can still
+   be missing OpenFilm's catalog. Back off while offline and stop once the list arrives. */
+let modelsTimer: number | undefined;
+let retryDelay = 5000;
+function followModels() {
+  const own = snapshot?.providers.find((p) => p.id === 'openfilm');
+  const loading = own?.modelsStatus === 'loading';
+  if (!subscribers.size || !own?.modelsStatus || (!loading && !own.source)) {
+    window.clearTimeout(modelsTimer);
+    modelsTimer = undefined;
+    retryDelay = 5000;
+    return;
+  }
+  if (modelsTimer !== undefined) {
+    if (!loading) return;
+    window.clearTimeout(modelsTimer);
+  }
+  modelsTimer = window.setTimeout(() => {
+    modelsTimer = undefined;
+    if (document.visibilityState === 'hidden') return;
+    if (!loading) retryDelay = Math.min(60_000, retryDelay * 2);
+    void readProviders().catch(followModels);
+  }, loading ? 1000 : retryDelay);
+}
+
 /* A sign-in waiting in the browser, asked of Studio's own account every second: what Studio keeps, no network. The
    moment it ended, the account signed in shows, and everything is read again under it. The whole state reaches
    OpenFilm's service and others, seconds that read as the app not noticing the browser said yes; it is still read
@@ -320,6 +347,7 @@ function publish(next: ProvidersState) {
   PROVIDER_GROUPS = groupsOf(next.providers);
   tellAccount(next.providers.find((p) => p.id === 'openfilm'));
   followSignIn();
+  followModels();
   for (const notify of subscribers) notify();
   if (finished) announce();
 }
@@ -412,10 +440,11 @@ async function disconnectAccount(id: string) {
   }
 }
 
-function readProviders() {
+function readProviders(retryModels = false) {
   if (reading?.revision === revision) return reading.result;
   const started = revision;
-  const result = call('').then((next) => {
+  const request = retryModels ? call('/openfilm/refresh', { method: 'POST' }) : call('');
+  const result = request.then((next) => {
     // A read started before a successful change must not put its older state back.
     if (started === revision) publish(next);
   }).finally(() => { if (reading?.result === result) reading = null; });
@@ -443,11 +472,13 @@ function subscribe(notify: () => void) {
       }
     });
     followSignIn();
+    followModels();
   }
   return () => {
     subscribers.delete(notify);
     if (subscribers.size) return;
     followSignIn();
+    followModels();
     window.removeEventListener('focus', refreshNow);
     window.removeEventListener('online', backOnline);
     document.removeEventListener('visibilitychange', refreshVisible);
@@ -491,8 +522,8 @@ export interface ProvidersHook {
   setTranslateWith: (model: { agent: string; options: Record<string, string | number | boolean> } | null) => Promise<void>;
   /** translating turned off (None): nothing translates until an agent's model is chosen again */
   turnTranslateOff: () => Promise<void>;
-  /** the state asked again (what Local services makes changed) */
-  reload: () => Promise<void>;
+  /** Read the latest state, optionally retrying a missing OpenFilm catalog right away. */
+  reload: (retry?: 'openfilm') => Promise<void>;
   /** one of the person's own services added (id null) or changed; resolves whether it was kept */
   saveService: (id: string | null, fields: OwnServiceFields) => Promise<boolean>;
   removeService: (id: string) => Promise<void>;
@@ -593,9 +624,9 @@ export function useProviders(accountOnly = false): ProvidersHook {
     saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),
     removeService: async (id) => { await change(id, `/custom/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
     /* asked again: what Local services makes changed (a model came, went, or was turned on or off) */
-    reload: async () => {
+    reload: async (retry) => {
       revision++;
-      await readProviders().then(announce, () => {});
+      await readProviders(retry === 'openfilm').then(announce, () => {});
     },
   };
 }

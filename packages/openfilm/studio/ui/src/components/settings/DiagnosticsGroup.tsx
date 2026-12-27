@@ -5,12 +5,12 @@
  * problems of the last two weeks, newest first.
  */
 import React from 'react';
-import { Archive, Check, ChevronDown, CircleAlert, CircleCheck, Copy, Download, FileText, Loader2 } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, CircleCheck, Copy, Download, Loader2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { fullReport, pageFacts } from '@/lib/diagnostics';
 import { api, studioConnection, type StudioProblem } from '@/api';
-import { SettingsButton, SettingsGroup, SettingsInset, SettingsSwitch } from './ui';
+import { SettingsButton, SettingsGroup, SettingsInset, SettingsItem, SettingsSwitch, settingsOpen, settingsRows } from './ui';
 
 /** The report as text, made now: the computer's (with its problems), this browser's, and the app's agents. */
 async function makeReport(signal?: AbortSignal): Promise<string> {
@@ -145,32 +145,34 @@ export function DiagnosticsGroup() {
   return (
     <>
       <SettingsGroup title={t('settings.report.group')}>
-        <div className="grid grid-cols-1 gap-3 pt-3 md:grid-cols-2">
-          {/* the report: short, to paste in an issue */}
-          <ToolCard icon={<FileText size={17} strokeWidth={1.7} aria-hidden />} title={t('settings.report.title')}
-            note={copying.state === 'failed' ? t('settings.report.failed') : copying.shown ? t('settings.report.select') : t('settings.report.hint')}
-            action={<CopyReportButton copying={copying} />} />
-          {/* the file: the rest, zipped; what was said in failed turns only when the person turns it on */}
-          <ToolCard icon={<Archive size={17} strokeWidth={1.7} aria-hidden />} title={t('settings.report.export')} note={exportNote}
-            action={(
-              <SettingsButton disabled={exporting.state === 'making' || asking} onClick={exportFile}>
-                {exporting.state === 'making' ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Download size={15} aria-hidden />}
-                {exporting.state === 'making' ? t('settings.report.exporting') : t('settings.report.exportButton')}
-              </SettingsButton>
-            )}>
-            <div className="flex items-start gap-3 border-t border-[var(--border)] pt-3">
-              <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] text-[var(--text)]">{t('settings.report.conversations')}</div>
-                <div className="mt-0.5 text-[12px] leading-[1.5] text-[var(--text-faint)]">{conversations ? t('settings.report.conversationsOn') : t('settings.report.conversationsHint')}</div>
-              </div>
-              <SettingsSwitch checked={conversations || asking} label={t('settings.report.conversations')}
-                onChange={(on) => { if (on) setAsking(true); else { setAsking(false); setConversations(false); } }} />
+        {/* the report: short, to paste in an issue */}
+        <SettingsItem title={t('settings.report.title')}
+          description={copying.state === 'failed' ? t('settings.report.failed') : copying.shown ? t('settings.report.select') : t('settings.report.hint')}
+          control={<CopyReportButton copying={copying} />}>
+          {copying.shown ? <ReportText text={copying.shown} /> : null}
+        </SettingsItem>
+        {/* the file: the rest, zipped */}
+        <SettingsItem title={t('settings.report.export')} description={exportNote}
+          control={(
+            <SettingsButton disabled={exporting.state === 'making' || asking} onClick={exportFile}>
+              {exporting.state === 'making' ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Download size={15} aria-hidden />}
+              {exporting.state === 'making' ? t('settings.report.exporting') : t('settings.report.exportButton')}
+            </SettingsButton>
+          )}>
+          {exporting.state === 'done' ? (
+            <div className="text-[12.5px] leading-relaxed text-[var(--text-muted)]">
+              <p>{t('settings.report.exportedHas')}</p>
+              <ul className="list-disc pl-5">{exporting.parts.map((part) => <li key={part}>{part}</li>)}</ul>
             </div>
-          </ToolCard>
-        </div>
-        {copying.shown ? <div className="pt-3"><ReportText text={copying.shown} /></div> : null}
-        {asking ? (
-          <div className="pt-3">
+          ) : null}
+        </SettingsItem>
+        {/* what was said in failed turns goes into it only when the person turns it on, having read what it adds */}
+        <SettingsItem title={t('settings.report.conversations')} description={conversations ? t('settings.report.conversationsOn') : t('settings.report.conversationsHint')}
+          control={(
+            <SettingsSwitch checked={conversations || asking} label={t('settings.report.conversations')}
+              onChange={(on) => { if (on) setAsking(true); else { setAsking(false); setConversations(false); } }} />
+          )}>
+          {asking ? (
             <SettingsInset>
               <p className="text-[14px] font-medium text-[var(--text)]">{t('settings.report.addsTitle')}</p>
               <ul className="flex list-disc flex-col gap-1 pl-5 text-[13.5px] leading-relaxed text-[var(--text)]">
@@ -183,30 +185,23 @@ export function DiagnosticsGroup() {
                 <SettingsButton onClick={() => { setAsking(false); setConversations(true); }}>{t('settings.report.addsYes')}</SettingsButton>
               </div>
             </SettingsInset>
-          </div>
-        ) : null}
-        {exporting.state === 'done' ? (
-          <div className="pt-3 text-[13px] leading-relaxed text-[var(--text-muted)]">
-            <p>{t('settings.report.exportedHas')}</p>
-            <ul className="list-disc pl-5">{exporting.parts.map((part) => <li key={part}>{part}</li>)}</ul>
-          </div>
-        ) : null}
+          ) : null}
+        </SettingsItem>
       </SettingsGroup>
 
-      <SettingsGroup title={t('settings.report.problems')}>
-        <p className="pb-3 text-[13.5px] text-[var(--text-faint)]">{t('settings.report.problemsHint')}</p>
+      <SettingsGroup plain title={t('settings.report.problems')} footnote={t('settings.report.problemsHint')}>
         {problems && !problems.length ? (
-          <div className="flex items-center gap-2.5 rounded-[12px] border border-[var(--border)] px-4 py-4 text-[14px] text-[var(--text-muted)]">
-            <CircleCheck size={17} className="text-[var(--ok)]" aria-hidden />{t('settings.report.noProblems')}
+          <div className="flex items-center gap-2.5 py-3 text-[13px] text-[var(--text-muted)]">
+            <CircleCheck size={16} className="text-[var(--ok)]" aria-hidden />{t('settings.report.noProblems')}
           </div>
         ) : shown.length ? (
-          <div data-problems="" className="overflow-hidden rounded-[12px] border border-[var(--border)]">
-            <ul className="divide-y divide-[var(--border)]">
+          <div data-problems="">
+            <ul className={settingsRows}>
               {shown.map(({ p, times }, i) => <ProblemRow key={`${p.t}:${i}`} problem={p} times={times} when={when(p.t)} />)}
             </ul>
             {grouped.length > PROBLEMS_SHOWN && !all ? (
               <button type="button" onClick={() => setAll(true)}
-                className="w-full border-t border-[var(--border)] py-2.5 text-[13px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+                className="py-2.5 text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)]">
                 {t('settings.report.more').replace('{count}', String(problems?.length ?? 0))}
               </button>
             ) : null}
@@ -265,10 +260,10 @@ function ProblemRow({ problem: p, times, when }: { problem: StudioProblem; times
     <li>
       {folds ? (
         <button type="button" aria-expanded={open} title={open ? t('settings.report.collapse') : t('settings.report.expand')} onClick={() => setOpen((o) => !o)}
-          className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[var(--bg-hover)]">{head}</button>
-      ) : <div className="flex items-start gap-3 px-4 py-3">{head}</div>}
+          className={`flex w-full items-start gap-3 py-3 text-left ${settingsOpen}`}>{head}</button>
+      ) : <div className="flex items-start gap-3 py-3">{head}</div>}
       {open ? (
-        <div className="relative mx-4 mb-3 ml-[43px] rounded-[8px] bg-[var(--bg-field)]">
+        <div className="relative mb-3 ml-[27px] rounded-[8px] bg-[var(--bg-field)]">
           <pre className="max-h-[240px] select-text overflow-auto whitespace-pre-wrap break-all p-3 pr-20 font-mono text-[11.5px] leading-relaxed text-[var(--text-muted)]">{p.what}</pre>
           <button type="button" onClick={() => void navigator.clipboard.writeText(p.what).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {})}
             className="absolute right-2 top-2 flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
@@ -277,23 +272,5 @@ function ProblemRow({ problem: p, times, when }: { problem: StudioProblem; times
         </div>
       ) : null}
     </li>
-  );
-}
-
-/**
- * One of Diagnostics' two tools, as a card: its mark and name, what it does, its button; `children` above the button.
- * Outlined on the page's own ground, as the problems' list under it is: one kind of box on the page, no fill in a fill.
- */
-function ToolCard({ icon, title, note, action, children }: { icon: React.ReactNode; title: string; note: string; action: React.ReactNode; children?: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3 rounded-[12px] border border-[var(--border)] p-4">
-      <div className="flex items-center gap-2.5">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--bg-field)] text-[var(--text-muted)]">{icon}</span>
-        <span className="text-[15px] font-medium text-[var(--text)]">{title}</span>
-      </div>
-      <p className="text-[13px] leading-[1.6] text-[var(--text-muted)]">{note}</p>
-      {children}
-      <div className="mt-auto flex pt-1">{action}</div>
-    </div>
   );
 }

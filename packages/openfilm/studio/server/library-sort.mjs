@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { catalogListing, filmsUsing } from './asset-library.mjs';
 import { cleanName, readable } from './files.mjs';
+import { activeFileSpace } from './file-spaces.mjs';
 import { keepFact, keptFacts, libraryFacts } from './library-facts.mjs';
 import { isOf, librarySeen, thingsNamed, wordsIn } from './library-seen.mjs';
 import { listProjects } from './projects.mjs';
@@ -52,7 +53,7 @@ const PATIENCE = 3000;
 /** No more than so many are thought of at a time, the newest: more once those are put away. */
 const AT_A_TIME = 600;
 
-const ASIDE = /^saved\/OpenFilm (Inspiration|Brands|Packs)\//;
+const ASIDE = /^saved\/OpenFilm (Brands|Packs)\//;
 /** What a camera or a phone calls its files: the file's own time is when it was taken. */
 const SHOT = /^(IMG|_?MG_|_?DS[CF]|DSCN|GOPR|G[HX]\d|DJI|MVI|MOV|VID|PXL|HDR|[CPR]\d{4}|\d{8}[_-]\d{6})/i;
 /**
@@ -213,17 +214,17 @@ function calledAnew(all, numbered, word) {
 
 /* ── where they go ─────────────────────────────────────────────────────── */
 
-/** @typedef {{ lang: string, word: (thing: string) => string, films: ReadonlyMap<string, readonly string[]>, filmName: (id: string) => string, named: ReadonlyMap<string, Set<string>[]>, now?: number }} About */
+/** @typedef {{ top: string, lang: string, word: (thing: string) => string, films: ReadonlyMap<string, readonly string[]>, filmName: (id: string) => string, named: ReadonlyMap<string, Set<string>[]>, now?: number }} About */
 
 /**
  * @param {readonly One[]} loose @param {readonly One[]} placed what lies in the folders they may go to
  * @param {readonly string[]} folders those, the empty ones too @param {About} about @returns {Promise<Home[]>}
  */
-async function homesFor(loose, placed, folders, { lang, word, films, filmName, named, now = Date.now() }) {
+async function homesFor(loose, placed, folders, { top, lang, word, films, filmName, named, now = Date.now() }) {
   /** @type {Map<string, Home>} */
   const homes = new Map();
   const put = (/** @type {One} */ one, /** @type {string | null} */ to, /** @type {string} */ name, /** @type {Why} */ is, /** @type {string} */ said = '') => {
-    const at = to ?? folders.find((path) => path.toLowerCase() === `saved/${name}`.toLowerCase()) ?? null;
+    const at = to ?? folders.find((path) => path.toLowerCase() === `${top}/${name}`.toLowerCase()) ?? null;
     const key = at ?? `+${name.toLowerCase()}`;
     let home = homes.get(key);
     if (!home) homes.set(key, home = { to: at, name: at ? nameIn(at) : name, files: [], why: [] });
@@ -324,35 +325,37 @@ let thought = null;
  * @returns {Promise<{ homes: Home[], names: Called[], later: number, left: number, of: number }>}
  */
 export async function librarySorted({ lang = 'en', inbox = '', wait = false, look: looks = true } = {}) {
+  const root = await libraryRoot();
+  const { top, owns } = await activeFileSpace(root);
   const listing = await catalogListing('saved', 'all');
+  // The visual index uses the full list to detect removed files. Only narrow its candidates.
   const every = /** @type {Listed[]} */ (listing.files);
   let look = await librarySeen(every, undefined, looks);
   for (let i = 0, had = look.left; wait && looks && look.left && had - look.left < 20 && i < 12; i += 1) { await new Promise((done) => { setTimeout(done, 400); }); look = await librarySeen(every); }
-  const files = every.filter((file) => !ASIDE.test(file.path) && !file.saved);
+  const files = every.filter((file) => owns(file.path) && !ASIDE.test(file.path) && !file.saved);
   /* when each was taken: what was only moved or named anew is known already, and what just came in is waited for */
   const facts = await libraryFacts(every, PATIENCE, Object.keys(listing.links));
   const [known, films] = [await keptFacts(files), await filmsUsing(listing.catalog.items)];
-  const from = createHash('sha1').update(JSON.stringify([lang, inbox, look.seen.size, films, listing.dirs, new Date().getFullYear()]));
+  const from = createHash('sha1').update(JSON.stringify([lang, top, inbox, look.seen.size, films, listing.dirs, new Date().getFullYear()]));
   for (const file of files) { const one = known.get(file.path); from.update(`${file.path}\0${file.size}\0${file.mtime}\0${one?.t}\0${one?.f}\n`); }
   const of = from.digest('hex');
   if (thought?.of !== of) {
-    const root = await libraryRoot();
-    const pointed = Object.keys(listing.links);
+    const pointed = Object.keys(listing.links).filter(owns);
     /* one pointed at takes them when it is there, and on the library's own disk: to another they would only be copied */
     const disk = (await stat(root)).dev;
     const shut = (await Promise.all(pointed.map(async (path) => ((await stat(readable(root, libraryRel(path))).catch(() => null))?.dev === disk ? '' : path)))).filter(Boolean);
-    const open = (/** @type {string} */ dir) => dir !== 'saved' && dir !== inbox && !ASIDE.test(`${dir}/`) && !shut.some((path) => dir === path || dir.startsWith(`${path}/`));
+    const open = (/** @type {string} */ dir) => owns(dir) && dir !== top && dir !== inbox && !ASIDE.test(`${dir}/`) && !shut.some((path) => dir === path || dir.startsWith(`${path}/`));
     const all = thingsAmong(files, known, look.seen);
     const word = await wordsIn(lang);
     /* one that lies in a folder too is there already (library-looks.mjs tells of files kept twice) */
     const twice = new Set(all.filter((one) => open(one.dir)).flatMap((one) => known.get(one.lead.path)?.f ?? []));
-    const loose = all.filter((one) => (one.dir === 'saved' || one.dir === inbox) && !twice.has(known.get(one.lead.path)?.f ?? '')).sort((a, b) => b.lead.mtime - a.lead.mtime).slice(0, AT_A_TIME);
+    const loose = all.filter((one) => (one.dir === top || one.dir === inbox) && !twice.has(known.get(one.lead.path)?.f ?? '')).sort((a, b) => b.lead.mtime - a.lead.mtime).slice(0, AT_A_TIME);
     const folders = (listing.dirs ?? []).filter(open);
     /** @type {Map<string, Set<string>[]>} */
     const named = new Map();
     if (loose.length) for (const dir of folders) { const things = await thingsNamed(nameIn(dir), lang); if (things.length) named.set(dir, things); }
     const projects = new Map((loose.some((one) => films[one.lead.path]) ? await listProjects() : []).map((project) => [project.id, project.name]));
-    const homes = loose.length ? await homesFor(loose, all.filter((one) => open(one.dir)), folders, { lang, word, films: new Map(Object.entries(films)), filmName: (id) => projects.get(id) ?? '', named }) : [];
+    const homes = loose.length ? await homesFor(loose, all.filter((one) => open(one.dir)), folders, { top, lang, word, films: new Map(Object.entries(films)), filmName: (id) => projects.get(id) ?? '', named }) : [];
     const numbered = numberedOnes(all, pointed);
     /* that its own time is when it was taken is known by its name alone: kept with it, for it may go by another next */
     for (const { lead, when } of numbered) if (when && !known.get(lead.path)?.t) keepFact(lead, { t: when });

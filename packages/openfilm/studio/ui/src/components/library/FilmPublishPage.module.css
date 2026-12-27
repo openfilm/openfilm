@@ -158,6 +158,9 @@
 .review { margin: 16px 0 22px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 .reviewVideo { max-width: 640px; margin: 0 auto; }
 .reviewVideo p { margin: 8px 0 0; text-align: center; }
+/* shared for an activity that asks for its post elsewhere too: what is left to do, before how its review stands */
+.handOn { display: inline-flex; align-items: center; height: 40px; margin: 14px 0 18px; padding: 0 22px; border-radius: 20px; background: var(--primary); color: var(--on-primary); font-size: 14px; font-weight: 500; }
+.handOn:hover { background: var(--primary-hover); }
 .reviewPage { max-width: 900px; width: 100%; margin: 0 auto; padding: 28px 32px; overflow-wrap: anywhere; }
 
 /* (last, over the rules above) */

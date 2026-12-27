@@ -1,4 +1,4 @@
-import { createElement, use, useReducer, type ComponentType, type ReactNode } from 'react';
+import { createElement, use, useReducer, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 
 /**
  * Share one import across all mounted copies of a page. A failed import
@@ -8,14 +8,43 @@ import { createElement, use, useReducer, type ComponentType, type ReactNode } fr
 export function lazyPage<P extends object>(
   load: () => Promise<ComponentType<P>>,
   failed: (props: P, retry: () => void) => ReactNode,
+  opening?: () => ReactNode,
 ) {
   let pending: Promise<ComponentType<P> | null> | undefined;
+  const request = () => pending ??= load().catch((error: unknown) => {
+    console.error('[studio] a page could not be loaded', error);
+    return null;
+  });
+  // A desktop tab already has its own opening screen. Show the module as soon as it arrives,
+  // without waiting for React's Suspense retry delay before the project read can even start.
+  if (opening) {
+    let page: ComponentType<P> | null | undefined;
+    const listeners = new Set<() => void>();
+    const notify = () => { for (const listener of listeners) listener(); };
+    const start = () => { void request().then((loaded) => { page = loaded; notify(); }); };
+    const subscribe = (listener: () => void) => {
+      listeners.add(listener);
+      if (!pending) start();
+      return () => { listeners.delete(listener); };
+    };
+    const retry = () => {
+      if (page !== null) return;
+      page = undefined;
+      pending = undefined;
+      start();
+      notify();
+    };
+    const current = () => page;
+    return function OpeningPage(props: P) {
+      const Loaded = useSyncExternalStore(subscribe, current, current);
+      if (Loaded === undefined) return opening();
+      if (Loaded) return createElement(Loaded, props);
+      return failed(props, retry);
+    };
+  }
   return function Page(props: P) {
     const [, redraw] = useReducer((n: number) => n + 1, 0);
-    const Loaded = use(pending ??= load().catch((error: unknown) => {
-      console.error('[studio] a page could not be loaded', error);
-      return null;
-    }));
+    const Loaded = use(request());
     if (Loaded) return createElement(Loaded, props);
     return failed(props, () => { pending = undefined; redraw(); });
   };

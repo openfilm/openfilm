@@ -4,13 +4,12 @@
  * is here: a file is looked at in the source viewer and the part marked there goes in; what went in is lit, then picked.
  */
 import * as React from 'react';
-import { frameUrl, type HandKind, type HandThing, type ProjectFile } from 'openfilm/studio';
+import { frameUrl, type HandKind, type MediaSources, type ProjectFile } from 'openfilm/studio';
 import {
-  filmSrcIsStill, filmThumb, sourceMsAt, useFilmHand, withTried, writeCaptionTracksWith,
+  filmSrcIsStill, filmThumb, partMarked, sourceMsAt, useFilmHand, viewedFile, withTried, writeCaptionTracksWith,
   type ClipSpan, type Film, type FilmHandHere, type MediaFacts, type Op, type OutsideStep, type Player, type PreviewHandle, type TimelineBlock, type TimelineTrack, type Vtt,
 } from '@openfilm/film/page';
 import type { PlaybackClock } from '../components/LiveTime';
-import { partMarked } from '../components/SourcePreview';
 
 /** The edit, as a try needs it. */
 export interface CutBench {
@@ -38,7 +37,7 @@ export interface CutBench {
   last: () => unknown;
   /** the source viewer: what is in it, and it opened or closed */
   viewed: { path: string; saved: boolean } | null;
-  view: (file: ProjectFile | null, saved: boolean) => void;
+  view: (file: ProjectFile | null, saved: boolean, sources?: MediaSources) => void;
   /** pick the clip that is not among these, once it is drawn */
   pickNew: (before: ReadonlySet<string>) => void;
   /** the edit is not what is looked at (another page, the canvas over it) */
@@ -68,12 +67,6 @@ function frameAt(projectId: string, rows: readonly TimelineTrack[], ms: number, 
   const at = filmSrcIsStill(block.src) ? 0 : sourceMsAt(block, ms - block.startMs);
   return frameUrl(projectId, block.src.replace(/#.*$/, ''), Math.round(at / 100) * 100, width);
 }
-
-/** A file in hand as the source viewer takes it. */
-const viewOf = (thing: HandThing & { of: 'file' }): ProjectFile => thing.file ?? {
-  path: thing.path, name: thing.path.split('/').pop() ?? thing.name, dir: thing.path.split('/').slice(0, -1).join('/'), size: 0, mtimeMs: 0,
-  kind: thing.kind === 'page' ? 'mg' : thing.kind, ...(thing.durationMs ? { durationMs: thing.durationMs } : {}),
-};
 
 export function useCutHand(bench: CutBench): CutHand {
   const at = React.useRef(bench);
@@ -112,11 +105,10 @@ export function useCutHand(bench: CutBench): CutHand {
     undo: () => at.current.undo(),
     last: () => at.current.last(),
     frame: (ms, width) => frameAt(projectId, at.current.tracks, ms, width),
-    /* a file put after a shot, or into an empty film: its own viewer has all of it, and marks a part of it */
+    /* a file is looked at by itself, in the edit's own viewer, which marks a part of it */
     view: {
-      of: (where) => where.on === 'after' || where.on === 'start',
       show: (thing) => {
-        if (thing?.of === 'file') at.current.view(viewOf(thing), thing.saved);
+        if (thing?.of === 'file') at.current.view(viewedFile(thing), thing.saved, thing.sources);
         else if (at.current.viewed && at.current.viewed.path === showing.current) at.current.view(null, false);
         showing.current = thing?.of === 'file' ? thing.path : null;
       },

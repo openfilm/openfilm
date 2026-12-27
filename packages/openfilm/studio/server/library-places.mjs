@@ -8,8 +8,9 @@
  * saved without a folder asked for goes to the first of the person's folders in that order.
  *
  * Kept there too, because they are the library's and not this computer's: the colour a folder was given (`colors`, by
- * its path, however deep), and the folders that fill themselves (`smart`): a name, what a file has to be to be in one, as
- * the page's search has it, and the folder it has to be in, if any (`within`). What another version of OpenFilm wrote
+ * its path, however deep), what the person wrote of one (`notes`, the same way), the folders that fill themselves
+ * (`smart`): a name, what a file has to be to be in one, as the page's search has it, and the folder it has to be in, if
+ * any (`within`); and the websites the person looks for material on (`sites`). What another version of OpenFilm wrote
  * beside them is left as it is.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -17,6 +18,7 @@ import { lstat, mkdir, readdir, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
 import { cleanName, inside } from './files.mjs';
+import { activeFileSpace, protectSpaces, requireSpace } from './file-spaces.mjs';
 import { LIBRARY, libraryPath, libraryRoot } from './saved.mjs';
 
 const SHELF_FILE = '.openfilm-shelf.json';
@@ -27,17 +29,19 @@ const COLORS = new Set(['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'p
 
 /** A folder that fills itself: `conditions` by their ids, `words` as they were typed. @typedef {{ id: string, name: string, conditions: string[], words: string, within?: string }} Smart */
 
+/** A website: where it is, what the person calls it, and its own mark once it is known (a picture as a data address). @typedef {{ url: string, name: string, icon?: string }} Site */
+
 const beneath = (/** @type {string} */ path, /** @type {string} */ parent) => path === parent || path.startsWith(`${parent}/`);
 const PACK = /^pack:[\w.@/-]{1,200}$/;
 const validPath = (/** @type {unknown} */ path) => typeof path === 'string' && path.startsWith(`${LIBRARY}/`) && !path.slice(LIBRARY.length + 1).split('/').some((part) => !part || part === '.' || part === '..');
 const valid = (/** @type {unknown} */ entry) => validPath(entry) || (typeof entry === 'string' && PACK.test(entry));
 const refused = (/** @type {string} */ why) => Object.assign(new Error(why), { status: 400 });
 
-/** @returns {{ shelf?: unknown, hidden?: unknown, smart?: unknown, colors?: unknown } | null} */
+/** @returns {{ shelf?: unknown, hidden?: unknown, smart?: unknown, colors?: unknown, notes?: unknown, sites?: unknown } | null} */
 function readFile() {
   try { return JSON.parse(readFileSync(join(savedRoot(), SHELF_FILE), 'utf8')); } catch { return null; }
 }
-/** What is given written over what was there, the rest of it kept. @param {{ shelf?: string[], hidden?: string[], smart?: Smart[], colors?: Record<string, string> }} change */
+/** What is given written over what was there, the rest of it kept. @param {{ shelf?: string[], hidden?: string[], smart?: Smart[], colors?: Record<string, string>, notes?: Record<string, string>, sites?: Site[] }} change */
 function keep(change) {
   const root = savedRoot();
   mkdirSync(root, { recursive: true });
@@ -72,7 +76,7 @@ export function writeShelf(entries, hidden) {
 function smartOf(raw) {
   const { id, name, conditions, words, within } = /** @type {Record<string, unknown>} */ (raw && typeof raw === 'object' ? raw : {});
   if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id) || typeof name !== 'string' || !name.trim()) return null;
-  const has = Array.isArray(conditions) ? [...new Set(conditions.filter((one) => typeof one === 'string' && /^[\w:#-]{1,40}$/.test(one)))].slice(0, 40) : [];
+  const has = Array.isArray(conditions) ? [...new Set(conditions.filter((one) => typeof one === 'string' && /^(?:[\w:#-]{1,60}|tag:[^\x00-\x1f]{1,120})$/.test(one)))].slice(0, 40) : [];
   const said = typeof words === 'string' ? words.trim().slice(0, 200) : '';
   return has.length || said ? { id, name: name.trim().slice(0, 80), conditions: has, words: said, ...(validPath(within) ? { within: /** @type {string} */ (within) } : {}) } : null;
 }
@@ -108,13 +112,59 @@ export function writeColors(change) {
   return colors;
 }
 
-/** A library folder renamed or moved: the shelf follows it, and so do the colours, its own and those of the folders in it, and what fills itself from it. */
+/** The most that is kept of a folder's note. */
+const NOTE = 2000;
+/** What the person wrote of their folders, by their paths. @returns {Record<string, string>} */
+export function readNotes() {
+  const raw = readFile()?.notes;
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' ? raw : {}).flatMap(([path, note]) => (validPath(path) && typeof note === 'string' && note.trim() ? [[path, note.slice(0, NOTE)]] : [])));
+}
+/** @param {unknown} change by path, what is written of it, or nothing; the others stay as they are */
+export function writeNotes(change) {
+  if (!change || typeof change !== 'object' || Array.isArray(change) || Object.entries(change).some(([path, note]) => !validPath(path) || typeof note !== 'string')) throw refused('Folders and what is written of them, please.');
+  const notes = readNotes();
+  for (const [path, note] of Object.entries(change)) { const said = note.trim().slice(0, NOTE); if (said) notes[path] = said; else delete notes[path]; }
+  keep({ notes });
+  return notes;
+}
+
+/** One that can be kept, or null. @param {unknown} raw @returns {Site | null} */
+function siteOf(raw) {
+  const { url, name, icon } = /** @type {Record<string, unknown>} */ (raw && typeof raw === 'object' ? raw : {});
+  if (typeof url !== 'string' || url.length > 2000 || typeof name !== 'string') return null;
+  try {
+    const at = new URL(url);
+    if (at.protocol !== 'https:' && at.protocol !== 'http:') return null;
+    at.username = '';
+    at.password = '';
+    return { url: at.href, name: name.trim().slice(0, 80) || at.hostname, ...(typeof icon === 'string' && icon.length < 200_000 && /^data:image\/(?:png|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon|svg\+xml)[;,]/.test(icon) ? { icon } : {}) };
+  } catch { return null; }
+}
+/** The person's websites, in their order; null: never changed, so those that are offered. @returns {Site[] | null} */
+export function readSites() {
+  const raw = readFile()?.sites;
+  if (!Array.isArray(raw)) return null;
+  /** @type {Map<string, Site>} */
+  const all = new Map();
+  for (const one of raw) { const site = siteOf(one); if (site && !all.has(site.url)) all.set(site.url, site); }
+  return [...all.values()];
+}
+/** @param {unknown} list all of them */
+export function writeSites(list) {
+  if (!Array.isArray(list) || list.length > 300 || list.some((one) => !siteOf(one))) throw refused('A list of websites, please.');
+  keep({ sites: /** @type {Site[]} */ (list.map(siteOf)) });
+  return readSites();
+}
+
+/** A library folder renamed or moved: the shelf follows it, and so do the colours and notes, its own and those of the folders in it, and what fills itself from it. */
 export function shelfMoved(/** @type {string} */ from, /** @type {string} */ to) {
   const now = (/** @type {string} */ path) => (beneath(path, from) ? to + path.slice(from.length) : path);
   const shelf = readShelf();
   if (shelf?.some((path) => beneath(path, from))) writeShelf(shelf.map(now));
   const colors = readColors();
   if (Object.keys(colors).some((path) => beneath(path, from))) keep({ colors: Object.fromEntries(Object.entries(colors).map(([path, color]) => [now(path), color])) });
+  const notes = readNotes();
+  if (Object.keys(notes).some((path) => beneath(path, from))) keep({ notes: Object.fromEntries(Object.entries(notes).map(([path, note]) => [now(path), note])) });
   const smart = readSmart();
   if (smart.some(({ within }) => within && beneath(within, from))) keep({ smart: smart.map((one) => (one.within ? { ...one, within: now(one.within) } : one)) });
 }
@@ -140,12 +190,14 @@ export function shelfBack(from, to, after) {
   writeShelf([...shelf.slice(0, at), to, ...shelf.slice(at)]);
 }
 
-/** A library folder taken away: off the shelf, its colour with it. */
+/** A library folder taken away: off the shelf, its colour and its note with it. */
 export function shelfRemoved(/** @type {string} */ path) {
   const shelf = readShelf();
   if (shelf?.some((p) => beneath(p, path))) writeShelf(shelf.filter((p) => !beneath(p, path)));
   const colors = readColors();
   if (Object.keys(colors).some((p) => beneath(p, path))) keep({ colors: Object.fromEntries(Object.entries(colors).filter(([p]) => !beneath(p, path))) });
+  const notes = readNotes();
+  if (Object.keys(notes).some((p) => beneath(p, path))) keep({ notes: Object.fromEntries(Object.entries(notes).filter(([p]) => !beneath(p, path))) });
 }
 
 const isBundle = async (/** @type {string} */ dir) => Boolean(await stat(join(dir, 'saved.json')).catch(() => null));
@@ -162,6 +214,7 @@ export async function ensureShelf(name, moved) {
   if (kept) return kept;
   const root = await libraryRoot();
   const place = cleanName(name ?? '') || FALLBACK;
+  await protectSpaces(root, [place]);
   const dir = join(root, place);
   const there = await lstat(dir).catch(() => null);
   if (!there?.isDirectory() || await isBundle(dir)) {
@@ -185,21 +238,27 @@ export async function ensureShelf(name, moved) {
 }
 
 /**
- * Where a thing is saved when no place was asked for: the first shelf place that is a folder now, else the first
- * folder made at the library's top, else a new one.
+ * Where a thing is saved when no place was asked for: the active file space. In the original
+ * space use the first shelf folder, another top-level folder or a new one, as before.
  * @param {(from: string, to: string) => Promise<void>} [moved]
  */
 export async function defaultPlace(moved) {
   const root = await libraryRoot();
+  const space = await activeFileSpace(root);
+  if (space.dir) {
+    await requireSpace(root, space.dir);
+    return space.top;
+  }
   const shelf = await ensureShelf(undefined, moved);
   for (const path of shelf.filter(validPath)) {
+    if (!space.owns(path)) continue;
     // eslint-disable-next-line no-await-in-loop
     const info = await stat(inside(root, path.slice(LIBRARY.length + 1))).catch(() => null);
     if (info?.isDirectory()) return path;
   }
   for (const entry of await readdir(root, { withFileTypes: true })) {
     // eslint-disable-next-line no-await-in-loop
-    if (!entry.name.startsWith('.') && entry.isDirectory() && !await isBundle(join(root, entry.name))) return libraryPath(entry.name);
+    if (!entry.name.startsWith('.') && space.owns(libraryPath(entry.name)) && entry.isDirectory() && !await isBundle(join(root, entry.name))) return libraryPath(entry.name);
   }
   await mkdir(join(root, FALLBACK), { recursive: true });
   return libraryPath(FALLBACK);

@@ -25,15 +25,16 @@ function raster(bytes, url) {
     !/<svg\b/i.test(bytes.toString('latin1', 0, 4096));
 }
 
-/** @param {typeof fetch} get @param {string} url @param {number} limit */
-async function download(get, url, limit) {
+/** @param {typeof fetch} get @param {string} url @param {number} limit
+ * @param {boolean} [moves] it may be answered from another address: only for bytes the caller knows by their sum */
+export async function download(get, url, limit, moves = false) {
   const response = await get(url, {
-    redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(10_000),
+    redirect: moves ? 'follow' : 'error', credentials: 'omit', signal: AbortSignal.timeout(10_000),
     cache: 'no-store', headers: { 'cache-control': 'no-cache' },
   });
   const body = response.body;
   if (!body) return null;
-  if (response.status !== 200 || response.redirected || (response.url && response.url !== url) ||
+  if (response.status !== 200 || (!moves && (response.redirected || (response.url && response.url !== url))) ||
       response.headers.get('x-openfilm-edge') === 'stale' || Number(response.headers.get('content-length')) > limit) {
     await body.cancel();
     return null;

@@ -56,7 +56,7 @@ test('writePage refuses dot-dot .openfilm bypass and backslash paths; real .open
   const subRev = (await readPage(root, 'timelines/T/film.html')).rev;
   await assert.rejects(writePage(root, 'timelines\\T\\film.html', BROKEN, subRev), (e) => e.status === 422 || e.status === 409 || e.status === 404, 'backslash path refused (422 on Windows, 409 CAS on POSIX) — never written broken');
   assert.equal(readFileSync(join(root, 'timelines/T/film.html'), 'utf8'), GOOD);
-  assert.equal(existsSync(join(root, 'timelines\\T\\film.html')), false, 'no literal-backslash file created');
+  assert.equal(readdirSync(root).some((name) => name.includes('\\')), false, 'no literal-backslash file created');
   await assert.rejects(writePage(root, 'timelines/T/sub/../../film.html', BROKEN, null), (e) => e.status === 422);
   assert.equal(existsSync(join(root, 'timelines/film.html')), false);
 

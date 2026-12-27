@@ -13,12 +13,13 @@ test('the private desktop account reads the exact Services key, account, disconn
   const names = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_API_URL', 'OPENFILM_API_KEY'];
   const previous = Object.fromEntries(names.map((n) => [n, process.env[n]]));
   let revoked = false;
+  let models = {};
   const requests = [];
   const catalog = { default: 'test/model', data: [{ id: 'test/model', name: 'Test model' }] };
   const server = createServer((req, res) => {
     requests.push(req.url);
     res.setHeader('content-type', 'application/json');
-    if (req.url === '/v1/media/models') return res.end(JSON.stringify({ models: {} }));
+    if (req.url === '/v1/media/models') return res.end(JSON.stringify({ models }));
     if (req.url === '/api/desktop/profile') return res.end(JSON.stringify({ user: { name: 'Shared account' } }));
     res.statusCode = revoked ? 401 : 200;
     res.end(JSON.stringify(revoked ? { message: 'Invalid key', error: 'Unauthorized', statusCode: 401 } : catalog));
@@ -30,9 +31,9 @@ test('the private desktop account reads the exact Services key, account, disconn
   try {
     assert.equal((await desktopAccount()).key, null);
     await changeSettings((s) => { s.keys.openfilm = 'ofk-shared'; s.accounts.openfilm = 'shared@example.com'; });
-    const settingsState = async (parts = []) => {
+    const settingsState = async (parts = [], method = 'GET') => {
       let output;
-      await providersRoute({ method: 'GET' }, { writeHead() {}, end(body) { output = JSON.parse(body); } }, parts, { openBrowser: () => {} });
+      await providersRoute({ method }, { writeHead() {}, end(body) { output = JSON.parse(body); } }, parts, { openBrowser: () => {} });
       return output;
     };
     const quickAccount = async () => (await settingsState(['openfilm', 'account'])).account;
@@ -45,6 +46,15 @@ test('the private desktop account reads the exact Services key, account, disconn
     assert.deepEqual(await desktopAccount(), { key: 'ofk-shared', email: 'shared@example.com', baseUrl: `${origin}/v1/agent`, connection: { status: 200, catalog, error: null }, signingIn: false, error: null });
     let shown = (await settingsState()).providers.find((p) => p.id === 'openfilm');
     assert.equal(shown.source, 'file');
+    assert.equal(shown.modelsStatus, 'unavailable', 'a missing catalog is separate from the account');
+    models = { image: [{ id: 'example/picture', name: 'Picture' }] };
+    const recovered = await settingsState(['openfilm', 'refresh'], 'POST');
+    const provider = recovered.providers.find((p) => p.id === 'openfilm');
+    assert.equal(provider.accountId, shown.accountId);
+    assert.equal(provider.modelsStatus, undefined);
+    assert.deepEqual(provider.verbs, ['image']);
+    assert.equal(recovered.defaults.image.via, 'openfilm', 'retry bypasses the cooldown and restores the default');
+    assert.equal(requests.filter((path) => path === '/v1/media/models').length, 2);
     assert.equal((await quickAccount()).profile?.name, 'Shared account');
     const before = requests.filter((path) => path === '/v1/agent/models').length;
     await desktopAccount();

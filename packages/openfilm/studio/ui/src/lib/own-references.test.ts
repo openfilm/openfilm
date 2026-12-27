@@ -28,6 +28,8 @@ test('a file: its link, what the agent is told of it, its pill and its card', ()
   assert.equal(studioRefOf({ ...r, owner: 'local/grade' }), null);
   /* the chat's own pill of a file of the project is that file */
   assert.deepEqual(studioRefOf({ owner: '', kind: 'file', link: 'assets/a.png' }), { kind: 'file', path: 'assets/a.png', fileKind: '' });
+  assert.deepEqual(studioRefOf({ owner: 'library', kind: 'file', link: 'assets/a.png', data: { kind: 'file', path: '../../assets/a.png', fileKind: 'image' } }),
+    { kind: 'file', path: 'assets/a.png', fileKind: 'image' }, 'one pointed at in a timeline, shown in the project itself');
   /* in each of Studio's languages */
   for (const [language, title] of [['zh-CN', '文件'], ['ja', 'ファイル'], ['ko', '파일'], ['es', 'Archivo']]) {
     assert.equal(lookup('references.title.file', language as 'zh-CN'), title);

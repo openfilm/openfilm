@@ -1,5 +1,0 @@
----
-"openfilm": patch
----
-
-The Community is where people show what they made and meet one another, and its first page has only that: films, posts and the people who make them, each with a few words on what you can do there, and the model leaderboard named at its foot. The places at its top and its search follow the same order. Skills, plugins and media are what you work with: their stores are now in the Library, under its name in the sidebar, and are reached from there, from a search in the Community that finds none of its own, and from the tools of Chat's home. Publishing is where it was, for all of them, and a maker's page still shows everything they made. The banner turns between the films put forward, with Remix the film as its first button. Its left side takes the colour of the cover beside it, so the words and the picture read as one poster; it had been a blurred copy of the cover over dark blue, which came out grey. Point anywhere at the banner and it waits. A film's card offers Remix as you point at it, on the first page and on Films. Plugins shows editors you can add and a few apps you may already use, not the editors every project has.

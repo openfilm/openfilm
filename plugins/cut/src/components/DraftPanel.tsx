@@ -11,7 +11,6 @@ import { customFilmFrame, filmFrameOf, filmFrameRatio, formatTimecode, FRAME_RAT
 import { canvasPicked, CANVAS_SIDE, canvasSide, originalShape, shaped } from '../lib/canvas-fit';
 import { CANVAS_RATIOS, canvasRatioLabel } from './FramePicker';
 import { NumField } from './inspector-fields';
-import { AddedTabs, InspectorWorkspace } from './InspectorWorkspace';
 import skin from './InspectorWorkspace.module.css';
 import styles from './DraftPanel.module.css';
 
@@ -111,7 +110,6 @@ export function DraftPanel({
     { choices: [{ value: 'custom', label: say(freeSpeed ? 'custom' : 'customAsk') }] },
   ] : [];
 
-  const additions = React.useContext(AddedTabs);
   const details = (
       <div className={styles.body}>
         <dl className={styles.list} data-section="film-stage">
@@ -185,9 +183,6 @@ export function DraftPanel({
         </dl>
       </div>
   );
-  if (additions.some(tab => tab.scope === 'film')) {
-    return <InspectorWorkspace kind="film">{details}</InspectorWorkspace>;
-  }
   return (
     <div className={`${skin.skin} ${skin.workspace}`} data-inspector-workspace data-draft-panel="">
       <div className={styles.bar}><h3>{say('title')}</h3></div>

@@ -1,25 +1,32 @@
 import React from 'react';
 import { Video } from 'lucide-react';
 import { posterRetryDelay, posterTry } from '@/lib/projects-page';
+import { BrandLogo } from './BrandLogo';
 
-/** A project's chosen cover, with a stable gradient when there is none; `plain`, with the mark of a film instead. */
-export function ProjectPoster({ project, plain }: { project: { id: string; poster?: string }; plain?: boolean }) {
+/** The Chat sidebar and Projects page share the solid mark. Other browsers use per-project gradients. */
+export function ProjectPoster({ project, plain, paused }: { project: { id: string; poster?: string }; plain?: boolean; paused?: boolean }) {
   const [attempt, setAttempt] = React.useState<{ url: string; n: number; failed: boolean } | null>(null);
   const [loadedUrl, setLoadedUrl] = React.useState<string | null>(null);
   const tried = attempt && attempt.url === project.poster ? attempt : { url: project.poster ?? '', n: 0, failed: false };
   const again = tried.failed ? posterRetryDelay(tried.n) : null;
   React.useEffect(() => {
-    if (again == null) return undefined;
+    if (paused || again == null) return undefined;
     const timer = setTimeout(() => setAttempt({ url: tried.url, n: tried.n + 1, failed: false }), again);
     return () => clearTimeout(timer);
-  }, [again, tried.url, tried.n]);
+  }, [paused, again, tried.url, tried.n]);
 
-  const mark = (
+  const mark = plain ? (
+    <span aria-hidden data-project-placeholder="" className="absolute inset-0 grid place-items-center bg-[var(--bg-titlebar)] text-[var(--text-faint)]">
+      <BrandLogo size={14} />
+    </span>
+  ) : (
     <span aria-hidden className="absolute inset-0 flex items-center justify-center text-[var(--text-faint)]">
       <Video size={22} strokeWidth={1.5} />
     </span>
   );
-  const face = plain ? mark : <span className="absolute inset-0 opacity-80" style={{ background: gradientForId(project.id) }} />;
+  const face = plain ? mark : (
+    <span aria-hidden className="absolute inset-0 opacity-80" style={{ background: gradientForId(project.id) }} />
+  );
   if (!project.poster || (tried.failed && again == null)) return face;
 
   const src = posterTry(project.poster, tried.n);

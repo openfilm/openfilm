@@ -328,6 +328,31 @@ function bestFirst(icons) {
 }
 
 /**
+ * What a site calls itself, as its page's head says: its name where it gives one, else its title's first words, before
+ * what it says of itself. Null: it says neither.
+ * @param {string} html
+ */
+export function siteNameIn(html) {
+  const text = String(html ?? '');
+  const end = text.search(/<\/head\s*>/i);
+  const head = end >= 0 ? text.slice(0, end) : text.slice(0, 256 * 1024);
+  const plain = (/** @type {string} */ said) => said.replace(/&(amp|lt|gt|quot|#39|nbsp);/gi, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' })[String(name).toLowerCase()] ?? ' ').replace(/\s+/g, ' ').trim().slice(0, 40).trim();
+  /** @type {Record<string, string>} */
+  const said = {};
+  for (const [, body] of head.matchAll(/<meta\b([^>]*)>/gi)) {
+    const of = /\b(?:property|name)\s*=\s*["']?([\w:-]+)/i.exec(body)?.[1]?.toLowerCase();
+    const content = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(body);
+    if (of && content) said[of] ??= content[1] ?? content[2] ?? '';
+  }
+  const title = /<title\b[^>]*>([^<]*)<\/title>/i.exec(head)?.[1] ?? '';
+  for (const one of [said['og:site_name'], said['application-name'], said['apple-mobile-web-app-title'], title.split(/\s+[-–—·:•]\s+|\s*[|｜_：,，–—]\s*/).find((part) => part.trim())]) {
+    const name = plain(one ?? '');
+    if (name) return name;
+  }
+  return null;
+}
+
+/**
  * The icons a page names in its head, best first (bestFirst), for its bookmark's tile: its `<link rel="icon">`s and touch
  * icons (apple-touch-icon: 180 px when it says no size), and, on a site's home page, the picture it names as its image
  * (`itemprop="image"`: Google's names its logo so), to be taken only if it is square. Each { url, size, square? },

@@ -99,7 +99,8 @@ export function parseTarget(args) {
  * Serve the film's folder, open it in Chromium, wait for window.film and `ready`. `playable`: its picture is wanted,
  * so footage this browser does not decode (ProRes; HEVC without a chip for it) is served as a copy it plays, made
  * before the film opens (seekable.mjs): the film's video clips (`true`), or these files. `browser`: one to open it in
- * (a render's, from a BrowserPool), which close() leaves open: only the film's tab is closed.
+ * (a render's, from a BrowserPool), which close() leaves open: only the film's tab is closed. `skipMissing`: a clip or a
+ * caption track whose file is not there is left out, its time kept, as an editor's preview does it.
  */
 export async function open(target, opts = {}) {
   const dir = resolve(target);
@@ -184,7 +185,7 @@ export async function open(target, opts = {}) {
   /** @type {FilmPage} */
   let film;
   const end = async () => { if (lent) await film?.close().catch(() => {}); else await browser.close(); await site.close(); };
-  try { film = await FilmPage.open(browser, site.url, loc.entry, { ...opts, pageObserver }); }
+  try { film = await FilmPage.open(browser, site.url, opts.skipMissing ? `${loc.entry}?film-missing=skip` : loc.entry, { ...opts, pageObserver }); }
   catch (e) { await end(); throw e; }
   return { ...loc, site, browser, film, frozenTimeline, close: end };
 }

@@ -14,6 +14,7 @@ import { isPrivateVoice, privateVoiceAccess, privateVoiceService } from '@/lib/p
 import type { Reference } from '@/lib/references';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { kindOf } from '../library-page/items';
+import { videoAt } from '../library-page/follow';
 import { isKeptLook } from '../library-page/kept-look';
 import { keepStock } from '../library-page/stock-take';
 import { stretchOf } from '../library-page/stretch';
@@ -51,20 +52,17 @@ async function* saidBy(side: Side, what: readonly Thing[] | Brand | Reference, v
     else if (thing.kind === 'role') yield roleReference(thing.role, t(`libraryPage.role_${thing.role.kind}`));
     else if (thing.kind === 'voice' || thing.kind === 'own-voice') yield referenceOf(voiceRef(thing.voice, serviceOf(thing.voice, voices), accessOf(thing.voice, voices)));
     else {
-      const reference = thing.kind === 'file' || thing.kind === 'liked' || thing.kind === 'stock' ? await ofFile(side, thing) : null;
+      const reference = thing.kind === 'file' || thing.kind === 'stock' ? await ofFile(side, thing) : null;
       if (reference) yield reference;
     }
   }
 }
 
-async function ofFile(side: Side, thing: Extract<Thing, { kind: 'file' | 'liked' | 'stock' }>): Promise<Reference | null | undefined> {
+async function ofFile(side: Side, thing: Extract<Thing, { kind: 'file' | 'stock' }>): Promise<Reference | null | undefined> {
   if (thing.kind === 'file') {
     const part = stretchOf(thing.file.path);
-    return side.refOf?.(thing.file, part ? { part: { start: part.from, end: part.to } } : {});
-  }
-  if (thing.kind === 'liked') {
-    const why = thing.file.note?.replace(/\s+/g, ' ').trim();
-    return side.refOf?.(thing.file, { note: `the person saved it only to look at and learn from: its pictures and its sound never go into the film${why ? `. What they like about it: ${JSON.stringify(why.slice(0, 400))}` : ''}` });
+    const video = videoAt(thing.file);
+    return side.refOf?.(thing.file, { ...(part ? { part: { start: part.from, end: part.to } } : {}), ...(video ? { note: `only the cover of a video on the web, which is at ${video}` } : {}) });
   }
   const path = await keepStock(thing.stock).catch(() => '');
   const { stock } = thing;

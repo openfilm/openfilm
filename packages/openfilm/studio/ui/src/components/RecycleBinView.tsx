@@ -9,7 +9,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { ProjectPoster } from './ProjectPoster';
 import shared from './ProjectsView.module.css';
-import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, SidePageViewSwitch, useInSidePage, useWheelZoom, ZOOM_KEY, type TileSize } from './SidePage';
+import { nextView, SidePageBar, SidePageMenuButton, SidePageSearch, SidePageToolbar, SidePageViewSwitch, useInSidePage, useWheelZoom, ZOOM_KEY, type TileSize } from './SidePage';
 import bin from './RecycleBin.module.css';
 
 interface Recycled { id: string; projectId: string; name: string; from: string; at: string; size: number; coverVersion?: string }
@@ -38,6 +38,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
   const [tileSize, setTileSize] = React.useState<TileSize>('medium');
   const [marquee, setMarquee] = React.useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const area = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => { if (inPage) area.current?.focus({ preventScroll: true }); }, [inPage]);
   /* ⌘ and the scroll, or a pinch: four steps, the list the smallest */
   useWheelZoom(area, (bigger) => {
     const next = nextView(layout === 'list' ? 'list' : tileSize, bigger);
@@ -232,7 +233,7 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
       area.addEventListener('pointercancel', up);
     };
     return (
-      <div className={shared.browser} data-recycle-bin=""
+      <div className={`${shared.browser} ${shared.binPage}`} data-recycle-bin=""
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || e.defaultPrevented || (e.target as HTMLElement).closest('input')) return;
           e.preventDefault(); e.stopPropagation();
@@ -244,10 +245,9 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
             <ChevronRight size={12} aria-hidden /><span aria-current="page">{t('recycleBin.title')}</span>
           </nav>
         </SidePageBar>
-        <SidePageHead title={<span>{t('recycleBin.title')}</span>} note={t('recycleBin.hint')}
-          actions={<button type="button" className="side-page-quiet" disabled={!items?.length || busy} onClick={() => setAsking({ ids: null })}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.empty')}</button>} />
         <SidePageToolbar>
           <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchKind').replace('{name}', t('recycleBin.title'))} />
+          <span className="side-page-fill" />
           {picked.length ? (
             <span className={bin.picking} role="toolbar" aria-label={t('library.selectedCount').replace('{n}', String(picked.length))}>
               <button type="button" className={bin.unpick} aria-label={t('recycleBin.unselect')} title={t('recycleBin.unselect')} onClick={() => setPicked([])}><X size={14} strokeWidth={2} aria-hidden /></button>
@@ -256,14 +256,14 @@ export function RecycleBinView({ onBack, onClose, onRestored }: { onBack?: () =>
               <button type="button" className={bin.danger} disabled={busy} onClick={() => setAsking({ ids: picked })}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.deleteForGood')}</button>
             </span>
           ) : null}
-          <span className="side-page-fill" />
           <SidePageMenuButton icon={<ArrowUpDown size={15} strokeWidth={1.8} aria-hidden />} label={ORDERS.find((o) => o.id === order)?.label ?? ''}
             items={ORDERS.map((o) => ({ id: o.id, label: o.label, checked: o.id === order, onSelect: () => setOrder(o.id) }))} />
           <SidePageViewSwitch list={layout === 'list'} onGrid={() => setLayout('grid')} onList={() => setLayout('list')}
             gridLabel={`${t(`resourceCenter.view_${tileSize}`)} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`} listLabel={t('resourceCenter.view_list')} />
+          <button type="button" className="side-page-quiet" disabled={!items?.length || busy} title={t('recycleBin.hint')} onClick={() => setAsking({ ids: null })}><Trash2 size={15} strokeWidth={1.8} aria-hidden />{t('recycleBin.empty')}</button>
         </SidePageToolbar>
         {notes}
-        <div ref={area} className={bin.list} role="grid" aria-label={t('recycleBin.title')} aria-multiselectable="true" data-layout={layout}
+        <div ref={area} tabIndex={-1} className={bin.list} role="grid" aria-label={t('recycleBin.title')} aria-multiselectable="true" data-layout={layout}
           style={{ '--bin-tile': `${{ small: 140, medium: 184, large: 248 }[tileSize]}px` } as React.CSSProperties}
           onPointerDown={boxDown}
           onContextMenu={(e) => {

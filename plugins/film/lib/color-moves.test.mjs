@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -123,7 +123,7 @@ test('a color that moves is at every moment the color its numbers say then', nee
         let want;
         if (src === 'video.mp4') {
           /* each of its own pixels through the grade itself */
-          const run = compile(files.flatMap((f) => { const [n, text] = typeof f === 'string' ? [f, execFileSync('cat', [transform(/** @type {string} */ (f.split('/').pop()))], { encoding: 'utf8' })] : [f.name, f.text]; return parseColorTransform(text, n); }));
+          const run = compile(files.flatMap((f) => { const [n, text] = typeof f === 'string' ? [f, readFileSync(transform(/** @type {string} */ (f.split('/').pop())), 'utf8')] : [f.name, f.text]; return parseColorTransform(text, n); }));
           const out = [0, 0, 0], raw = plain[src];
           want = raw.slice();
           for (let k = 0; k < raw.length; k += 4) { run(raw[k] / 255, raw[k + 1] / 255, raw[k + 2] / 255, out); for (let c = 0; c < 3; c++) want[k + c] = Math.round(255 * Math.min(1, Math.max(0, out[c]))); }
@@ -159,7 +159,7 @@ test('an export has the color of every frame\'s moment, a camera\'s footage deve
   await render([dir], { out, fps: 25, workers: 1, onProgress() {} });
   const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });
   assert.equal(raw.length, 25 * W * H * 3);
-  const ctf = (/** @type {string} */ name) => parseColorTransform(execFileSync('cat', [transform(name)], { encoding: 'utf8' }), name);
+  const ctf = (/** @type {string} */ name) => parseColorTransform(readFileSync(transform(name), 'utf8'), name);
   for (const f of [0, 7, 13, 24]) {
     const run = compile([...ctf('in-sony-slog3.ctf'), ...parseColorTransform(withColor(layer, { exposure: [-1 + 2 * (f / 25) / 0.96] }), 'shot-a.ctf'), ...ctf('out-rec709.ctf')]);
     for (const [i, [r, g, b]] of patches.entries()) {

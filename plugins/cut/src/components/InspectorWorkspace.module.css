@@ -38,14 +38,13 @@
 }
 .workspace { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 
-/* the tabs, spread over the width: the one shown is bright, on a line of its own color */
+/* the tabs, spread over the width: the name of the one shown is lit, as in the bar of the assets (film-library) */
 .tabs { display: flex; flex: none; justify-content: space-between; gap: 6px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--in-line); overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs button { position: relative; flex: none; height: 44px; padding: 0 2px; border-radius: 4px; color: var(--in-muted); font-size: 13px; white-space: nowrap; outline: none; transition: color .12s; }
 .tabs button:hover { color: var(--text); }
 .tabs button:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.tabs .selectedTab, .tabs .selectedTab:hover { color: var(--text); font-weight: 600; }
-.tabs .selectedTab::after { content: ''; position: absolute; left: 2px; right: 2px; bottom: 0; height: 2px; border-radius: 1px; background: var(--text); }
+.tabs .selectedTab, .tabs .selectedTab:hover { color: var(--accent); font-weight: 600; }
 /* a few of them stay together at the left */
 .few { justify-content: flex-start; gap: 26px; }
 

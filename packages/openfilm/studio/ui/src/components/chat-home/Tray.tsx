@@ -18,7 +18,7 @@ import { ContextMenu } from '../ContextMenu';
 import { HeldThumb } from './HeldFiles';
 import type { Hearing } from './hearing';
 import { Stand, ThingCover, hasCover, usePlaying } from './ThingCover';
-import { ThingIcon, triesOf, type Thing } from './things';
+import { hasMore, ThingIcon, triesOf, type Thing } from './things';
 import { lackingOf } from './use-thing';
 import { WatchedFace, WatchedLines, useWatching } from './Watched';
 import styles from './Tray.module.css';
@@ -93,18 +93,18 @@ function Front({ thing, picked, files, words, asked, connector, hearing, onPick,
   const givenTo = (ask: FileBlank) => (scene ? files.filter((file) => placed(asksOf(scene), {}, [file])[ask]) : []);
   const [lacking] = lackingOf([thing], files, words);
   const linked = scene?.needs === 'video' && !lacking && !givenTo('video').length;
-  /* the video a link leads to is watched as soon as it is there, and stands in the place of ours */
-  const it = useWatching(linked ? linkIn(words) : '');
+  /* the video to follow is watched as soon as there is one, by its link or held, and stands in the place of ours */
+  const it = useWatching(linked ? linkIn(words) : scene?.needs === 'video' ? givenTo('video')[0]?.path ?? '' : '');
   const material = asks.filter((ask, i) => (i === 0 && !linked) || givenTo(ask).length > 0);
   const picks = scene ? picksOf(scene) : [], heard = hearing.can(thing), sounds = hearing.now?.id === thing.id;
   const more = material.length + picks.length > 0 || Boolean(connector) || heard;
   const tries = triesOf(thing, language, t).slice(0, more ? 2 : 3);
+  const face = it ? <WatchedFace it={it} /> : hasCover(thing) ? <ThingCover thing={thing} playing={playing} /> : <Stand thing={thing} size={54} />;
   return (
     <div className={styles.front} {...on}>
-      <button type="button" className={styles.face} aria-label={t('homePage.viewOne').replace('{name}', thing.name)} onClick={onView} data-tray-face="">
-        {it ? <WatchedFace it={it} /> : hasCover(thing) ? <ThingCover thing={thing} playing={playing} /> : <Stand thing={thing} size={54} />}
-        <i aria-hidden><ArrowUpRight size={14} strokeWidth={2.2} /></i>
-      </button>
+      {hasMore(thing) ? (
+        <button type="button" className={styles.face} aria-label={t('homePage.viewOne').replace('{name}', thing.name)} onClick={onView} data-tray-face="">{face}<i aria-hidden><ArrowUpRight size={14} strokeWidth={2.2} /></i></button>
+      ) : <span className={styles.face} data-tray-face="">{face}</span>}
       <div className={styles.told}>
         {it ? <WatchedLines it={it} /> : <p title={thing.said ?? thing.gist}>{thing.gist}</p>}
         {tries.length && !it ? <ul>{tries.map((line) => <li key={line}><button type="button" title={line} onClick={() => onSay(line)} data-try=""><CornerDownRight size={14} strokeWidth={1.8} aria-hidden /><span>{line}</span></button></li>)}</ul> : null}
@@ -173,7 +173,7 @@ export function Tray({ things, front, onFront, picked, onPick, connector, onConn
               );
             })}
           </div>
-          <button type="button" className={styles.all} onClick={() => onView(at)} data-tray-view="">{t('homePage.details')}<ChevronRight size={14} strokeWidth={2} aria-hidden /></button>
+          {hasMore(at) ? <button type="button" className={styles.all} onClick={() => onView(at)} data-tray-view="">{t('homePage.details')}<ChevronRight size={14} strokeWidth={2} aria-hidden /></button> : null}
         </div>
         <Front key={at.id} {...told} thing={at} picked={picked[at.id] ?? {}} connector={connector(at)} onPick={(id, choice) => onPick(at.id, id, choice)} onConnect={() => onConnect(at)} onSay={(words) => onSay(words, at)} onView={() => onView(at)} />
       </div>

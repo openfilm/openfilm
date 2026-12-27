@@ -60,7 +60,7 @@
 .ways > button > span:last-child { display: block; overflow: hidden; margin-top: 6px; font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .ways > button:hover { color: var(--text); }
 .ways > button[aria-checked='true'] { color: var(--text); }
-.ways > button[aria-checked='true'] > span:first-child { box-shadow: 0 0 0 2px var(--bg-overlay), 0 0 0 4px var(--accent); }
+.ways > button[aria-checked='true'] > span:first-child { box-shadow: 0 0 0 2px var(--bg-overlay), 0 0 0 4px var(--text); }
 .ways > button:focus-visible > span:first-child { box-shadow: var(--ring-key); }
 .ways > button > span.own:first-child { display: grid; place-items: center; background: var(--bg-field); color: var(--text-muted); }
 .line > label { display: block; }

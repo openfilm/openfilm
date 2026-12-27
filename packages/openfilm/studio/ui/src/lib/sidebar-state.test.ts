@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dockedSidebarWidth, inOrder, moveInList, parseOpen, parseOrder, parseWidth, recentSession, sidebarProjects, SIDEBAR_WIDTH } from './sidebar-state.ts';
+import { dockedSidebarWidth, inOrder, moveInList, parseChats, parseOpen, parseOrder, parseWidth, recentSession, sidebarProjects, SIDEBAR_WIDTH, withChats } from './sidebar-state.ts';
 
 test('opening a project leaves both the default and the dragged order intact', () => {
   const projects = [
@@ -19,7 +19,7 @@ test('opening a project leaves both the default and the dragged order intact', (
   assert.deepEqual(ids(sidebarProjects([{ id: 'b', openedAt: 300 }, { id: 'a', openedAt: 100 }])), ['a', 'b']);
 });
 
-test('a project resumes its last conversation or the draft in its open tab', () => {
+test('a project resumes its last conversation, or the new one being written in, which no list has', () => {
   const sessions = [
     { id: 'pinned', title: 'One', pinned: true, updatedAt: '2026-02-01' },
     { id: 'edited', title: 'Two', updatedAt: '2026-02-02' },
@@ -27,7 +27,9 @@ test('a project resumes its last conversation or the draft in its open tab', () 
   ];
   assert.equal(recentSession({ current: 'pinned', sessions }, false), 'pinned');
   assert.equal(recentSession({ current: 'draft', sessions }, true), 'draft');
+  assert.equal(recentSession({ current: 'draft', sessions, writing: true }, false), 'draft', 'its tab closed, what was being written is gone back to');
   assert.equal(recentSession({ current: 'gone', sessions }, false), 'edited');
+  assert.equal(recentSession({ current: 'archived', sessions, writing: true }, false), 'edited');
   assert.equal(recentSession({ current: 'archived', sessions }, false), 'edited');
   assert.equal(recentSession({ current: null, sessions }, false), 'edited');
   assert.equal(recentSession({ current: null, sessions: [] }, false), null);
@@ -80,4 +82,16 @@ test('the order is read back from storage, anything else as none', () => {
   assert.deepEqual(parseOrder('[1,2]'), {});
   assert.deepEqual(parseOrder('not json'), {});
   assert.deepEqual(parseOrder(null), {});
+});
+
+test('the conversations last read are kept, each project\'s replaced by what was read since', () => {
+  const list = (current: string | null, ...ids: string[]) => ({ current, sessions: ids.map(id => ({ id, title: id })) });
+  const kept = withChats(withChats({}, { a: list('x', 'x'), b: list(null) }), { a: list('y', 'y', 'x'), b: null });
+  assert.deepEqual(kept, { a: list('y', 'y', 'x'), b: list(null) });
+  assert.deepEqual(parseChats(JSON.stringify(kept)), kept);
+  assert.deepEqual(parseChats('{"a":{"current":1,"sessions":[]},"b":{"sessions":[{"id":"x"}]},"c":null}'), { a: list(null) });
+  assert.deepEqual(parseChats('[1]'), {});
+  assert.deepEqual(parseChats('not json'), {});
+  const many = Object.fromEntries(Array.from({ length: 230 }, (_, at) => [`p${at}`, list(null)]));
+  assert.deepEqual(Object.keys(withChats(many, { p3: list('x', 'x') })).slice(-2), ['p229', 'p3'], 'those read longest ago go first');
 });

@@ -4,7 +4,7 @@
  */
 export type InspectorTab = 'text' | 'wordart' | 'picture' | 'sound' | 'speed' | 'motion' | 'color' | 'more' | 'transition';
 export type InspectorPage = 'basic' | 'cutout' | 'mask' | 'beauty' | 'color' | 'voice' | 'scene' | 'filter' | 'hsl' | 'curves' | 'wheels';
-export type InspectorKind = 'video' | 'image' | 'audio' | 'page' | 'text' | 'caption' | 'layer' | 'multiple' | 'transition' | 'film';
+export type InspectorKind = 'video' | 'image' | 'audio' | 'page' | 'text' | 'caption' | 'layer' | 'multiple' | 'transition';
 export interface InspectorPlace { tab: InspectorTab; page?: InspectorPage }
 
 const CLIP_TABS: readonly InspectorTab[] = ['picture', 'sound', 'speed', 'motion', 'color', 'more', 'transition'];
@@ -41,6 +41,7 @@ const PLACES: Readonly<Record<string, InspectorPlace>> = {
   'beauty-adjust': { tab: 'picture', page: 'beauty' },
   'beauty-all': { tab: 'picture', page: 'beauty' },
   sound: { tab: 'sound', page: 'basic' },
+  duck: { tab: 'sound', page: 'basic' },
   loudness: { tab: 'sound', page: 'basic' },
   speech: { tab: 'sound', page: 'basic' },
   equalizer: { tab: 'sound', page: 'basic' },

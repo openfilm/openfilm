@@ -26,7 +26,7 @@ export interface Side {
   /** what a file is said to the AI by, once it is in the project (null: it could not be, which was said); `note`: more of it, for the AI */
   refOf: ((file: WorkspaceResource, more?: { part?: { start: number; end: number }; note?: string }) => Promise<Reference | null>) | null;
   /** the project's own files, and those of the person's other projects */
-  files: { of: string; choose: (of: string) => void };
+  files: { of: string; choose: (of: string) => void; /** the editor shown has a viewer of its own for them */ viewed: boolean };
   /** in the film's editor: words spoken in a voice, a voice recorded, captions, a thing made by a model */
   speak?: SpeakVoice | undefined;
   recorder?: Recorder | undefined;

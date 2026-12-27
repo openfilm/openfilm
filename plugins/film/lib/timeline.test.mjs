@@ -3319,6 +3319,49 @@ Short
   }
 });
 
+test('a caption in a region is never cut off at its top, however large its type or the box around it', { timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-caption-region-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'bg.html'), '<!doctype html><body><script>window.film={duration:4,frame(){}}</script></body>');
+  writeFileSync(join(dir, 'text.vtt'), `WEBVTT
+
+REGION
+id:main
+width:90%
+lines:1
+regionanchor:50%,100%
+viewportanchor:50%,94%
+
+STYLE
+::cue { font: 4cqh/1.25 sans-serif; background: #ff0; }
+::cue(#boxed) { font-size: 6cqh; padding: 0.3em 0.5em; }
+
+plain
+00:00:00.000 --> 00:00:01.000 region:main
+Plain
+
+boxed
+00:00:01.000 --> 00:00:02.000 region:main
+Boxed
+`);
+  const timeline = filmHtml({ stage: { w: 1280, h: 720 }, tracks: [
+    { clips: [], captions: { src: 'text.vtt' } }, { clips: [{ id: 'bg', src: 'bg.html' }] },
+  ] });
+  const { film, close } = await open(dir, { timeline });
+  t.after(() => close());
+  const at = async (/** @type {number} */ time) => {
+    await film.seek(time);
+    return film.page.locator('.cue-text').evaluate((el) => {
+      const region = el.closest('.cue-region'), box = el.getBoundingClientRect(), all = region.getBoundingClientRect();
+      return { over: all.top - box.top, below: box.bottom - all.bottom, held: getComputedStyle(region).overflow };
+    });
+  };
+  const plain = await at(0.5), boxed = await at(1.5);
+  assert.ok(plain.over < 1 && plain.held === 'hidden', JSON.stringify(plain));
+  assert.ok(boxed.over > 2 && boxed.held === 'visible', `shown whole: ${JSON.stringify(boxed)}`);
+  assert.ok(Math.abs(boxed.below - plain.below) < 1, 'its foot stays where the region has it');
+});
+
 test('a clip that is not on draws none of its filter (Chromium paints a hidden element\'s filter, a mask\'s stroke with it)', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-hidden-filter-'));
   writeFileSync(join(dir, 'bg.html'), '<!doctype html><body style="margin:0;background:#000"><script>window.film={duration:3,width:320,height:180,frame(){}}</script></body>');

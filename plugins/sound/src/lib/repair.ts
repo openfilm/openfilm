@@ -5,6 +5,7 @@ export const profiles = {
   indoor: { denoise: 84, wind: 0, room: 60, declip: 50 },
   outdoor: { denoise: 90, wind: 78, room: 0, declip: 50 },
 };
+export type Scene = keyof typeof profiles;
 export type RepairSettings = typeof profiles.natural;
 export type Channel = 'originalSound' | 'cleanedSound' | 'residual';
 export const channels: Channel[] = ['originalSound', 'cleanedSound', 'residual'];
@@ -35,31 +36,10 @@ const pcm = (s: string) => {
   return new Float32Array(out.buffer);
 };
 
-/** Three phase-aligned recordings. Only the base recording and the neural output
- * participate in the strength control. The third monitor plays their difference from the input. */
+/** Three phase-aligned recordings: as it was, cleaned by all but the network, and by it. How strong the network's is, is
+ * mixed from the last two; what was taken out is their difference from the first. */
 export function unpack(p: Preview) {
   const raw = pcm(p.raw), base = p.base ? pcm(p.base) : raw, wet = pcm(p.wet);
-  const bars = 140;
-  const peaks = Array.from({ length: bars }, () => [0, 0, 0, 0, 0, 0]);
-  // Per-bar energies and cross products make the RMS display accurate for every blend without
-  // rescanning 480k samples every time a slider moves.
-  for (let i = 0; i < raw.length; i++) {
-    const row = peaks[Math.floor(i / raw.length * bars)];
-    const a = raw[i], b = base[i], d = wet[i] - b;
-    row[0] += a * a;
-    row[1] += b * b;
-    row[2] += d * d;
-    row[3] += 2 * b * d;
-    row[4] += (a - b) ** 2;
-    row[5] += 2 * (b - a) * d;
-  }
-  return { raw, base, wet, peaks, channels: p.channels, duration: raw.length / rate / p.channels, revision: p.revision };
+  return { raw, base, wet, channels: p.channels, duration: raw.length / rate / p.channels, revision: p.revision };
 }
 export type Sample = ReturnType<typeof unpack>;
-
-export function levels(sample: Sample, denoise: number) {
-  const w = denoise / 100;
-  const height = (a: number) => Math.tanh(Math.pow(Math.max(0, a) * sample.peaks.length / sample.raw.length, .29) * 2.3);
-  return sample.peaks.map(([a, b, d, bd, diff, cross]) =>
-    [height(a), height(b + w * bd + w * w * d), height(diff + w * cross + w * w * d)]);
-}

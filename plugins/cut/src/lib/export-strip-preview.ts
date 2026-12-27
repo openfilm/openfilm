@@ -1,5 +1,4 @@
-import { localMsOf, partEndMs, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
-import { stripCell, type ThumbStrip } from './thumb-strips.ts';
+import { localMsOf, partEndMs, stripCell, type ThumbStrip, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
 
 type Block = Pick<TimelineBlock, 'src' | 'kind' | 'off' | 'disabled' | 'noLength' | 'generation'
   | 'startMs' | 'endMs' | 'inMs' | 'speed' | 'curve' | 'reverse' | 'sourceDurMs'>;

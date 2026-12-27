@@ -37,7 +37,7 @@ const WAITING_HINTS: Partial<Record<HostAgentId, string>> = {
 import { ProviderMark } from './ProviderMark';
 import { agentMark } from '@/lib/provider-marks';
 import { SettingsSelect } from './SettingsSelect';
-import { SettingsButton, SettingsField, SettingsGroup, SettingsInset, SettingsItem, SettingsLinkButton, SettingsPage, SettingsStatus, SettingsSwitch, settingsError } from './ui';
+import { SettingsButton, SettingsField, SettingsGroup, SettingsInset, SettingsItem, SettingsLinkButton, SettingsPage, SettingsStatus, SettingsSwitch, settingsError, underMark } from './ui';
 import { AgentConnectionHelp } from './AgentConnectionHelp';
 import { OpenFilmAgentDialog } from './OpenFilmAgentDialog';
 
@@ -68,7 +68,7 @@ const OWN: readonly HostAgentId[] = ['codex', 'claude', 'copilot', 'cursor', 'op
   'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes', 'doubao'];
 const MORE_ORDER: Partial<Record<HostAgentId, number>> = { antigravity: 0, deepseek: 1 };
 /** whose maker's mark is its company's */
-export function AgentMark({ id, size = 17 }: { id: HostAgentId; size?: number }) {
+export function AgentMark({ id, size = 20 }: { id: HostAgentId; size?: number }) {
   return id === 'byok' ? <KeyRound size={size - 1} /> : <ProviderMark id={agentMark(id)} size={size} />;
 }
 
@@ -116,10 +116,10 @@ function UsageBar({ window: w }: { window: HostAgentUsage['windows'][number] }) 
     return t('settings.agents.usageResets').replace('{time}', when);
   })();
   return (
-    <div className="flex items-center gap-3 text-[13px]">
-      <span className="w-[92px] shrink-0 text-[var(--text-muted)]">{label}</span>
-      <div className="h-1.5 min-w-[80px] flex-1 overflow-hidden rounded-full bg-[var(--bg-field)]" role="progressbar" aria-label={label} aria-valuenow={used} aria-valuemin={0} aria-valuemax={100}>
-        <div className={`h-full rounded-full ${used >= 90 ? 'bg-[var(--err)]' : used >= 70 ? 'bg-[var(--warn)]' : 'bg-[var(--accent)]'}`} style={{ width: `${Math.max(used, 1.5)}%` }} />
+    <div className="flex items-center gap-3 text-[12px]">
+      <span className="w-[76px] shrink-0 text-[var(--text-muted)]">{label}</span>
+      <div className="h-1 min-w-[80px] flex-1 overflow-hidden rounded-full bg-[var(--bg-field)]" role="progressbar" aria-label={label} aria-valuenow={used} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`h-full rounded-full ${used >= 90 ? 'bg-[var(--err)]' : 'bg-[var(--text)]'}`} style={{ width: `${Math.max(used, 1.5)}%` }} />
       </div>
       <span className="w-[84px] shrink-0 whitespace-nowrap text-right tabular-nums text-[var(--text)]">{t('settings.agents.usageUsed').replace('{percent}', String(used))}</span>
       <span className="w-[120px] shrink-0 truncate text-[var(--text-faint)]">{resets ?? ''}</span>
@@ -361,18 +361,18 @@ export function AgentsSection() {
           <>
             {ownKey && !open ? <SettingsButton variant="quiet" onClick={() => setKeyOpen(true)}>{t('settings.agents.change')}</SettingsButton> : null}
             {action(agent, chosen)}
-            {action(agent, chosen) ? <span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden /> : null}
+            {action(agent, chosen) ? <span className="mx-0.5 h-4 w-px bg-[var(--border)]" aria-hidden /> : null}
             <SettingsSwitch checked={agent.shown} label={t('settings.agents.showInChat')} onChange={(v) => void host.setShown(agent.id, v)} />
           </>
         )}
       >
         {agent.status === 'waiting' || open || said || asking || switchHow || agent.chosen || meter || outdated || notice?.id === agent.id || (chosen && agent.status === 'ready' && host.mcp) ? (
-          <div className="flex flex-col gap-1.5 pl-[34px]">
-            {notice?.id === agent.id ? <p role="status" className="text-[13.5px] leading-relaxed text-[var(--text-muted)]">{notice.text}</p> : null}
+          <div className={`flex flex-col gap-1.5 ${underMark}`}>
+            {notice?.id === agent.id ? <p role="status" className="text-[12.5px] leading-relaxed text-[var(--text-muted)]">{notice.text}</p> : null}
             {said ? <p role="alert" className={settingsError}>{said}</p> : null}
             {outdated ? (
               <div className="flex flex-col gap-1.5">
-                <p role="status" className="text-[13.5px] leading-relaxed text-[var(--text-muted)]">
+                <p role="status" className="text-[12.5px] leading-relaxed text-[var(--text-muted)]">
                   {t(outdated.update ? 'settings.agents.outdated' : outdated.app ? 'settings.agents.outdatedApp' : 'settings.agents.outdatedOther')
                     .replace('{name}', agent.name).replace('{version}', outdated.version).replace('{tested}', outdated.tested)}
                 </p>
@@ -388,7 +388,7 @@ export function AgentsSection() {
             ) : null}
             {chosen && agent.status === 'ready' && host.mcp ? <AgentMcp agent={agent} /> : null}
             {agent.chosen ? (
-              <p className="break-all text-[13.5px] leading-relaxed text-[var(--text-muted)]">
+              <p className="break-all text-[12.5px] leading-relaxed text-[var(--text-muted)]">
                 {t('settings.agents.chosenAt').replace('{path}', agent.chosen)}{' '}
                 {host.useAutomatic ? (
                   <button type="button" onClick={() => act(agent.id, () => host.useAutomatic!(agent.id))} className="underline underline-offset-2 hover:text-[var(--text)]">{t('settings.agents.automatic')}</button>
@@ -426,7 +426,7 @@ export function AgentsSection() {
               </SettingsInset>
             ) : null}
             {agent.status === 'waiting' ? (
-              <p className="text-[14.5px] leading-relaxed text-[var(--text-muted)]">
+              <p className="text-[12.5px] leading-relaxed text-[var(--text-muted)]">
                 {t(WAITING_HINTS[agent.id] ?? 'settings.agents.waitingHint')}{' '}
                 <button type="button" disabled={busy === agent.id} onClick={() => act(agent.id, () => host.connect(agent.id))} className="underline underline-offset-2 hover:text-[var(--text)]">{t('settings.agents.startAgain')}</button>
               </p>
@@ -459,17 +459,16 @@ export function AgentsSection() {
   const openfilmAgent = byId('openfilm');
   return (
     <SettingsPage note={t('settings.agents.intro')}>
-      <div className="mb-3 flex justify-end gap-2">
+      {refreshError ? <p role="alert" className={`mb-3 px-1 ${settingsError}`}>{refreshError}</p> : null}
+      <SettingsGroup title={t('settings.agents.groupYours')} action={<>
         {host.checkUpdates ? <SettingsButton variant="quiet" disabled={checkingUpdates} aria-busy={checkingUpdates} onClick={() => void checkUpdates()}>
-          <RefreshCw size={15} className={checkingUpdates ? 'animate-spin' : ''} />{t('settings.agents.updates.checkAll')}
+          <RefreshCw size={14} className={checkingUpdates ? 'animate-spin' : ''} />{t('settings.agents.updates.checkAll')}
         </SettingsButton> : null}
-        <SettingsButton variant="quiet" disabled={refreshing} aria-busy={refreshing} onClick={refreshAgents}><RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />{t('settings.agents.refreshCheck')}</SettingsButton>
-      </div>
-      {host.refresh ? <p className="mb-3 text-[13px] text-[var(--text-muted)]">
-        {t('settings.agents.accountRefreshHint').replace('{refresh}', t('settings.agents.refreshCheck'))}
-      </p> : null}
-      {refreshError ? <p role="alert" className={settingsError}>{refreshError}</p> : null}
-      <SettingsGroup title={t('settings.agents.groupYours')} footnote={t('settings.agents.showHint')}>
+        <SettingsButton variant="quiet" disabled={refreshing} aria-busy={refreshing} onClick={refreshAgents}><RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />{t('settings.agents.refreshCheck')}</SettingsButton>
+      </>} footnote={<>
+        {t('settings.agents.showHint')}
+        {host.refresh ? <span className="mt-1 block">{t('settings.agents.accountRefreshHint').replace('{refresh}', t('settings.agents.refreshCheck'))}</span> : null}
+      </>}>
         {[...always, ...others.filter((a) => a.shown)].map((a) => row(a))}
       </SettingsGroup>
       {more.length ? <SettingsGroup title={t('settings.agents.groupMore')}>{more.map((a) => row(a, false))}</SettingsGroup> : null}
@@ -514,7 +513,7 @@ function AgentMcp({ agent }: { agent: HostAgent }) {
   const name = agent.id === 'byok' ? t('settings.agents.byokName') : agent.name;
   const key = (k: string) => t(`settings.agents.mcp${k}`);
   if (!listing.filtered) {
-    return <p className="text-[13.5px] leading-relaxed text-[var(--text-muted)]">{key('Unfiltered').replace('{agent}', name).replace('{n}', String(listing.items.length))}</p>;
+    return <p className="text-[12.5px] leading-relaxed text-[var(--text-muted)]">{key('Unfiltered').replace('{agent}', name).replace('{n}', String(listing.items.length))}</p>;
   }
   const on = listing.items.filter((i) => i.allowed).length;
   const allow = (item: string, allowed: boolean) => {
@@ -523,7 +522,7 @@ function AgentMcp({ agent }: { agent: HostAgent }) {
   };
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-[13.5px] leading-relaxed text-[var(--text-muted)]">
+      <p className="text-[12.5px] leading-relaxed text-[var(--text-muted)]">
         {key('Summary').replace('{n}', String(listing.items.length)).replace('{on}', String(on))}{' '}
         <button type="button" onClick={() => setOpen((o) => !o)} className="underline underline-offset-2 hover:text-[var(--text)]">
           {open ? t('settings.agents.mcpDone') : t('settings.agents.mcpManage')}

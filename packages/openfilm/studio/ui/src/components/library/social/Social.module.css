@@ -23,7 +23,7 @@
 .card > header button, .copy button, .cover a { color: var(--text-muted); }
 .card > header button:hover, .copy button:hover, .cover a:hover { color: var(--text); }
 .flex { flex: 1 1 154px; font-weight: 600; overflow-wrap: anywhere; }
-.row select, .row input, .version { border: 1px solid var(--frame-line); min-width: 0; max-width: 100%; font-size: 13px; background: var(--bg-field); color: var(--text); border-radius: 8px; padding: 7px 10px; }
+.row input { border: 1px solid var(--frame-line); min-width: 0; max-width: 100%; font-size: 13px; background: var(--bg-field); color: var(--text); border-radius: 8px; padding: 7px 10px; }
 .row input { flex: 1 1 160px; user-select: text; }
 .scope { margin-inline-start: auto; }
 .page .warning, .warning { color: var(--warn); }

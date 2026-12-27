@@ -71,10 +71,16 @@
   --overlay-line: var(--border-strong);
   --dialog-side: var(--bg-panel);
   --dialog-main: var(--bg-raised);
+  /* Settings' window: one sheet, its side a breath darker, a hairline between two rows (apps/desktop/src/account/style.css
+     has the line again, for the account's own frame) */
+  --settings-side: #fafafa;
+  --settings-page: #ffffff;
+  --settings-line: rgb(0 0 0 / 0.07);
+  --segment-on: #ffffff;
   /* every dialog, large or small, Studio's or the Community's: the shade over the page under it, then its surface
      (--dialog-bg, which a side page or the Community's frame does not change as they do --dialog-main) with this edge
      and this shadow (River, 2026-12-05: dialogs' backdrops and colours were all different) */
-  --dialog-shade: rgb(0 0 0 / 0.5);
+  --dialog-shade: rgb(0 0 0 / 0.6);
   --dialog-bg: var(--bg-raised);
   --dialog-line: var(--border);
   --dialog-shadow: 0 24px 64px -12px rgb(0 0 0 / 0.5), 0 4px 16px rgb(0 0 0 / 0.14);
@@ -101,6 +107,7 @@
 
   --accent: #006b73;
   --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --text-marked: color-mix(in srgb, var(--text) 12%, transparent);
   --on-accent: #ffffff;
   --switch-on: #007d85;
   --bg-picked: var(--bg-selected);
@@ -195,7 +202,11 @@
   /* large windows use the panel color for the sidebar and the raised color for the page */
   --dialog-side: var(--bg-panel);
   --dialog-main: var(--bg-raised);
-  --dialog-shade: rgb(0 0 0 / 0.5);
+  --settings-side: #1d1d1d;
+  --settings-page: #202020;
+  --settings-line: rgb(255 255 255 / 0.065);
+  --segment-on: #4a4a4c;
+  --dialog-shade: rgb(0 0 0 / 0.76);
   --dialog-bg: var(--bg-raised);
   --dialog-line: var(--border);
   --dialog-shadow: 0 24px 64px -12px rgb(0 0 0 / 0.5), 0 4px 16px rgb(0 0 0 / 0.14);
@@ -224,6 +235,7 @@
   /* what is picked: words in this cyan, plainly apart from the others' white */
   --accent: #00bec8;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --text-marked: color-mix(in srgb, var(--text) 20%, transparent);
   --on-accent: #00262a;
   --switch-on: #009aa4;
   --bg-picked: var(--bg-selected);
@@ -358,6 +370,14 @@ body {
   background: var(--text-faint);
   background-clip: padding-box;
 }
+/* a page that asks for the bar that lies over it (ScrollThumb): its own is put away with `scrollbar-width: none`. What
+   scrolls inside such a page asks for itself */
+@property --page-bar { syntax: '<integer>'; inherits: false; initial-value: 0; }
+/* a page's bar that is there while the pointer is on the page, and thinner */
+.quiet-scroll::-webkit-scrollbar { width: 12px }
+.quiet-scroll::-webkit-scrollbar-thumb { border-width: 4px; background-color: transparent }
+.quiet-scroll:hover::-webkit-scrollbar-thumb { background-color: var(--border-strong) }
+.quiet-scroll::-webkit-scrollbar-thumb:hover { background-color: var(--text-faint) }
 
 /* ── keyframes ── */
 /* the desktop dialog's drawn window: its playhead walks the timeline */

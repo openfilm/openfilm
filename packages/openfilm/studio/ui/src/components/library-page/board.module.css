@@ -1,0 +1,108 @@
+/* One mood board (Board): the library's own ground with pictures on it, and nothing drawn that is not theirs. */
+.sheet { container: board / inline-size; position: relative; grid-area: 3 / 2 / -1 / 3; overflow: hidden; min-width: 0; min-height: 0; background: var(--bg-panel); outline: none; cursor: default; user-select: none; touch-action: none; }
+.sheet[data-hand='open'], .sheet[data-hand='open'] * { cursor: grab !important; }
+.sheet[data-hand='held'], .sheet[data-hand='held'] * { cursor: grabbing !important; }
+.sheet[data-tool], .sheet[data-tool] .world * { cursor: crosshair; }
+.sheet[data-over]::after { content: ''; position: absolute; inset: 6px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 46%, transparent); pointer-events: none; }
+.world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; }
+/* one layer as it moves; drawn anew, and sharp, as soon as it rests */
+.world[data-moves] { will-change: transform; }
+.picture, .colour, .text, .part, .arrow { position: absolute; top: 0; left: 0; transition: opacity .18s; }
+.world > [data-quiet] { opacity: 0; pointer-events: none; }
+.picture { background: var(--cell); }
+.picture[hidden] { display: none; }
+.picture > span { position: absolute; inset: 0; overflow: hidden; }
+.picture:has(img) { background: none; }
+.picture :is(img, video) { position: absolute; top: 0; left: 0; display: block; max-width: none; width: 100%; height: 100%; object-fit: fill; }
+.picture video { object-fit: cover; }
+.picture[data-gone] { display: grid; place-items: center; background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-faint); }
+.colour { display: flex; flex-direction: column; overflow: hidden; border-radius: 5px; background: color-mix(in srgb, var(--text) 9%, var(--bg-panel)); }
+.colour i { flex: 1; min-height: 0; }
+.colour span { padding: 0 .9em; color: color-mix(in srgb, var(--text) 80%, transparent); font-family: var(--figures); line-height: 2.5; white-space: nowrap; }
+.text { padding: 0; color: var(--text); font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; outline: none; }
+.text[data-editing] { cursor: text; user-select: text; }
+.text[data-note] { padding: .7em .8em; border-radius: 6px; background: color-mix(in srgb, var(--text) 10%, var(--bg-panel)); }
+/* a part: a quiet ground with its name over it */
+.part { background: color-mix(in srgb, var(--text) 4.5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent); }
+.part > span { position: absolute; bottom: 100%; left: 0; overflow: hidden; padding-bottom: .35em; color: color-mix(in srgb, var(--text) 82%, transparent); font-weight: 500; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.part > span[data-far] { padding-bottom: .12em; line-height: 1.05; }
+.part input { field-sizing: content; min-width: 3em; max-width: 100%; margin: -1px -.3em; padding: 1px .3em; border: 0; border-radius: .25em; background: color-mix(in srgb, var(--text) 14%, var(--bg-panel)); outline: none; color: var(--text); font: inherit; }
+.arrow { overflow: visible; pointer-events: none; }
+.arrow path { fill: none; stroke: color-mix(in srgb, var(--text) 84%, var(--bg-panel)); stroke-linecap: round; stroke-linejoin: round; }
+.arrow path[data-reach] { stroke: transparent; pointer-events: stroke; }
+
+/* over it, as thin however large it is: what is picked, what it stands in line with, what is cut */
+.lines { position: absolute; inset: 0; overflow: hidden; pointer-events: none; --line: color-mix(in srgb, var(--text) 92%, var(--bg-panel)); --under: color-mix(in srgb, var(--bg-panel) 60%, transparent); }
+.lines > * { position: absolute; }
+.each { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 45%, transparent); }
+.around { box-shadow: 0 0 0 1.5px var(--line), 0 0 0 2.5px var(--under); }
+.around i { position: absolute; width: 9px; height: 9px; border-radius: 2px; background: var(--bg-panel); box-shadow: 0 0 0 1.5px var(--line); pointer-events: auto; }
+.around i::after { content: ''; position: absolute; inset: -7px; }
+.around [data-corner='nw'] { top: -5px; left: -5px; cursor: nwse-resize; }
+.around [data-corner='se'] { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.around [data-corner='ne'] { top: -5px; right: -5px; cursor: nesw-resize; }
+.around [data-corner='sw'] { bottom: -5px; left: -5px; cursor: nesw-resize; }
+.around [data-side] { top: calc(50% - 8px); right: -4px; width: 7px; height: 16px; border-radius: 3.5px; cursor: ew-resize; }
+.on { border-radius: 3px; box-shadow: 0 0 0 2px var(--line), 0 0 0 3px var(--under); }
+.end { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--bg-panel); box-shadow: 0 0 0 1.5px var(--line); cursor: grab; pointer-events: auto; }
+.end::after { content: ''; position: absolute; inset: -7px; }
+.guide { background: color-mix(in srgb, var(--text) 72%, transparent); }
+.guide[data-axis='x'] { width: 1px; }
+.guide[data-axis='y'] { height: 1px; }
+.gap { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.band { border-radius: 2px; background: color-mix(in srgb, var(--text) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 42%, transparent); }
+
+.acts, .bar, .zoom { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--menu-bg) 94%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent), 0 6px 20px rgba(0, 0, 0, .22); backdrop-filter: blur(18px); }
+.lines .acts { position: absolute; transform: translateX(-50%); pointer-events: auto; }
+.acts button { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: color-mix(in srgb, var(--text) 90%, transparent); }
+.acts[data-words] button { width: auto; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
+:is(.acts, .bar, .zoom) button:hover:not(:disabled), :is(.acts, .bar) button[aria-pressed='true'] { background: var(--bg-hover); color: var(--text); }
+:is(.acts, .bar) button:disabled { opacity: .35; }
+.acts button[data-main] { background: var(--text); color: var(--bg-panel); font-weight: 500; }
+.acts button[data-main]:hover:not(:disabled) { background: var(--text); color: var(--bg-panel); opacity: .9; }
+.tint i { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
+.bar, .zoom { position: absolute; z-index: 1; bottom: 16px; }
+.bar { left: 50%; transform: translateX(-50%); }
+.bar button { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 7px; color: color-mix(in srgb, var(--text) 90%, transparent); font-size: 12.5px; white-space: nowrap; }
+.bar small { min-width: 48px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
+.bar i { width: 1px; height: 16px; margin: 0 4px; background: color-mix(in srgb, var(--text) 14%, transparent); }
+.zoom { right: 16px; }
+.zoom > span { display: flex; align-items: center; }
+.zoom button { display: grid; place-items: center; min-width: 28px; height: 30px; border-radius: 7px; color: color-mix(in srgb, var(--text) 82%, transparent); }
+.zoom [data-board-act='whole-size'] { width: 46px; font-size: 12px; font-variant-numeric: tabular-nums; }
+/* narrower: the marks alone, and of the zoom what shows all of it */
+@container board (max-width: 860px) { .bar button:not([data-board-act='back']) { justify-content: center; width: 32px; padding: 0; } .bar button:not([data-board-act='back']) > span { display: none; } }
+@container board (max-width: 560px) { .zoom > span { display: none; } }
+@container board (max-width: 340px) { .zoom { display: none; } }
+
+.whole { position: absolute; overflow: hidden; }
+.whole img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* what is left out is seen, and dimmed */
+.whole span { position: absolute; box-shadow: 0 0 0 9999px color-mix(in srgb, var(--bg-panel) 66%, transparent); }
+.cut { position: absolute; box-shadow: 0 0 0 1.5px var(--line); cursor: move; pointer-events: auto; }
+.cut i { position: absolute; }
+.cut i:nth-child(1), .cut i:nth-child(3) { right: 12px; left: 12px; height: 12px; cursor: ns-resize; }
+.cut i:nth-child(2), .cut i:nth-child(4) { top: 12px; bottom: 12px; width: 12px; cursor: ew-resize; }
+.cut i:nth-child(1) { top: -6px; }
+.cut i:nth-child(2) { right: -6px; }
+.cut i:nth-child(3) { bottom: -6px; }
+.cut i:nth-child(4) { left: -6px; }
+.cut i:nth-child(n + 5) { width: 16px; height: 16px; border: 0 solid var(--line); }
+.cut i:nth-child(5) { top: -3px; left: -3px; border-width: 3px 0 0 3px; cursor: nwse-resize; }
+.cut i:nth-child(6) { top: -3px; right: -3px; border-width: 3px 3px 0 0; cursor: nesw-resize; }
+.cut i:nth-child(7) { bottom: -3px; left: -3px; border-width: 0 0 3px 3px; cursor: nesw-resize; }
+.cut i:nth-child(8) { right: -3px; bottom: -3px; border-width: 0 3px 3px 0; cursor: nwse-resize; }
+
+.empty { position: absolute; inset: 0 0 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; pointer-events: none; }
+/* where pictures will stand */
+.empty > div { display: grid; grid-template: 78px 104px / 84px 52px 84px 60px; grid-template-areas: 'a a b b' 'c d d e'; gap: 6px; }
+.empty i { border-radius: 2px; background: color-mix(in srgb, var(--text) 5.5%, transparent); transition: background .16s; }
+.empty i:nth-child(1) { grid-area: a; }
+.empty i:nth-child(2) { grid-area: b; }
+.empty i:nth-child(3) { grid-area: c; }
+.empty i:nth-child(4) { grid-area: d; }
+.empty i:nth-child(5) { grid-area: e; }
+.sheet[data-over] .empty i { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.empty p { color: var(--text-muted); font-size: 14px; line-height: 22px; }
+.empty button { color: var(--text); font-weight: 500; pointer-events: auto; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text) 34%, transparent); text-underline-offset: 4px; }
+.empty button:hover { text-decoration-color: currentColor; }

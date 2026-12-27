@@ -164,9 +164,11 @@ export async function byIds(kind: FeedKind, ids: readonly string[]): Promise<voi
  * (`on`); null while the first page is read. `more()` reads the next; `done` once none are left. Each read is kept for
  * every list too (an article opened from here is found).
  */
-export function usePostPages(on: boolean, sort: PostSort, within: TopWithin, board: string | null): { posts: CommunityTutorial[] | null; more: () => void; done: boolean } {
-  const era = useCommunityIndexEra();
-  const [state, setState] = React.useState<{ key: string; posts: CommunityTutorial[]; next: string | null; reading: boolean }>({ key: '', posts: [], next: '0', reading: false });
+export function usePostPages(on: boolean, sort: PostSort, within: TopWithin, board: string | null): { posts: CommunityTutorial[] | null; more: () => void; done: boolean; failed: boolean } {
+  // Notify the view when the index changes. Appending a page also notifies subscribers, but
+  // only a new server generation (in key) or a change of filters should restart pagination.
+  useCommunityIndexEra();
+  const [state, setState] = React.useState<{ key: string; posts: CommunityTutorial[]; next: string | null; reading: boolean; failed?: boolean }>({ key: '', posts: [], next: '0', reading: false });
   const key = on ? `${sort}|${sort === 'top' ? within : ''}|${board ?? ''}|${generation}` : '';
   const reading = React.useRef<string | null>(null);
   const read = React.useCallback((from: { posts: CommunityTutorial[]; next: string | null }) => {
@@ -174,7 +176,7 @@ export function usePostPages(on: boolean, sort: PostSort, within: TopWithin, boa
     const at = `${key}@${from.next}`;
     if (reading.current === at) return;
     reading.current = at;
-    setState((s) => (s.key === key ? { ...s, reading: true } : s));
+    setState((s) => (s.key === key ? { ...s, reading: true, failed: false } : s));
     void feedApi.page<CommunityTutorial>({ kind: 'posts', sort, within, board, cursor: from.next, limit: 30 }).then((page) => {
       add('posts', page.items);
       setState((s) => {
@@ -182,19 +184,20 @@ export function usePostPages(on: boolean, sort: PostSort, within: TopWithin, boa
         const have = new Set(from.posts.map(postKey));
         return { key, posts: [...from.posts, ...page.items.filter((p) => !have.has(postKey(p)))], next: page.next, reading: false };
       });
-    }, () => setState((s) => (s.key === key ? { ...s, reading: false } : s))).finally(() => { if (reading.current === at) reading.current = null; });
+    }, () => setState((s) => (s.key === key ? { ...s, reading: false, failed: true } : s))).finally(() => { if (reading.current === at) reading.current = null; });
   }, [on, key, sort, within, board]);
   /* asked anew: the first page */
   React.useEffect(() => {
     if (!on) return;
     setState({ key, posts: [], next: '0', reading: true });
     read({ posts: [], next: '0' });
-  }, [on, key, era]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [on, key, read]);
   const now = state.key === key ? state : null;
   return {
     posts: !on ? null : now && (now.posts.length || !now.reading) ? now.posts : null,
     more: () => { if (now && !now.reading) read(now); },
     done: !on || (now ? now.next === null : false),
+    failed: Boolean(now?.failed),
   };
 }
 

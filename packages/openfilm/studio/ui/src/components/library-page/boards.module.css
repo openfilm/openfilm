@@ -1,0 +1,49 @@
+/* The mood boards (Boards): each by its pictures, one large and two small, with its name under it. */
+.boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 26px 20px; padding: 10px 3px 40px; }
+@container library-page (max-width: 860px) { .boards { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 12px; } }
+.board { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.cover { position: relative; display: grid; grid-template: 1fr 1fr / 2fr 1fr; gap: 2px; overflow: hidden; width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; background: var(--cell); color: var(--text-faint); outline: none; }
+.cover > span { position: relative; overflow: hidden; min-width: 0; min-height: 0; background: var(--cell); }
+.cover > span:first-child { grid-row: 1 / -1; }
+.cover[data-n='1'] { grid-template: 1fr / 1fr; }
+.cover[data-n='2'] > span:last-child { grid-row: 1 / -1; }
+.cover[data-n='0'], .fresh { display: grid; grid-template: 1fr / 1fr; place-items: center; }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; transition: background .1s; }
+.board:is(:hover, [data-asked]) .cover::after { background: rgba(255, 255, 255, .06); }
+:global(:root[data-theme='light']) .board:is(:hover, [data-asked]) .cover::after { background: rgba(0, 0, 0, .05); }
+.cover:focus-visible { box-shadow: var(--ring); }
+.fresh { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 13%, transparent); color: var(--text-muted); }
+.fresh:hover { color: var(--text); }
+.name { overflow: hidden; max-width: 100%; margin-top: 7px; padding: 0 3px; color: color-mix(in srgb, var(--text) 93%, transparent); font-size: 13px; line-height: 20px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.naming { width: 100%; margin-top: 7px; padding: 0 6px; border-radius: 5px; background: var(--bg-field); color: var(--text); font-size: 13px; line-height: 20px; text-align: center; outline: none; }
+.export { display: flex; align-items: center; gap: 6px; height: 28px; margin-right: -18px; padding: 0 10px; border-radius: 6px; color: color-mix(in srgb, var(--text) 88%, transparent); font-size: 12.5px; white-space: nowrap; }
+.export:is(:hover, [aria-expanded='true']):not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.export:disabled { opacity: .4; }
+.unsaved { margin-right: 8px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.waits { grid-area: 3 / 2 / -1 / 3; }
+
+/* pictures of the library chosen for one (BoardPick) */
+.veil { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(0, 0, 0, .42); }
+.pick { display: flex; flex-direction: column; overflow: hidden; width: min(880px, calc(100vw - 48px)); height: min(640px, calc(100vh - 64px)); border-radius: 14px; background: var(--bg-panel); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent), 0 24px 64px rgba(0, 0, 0, .4); color: var(--text); font-size: 13px; }
+.pick header { display: flex; flex: none; align-items: center; gap: 16px; padding: 14px 14px 12px 20px; }
+.pick header b { flex: 1; font-size: 15px; font-weight: 600; line-height: 22px; }
+.pick header input { width: 220px; height: 32px; padding: 0 11px; border-radius: 7px; background: var(--bg-field); color: var(--text); outline: none; }
+.pick header input::placeholder { color: var(--text-muted); }
+.pick header button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
+.pick header button:hover { background: var(--bg-hover); color: var(--text); }
+.tiles { flex: 1; min-height: 0; padding: 4px 20px 20px; overflow-y: auto; }
+.tiles > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+.tiles button { position: relative; overflow: hidden; aspect-ratio: 1; border-radius: 6px; background: color-mix(in srgb, var(--text) 6%, var(--bg-panel)); outline: none; }
+.tiles button > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tiles button:focus-visible { box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--text); }
+.tiles button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px color-mix(in srgb, var(--text) 94%, var(--bg-panel)); }
+.tiles i { inset: 7px 7px auto auto !important; display: none; place-items: center; width: 18px !important; height: 18px !important; border-radius: 50%; background: #fff; color: #111; }
+.tiles button[aria-pressed='true'] i { display: grid; }
+.tiles p { grid-column: 1 / -1; margin: 120px 0 0; color: var(--text-muted); text-align: center; }
+.pick footer { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
+.pick footer button { height: 32px; padding: 0 14px; border-radius: 8px; background: var(--bg-field); font-weight: 500; }
+.pick footer button:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.pick footer button[data-main] { background: var(--text); color: var(--bg-panel); }
+.pick footer button[data-main]:hover { opacity: .9; }
+.pick footer button[data-main]:disabled { opacity: .35; }

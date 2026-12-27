@@ -6,7 +6,7 @@
  * brings, named by that `plugin`:
  *
  * - `cut.inspector.add({ plugin, id, title, when, Section })`: a tab of the inspector while clips are in hand (a
- *   grading plugin's Color), or with `scope: 'film'`, even without a selection;
+ *   grading plugin's Color), or with `within: 'speech'`, rows of the section of Cut's own they belong to;
  * - `cut.lanes.add({ plugin, id, height, when, Head, Body })`: rows under the track of the one clip in hand, their
  *   heads under the track's head and their bodies along the clip (a motion plugin's keyframes);
  * - a view of Cut (its manifest's `view: "cut"`) lays out blocks of its own beside Cut's (`cut:viewer`,
@@ -105,19 +105,19 @@ export type CutWords = string | Readonly<Record<string, string>>;
 
 interface Added { plugin: string; id: string }
 
-/** A tab of the inspector a plugin adds: shown while clips are in hand that it is for (`when`). */
+/** What a plugin adds to the inspector, a tab unless it says where else: shown while clips are in hand that it is for (`when`). */
 export interface InspectorSection extends Added {
   title: CutWords;
-  /** The whole film: offered alongside the first category even without a selection. Mounted only while shown. */
-  scope?: 'film';
+  /** Rows at the end of a section of Cut's own rather than a tab: `speech`, what is done to a voice (Sound). */
+  within?: 'speech';
   /** Whether it is for the clips in hand (without: any). */
   when?: (clips: readonly CutClip[]) => boolean;
   Section: React.ComponentType<{ cut: CutState }>;
 }
 
-/** Clip tabs require a selection, while a film tab's predicate also sees the empty selection. */
+/** Whether it is for what is in hand: nothing is, for none. */
 export function showSection(section: InspectorSection, clips: readonly CutClip[]): boolean {
-  if (!clips.length && section.scope !== 'film') return false;
+  if (!clips.length) return false;
   try { return section.when ? section.when(clips) : true; } catch { return false; }
 }
 
@@ -220,7 +220,8 @@ export const cut = {
   pause: (): void => { pausing?.(); },
   /** Move the playhead, ms. */
   seek: (ms: number): void => { seeking?.(ms); },
-  inspector: registry<InspectorSection>((s) => (!component(s.Section) ? 'its Section is no component' : !s.title ? 'it has no title' : null)),
+  inspector: registry<InspectorSection>((s) => (!component(s.Section) ? 'its Section is no component' : !s.title ? 'it has no title'
+    : s.within && s.within !== 'speech' ? `Cut has no section "${String(s.within)}" to put it in` : null)),
   lanes: registry<ClipLane>((l) => (!component(l.Head) || !component(l.Body) ? 'its Head or Body is no component'
     : !(typeof l.height === 'function' || (Number.isFinite(l.height) && l.height >= 8 && l.height <= 400)) ? 'its height is not 8–400 px' : null)),
 };

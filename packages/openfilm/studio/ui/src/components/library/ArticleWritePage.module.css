@@ -2,7 +2,7 @@
    it, then its title), a thin bar of its tools held at the top, and Publish's window over the page: the post as Posts
    will show it beside where it goes and the rest, Publish at its foot. */
 
-.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
+.page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
 
 .bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 18px; background: color-mix(in srgb, var(--bg-app) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
 .state { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--text-faint); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }

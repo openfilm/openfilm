@@ -21,7 +21,8 @@ const CHROME = [process.env.OPENFILM_CHROME, chromium.executablePath(), ...(proc
 const skip = !CHROME ? 'no full Chrome' : spawnSync('ffmpeg', ['-version']).status === 0 ? false : 'no ffmpeg';
 const DIRS = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR', 'LIBRARY_CACHE'];
 const WAIT = Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 15_000;
-const LIKED = 'OpenFilm Inspiration';
+/* where things go until another folder is chosen: Files itself */
+const TOP = '';
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const until_ = async (right) => { for (const end = Date.now() + WAIT; Date.now() < end; await wait(40)) if (await right()) return; assert.fail(`never so: ${right}`); };
 const sizeOf = (file) => execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file]).toString().trim().split(',').map(Number);
@@ -155,8 +156,8 @@ test('pressed on a page for the first time the person is asked in the app, then 
     await until('.grid');
     await press('[data-keep]');
     await until('.said[data-kept], .said [data-open]');
-    assert.match((await inside('.said')).text, /4 saved to “References”/);
-    assert.equal((await files(LIKED)).filter((name) => /\.jpg$/.test(name)).length, 4);
+    assert.match((await inside('.said')).text, /4 saved to “Library”/);
+    assert.equal((await files(TOP)).filter((name) => /\.jpg$/.test(name)).length, 4);
     await press('[data-open]');
     await until_(() => seen.opened.length && seen.changed);
     assert.equal(seen.opened[0].length, 4);
@@ -190,9 +191,9 @@ test('a film like the video of a page is begun in the app; OpenFilm gone in the 
 
 test('a part of the page, what is in view and all of it are kept as pictures', { skip }, async () => {
   await withExtension({}, async ({ page, button, until, press, files, at, inside }) => {
-    const shots = async () => (await files(LIKED)).filter((name) => /\.(?:png|jpe?g)$/.test(name));
+    const shots = async () => (await files(TOP)).filter((name) => /\.(?:png|jpe?g)$/.test(name));
     /** One more is there: its place. */
-    const next = async (had) => { let now = had; await until_(async () => { now = await shots(); return now.length > had.length; }); await until('.said [data-open]'); return at('saved', LIKED, now.find((name) => !had.includes(name))); };
+    const next = async (had) => { let now = had; await until_(async () => { now = await shots(); return now.length > had.length; }); await until('.said [data-open]'); return at('saved', TOP, now.find((name) => !had.includes(name))); };
     await button();
     await press('[data-way="seen"]');
     assert.deepEqual(sizeOf(await next([])), [1000, 700]);
@@ -234,11 +235,11 @@ test('a right click keeps one picture, as who is signed in there sees it, and sa
     }, at);
     await pick(`${web}/5.jpg`);
     await until('.said [data-open]');
-    assert.match((await inside('.said')).text, /存进「参考」了/);
-    assert.deepEqual((await files(LIKED)).filter((name) => /\.jpg$/.test(name)), ['Behind the door.jpg']);
+    assert.match((await inside('.said')).text, /存进「文件库」了/);
+    assert.deepEqual((await files(TOP)).filter((name) => /\.jpg$/.test(name)), ['Behind the door.jpg']);
     await pick(`${web}/5.jpg`);
     await until('.said', ({ text }) => /已经存过了/.test(text));
-    assert.equal((await files(LIKED)).filter((name) => /\.jpg$/.test(name)).length, 1);
+    assert.equal((await files(TOP)).filter((name) => /\.jpg$/.test(name)).length, 1);
   });
 });
 
@@ -289,7 +290,7 @@ test('once it may be on every site a picture has a button, and can be carried to
     await picture.hover();
     await press('.mark');
     await until('.said [data-open]');
-    assert.deepEqual((await files(LIKED)).filter((name) => /\.jpg$/.test(name)), ['Street 1.jpg']);
+    assert.deepEqual((await files(TOP)).filter((name) => /\.jpg$/.test(name)), ['Street 1.jpg']);
     /* another folder for it: from then on that one is where things go, and stands beside a picture that is carried */
     await press('[data-move]');
     await press('.card [data-place$="Harbour"], .card [data-into$="Harbour"]');

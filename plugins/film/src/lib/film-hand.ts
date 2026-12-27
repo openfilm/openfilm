@@ -70,7 +70,7 @@ export function handKindOf(item: LibraryItem): HandKind | null {
 }
 
 const HEARD = { music: 'music', sfx: 'sound', voice: 'recording' } as const;
-const LAID = ['sticker', 'text', 'effect'] as const;
+const LAID = ['sticker', 'text', 'effect', 'transition'] as const;
 type Role = keyof typeof HEARD | (typeof LAID)[number];
 /** What a file is to a film: what it is said to be (`role`), else a sound is what its folder or its name says, and anything seen a picture. */
 export function fileKindOf({ path, kind, role }: { path: string; kind: string; role?: Role | undefined }): HandKind {
@@ -79,7 +79,7 @@ export function fileKindOf({ path, kind, role }: { path: string; kind: string; r
   return HEARD[role && !laid ? role as keyof typeof HEARD : filmAudioRoleOf(path)];
 }
 /** What a thing in hand is to a film. */
-export const kindOfHand = (thing: HandThing): HandKind | null => (thing.of === 'item' ? handKindOf(thing.item) : fileKindOf(thing));
+export const kindOfHand = (thing: HandThing): HandKind | null => (thing.of === 'item' ? handKindOf(thing.item) : thing.kind === 'other' ? null : fileKindOf(thing));
 
 /** How long a thing in hand is by itself, ms; undefined: it has no length of its own (words, a still), or is not known. */
 export function lengthOfHand(thing: HandThing): number | undefined {

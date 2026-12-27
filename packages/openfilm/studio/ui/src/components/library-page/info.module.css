@@ -6,6 +6,7 @@
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 16px 24px; scrollbar-width: none; }
 .info > header + .scroll { padding-top: 0; }
 
+.total { margin-top: 4px; color: var(--text-muted); font-size: 12px; }
 /* its picture, as large as the words under it leave room for */
 .view { position: relative; display: block; overflow: hidden; width: 100%; margin: 0 auto 12px; border-radius: 8px; background: var(--cell); color: var(--text); }
 .view > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -88,10 +89,14 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .heap b { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(12, 12, 14, .56); color: #fff; font-weight: 500; font-variant-numeric: tabular-nums; }
 
 /* what is known of what is not one's own */
-.facts { margin: 0; }
-.facts dt { margin: 20px 0 4px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.facts dd { margin: 0; line-height: 20px; overflow-wrap: anywhere; user-select: text; }
-.facts dd p { margin: 2px 0 0; color: var(--text-muted); }
+.facts { display: grid; grid-template-columns: 86px minmax(0, 1fr); column-gap: 8px; row-gap: 3px; margin: 0; font-size: 12px; line-height: 20px; }
+.facts dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.facts dd { min-width: 0; margin: 0; color: color-mix(in srgb, var(--text) 72%, transparent); overflow-wrap: anywhere; user-select: text; }
+.facts dd p { margin: 0 0 4px; color: var(--text-muted); line-height: 18px; }
+.facts .numbers { font-family: var(--figures); font-size: 11.5px; }
+.facts .link { margin: 0; padding: 0; color: inherit; }
+.facts .link:hover { background: none; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.about { margin: 8px 0 0; color: var(--text-muted); line-height: 20px; text-wrap: pretty; }
 .after { margin: 12px 0 0; color: var(--text-muted); line-height: 20px; }
 .numbers { font-variant-numeric: tabular-nums; }
 .link { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin: 0 0 0 -8px; padding: 4px 8px; border-radius: 6px; color: var(--text); text-align: start; }
@@ -99,4 +104,110 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .copy { display: inline-grid; flex: none; place-items: center; width: 24px; height: 24px; margin: -4px 0 -4px 4px; border-radius: 6px; color: var(--text-muted); vertical-align: middle; }
 .copy:hover { background: var(--bg-hover); color: var(--text); }
 .none { margin: 0; color: var(--text-faint); }
+.apart { margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) { .strip button { transition: none; } .strip button:hover { transform: none; } }
+
+/* ── beside one's files: a column of its own, the whole height, always there ──
+   Its picture and its colours; its name and what one says of it, each in a well; then what is known of it, a line
+   each, its tags; and at the end what is done with it. */
+[data-library-desk] .info { grid-area: 1 / 3 / -1 / 4; width: var(--info-w, 264px); margin: 0; border-radius: 0; border-left: 1px solid var(--frame-line); background: var(--side); font-size: 13px; }
+/* it begins at the window's top, as far from it as from its sides; under the window's own buttons where they stand over it (Windows) */
+[data-library-desk] .info::before { content: ''; flex: none; height: 6px; -webkit-app-region: drag; app-region: drag; }
+:global(:root[style*='--titlebar-right-x']) [data-library-desk] .info::before { height: var(--file-top); }
+[data-library-desk] .info > .scroll { padding: 8px 15px 24px; }
+[data-library-desk] .info :is(.title, .name, .note) { width: 100%; margin: 0; padding: 7px 10px; border-radius: 6px; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); font-size: 13px; font-weight: 400; line-height: 20px; }
+[data-library-desk] .info :is(.name, .note):hover { background: var(--well); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); }
+[data-library-desk] .info :is(.name, .note):focus { background: var(--well-deep); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 40%, transparent); }
+[data-library-desk] .info .note { margin-top: 10px; }
+[data-library-desk] .info .note::placeholder { color: var(--text-muted); }
+/* what is said of it without a word one can change: no well */
+[data-library-desk] .info .title:not([data-boxed]) { padding: 0; background: none; box-shadow: none; font-weight: 500; }
+[data-library-desk] .info .title + .lines { margin-top: 2px; }
+
+[data-library-desk] .info .part { margin-top: 18px; }
+[data-library-desk] .info .part h4 { margin-bottom: 7px; color: var(--text-muted); font-size: 12px; font-weight: 500; line-height: 18px; }
+[data-library-desk] .info .bar { height: 26px; font-size: 12px; }
+[data-library-desk] .info .bar > span { flex: 1; }
+[data-library-desk] .info .bar > small { font: 400 11.5px / 18px var(--figures); }
+[data-library-desk] .info .row { height: 28px; font-size: 12px; }
+[data-library-desk] .info .words { gap: 5px; }
+[data-library-desk] .info .words button { height: 24px; padding: 0 8px; border-radius: 5px; background: var(--bg-hover); font-size: 12px; }
+[data-library-desk] .info .words button:hover { background: var(--bg-pressed); }
+[data-library-desk] .info .idle { font-size: 12px; }
+[data-library-desk] .info .long { font-size: 12px; line-height: 20px; }
+
+/* the picture on a ground of its own, whatever its shape; its colours close under it */
+.look { display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--cell); }
+.look > .view { margin: 0; border-radius: 0; }
+.look > .view time { position: absolute; right: 7px; bottom: 6px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, .58); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 17px; }
+.strip[data-library-info-colours] { gap: 4px; height: 16px; margin-top: 10px; }
+.strip[data-library-info-colours] button[aria-pressed='true'] { box-shadow: 0 0 0 1px var(--side), 0 0 0 2px var(--text); }
+.strip[data-library-info-colours] button:hover { transform: none; filter: brightness(1.08); }
+.strip[data-library-info-colours] > :is(button, span) { flex: 1 1 0 !important; border-radius: 4px; }
+[data-library-desk] .info :is(.look, .sound, .strip, .runs) + .name { margin-top: 14px; }
+
+/* what is done with it, always in sight at the foot, the same for every kind: the one main thing, the rest as marks */
+.foot { position: relative; display: flex; flex: none; flex-direction: column; gap: 8px; padding: 6px 14px 14px; }
+.foot::before { content: ''; position: absolute; right: 0; bottom: 100%; left: 0; height: 20px; background: linear-gradient(transparent, var(--side)); pointer-events: none; }
+.acts { display: flex; gap: 6px; }
+.acts > :first-child:not(.act) { flex: 1; min-width: 0; height: 32px !important; padding: 0; border-radius: 7px; font-size: 13px; font-weight: 500; }
+.acts > :first-child > button:first-child { flex: 1; justify-content: center; min-width: 0; max-width: none; padding-inline: 10px 8px; border-radius: 7px; }
+.acts > :first-child > button:first-child:not(:last-child) { border-radius: 7px 0 0 7px; }
+.act { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 7px; background: var(--bg-hover); color: color-mix(in srgb, var(--text) 88%, transparent); }
+.act:is(:hover, [aria-expanded='true']) { background: var(--bg-pressed); color: var(--text); }
+.main, .make, .out { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 32px; border-radius: 7px; font-size: 13px; }
+.main, .make { background: var(--text); color: var(--bg-panel); font-weight: 500; }
+:is(.main, .make):hover { opacity: .9; }
+.out { background: var(--bg-hover); }
+.out:hover { background: var(--bg-pressed); }
+.out:disabled { opacity: .6; }
+.scroll > :is(.make, .out) { margin-top: 20px; }
+.scroll > .make + .out { margin-top: 8px; }
+.scroll > .hear { margin: 0 0 14px; }
+/* a clip from its beginning to its end; a recording, heard */
+.runs { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.runs > span { flex: 1; min-width: 0; }
+.runs [data-library-strip] { display: block; width: 100%; min-width: 0; height: 40px; margin: 0; border-radius: 5px; }
+.runs > span:has([data-library-strip]) { display: block; }
+.runs > span > [data-library-strip] ~ small { display: none; }
+.runs > button { flex: none; }
+.runs > span:not(:has([data-library-strip])) { display: flex; align-items: center; gap: 10px; }
+/* a recording: its sound where a picture has its picture */
+.sound { gap: 0; height: 88px; margin-top: 0; padding: 0 12px 0 6px; border-radius: 6px; background: var(--cell); }
+.sound > span:not(:has([data-library-strip])) > div { height: 40px; }
+
+/* what is known of it, a line each: what it is, and in figures of one width what it says */
+.inks { display: flex; overflow: hidden; height: 28px; border-radius: 5px; }
+.inks > button { flex: 1; min-width: 0; }
+.kv { display: grid; grid-template-columns: 86px minmax(0, 1fr); column-gap: 8px; margin: 0; font-size: 12px; line-height: 21px; }
+.kv dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kv dd { overflow: hidden; min-width: 0; margin: 0; color: color-mix(in srgb, var(--text) 72%, transparent); font-family: var(--figures); font-size: 11.5px; text-overflow: ellipsis; user-select: text; white-space: nowrap; }
+.kv dd[data-words] { font-family: inherit; font-size: 12px; }
+.kv .taken { display: flex; align-items: center; gap: 2px; }
+.kept { display: flex; align-items: center; gap: 6px; max-width: 100%; font: inherit; }
+.kept span { overflow: hidden; text-overflow: ellipsis; }
+.kept svg { flex: none; }
+.kept:hover { color: var(--text); }
+.stars { display: flex; height: 21px; margin-left: -2px; }
+.stars button { padding: 0 2px; color: var(--text-faint); }
+.stars button:is(:hover, [aria-pressed='true']) { color: var(--text); }
+/* small words that can be pressed: its tags, its folder */
+.tags { display: flex; flex-wrap: wrap; gap: 5px; font-size: 12px; }
+.tags :is(button, label) { display: flex; align-items: center; gap: 5px; max-width: 100%; height: 24px; padding: 0 8px; border-radius: 5px; background: var(--bg-hover); color: color-mix(in srgb, var(--text) 88%, transparent); }
+.tags button:hover { background: var(--bg-pressed); color: var(--text); }
+.tags button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tags svg { flex: none; color: var(--text-muted); }
+.tags button[data-tag] svg { margin-right: -2px; opacity: .6; }
+.tags label { flex: 1; min-width: 92px; padding: 0 4px; background: none; cursor: text; }
+.tags input { flex: 1; width: 40px; min-width: 0; background: none; color: var(--text); font-size: 12px; outline: none; }
+.tags input::placeholder { color: var(--text-muted); opacity: 1; }
+/* a website that is open: its mark and its name; what is kept from it */
+.siteHead { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.siteHead > div { min-width: 0; }
+.siteHead :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.siteHead b { font-size: 14px; font-weight: 500; line-height: 20px; }
+.siteHead small { color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.keptOf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.keptOf button { position: relative; overflow: hidden; aspect-ratio: 1; border-radius: 5px; background: var(--cell); }
+.keptOf button > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.keptOf button:hover { filter: brightness(1.1); }

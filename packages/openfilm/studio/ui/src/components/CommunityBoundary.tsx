@@ -1,13 +1,14 @@
 /**
  * The Community's page held apart from the rest of the window: if something in it fails, the page says so where it is
- * (the desktop sidebar's page, lib/side-page) with the way back to the Community's first page, and the window, the
+ * (the desktop sidebar's page, lib/side-page) with the way back to Home, and the window, the
  * editor and the chat go on as they were (a page that failed never empties the whole window). Going elsewhere in the
  * Community tries again.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/i18n';
-import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
+import { sideHistory } from '@/lib/side-history';
+import { usePluginsWindow } from '@/lib/plugins-window';
 import { useSidePageHost } from '@/lib/side-page';
 
 class Held extends React.Component<{ fallback: React.ReactNode; children: React.ReactNode }, { failed: boolean }> {
@@ -24,7 +25,7 @@ export function CommunityBoundary({ children }: { children: React.ReactNode }) {
   const said = open && host ? createPortal(
     <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 bg-[var(--bg-panel)] px-6 text-center">
       <p className="text-[14px] text-[var(--text-muted)]">{t('communityHome.pageFailed')}</p>
-      <button type="button" className="side-page-quiet" onClick={() => showPluginsLine('featured')}>{t('communityHome.pageFailedBack')}</button>
+      <button type="button" className="side-page-quiet" onClick={sideHistory.backToHome}>{t('communityHome.pageFailedBack')}</button>
     </div>, host) : null;
   return <Held key={`${open}:${line}:${page ?? ''}`} fallback={said}>{children}</Held>;
 }

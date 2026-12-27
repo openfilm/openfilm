@@ -13,8 +13,10 @@ const timeOf = (height: number) => Math.min(340, Math.round(170 + height * 0.32)
 const EASE = 'cubic-bezier(.32, .12, .12, 1)';
 const atOnce = () => document.visibilityState !== 'visible' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function Unfold({ open, onOpened, children, ...rest }: {
+export function Unfold({ open, onOpened, rememberHeight, children, ...rest }: {
   open: boolean;
+  /** When switching to Chat the rows leave immediately. Fold the space they occupied. */
+  rememberHeight?: boolean;
   /** it is wholly open, as high as it will be */
   onOpened?: () => void;
 } & React.HTMLAttributes<HTMLDivElement>) {
@@ -24,6 +26,13 @@ export function Unfold({ open, onOpened, children, ...rest }: {
   if (open && !there) setThere(true);
   const was = React.useRef(open);
   const moving = React.useRef<Animation | null>(null);
+  const height = React.useRef(0);
+  React.useLayoutEffect(() => {
+    if (!rememberHeight || !open || !box.current || atOnce()) return;
+    const observer = new ResizeObserver(([entry]) => { height.current = entry.contentRect.height; });
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [open, rememberHeight]);
   const opened = React.useRef(onOpened);
   opened.current = onOpened;
   const stop = () => { moving.current?.cancel(); moving.current = null; if (box.current) box.current.style.overflow = ''; };
@@ -32,7 +41,7 @@ export function Unfold({ open, onOpened, children, ...rest }: {
     const el = box.current;
     if (!el || was.current === open) return;
     was.current = open;
-    const full = el.scrollHeight;
+    const full = el.scrollHeight || (open ? 0 : height.current);
     const from = moving.current ? el.offsetHeight : open ? 0 : full;
     stop();
     if (atOnce() || !full) { if (open) opened.current?.(); else setThere(false); return; }
