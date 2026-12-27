@@ -5,12 +5,13 @@ import { test, before, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import './own-temp.mjs';
+import { addLinkedPlaces } from '../../../packages/openfilm/src/media-links.mjs';
 import { GitStore } from '../../../packages/openfilm/studio/server/git-store.mjs';
 import { checkoutVersion, deleteVersions, discardChanges, keepAside, log, nameVersion, recoverVersions, restoreFiles, saveVersion, status, versionChanges } from '../../../packages/openfilm/studio/server/history.mjs';
 import { lockPath } from '../../../packages/openfilm/studio/server/history-lock.mjs';
@@ -620,4 +621,141 @@ test('a project another program moves while a version is being saved: nothing is
   assert.ok(Date.now() - from < 10_000);
   assert.deepEqual([await names(to), (await status(to)).changes, existsSync(lockPath(to))], [['two', 'one'], null, false]);
   whole(to);
+});
+
+/** A disk with no second names and no clones, as exFAT is, whose big files the history has none of. */
+const asExfat = () => Object.assign(disk, { big: 1 << 20, link: async () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); }, clone: async () => { throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }); }, clones: async () => false });
+
+test('a file renamed only by the case of its letters, going back and on: it is there each time, under its name then', async (t) => {
+  asExfat();
+  const root = project('assets/clip.mp4');
+  const bytes = randomBytes(2 << 20);
+  writeFileSync(join(root, 'assets', 'clip.mp4'), bytes);
+  if (!existsSync(join(root, 'assets', 'CLIP.mp4'))) return t.skip('a disk that tells the case of letters apart');
+  const one = await saveVersion(root, { message: 'one' });
+  renameSync(join(root, 'assets', 'clip.mp4'), join(root, 'assets', 'Clip.mp4'));
+  renameSync(join(root, 'title.html'), join(root, 'Title.html'));
+  writeFileSync(join(root, 'Title.html'), 't2');
+  writeFileSync(join(root, 'film.html'), film('assets/Clip.mp4'));
+  const two = await saveVersion(root, { message: 'two' });
+  for (const [to, clip, page, says] of [[one, 'clip.mp4', 'title.html', 't1'], [two, 'Clip.mp4', 'Title.html', 't2']]) {
+    const done = await checkoutVersion(root, to);
+    assert.deepEqual([done.before, done.missing, done.failed], [null, [], []]);
+    assert.deepEqual(readdirSync(join(root, 'assets')), [clip]);
+    assert.ok(readFileSync(join(root, 'assets', clip)).equals(bytes));
+    assert.ok(readdirSync(root).includes(page));
+    assert.equal(title(root), says);
+    assert.equal((await status(root)).changes?.count ?? 0, 0);
+  }
+});
+
+test('one file put back under the name it had: what the folder holds under the other is kept first', async (t) => {
+  const root = project();
+  if (!existsSync(join(root, 'TITLE.html'))) return t.skip('a disk that tells the case of letters apart');
+  await saveVersion(root, { message: 'one' });
+  renameSync(join(root, 'title.html'), join(root, 'Title.html'));
+  title(root, 't2');
+  const two = await saveVersion(root, { message: 'two' });
+  title(root, 'not saved');
+  const { before } = await restoreFiles(root, two, ['title.html']);
+  assert.deepEqual([Boolean(before), title(root)], [true, 't1']);
+  await restoreFiles(root, before, ['title.html'], { exact: true });
+  assert.equal(title(root), 'not saved');
+});
+
+test('footage kept on another disk, its link renamed by the case of its letters: going back needs no room for it', async (t) => {
+  asExfat();
+  const root = project('assets/Day/shot.mp4'), nas = mkdtempSync(join(tmpdir(), 'of-faults-nas-'));
+  if (!existsSync(join(root, 'ASSETS'))) return t.skip('a disk that tells the case of letters apart');
+  const shot = join(nas, 'shot.mp4');
+  writeFileSync(shot, randomBytes(2 << 20));
+  addLinkedPlaces([nas]);
+  const { ino } = statSync(shot, { bigint: true });
+  Object.assign(disk, { apart: (st) => st.ino === ino });
+  symlinkSync(nas, join(root, 'assets', 'Day'), 'junction');
+  const one = await saveVersion(root, { message: 'one' });
+  renameSync(join(root, 'assets', 'Day'), join(root, 'assets', 'day'));
+  writeFileSync(join(root, 'film.html'), film('assets/day/shot.mp4'));
+  await saveVersion(root, { message: 'two' });
+  let asked = 0;
+  disk.free = async () => { asked += 1; return 1 << 20; };
+  const done = await checkoutVersion(root, one);
+  assert.deepEqual([done.missing, done.failed, existsSync(shot)], [[], [], true], `asked for room ${asked} times`);
+});
+
+test('a disk that fills up half way, with a clip renamed only by the case of its letters: it has its name again', async (t) => {
+  asExfat();
+  const root = project('assets/clip.mp4', 'assets/other.mp4');
+  const bytes = randomBytes(2 << 20), others = randomBytes(6_000);
+  writeFileSync(join(root, 'assets', 'clip.mp4'), bytes);
+  if (!existsSync(join(root, 'assets', 'CLIP.mp4'))) return t.skip('a disk that tells the case of letters apart');
+  writeFileSync(join(root, 'assets', 'other.mp4'), randomBytes(5_000));
+  const one = await saveVersion(root, { message: 'one' });
+  renameSync(join(root, 'assets', 'clip.mp4'), join(root, 'assets', 'Clip.mp4'));
+  writeFileSync(join(root, 'assets', 'other.mp4'), others);
+  writeFileSync(join(root, 'film.html'), film('assets/Clip.mp4', 'assets/other.mp4'));
+  await saveVersion(root, { message: 'two' });
+  let copies = 0;
+  const copy = fsp.copyFile;
+  mock.method(fsp, 'copyFile', async (...args) => {
+    if (String(args[1]).includes('other.mp4') && ++copies === 1) throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' });
+    return copy(...args);
+  });
+  syncBuiltinESMExports();
+  try { await assert.rejects(checkoutVersion(root, one), { code: 'room' }); }
+  finally { mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.deepEqual(readdirSync(join(root, 'assets')).sort(), ['Clip.mp4', 'other.mp4']);
+  assert.ok(readFileSync(join(root, 'assets', 'Clip.mp4')).equals(bytes) && readFileSync(join(root, 'assets', 'other.mp4')).equals(others));
+  assert.equal((await status(root)).changes, null);
+});
+
+test('a busy second rename cannot send the only copy to the trash or strand the first copy', async () => {
+  asExfat();
+  const root = project('assets/a.mp4', 'assets/b.mp4');
+  const assets = join(root, 'assets');
+  const names = ['a.mp4', 'b.mp4'];
+  const bytes = names.map(() => randomBytes(2 << 20));
+  for (const [i, name] of names.entries()) writeFileSync(join(assets, name), bytes[i]);
+  const one = await saveVersion(root, { message: 'one' });
+  const current = existsSync(join(assets, 'A.mp4')) ? ['A.mp4', 'B.mp4'] : ['new-a.mp4', 'new-b.mp4'];
+  for (const [i, name] of names.entries()) renameSync(join(assets, name), join(assets, current[i]));
+  writeFileSync(join(root, 'film.html'), film(...current.map(name => 'assets/' + name)));
+  const two = await saveVersion(root, { message: 'two' });
+  const wasInTrash = readdirSync(trash).sort();
+  const rename = fsp.rename;
+  let first;
+  mock.method(fsp, 'rename', async (from, to) => {
+    if (current.some(name => from === join(assets, name)) && String(to).endsWith('.tmp')) {
+      first ??= from;
+      if (first !== from) throw Object.assign(new Error('file held'), { code: 'EBUSY' });
+    }
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  try { await assert.rejects(checkoutVersion(root, one), { code: 'EBUSY' }); }
+  finally { mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.deepEqual(readdirSync(assets).sort(), current);
+  for (const [i, name] of current.entries()) assert.ok(readFileSync(join(assets, name)).equals(bytes[i]));
+  assert.deepEqual(readdirSync(trash).sort(), wasInTrash);
+  assert.equal((await status(root)).head, two);
+  assert.deepEqual((await checkoutVersion(root, one)).missing, []);
+  assert.deepEqual(readdirSync(assets).sort(), names);
+});
+
+test('a case-only rename with composed and decomposed accents keeps the original media', async (t) => {
+  asExfat();
+  const earlier = 'cafe\u0301.mp4', later = 'CAFÉ.mp4';
+  const root = project('assets/' + earlier);
+  const assets = join(root, 'assets');
+  const bytes = randomBytes(2 << 20);
+  writeFileSync(join(assets, earlier), bytes);
+  if (!existsSync(join(assets, later))) return t.skip('a disk that distinguishes the two names');
+  const one = await saveVersion(root, { message: 'one' });
+  renameSync(join(assets, earlier), join(assets, later));
+  writeFileSync(join(root, 'film.html'), film('assets/' + later));
+  await saveVersion(root, { message: 'two' });
+  const { missing, failed } = await checkoutVersion(root, one);
+  assert.deepEqual([missing, failed], [[], []]);
+  assert.deepEqual(readdirSync(assets).map(name => name.normalize('NFC')), [earlier.normalize('NFC')]);
+  assert.ok(readFileSync(join(assets, earlier)).equals(bytes));
 });
