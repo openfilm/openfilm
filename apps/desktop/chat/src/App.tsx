@@ -112,7 +112,7 @@ import { useComposerDrafts, useDraftBook } from './lib/use-composer-drafts';
 import type { DraftBook } from './lib/composer-drafts';
 import { askOf } from './lib/tag-asks';
 import { useWatchedLinks } from './lib/use-watched-links';
-import { givenAfter, pagesToSend } from './lib/skill-pages';
+import { givenAfter, prepareSkillPages } from './lib/skill-pages';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
 const NO_ITEMS: TranscriptItem[] = [];
@@ -1103,7 +1103,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
    * Send a turn to the agent: what it is sent (`prepared`: the text, and the pictures) may take a moment to make. It
    * Settles and saves the result before releasing any send waiting for this request to stop.
    */
-  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; sent?: () => void; said?: () => void; renewForSources?: boolean; localSources?: string }>, message?: ChatMessage, files?: DesktopAttachment[]): Promise<void> {
+  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; restoreSkills?: () => Promise<string>; sent?: () => void; said?: () => void; renewForSources?: boolean; localSources?: string }>, message?: ChatMessage, files?: DesktopAttachment[]): Promise<void> {
     const { turn, meta, prefs, ready, markSent } = opened;
     const { agent, sessionId } = meta;
     const id = meta.turnId;
@@ -1120,12 +1120,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
     const resume = loadSessions(projectKey).find((s) => s.id === sessionId)?.agentSessions?.[agent] ?? null;
     const stopped = () => turn.interrupted || stopRequests.current.has(id);
-    return Promise.all([prepared, ready]).then(([{ text, images, sent: left, said, renewForSources, localSources }]) => stopped()
+    return Promise.all([prepared, ready]).then(([{ text, images, restoreSkills, sent: left, said, renewForSources, localSources }]) => stopped()
       ? { stopReason: 'cancelled', lastTurnId: id }
       : runLocalAgentTurn({
           projectId: projectKey,
           conversation: sessionId,
           resume,
+          restoreSkills,
           renewForSources,
           localSources,
           agent,
@@ -1261,8 +1262,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const localSources = localReferencesText(files);
     const renewForSources = (!recovery || Boolean(recovery.unsent)) && renewForLocalSources(session, by, localSources);
     /* A timed-out adapter may never have received the skill pages marked as sent. */
-    const skillNames = pagesToSend(message.skills, retrying ? undefined : session?.skillsGiven, by, renewForSources ? null : agentSession);
-    const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
+    const skillTexts = prepareSkillPages(message.skills, retrying ? undefined : session?.skillsGiven, by, renewForSources ? null : agentSession,
+      (names) => app.skills?.texts(project.path, by, names).catch(() => []) ?? Promise.resolve([]));
     /* the parts it is for (lib/part-tabs), its conversation's from now on, and the one Studio shows (lib/shown-part):
        told when either is another than at the last message */
     if (message.parts?.length) {
@@ -1284,16 +1285,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         return {
           renewForSources,
           localSources,
-          text: soFar(baseInstruction + chatPart + studioReferencesText(ready, { pictures }) + shown.note + kept.text + undone.text + skills.map((s) => `\n\n${s.text}`).join('')),
+          text: soFar(baseInstruction + chatPart + studioReferencesText(ready, { pictures }) + shown.note + kept.text + undone.text + skills.text),
+          restoreSkills: skills.restoreSkills,
           images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
           /* what an agent is told once counts as told as the message leaves: one stopped or failed before that carries
              it again when it is continued */
           sent: () => {
             undone.told();
-            if (!otherPart && !skills.length) return;
+            if (!otherPart && !skills.names.length) return;
             touchSession(conversation, (s) => ({
               ...(otherPart ? { studioShown: shown.keep.shown, studioMeant: shown.keep.meant } : {}),
-              ...(skills.length ? { skillsGiven: givenAfter(s.skillsGiven, by, s.agentSessions?.[by] ?? null, skills.map((skill) => skill.name)) } : {}),
+              ...(skills.names.length ? { skillsGiven: givenAfter(s.skillsGiven, by, s.agentSessions?.[by] ?? null, skills.names) } : {}),
             }));
           },
           said: kept.said,

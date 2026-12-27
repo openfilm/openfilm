@@ -836,6 +836,7 @@ export async function runLocalAgentTurn({
   onSessionInfo,
   onOptions,
   onStarted,
+  restoreSkills,
   onDispatch,
   meta,
   images,
@@ -865,6 +866,8 @@ export async function runLocalAgentTurn({
   onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
   /** Called once the agent has the message: its first event of the turn, or the turn's end without one. */
   onStarted?: () => void;
+  /** Pages omitted because the saved session already knew them. */
+  restoreSkills?: () => Promise<string>;
   onDispatch?: () => void;
 }): Promise<{ stopReason: string; lastTurnId: string }> {
   const bridge = desktopBridge()?.localAgents;
@@ -941,6 +944,10 @@ export async function runLocalAgentTurn({
 
     /* where it is and how to work, the skills given and what changed since, the app tells it with the message (apps/desktop
        src/agent-context.mjs): the message goes as the person wrote it */
+    if (live.replaces && restoreSkills) {
+      text += await restoreSkills();
+      if (isStopped?.() || sessions.get(sessionKey) !== live) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
+    }
     if (live.unused) onSessionInfo?.(live.info);
     live.unused = live.replaces = false;
     onDispatch?.();

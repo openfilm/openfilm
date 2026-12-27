@@ -52,3 +52,45 @@ test('a session opened for a message that never left is told of, and what was sa
   await send('c1', 'and another', opts);
   assert.deepEqual([at.got[1], told], ['and another', ['new-1']], 'once');
 });
+
+test('Continue restores a named skill known only to a session that could not be resumed', async () => {
+  const { prepareSkillPages, givenAfter } = await server.ssrLoadModule('/src/lib/skill-pages.ts');
+  const at = agent();
+  let resume = 'lost';
+  let given = givenAfter(undefined, 'claude', resume, ['cut']);
+  const reads = [];
+  const submit = async (label, cancelDuringRead = false) => {
+    let stopped = false;
+    const pages = await prepareSkillPages(['cut', 'cut'], given, 'claude', resume, async names => {
+      reads.push(...names);
+      stopped = cancelDuringRead;
+      return names.map(name => ({ name, text: name + '/SKILL.md' }));
+    });
+    await send('c2', label + pages.text, {
+      resume, restoreSkills: pages.restoreSkills, isStopped: () => stopped,
+      onSessionInfo(info) {
+        resume = info.sessionId;
+        given = givenAfter(given, 'claude', resume, [], { fresh: true });
+      },
+      onDispatch() { given = givenAfter(given, 'claude', resume, pages.names); },
+    });
+  };
+  await submit('stopped', true);
+  assert.equal(resume, 'lost');
+  assert.deepEqual(at.got, []);
+  await submit('continue');
+  assert.equal(resume, 'new-1');
+  assert.deepEqual(given.claude.names, ['cut']);
+  await submit('again');
+  assert.deepEqual(at.got, ['continue\n\ncut/SKILL.md', 'again']);
+  assert.deepEqual(reads, ['cut', 'cut']);
+  assert.equal(at.starts, 1);
+});
+
+test('a resumed agent keeps its known pages without re-reading them', async () => {
+  const at = agent({ resumed: true, sessionId: 'kept' });
+  await send('c3', 'continue', {
+    resume: 'kept', restoreSkills: async () => assert.fail('unexpected skill read'),
+  });
+  assert.deepEqual(at.got, ['continue']);
+});

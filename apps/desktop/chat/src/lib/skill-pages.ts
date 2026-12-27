@@ -27,3 +27,20 @@ export function givenAfter(given: Readonly<SkillsGiven> | undefined, agent: stri
   out[agent] = { session, names: [...new Set([...before, ...sent])] };
   return out;
 }
+
+/** Only read known pages again if the adapter actually replaces the saved session.
+ *  Record the pages that were found, including any restored just before dispatch. */
+export async function prepareSkillPages(
+  named: readonly string[], given: Readonly<SkillsGiven> | undefined, agent: string, session: string | null,
+  read: (names: string[]) => Promise<Array<{ name: string; text: string }>>,
+) {
+  const wanted = pagesToSend(named, given, agent, session);
+  const known = [...new Set(named)].filter((name) => !wanted.includes(name));
+  const names: string[] = [];
+  const load = async (requested: string[]) => {
+    const pages = requested.length ? await read(requested) : [];
+    names.push(...pages.map((page) => page.name));
+    return pages.map((page) => `\n\n${page.text}`).join('');
+  };
+  return { text: await load(wanted), names, restoreSkills: known.length ? () => load(known) : undefined };
+}
