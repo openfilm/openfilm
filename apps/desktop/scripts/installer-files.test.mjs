@@ -250,9 +250,20 @@ test('a packaged app has Electron\'s shader compiler beside its headless browser
   await writeFile(join(app, 'dxcompiler.dll'), 'compiler');
   assert.throws(() => addShaderCompiler(app), /no headless browser/, 'a release never goes out without it');
 
-  const shell = join(browsers, 'chromium_headless_shell-1248', 'chrome-headless-shell-win64');
+  const staged = join(app, 'playwright-core');
+  await mkdir(staged);
+  await writeFile(join(staged, 'browsers.json'), JSON.stringify({
+    browsers: [{ name: 'chromium-headless-shell', revision: '8901' }],
+  }));
+  const stale = join(browsers, 'chromium_headless_shell-1', 'chrome-headless-shell-win64');
+  await mkdir(stale, { recursive: true });
+  await writeFile(join(stale, 'chrome-headless-shell.exe'), '');
+  assert.throws(() => addShaderCompiler(app, staged), /no headless browser/);
+  const shell = join(browsers, 'chromium_headless_shell-8901', 'chrome-headless-shell-win64');
   await mkdir(shell, { recursive: true });
-  addShaderCompiler(app);
+  await writeFile(join(shell, 'chrome-headless-shell.exe'), '');
+  addShaderCompiler(app, staged);
+  await assert.rejects(readFile(join(stale, 'dxcompiler.dll')), { code: 'ENOENT' });
   assert.equal(await readFile(join(shell, 'dxcompiler.dll'), 'utf8'), 'compiler');
   assert.equal(await readFile(join(app, 'dxcompiler.dll'), 'utf8'), 'compiler', 'the app\'s own window keeps its copy');
 });

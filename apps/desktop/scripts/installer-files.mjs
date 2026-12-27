@@ -5,6 +5,7 @@
  */
 import { copyFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { windowsHeadlessShell } from '../../../packages/openfilm/src/windows-headless-shell.mjs';
 
 /**
  * Where a package says how many files it has, for the installer to check what it unpacked against before it touches
@@ -135,11 +136,11 @@ export function writePackageRecord(dir, count = countPackageFiles(dir)) {
  * Puts Electron's shader compiler beside the headless browser of a packaged app (`dir`, electron-builder's
  * win-unpacked), which Playwright's download lacks: with it an export runs the models that cut people out on the
  * graphics chip, as the app's own window does (packages/openfilm/src/browser.mjs dawnSwitches).
- * @param {string} dir
+ * @param {string} dir @param {string} [playwright] The copy whose CLI installed the browser.
  */
-export function addShaderCompiler(dir) {
+export function addShaderCompiler(dir, playwright) {
   const browsers = join(dir, 'resources', 'runtime', 'ms-playwright');
-  const shell = readdirSync(browsers).find((name) => name.startsWith('chromium_headless_shell-'));
+  const shell = windowsHeadlessShell(browsers, playwright);
   if (!shell) throw new Error(`no headless browser in ${browsers}`);
-  copyFileSync(join(dir, 'dxcompiler.dll'), join(browsers, shell, 'chrome-headless-shell-win64', 'dxcompiler.dll'));
+  copyFileSync(join(dir, 'dxcompiler.dll'), join(shell, 'dxcompiler.dll'));
 }
