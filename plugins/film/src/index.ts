@@ -80,12 +80,15 @@ const film = () => pluginApi('film');
 const p = (id: string) => `projects/${encodeURIComponent(id)}`;
 export type CutoutKey = { frame: number; points: [number, number, 0 | 1][]; box?: [number, number, number, number] };
 export type CutoutSpec = { src: string; from: number; to: number; fps: number; keys: CutoutKey[] };
+export type EraseStroke = { frame: number; all?: boolean; keep: boolean; radius: number; points: [number, number][] };
 export type CutoutResult = {
   token?: string; running?: boolean; error?: string; done?: number; total?: number; backend?: string;
   bytes?: number; received?: number; png?: string; id?: string; spec?: CutoutSpec;
+  path?: string; phase?: 'analyze' | 'inpaint' | 'render';
 };
 export const filmApi = {
   cutout: (id: string, request: { action: 'start' | 'preview'; spec: CutoutSpec } |
+    { action: 'erase'; id: string; spec: CutoutSpec; reference?: number; strokes?: EraseStroke[] } |
     { action: 'status' | 'cancel'; token: string } | { action: 'read'; id: string; frame?: number }) =>
     film().post<CutoutResult>(`${p(id)}/cutout`, request),
   film: (id: string, signal?: AbortSignal) => projectCalls.read(id, signal) as Promise<ProjectFilm>,

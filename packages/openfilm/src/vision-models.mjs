@@ -1,6 +1,11 @@
 /** Only this manifest and license notices ship. The host downloads each model on first use. */
 const sam = 'https://huggingface.co/diffusionstudio/sam2.1-tiny-video-onnx-fp16/resolve/66673b5db39371b7dd7847f4d3bc0d4f4179b79e/';
 export const VISION_MODELS = Object.freeze({
+  'lama.onnx': {
+    bytes: 208044816, bundled: false, license: 'Apache-2.0',
+    sha256: '1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6',
+    url: 'https://huggingface.co/Carve/LaMa-ONNX/resolve/c3c0c9e468934d62e79c329e35d82dd09ff8c444/lama_fp32.onnx',
+  },
   'person.tflite': {
     bytes: 250177,
     bundled: false,

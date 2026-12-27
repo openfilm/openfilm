@@ -11,6 +11,12 @@ constants total 83,165,390 bytes. Previewing one selection needs only the consta
 Full tracking also loads memory attention, memory encoder and temporal pointers. Playback uses the generated
 project file. Small subjects, thin details, occlusions and cuts can require extra points or a new selection.
 
+Local object removal uses those tracks to collect visible background from a short, steady shot. For areas
+still hidden in the sampled frames, it can run LaMa once on a 512 px crop of that background (`lama.onnx`,
+208,044,816 bytes, Carve FP32 export). This runs in a local CPU worker and needs no API key. The result
+is a separate H.264 MP4 with AAC audio where present. Review before applying, especially for moving
+cameras, changing light or overlapping subjects. Applying replaces only the selected clip and can be undone.
+
 A deployment can set `OPENFILM_VISION_MODEL_BASE_URL` to a public HTTPS base such as an R2 custom domain.
 Store the exact upstream bytes at `<base>/<sha256>/<manifest name>`. Leave it unset to use each pinned
 publisher URL directly. A missing or invalid mirror object falls back to that URL. Both paths enforce the

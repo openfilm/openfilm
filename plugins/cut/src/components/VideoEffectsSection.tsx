@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Ban, BookmarkPlus, Box, Eye, Leaf, Palette, Pencil, Pipette, Smile, SquareDashedMousePointer, UserRound, X } from 'lucide-react';
+import { Ban, BookmarkPlus, Box, ChevronRight, Eraser, Eye, Leaf, Palette, Pencil, Pipette, Smile, SquareDashedMousePointer, UserRound, X } from 'lucide-react';
 import {
   BEAUTY_KEYS, BODY_KEYS, hasBeauty, hasVideoEffects, usePreviewPrefs, videoEffects, VISION_DEFAULTS, VISION_PROPERTIES, writeEffectPreviewMode,
   type BeautyKey, type EffectPreviewMode, type VideoEffects,
@@ -133,6 +133,7 @@ export function VideoEffectsSection({
   capturePortrait,
   previewControl,
   openTrack,
+  openErase,
 }: {
   look: Look;
   /** The clips in hand: one, several, or the pieces of one shot. */
@@ -149,6 +150,8 @@ export function VideoEffectsSection({
   previewControl?: PreviewRenderControl;
   /** Opens the dialog where a subject is pointed at and followed through the clip, with the one there is (its id). */
   openTrack?: (id: string | undefined, apply: (id: string) => void) => void;
+  /** Only a single moving clip can be replaced with the generated video. */
+  openErase?: () => void;
 }) {
   const t = useT();
   const previewPrefs = usePreviewPrefs();
@@ -403,6 +406,17 @@ export function VideoEffectsSection({
               {...(one.id === 'object' ? { title: t('plugin.cut.videoEffects.modeHint2') } : {})}>{one.icon}</Tile>
           ))}
         </Tiles>
+        {openErase ? (
+          <button type="button" data-erase-open="" onClick={openErase} disabled={subject !== 'none'}
+            className="flex w-full items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-field)] px-2.5 py-2 text-left enabled:hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed">
+            <Eraser size={16} className="shrink-0 text-[var(--accent)]" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-medium">{t('plugin.cut.erase.title')}</span>
+              <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">{t(subject === 'none' ? 'plugin.cut.erase.summary' : 'plugin.cut.erase.disableCutout')}</span>
+            </span>
+            <ChevronRight size={14} className="shrink-0 text-[var(--text-muted)]" />
+          </button>
+        ) : null}
       </Section>
       {cut ? (
         <>
