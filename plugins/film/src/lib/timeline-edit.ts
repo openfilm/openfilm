@@ -73,6 +73,8 @@ export interface EditClip {
   cue?: boolean;
   /** A linked clip's file: a dissolve's head and its rest are one. */
   src?: string;
+  /** A detached sound's stream in that file, numbered from 1. */
+  stream?: number;
 }
 
 export interface EditTrack {
@@ -81,6 +83,8 @@ export interface EditTrack {
   /** A track an edit opens: what it was opened for. */
   openKey?: string;
   locked?: boolean;
+  muted?: boolean;
+  hidden?: boolean;
   /** What the timeline calls it by the clips on it; a sound taken off a video goes to an `audio` one. */
   role?: 'mg' | 'video' | 'audio';
   /** A caption track: its clips are its cues, and only cues go onto it. */
@@ -169,6 +173,8 @@ export function editModelOf(tracks: readonly TimelineTrack[], links?: ReadonlyMa
       byIndex.set(row.docIndex, track);
     }
     if (row.locked) track.locked = true;
+    if (row.hidden) track.hidden = true;
+    if (row.muted) track.muted = true;
     if (row.blocks.length && row.blocks.every((b) => isWhitePage(b.src))) track.under ??= true;
     else if (row.blocks.length) track.under = false;
     for (const b of row.blocks) {
@@ -192,6 +198,7 @@ export function editModelOf(tracks: readonly TimelineTrack[], links?: ReadonlyMa
         ...(paced ? { paced: true } : {}),
         ...(b.kind === 'mg' ? { page: true } : {}),
         ...(link ? { link } : {}),
+        ...(b.stream ? { stream: b.stream } : {}),
         ...(link && b.src ? { src: b.src.split('#')[0]! } : {}),
         ...(b.cue ? { cue: true } : {}),
       });
@@ -226,11 +233,14 @@ export interface Draft {
  * A track this edit opens, at film.html place `insert`, for clips put there: one per `key` (a new track per track the
  * clips came from, say), with an index of its own below 0 so new tracks never share one by accident.
  */
-function openTrack(d: Draft, insert: number, key: string, role?: EditTrack['role']): EditTrack {
+function openTrack(d: Draft, insert: number, key: string, from?: EditTrack): EditTrack {
   const name = `${insert}:${key}`;
   const found = d.tracks.find((t) => t.index < 0 && t.openKey === name);
   if (found) return found;
-  const track: EditTrack = { index: Math.min(0, ...d.tracks.map((t) => t.index)) - 1, clips: [], openKey: name, ...(role ? { role } : {}) };
+  const track: EditTrack = { index: Math.min(0, ...d.tracks.map((t) => t.index)) - 1, clips: [], openKey: name };
+  if (from?.role) track.role = from.role;
+  if (from?.muted) track.muted = true;
+  if (from?.hidden) track.hidden = true;
   d.tracks.push(track);
   return track;
 }
@@ -759,10 +769,15 @@ function settle(d: Draft, moved: ReadonlySet<EditClip>): void {
   }
 }
 
+/** Automatically moving a clip must not change whether it can be seen or heard. */
+export function sameTrackFlags(a: EditTrack, b: EditTrack): boolean {
+  return Boolean(a.muted) === Boolean(b.muted) && Boolean(a.hidden) === Boolean(b.hidden);
+}
+
 function relocate(d: Draft, from: EditTrack, c: EditClip, main: number | null): void {
   const sound = (t: EditTrack) => t.role === 'audio';
   const free = d.tracks
-    .filter((t) => t !== from && t.index >= 0 && t.index !== main && !t.locked && !t.captions && sound(t) === sound(from))
+    .filter((t) => t !== from && t.index >= 0 && t.index !== main && !t.locked && !t.captions && sound(t) === sound(from) && sameTrackFlags(t, from))
     .filter((t) => !t.clips.some((x) => overlap(x, c)))
     .sort((a, b) => {
       const away = Math.abs(a.index - from.index) - Math.abs(b.index - from.index);
@@ -775,8 +790,8 @@ function relocate(d: Draft, from: EditTrack, c: EditClip, main: number | null): 
   const insert = newTrackSide(from.index, from.role);
   d.opened.set(c.id, insert);
   let n = 0;
-  let opened = openTrack(d, insert, `settle-${from.index}-${n}`, from.role);
-  while (opened.clips.some((x) => overlap(x, c))) opened = openTrack(d, insert, `settle-${from.index}-${++n}`, from.role);
+  let opened = openTrack(d, insert, `settle-${from.index}-${n}`, from);
+  while (opened.clips.some((x) => overlap(x, c))) opened = openTrack(d, insert, `settle-${from.index}-${++n}`, from);
   opened.clips.push(c);
 }
 
@@ -823,41 +838,74 @@ const headPart = (rest: EditClip, lap: number): EditClip => withEdges(rest, rest
 
 const isSound = (t: EditTrack): boolean => t.role === 'audio';
 
+/**
+ * A head and its rest must identify one another uniquely. A single linked group can have several detached
+ * sounds with the same file and times. Never lift two heads for one rest, even if a stream is missing.
+ * Transition tools can supply the source and clip kind separately from the edit model.
+ */
+export function shotPairs(tracks: EditModel, facts?: (id: string) => { picture: boolean; src?: string } | undefined) {
+  type Piece = { track: EditTrack; clip: EditClip; picture: boolean; src?: string };
+  const groups = new Map<string, Piece[]>();
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (!clip.link) continue;
+      const f = facts?.(clip.id);
+      if (facts && !f) continue;
+      const group = groups.get(clip.link) ?? [];
+      group.push({ track, clip, picture: f?.picture ?? !isSound(track), src: f?.src ?? clip.src });
+      groups.set(clip.link, group);
+    }
+  }
+  const pairs = new Map<string, { head: Piece; rest: Piece }>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const byRest = new Map<Piece, Piece | null>();
+    for (const head of group) {
+      const h = head.clip;
+      const matches = group.filter(({ track, clip: r, picture, src }) => {
+        if (head.track === track || head.picture !== picture || head.src !== src || !meets(h, r.startMs)) return false;
+        if (!picture && (h.stream ?? 1) !== (r.stream ?? 1)) return false;
+        if (h.still || r.still) return Boolean(h.still && r.still);
+        if (!samePace(r, h) || Boolean(r.reverse) !== Boolean(h.reverse)) return false;
+        const [first, next] = h.reverse ? [r, h] : [h, r];
+        return Math.abs(next.inMs - partEndMs(first)) <= MEET_MS * Math.max(1, first.speed);
+      });
+      for (const rest of matches) byRest.set(rest, matches.length === 1 && !byRest.has(rest) ? head : null);
+    }
+    for (const [rest, head] of byRest) if (head) pairs.set(head.clip.id, { head, rest });
+  }
+  return pairs;
+}
+
 /** The heads of the dissolves among these tracks, none on a locked track. */
 function headsIn(tracks: readonly EditTrack[]): Head[] {
-  const linked = new Map<string, { track: EditTrack; clip: EditClip }[]>();
-  for (const track of tracks) {
-    if (track.locked || track.captions) continue;
-    for (const clip of track.clips) if (clip.link) linked.set(clip.link, [...(linked.get(clip.link) ?? []), { track, clip }]);
-  }
+  const pairs = shotPairs(tracks);
   const out: Head[] = [];
-  for (const group of linked.values()) {
-    if (group.length < 2) continue;
-    /* pictures first: a sound's head goes by its picture's */
-    for (const { track, clip } of [...group].sort((a, b) => Number(isSound(a.track)) - Number(isSound(b.track)))) {
-      const lap = lenOf(clip);
-      const rest = group.find(({ track: t, clip: r }) => {
-        if (r === clip || t === track || isSound(t) !== isSound(track) || clip.src !== r.src || !meets(clip, r.startMs)) return false;
-        if (clip.still || r.still) return Boolean(clip.still && r.still);
-        if (!samePace(r, clip) || Boolean(r.reverse) !== Boolean(clip.reverse)) return false;
-        const [first, next] = clip.reverse ? [r, clip] : [clip, r];
-        return Math.abs(next.inMs - partEndMs(first)) <= MEET_MS * Math.max(1, first.speed);
-      })?.clip;
-      if (!rest) continue;
-      const over = tracks.filter((t) => t !== track && isSound(t) === isSound(track) && (isSound(t) || t.index > track.index))
-        .flatMap((t) => t.clips)
-        .find((c) => c.link !== clip.link && meets(c, rest.startMs));
-      const picture = isSound(track) ? out.find((h) => h.clip.link === clip.link && !isSound(h.track)) : undefined;
-      if (!over && !picture) continue;
-      out.push({
-        clip, track, rest, lap, hand: false,
-        over: picture?.over ?? { id: over!.id, ms: lenOf(over!) },
-        lead: picture?.lead ?? rest.id,
-        firstMs: firstOf(rest, lap),
-        part: headPart(rest, lap),
-        skewMs: rest.startMs - clip.endMs,
-      });
+  /* pictures first: a sound's head goes by its picture's */
+  for (const pair of [...pairs.values()].sort((a, b) => Number(b.head.picture) - Number(a.head.picture))) {
+    const { track, clip } = pair.head;
+    const { track: home, clip: rest } = pair.rest;
+    if (track.locked || home.locked || track.captions || home.captions) continue;
+    const lap = lenOf(clip);
+    const picture = isSound(track) ? out.find((h) => h.clip.link === clip.link && !isSound(h.track)) : undefined;
+    /* A title on another track may end at the very same cut. Prefer the rest's own preceding clip.
+       For a cut across tracks, only infer the outgoing clip when it is unambiguous. */
+    const endsAtCut = (c: EditClip) => c.link !== clip.link && meets(c, rest.startMs);
+    let over = (isSound(track) || home.index > track.index) ? home.clips.find(endsAtCut) : undefined;
+    if (!over && !picture) {
+      const across = tracks.filter((t) => t !== track && !t.locked && !t.captions && isSound(t) === isSound(track) && (isSound(t) || t.index > track.index))
+        .flatMap((t) => t.clips.filter(endsAtCut));
+      if (across.length !== 1) continue;
+      over = across[0];
     }
+    out.push({
+      clip, track, rest, lap, hand: false,
+      over: picture?.over ?? { id: over!.id, ms: lenOf(over!) },
+      lead: picture?.lead ?? rest.id,
+      firstMs: firstOf(rest, lap),
+      part: headPart(rest, lap),
+      skewMs: rest.startMs - clip.endMs,
+    });
   }
   return out;
 }
@@ -995,7 +1043,7 @@ function layHead(d: Draft, head: Head, home: EditTrack, over: EditTrack): void {
   const { clip } = head;
   const sound = isSound(head.track);
   const rowOf = (t: EditTrack): number => (t.index >= 0 ? t.index : (d.opened.get(t.clips[0]?.id ?? '') ?? 0) - 0.5);
-  const fits = (t: EditTrack): boolean => t.index >= 0 && !t.locked && !t.captions && isSound(t) === sound && t !== home && t !== over
+  const fits = (t: EditTrack): boolean => t.index >= 0 && !t.locked && !t.captions && isSound(t) === sound && sameTrackFlags(t, head.track) && t !== home && t !== over
     && (sound || t.index < rowOf(over)) && !t.clips.some((c) => overlap(c, clip)) && !d.taken.some((x) => x.track === t.index && overlap(x, clip));
   const beside = fits(head.track) ? head.track : d.tracks.filter(fits)
     .sort((a, b) => Math.abs(a.index - rowOf(over)) - Math.abs(b.index - rowOf(over)))[0];
@@ -1006,8 +1054,9 @@ function layHead(d: Draft, head: Head, home: EditTrack, over: EditTrack): void {
   /* a sound's under the tracks the caller's clips go on, whose places it names after this */
   const insert = sound ? Math.max(Math.ceil(rowOf(over)), ...d.taken.map((x) => x.track)) + 1 : Math.ceil(rowOf(over));
   let n = 0;
-  let opened = openTrack(d, insert, `head-${n}`, head.track.role);
-  while (opened.clips.some((c) => overlap(c, clip))) opened = openTrack(d, insert, `head-${++n}`, head.track.role);
+  const key = `head-${head.track.role}-${Boolean(head.track.muted)}-${Boolean(head.track.hidden)}`;
+  let opened = openTrack(d, insert, `${key}-${n}`, head.track);
+  while (opened.clips.some((c) => overlap(c, clip))) opened = openTrack(d, insert, `${key}-${++n}`, head.track);
   d.opened.set(clip.id, insert);
   opened.clips.push(clip);
 }
@@ -1164,6 +1213,11 @@ function planOf(d: Draft): EditPlan {
     if (joins.has(id)) joinEdits.push({ clip: id, prop: 'track', value: joins.get(id)! });
     else if (opener.has(id)) openEdits.push({ clip: id, prop: 'track', value: dest });
     else if (moved) edits.push({ clip: id, prop: 'track', value: dest });
+    if (typeof dest === 'object' && !joins.has(id)) {
+      /* applyProps writes flags before moving clips. Set them on the opener only after its track exists. */
+      const opened = trackAt(d, cur.track);
+      for (const prop of ['hidden', 'muted'] as const) if (opened?.[prop]) joinEdits.push({ clip: id, prop, value: true });
+    }
     placed.set(id, { startMs: cur.clip.startMs, endMs: cur.clip.endMs, track: dest });
   }
   /* the openers in the order the new tracks open (see above) */
@@ -1969,7 +2023,7 @@ function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video
         track,
       });
       /* the sound as the next one sees it: on its track, or on a track opened for it (those after it one further down) */
-      const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, link };
+      const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, link, stream };
       if (typeof track === 'number') tracks.find((t) => t.index === track)!.clips.push(sound);
       else {
         tracks = tracks.map((t) => (t.index >= track.insert ? { ...t, index: t.index + 1 } : t));
