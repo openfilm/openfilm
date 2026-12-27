@@ -25,7 +25,7 @@
 import { lstat, rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { tellGone, tempPath } from './atomic.mjs';
+import { tellGone, tempPath, whenFree } from './atomic.mjs';
 import { isMediaFile } from './folder-files.mjs';
 import { dropRecord, readBrought, readRecord, writeBrought, writeRecord } from './history-records.mjs';
 import { dropEmpty, keptOrTrashed, lookAt, lookBefore, readVersion, removeFiles, safePath, sameAs, toWrite, writeFiles } from './history-store.mjs';
@@ -79,14 +79,15 @@ async function replace(repo, target, was, goes, only, { note, progress }) {
   const aside = new Map(), from = new Map();
   const wanted = [...only].map(([sha, rel]) => ({ sha, rel, tmp: tempPath(rel) }));
   if (wanted.length) await note(Object.fromEntries(wanted.map(({ rel, tmp }) => [tmp, rel])));
-  for (const { sha, rel, tmp } of wanted) {
-    await tellGone(join(repo.root, rel));
-    if (!(await rename(join(repo.root, rel), join(repo.root, tmp)).then(() => true, () => false))) continue;
-    aside.set(sha, join(repo.root, tmp));
-    from.set(tmp, rel);
-    goes.delete(rel);
-  }
   try {
+    // These are the only copies. Until all of them are safe, nothing in goes may be removed.
+    for (const { sha, rel, tmp } of wanted) {
+      await tellGone(join(repo.root, rel));
+      await whenFree(() => rename(join(repo.root, rel), join(repo.root, tmp)));
+      aside.set(sha, join(repo.root, tmp));
+      from.set(tmp, rel);
+      goes.delete(rel);
+    }
     const stuck = await removeFiles(repo, goes, was, trash);
     const { missing, failed } = await writeFiles(repo, target, { progress, aside, over: keptOrTrashed(repo, was, trash) });
     return { missing, failed: [...stuck, ...failed], kept };
@@ -140,7 +141,7 @@ async function backFromAside(root, aside) {
     if (!(await lstat(join(root, tmp)).catch(() => null))) continue;
     /* another file is there meanwhile: the only one there may be of this goes to the trash, not away */
     if (await lstat(join(root, rel)).catch(() => null)) await moveToTrash(join(root, tmp)).catch(() => {});
-    else await rename(join(root, tmp), join(root, rel)).catch(() => {});
+    else await whenFree(() => rename(join(root, tmp), join(root, rel))).catch(() => {});
   }
 }
 

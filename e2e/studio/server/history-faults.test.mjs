@@ -708,3 +708,54 @@ test('a disk that fills up half way, with a clip renamed only by the case of its
   assert.ok(readFileSync(join(root, 'assets', 'Clip.mp4')).equals(bytes) && readFileSync(join(root, 'assets', 'other.mp4')).equals(others));
   assert.equal((await status(root)).changes, null);
 });
+
+test('a busy second rename cannot send the only copy to the trash or strand the first copy', async () => {
+  asExfat();
+  const root = project('assets/a.mp4', 'assets/b.mp4');
+  const assets = join(root, 'assets');
+  const names = ['a.mp4', 'b.mp4'];
+  const bytes = names.map(() => randomBytes(2 << 20));
+  for (const [i, name] of names.entries()) writeFileSync(join(assets, name), bytes[i]);
+  const one = await saveVersion(root, { message: 'one' });
+  const current = existsSync(join(assets, 'A.mp4')) ? ['A.mp4', 'B.mp4'] : ['new-a.mp4', 'new-b.mp4'];
+  for (const [i, name] of names.entries()) renameSync(join(assets, name), join(assets, current[i]));
+  writeFileSync(join(root, 'film.html'), film(...current.map(name => 'assets/' + name)));
+  const two = await saveVersion(root, { message: 'two' });
+  const wasInTrash = readdirSync(trash).sort();
+  const rename = fsp.rename;
+  let first;
+  mock.method(fsp, 'rename', async (from, to) => {
+    if (current.some(name => from === join(assets, name)) && String(to).endsWith('.tmp')) {
+      first ??= from;
+      if (first !== from) throw Object.assign(new Error('file held'), { code: 'EBUSY' });
+    }
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  try { await assert.rejects(checkoutVersion(root, one), { code: 'EBUSY' }); }
+  finally { mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.deepEqual(readdirSync(assets).sort(), current);
+  for (const [i, name] of current.entries()) assert.ok(readFileSync(join(assets, name)).equals(bytes[i]));
+  assert.deepEqual(readdirSync(trash).sort(), wasInTrash);
+  assert.equal((await status(root)).head, two);
+  assert.deepEqual((await checkoutVersion(root, one)).missing, []);
+  assert.deepEqual(readdirSync(assets).sort(), names);
+});
+
+test('a case-only rename with composed and decomposed accents keeps the original media', async (t) => {
+  asExfat();
+  const earlier = 'cafe\u0301.mp4', later = 'CAFÉ.mp4';
+  const root = project('assets/' + earlier);
+  const assets = join(root, 'assets');
+  const bytes = randomBytes(2 << 20);
+  writeFileSync(join(assets, earlier), bytes);
+  if (!existsSync(join(assets, later))) return t.skip('a disk that distinguishes the two names');
+  const one = await saveVersion(root, { message: 'one' });
+  renameSync(join(assets, earlier), join(assets, later));
+  writeFileSync(join(root, 'film.html'), film('assets/' + later));
+  await saveVersion(root, { message: 'two' });
+  const { missing, failed } = await checkoutVersion(root, one);
+  assert.deepEqual([missing, failed], [[], []]);
+  assert.deepEqual(readdirSync(assets).map(name => name.normalize('NFC')), [earlier.normalize('NFC')]);
+  assert.ok(readFileSync(join(assets, earlier)).equals(bytes));
+});
