@@ -29,7 +29,7 @@ import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { FILM_FILE, readFilmFile, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
-import { forget as forgetFilm, forgetWithin as forgetPersonEdits } from './person-edits.mjs';
+import { forgetFilm, forgetWithin as forgetPersonEdits } from './person-edits.mjs';
 
 export { TIMELINES };
 /** What each is called and their order, in the main project's own folder. */

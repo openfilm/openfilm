@@ -1169,3 +1169,54 @@ test('a timeline made the main one: each film keeps its own clips, those put in 
   await settleProjectFilm(part);
   assert.deepEqual(ids(read(part)), [['second']]);
 });
+
+test('changing the main timeline leaves the separate pages and their pending edits in each folder', async () => {
+  const root = await project(F([page('one')]));
+  const folder = await createTimeline(root, { name: 'Two' });
+  const other = join(root, folder);
+  write(other, F([page('two')]));
+  const third = join(root, await createTimeline(root, { name: 'Three' }));
+  write(third, F([{ id: 'held', src: '../Two/film.html', time: [0, 5] }]));
+  const places = [root, other, third];
+  for (const [i, at] of places.entries()) {
+    const ours = '<h1>person ' + i + '</h1>\n<section>before</section>\n';
+    writeFileSync(join(at, 'title.html'), ours);
+    personEdits.filesWritten(at, { 'title.html': '<h1>old</h1>\n<section>before</section>\n' }, { 'title.html': ours });
+  }
+  await makeMainTimeline(root, folder);
+  for (const [i, at] of places.entries()) {
+    writeFileSync(join(at, 'title.html'), '<h1>old</h1>\n<section>agent</section>\n');
+    await personEdits.settleFiles(at, ['title.html']);
+    assert.equal(readFileSync(join(at, 'title.html'), 'utf8'), '<h1>person ' + i + '</h1>\n<section>agent</section>\n');
+    assert.match(tell(at) ?? '', /title\.html/);
+  }
+});
+
+test('a late acknowledgement belongs to the film which issued the note, even after a rename or reuse', async () => {
+  const agent = 'pid:late';
+  const root = await project(F([page('main')]));
+  const folder = await createTimeline(root, { name: 'Next' });
+  const pending = () => {
+    personEdits.studioWrote(root, 'title', 'Old notification.');
+    return personEdits.noteFor(root, agent).id;
+  };
+  const stale = pending();
+  await makeMainTimeline(root, folder);
+  personEdits.studioWrote(root, 'title', 'New notification.');
+  personEdits.noteSaid(stale);
+  assert.match(tell(root, agent) ?? '', /New notification/);
+
+  const previous = pending();
+  personEdits.forgetWithin(root);
+  personEdits.studioWrote(root, 'title', 'New project.');
+  personEdits.noteSaid(previous);
+  assert.match(tell(root, agent) ?? '', /New project/);
+
+  const current = pending();
+  const to = join(scratch, 'renamed');
+  personEdits.folderMoved(root, to);
+  personEdits.studioWrote(root, 'title', 'Reused folder.');
+  assert.ok(personEdits.noteSaid(current));
+  assert.equal(tell(to, agent), null);
+  assert.match(tell(root, agent) ?? '', /Reused folder/);
+});
