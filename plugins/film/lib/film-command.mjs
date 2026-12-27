@@ -1,17 +1,20 @@
 // @ts-check
 /**
  * Film look and render commands work in the current project or the one containing the target.
- * In a terminal, a new project opens in Studio first. The command reports the person's edits once at the end.
+ * A format-only check stops after reading film.html.
+ * Otherwise, in a terminal, a new project opens in Studio first. The command reports the person's edits once at the end.
  * ffmpeg is needed; the browser films are drawn in is fetched on the first run on a machine; a render runs below the
  * person's own apps. The answer is `{ ok, lines, usage? }`, as an action's is.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { setPriority } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { nodeProgram } from 'openfilm/node-program';
 import { outerProject } from 'openfilm/kernel/project-folder';
+import { FILM_FILE, readFilmUtf8 } from './film-doc.mjs';
 import { UsageError } from './shared.mjs';
 
 const FFMPEG_HELP = 'macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg';
@@ -30,7 +33,7 @@ function installChromium(say, run) {
 /**
  * Run the film's `look` or `render` with a command's words and options, as `openfilm film look` and `openfilm film render` do.
  * @param {'look' | 'render'} cmd @param {string[]} args its words (what, times, a range)
- * @param {Record<string, unknown>} opts its options (count, full, loudness; out, fps, 4k, scale, blur, samples, shutter, alpha, workers, subtitles)
+ * @param {Record<string, unknown>} opts its options (check, count, full, loudness; out, fps, 4k, scale, blur, samples, shutter, alpha, workers, subtitles)
  * @param {{ run?: string, say?: (line: string) => void, cwd?: string }} [o]
  * @returns {Promise<{ ok?: boolean, lines: string[], usage?: boolean }>} (no `ok`: done, as an action's answer reads)
  */
@@ -39,6 +42,18 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
   const { lookProject } = await import('./plugin-look.mjs');
   const project = lookProject(args, cwd);
   if (!project) return { ok: false, usage: true, lines: [`${run} film ${cmd}: ${resolve(cwd)} is not in a project; \`${run} open\` makes one and shows it in Studio`] };
+  if (cmd === 'look' && opts.check) {
+    if (args.length || opts.count != null || opts.full || opts.loudness != null || opts.apply) {
+      return { ok: false, usage: true, lines: [`Run ${run} film look --check on its own, without a target or rendering options.`] };
+    }
+    const { doc, problems, text, utf8 } = readFilmUtf8(await readFile(join(project, FILM_FILE)));
+    // Match Studio's text-write guard even for a NUL inside a quoted attribute.
+    if (utf8 && text.includes('\u0000')) return { ok: false, lines: [`${FILM_FILE} has NUL bytes (often UTF-16 written as UTF-8)`] };
+    if (doc) return { ok: true, lines: [`${FILM_FILE} passed the format check. Media and playback were not checked.`] };
+    const lines = problems.slice(0, 8);
+    if (problems.length > lines.length) lines.push(`${problems.length - lines.length} more problems.`);
+    return { ok: false, lines };
+  }
   /* A desktop conversation already has its project open. Its agent may preview or render temporary films.
      Opening them here would switch the user's view and leave a missing project after cleanup. A terminal
      still shows a new film with the project it is part of, including timelines/<name>/. */

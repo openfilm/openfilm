@@ -111,6 +111,8 @@ const isFinite = (v) => typeof v === 'number' && Number.isFinite(v);
 const isPositive = (v) => isFinite(v) && v > 0;
 const pair = (v, ok) => Array.isArray(v) && v.length === 2 && ok(v[0]) && ok(v[1]);
 
+const REVERSE_SOUND_HINT = 'reverse applies to videos only, including their detached sounds. For a standalone sound, use a reversed audio file for backward playback or omit reverse for forward playback.';
+
 /** The fields each kind of clip takes, in the order they are written back. */
 const CLIP_FIELDS = {
   page: ['src', 'id', 'at', 'time', 'disabled', 'box', 'speed', 'size', 'class', 'style', 'overrides', 'attrs'],
@@ -311,7 +313,7 @@ function readClip(raw, where, problems) {
   if (raw.time !== undefined) checkTime(raw.time, at, problems);
   if (raw.disabled !== undefined && raw.disabled !== true) problems.push(`${at}disabled is true, or not written.`);
   if (raw.reverse !== undefined && raw.reverse !== true) problems.push(`${at}reverse is true, or not written.`);
-  if (raw.reverse && kind === 'sound' && clipKind(raw.src) !== 'video') problems.push(`${at}reverse applies to videos only, including their detached sounds.`);
+  if (raw.reverse && kind === 'sound' && clipKind(raw.src) !== 'video') problems.push(`${at}${REVERSE_SOUND_HINT}`);
   /* the first sound is the one a file plays without a #track=: written so, it is not written */
   if (raw.stream === 1) { raw = { ...raw }; delete raw.stream; }
   if (raw.stream !== undefined && CLIP_FIELDS[kind].includes('stream') && !(Number.isInteger(raw.stream) && raw.stream >= 1 && raw.stream <= STREAMS_MAX)) {
@@ -1478,7 +1480,9 @@ function clipOfTag(tag, where, problems) {
           if (!Number.isFinite(n)) problems.push(`${where}: ${prop} is ${prop === 'rotate' ? 'degrees, like rotate: 8deg' : 'stage px, like ' + prop + ': 120px'} — "${v}" is not.`);
           else (raw.box ??= {})[BOX_OF_PROP[prop]] = n;
         } else if (PLACING.has(prop)) {
-          problems.push(`${where}: ${prop} would move the clip — a picture is placed by left, top, width, height and rotate in its style.`);
+          const hint = prop === 'scale' || prop === 'translate'
+            ? ` For motion, put ${prop} in @keyframes and reference it with animation on the clip.` : '';
+          problems.push(`${where}: ${prop} would move the clip — a picture is placed by left, top, width, height and rotate in its style.${hint}`);
         } else if (TRANSITION.test(prop)) {
           problems.push(`${where}: ${NO_TRANSITION}`);
         } else rest.push(`${prop}: ${v}`);
@@ -1496,6 +1500,8 @@ function clipOfTag(tag, where, problems) {
   if (Object.keys(attrs).length) raw.attrs = attrs;
   /* an <audio> of a video file is that video's sound alone (its picture, if used, is a <video> clip of its own) */
   if (kind === 'sound' && clipKind(raw.src) === 'video') raw.sound = true;
+  // Report this alongside other markup errors, even when those prevent readFilm from checking the value.
+  else if (kind === 'sound' && raw.reverse && clipKind(raw.src) === 'sound') problems.push(`${where}: ${REVERSE_SOUND_HINT}`);
   if (typeof raw.src !== 'string' || !raw.src) problems.push(`${where}: a clip needs src, its file (relative to ${FILM_FILE}).`);
   else if (clipKind(raw.src) !== kind && !raw.sound) {
     const is = clipKind(raw.src);
@@ -1633,6 +1639,13 @@ export function readFilmFile(text, sourceStarts) {
         }
         end = marks[j].end;
         i = j;
+      } else if (m.name === 'img') {
+        // An img is void. Tolerate one redundant end tag directly after it, outside the
+        // clip's source range so the next edit writes the ordinary <img> spelling.
+        let j = i + 1;
+        if (marks[j]?.type === 'text' && !marks[j].text.trim()) j++;
+        const close = marks[j];
+        if (close?.type === 'close' && close.name === 'img' && /^<\/img\s*>$/i.test(text.slice(close.start, close.end))) i = j;
       }
       const raw = clipOfTag(m, where, problems);
       if (raw) {
@@ -1640,6 +1653,10 @@ export function readFilmFile(text, sourceStarts) {
         track.clips.push({ line: lineAt(m.start), at: { start: m.start, end, lead: pending, named: Boolean(raw.id) } });
       }
       pending = [];
+      continue;
+    }
+    if (m.type === 'close' && m.name === 'img') {
+      problems.push(`${at(m)}: stray </img>. An <img> clip needs no closing tag.`);
       continue;
     }
     problems.push(`${at(m)}: ${m.type === 'open' && (m.name === 'script' || m.name === 'style') ? stray(m) : `<${m.type === 'close' ? '/' : ''}${m.name}> in a track — a track holds clips: <iframe> (a web page), <video>, <img> (a still) and <audio> (a sound).`}`);

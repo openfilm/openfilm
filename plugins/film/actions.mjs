@@ -15,7 +15,7 @@ const optionsOf = (input, names) => Object.fromEntries(names.filter((n) => input
 const wordsOf = (input) => (Array.isArray(input.target) ? input.target.map(String) : []);
 
 /** @param {Record<string, unknown>} input @param {Context} context */
-export const look = (input, { run, say, cwd }) => runFilmCommand('look', wordsOf(input), optionsOf(input, ['count', 'full', 'loudness', 'apply']), { run, say, cwd });
+export const look = (input, { run, say, cwd }) => runFilmCommand('look', wordsOf(input), optionsOf(input, ['check', 'count', 'full', 'loudness', 'apply']), { run, say, cwd });
 
 /** @param {Record<string, unknown>} input @param {Context} context */
 export const render = (input, { run, say, cwd }) => runFilmCommand('render', wordsOf(input),

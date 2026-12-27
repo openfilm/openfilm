@@ -51,6 +51,7 @@ where, and CSS that says how each looks. A page draws a shot.
   and an editor keeps it from being changed. Like any element of the film it may carry `id`, `class`, `title`,
   `lang`, `dir`, `aria-*` and `data-*`, which say nothing to the film.
 - A clip is an element: `<iframe>` a page, `<video>`, `<img>` a still picture, `<audio>` a sound, holding nothing.
+  Write `<img>` without an end tag. Readers tolerate one redundant `</img>` immediately after the image, with only whitespace between.
   - `src`: its file, relative to film.html. Which seconds of it play is a media fragment: `#t=in,out` in the file's
     own seconds, `#t=in` to its end; without one, all of it. A still, or a page without a `duration`, has no end:
     its `#t=0,length` is required, and is how long it stays. A file with several sounds (a recording with the
@@ -73,6 +74,7 @@ where, and CSS that says how each looks. A page draws a shot.
     clip's length is still `(out − in) / speed`: its `speed` is the average, and what the curve says is brought to it.
     A clip cut in two, or trimmed, keeps the same points in each part, with the average of that part.
   - `reverse` on `<video>`: plays its picture and embedded sound from the end of the source interval to its start.
+    An `<audio>` sourced from a video can reverse its detached sound. Standalone audio files cannot use `reverse`.
     The source interval is still written as `#t=in,out` in ascending order, and the clip keeps its duration.
   - `volume` on videos and sounds: linear gain, 1 the file's own level; `muted` is 0.
   - `disabled` on any clip: neither drawn nor heard. Its timing, source trim and volume stay in place, and its

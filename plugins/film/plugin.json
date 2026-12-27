@@ -66,6 +66,10 @@
                   "maxLength": 400
                 }
               },
+              "check": {
+                "description": "Check film.html syntax and clip properties without opening Studio, drawing frames or changing the film. Use alone after edits.",
+                "type": "boolean"
+              },
               "count": {
                 "description": "Frames in a sheet (12), or across each stretch of several (3).",
                 "type": "integer",
