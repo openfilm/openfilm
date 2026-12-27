@@ -6,7 +6,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { existsSync, readdirSync } from 'node:fs';
+import { statSync } from 'node:fs';
+import { windowsHeadlessShell } from './windows-headless-shell.mjs';
 import { join } from 'node:path';
 import { guard } from './browser-memory.mjs';
 import { engineArgs } from './engine.mjs';
@@ -115,10 +116,11 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
  */
 export function dawnSwitches(extra = [], { platform = process.platform, browsers = process.env.PLAYWRIGHT_BROWSERS_PATH } = {}) {
   if (platform !== 'win32' || extra.some((arg) => /^--(?:enable|disable)-dawn-features=/.test(arg))) return [];
-  const folder = browsers && existsSync(browsers) ? browsers : null;
-  const compiler = folder && readdirSync(folder).some((name) => name.startsWith('chromium_headless_shell-')
-    && existsSync(join(folder, name, 'chrome-headless-shell-win64', 'dxcompiler.dll')));
-  return compiler ? [] : ['--disable-dawn-features=use_dxc'];
+  try {
+    const shell = browsers && windowsHeadlessShell(browsers);
+    if (shell && statSync(join(shell, 'dxcompiler.dll'), { throwIfNoEntry: false })?.isFile()) return [];
+  } catch { /* an unreadable or unknown runtime keeps the Windows compiler */ }
+  return ['--disable-dawn-features=use_dxc'];
 }
 
 /** The switches each browser launch opened was given that decide how it draws, by browser. @type {WeakMap<import('playwright-core').Browser, string[]>} */
