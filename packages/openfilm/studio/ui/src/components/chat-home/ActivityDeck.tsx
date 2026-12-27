@@ -6,7 +6,8 @@
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { activityPicture, inLanguage, openActivity, withoutPicture, type Activity } from '@/lib/activities';
+import { activityPicture, inLanguage, openActivity, type Activity } from '@/lib/activities';
+import { loadActivityCover } from '@/lib/activity-cover';
 import styles from './ActivityDeck.module.css';
 
 const ROTATION_MS = 6000, MOST = 5, ENDED = 3;
@@ -22,6 +23,14 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
   const t = useT(), language = useLanguage();
   const deck = React.useRef<HTMLElement>(null);
   const count = cards.length;
+  // The parent rebuilds the array on render. Only restart loading if the actual set of picture URLs changes.
+  const sources = cards.filter(card => card.picture).map(activityPicture).join(' ');
+  const [covers, setCovers] = React.useState<Record<string, string>>({});
+  React.useEffect(() => {
+    const stops = sources.split(' ').filter(Boolean).map(src =>
+      loadActivityCover(src, url => setCovers(old => ({ ...old, [src]: url }))));
+    return () => stops.forEach(stop => stop());
+  }, [sources]);
   // Consecutive keys keep both neighbours in place across the last-to-first transition.
   const [position, move] = React.useState(0);
   const cardAt = (offset: number) => cards[((position + offset) % count + count) % count];
@@ -103,10 +112,11 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
       <button type="button" className={styles.poster} data-home-activity={active.id} onClick={() => openActivity(active.id, true)}>
         {(count > 1 ? [-1, 0, 1] : [0]).map(offset => {
           const card = cardAt(offset)!, note = inLanguage(card.reward, language) || inLanguage(card.text, language);
+          const cover = card.picture && covers[activityPicture(card)];
           return (
             <span key={position + offset} aria-hidden={offset !== 0} className={styles.slide} data-over={card.running ? undefined : ''}
               style={{ transform: `translateX(${offset * 100}%)` }}>
-              {card.picture ? <img src={activityPicture(card)} alt="" draggable={false} onError={withoutPicture} /> : null}
+              {cover && <span className={styles.picture} style={{ backgroundImage: `url("${cover}")` }} />}
               <span className={styles.tag}>{t(card.running ? 'activity.title' : card.state === 'judging' ? 'activity.judging' : 'activity.over')}</span>
               <span className={styles.copy}><strong>{inLanguage(card.title, language)}</strong>{note ? <span>{note}</span> : null}</span>
             </span>

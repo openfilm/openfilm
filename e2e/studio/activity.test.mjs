@@ -11,11 +11,13 @@ import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
 /** Studio with these activities, as they are tried on this computer, and its home open in a browser. @param {(root: string) => Promise<unknown[]>} written @param {(page: import('playwright-core').Page, studio: any) => Promise<void>} run */
 async function onTheHome(written, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-activity-'));
-  const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'].map((name) => `OPENFILM_${name}`), saved = new Map(names.map((name) => [name, process.env[name]]));
+  const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'EXAMPLES_INDEX'].map((name) => `OPENFILM_${name}`), saved = new Map(names.map((name) => [name, process.env[name]]));
   for (const name of names) process.env[name] = join(scratch, name);
   let studio, browser;
   try {
     await mkdir(process.env.OPENFILM_HOME, { recursive: true });
+    // Live campaigns would otherwise displace these fixtures or keep the ended cards off the home page.
+    await writeFile(process.env.OPENFILM_EXAMPLES_INDEX, JSON.stringify({ version: 1, news: [], examples: [] }));
     await writeFile(join(process.env.OPENFILM_HOME, 'activities.json'), JSON.stringify(await written(join(process.env.OPENFILM_LIBRARY, 'Walk'))));
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
@@ -47,7 +49,7 @@ test('a film published for an activity has its tag already', { timeout: 120_000 
   let project;
   await onTheHome(async (root) => {
     await mkdir(root, { recursive: true });
-    await writeFile(join(root, 'film.html'), '<body><script>window.film={duration:2,frame(){}}</script>');
+    await writeFile(join(root, 'film.html'), '<section><img src="walk.png#t=0,2"></section>');
     project = await openProject(root);
     return [{ id: 'city-walk', title: { en: 'City walk' }, from: '2026-01-01', activity: { reward: { en: '500 credits' }, tag: 'citywalk' } }];
   }, async (page) => {
@@ -66,7 +68,7 @@ test('once a film is shared for an activity that asks for its post too, its page
   let project;
   await onTheHome(async (root) => {
     await mkdir(root, { recursive: true });
-    await writeFile(join(root, 'film.html'), '<body><script>window.film={duration:2,frame(){}}</script>');
+    await writeFile(join(root, 'film.html'), '<section><img src="walk.png#t=0,2"></section>');
     project = await openProject(root);
     return [{ id: 'tell', title: { en: 'Tell' }, from: '2026-01-01', activity: { reward: { en: '500 credits' }, join: { by: 'post' }, tag: 'tell1' } }];
   }, async (page) => {

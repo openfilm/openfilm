@@ -752,6 +752,24 @@ test('each person says what stands on the home: a part put away takes no room, i
   assert.deepEqual(errors, []);
 });
 
+test('a temporary picture error leaves the activity readable and its cover comes back without a reload', async (t) => {
+  const { page, errors } = await home(t, undefined, undefined, [ACTIVITIES[0]]);
+  const requests = [];
+  await page.route('**/api/activities/city-walk/picture*', (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url.search);
+    return url.search ? route.fulfill({ contentType: 'image/png', body: Buffer.from(PHOTO, 'base64') }) : route.fulfill({ status: 503 });
+  });
+  await page.reload();
+  const card = page.locator('[data-home-activity="city-walk"]');
+  await card.getByText('City walk', { exact: true }).waitFor();
+  await card.locator('[style*="retry=1"]').waitFor();
+  assert.ok(requests.includes('') && requests.includes('?retry=1'));
+  await card.click();
+  await page.locator('[data-activity-page="city-walk"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test('the console says which activities stand on the home and in what order, and one may be signed up for with one press', async (t) => {
   const walk = { ...ACTIVITIES[0], tag: null, join: { by: 'signup', label: { en: 'Save my seat' }, link: null } };
   const { page, errors } = await home(t, undefined, undefined, [walk, ...ACTIVITIES.slice(1)], { tools: null, models: null, activities: ['first-light', 'beat-week', 'city-walk'] });
