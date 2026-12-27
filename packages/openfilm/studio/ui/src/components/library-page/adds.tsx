@@ -107,7 +107,10 @@ export function useAdds({ kind, at }: LibrarySpot): { items: ContextMenuEntry[];
     if (kind === 'plugin' || kind === 'connector') return [{ id: 'plugins', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'plugins' }) }];
     if (!isMaterialKind(kind)) return community.slice(1);
     return [
-      ...(BRINGS[kind] ? [{ id: 'own', icon: <FolderInput size={14} />, label: materialWords(lang).bring[kind], onSelect: () => void bringMaterial(kind) }] : []),
+      ...(BRINGS[kind] ? [
+        { id: 'own', icon: <FolderInput size={14} />, label: materialWords(lang).bring[kind], onSelect: () => void bringMaterial(kind) },
+        { id: 'own-folder', icon: <FolderDown size={14} />, label: t('libraryPage.addFolder'), onSelect: () => void bringMaterial(kind, true) },
+      ] : []),
       { id: 'make', icon: <WandSparkles size={14} />, label: t('homeTools.createWith'), onSelect: () => makeMaterial(kind) },
       { id: 'line-give', separator: true as const },
       { id: 'publish', icon: <Upload size={14} />, label: t('homeTools.toCommunity'), onSelect: () => publishMaterial(kind) },

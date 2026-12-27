@@ -19,7 +19,7 @@ import { useItems, useListAway } from './items';
 import { Mine, useOwnFirst } from './kept';
 import { useKeptLooks } from './kept-look';
 import { Stickers, Tiles } from './looks';
-import { NoneOfOwn, useStarredOf } from './Own';
+import { MaterialImports, NoneOfOwn, useStarredOf } from './Own';
 import { useOwnChips, useOwnPart } from './own-part';
 import page from './page.module.css';
 import { showPart, useParted, useWithPack } from './parted';
@@ -59,7 +59,7 @@ function useLooks(kind: Exclude<PartedKind, 'music' | 'sound'>, grid: Grid, draw
   const parted = useParted<Item>({ of: kind, all: all ?? NONE, shelves, part: part === 'mine' ? '' : part, grid, draw, onPart: (id) => showPart(kind, id) });
   return {
     all, own, mine, part, parted,
-    frame: { at: `${kind}:${part}`, title: t(`libraryKinds.${kind}`), chips: useOwnChips(kind, shelves), chip: part, onChip: (id: string) => showPart(kind, id), listed: true },
+    frame: { at: `${kind}:${part}`, title: t(`libraryKinds.${kind}`), more: kind === 'text' ? undefined : <MaterialImports kind={kind} />, chips: useOwnChips(kind, shelves), chip: part, onChip: (id: string) => showPart(kind, id), listed: true },
   };
 }
 

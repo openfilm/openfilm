@@ -3,20 +3,16 @@ import { lookup } from '@/i18n';
 import { materialWords, type Material } from '@/i18n/materials';
 import { say, sayError } from '@/lib/library-undo';
 import { ownPacks, ownPacksNow } from '@/lib/own-packs';
-import { pickFromComputer, savedActions } from '@/lib/saved';
+import { BRINGS, chooseMaterialFiles, materialFiles } from '@/lib/material-files';
+import { savedActions } from '@/lib/saved';
 import { gradeOfCube } from '../../../../../src/color/cube-grade.mjs';
 import { pageProblem } from '../../../../../src/own-page.mjs';
-import { bringFiles, nameIn } from './own-files';
+import { dropIn, nameIn } from './own-files';
 import { showPart } from './parted';
 import { bareName } from './things';
 import { fillIn } from './words';
 
-/** What a file of each kind may be; none: there is no file of it to bring in. */
-export const BRINGS: Readonly<Partial<Record<Material, { fits: RegExp; says: string }>>> = {
-  music: { fits: /\.(m4a|mp3|wav|aac|flac|ogg|opus|aiff?|caf)$/i, says: 'MP3, WAV, M4A' }, sound: { fits: /\.(m4a|mp3|wav|aac|flac|ogg|opus|aiff?|caf)$/i, says: 'MP3, WAV, M4A' },
-  sticker: { fits: /\.(png|webp|gif|avif|svg)$/i, says: 'PNG, WebP' }, filter: { fits: /\.cube$/i, says: '.cube' },
-  template: { fits: /\.html?$/i, says: '.html' }, effect: { fits: /\.html?$/i, says: '.html' }, transition: { fits: /\.html?$/i, says: '.html' },
-};
+export { BRINGS };
 /** One's own pack of a kind: the first there is, made when there is none. */
 export async function packOfKind(kind: Material): Promise<string> {
   const had = (await ownPacksNow()).find((pack) => pack.kind === kind && !pack.presets);
@@ -37,17 +33,17 @@ async function looked(kind: Material, path: string): Promise<boolean> {
     return true;
   } catch { return false; }
 }
-export async function bringMaterial(kind: Material): Promise<void> {
+export async function bringMaterial(kind: Material, folder = false): Promise<void> {
   const way = BRINGS[kind];
   if (!way) return;
   const words = materialWords();
-  const chosen = await pickFromComputer(words.bring[kind], false).catch(() => []);
+  const chosen = await chooseMaterialFiles(folder).catch(() => { sayError(lookup('libraryPage.failed')); return null; });
   if (chosen === 'no-dialog') { sayError(lookup('media.noDialog')); return; }
-  if (!chosen.length) return;
-  const good = chosen.filter((path) => way.fits.test(path));
-  const left = chosen.filter((path) => !good.includes(path)).map(nameIn);
+  if (!chosen) return;
+  const { good, left } = materialFiles(chosen, way.fits);
+  if (folder && !good.length && !left.length) { sayError(lookup('libraryPage.folderEmpty')); return; }
   let landed: readonly string[] = [];
-  if (good.length) try { landed = await bringFiles(good, await packOfKind(kind)); } catch { sayError(lookup('libraryPage.failed')); return; }
+  if (good.length) try { landed = await dropIn(good, [], await packOfKind(kind)); } catch { sayError(lookup('libraryPage.failed')); return; }
   let kept = landed.length;
   for (const path of landed) if (!await looked(kind, path)) { left.push(nameIn(path)); kept -= 1; await savedActions.unmake(path).catch(() => null); }
   if (left.length) sayError(fillIn(words.notTaken, { names: left.slice(0, 3).join(', ') + (left.length > 3 ? ' …' : ''), formats: way.says }));

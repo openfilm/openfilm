@@ -14,7 +14,7 @@ import { useDesk, useTarget } from './desk';
 import { useFitting } from './fitting';
 import { Blank, Frame, Section } from './Frame';
 import { Mine, useOwnFirst } from './kept';
-import { NoneOfOwn } from './Own';
+import { MaterialImports, NoneOfOwn } from './Own';
 import { useOwnChips, useOwnPart } from './own-part';
 import page from './page.module.css';
 import { showPart, useParted, useWithPack } from './parted';
@@ -62,7 +62,7 @@ export function MusicPage() {
     </Frame>
   );
   return (
-    <Frame at={`music:${part}:${only.pace ?? ''}:${only.length ?? ''}`} title={t('libraryKinds.music')} order={order}
+    <Frame at={`music:${part}:${only.pace ?? ''}:${only.length ?? ''}`} title={t('libraryKinds.music')} more={<MaterialImports kind="music" />} order={order}
       chips={chips} chip={part} onChip={(id) => showPart('music', id)} listed
       tools={!tools || part === 'mine' ? undefined : <SongFilter only={only} close={close} />}>
       {!all ? <Waiting as="rows" />
@@ -110,7 +110,7 @@ export function SoundPage() {
   const parted = useParted<Song>({ of: 'sound', all: all ?? NONE, shelves, part: part === 'mine' ? '' : part, grid: 'sounds', draw, onPart: (id) => showPart('sound', id) });
   const first = useOwnFirst({ kind: 'sound', own, grid: 'sounds', on: !part });
   return (
-    <Frame at={`sound:${part}`} title={t('libraryKinds.sound')} order={part === 'mine' ? mine : [...first.shown, ...parted.order]}
+    <Frame at={`sound:${part}`} title={t('libraryKinds.sound')} more={<MaterialImports kind="sound" />} order={part === 'mine' ? mine : [...first.shown, ...parted.order]}
       chips={useOwnChips('sound', shelves)} chip={part} onChip={(id) => showPart('sound', id)} listed>
       {!all ? <Waiting as="rows" /> : part === 'mine' ? mine.length ? <Mine kind="sound" things={mine} /> : <NoneOfOwn kind="sound" /> : <>{first.head}{parted.flat ? first.rest : null}{parted.body}</>}
     </Frame>

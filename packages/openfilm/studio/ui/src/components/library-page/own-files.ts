@@ -302,9 +302,6 @@ export async function chooseFiles(folder: boolean, into: string): Promise<readon
     : await bringIn({ paths: [], into: root }, { names: paths.map(nameIn), bring: (told) => savedActions.bring(paths, into, keepAs(into), told) });
   return [...linked, ...kept];
 }
-/** Files of this computer, by where they are, kept in a folder of the library. Answers where they are now. */
-export const bringFiles = async (paths: readonly string[], into: string): Promise<readonly string[]> =>
-  (await bringIn({ paths: [], into: spaceRoot() }, { names: paths.map(nameIn), bring: (told) => savedActions.bring([...paths], into, keepAs(into), told) })).kept;
 /** What was dropped on the page: folders pointed at, files kept. Answers where the files are. */
 export async function dropIn(files: File[], folders: File[], into: string): Promise<readonly string[]> {
   const paths = folders.map((folder) => studioHost?.folders?.pathOf(folder) ?? '').filter(Boolean);
