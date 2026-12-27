@@ -206,6 +206,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   onPausePreview: on('desktop:pause-preview'),
   previewResumed: () => ipcRenderer.send('desktop:preview-resumed'),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+  chatFile: (path, action) => ipcRenderer.invoke('desktop:chat-file', { path, action }),
   revealPath: (path) => ipcRenderer.invoke('desktop:reveal', String(path)),
   /* a folder the person picks (Studio's "Open…" on its Projects list, the export's "Save to"): its path, or null */
   pickFolder: (options) => ipcRenderer.invoke('desktop:pick-folder', options ?? null),

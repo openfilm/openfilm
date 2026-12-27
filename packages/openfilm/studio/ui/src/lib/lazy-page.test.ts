@@ -32,6 +32,12 @@ test('a failed page import stays local until a manual retry, then the page is sh
   assert.equal(logged.mock.callCount(), 2);
 });
 
+test('a project can show its opening screen without suspending the page tree', async () => {
+  const Page = lazyPage(async () => () => createElement('b', null, 'ready'), () => 'failed', () => 'opening');
+  const stream = await renderToReadableStream(createElement(Page));
+  assert.equal(await new Response(stream).text(), 'opening');
+});
+
 test('a page render error still reaches React after the import succeeds', async () => {
   const bug = new Error('render failed');
   const Page = lazyPage(async () => () => { throw bug; }, () => 'offline');

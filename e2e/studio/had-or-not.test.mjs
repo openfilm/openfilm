@@ -133,6 +133,22 @@ test('a skill\'s page has its button and the heart, and no saving nor turning of
   assert.deepEqual(errors, []);
 });
 
+test('the wheel over an installed plugin scrolls its details in Assets', async (t) => {
+  const { page, errors, go } = await open(t);
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await go({ page: 'library', place: 'tools:editors', at: '' });
+  await page.locator('[data-bench-tile="screening"]').click();
+  const body = page.locator('[data-library-body]');
+  const title = body.locator('[data-plugin-page="screening"] h1');
+  await title.hover();
+  const top = (await title.boundingBox()).y;
+  await page.mouse.wheel(0, 480);
+  await page.waitForFunction((y) => document.querySelector('[data-plugin-page="screening"] h1').getBoundingClientRect().top < y - 100, top, { timeout: 3000 });
+  await page.locator('[data-library-back]').click();
+  await page.locator('[data-bench-tile="screening"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test('an editor OpenFilm comes with is taken out and installed again; a film\'s work with it is not touched', async (t) => {
   const { page, errors, go } = await open(t);
   await go({ page: 'library', place: 'tools:editors', at: '' });

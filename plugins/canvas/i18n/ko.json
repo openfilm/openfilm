@@ -641,6 +641,8 @@
       "subject": "주체"
     },
     "menu": {
+      "project": "현재 프로젝트",
+      "images": "에셋 이미지",
       "back": "뒤로",
       "builtIn": "기본",
       "fromAssets": "소재에서 선택",

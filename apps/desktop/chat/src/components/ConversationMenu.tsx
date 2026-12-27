@@ -10,7 +10,8 @@ import { app, type Project, type Reference } from '../app-bridge';
 
 export type ConversationTarget =
   | { kind: 'link'; href: string }
-  | { kind: 'file'; path: string; label: string; open?: () => void; audio?: boolean }
+  | { kind: 'file'; path: string; label: string; open?: () => void; preview?: false }
+  | { kind: 'file'; path: string; label: string; open: () => void; preview: true }
   | { kind: 'reference'; reference: Reference; open?: () => void }
   | { kind: 'skill'; pill: PromptReference; open?: () => void };
 
@@ -65,7 +66,20 @@ export function ConversationMenuProvider({ project, onAttach, children }: {
       void navigator.clipboard.writeText(text).catch(failed);
     });
     let items: ContextMenuEntry[];
-    if (target.kind === 'link') {
+    if (target.kind === 'file' && target.preview) {
+      const platform = desktopBridge()?.platform;
+      const action = async (what: 'copy' | 'reveal') => {
+        try { if (await app?.chatFile(target.path, what)) return; } catch { /* unavailable */ }
+        toast.showError(t(what === 'copy' ? 'conversationMenu.copyFailed' : 'conversationMenu.revealFailed'));
+      };
+      const attach = async () => {
+        if (await app?.chatFile(target.path, 'check').catch(() => false) === true) onAttach(target);
+        else toast.showError(t('assets.previewFailed'));
+      };
+      items = [item('openBrowser', target.open), item('copyFilePath', () => action('copy')),
+        item(platform === 'darwin' ? 'revealFinder' : 'revealFolder', () => action('reveal')),
+        item('attach', attach)];
+    } else if (target.kind === 'link') {
       let url: URL;
       try { url = new URL(target.href, location.href); } catch { return; }
       if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
@@ -81,7 +95,7 @@ export function ConversationMenuProvider({ project, onAttach, children }: {
           copy('copyPath', target.path), copy('copyAbsolutePath', absolute),
         ] });
         items.push({ id: 'actions', separator: true });
-        items.push(item(target.audio ? 'playAudio' : 'openStudio', target.open ?? (() => openConversationFile(target.path))));
+        items.push(item('openStudio', target.open ?? (() => openConversationFile(target.path))));
         const reveal = () => {
           const failed = () => toast.showError(t('conversationMenu.revealFailed'));
           void fetch(`/api/projects/${encodeURIComponent(project.id)}/reveal`, {

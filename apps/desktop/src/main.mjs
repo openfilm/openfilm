@@ -72,6 +72,7 @@ import { exportDockProgress, keepAwake } from './keep-awake.mjs';
 import { studioRestarts } from './studio-restart.mjs';
 import { PROTOCOL, createLinks, linkFromArgv, schemeOf } from './deep-links.mjs';
 import { createBrowser } from './browser.mjs';
+import { actOnChatFile, previewScheme } from './chat-file.mjs';
 import { browserUpdates } from './browser-updates.mjs';
 import { createBrowserDoor } from './browser-door.mjs';
 import { registerLibrarySites, SITES } from './library-sites.mjs';
@@ -281,7 +282,7 @@ const KEEP_PAGES = 3;
 const GONE_TOGETHER_MS = 150;
 protocol.registerSchemesAsPrivileged([{ scheme: accountScheme, privileges: {
   standard: true, secure: true, supportFetchAPI: true, corsEnabled: true,
-} }]);
+} }, previewScheme]);
 /** @type {Awaited<ReturnType<typeof startWindowStudio>> | null} */
 let studio = null;
 let accountPages;
@@ -1932,6 +1933,25 @@ async function start() {
   ipcMain.handle('desktop:web:look', (event, address) => (fromPage(event) && browser && typeof address === 'string' ? browser.look(address.slice(0, 4000)) : null));
   ipcMain.on('desktop:web:look-away', (event) => { if (fromPage(event)) browser?.lookAway(); });
   ipcMain.handle('desktop:web:picture', (event, address, page) => (fromPage(event) && browser && typeof address === 'string' ? browser.picture(address.slice(0, 4000), String(page ?? '').slice(0, 4000)) : null));
+  // Links in the same reply share only an in-flight lookup. Re-read the project on each user action.
+  const checking = new Map();
+  browserHandle('desktop:chat-file', async (projectId, { path, action }) => {
+    if (action === 'check' && !checking.has(projectId)) {
+      checking.set(projectId, navigationProject(projectId).finally(() => checking.delete(projectId)));
+    }
+    const project = await (action === 'check' ? checking.get(projectId) : navigationProject(projectId));
+    return actOnChatFile(project, path, action, {
+      browserOn,
+      copy: file => clipboard.writeText(file),
+      reveal: file => shell.showItemInFolder(file),
+      open: (id, root, name) => {
+        const page = views.get(tabs?.byProject(id)?.id)?.webContents;
+        if (!page || page.isDestroyed() || !browser?.openFile(id, root, name)) return false;
+        page.send('desktop:browser:show', { projectId: id });
+        return true;
+      },
+    });
+  });
   browserHandle('desktop:browser:state', (projectId) => browser.state(projectId));
   browserHandle('desktop:browser:open', (projectId, { text }) => browser.open(projectId, typeof text === 'string' ? text.slice(0, 4000) : null));
   browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));

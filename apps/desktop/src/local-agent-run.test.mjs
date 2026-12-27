@@ -1,0 +1,125 @@
+// The chat's side of a turn (chat/src/lib/local-agent-run.ts), with the app's bridge to its agents replaced.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+
+const chat = fileURLToPath(new URL('../chat', import.meta.url));
+const server = await createServer({
+  configFile: false, root: chat, logLevel: 'error', server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true },
+  resolve: { alias: { '@': `${chat}/src` } },
+});
+after(() => server.close());
+
+const store = new Map();
+const bridge = {};
+globalThis.window = {
+  openfilmDesktop: { bridgeVersion: '1', localAgents: bridge, chat: { saveTurn: async () => {} } },
+  addEventListener: () => {}, localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) },
+};
+const run = await server.ssrLoadModule('/src/lib/local-agent-run.ts');
+
+/** An agent that opens a session at each start and answers at once; `got`: what it was sent. */
+function agent(info = {}) {
+  let tell = () => {};
+  const got = [];
+  const at = { starts: 0, got, tell: (event) => tell(event) };
+  Object.assign(bridge, {
+    onEvent: (fn) => { tell = fn; return () => {}; },
+    start: async () => { at.starts += 1; return { ok: true, key: `k${at.starts}`, info: { sessionId: `new-${at.starts}`, resumed: false, configOptions: [], ...info } }; },
+    prompt: async (key, text) => { got.push(text); return { ok: true, stopReason: 'end_turn' }; },
+    ack: async () => {}, close: async () => {}, running: async () => [],
+  });
+  return at;
+}
+let serial = 0;
+const send = (conversation, text, opts = {}) => {
+  const id = `local:t${++serial}`;
+  return run.runLocalAgentTurn({ projectId: 'p', conversation, agent: 'claude', cwd: '/p', text, turn: run.createLocalAgentTurn(id, 'claude'), ...opts });
+};
+
+test('a session opened for a message that never left is told of, and what was said so far, with the first that does', async () => {
+  const at = agent();
+  run.saveLocalAgentTurn('p', { id: 'local:before', sessionId: 'c1', status: 'ready', prompt: 'Never use red.' }, []);
+  const told = [];
+  const opts = { resume: 'lost', onSessionInfo: (info) => told.push(info.sessionId) };
+  await send('c1', 'not sent', { ...opts, isStopped: () => true });
+  assert.deepEqual([at.got, told], [[], []]);
+  await send('c1', 'sent', opts);
+  assert.equal(at.starts, 1, 'the session it opened is used');
+  assert.match(at.got[0], /What was said earlier in this conversation:[\s\S]*Never use red\.[\s\S]*sent$/);
+  assert.deepEqual(told, ['new-1']);
+  await send('c1', 'and another', opts);
+  assert.deepEqual([at.got[1], told], ['and another', ['new-1']], 'once');
+});
+
+test('Continue restores a named skill known only to a session that could not be resumed', async () => {
+  const { prepareSkillPages, givenAfter } = await server.ssrLoadModule('/src/lib/skill-pages.ts');
+  const at = agent();
+  let resume = 'lost';
+  let given = givenAfter(undefined, 'claude', resume, ['cut']);
+  const reads = [];
+  const submit = async (label, cancelDuringRead = false) => {
+    let stopped = false;
+    const pages = await prepareSkillPages(['cut', 'cut'], given, 'claude', resume, async names => {
+      reads.push(...names);
+      stopped = cancelDuringRead;
+      return names.map(name => ({ name, text: name + '/SKILL.md' }));
+    });
+    await send('c2', label + pages.text, {
+      resume, restoreSkills: pages.restoreSkills, isStopped: () => stopped,
+      onSessionInfo(info) {
+        resume = info.sessionId;
+        given = givenAfter(given, 'claude', resume, [], { fresh: true });
+      },
+      onDispatch() { given = givenAfter(given, 'claude', resume, pages.names); },
+    });
+  };
+  await submit('stopped', true);
+  assert.equal(resume, 'lost');
+  assert.deepEqual(at.got, []);
+  await submit('continue');
+  assert.equal(resume, 'new-1');
+  assert.deepEqual(given.claude.names, ['cut']);
+  await submit('again');
+  assert.deepEqual(at.got, ['continue\n\ncut/SKILL.md', 'again']);
+  assert.deepEqual(reads, ['cut', 'cut']);
+  assert.equal(at.starts, 1);
+});
+
+test('a resumed agent keeps its known pages without re-reading them', async () => {
+  const at = agent({ resumed: true, sessionId: 'kept' });
+  await send('c3', 'continue', {
+    resume: 'kept', restoreSkills: async () => assert.fail('unexpected skill read'),
+  });
+  assert.deepEqual(at.got, ['continue']);
+});
+
+test('a verified video handoff adopts the replacement session once and sends only the saved message', async () => {
+  const at = agent();
+  const events = [];
+  const opts = {
+    resume: 'lost', meta: { turnId: 'recover', recovery: true },
+    retryHandoff: async () => { events.push('verified'); return 'the exact handoff'; },
+    restoreSkills: async () => assert.fail('handoff already contains the complete message'),
+    onSessionInfo: info => events.push(info.sessionId),
+    onDispatch: () => events.push('sent'),
+  };
+  await send('c4', 'unused', opts);
+  assert.deepEqual(events, ['verified', 'new-1', 'sent']);
+  assert.deepEqual(at.got, ['the exact handoff']);
+});
+
+test('a refused video handoff discards the unused session without marking skills or sending text', async () => {
+  const at = agent();
+  await assert.rejects(send('c5', 'unused', {
+    resume: 'lost', meta: { turnId: 'blocked', recovery: true },
+    retryHandoff: async () => undefined,
+    onSessionInfo: () => assert.fail('must not adopt session'),
+    onDispatch: () => assert.fail('must not dispatch'),
+  }), error => error.code !== 'ERR_ASSERTION');
+  assert.deepEqual(at.got, []);
+  await send('c5', 'manual');
+  assert.equal(at.starts, 2);
+  assert.deepEqual(at.got, ['manual']);
+});

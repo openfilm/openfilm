@@ -9,12 +9,11 @@ import {
   type MarkdownScan,
 } from '@openfilm/shared/markdown';
 import { app, type Reference } from '../app-bridge';
-import { parseLink } from 'openfilm/studio-ui/lib/links.ts';
-import { audioLinkPath, projectAudioUrl } from '@/lib/audio-link';
-import { AttachmentPreview } from './AttachmentPreview';
+import { fileLink, parseLink } from 'openfilm/studio-ui/lib/links.ts';
+import { projectPath } from '@/lib/chat-file';
 import { useT } from '@/i18n';
 import { agentRefPill, refOfLink } from '@/lib/agent-refs';
-import { ProjectFolderContext } from '@/lib/studio-film';
+import { ChatProjectContext } from '@/lib/developer';
 import { PromptPill, PromptPillRevealContext } from './prompt-editor';
 import { ConversationMenuContext, conversationMenuTrigger } from './ConversationMenu';
 
@@ -148,7 +147,7 @@ const MarkdownRow = React.memo(function MarkdownRow({
 });
 
 function inline(text: string): React.ReactNode[] {
-  return inlinePieces(parseInlineMarkdown(text));
+  return inlinePieces(parseInlineMarkdown(text, { localFiles: true }));
 }
 
 function inlinePieces(pieces: MarkdownInline[]): React.ReactNode[] {
@@ -162,12 +161,14 @@ function inlinePieces(pieces: MarkdownInline[]): React.ReactNode[] {
     }
     if (piece.kind === 'strong') return <strong key={index} className="font-semibold">{inlinePieces(piece.inline)}</strong>;
     if (piece.kind === 'em') return <em key={index} className="italic">{inlinePieces(piece.inline)}</em>;
-    if (piece.kind === 'link' && audioLinkPath(piece.href)) return <AudioLink key={index} href={piece.href} text={piece.text} />;
-    if (piece.kind === 'link' && parseLink(piece.href)) {
-      /* a place in the project: the pill a reference is, named by the agent's words; anything else a link */
-      return refOfLink(piece.href) ? <AgentRefPill key={index} href={piece.href} label={piece.text} /> : <ProjectLink key={index} href={piece.href} text={piece.text} />;
+    if (piece.kind === 'link') {
+      const { href, text } = piece;
+      if (/^https?:\/\//i.test(href)) return <WebLink key={index} href={href} text={text} />;
+      const link = parseLink(href);
+      // Canvas nodes are Studio references in project metadata, never preview files.
+      if (link?.fragment && link.path === '.openfilm/canvas.json') return <AgentRefPill key={index} href={href} label={text} />;
+      return <ChatFile key={`${index}:${href}`} href={href} text={text} />;
     }
-    if (piece.kind === 'link') return <WebLink key={index} href={piece.href} text={piece.text} />;
     return <React.Fragment key={index}>{piece.text}</React.Fragment>;
   });
 }
@@ -255,21 +256,38 @@ function WebLink({ href, text }: { href: string; text: string }) {
     {...conversationMenuTrigger(openMenu, { kind: 'link', href })}>{text}</a>;
 }
 
-/** A local audition is streamed by Studio, with its existing project and real-file boundary checks. */
-function AudioLink({ href, text }: { href: string; text: string }) {
-  const folder = React.useContext(ProjectFolderContext);
+function ChatFile({ href, text }: { href: string; text: string }) {
+  const root = React.useContext(ChatProjectContext);
   const openMenu = React.useContext(ConversationMenuContext);
   const t = useT();
-  const [open, setOpen] = React.useState(false);
-  React.useEffect(() => { setOpen(false); }, [folder, href]);
-  const url = projectAudioUrl(href, folder);
-  const path = audioLinkPath(href);
-  const name = path?.split(/[\\/]/).pop() ?? text;
-  const play = () => setOpen(true);
+  const path = root && projectPath(href, root);
+  const [status, setStatus] = React.useState<boolean | 'outside' | 'browser-off' | null>(null);
+  React.useEffect(() => {
+    if (!path) return;
+    let live = true;
+    setStatus(null);
+    if (!app?.chatFile) { setStatus(false); return; }
+    void app.chatFile(path, 'check').then(result => { if (live) setStatus(result); }, () => { if (live) setStatus(false); });
+    return () => { live = false; };
+  }, [path, root]);
+  if (path && status === null) return <span>{text}</span>;
+  if (!path || status === false || status === 'outside') return <span>{text} <span role="alert" className="text-[var(--err)]">
+    {t(!path || status === 'outside' ? 'conversationMenu.outsideProject' : 'assets.previewFailed')}
+  </span></span>;
+  // Open ranges, regions and named objects in Studio. Only use the path checked by the host,
+  // including for old absolute links, and keep the original encoded fragment.
+  const hash = href.indexOf('#');
+  if (hash !== -1 && hash + 1 < href.length) {
+    return <AgentRefPill href={fileLink(path) + href.slice(hash)} label={text} />;
+  }
+  const open = async () => {
+    try { setStatus(await app?.chatFile(path, 'open') ?? false); }
+    catch { setStatus(false); }
+  };
   return <>
-    <button type="button" onClick={play} className={linkStyle}
-      {...conversationMenuTrigger(openMenu, path && parseLink(href) ? { kind: 'file', path, label: text, open: play, audio: true } : null)}>{text}</button>
-    {open && !url ? <span role="alert" className="ml-1 text-[var(--err)]">{t('assets.previewFailed')}</span> : null}
-    {open && url ? <AttachmentPreview item={{ name, kind: 'document', url }} onClose={() => setOpen(false)} /> : null}
+    <button type="button" onClick={open} className={linkStyle}
+      {...conversationMenuTrigger(openMenu, { kind: 'file', path, label: text, open, preview: true })}>{text}</button>
+    {status === 'browser-off' && <span role="alert"> <button type="button" className={linkStyle}
+      onClick={() => app?.showExamples?.({ kind: 'community', tab: 'plugins' })}>{t('conversationMenu.enableBrowser')}</button></span>}
   </>;
 }

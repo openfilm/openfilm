@@ -1241,6 +1241,12 @@ const CLIENT_INFO = { name: 'openfilm-desktop', title: 'OpenFilm', version: '0.1
 
 /** How long an agent may wait on its model with nothing coming before the turn is stopped. */
 const MODEL_STALL_MS = 5 * 60_000;
+/** The wait for one agent. Claude Code's adapter says nothing while a model thinks without showing it
+ *  (thinking.display 'omitted'), so a long thought looks like a blocked connection: it gets longer.
+ *  @param {{ adapter?: unknown }} spec */
+export const stallLimit = (spec) => spec.adapter === AGENTS.claude.adapter ? 15 * 60_000 : MODEL_STALL_MS;
+/** Checks further apart than this were not late: the computer slept. */
+const SLEPT_MS = 60_000;
 
 /** Where an agent says it is in its turn (CodeBuddy's `codebuddy.ai/agentPhase`: model_requesting, retrying…), or null. */
 export function agentPhase(update) {
@@ -1527,7 +1533,7 @@ export class AgentSession {
    * told them there); `opened`, once started, says what it was started and opened with.
    * `skills`: the session has its maker's skills and MCP servers, OpenFilm's skills, and of the person's own only those
    * let in (`allowed`, `mcpAllowed`), each agent told by its own switch (agent-skills.mjs); `opened.skills` says how.
-   * `stallMs`: how long the agent may wait on its model with nothing coming (MODEL_STALL_MS) before the turn is stopped.
+   * `stallMs`: how long the agent may wait on its model with nothing coming (stallLimit) before the turn is stopped.
  * `answerOnly`: it may only answer (Studio's own questions): every permission it asks is refused, even what the app
  * lets every agent do.
    * `forget`: a session only for the app's own use (a check, Studio's question), never the person's conversation: it
@@ -1869,12 +1875,16 @@ export class AgentSession {
     this.activeTools = this.opts.harness ? null : new Set();
     let stalled = false;
     let stallInfo = null;
-    const stallMs = this.opts.stallMs ?? MODEL_STALL_MS;
+    const stallMs = this.opts.stallMs ?? stallLimit(this.spec);
     let giveUp = () => {};
     const gaveUp = new Promise((_, fail) => { giveUp = fail; });
     gaveUp.catch(() => {});
     let graceTimer = null;
+    let checked = Date.now();
     const watch = this.opts.harness ? null : setInterval(() => {
+      /* back from sleep: the agent has the whole wait again to reconnect in */
+      if (Date.now() - checked > SLEPT_MS) this.heard = this.lastVisible = Date.now();
+      checked = Date.now();
       if (stalled || this.asking > 0) return;
       /* Trust an explicit phase. Without one, count only idle time outside tools, ignoring usage heartbeats. */
       if (this.phase === null ? this.activeTools.size > 0 : this.phase !== 'model_requesting') return;

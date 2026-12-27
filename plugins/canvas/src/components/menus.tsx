@@ -10,14 +10,14 @@ import { ChevronLeft, ChevronRight, Images, LayoutTemplate, Search, Type as Type
 
 /** the nodes a menu adds, as a film is made: the words, the pictures, the clips, the sound (the edit takes the cut) */
 const ADD_KINDS = ['note', 'image', 'video', 'music'] as const;
-import { useT } from 'openfilm/studio/react';
+import { useLibraryWall, useT } from 'openfilm/studio/react';
 import type { ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import type { CanvasTemplate } from '../lib/canvas-templates';
 import type { SpawnKind } from './board';
 import { KIND_ICON, MAKE_ICON } from './nodes';
 import { MENU, MENU_ICON, MENU_ROW, MENU_TITLE } from './menu-style';
 
-/** what the add menu lists of the project's files, at most */
+/** what the add menu lists from each source, at most */
 const MENU_FILES = 40;
 
 /**
@@ -49,7 +49,7 @@ function addMenuPlacement(menu: MenuAt) {
   return { left, top };
 }
 
-type Row = { key: string; label: string; icon: React.ReactNode; run: () => void; more?: boolean; remove?: () => void; badge?: string };
+type Row = { key: string; label: string; icon: React.ReactNode; run: () => void; more?: boolean; remove?: () => void; badge?: string; title?: string };
 
 export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTemplate, onRemoveTemplate, onClose }: {
   menu: MenuAt;
@@ -57,7 +57,7 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
   templates: readonly CanvasTemplate[];
   onKind: (kind: SpawnKind) => void;
   onUpload: () => void;
-  onFile: (file: WorkspaceResource) => void;
+  onFile: (file: WorkspaceResource, saved: boolean) => void;
   onTemplate: (template: CanvasTemplate) => void;
   onRemoveTemplate: (template: CanvasTemplate) => void;
   onClose: () => void;
@@ -66,7 +66,10 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
   const [query, setQuery] = React.useState('');
   const [active, setActive] = React.useState(0);
   /* the Assets' files or the templates listed in the menu itself, in place of the kinds */
-  const [view, setView] = React.useState<'kinds' | 'files' | 'templates'>(menu.view ?? 'kinds');
+  const [view, setView] = React.useState<'kinds' | 'files' | 'images' | 'templates'>(menu.view ?? 'kinds');
+  const library = useLibraryWall();
+  const images = view === 'images';
+  const picking = view === 'files' || images;
   const needle = query.trim().toLowerCase();
   const match = (label: string) => !needle || label.toLowerCase().includes(needle);
   const kind = (k: Exclude<SpawnKind, 'cut'>): Row => {
@@ -77,15 +80,20 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
   };
   const upload: Row = { key: 'upload', label: t('plugin.canvas.canvas.menu.upload'), icon: <Upload size={MENU_ICON} />, run: onUpload };
   const fromAssets: Row = { key: 'assets', label: t('plugin.canvas.canvas.menu.fromAssets'), icon: <Images size={MENU_ICON} />, run: () => { setView('files'); setActive(0); }, more: true };
-  const fileRows: Row[] = files.filter((f) => f.kind !== 'other' && (match(f.name) || match(f.path))).slice(0, MENU_FILES).map((f) => {
+  const fileRows: Row[] = [];
+  for (const f of images ? library.files : files) {
+    if (images ? (f.kind !== 'image' || f.bundle) : f.kind === 'other') continue;
+    if (!match(f.name) && !match(f.path)) continue;
     const Icon = KIND_ICON[f.kind];
-    return { key: `file:${f.path}`, label: f.name, icon: <Icon size={MENU_ICON} />, run: () => onFile(f) };
-  });
+    fileRows.push({ key: `file:${f.path}`, label: f.name, icon: <Icon size={MENU_ICON} />, run: () => onFile(f, images),
+      title: f.path, ...(images && f.dir ? { badge: f.dir } : {}) });
+    if (fileRows.length === MENU_FILES) break;
+  }
   const templateRows: Row[] = templates.filter((tp) => match(tp.name)).map((tp) => ({
     key: `template:${tp.id}`, label: tp.name, icon: <LayoutTemplate size={MENU_ICON} />, run: () => onTemplate(tp),
     ...(tp.builtIn ? { badge: t('plugin.canvas.canvas.menu.builtIn') } : { remove: () => onRemoveTemplate(tp) }),
   }));
-  const sections: Array<{ title: string; rows: Row[] }> = view === 'files' ? [{ title: t('plugin.canvas.canvas.menu.fromAssets'), rows: fileRows }]
+  const sections: Array<{ title: string; rows: Row[] }> = picking ? [{ title: t('plugin.canvas.canvas.menu.fromAssets'), rows: fileRows }]
     : view === 'templates' ? [{ title: t('plugin.canvas.canvas.menu.templates'), rows: templateRows }]
       : menu.from?.side === 'source' ? [{ title: t('plugin.canvas.canvas.menu.fromNode'), rows: ADD_KINDS.map(kind).filter((r) => match(r.label)) }]
         : menu.from?.side === 'target' ? [{ title: t('plugin.canvas.canvas.menu.intoNode'), rows: [upload, fromAssets, kind('note'), kind('image')].filter((r) => match(r.label)) }]
@@ -133,16 +141,27 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
           onChange={(event) => { setQuery(event.target.value); setActive(0); }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') { if (view !== 'kinds') setView('kinds'); else onClose(); }
-            else if (event.key === 'ArrowDown') { event.preventDefault(); setActive((i) => Math.min(flat.length - 1, i + 1)); }
+            else if (event.key === 'ArrowDown') { event.preventDefault(); setActive((i) => Math.max(0, Math.min(flat.length - 1, i + 1))); }
             else if (event.key === 'ArrowUp') { event.preventDefault(); setActive((i) => Math.max(0, i - 1)); }
-            else if (event.key === 'Enter') flat[active]?.run();
+            else if (event.key === 'Enter' && !event.nativeEvent.isComposing) flat[active]?.run();
           }}
           placeholder={head}
           className="min-w-0 flex-1 bg-transparent text-[var(--menu-text)] outline-none placeholder:text-[var(--menu-muted)]"
         />
         <Search size={15} className="shrink-0 text-[var(--menu-muted)]" />
       </label>
-      <div className="overflow-y-auto" style={{ maxHeight: menu.wire ? Math.min(460, window.innerHeight - top - 52) : 460 }}>
+      {picking ? (
+        <div className="flex gap-1 px-1 py-1">
+          {(['files', 'images'] as const).map((source) => (
+            <button key={source} type="button" aria-pressed={view === source}
+              className="min-w-0 flex-1 truncate rounded px-1 py-1 text-xs text-[var(--menu-muted)] aria-pressed:bg-[var(--menu-hover)] aria-pressed:text-[var(--menu-text)]"
+              onClick={() => { setView(source); setActive(0); search.current?.focus(); }}>
+              {t(source === 'files' ? 'plugin.canvas.canvas.menu.project' : 'plugin.canvas.canvas.menu.images')}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div key={view} className="overflow-y-auto" style={{ maxHeight: picking || menu.wire ? Math.min(460, window.innerHeight - top - (picking ? 88 : 52)) : 460 }}>
         {sections.filter((sec) => sec.rows.length).map((section, si) => (
           <div key={section.title}>
             {si ? <><div aria-hidden className="of-menu-sep" /><div className={MENU_TITLE}>{section.title}</div></> : null}
@@ -150,11 +169,11 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
               n += 1;
               const i = n;
               return (
-                <button key={row.key} type="button" onMouseEnter={() => setActive(i)} onClick={row.run}
+                <button key={row.key} type="button" title={row.title} onMouseEnter={() => setActive(i)} onClick={row.run}
                   data-active={i === active ? '' : undefined} className={MENU_ROW}>
                   <span className="of-menu-icon">{row.icon}</span>
                   <span className="min-w-0 flex-1 truncate">{row.label}</span>
-                  {row.badge ? <span className="of-menu-hint">{row.badge}</span> : null}
+                  {row.badge ? <span className={images ? 'of-menu-hint max-w-[40%] truncate' : 'of-menu-hint'}>{row.badge}</span> : null}
                   {row.more ? <ChevronRight aria-hidden /> : null}
                   {row.remove && i === active ? (
                     <span role="button" tabIndex={-1} aria-label={t('plugin.canvas.canvas.removeTemplate')} title={t('plugin.canvas.canvas.removeTemplate')}
@@ -168,7 +187,8 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
             })}
           </div>
         ))}
-        {flat.length ? null : <div className="flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]">{t('plugin.canvas.canvas.nothing')}</div>}
+        {flat.length ? null : <div className="flex min-h-[var(--menu-row-h)] items-center px-[var(--menu-row-px)] text-[var(--menu-muted)]">{images && library.error ? t('plugin.canvas.canvas.actions.saveLibraryUnreadable')
+          : images && (!library.ready || library.busy) ? t('plugin.canvas.canvas.actions.saveLibraryLoading') : t('plugin.canvas.canvas.nothing')}</div>}
       </div>
     </div>
   );

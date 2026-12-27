@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipSpan, playedAt } from '../lib/film-doc.mjs';
+import { clipSpan, filmHtml, playedAt, readFilmFile } from '../lib/film-doc.mjs';
 import { curveAverage } from '../lib/speed-curve.mjs';
 import { applyOps } from './ops.mjs';
 import { compoundFolder, compoundOf, dissolvedOf, reverseTrimSource, srcInto, srcOutOf } from './compound.mjs';
@@ -66,6 +66,71 @@ test('a compound clip taken apart: its clips back where it plays them, cut to it
   assert.deepEqual(cut.tracks.slice(0, 2).map((t) => t.clips.map((c) => [c.id, c.at ?? 0, c.time])), [
     [['title', 1, [0.5, 2.5]]], [['a', 1, [1.5, 3.5]]],
   ]);
+});
+
+test('hidden and muted tracks: their clips stay so in a compound clip, and out of it', () => {
+  const clip = (id) => ({ id, src: `assets/${id}.mp4`, time: [0, 4] });
+  const shown = (value) => value.tracks.map((t) => [t.clips.map((c) => c.id).join(), Boolean(t.hidden), Boolean(t.muted)]);
+  const all = { a: 4, b: 4, c: 4 };
+  const grouped = (tracks, ids) => {
+    const value = { stage: { w: 1920, h: 1080 }, tracks };
+    const made = compoundOf(value, ids, all, 'parts/compound-1');
+    const held = applyOps(structuredClone(value), made.ops);
+    const back = applyOps(structuredClone(held), dissolvedOf(held, 'compound-1', made.film, 'parts/compound-1'));
+    return { part: shown(made.film), held: shown(held), back: shown(back) };
+  };
+  const a = { clips: [clip('a')] }, b = { clips: [clip('b')], muted: true }, c = { clips: [clip('c')], hidden: true };
+  /* one heard, one muted, one hidden: each said by its own track in the compound clip's film */
+  assert.deepEqual(grouped([a, b, c], ['a', 'b', 'c']), {
+    part: [['a', false, false], ['b', false, true], ['c', true, false]],
+    held: [['compound-1', false, false]],
+    back: [['a', false, false], ['b', false, true], ['c', true, false]],
+  });
+  /* the first one's track muted: the compound clip is not put on it, or the other would go silent */
+  assert.deepEqual(grouped([b, a], ['a', 'b']), {
+    part: [['b', false, true], ['a', false, false]],
+    held: [['compound-1', false, false]],
+    back: [['b', false, true], ['a', false, false]],
+  });
+  /* all of them muted: it stays on the muted track, and that track unmuted is heard again */
+  assert.deepEqual(grouped([b, { ...a, muted: true }], ['a', 'b']), {
+    part: [['b', false, false], ['a', false, false]],
+    held: [['compound-1', false, true]],
+    back: [['b', false, true], ['a', false, true]],
+  });
+  /* A clip in the way opens another track with the same shared mute. */
+  assert.deepEqual(grouped([{ clips: [clip('b'), { ...clip('c'), at: 3 }], muted: true }], ['b']), {
+    part: [['b', false, false]],
+    held: [['compound-1', false, true], ['c', false, true]],
+    back: [['b', false, true], ['c', false, true]],
+  });
+});
+
+test('a new compound track carries each shared flag independently and keeps its film measurable', () => {
+  const clip = (id) => ({ id, src: id + '.mp4', time: [0, 4] });
+  const flags = (t) => [!!t.hidden, !!t.muted];
+  const read = (value) => readFilmFile(filmHtml(value)).value;
+  for (const [common, other] of [['hidden', 'muted'], ['muted', 'hidden']]) {
+    const value = { stage: { w: 1920, h: 1080 }, tracks: [
+      { clips: [clip('a')], [common]: true, [other]: true },
+      { clips: [clip('b')], [common]: true },
+    ] };
+    const folder = 'parts/group';
+    const made = compoundOf(value, ['a', 'b'], { a: 4, b: 4 }, folder);
+    const inner = read(made.film);
+    const held = read(applyOps(structuredClone(value), made.ops));
+    /* Only visible tracks contribute to the nested film's duration (timeline.mjs). */
+    const length = Math.max(0.001, ...inner.tracks.filter((t) => !t.hidden)
+      .flatMap((t) => t.clips.map((c) => (c.at ?? 0) + clipSpan(c, 4).length)));
+    assert.equal(clipSpan(held.tracks[0].clips[0], length).length, 4);
+    assert.deepEqual(flags(held.tracks[0]), flags({ [common]: true }));
+    assert.deepEqual(inner.tracks.map(flags), [flags({ [other]: true }), flags({})]);
+    const back = read(applyOps(structuredClone(held), dissolvedOf(held, 'group', inner, folder)));
+    assert.deepEqual(back.tracks.map(flags), value.tracks.map(flags));
+    const shown = applyOps(held, [{ op: 'track', track: 0, field: common, value: false }]);
+    const unpacked = applyOps(shown, dissolvedOf(shown, 'group', inner, folder));
+    assert.deepEqual(unpacked.tracks.map(flags), inner.tracks.map(flags));
+  }
 });
 
 test('a compound clip at a speed taken apart: its clips play as it played them', () => {

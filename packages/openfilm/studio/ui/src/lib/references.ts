@@ -247,7 +247,7 @@ export function plainReference(link: string): Reference | null {
     link: id,
     owner: '',
     kind: box ? 'region' : time ? ('at' in time ? 'time' : 'range') : read.fragment ? 'thing' : 'file',
-    label: read.fragment && !time && !box ? decodeURIComponent(read.fragment) : name,
+    label: read.fragment && !time && !box ? read.fragment : name,
     ...(at ? { detail: at } : {}),
     icon: box ? 'crop' : time ? ('at' in time ? 'clock' : 'brackets') : read.fragment ? 'hash' : 'paperclip',
     facts,

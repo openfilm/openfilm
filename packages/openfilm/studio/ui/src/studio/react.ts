@@ -111,6 +111,7 @@ export { ConversationScope, usePageInFront } from '@/lib/page-front';
 export { usePartTabs } from '@/lib/part-tabs';
 /** The library's index and what the person added (`useLibraryIndex`, `useLibraryAdded`); a recording made (`useRecorder`); the sound of the library playing now (`useAssetPlaybackKey`). */
 export { useLibraryAdded, useLibraryIndex } from '@/lib/library';
+export { useLibraryWall } from '@/lib/library-wall';
 /** A filter of the person's own, by what a film calls it (its table of colors, read from their library): it is in no index. */
 export { useOwnFilter } from '@/lib/own-look';
 export { useRecorder } from '@/components/RecordPane';
