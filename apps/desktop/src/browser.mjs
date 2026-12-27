@@ -32,6 +32,7 @@
 import { BaseWindow, Menu, WebContentsView, app, clipboard, dialog, nativeImage, nativeTheme, session, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { previewScheme, previewResponse } from './chat-file.mjs';
 import { createWriteStream, mkdirSync, readFileSync, writeFile, writeFileSync } from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -298,6 +299,9 @@ export function createBrowser(o) {
   /** a tab and its project, by its page's id */
   /** @type {Map<number, { projectId: string, tab: Tab }>} */
   const byContents = new Map();
+  /** One file per preview tab. No project URL, disk path or Studio key in the address.
+   * @type {Map<string, { owner: number, root: string, path: string }>} */
+  const previews = new Map();
   /** the pages looked at out of sight (`look`), which are nobody's tab: whatever one asks for, it is refused; each with
       what follows when it was sent to something that is no page */
   /** @type {Map<number, () => void>} */
@@ -353,6 +357,10 @@ export function createBrowser(o) {
   function theSession() {
     if (ses) return ses;
     ses = session.fromPartition(PARTITION);
+    ses.protocol.handle(previewScheme.scheme, request => {
+      const file = previews.get(new URL(request.url).hostname);
+      return file ? previewResponse(file, request, o.language()) : new Response(null, { status: 404 });
+    });
     ses.setUserAgent(plainUserAgent(ses.getUserAgent()));
     ses.setPermissionRequestHandler((contents, name, callback, details) => {
       decide(contents, name, details).then(callback, (error) => { log(`browser: ${name} not decided (${error instanceof Error ? error.message : error})\n`); callback(false); });
@@ -368,6 +376,14 @@ export function createBrowser(o) {
     /* USB, HID and serial devices: none, to any page */
     ses.setDevicePermissionHandler(() => false);
     ses.webRequest.onBeforeRequest((details, callback) => {
+      if (details.url.startsWith(`${previewScheme.scheme}:`)) {
+        const url = new URL(details.url);
+        const file = previews.get(url.hostname);
+        const allowed = file && file.owner === details.webContentsId && details.method === 'GET'
+          && (url.pathname === '/' ? details.resourceType === 'mainFrame' : url.pathname === '/content' && ['image', 'media'].includes(details.resourceType));
+        callback({ cancel: !allowed });
+        return;
+      }
       const page = details.webContents && !details.webContents.isDestroyed() ? details.webContents.getURL() : '';
       const verdict = request({ url: details.url, type: details.resourceType, top: page || details.referrer || null, own: o.ownOrigins() });
       if (verdict === 'block') { callback({ cancel: true }); return; }
@@ -939,6 +955,18 @@ export function createBrowser(o) {
       ]).popup({ window: win });
       return true;
     },
+    /** A fresh tab, even if the previous one was blank. Only the app can initiate this navigation. */
+    openFile(/** @type {string} */ projectId, /** @type {string} */ root, /** @type {string} */ path) {
+      const id = api.open(projectId);
+      const tab = id && tabOf(projectId, id);
+      if (!tab) return false;
+      const page = tab.view.webContents;
+      const key = randomUUID();
+      previews.set(key, { owner: page.id, root, path });
+      page.once('destroyed', () => previews.delete(key));
+      void page.loadURL(`${previewScheme.scheme}://${key}/`).catch(() => { /* did-fail-load */ });
+      return true;
+    },
     /** A project's tabs as its page draws them. Every word of it is the app's own reading of the tab. */
     state(/** @type {string} */ projectId, forUpdates = false) {
       const p = projects.get(projectId);
@@ -952,7 +980,8 @@ export function createBrowser(o) {
           const url = gone ? '' : page.getURL();
           const address = tab.typed ?? tab.failed?.address ?? url;
           /* as shown: a name and password in an address are never kept */
-          const current = shownAddress(url);
+          const preview = url.startsWith(`${previewScheme.scheme}:`) && previews.get(new URL(url).hostname);
+          const current = preview ? { text: preview.path, host: '', state: /** @type {const} */ ('local') } : shownAddress(url);
           const at = current.text;
           return {
             id: tab.id, title: tab.title, icon: tab.icon, loading: tab.loading, crashed: tab.crashed,
