@@ -77,7 +77,7 @@ export function Composer({ draft, onDraft, files, onFiles, onAssets, onFolder, o
       setAsk({ char, query: '', own: true });
     },
     onClose: (why) => {
-      if (ask?.query && !ask.own) { left.current = true; setAsk(null); } else shut();
+      if (ask && !ask.own && (ask.char === '/' || ask.query)) { left.current = true; setAsk(null); } else shut();
       if (why === 'escape') control.current?.focus();
     },
     onTaken: shut,

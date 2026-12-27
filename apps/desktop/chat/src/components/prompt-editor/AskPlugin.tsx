@@ -6,6 +6,7 @@ import React from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import {
   $getSelection, $isRangeSelection, $isTextNode, COMMAND_PRIORITY_CRITICAL,
+  BEFORE_INPUT_COMMAND, CLICK_COMMAND, COMPOSITION_START_COMMAND, DROP_COMMAND, HISTORIC_TAG, KEY_DOWN_COMMAND, PASTE_COMMAND, mergeRegister,
   KEY_ARROW_DOWN_COMMAND, KEY_ARROW_UP_COMMAND, KEY_ENTER_COMMAND, KEY_ESCAPE_COMMAND, KEY_TAB_COMMAND,
   type LexicalEditor, type TextNode,
 } from 'lexical';
@@ -19,7 +20,11 @@ function $askHere(chars: readonly ('/' | '@')[] = BOTH): { node: TextNode; trigg
   if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null;
   const { anchor } = selection, node = anchor.getNode();
   if (!$isTextNode(node) || !node.isSimpleText()) return null;
-  const trigger = matchMentionTrigger(node.getTextContent().slice(0, anchor.offset), chars);
+  const text = node.getTextContent();
+  const trigger = matchMentionTrigger(text.slice(0, anchor.offset), chars);
+  if (trigger?.replaceableString === '/' && anchor.offset < text.length && text[anchor.offset] !== ' ') return null;
+  // A line break or reference after the text node is not the end of the prompt.
+  if (trigger?.replaceableString === '/' && anchor.offset === text.length && node.getNextSibling()) return null;
   return trigger ? { node, trigger } : null;
 }
 
@@ -35,30 +40,80 @@ export function AskPlugin({ asks, chars = BOTH }: { asks: HostAsks; chars?: read
   const [editor] = useLexicalComposerContext();
   const latest = React.useRef(asks);
   latest.current = asks;
-  const asked = React.useRef('');
-  React.useEffect(() => editor.registerUpdateListener(({ editorState }) => {
-    /* the caret taken elsewhere, to the list itself, does not end it */
-    const trigger = editorState.read(() => $askHere(chars)?.trigger ?? null), now = trigger ? trigger.replaceableString : '';
-    if (now === asked.current) return;
-    asked.current = now;
-    latest.current.on(trigger ? { char: trigger.char, query: trigger.query } : null);
-  }), [editor, chars]);
   React.useEffect(() => {
+    let asked = '', slashKey = false, typed = false;
+    let active: { key: string; at: number; end: number } | null = null;
+    const cancel = () => {
+      slashKey = typed = false;
+      active = null;
+      if (asked.startsWith('/')) {
+        asked = '';
+        latest.current.on(null);
+      }
+      return false;
+    };
+    const update = editor.registerUpdateListener(({ editorState, dirtyLeaves, dirtyElements, tags }) => {
+      if (tags.has(HISTORIC_TAG) || editor.isComposing()) cancel();
+      const changed = dirtyLeaves.size > 0 || dirtyElements.size > 0;
+      const here = editorState.read(() => {
+        const match = $askHere(chars);
+        if (!match) return null;
+        const { node, trigger } = match;
+        return { key: node.getKey(), trigger, space: node.getTextContent()[trigger.leadOffset + 1] === ' ' };
+      });
+      let trigger = here?.trigger;
+      if (here && trigger?.char === '/') {
+        const { key, space } = here, at = trigger.leadOffset, end = at + trigger.replaceableString.length;
+        if (typed && changed && trigger.replaceableString === '/') {
+          active = { key, at, end: end + Number(space) };
+        } else if (!active || active.key !== key || active.at !== at || (!changed && end > active.end)) {
+          trigger = undefined;
+        } else if (changed) active.end = end;
+      }
+      if (changed) typed = false;
+      if (trigger?.char !== '/') active = null;
+      const now = trigger?.replaceableString ?? '';
+      if (now === asked) return;
+      asked = now;
+      latest.current.on(trigger ? { char: trigger.char, query: trigger.query } : null);
+    });
     const press = (event: KeyboardEvent | null, key: HostAskKey) => {
-      if (!asked.current || event?.isComposing || editor.isComposing() || event?.metaKey || event?.ctrlKey || event?.altKey) return false;
-      if (!latest.current.key(key)) return false;
+      if (!asked || event?.isComposing || editor.isComposing() || event?.metaKey || event?.ctrlKey || event?.altKey) return false;
+      if (key === 'close' && active) cancel(); // Dismiss without taking the slash out of the prompt.
+      else if (!latest.current.key(key)) return false;
       event?.preventDefault();
       event?.stopPropagation();
       return true;
     };
-    const stops = [
+    return mergeRegister(
+      update,
+      // A text match alone cannot distinguish typing from paste, restored drafts or caret moves.
+      editor.registerCommand(KEY_DOWN_COMMAND, (event) => {
+        // Browsers can coalesce selectionchange when the caret moves out and back in one frame.
+        if (active) {
+          const selection = window.getSelection();
+          if (!selection?.isCollapsed || !editor.getElementByKey(active.key)?.contains(selection.anchorNode)
+            || selection.anchorOffset <= active.at || selection.anchorOffset > active.end) cancel();
+        }
+        slashKey = event.key === '/' && !event.isComposing && !event.ctrlKey && !event.metaKey;
+        typed = false;
+        return false;
+      }, COMMAND_PRIORITY_CRITICAL),
+      editor.registerCommand(BEFORE_INPUT_COMMAND, (event) => {
+        typed = slashKey && event.inputType === 'insertText' && event.data === '/' && !event.isComposing && !editor.isComposing();
+        slashKey = false;
+        return false;
+      }, COMMAND_PRIORITY_CRITICAL),
+      editor.registerCommand(CLICK_COMMAND, cancel, COMMAND_PRIORITY_CRITICAL),
+      editor.registerCommand(COMPOSITION_START_COMMAND, cancel, COMMAND_PRIORITY_CRITICAL),
+      editor.registerCommand(PASTE_COMMAND, cancel, COMMAND_PRIORITY_CRITICAL),
+      editor.registerCommand(DROP_COMMAND, cancel, COMMAND_PRIORITY_CRITICAL),
       editor.registerCommand(KEY_ARROW_DOWN_COMMAND, (event) => press(event, 'down'), COMMAND_PRIORITY_CRITICAL),
       editor.registerCommand(KEY_ARROW_UP_COMMAND, (event) => press(event, 'up'), COMMAND_PRIORITY_CRITICAL),
       editor.registerCommand(KEY_ENTER_COMMAND, (event) => !event?.shiftKey && press(event, 'use'), COMMAND_PRIORITY_CRITICAL),
       editor.registerCommand(KEY_TAB_COMMAND, (event) => press(event, event.shiftKey ? 'previous' : 'next'), COMMAND_PRIORITY_CRITICAL),
       editor.registerCommand(KEY_ESCAPE_COMMAND, (event) => press(event, 'close'), COMMAND_PRIORITY_CRITICAL),
-    ];
-    return () => stops.forEach((stop) => stop());
-  }, [editor]);
+    );
+  }, [editor, chars]);
   return null;
 }
