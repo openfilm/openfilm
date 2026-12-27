@@ -80,7 +80,7 @@ import { Notice, type NoticeTone } from '@/components/NoticeCard';
 import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
 import { accountName, accountTrouble } from '@/lib/account-trouble';
 import { accountModel, accountModelOf, routeWithoutKey } from '@/lib/route-without-key';
-import { keptNote, ProjectFolderContext, readStudioProject } from '@/lib/studio-film';
+import { keptNote } from '@/lib/studio-film';
 import { partsNote } from '@/lib/shown-part';
 import { partsLastChanged, usePartTabsOfChat } from '@/lib/part-tabs';
 import { studioRefsFromTransfer, transferHasStudioRefs } from '@/lib/studio-transfer';
@@ -380,15 +380,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       : list.map((item) => (item.id === id ? { ...item, ...patch, updatedAt: done.updatedAt } : item))));
     return done;
   }
-
-  /* The project's serving URL for audio links in replies (lib/studio-film). */
-  const [projectFolder, setProjectFolder] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    let current = true;
-    setProjectFolder(null);
-    void readStudioProject(project.id).then((folder) => { if (current) setProjectFolder(folder); });
-    return () => { current = false; };
-  }, [project.id]);
 
   const [chatRestored, setChatRestored] = React.useState(false);
   /* the page was reloaded while a turn ran (the window, its session and the agent stayed): put it back */
@@ -1836,21 +1827,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                       <div ref={thread.contentRef} className="mx-auto w-full min-w-0 max-w-[var(--chat-column)] shrink-0">
                         <PromptPillRevealContext.Provider value={sentPills}>
                           <TurnUndoContext.Provider value={onUndo}>
-                          <ProjectFolderContext.Provider value={projectFolder}>
-                            <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
-                              <LiveConversation
-                                store={liveStore}
-                                turns={opLog}
-                                liveAssetId={isActive(asset) ? asset!.id : null}
-                                liveActive={active}
-                                liveActivity={activity}
-                                stall={localTurn?.state.stall ?? null}
-                                stallTurnId={asset?.id ?? null}
-                                onStallRetry={retryStalledTurn}
-                                lastTurnRef={tail.lastTurnRef}
-                              />
-                            </ConversationMenuProvider>
-                          </ProjectFolderContext.Provider>
+                          <ConversationMenuProvider key={sessionId} project={project} onAttach={attachConversationTarget}>
+                            <LiveConversation
+                              store={liveStore}
+                              turns={opLog}
+                              liveAssetId={isActive(asset) ? asset!.id : null}
+                              liveActive={active}
+                              liveActivity={activity}
+                              stall={localTurn?.state.stall ?? null}
+                              stallTurnId={asset?.id ?? null}
+                              onStallRetry={retryStalledTurn}
+                              lastTurnRef={tail.lastTurnRef}
+                            />
+                          </ConversationMenuProvider>
                           </TurnUndoContext.Provider>
                         </PromptPillRevealContext.Provider>
                       </div>

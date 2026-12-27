@@ -518,13 +518,13 @@ export function useProjectFrame(projectId: string, front = true) {
   }, [plugins, chatBench]);
   /* in Chat (lib/app-mode) the film is always there, an editor put away in Studio or not */
   React.useEffect(() => { if (front && shown.inChat) setHideEditor(false); }, [front, shown.inChat]);
-  /* a link to what only an editor shows (the canvas's), opened in Chat: Studio, and there */
-  const inStudio = React.useRef<{ link: string; fromApp: boolean } | null>(null);
+  /* A link or workbench only Studio can show, requested in Chat. Replay it once Studio is active. */
+  const inStudio = React.useRef<(() => void) | null>(null);
   React.useEffect(() => {
     const asked = inStudio.current;
     if (shown.inChat || !asked) return;
     inStudio.current = null;
-    openLink.current(asked.link, asked.fromApp);
+    asked();
   }, [shown.inChat]);
   /* `fromApp`: the app's chat asked (every page of the project is asked: each shows what is shown in it, lib/workbench-windows),
      else something of the page's own */
@@ -543,7 +543,7 @@ export function useProjectFrame(projectId: string, front = true) {
     const route = routeLink(link, [...claims].sort(([a], [b]) => rank(a) - rank(b)), shown.workModes);
     if (!route) return;
     if (shown.inChat && 'file' in route && claimantOf(route.file, claims, shown.studioModes)) {
-      inStudio.current = { link, fromApp };
+      inStudio.current = () => openLink.current(link, fromApp);
       setAppMode('studio');
       return;
     }
@@ -586,6 +586,11 @@ export function useProjectFrame(projectId: string, front = true) {
       /* the app names the project of the window's tab (an agent driving its browser: src/browser-door.mjs), which a
          timeline of it in front is still the page of */
       const ours = command.projectId === projectId || (loaded?.outer?.kind === 'timeline' && command.projectId === loaded.outer.id);
+      if (ours && shown.inChat && !shown.workModes.includes(command.workbench) && shown.studioModes.includes(command.workbench)) {
+        inStudio.current = () => appCommand.current(command);
+        setAppMode('studio');
+        return;
+      }
       if (ours && shown.workModes.includes(command.workbench)) {
         /* one in a window of its own: that window in front, the main window as it is */
         if (!shownHere(windowProjectId, command.workbench)) { studioHost?.windows?.show(windowProjectId, command.workbench); return; }

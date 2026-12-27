@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseInlineMarkdown, rescanMarkdown, safeMarkdownHref, scanMarkdownBlocks } from './markdown-blocks';
 
+test('chat file names with spaces and parentheses stay together in links', () => {
+  const href = '/Volumes/My Drive/剪辑/对白 (1).wav';
+  assert.deepEqual(parseInlineMarkdown(`[listen](${href})`), [{ kind: 'link', text: 'listen', href }]);
+});
+
 test('a link written with backslashes does not leave the site', () => {
   const base = 'https://openfilm.dev/chat/turn';
   for (const href of ['\\\\evil.com', '/\\\\evil.com', '\\\\/evil.com', '\\\\\\\\evil.com']) {
