@@ -91,7 +91,7 @@ export async function mediaTransfer(/** @type {string} */ root, /** @type {Abort
       const row = old ?? { key: randomUUID(), created: Date.now(), ...(about ? { about } : {}) };
       if (old && Date.now() - old.created > DAY) throw new Error('An earlier identical media request expired. Its outcome must be checked before starting another paid generation; use --fresh only to intentionally create a new take.');
       await writeAtomic(file, JSON.stringify(row), { mode: 0o600 });
-      return { key: row.key, resumed: Boolean(old), reply: row.reply, release,
+      return { key: row.key, expiresAt: row.created + DAY, resumed: Boolean(old), reply: row.reply, release,
         async remember(/** @type {any} */ reply) { row.reply = reply; await writeAtomic(file, JSON.stringify(row), { mode: 0o600 }); },
         async finish() {
           await rm(file, { force: true });

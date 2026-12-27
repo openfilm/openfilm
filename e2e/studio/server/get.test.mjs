@@ -1,7 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { filmCaptions, translateFilmSubtitles } from '../../../plugins/film/server/captions.mjs';
 import { readTranscript } from '../../../packages/openfilm/studio/server/transcripts.mjs';
 import { VERBS, WEB_VERBS, WHERE_TO_CONNECT, catalog, flagHelp, pendingRuns, recoverRuns, runGet, services, subtitleTranslator } from '../../../packages/openfilm/studio/server/get.mjs';
-import { wav } from '../../../packages/openfilm/studio/server/providers/common.mjs';
-import { changeSettings, kindOf, providersFile } from '../../../packages/openfilm/studio/server/keys.mjs';
+import { download, takenJob, wav } from '../../../packages/openfilm/studio/server/providers/common.mjs';
+import { changeSettings, readSettings, kindOf, providersFile } from '../../../packages/openfilm/studio/server/keys.mjs';
 import { listProviders } from '../../../packages/openfilm/studio/server/providers/index.mjs';
 import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
 import { filmHtml, readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
@@ -982,6 +982,136 @@ test('a job on the person\'s own key cut off mid-run is waited for when the same
   assert.deepEqual(resumed, [null, 'job-1', null, null]);
 });
 
+test('a job taken and paid for is kept while only its answer, its file or the save went wrong, and let go once the service says it is over', async (t) => {
+  const root = project();
+  const fal = listProviders().find((p) => p.id === 'fal');
+  const png = { files: [{ path: 'assets/image/paid.png', bytes: Buffer.from('png') }], index: [], receipt: { images: [{ src: 'assets/image/paid.png' }] } };
+  let submitted = 0;
+  /** @type {(() => object) | null} */
+  let trouble = null;
+  t.mock.method(fal, 'run', async (_verb, _args, ctx) => {
+    if (!ctx.resume) { submitted++; await ctx.checkpoint({ request_id: `job-${submitted}` }); }
+    if (trouble) return trouble();
+    return png;
+  });
+  const args = { out: 'paid', prompt: 'a paid key' };
+  const said = (status, more) => () => { throw Object.assign(new Error(`fal.ai answered ${status}`), { status, answered: true, ...more }); };
+  /* nothing here says the job is over: the same command collects it */
+  const target = join(root, 'assets/image/paid.png');
+  for (const [name, wrong] of Object.entries({
+    'a gateway\'s 502': said(502), 'a 503': said(503), 'a 504': said(504), 'asked too often': said(429), 'the key refused for now': said(401), 'an account locked until it is topped up': said(403, { code: 'balance' }),
+    'its file cut off': () => { throw new TypeError('terminated'); },
+    /* a folder is where the file goes, as a full disk or a held file refuses it */
+    'its file not saved': () => { rmSync(target, { force: true }); mkdirSync(target, { recursive: true }); return png; },
+  })) {
+    submitted = 0; trouble = wrong;
+    const error = await runGet(root, 'image', args).then(() => null, (e) => e);
+    assert.ok(error, name);
+    assert.equal((await pendingRuns(root)).length, 1, `${name}: kept`);
+    assert.match(error.message, /same command again before .*24 hours from the original request.*same service and key/, `${name}: how to have it without paying again`);
+    assert.doesNotMatch(error.message, /or use another key|or switch to another service/, `${name}: another key or service pays again`);
+    trouble = null; rmSync(target, { recursive: true, force: true });
+    await runGet(root, 'image', args);
+    assert.equal(submitted, 1, `${name}: collected, not submitted and paid again`);
+    assert.deepEqual(await pendingRuns(root), [], name);
+  }
+  /* the service says it is over, at once or when it is collected later: nothing is left pending to collect in vain */
+  for (const [name, over] of Object.entries({
+    'it failed': () => { throw Object.assign(new Error('fal.ai could not make it: FAILED'), { rejected: true }); },
+    'its prompt was refused': said(422), 'it is not there any more': said(404), 'its file is gone': said(410), 'not this key\'s': said(403),
+  })) {
+    submitted = 0; trouble = over;
+    await assert.rejects(runGet(root, 'image', args));
+    assert.deepEqual(await pendingRuns(root), [], `${name}: let go`);
+    trouble = said(502);
+    await assert.rejects(runGet(root, 'image', args));
+    trouble = over;
+    assert.equal((await recoverRuns(root)).failed.length, 1, name);
+    assert.deepEqual(await pendingRuns(root), [], `${name}: let go when collected`);
+    assert.equal(submitted, 2, name);
+  }
+  /* a job that could not be written down cannot be collected: nothing says that it can */
+  const runs = join(root, '.openfilm', 'media-runs');
+  t.mock.method(fal, 'run', async (_verb, _args, ctx) => {
+    const file = join(runs, readdirSync(runs).find((name) => name.endsWith('.request.json')));
+    rmSync(file); mkdirSync(file);
+    await ctx.checkpoint({ request_id: 'job-lost' });
+    return png;
+  });
+  const lost = await runGet(root, 'image', args).then(() => null, (e) => e);
+  assert.match(lost?.message ?? '', /EPERM|EISDIR|EEXIST|ENOTEMPTY|EACCES|EBUSY/);
+  assert.doesNotMatch(lost.message, /without paying again/);
+});
+
+test('an expired result address does not retire a paid job or blame the service key', async t => {
+  const root = project();
+  const fal = listProviders().find(p => p.id === 'fal');
+  const args = { out: 'delivered', prompt: 'collect the original job' };
+  let submitted = 0;
+  const downloads = [];
+  t.mock.method(fal, 'run', async (_verb, _args, ctx) => {
+    if (!ctx.resume) await ctx.checkpoint({ request_id: ++submitted });
+    else assert.equal(ctx.resume.request_id, 1);
+    const path = 'assets/image/delivered.png';
+    const door = { ...ctx.door, fetch: async url => {
+      downloads.push(url);
+      return downloads.length === 1 ? new Response('Expired', { status: 403 }) : new Response('image data');
+    } };
+    const address = 'https://storage.example.invalid/' + (ctx.resume ? 'renewed' : 'expired');
+    const { bytes } = await download('fal.ai', address, { ...ctx, door }, {}, takenJob);
+    return { files: [{ path, bytes }], index: [], receipt: { images: [{ src: path }] } };
+  });
+  await assert.rejects(runGet(root, 'image', args), /result file .*403.*before/);
+  assert.equal((await pendingRuns(root)).length, 1);
+  assert.deepEqual((await recoverRuns(root)).recovered, ['delivered']);
+  assert.equal(submitted, 1);
+  assert.deepEqual(downloads.map(url => new URL(url).pathname), ['/expired', '/renewed']);
+  assert.equal(readFileSync(join(root, 'assets/image/delivered.png'), 'utf8'), 'image data');
+  assert.deepEqual(await pendingRuns(root), []);
+});
+
+test('an expired paid picture requires an explicit new take; one kept under another key is not said to be unpaid', async (t) => {
+  const root = project();
+  const fal = listProviders().find((p) => p.id === 'fal');
+  let submitted = 0, away = true;
+  /** @type {any[]} */
+  const seen = [];
+  t.mock.method(fal, 'run', async (_verb, _args, ctx) => {
+    seen.push(ctx.patience ?? null);
+    if (!ctx.resume) { submitted++; await ctx.checkpoint({ request_id: `job-${submitted}` }); }
+    if (away) throw Object.assign(new Error('fal.ai answered 502'), { status: 502 });
+    return { files: [{ path: 'assets/image/later.png', bytes: Buffer.from('png') }], index: [], receipt: { images: [{ src: 'assets/image/later.png' }] } };
+  });
+  const args = { out: 'later', prompt: 'a day later' };
+  await assert.rejects(runGet(root, 'image', args), /24 hours from the original request/);
+  const runs = join(root, '.openfilm', 'media-runs');
+  const file = join(runs, readdirSync(runs).find((name) => name.endsWith('.request.json')));
+  const row = JSON.parse(readFileSync(file, 'utf8'));
+  const hour = 60 * 60_000;
+  writeFileSync(file, JSON.stringify({ ...row, created: row.created - 23 * hour }));
+  await assert.rejects(runGet(root, 'image', args), e => e.message.includes(new Date(row.created + hour).toISOString()));
+  assert.equal(submitted, 1, 'collecting close to expiry does not reset the deadline');
+  writeFileSync(file, JSON.stringify({ ...row, created: row.created - 25 * hour }));
+  assert.deepEqual(await pendingRuns(root), []);
+  await assert.rejects(runGet(root, 'image', args), /expired.*--fresh/);
+  assert.equal(submitted, 1, 'an expired record cannot silently charge again');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).key, row.key);
+  await assert.rejects(runGet(root, 'image', { ...args, fresh: true }), /24 hours from the original request/);
+  assert.equal(submitted, 2, 'only an explicit fresh take submits another job');
+  assert.equal((await pendingRuns(root)).length, 1, 'the new one is kept');
+  const before = (await readSettings()).keys.fal;
+  try {
+    await changeSettings((s) => { s.keys.fal = 'another-key'; });
+    const { failed } = await recoverRuns(root);
+    assert.match(failed[0]?.why ?? '', /no job of this run to collect with the key in use/);
+  } finally { await changeSettings((s) => { s.keys.fal = before; }); }
+  assert.equal((await pendingRuns(root)).length, 1, 'still there for its own key');
+  away = false;
+  assert.deepEqual((await recoverRuns(root)).recovered, ['later']);
+  assert.equal(submitted, 2, 'collected, not made again');
+  assert.ok(seen.at(-1) > 0 && seen[0] === null, 'someone waits while runs are collected: a service away is not asked for minutes');
+});
+
 test('Google\'s video, run in the background, is kept with its run and waited for when it starts again; its pictures are not kept', async (t) => {
   const root = project();
   const google = listProviders().find((p) => p.id === 'google');
@@ -1026,7 +1156,7 @@ test('paid runs left pending are listed and collected from the project; one neve
   const before = calls;
   const { recovered, failed } = await recoverRuns(root);
   assert.deepEqual(recovered, []);
-  assert.match(failed[0]?.why ?? '', /never took this run/);
+  assert.match(failed[0]?.why ?? '', /no job of this run to collect/);
   assert.equal(calls, before, 'the provider was not asked to make it');
   assert.deepEqual(await pendingRuns(root), []);
 });

@@ -13,13 +13,16 @@ const NAME = 'Alibaba';
 const TASK_ID = /^[a-f0-9-]{16,80}$/i;
 const OSS_HOST = /^dashscope-[a-z0-9-]+\.oss-[a-z0-9-]+\.aliyuncs\.com$/;
 
+/** A task that is over with nothing to collect: asked after again, it would say the same. @param {string} message */
+const over = (message) => Object.assign(new Error(message), { rejected: true });
+
 /** Only accept DashScope's Alibaba Cloud OSS endpoints. Never forward the API key to OSS. */
 function ossAddress(/** @type {unknown} */ address, /** @type {boolean} */ result = false) {
-  if (typeof address !== 'string') throw new Error(`${NAME} did not return an OSS address.`);
+  if (typeof address !== 'string') throw over(`${NAME} did not return an OSS address.`);
   const url = new URL(address);
   if (!OSS_HOST.test(url.hostname) || url.username || url.password || url.port || url.hash
       || (url.protocol !== 'https:' && !(result && url.protocol === 'http:'))) {
-    throw new Error(`${NAME} returned an OSS address it does not use.`);
+    throw over(`${NAME} returned an OSS address it does not use.`);
   }
   // Some Filetrans responses use an HTTP result URL. Read its signed object over TLS.
   url.protocol = 'https:';
@@ -29,7 +32,7 @@ function ossAddress(/** @type {unknown} */ address, /** @type {boolean} */ resul
 /** A request to DashScope's private OSS (no key goes there). @param {URL} url @param {RequestInit} init @param {AbortSignal} signal @param {string} action */
 async function request(url, init, signal, action) {
   const response = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) });
-  if (!response.ok) throw new Error(`${NAME} could not ${action} (HTTP ${response.status}).`);
+  if (!response.ok) throw Object.assign(new Error(`${NAME} could not ${action} (HTTP ${response.status}).`), { status: response.status });
   return response;
 }
 
@@ -99,16 +102,16 @@ export async function fileTranscription(auth, model, src, ctx) {
     }
     if (output?.task_status !== 'PENDING' && output?.task_status !== 'RUNNING') {
       const why = output?.message || output?.code;
-      throw Object.assign(new Error(`${NAME} could not transcribe it${why ? `: ${why}` : ` (${output?.task_status ?? 'no status'})`}.`), { rejected: true });
+      throw over(`${NAME} could not transcribe it${why ? `: ${why}` : ` (${output?.task_status ?? 'no status'})`}.`);
     }
     await wait(2000, undefined, { signal: ctx.signal });
   }
   if (row.subtask_status && row.subtask_status !== 'SUCCEEDED') {
-    throw Object.assign(new Error(`${NAME} could not transcribe the uploaded audio${row.message ? `: ${row.message}` : ''}.`), { rejected: true });
+    throw over(`${NAME} could not transcribe the uploaded audio${row.message ? `: ${row.message}` : ''}.`);
   }
   const response = await request(ossAddress(row.transcription_url, true), {}, ctx.signal, 'read the Filetrans result');
   const doc = await response.json();
-  if (!Array.isArray(doc.transcripts)) throw new Error(`${NAME} returned a Filetrans result that could not be read.`);
+  if (!Array.isArray(doc.transcripts)) throw over(`${NAME} returned a Filetrans result that could not be read.`);
   const reported = Number(doc.properties?.original_duration_in_milliseconds) / 1000;
   const source = ctx.root ? await mediaSeconds(ctx.root, src) : null;
   const dur = source ?? (Number.isFinite(reported) && reported > 0 ? reported : null);
@@ -119,6 +122,6 @@ export async function fileTranscription(auth, model, src, ctx) {
       start: Math.max(0, word.begin_time / 1000), end: Math.min(dur ?? Infinity, word.end_time / 1000) }))
     .filter((/** @type {{start:number,end:number}} */ word) => word.end > word.start)
     .sort((/** @type {{start:number}} */ a, /** @type {{start:number}} */ b) => a.start - b.start);
-  if (text.trim() && !words.length) throw new Error(`${NAME} returned Filetrans speech without word timestamps.`);
+  if (text.trim() && !words.length) throw over(`${NAME} returned Filetrans speech without word timestamps.`);
   return { text, words, dur };
 }

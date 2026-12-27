@@ -571,7 +571,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     /* what was asked, kept with a paid run's saved request: asked again from the project to recover it (pendingRuns) */
     about: { verb, args: Object.fromEntries(Object.entries(given).filter(([name]) => name !== 'fresh')), via: provider.id, model: runModel ?? null },
     /* only what was already taken is collected: a run never taken is not started (and paid) from here */
-    ...(recoverOnly ? { recoverOnly: true } : {}),
+    ...(recoverOnly ? { recoverOnly: true, ...(provider.id === 'openfilm' ? {} : { patience: COLLECT_PATIENCE }) } : {}),
     ...(provider.id === 'openfilm' ? { fresh, openInput: async (/** @type {string} */ path) => {
       const made = speech && path === args.src ? speech : null;
       if (!made && (!sampleOf || path !== SAMPLE_INPUT)) return mediaInput(root, path, { speech: verb === 'asr' && path === args.src, signal: clock.signal });
@@ -584,6 +584,8 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   let journal = null;
   let previousAudio = false;
   let submittedAudio = false;
+  /* the service has taken the job (now, or before a restart) and it is written down: it may be paid for */
+  let taken = false;
   /** @type {RunResult | undefined} */
   let result;
   try {
@@ -606,20 +608,19 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     const ownAudio = audio && provider.id !== 'openfilm';
     if (resumable(provider.id, verb) || ownAudio) {
       const identity = { verb, args: { ...args, fresh: undefined }, model: runModel ?? null, inputs: await inputVersions(root, spec, args) };
-      const request = mediaTransfer(root, clock.signal)
-        .then((transfer) => transfer?.request(`${provider.id}\0${keyTag(keyValue)}`, identity, fresh, ctx.about) ?? null);
-      journal = await (ownAudio ? request : request.catch(() => null));
-      if (ownAudio && !journal) throw new GetError('Could not record this audio request in the project. No generation was submitted.');
-      if (journal) {
-        const run = journal;
-        Object.assign(ctx, { resume: run.reply?.job, checkpoint: (/** @type {unknown} */ job) => run.remember({ job }) });
-        if (ownAudio && run.resumed && !run.reply?.job) {
-          previousAudio = true;
-          throw new GetError(`An earlier ${provider.name} request may have been charged. Check the original outcome with the provider. Use --fresh only after the person explicitly asks for another take.`);
-        }
+      // Refuse a second submission if the original record is locked, damaged or past its deadline.
+      const transfer = await mediaTransfer(root, clock.signal);
+      if (!transfer) throw new GetError('Could not record this media request in the project. No generation was submitted.');
+      journal = await transfer.request(`${provider.id}\0${keyTag(keyValue)}`, identity, fresh && !recoverOnly, ctx.about);
+      const run = journal;
+      taken = Boolean(run.reply?.job);
+      Object.assign(ctx, { resume: run.reply?.job, checkpoint: async (/** @type {unknown} */ job) => { await run.remember({ job }); taken = true; } });
+      if (ownAudio && run.resumed && !run.reply?.job) {
+        previousAudio = true;
+        throw new GetError(`An earlier ${provider.name} request may have been charged. Check the original outcome with the provider. Use --fresh only after the person explicitly asks for another take.`);
       }
-      if (recoverOnly && !journal?.reply?.job) {
-        throw new GetError(`${provider.name} never took this run, so there is nothing to collect and nothing was paid. Make it again to have it.`);
+      if (recoverOnly && !journal.reply?.job) {
+        throw new GetError(`${provider.name} has no job of this run to collect with the key in use. Make it again to have it.`);
       }
     }
     submittedAudio = audio;
@@ -637,25 +638,33 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     const other = madeWith(provider, runModel, offered, settings, kind, verb);
     return [...said, show(other ? { ...receipt, madeWith: other } : receipt)].join('\n');
   } catch (e) {
-    /* a job known to be over (refused, or failed at the provider) is let go; one cut off or never reached is kept */
+    /* a job known to be over (refused, failed or gone at the provider) is let go; one cut off or never reached is kept,
+       and so is one the service took whatever else went wrong (a gateway's 502, the file cut off or not saved) */
     const unknown = clock.signal.aborted || /** @type {{ unreached?: boolean, mediaUncertain?: boolean }} */ (e)?.unreached
       || /** @type {{ mediaUncertain?: boolean }} */ (e)?.mediaUncertain || /** @type {Error} */ (e)?.name === 'AbortError';
     const refusal = /** @type {{ status?: number, code?: string, rejected?: boolean }} */ (e);
     const status = refusal?.status ?? 0;
-    const uncertainAudio = submittedAudio && (unknown || result !== undefined ||
-      (!refusal?.rejected && refusal?.code !== 'balance' && (!status || status === 408 || status >= 500)));
-    if (journal && !unknown && !previousAudio && !uncertainAudio) await journal.finish().catch(() => {});
+    const over = result === undefined && (refusal?.rejected === true
+      || (status >= 400 && status < 500 && !NOT_OVER.has(status) && refusal?.code !== 'balance'));
+    const uncertainAudio = submittedAudio && (unknown || (taken ? !over : result !== undefined ||
+      (!refusal?.rejected && refusal?.code !== 'balance' && (!status || status === 408 || status >= 500))));
+    const kept = taken && (unknown || !over);
+    const collect = kept && journal ? collectAdvice(journal.expiresAt) : '';
+    if (journal && !kept && !unknown && !previousAudio && !uncertainAudio) await journal.finish().catch(() => {});
     if (clock.timedOut() && !audio) throw new GetError(provider.id === 'openfilm'
       ? `OpenFilm did not deliver this within ${waitSec} s. The task may already be complete and paid. Run the same command to recover its original result; use --fresh only when the person intentionally wants another paid take.`
-      : `${provider.name} did not finish within ${waitSec} s, so Studio stopped waiting. Nothing landed in the project; try again later.`);
+      : `${provider.name} did not finish within ${waitSec} s, so Studio stopped waiting. Nothing landed in the project; ${kept ? collect : 'try again later.'}`);
+    /* a job it took is there to collect once the balance is */
+    const [stopped, next] = kept ? [`${provider.name} took this run, but what it made is not here yet:`, `Stop and tell them; once that is done, ${collect}`]
+      : ['This did not run:', 'Nothing was made. Stop and tell them; do not run it again until they say so.'];
     if (/** @type {{ code?: string, limit?: boolean }} */ (e)?.code === 'balance' && /** @type {{ limit?: boolean }} */ (e).limit) {
-      throw new GetError(`This did not run: the ${provider.name} key reached the spending limit set on it. The person can raise or remove that limit where `
-        + `the key was made (${provider.keysUrl}), or use another key. Nothing was made. Stop and tell them; do not run it again until they say so.`, 1, 'balance');
+      throw new GetError(`${stopped} the ${provider.name} key reached the spending limit set on it. The person can raise or remove that limit where `
+        + `the key was made (${provider.keysUrl})${kept ? '' : ', or use another key'}. ${next}`, 1, 'balance');
     }
     if (/** @type {{ code?: string }} */ (e)?.code === 'balance') {
       tell?.({ kind: 'balance', provider: provider.name, providerId: provider.id });
-      throw new GetError(`This did not run: ${provider.name} doesn't have enough balance. The person can top it up at ${provider.billingUrl}, `
-        + 'or switch to another service. Nothing was made. Stop and tell them; do not run it again until they say so.', 1, 'balance');
+      throw new GetError(`${stopped} ${provider.name} doesn't have enough balance. The person can top it up at ${provider.billingUrl}`
+        + `${kept ? '' : ', or switch to another service'}. ${next}`, 1, 'balance');
     }
     if (audio && submittedAudio) {
       const reason = e instanceof Error && e.message ? e.message : `${provider.name} did not return audio.`;
@@ -666,6 +675,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
         ? `${reason} The request may already have been charged. ${recovery} Do not submit a new take or switch services without the person’s approval.`
         : `${reason} Tell the person and wait before trying again or switching services.`);
     }
+    if (kept && !clock.signal.aborted) throw new GetError(`${errorText(e).trim().replace(/[^.!?]$/, '$&.')} ${provider.name} took this run and may charge for it; ${collect}`);
     throw e;
   } finally {
     await result?.cleanup?.();
@@ -716,6 +726,19 @@ export async function recoverRuns(root, { made, signal } = {}) {
  */
 const RESUMABLE = new Map([['fal', null], ['openrouter', null], ['volcengine', null], ['google', ['video']], ['dashscope', ['asr', 'sfx']]]);
 const resumable = (/** @type {string} */ id, /** @type {string} */ verb) => RESUMABLE.has(id) && (RESUMABLE.get(id)?.includes(verb) ?? true);
+
+/** Refusals that say nothing of the job asked after: the key not accepted now, a request too slow, too early or one too many. */
+const NOT_OVER = new Set([401, 408, 425, 429]);
+
+/** What the agent does about a run its service took and Studio has not saved. */
+function collectAdvice(/** @type {number} */ expiresAt) {
+  if (Date.now() >= expiresAt) return 'the recovery window has closed. Check the original job before authorizing another paid take with --fresh.';
+  return `run the same command again before ${new Date(expiresAt).toISOString()} (24 hours from the original request), with the same service and key, to collect what it made without paying again. `
+    + 'Another key or service, a new output name (as Make on the canvas gives) or --fresh makes and charges a new one.';
+}
+
+/** How long a service that is away is asked again while runs are collected, one after another, for someone who waits. */
+const COLLECT_PATIENCE = 10_000;
 
 /** A key's short, one-way tag: a record is the key's, without the key written anywhere. @param {string} key */
 const keyTag = (key) => createHash('sha256').update(key).digest('hex').slice(0, 16);

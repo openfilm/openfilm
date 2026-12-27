@@ -5,9 +5,11 @@
  * `generateContent`; transcription and video use the Interactions API. Generated speech has no word timings and comes
  * as raw PCM, wrapped here in a WAV file.
  */
-import { billedBy, call, clamp, download, extOf, imageSize, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, mp4Facts, needed, notes, number, ownAddress, pngOnly, RATIO_SIZE, service, serviceUrl, sleep, speechUpload, text, translatedLines, translationAsk, wav, wavSeconds } from 'openfilm/service';
+import { billedBy, call, clamp, download, extOf, imageSize, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, mp4Facts, needed, notes, number, ownAddress, pngOnly, RATIO_SIZE, service, serviceUrl, sleep, speechUpload, takenJob, text, translatedLines, translationAsk, wav, wavSeconds } from 'openfilm/service';
 
 /** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
+
+/** A request to Google with the key; `signal`: the run's own when not given; `how`: as `call`. @typedef {(url: string, init?: RequestInit, signal?: AbortSignal, how?: Parameters<typeof call>[4]) => Promise<Response>} Send */
 
 const NAME = 'Google';
 /** the models it makes each kind of media with, the default first (https://ai.google.dev/gemini-api/docs/models) */
@@ -65,8 +67,8 @@ const definition = {
   async run(verb, args, ctx) {
     const base = serviceUrl('GOOGLE', 'https://generativelanguage.googleapis.com');
     /* `signal` is the run's own, but for a request that has to go out after the run was stopped */
-    const send = (/** @type {string} */ url, /** @type {RequestInit} */ init = {}, /** @type {AbortSignal} */ signal = ctx.signal) =>
-      call(NAME, url, { ...init, headers: { 'x-goog-api-key': '{key}', 'content-type': 'application/json', ...init.headers } }, signal === ctx.signal ? ctx : { ...ctx, signal });
+    const send = (/** @type {string} */ url, /** @type {RequestInit} */ init = {}, /** @type {AbortSignal} */ signal = ctx.signal, /** @type {Parameters<typeof call>[4]} */ how = {}) =>
+      call(NAME, url, { ...init, headers: { 'x-goog-api-key': '{key}', 'content-type': 'application/json', ...init.headers } }, signal === ctx.signal ? ctx : { ...ctx, signal }, how);
     const generate = async (/** @type {string} */ model, /** @type {unknown} */ body) =>
       /** @type {any} */ (await (await send(`${base}/v1beta/models/${model}:generateContent`, { method: 'POST', body: JSON.stringify(body) })).json());
 
@@ -183,7 +185,7 @@ const definition = {
  * A prepared file uploaded with Gemini's resumable Files API. The returned upload address is accepted only on
  * Google's configured origin, so the person's key and bytes cannot be redirected elsewhere.
  * @param {{ blob: Blob, name: string, size: number }} upload @param {string} base
- * @param {(url: string, init?: RequestInit) => Promise<Response>} send
+ * @param {Send} send
  */
 async function uploadFile(upload, base, send) {
   const mimeType = upload.blob.type || mimeOf(upload.name);
@@ -261,13 +263,13 @@ function inline(/** @type {any} */ body, /** @type {string} */ what) {
  * A Gemini Omni clip with its own sound: 3 to 15 seconds (10 at most between a first and a last frame), 16:9 or 9:16,
  * 360p to 4K. Made from the prompt, from a first (and last) frame, or from up to 6 reference pictures; or from a clip
  * (`--video`), edited or continued as the prompt says. Asked through the Interactions API in the background, asked
- * after until it is done, and deleted once it is over. The interaction is kept with the run as Google takes it
- * (`checkpoint`), so a run stopped or cut off is not paid twice: started again (`resume`), or collected from the
- * project's pending runs, it asks after the same interaction. So a stop leaves a kept interaction running, as fal's
- * queue is; one that is not kept is cancelled. The clip comes back as a file address, since an answer carries 4 MB at
- * most inline; the file is asked after until it is ready, then downloaded with the key.
+ * after until it is done, and deleted once it is over and its clip is saved. The interaction is kept with the run as
+ * Google takes it (`checkpoint`), so a run stopped or cut off is not paid twice: started again (`resume`), or collected
+ * from the project's pending runs, it asks after the same interaction. So a stop leaves a kept interaction running, as
+ * fal's queue is; one that is not kept is cancelled. The clip comes back as a file address, since an answer carries 4
+ * MB at most inline; the file is asked after until it is ready, then downloaded with the key.
  * @param {Record<string, unknown>} args @param {RunContext} ctx @param {string} base
- * @param {(url: string, init?: RequestInit, signal?: AbortSignal) => Promise<Response>} send
+ * @param {Send} send
  */
 async function video(args, ctx, base, send) {
   const prompt = needed(args, 'prompt');
@@ -311,8 +313,10 @@ async function video(args, ctx, base, send) {
   const given = clip && !resumed ? await omniUpload(clip, ctx, base, send) : null;
   /** @type {string} the interaction's address, once it has started */
   let at = '';
-  /* whether it reached a final status: only then may it be deleted */
-  let ended = false;
+  /* whether it reached a final status: only then may it be deleted; and whether its clip is still to be saved */
+  let ended = false, toCollect = false;
+  /* a finished interaction is deleted, as Google otherwise keeps it with the clip in it */
+  const forget = () => send(at, { method: 'DELETE' }, AbortSignal.timeout(30_000)).then(() => {}, () => {});
   try {
     /** @type {any} */
     let answer;
@@ -342,7 +346,7 @@ async function video(args, ctx, base, send) {
          once: it may have been done for a while */
       for (let wait = !resumed; at && answer?.status === 'in_progress'; wait = true) {
         if (wait) await sleep(polling.ms, ctx.signal);
-        answer = await (await send(at)).json();
+        answer = await (await send(at, {}, ctx.signal, takenJob)).json();
       }
     } catch (e) {
       /* stopped: one kept with the run goes on being made, to be collected; one not kept is cancelled (the run's own
@@ -352,9 +356,11 @@ async function video(args, ctx, base, send) {
     }
     ended = ['completed', 'failed', 'cancelled'].includes(text(answer?.status));
     const why = text(answer?.error?.message) || interactionText(answer);
-    if (text(answer?.status) && answer.status !== 'completed') throw new Error(`Gemini Omni could not make the clip${why ? `: ${why}` : ` (${answer.status})`}.`);
+    if (text(answer?.status) && answer.status !== 'completed') throw Object.assign(new Error(`Gemini Omni could not make the clip${why ? `: ${why}` : ` (${answer.status})`}.`), { rejected: true });
     const made = interactionContents(answer).find((/** @type {any} */ c) => c?.type === 'video' && (typeof c.data === 'string' || typeof c.uri === 'string'));
-    if (!made) throw new Error(`Gemini Omni made no clip${why ? `: ${why}` : ''}.`);
+    if (!made) throw Object.assign(new Error(`Gemini Omni made no clip${why ? `: ${why}` : ''}.`), { rejected: true });
+    /* one kept with the run stays at Google until the project has the clip (`complete`), to be asked for again */
+    toCollect = Boolean(ctx.checkpoint);
     const bytes = typeof made.data === 'string' ? new Uint8Array(Buffer.from(made.data, 'base64')) : await omniFile(made.uri, ctx, base, send);
     /* its length and size as made; when the file does not say, as asked */
     const facts = mp4Facts(bytes);
@@ -369,11 +375,16 @@ async function video(args, ctx, base, send) {
       } }],
       receipt: { provider: 'google', model, src: path, dur, ...(width && height ? { width, height } : {}), hasAudio: true, resolution, ...notes(said) },
       cost: billedBy(NAME),
+      ...(toCollect && ended ? { complete: forget } : {}),
     };
+  } catch (e) {
+    /* its file failed at Google: there is nothing left to collect */
+    if (/** @type {{ rejected?: boolean }} */ (e)?.rejected) toCollect = false;
+    throw e;
   } finally {
-    /* a finished interaction is deleted, as Google otherwise keeps it with the clip in it; one that is still being made
-       (a poll failed, or the run was stopped) is not, as deleting it would lose a clip being paid for */
-    if (at && ended) await send(at, { method: 'DELETE' }).catch(() => {});
+    /* one that is still being made (a poll failed, or the run was stopped), or whose clip is not saved yet, is not
+       deleted: that would lose a clip being paid for */
+    if (at && ended && !toCollect) await forget();
     /* an uploaded clip otherwise stays in the person's Gemini project for up to 48 hours; it is left while a kept
        interaction may still be making the clip from it (a resumed run uploads none: the first one's goes in 48 hours) */
     if (given && !(at && !ended && ctx.checkpoint)) await send(`${base}/v1beta/${given.name}`, { method: 'DELETE' }).catch(() => {});
@@ -386,7 +397,7 @@ const OMNI_SIZES = /** @type {Record<string, [number, number]>} */ ({ '360p': [6
 /**
  * A project clip uploaded with the Files API for Gemini Omni to edit or continue, asked after until it is ready.
  * @param {string} clip @param {RunContext} ctx @param {string} base
- * @param {(url: string, init?: RequestInit) => Promise<Response>} send
+ * @param {Send} send
  */
 async function omniUpload(clip, ctx, base, send) {
   const bytes = await ctx.read(clip);
@@ -404,25 +415,25 @@ async function omniUpload(clip, ctx, base, send) {
  * A made clip sent back as a file address: asked after until the file is ready, then downloaded with the key, on
  * Google's own origin only.
  * @param {string} uri @param {RunContext} ctx @param {string} base
- * @param {(url: string, init?: RequestInit) => Promise<Response>} send
+ * @param {Send} send
  */
 async function omniFile(uri, ctx, base, send) {
   const at = ownAddress(NAME, uri, base);
   const id = /\/files\/([^/:?]+)/.exec(new URL(at).pathname)?.[1];
-  if (id) await fileReady(`files/${id}`, 'finish the clip', ctx, base, send);
-  return (await download(NAME, at, ctx, { headers: { 'x-goog-api-key': '{key}' } })).bytes;
+  if (id) await fileReady(`files/${id}`, 'finish the clip', ctx, base, send, true);
+  return (await download(NAME, at, ctx, { headers: { 'x-goog-api-key': '{key}' } }, takenJob)).bytes;
 }
 
 /**
  * Waits until a file of the Files API (`files/…`) is ready to use, asking after it until the run is cancelled.
  * @param {string} name @param {string} what what failed, said when it does @param {RunContext} ctx @param {string} base
- * @param {(url: string, init?: RequestInit) => Promise<Response>} send
+ * @param {Send} send
  */
-async function fileReady(name, what, ctx, base, send) {
+async function fileReady(name, what, ctx, base, send, resultFile = false) {
   if (!/^files\/[a-z0-9-]+$/i.test(name)) return;
   for (;;) {
-    const file = /** @type {any} */ (await (await send(`${base}/v1beta/${name}`)).json());
-    if (file?.state === 'FAILED') throw new Error(`Gemini Omni could not ${what}${text(file.error?.message) ? `: ${text(file.error.message)}` : ''}.`);
+    const file = /** @type {any} */ (await (await send(`${base}/v1beta/${name}`, {}, ctx.signal, { ...takenJob, resultFile })).json());
+    if (file?.state === 'FAILED') throw Object.assign(new Error(`Gemini Omni could not ${what}${text(file.error?.message) ? `: ${text(file.error.message)}` : ''}.`), { rejected: true });
     if (!file?.state || file.state === 'ACTIVE') return;
     await sleep(polling.ms, ctx.signal);
   }

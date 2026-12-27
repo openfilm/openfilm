@@ -6,7 +6,7 @@
  * until it is done, then its file. Pictures normally go inline; large HeyGen inputs use the file relay. What a run cost, as OpenRouter
  * reports it, goes in its receipt as `usd` (Studio leaves it out of what the agent reads).
  */
-import { billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, mp4Facts, needed, notes, number, ownAddress, pictureSize, pngOnly, service, serviceUrl, sleep, text } from 'openfilm/service';
+import { billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, mp4Facts, needed, notes, number, ownAddress, pictureSize, pngOnly, service, serviceUrl, sleep, takenJob, text } from 'openfilm/service';
 
 /** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
@@ -352,17 +352,17 @@ async function video(args, ctx) {
   const pollUrl = ownAddress(NAME, text(job.polling_url) || `${root}/api/v1/videos/${encodeURIComponent(job.id)}`, root);
   let state = job;
   while (state?.status !== 'completed') {
-    if (['failed', 'cancelled', 'expired'].includes(state?.status)) throw new Error(`${NAME} could not make it: ${text(state.error) || state.status}`);
+    if (['failed', 'cancelled', 'expired'].includes(state?.status)) throw Object.assign(new Error(`${NAME} could not make it: ${text(state.error) || state.status}`), { rejected: true });
     await sleep(polling.ms, ctx.signal);
-    state = /** @type {any} */ (await (await call(NAME, pollUrl, { headers: AUTH }, ctx)).json());
+    state = /** @type {any} */ (await (await call(NAME, pollUrl, { headers: AUTH }, ctx, takenJob)).json());
   }
   const signed = text(state.urls?.[0]);
   let bytes = null, file;
   if (ctx.handOff && signed) file = { path, url: signed, type: 'video/mp4' };
   else {
     const address = ownAddress(NAME, text(state.unsigned_urls?.[0]) || `${root}/api/v1/videos/${encodeURIComponent(job.id)}/content?index=0`, root);
-    if (ctx.handOff && ctx.keep) file = await ctx.keep(path, await call(NAME, address, { headers: AUTH }, ctx));
-    else { bytes = (await download(NAME, address, ctx, { headers: AUTH })).bytes; file = { path, bytes }; }
+    if (ctx.handOff && ctx.keep) file = await ctx.keep(path, await call(NAME, address, { headers: AUTH }, ctx, { ...takenJob, resultFile: true }));
+    else { bytes = (await download(NAME, address, ctx, { headers: AUTH }, takenJob)).bytes; file = { path, bytes }; }
   }
   /* its length and size as made, when the file says (a continued clip may come back longer than asked) */
   const facts = bytes ? mp4Facts(bytes) : null;

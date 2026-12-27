@@ -93,3 +93,10 @@ test('Settings shows a choice only while its provider has a key; the choice itse
   assert.deepEqual(kept.use, { image: 'openai', sfx: 'elevenlabs' });
   assert.equal(shownChoices({ ...settings({ openai: 'sk-0123456789' }, { image: 'openai' }), off: [] }).use.image, 'openai');
 });
+
+test('a service whose code could not be run says nothing of a job it took before', async () => {
+  const fal = listProviders().find((p) => p.id === 'fal');
+  const ctx = { door: { account: {}, keyless: false }, root: '', signal: new AbortController().signal, say: () => {} };
+  await assert.rejects(fal.run('image', {}, ctx), (e) => e.rejected === true && !e.mediaUncertain);
+  await assert.rejects(fal.run('image', {}, { ...ctx, resume: { request_id: 'job-1' } }), (e) => e.mediaUncertain === true && !e.rejected);
+});

@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import fal, { polling } from './fal.mjs';
-import { wav } from 'openfilm/service';
+import { steadily, takenJob, wav } from 'openfilm/service';
 
 const KEY = 'fal-test-key:0123456789';
 /** A fake fal queue on 127.0.0.1: `reply` answers each request; `seen` keeps them. */
@@ -17,12 +17,16 @@ before(async () => {
     const call = { method: req.method, url: new URL(req.url, 'http://x'), headers: req.headers, body: Buffer.concat(chunks) };
     seen.push(call);
     const [status, body, type = 'application/json'] = await reply(call);
+    /* a file cut off on its way: its start, then the connection closed */
+    if (body === 'cut') { res.writeHead(200, { 'content-type': type, 'content-length': 100 }); res.write('mp'); return void setTimeout(() => res.destroy(), 20); }
     res.writeHead(status, { 'content-type': type }).end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   base = `http://127.0.0.1:${server.address().port}`;
   process.env.OPENFILM_FAL_URL = base;
   polling.ms = { image: 5, audio: 5, video: 5 };
+  steadily.first = 5;
+  steadily.most = 10;
 });
 after(() => server.close());
 
@@ -289,6 +293,52 @@ test('a job taken is told as it is taken, and given back after a restart it is w
   assert.equal(seen.filter((c) => c.method === 'POST').length, 0, 'not submitted (and paid) again');
   assert.equal(again.files[0].url, `${base}/files/out.png`);
   seen.length = 0;
+});
+
+test('a denied download is distinct from a rejected job', async () => {
+  const usual = queue('bytedance/seedance-2.0/text-to-video', { video: { url: `${base}/files/out.mp4` } }, 1);
+  reply = call => call.url.pathname === '/files/out.mp4' ? [403, { detail: 'expired' }] : usual(call);
+  await assert.rejects(fal.run('video', { out: 'shot', prompt: 'a red car' }, { ...ctx(), checkpoint: async () => {} }),
+    e => e.status === 403 && e.mediaUncertain && !e.rejected);
+});
+
+test('a job taken is asked after again when the service is away or asked too often, and its file fetched again when it is cut off', async () => {
+  seen.length = 0;
+  const usual = queue('bytedance/seedance-2.0/text-to-video', { video: { url: `${base}/files/out.mp4` } }, 3);
+  const once = new Set();
+  const first = (what) => !once.has(what) && Boolean(once.add(what));
+  reply = (call) => {
+    if (call.url.pathname.endsWith('/status')) {
+      if (first('502')) return [502, Buffer.from('<title>502 Bad Gateway</title>'), 'text/html'];
+      if (first('429')) return [429, { detail: 'Rate limit exceeded' }];
+    }
+    if (call.url.pathname === '/app/requests/r1' && first('504')) return [504, {}];
+    if (call.url.pathname === '/files/out.mp4' && first('503')) return [503, {}];
+    if (call.url.pathname === '/files/out.mp4' && first('cut')) return [200, 'cut', 'video/mp4'];
+    return usual(call);
+  };
+  const made = await fal.run('video', { out: 'shot', prompt: 'a red car' }, { ...ctx(), checkpoint: async () => {} });
+  assert.equal(Buffer.from(made.files[0].bytes).toString(), 'mp4');
+  assert.deepEqual([...once], ['502', '429', '504', '503', 'cut']);
+  assert.equal(seen.filter((c) => c.method === 'POST').length, 1);
+});
+
+test('a job whose service stays away is not said to be over; one that failed or made nothing is', async () => {
+  const usual = queue('bytedance/seedance-2.0/text-to-video', {}, 1);
+  const run = () => fal.run('video', { out: 'shot', prompt: 'a red car' }, { ...ctx(), checkpoint: async () => {} });
+  const was = takenJob.patience;
+  takenJob.patience = 30;
+  try {
+    reply = (call) => call.url.pathname.endsWith('/status') ? [502, {}] : usual(call);
+    await assert.rejects(run(), (e) => e.status === 502 && !e.rejected);
+    /* no balance left: asking again soon would not help */
+    let asks = 0;
+    reply = (call) => { if (!call.url.pathname.endsWith('/status')) return usual(call); asks++; return [429, { detail: 'insufficient_quota' }]; };
+    await assert.rejects(run(), (e) => e.code === 'balance');
+    assert.equal(asks, 1);
+  } finally { takenJob.patience = was; }
+  reply = usual;
+  await assert.rejects(run(), (e) => /without a clip/.test(e.message) && e.rejected === true);
 });
 
 test('a server timeout leaves a durably checkpointed job running for recovery',async()=>{

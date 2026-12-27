@@ -8,7 +8,7 @@
  * them only by address (`linked` in fal-video.mjs), which gets them from fal's storage, as clips go.
  */
 import { extname } from 'node:path';
-import { billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, needed, notes, number, ownAddress, pictureSize, pngOnly, RATIO_SIZE, round, service, serviceUrl, sleep, text, wavSeconds } from 'openfilm/service';
+import { billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, needed, notes, number, ownAddress, pictureSize, pngOnly, RATIO_SIZE, round, service, serviceUrl, sleep, takenJob, text, wavSeconds } from 'openfilm/service';
 import { planVideo, videoRoutes } from './fal-video.mjs';
 
 /* OpenFilm's service plans a clip of these models before it runs one, to price it at fal and at OpenRouter */
@@ -153,8 +153,8 @@ const definition = {
       const pixels = pictureSize(ratio, text(args.size) || '1k') ?? size;
       const result = await queued(model, { prompt, image_size: pixels, output_format: 'png' }, ctx, polling.ms.image);
       const image = result?.images?.[0];
-      if (!text(image?.url)) throw new Error(`${NAME} answered without a picture.`);
-      const { bytes, type } = ctx.handOff ? { bytes: null, type: image.content_type } : await download(NAME, image.url, ctx);
+      if (!text(image?.url)) throw nothing('a picture');
+      const { bytes, type } = ctx.handOff ? { bytes: null, type: image.content_type } : await download(NAME, image.url, ctx, {}, takenJob);
       const path = landing('image', args.out, extOf(image.content_type ?? type, 'png'));
       if (!bytes) return { files: [{ path, url: image.url, type: image.content_type ?? 'image/png' }], index: [{ src: path, kind: 'image', w: image.width, h: image.height, from: { mode: 'generate', prompt, provider: 'fal', model } }], receipt: { provider: 'fal', model, src: path, ...notes(said) }, cost: billedBy(NAME) };
       return { ...madePicture({ path, bytes, prompt, provider: 'fal', model, notes: said }), cost: billedBy(NAME) };
@@ -164,6 +164,9 @@ const definition = {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+/** A request that is over and has nothing to collect. */
+const nothing = (/** @type {string} */ what) => Object.assign(new Error(`${NAME} answered without ${what}.`), { rejected: true });
 
 /**
  * A clip with sound, of the lengths and shapes the chosen model makes: from the prompt, from a first (and last) frame,
@@ -259,8 +262,8 @@ async function video(args, ctx) {
 /** @param {any} result @param {string} path @param {string} endpoint @param {number} seconds @param {string | null} size
  * @param {Record<string, unknown>} source @param {string[]} said @param {RunContext} ctx @param {boolean} [hasAudio] */
 async function videoResult(result, path, endpoint, seconds, size, source, said, ctx, hasAudio = true) {
-  if (!text(result?.video?.url)) throw new Error(`${NAME} answered without a clip.`);
-  const file = ctx.handOff ? { path, url: result.video.url, type: 'video/mp4' } : { path, bytes: (await download(NAME, result.video.url, ctx)).bytes };
+  if (!text(result?.video?.url)) throw nothing('a clip');
+  const file = ctx.handOff ? { path, url: result.video.url, type: 'video/mp4' } : { path, bytes: (await download(NAME, result.video.url, ctx, {}, takenJob)).bytes };
   const resolution = size ? { resolution: size } : {};
   return {
     files: [file],
@@ -317,8 +320,8 @@ async function fromClip(spec, args, ctx) {
     input = { prompt, video_url: video, duration: `${seconds}s`, resolution: '720p', ...(images.length ? { start_image_url: images[0] } : {}) };
   } else input = { video_url: video, reference_image_urls: images, ...(prompt ? { prompt } : {}), resolution: '1080P' };
   const result = await queued(spec.endpoint, input, ctx, polling.ms.video);
-  if (!text(result?.video?.url)) throw new Error(`${NAME} answered without a clip.`);
-  const file = ctx.handOff ? { path, url: result.video.url, type: 'video/mp4' } : { path, bytes: (await download(NAME, result.video.url, ctx)).bytes };
+  if (!text(result?.video?.url)) throw nothing('a clip');
+  const file = ctx.handOff ? { path, url: result.video.url, type: 'video/mp4' } : { path, bytes: (await download(NAME, result.video.url, ctx, {}, takenJob)).bytes };
   return {
     files: [file],
     index: [{ src: path, kind: 'video', dur: seconds, hasAudio: true, from: { mode: 'generate', prompt, provider: 'fal', model: spec.endpoint, sec: seconds, clip, ...(refs.length ? { refs } : {}) } }],
@@ -352,8 +355,8 @@ async function fromSpeech(spec, args, ctx) {
     ? { video_url: await clipUrl(clip, ctx), audio_url: audioUrl, sync_mode: 'cut_off' }
     : { image_url: await dataUri(/** @type {string} */ (picture), ctx), audio_url: audioUrl, prompt: prompt || '.' };
   const result = await queued(spec.endpoint, input, ctx, polling.ms.video);
-  if (!text(result?.video?.url)) throw new Error(`${NAME} answered without a clip.`);
-  const file = ctx.handOff ? { path, url: result.video.url, type: 'video/mp4' } : { path, bytes: (await download(NAME, result.video.url, ctx)).bytes };
+  if (!text(result?.video?.url)) throw nothing('a clip');
+  const file = ctx.handOff ? { path, url: result.video.url, type: 'video/mp4' } : { path, bytes: (await download(NAME, result.video.url, ctx, {}, takenJob)).bytes };
   const dur = seconds !== null ? Math.round(seconds * 1000) / 1000 : number(args.duration) ?? 5;
   return {
     files: [file],
@@ -413,8 +416,8 @@ async function sound(verb, args, ctx) {
   if (asked !== null && sec !== asked) said.push(spec.fixed ? `${spec.name} makes ${spec.fixed} s tracks` : `${spec.name} makes ${spec.seconds?.[0]} to ${spec.seconds?.[1]} s: ${sec} s`);
   const result = await queued(model, spec.input(prompt, sec), ctx, polling.ms.audio);
   const audio = result?.audio;
-  if (!text(audio?.url)) throw new Error(`${NAME} answered without audio.`);
-  const { bytes, type } = ctx.handOff ? { bytes: null, type: audio.content_type } : await download(NAME, audio.url, ctx);
+  if (!text(audio?.url)) throw nothing('audio');
+  const { bytes, type } = ctx.handOff ? { bytes: null, type: audio.content_type } : await download(NAME, audio.url, ctx, {}, takenJob);
   /* a type it does not say plainly: the file's own extension, when it is one */
   const named = extname(text(audio.file_name)).slice(1).toLowerCase();
   const path = landing(dir, args.out, extOf(audio.content_type ?? type, /^[a-z0-9]{2,4}$/.test(named) ? named : 'wav'));
@@ -447,7 +450,7 @@ async function queued(model, input, ctx, every) {
   ctx.signal.addEventListener('abort', cancel, { once: true });
   try {
     for (;;) {
-      const status = await (await call(NAME, statusUrl, { headers: auth }, ctx)).json();
+      const status = await (await call(NAME, statusUrl, { headers: auth }, ctx, takenJob)).json();
       if (['FAILED','CANCELLED','CANCELED'].includes(status?.status)) {
         throw Object.assign(new Error(`${NAME} could not make it: ${text(status.error) || status.status}`), { rejected: true });
       }
@@ -461,7 +464,7 @@ async function queued(model, input, ctx, every) {
     }
     /* done, but its result is a refusal (the input or the output not allowed, an option the model did not take): that is
        how it ended, and asking again never changes it */
-    const answer = await call(NAME, responseUrl, { headers: auth }, ctx).catch((e) => {
+    const answer = await call(NAME, responseUrl, { headers: auth }, ctx, takenJob).catch((e) => {
       if (e?.status !== 400 && e?.status !== 422) throw e;
       throw Object.assign(new Error(`${NAME} could not make it: ${e.message}`), { rejected: true, status: e.status });
     });

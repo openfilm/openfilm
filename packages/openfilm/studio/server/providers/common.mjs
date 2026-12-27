@@ -41,6 +41,12 @@ export const programHeaders = () => {
 const PASSING = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
 /** How long to wait before saying a request again, then how long at most (tests make it short). */
 export const steadily = { first: 1000, most: 10_000 };
+/**
+ * How (`call`, `download`) a job a service has taken is asked after and what it made is fetched: it may be paid for
+ * already, so a service away for a moment, or one that wants to be asked less often, is asked again for up to
+ * `patience` (tests make it short).
+ */
+export const takenJob = { patience: 3 * 60_000, paidJob: true };
 
 /**
  * What sends a run's requests: its door (door.mjs), which puts the key where the request writes `{key}`; without one
@@ -59,9 +65,10 @@ const sender = (ctx) => ctx.door?.fetch ?? ((/** @type {string | URL} */ url, /*
  * (`ctx.door`), which puts the key where it writes `{key}`. `patience`: said again (the same request) while the
  * service cannot be reached or is passing between processes, for up to that long (`ctx.patience`: no longer than this,
  * when someone sits before the page and waits); `keep`: answers handed back as they are, for the caller to read (an
- * asynchronous run's 404 or 409).
+ * asynchronous run's 404 or 409); `paidJob` waits out rate limits for a job already taken.
+ * `resultFile` identifies a file request, whose refusal says nothing about the job itself.
  * @param {string} service @param {string} url @param {RequestInit} init @param {RunContext} ctx
- * @param {{ patience?: number, keep?: number[], stopOnCommandFailure?: boolean, retryThrottle?: boolean }} [how]
+ * @param {{ patience?: number, keep?: number[], stopOnCommandFailure?: boolean, retryThrottle?: boolean, paidJob?: boolean, resultFile?: boolean }} [how]
  */
 export async function call(service, url, init, ctx, how = {}) {
   const until = Date.now() + Math.min(how.patience ?? 0, /** @type {{ patience?: number }} */ (ctx).patience ?? Infinity);
@@ -82,7 +89,8 @@ export async function call(service, url, init, ctx, how = {}) {
           continue;
         }
       }
-      if (!PASSING.has(res.status) || Date.now() + wait > until) break;
+      const busy = Boolean(how.paidJob) && res.status === 429 && !outOfBalance(429, await res.clone().text().catch(() => ''));
+      if (!(busy || PASSING.has(res.status)) || Date.now() + wait > until) break;
       if (how.stopOnCommandFailure && /application\/json/i.test(res.headers.get('content-type') ?? '')) {
         const terminal = await res.clone().json().catch(() => null);
         if (terminal?.error === 'command_failed') break;
@@ -104,6 +112,11 @@ export async function call(service, url, init, ctx, how = {}) {
     await sleep(wait, ctx.signal);
   }
   if (res.ok || how.keep?.includes(res.status)) return res;
+  // Access to a result URL can expire before the job does. Poll the saved job again for a fresh URL.
+  if (how.resultFile && res.status >= 400 && res.status < 500) {
+    await res.body?.cancel().catch(() => {});
+    throw Object.assign(new Error(`${service} could not deliver the result file (${res.status}).`), { status: res.status, mediaUncertain: true });
+  }
   /* its status, and whether the service itself said it (a JSON answer, not a gateway's page): a run it refused is over */
   const error = Object.assign(await failure(service, res, ctx), { status: res.status, answered: /json/i.test(res.headers.get('content-type') ?? '') });
   if (init.method === 'POST' && res.status >= 500 && !new Headers(init.headers).has('idempotency-key')) Object.assign(error, { mediaUncertain: true });
@@ -206,13 +219,13 @@ function reasonOf(/** @type {string} */ text) {
 
 /**
  * An address a service answered with, which its key goes to: only on the service's own origin (`base`), so a key is
- * never sent anywhere else. Throws a sentence otherwise.
+ * never sent anywhere else. Throws a sentence otherwise (`rejected`: asked again, it answers the same address).
  * @param {string} service @param {unknown} url @param {string} base
  */
 export function ownAddress(service, url, base) {
   let at = null;
   try { at = new URL(String(url)); } catch { /* not an address */ }
-  if (!at || at.origin !== new URL(base).origin) throw new Error(`${service} answered with an address that is not its own; your key was not sent there.`);
+  if (!at || at.origin !== new URL(base).origin) throw Object.assign(new Error(`${service} answered with an address that is not its own; your key was not sent there.`), { rejected: true });
   return at.href;
 }
 
@@ -299,10 +312,20 @@ export async function speechUpload(/** @type {string} */ path, /** @type {RunCon
 /** A project file as a data: URI (services that take a picture inline). */
 export const dataUri = async (/** @type {string} */ path, /** @type {RunContext} */ ctx) => `data:${mimeOf(path)};base64,${Buffer.from(await ctx.read(path)).toString('base64')}`;
 
-/** Download what a service made (a file address it answered with). */
-export async function download(/** @type {string} */ service, /** @type {string} */ url, /** @type {RunContext} */ ctx, /** @type {RequestInit} */ init = {}) {
-  const res = await call(service, url, init, ctx);
-  return { bytes: new Uint8Array(await res.arrayBuffer()), type: res.headers.get('content-type') };
+/** Download what a service made (a file address it answered with); with patience (`how`, as `call`), one cut off on its way is fetched again. */
+export async function download(/** @type {string} */ service, /** @type {string} */ url, /** @type {RunContext} */ ctx, /** @type {RequestInit} */ init = {}, /** @type {Parameters<typeof call>[4]} */ how = {}) {
+  for (let tries = how.patience ? 3 : 1, wait = steadily.first; ; wait *= 2) {
+    const res = await call(service, url, init, ctx, how.paidJob ? { ...how, resultFile: true } : how);
+    try {
+      return { bytes: new Uint8Array(await res.arrayBuffer()), type: res.headers.get('content-type') };
+    } catch (e) {
+      if (ctx.signal.aborted) throw e;
+      tries -= 1;
+      /* what it made is still at the service: not known to be lost (`unreached`) */
+      if (!tries) throw Object.assign(new Error(`${service}: the file was cut off on its way (${/** @type {Error} */ (e).message}).`), { unreached: true });
+    }
+    await sleep(wait, ctx.signal);
+  }
 }
 
 /**
