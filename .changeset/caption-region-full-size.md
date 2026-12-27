@@ -3,4 +3,4 @@
 "@openfilm/desktop": patch
 ---
 
-Captions: a WebVTT cue that says `size:100%` or `line:auto` stays in its region.
+Captions: WebVTT cues with `size:100%` or `line:auto` stay in their region. Preview, editing and draft export respect each cue's horizontal position within the region.

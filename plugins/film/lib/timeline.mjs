@@ -4465,7 +4465,6 @@ function cueElement(layer, cue) {
   let into = layer.el;
   if (at.mode === 'auto') {
     into = layer.el.querySelector(':scope > .cue-auto') ?? layer.el.appendChild(Object.assign(document.createElement('div'), { className: 'cue-auto' }));
-    Object.assign(box.style, { width: at.width + '%', marginLeft: at.left + '%', alignSelf: 'flex-start' });
   } else if (at.mode === 'region') {
     const r = layer.regions.get(at.region);
     into = layer.el.querySelector(`:scope > .cue-region[data-region="${CSS.escape(at.region)}"]`) ?? layer.el.appendChild(Object.assign(document.createElement('div'), { className: 'cue-region' }));
@@ -4473,6 +4472,10 @@ function cueElement(layer, cue) {
     Object.assign(into.style, { left: r.left + '%', top: r.top + '%', width: r.width + '%', height: r.height + '%' });
   } else {
     Object.assign(box.style, { left: at.left + '%', width: at.width + '%', ...(at.top != null ? { top: at.top + '%' } : { bottom: at.bottom + '%' }), ...(at.shift ? { transform: `translateY(${at.shift}%)` } : {}) });
+  }
+  // Both stacks lay out a cue relative to their own width.
+  if (at.mode === 'auto' || at.mode === 'region') {
+    Object.assign(box.style, { width: at.width + '%', marginLeft: at.left + '%', alignSelf: 'flex-start' });
   }
   into.append(box);
   /* its lines' space and its letters' lean; with a fill under an outline or a shadow, the words once with those and

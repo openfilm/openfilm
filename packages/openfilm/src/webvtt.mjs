@@ -387,7 +387,7 @@ export const CAPTION_LINE_PCT = 6.25;
 const pct = (/** @type {string | undefined} */ v) => { const n = Number(String(v ?? '').replace(/%$/, '')); return String(v ?? '').endsWith('%') && Number.isFinite(n) ? n : null; };
 
 /**
- * Where a cue is drawn, as WebVTT lays it out, in % of the frame: `auto` with the cues stacked from the bottom (no
+ * Where a cue is drawn, in % of its region when in one, otherwise of the frame: `auto` stacked from the bottom (no
  * `line`), `region` in the region its `region` names, else placed by its `line`. Its width and left edge come from
  * `size` and `position` (no wider than leaves its position where it is), its text's alignment from `align`.
  * @param {string} settings @param {ReadonlySet<string>} [regions] the ids of the file's regions

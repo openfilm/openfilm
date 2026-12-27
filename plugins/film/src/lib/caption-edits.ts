@@ -11,7 +11,7 @@
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
 import {
-  CAPTION_LINE_PCT, cssRules, cueEscape, cueLayout, cuePlain, regionBox, regionSettings, vttTime, withSettings, wordSeparator, type Vtt, type VttCue,
+  CAPTION_LINE_PCT, cssRules, cueEscape, cueFrameSpan, cueLayout, cuePlain, regionBox, regionSettings, vttTime, withSettings, wordSeparator, type Vtt, type VttCue,
 } from '../../lib/captions.mjs';
 
 export type { Vtt, VttCue };
@@ -482,7 +482,10 @@ function laidOut(vtt: Vtt, cue: VttCue): CueBox {
   const regions = new Map(vtt.regions.map((b) => regionBox(b)).map((b) => [b.id, b]));
   const at = cueLayout(cue.settings, new Set(regions.keys()));
   const height = CAPTION_LINE_PCT;
-  if (at.mode === 'region') { const b = regions.get(at.region!)!; return { left: b.left, top: b.top + b.height - height, width: b.width, height }; }
+  if (at.mode === 'region') {
+    const b = regions.get(at.region!)!;
+    return { ...cueFrameSpan(at, b), top: b.top + b.height - height, height };
+  }
   if (at.mode === 'auto') return { left: at.left, top: 96 - height, width: at.width, height };
   const top = at.top ?? 100 - (at.bottom ?? 0) - height;
   return { left: at.left, top: top + (at.shift ? (at.shift / 100) * height : 0), width: at.width, height };

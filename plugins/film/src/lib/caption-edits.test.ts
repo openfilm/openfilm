@@ -92,6 +92,14 @@ test('moved on the picture: every cue of one region moves the region; a cue alon
   assert.equal(placeCues(one, new Set(['b']), 0, 70, new Map([['b', { left: 30, top: 48, width: 40, height: 6 }]])).cues[1]!.settings.split(' ')[0], 'line:100%,end', 'kept on the frame');
 });
 
+test('moving or resizing one cue out of a region uses its position within that region', () => {
+  const v = withIds(readVtt('WEBVTT\n\nREGION\nid:low\nwidth:50%\nviewportanchor:25%,90%\n\na\n00:00.000 --> 00:01.000 region:low size:100% position:30%,line-left align:start\nOne\n'));
+  const ids = new Set(['a']);
+  // The cue spans 40% to 75% of the frame. Its centre is 57.5%.
+  assert.equal(placeCues(v, ids, 2, -5).cues[0]!.settings, 'line:85%,end position:59.5%,center size:35% align:start');
+  assert.equal(resizeCues(v, ids, 30).cues[0]!.settings, 'line:90%,end position:57.5%,center size:30% align:start');
+});
+
 test('texts are cut at a word, or between characters, never before a closing mark', () => {
   assert.equal(cutIndex('one two three four', 0.5), 8);
   assert.equal(cutIndex('one two three four', 0), 4);
