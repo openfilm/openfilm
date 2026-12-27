@@ -16,6 +16,8 @@
  *     edge moves that edge alone (a cue's times are its words', not footage); a cue goes only onto a caption track and
  *     nothing else does, and a cue put over another stays there (its file cuts the other short) rather than opening a
  *     track;
+ *   · a shot a cross dissolve has in two pieces is one shot: its head stays against its rest, and where the edit parts
+ *     it from the shot before the dissolve is taken off (draftShots);
  *   · a ripple (a ripple delete, a closed gap, an insert, a ripple trim) moves what follows on the tracks edited
  *     alone; other tracks follow only by linkage. `shortMs` says how much time could not be closed.
  *
@@ -69,6 +71,10 @@ export interface EditClip {
   link?: string;
   /** A caption track's cue (lib/caption-blocks): it goes onto caption tracks only. */
   cue?: boolean;
+  /** A linked clip's file: a dissolve's head and its rest are one. */
+  src?: string;
+  /** A detached sound's stream in that file, numbered from 1. */
+  stream?: number;
 }
 
 export interface EditTrack {
@@ -77,6 +83,8 @@ export interface EditTrack {
   /** A track an edit opens: what it was opened for. */
   openKey?: string;
   locked?: boolean;
+  muted?: boolean;
+  hidden?: boolean;
   /** What the timeline calls it by the clips on it; a sound taken off a video goes to an `audio` one. */
   role?: 'mg' | 'video' | 'audio';
   /** A caption track: its clips are its cues, and only cues go onto it. */
@@ -165,6 +173,8 @@ export function editModelOf(tracks: readonly TimelineTrack[], links?: ReadonlyMa
       byIndex.set(row.docIndex, track);
     }
     if (row.locked) track.locked = true;
+    if (row.hidden) track.hidden = true;
+    if (row.muted) track.muted = true;
     if (row.blocks.length && row.blocks.every((b) => isWhitePage(b.src))) track.under ??= true;
     else if (row.blocks.length) track.under = false;
     for (const b of row.blocks) {
@@ -188,6 +198,8 @@ export function editModelOf(tracks: readonly TimelineTrack[], links?: ReadonlyMa
         ...(paced ? { paced: true } : {}),
         ...(b.kind === 'mg' ? { page: true } : {}),
         ...(link ? { link } : {}),
+        ...(b.stream ? { stream: b.stream } : {}),
+        ...(link && b.src ? { src: b.src.split('#')[0]! } : {}),
         ...(b.cue ? { cue: true } : {}),
       });
     }
@@ -211,17 +223,24 @@ export interface Draft {
   /** The right half cut off a clip, by the clip's id. */
   cut: Map<string, EditClip>;
   shortMs: number;
+  /** The dissolves' heads lifted out of the tracks while the edit is planned, by the id of each one's rest (draftShots). */
+  heads: Map<string, Head>;
+  /** Time on a track kept for clips the caller puts in after the edit. */
+  taken: { track: number; startMs: number; endMs: number }[];
 }
 
 /**
  * A track this edit opens, at film.html place `insert`, for clips put there: one per `key` (a new track per track the
  * clips came from, say), with an index of its own below 0 so new tracks never share one by accident.
  */
-function openTrack(d: Draft, insert: number, key: string, role?: EditTrack['role']): EditTrack {
+function openTrack(d: Draft, insert: number, key: string, from?: EditTrack): EditTrack {
   const name = `${insert}:${key}`;
   const found = d.tracks.find((t) => t.index < 0 && t.openKey === name);
   if (found) return found;
-  const track: EditTrack = { index: Math.min(0, ...d.tracks.map((t) => t.index)) - 1, clips: [], openKey: name, ...(role ? { role } : {}) };
+  const track: EditTrack = { index: Math.min(0, ...d.tracks.map((t) => t.index)) - 1, clips: [], openKey: name };
+  if (from?.role) track.role = from.role;
+  if (from?.muted) track.muted = true;
+  if (from?.hidden) track.hidden = true;
   d.tracks.push(track);
   return track;
 }
@@ -230,7 +249,7 @@ function draftOf(model: EditModel): Draft {
   const before = new Map<string, { clip: EditClip; track: number }>();
   const tracks = model.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c })) }));
   for (const t of model) for (const c of t.clips) before.set(c.id, { clip: c, track: t.index });
-  return { before, tracks, opened: new Map(), cut: new Map(), shortMs: 0 };
+  return { before, tracks, opened: new Map(), cut: new Map(), shortMs: 0, heads: new Map(), taken: [] };
 }
 
 const lenOf = (c: EditClip): number => c.endMs - c.startMs;
@@ -252,7 +271,8 @@ const tailRoomOf = (c: EditClip): number => {
 export function sourceLeftMs(model: EditModel, id: string, edge: 'start' | 'end'): number | undefined {
   const c = model.flatMap((t) => t.clips).find((x) => x.id === id);
   if (!c) return undefined;
-  return edge === 'start' ? headRoomOf(c) : tailRoomOf(c);
+  if (edge === 'end') return tailRoomOf(c);
+  return headRoomOf(c) - (c.link ? draftShots(model, []).d.heads.get(id)?.lap ?? 0 : 0);
 }
 
 function trackAt(d: Draft, index: number): EditTrack | undefined {
@@ -749,10 +769,15 @@ function settle(d: Draft, moved: ReadonlySet<EditClip>): void {
   }
 }
 
+/** Automatically moving a clip must not change whether it can be seen or heard. */
+export function sameTrackFlags(a: EditTrack, b: EditTrack): boolean {
+  return Boolean(a.muted) === Boolean(b.muted) && Boolean(a.hidden) === Boolean(b.hidden);
+}
+
 function relocate(d: Draft, from: EditTrack, c: EditClip, main: number | null): void {
   const sound = (t: EditTrack) => t.role === 'audio';
   const free = d.tracks
-    .filter((t) => t !== from && t.index >= 0 && t.index !== main && !t.locked && !t.captions && sound(t) === sound(from))
+    .filter((t) => t !== from && t.index >= 0 && t.index !== main && !t.locked && !t.captions && sound(t) === sound(from) && sameTrackFlags(t, from))
     .filter((t) => !t.clips.some((x) => overlap(x, c)))
     .sort((a, b) => {
       const away = Math.abs(a.index - from.index) - Math.abs(b.index - from.index);
@@ -765,9 +790,319 @@ function relocate(d: Draft, from: EditTrack, c: EditClip, main: number | null): 
   const insert = newTrackSide(from.index, from.role);
   d.opened.set(c.id, insert);
   let n = 0;
-  let opened = openTrack(d, insert, `settle-${from.index}-${n}`, from.role);
-  while (opened.clips.some((x) => overlap(x, c))) opened = openTrack(d, insert, `settle-${from.index}-${++n}`, from.role);
+  let opened = openTrack(d, insert, `settle-${from.index}-${n}`, from);
+  while (opened.clips.some((x) => overlap(x, c))) opened = openTrack(d, insert, `settle-${from.index}-${++n}`, from);
   opened.clips.push(c);
+}
+
+/* ── dissolves: a shot in two pieces ── */
+
+/** The least of a dissolve, and of the shot left after it (ms). */
+const DISSOLVE_MIN_MS = 40;
+
+/** Times written in film.html are each rounded alone: two that meet are this close (ms). */
+const MEET_MS = 1.5;
+/** Whether a clip ends where another starts: a ms of its file is more of the film when it is slowed. */
+const meets = (c: EditClip, startMs: number): boolean => Math.abs(startMs - c.endMs) <= MEET_MS / Math.min(1, c.speed || 1);
+
+/**
+ * A cross dissolve (a move, a crossfade) on a cut has its incoming shot in two pieces (transitions.ts): the head, on a
+ * track beside over the end of the clip before, and the rest, against the cut, linked to it. An edit sees the shot as
+ * its rest: draftShots lifts the heads out, and planOf lays each back against its rest (layHeads), so nothing parts
+ * them. Where the two shots no longer meet the shot is whole again.
+ */
+interface Head {
+  clip: EditClip;
+  track: EditTrack;
+  rest: EditClip;
+  /** The clip it comes in over, and how long that one was. */
+  over: { id: string; ms: number };
+  /** The rest it goes by: its own, or for a sound the one of the picture it is linked to. */
+  lead: string;
+  /** How long it is: how much of the shot comes before its rest. */
+  lap: number;
+  /** The shot's first moment. */
+  firstMs: number;
+  /** The part of the shot it plays, as its rest says (headPart); and how far its end is from the rest's start, by rounding. */
+  part: EditClip;
+  skewMs: number;
+  /** The shot is one of those the edit is for. */
+  hand: boolean;
+}
+
+/** A shot's first moment (source ms; a still's, into it), `lap` of it before its rest. */
+const firstOf = (rest: EditClip, lap: number): number => (rest.still ? rest.vin ?? 0 : sourceMsAt(rest, -lap));
+
+/** The part of a shot a head `lap` long over its rest's start plays. */
+const headPart = (rest: EditClip, lap: number): EditClip => withEdges(rest, rest.startMs - lap, rest.startMs);
+
+const isSound = (t: EditTrack): boolean => t.role === 'audio';
+
+/**
+ * A head and its rest must identify one another uniquely. A single linked group can have several detached
+ * sounds with the same file and times. Never lift two heads for one rest, even if a stream is missing.
+ * Transition tools can supply the source and clip kind separately from the edit model.
+ */
+export function shotPairs(tracks: EditModel, facts?: (id: string) => { picture: boolean; src?: string } | undefined) {
+  type Piece = { track: EditTrack; clip: EditClip; picture: boolean; src?: string };
+  const groups = new Map<string, Piece[]>();
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (!clip.link) continue;
+      const f = facts?.(clip.id);
+      if (facts && !f) continue;
+      const group = groups.get(clip.link) ?? [];
+      group.push({ track, clip, picture: f?.picture ?? !isSound(track), src: f?.src ?? clip.src });
+      groups.set(clip.link, group);
+    }
+  }
+  const pairs = new Map<string, { head: Piece; rest: Piece }>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const byRest = new Map<Piece, Piece | null>();
+    for (const head of group) {
+      const h = head.clip;
+      const matches = group.filter(({ track, clip: r, picture, src }) => {
+        if (head.track === track || head.picture !== picture || head.src !== src || !meets(h, r.startMs)) return false;
+        if (!picture && (h.stream ?? 1) !== (r.stream ?? 1)) return false;
+        if (h.still || r.still) return Boolean(h.still && r.still);
+        if (!samePace(r, h) || Boolean(r.reverse) !== Boolean(h.reverse)) return false;
+        const [first, next] = h.reverse ? [r, h] : [h, r];
+        return Math.abs(next.inMs - partEndMs(first)) <= MEET_MS * Math.max(1, first.speed);
+      });
+      for (const rest of matches) byRest.set(rest, matches.length === 1 && !byRest.has(rest) ? head : null);
+    }
+    for (const [rest, head] of byRest) if (head) pairs.set(head.clip.id, { head, rest });
+  }
+  return pairs;
+}
+
+/** The heads of the dissolves among these tracks, none on a locked track. */
+function headsIn(tracks: readonly EditTrack[]): Head[] {
+  const pairs = shotPairs(tracks);
+  const out: Head[] = [];
+  /* pictures first: a sound's head goes by its picture's */
+  for (const pair of [...pairs.values()].sort((a, b) => Number(b.head.picture) - Number(a.head.picture))) {
+    const { track, clip } = pair.head;
+    const { track: home, clip: rest } = pair.rest;
+    if (track.locked || home.locked || track.captions || home.captions) continue;
+    const lap = lenOf(clip);
+    const picture = isSound(track) ? out.find((h) => h.clip.link === clip.link && !isSound(h.track)) : undefined;
+    /* A title on another track may end at the very same cut. Prefer the rest's own preceding clip.
+       For a cut across tracks, only infer the outgoing clip when it is unambiguous. */
+    const endsAtCut = (c: EditClip) => c.link !== clip.link && meets(c, rest.startMs);
+    let over = (isSound(track) || home.index > track.index) ? home.clips.find(endsAtCut) : undefined;
+    if (!over && !picture) {
+      const across = tracks.filter((t) => t !== track && !t.locked && !t.captions && isSound(t) === isSound(track) && (isSound(t) || t.index > track.index))
+        .flatMap((t) => t.clips.filter(endsAtCut));
+      if (across.length !== 1) continue;
+      over = across[0];
+    }
+    out.push({
+      clip, track, rest, lap, hand: false,
+      over: picture?.over ?? { id: over!.id, ms: lenOf(over!) },
+      lead: picture?.lead ?? rest.id,
+      firstMs: firstOf(rest, lap),
+      part: headPart(rest, lap),
+      skewMs: rest.startMs - clip.endMs,
+    });
+  }
+  return out;
+}
+
+/**
+ * A draft with the dissolves' heads lifted out, for an edit of the clips `ids`: `hand`, those clips with a head for
+ * its rest (a head alone among them is taken apart from its shot and edited as any clip, as the clip `apart` is), and
+ * `film`, the model without the heads.
+ */
+export function draftShots(model: EditModel, ids: readonly string[], apart?: string): { d: Draft; film: EditModel; hand: string[] } {
+  const d = draftOf(model);
+  const picked = new Set(ids);
+  const restOf = new Map<string, string>();
+  for (const head of headsIn(d.tracks)) {
+    const { clip, track, rest } = head;
+    if (clip.id === apart || (picked.has(clip.id) && !picked.has(rest.id))) continue;
+    head.hand = picked.has(rest.id);
+    track.clips = track.clips.filter((c) => c !== clip);
+    d.heads.set(rest.id, head);
+    restOf.set(clip.id, rest.id);
+  }
+  if (!d.heads.size) return { d, film: model, hand: [...ids] };
+  return {
+    d,
+    film: model.map((t) => ({ ...t, clips: t.clips.filter((c) => !restOf.has(c.id)) })),
+    hand: [...new Set(ids.map((id) => restOf.get(id) ?? id))],
+  };
+}
+
+/** What is left of a clip, in order: it, and the halves cut off it. */
+function piecesOf(d: Draft, id: string): { track: EditTrack; clip: EditClip }[] {
+  const out = [];
+  for (let next: string | undefined = id; next; next = d.cut.get(next)?.id) {
+    const at = find(d, next);
+    if (at) out.push(at);
+  }
+  return out;
+}
+
+/** The heads lifted, those going together (a picture's and its sound's) as one, by where their shots are. */
+function headGroups(d: Draft): Head[][] {
+  const groups = new Map<string, Head[]>();
+  for (const head of d.heads.values()) groups.set(head.lead, [...(groups.get(head.lead) ?? []), head]);
+  return [...groups.values()].sort((a, b) => a[0]!.rest.startMs - b[0]!.rest.startMs);
+}
+
+/** Where a dissolve is now: the end of the clip it comes in over, and how long it can be there; null: the two shots no longer meet. */
+function meeting(d: Draft, [head]: readonly Head[]): { over: { track: EditTrack; clip: EditClip }; lap: number } | null {
+  const rest = piecesOf(d, head!.rest.id)[0];
+  const over = rest && piecesOf(d, head!.over.id).find(({ clip }) => meets(clip, rest.clip.startMs));
+  if (!over) return null;
+  const left = lenOf(over.clip);
+  const lap = left < head!.over.ms - TOUCH_MS ? Math.min(head!.lap, left) : head!.lap;
+  return lap >= DISSOLVE_MIN_MS ? { over, lap } : null;
+}
+
+/**
+ * A shot whose dissolve goes, whole again: what its head showed is before its rest where that time is free, and with
+ * `open` the remainder makes room after it, what follows on its track moving on. Where there is no such room, or the
+ * shot's start was trimmed, it starts as its rest does. `rides`: the riders, not carried yet.
+ */
+function makeWhole(d: Draft, group: readonly Head[], open: boolean, rides?: Map<string, Ride>): void {
+  const lead = group[0]!;
+  const shots = group.flatMap((head) => piecesOf(d, head.rest.id).slice(0, 1));
+  const first = shots[0]?.clip;
+  let before = 0;
+  let after = 0;
+  if (first && Math.abs(firstOf(first, lead.lap) - lead.firstMs) <= MEET_MS * Math.max(1, first.speed)) {
+    let room = Infinity;
+    before = lead.lap;
+    for (const { track, clip } of shots) {
+      const others = [...track.clips.filter((c) => c !== clip), ...d.taken.filter((t) => t.track === track.index)];
+      before = Math.min(before, clip.startMs - Math.max(0, ...others.filter((c) => c.startMs < clip.startMs).map((c) => c.endMs)));
+      room = Math.min(room, ...others.filter((c) => c.startMs >= clip.startMs).map((c) => c.startMs - clip.endMs));
+    }
+    before = Math.max(0, before);
+    after = open ? lead.lap - before : lead.hand ? Math.max(0, Math.min(lead.lap - before, room)) : 0;
+  }
+  for (const head of group) {
+    d.heads.delete(head.rest.id);
+    const here = piecesOf(d, head.rest.id)[0];
+    if (!here) continue;
+    const { clip: rest, track } = here;
+    const ride = rides?.get(rest.id);
+    if (ride) {
+      const host = d.before.get(ride.host)?.clip;
+      const by = ride.host === lead.rest.id ? before + after : before;
+      ride.at = host && !host.still ? sourceMsAt(host, localMsOf(host, ride.at) - by) : ride.at - by;
+    }
+    if (open && after) rippleAt(d, rest.endMs, after, [track.index], new Set([rest.id]));
+    setStart(rest, rest.startMs - before - after);
+    shiftClip(rest, after);
+    /* linked only to its head: alone again */
+    if (!d.tracks.some((t) => t.clips.some((c) => c !== rest && c.link === rest.link))) delete rest.link;
+  }
+}
+
+/**
+ * The shots an edit parted from the clip they dissolve from, made whole before the riders are carried: on the tracks
+ * it closes up or opens (`opens`), with room made for them.
+ */
+function partShots(d: Draft, rides: Map<string, Ride>, opens: (track: number) => boolean): void {
+  for (const group of headGroups(d)) {
+    const at = piecesOf(d, group[0]!.rest.id)[0];
+    if (at && opens(at.track.index) && !meeting(d, group)) makeWhole(d, group, true, rides);
+  }
+}
+
+/** The heads lifted put back against their rests; a dissolve longer than what is left of the clip before is as long as that. */
+function layHeads(d: Draft): void {
+  for (const group of headGroups(d)) {
+    const now = meeting(d, group);
+    if (!now) {
+      makeWhole(d, group, false);
+      continue;
+    }
+    for (const head of group) {
+      d.heads.delete(head.rest.id);
+      const at = piecesOf(d, head.rest.id)[0];
+      if (!at) continue;
+      const { clip, skewMs } = head;
+      /* a sound out of step with its picture can have less before it */
+      const lap = Math.min(head.lap, now.lap, at.clip.startMs - skewMs);
+      if (lap < DISSOLVE_MIN_MS) continue;
+      clip.endMs = at.clip.startMs - skewMs;
+      clip.startMs = clip.endMs - lap;
+      layPart(clip, head.part, headPart(at.clip, lap));
+      layHead(d, head, at.track, now.over.track);
+    }
+  }
+}
+
+/** A head put on a track: its own when it is free there, else the nearest beside the clip it comes in over (a picture above it, a sound below), else a new one. */
+function layHead(d: Draft, head: Head, home: EditTrack, over: EditTrack): void {
+  const { clip } = head;
+  const sound = isSound(head.track);
+  const rowOf = (t: EditTrack): number => (t.index >= 0 ? t.index : (d.opened.get(t.clips[0]?.id ?? '') ?? 0) - 0.5);
+  const fits = (t: EditTrack): boolean => t.index >= 0 && !t.locked && !t.captions && isSound(t) === sound && sameTrackFlags(t, head.track) && t !== home && t !== over
+    && (sound || t.index < rowOf(over)) && !t.clips.some((c) => overlap(c, clip)) && !d.taken.some((x) => x.track === t.index && overlap(x, clip));
+  const beside = fits(head.track) ? head.track : d.tracks.filter(fits)
+    .sort((a, b) => Math.abs(a.index - rowOf(over)) - Math.abs(b.index - rowOf(over)))[0];
+  if (beside) {
+    beside.clips.push(clip);
+    return;
+  }
+  /* a sound's under the tracks the caller's clips go on, whose places it names after this */
+  const insert = sound ? Math.max(Math.ceil(rowOf(over)), ...d.taken.map((x) => x.track)) + 1 : Math.ceil(rowOf(over));
+  let n = 0;
+  const key = `head-${head.track.role}-${Boolean(head.track.muted)}-${Boolean(head.track.hidden)}`;
+  let opened = openTrack(d, insert, `${key}-${n}`, head.track);
+  while (opened.clips.some((c) => overlap(c, clip))) opened = openTrack(d, insert, `${key}-${++n}`, head.track);
+  d.opened.set(clip.id, insert);
+  opened.clips.push(clip);
+}
+
+/** A head playing the part of its shot it is laid back for: as it is written, moved in its file as far as that part did. */
+function layPart(clip: EditClip, was: EditClip, now: EditClip): void {
+  if (clip.still || !now.curve) {
+    clip.speed = now.speed;
+    if (!clip.still) clip.inMs = Math.max(0, clip.inMs + now.inMs - was.inMs);
+    delete clip.curve;
+    return;
+  }
+  if (now.curve === was.curve && Math.abs(now.inMs - was.inMs) < 0.5 && Math.abs(partEndMs(now) - partEndMs(was)) < 0.5) return;
+  if (!samePace(clip, now)) clip.curve = now.curve;
+  clip.inMs = now.inMs;
+  clip.speed = now.speed;
+}
+
+/** A clip with what of its shot is under its dissolve: the whole shot, starting that much before it. */
+export function shotOf(d: Draft, c: EditClip): EditClip {
+  const lap = d.heads.get(c.id)?.lap;
+  return lap ? withEdges(c, c.startMs - lap, c.endMs) : c;
+}
+
+/**
+ * A clip put at a speed (with a curve, its average), playing the same part of its source, its start left where it is:
+ * how much longer it is. For a shot with a dissolve that is the whole shot; the dissolve stays as long as it was, or as
+ * the shot leaves it.
+ */
+export function setPace(d: Draft, c: EditClip, speed: number, curve?: SpeedCurve | null): number {
+  const head = d.heads.get(c.id);
+  const shot = shotOf(d, c);
+  const length = (lenOf(shot) * shot.speed) / speed;
+  const lap = !head || length < 2 * DISSOLVE_MIN_MS ? 0 : Math.min(head.lap, length - DISSOLVE_MIN_MS);
+  const next: EditClip = { ...shot, startMs: c.startMs - lap, endMs: c.startMs - lap + length, speed };
+  if (curve) next.curve = curve;
+  else delete next.curve;
+  if (lap) setStart(next, c.startMs);
+  if (head) head.lap = lap;
+  const grow = lenOf(next) - lenOf(c);
+  if (!c.still) c.inMs = next.inMs;
+  c.speed = next.speed;
+  c.endMs += grow;
+  if (next.curve) c.curve = next.curve;
+  else delete c.curve;
+  return grow;
 }
 
 /* ── the plan: what changed, as film.html's operations ── */
@@ -793,6 +1128,7 @@ function changedFields(was: EditClip, now: EditClip): Record<string, PropValue> 
 }
 
 function planOf(d: Draft): EditPlan {
+  layHeads(d);
   relinkCuts(d);
   const ops: Op[] = [];
   const edits: { clip: string; prop: string; value: PropValue }[] = [];
@@ -877,6 +1213,11 @@ function planOf(d: Draft): EditPlan {
     if (joins.has(id)) joinEdits.push({ clip: id, prop: 'track', value: joins.get(id)! });
     else if (opener.has(id)) openEdits.push({ clip: id, prop: 'track', value: dest });
     else if (moved) edits.push({ clip: id, prop: 'track', value: dest });
+    if (typeof dest === 'object' && !joins.has(id)) {
+      /* applyProps writes flags before moving clips. Set them on the opener only after its track exists. */
+      const opened = trackAt(d, cur.track);
+      for (const prop of ['hidden', 'muted'] as const) if (opened?.[prop]) joinEdits.push({ clip: id, prop, value: true });
+    }
     placed.set(id, { startMs: cur.clip.startMs, endMs: cur.clip.endMs, track: dest });
   }
   /* the openers in the order the new tracks open (see above) */
@@ -894,10 +1235,17 @@ function planOf(d: Draft): EditPlan {
  * whole of it is cut in two), and every clip after it moves back by its length, on every track but a locked one.
  */
 export function planCutRange(model: EditModel, range: { startMs: number; endMs: number }): EditPlan {
-  const d = draftOf(model);
+  const { d } = draftShots(model, []);
   const { startMs: a, endMs: b } = range;
   const len = b - a;
   if (!(len > TOUCH_MS)) return emptyPlan();
+  /* of a dissolve it takes from, what comes after it is left */
+  for (const [id, head] of d.heads) {
+    const cutMs = head.rest.startMs;
+    if (a >= cutMs - TOUCH_MS || b <= cutMs - head.lap + TOUCH_MS) continue;
+    head.lap = Math.min(head.lap, cutMs - b);
+    if (head.lap < DISSOLVE_MIN_MS) d.heads.delete(id);
+  }
   for (const t of d.tracks) {
     if (t.locked) continue;
     for (const c of [...t.clips]) {
@@ -998,9 +1346,9 @@ export function gapAt(model: EditModel, track: number, ms: number): { startMs: n
 
 /** Close a gap: what comes after it on its track moves back (a ripple; with linkage, what rides on it along). */
 export function planCloseGap(model: EditModel, track: number, gap: { startMs: number; endMs: number }, sw: Switches = NO_SWITCHES): EditPlan {
-  const d = draftOf(model);
+  const { d, film } = draftShots(model, []);
   if (trackAt(d, track)?.locked) return emptyPlan();
-  const rides = ridersOf(model, sw.linkage, mainTrackOf(model));
+  const rides = ridersOf(film, sw.linkage, mainTrackOf(model));
   closeSpans(d, new Map([[track, [gap]]]));
   carry(d, rides);
   return planOf(d);
@@ -1021,8 +1369,8 @@ export function gapsOf(model: EditModel, track: number): { startMs: number; endM
 export function planCloseTrackGaps(model: EditModel, track: number, sw: Switches = NO_SWITCHES): EditPlan {
   const spans = gapsOf(model, track);
   if (!spans.length || model.find((t) => t.index === track)?.locked) return emptyPlan();
-  const d = draftOf(model);
-  const rides = ridersOf(model, sw.linkage, mainTrackOf(model));
+  const { d, film } = draftShots(model, []);
+  const rides = ridersOf(film, sw.linkage, mainTrackOf(model));
   closeSpans(d, new Map([[track, spans]]));
   carry(d, rides);
   return planOf(d);
@@ -1040,8 +1388,8 @@ export function planCloseMainGaps(model: EditModel, sw: Switches): EditPlan {
  * (it goes as far as it can) or on a locked track.
  */
 export function planFillGaps(model: EditModel, ids: readonly string[]): EditPlan {
-  const d = draftOf(model);
-  const picked = new Set(ids);
+  const { d, hand } = draftShots(model, ids);
+  const picked = new Set(hand);
   for (const track of d.tracks) {
     if (track.locked) continue;
     track.clips.forEach((clip, i) => {
@@ -1059,19 +1407,19 @@ export function planFillGaps(model: EditModel, ids: readonly string[]): EditPlan
  * Delete clips. Without `ripple` they leave a gap (a lift), but on the main track with the magnet, which closes up;
  * with it the time they took closes on each of their tracks (a ripple delete). With linkage the titles and overlays
  * riding on a deleted main-track clip go with it (a sound stays where it is: a voice or music is never lost to a cut),
- * and what rides on the clips after it moves with them. Clips on locked tracks stay.
+ * and what rides on the clips after it moves with them. A shot that came in over a deleted one by a dissolve stays,
+ * whole (partShots). Clips on locked tracks stay.
  */
 export function planRemove(model: EditModel, ids: readonly string[], opts: { ripple: boolean } & Partial<Switches>): EditPlan {
-  const d = draftOf(model);
+  const { d, film, hand } = draftShots(model, ids);
   const main = mainTrackOf(model);
-  const rides = ridersOf(model, opts.linkage, main, new Set(ids));
-  /* the pictures riding on a deleted main-track clip go with it (they move and are deleted with the main track); a
-     cross dissolve's head is the next shot's, not the deleted clip's: it goes back into its shot (rejoin) */
-  const deleted = new Set(ids);
-  for (const [id, ride] of rides) {
+  const deleted = new Set(hand);
+  const rides = ridersOf(film, opts.linkage, main, deleted);
+  /* the pictures riding on a deleted main-track clip go with it (they move and are deleted with the main track) */
+  for (const [id, ride] of [...rides]) {
     if (!deleted.has(ride.host) || trackAt(d, d.before.get(id)!.track)?.role === 'audio') continue;
     rides.delete(id);
-    if (!rejoin(d, main, id, deleted)) deleted.add(id);
+    deleted.add(id);
   }
   const spans = new Map<number, { startMs: number; endMs: number }[]>();
   for (const t of d.tracks) {
@@ -1080,46 +1428,15 @@ export function planRemove(model: EditModel, ids: readonly string[], opts: { rip
     if (!gone.length) continue;
     t.clips = t.clips.filter((c) => !deleted.has(c.id));
     if (!opts.ripple && !(opts.magnet && t.index === main)) continue;
-    /* closed up to a clip that stays: a shot whole again (rejoin) begins over the end of the one deleted */
     spans.set(t.index, gone.map((c) => ({
       startMs: c.startMs,
       endMs: Math.min(c.endMs, ...t.clips.filter((s) => s.startMs > c.startMs + TOUCH_MS).map((s) => s.startMs)),
     })));
   }
   if (spans.size) closeSpans(d, spans);
+  partShots(d, rides, (track) => spans.has(track));
   carry(d, rides);
   return planOf(d);
-}
-
-/**
- * A cross dissolve's head put back into its shot, as taking the dissolve off does (transitions.ts takeOff): `id` is
- * a picture over the main track that ends where a clip of the main track begins, linked to it (`data-link`), the
- * same footage going on (its rest, transitions.ts restOf); the rest, not deleted, then begins where the head did,
- * from the head's first frame, and the head goes. With the clip the head came in over deleted, the shot that came
- * in stays whole: Cut's delete took the head as a rider of that clip, and the shot lost its first frames and its
- * dissolve (bench, 2026-12-07). False when `id` is no such head.
- */
-function rejoin(d: Draft, main: number | null, id: string, deleted: ReadonlySet<string>): boolean {
-  const at = find(d, id);
-  const home = main == null ? undefined : trackAt(d, main);
-  if (!at?.clip.link || !home || home.locked || at.track === home) return false;
-  const h = at.clip;
-  const r = home.clips.find((c) => {
-    if (c.id === h.id || c.link !== h.link || deleted.has(c.id) || Math.abs(c.startMs - h.endMs) > 1.5) return false;
-    if (h.still || c.still) return Boolean(h.still && c.still);
-    if (!samePace(c, h) || Boolean(c.reverse) !== Boolean(h.reverse)) return false;
-    const [first, next] = h.reverse ? [c, h] : [h, c];
-    return Math.abs(next.inMs - (first.inMs + (first.endMs - first.startMs) * first.speed)) <= 1.5 * Math.max(1, h.speed);
-  });
-  if (!r) return false;
-  at.track.clips.splice(at.track.clips.indexOf(h), 1);
-  if (r.still) r.vin = h.vin;
-  else if (r.curve) joinPart(r, h);
-  else if (!r.reverse) r.inMs = h.inMs;
-  r.startMs = h.startMs;
-  /* linked only to its head: alone again */
-  if (!d.tracks.some((t) => t.clips.some((c) => c !== r && c.link === r.link))) delete r.link;
-  return true;
 }
 
 /* ── insert and overwrite: room for clips coming in ── */
@@ -1153,9 +1470,10 @@ export function planRoom(
   spans: readonly { track: number; startMs: number; endMs: number }[],
   opts: { mode: EditMode } & Partial<Switches>,
 ): EditPlan {
-  const d = draftOf(model);
+  const { d, film } = draftShots(model, []);
   if (spans.some((s) => trackAt(d, s.track)?.locked)) return emptyPlan();
-  const rides = ridersOf(model, opts.linkage, mainTrackOf(model));
+  d.taken.push(...spans);
+  const rides = ridersOf(film, opts.linkage, mainTrackOf(model));
   if (opts.mode === 'overwrite') {
     const dests = spans.map((s) => s.track);
     for (const s of spans) clearLinked(d, dests, s.startMs, s.endMs);
@@ -1177,6 +1495,7 @@ export function planRoom(
   }
   const f = follow(d, dests);
   rippleAt(d, at, durMs, f.tracks, undefined, f.bound);
+  partShots(d, rides, (track) => dests.includes(track));
   carry(d, rides);
   return planOf(d);
 }
@@ -1214,8 +1533,8 @@ export interface MoveSpec extends Partial<Switches> {
  * would change is locked.
  */
 export function planMove(model: EditModel, spec: MoveSpec): (EditPlan & { landMs: number }) | null {
-  const d = draftOf(model);
-  const ids = spec.ids.filter((id) => d.before.has(id));
+  const { d, film, hand: picked } = draftShots(model, spec.ids, spec.replaceId);
+  const ids = picked.filter((id) => d.before.has(id));
   const lead = ids[0];
   if (!lead) return null;
   const hand = new Set(ids);
@@ -1238,7 +1557,7 @@ export function planMove(model: EditModel, spec: MoveSpec): (EditPlan & { landMs
     && new Set(ids.map(id => d.before.get(id)!.track)).size > 1
     && ids.every(id => destOf(id) === d.before.get(id)!.track);
   const magnet = !translatingGroup && Boolean(spec.magnet) && magnetOn(model, main, true);
-  const rides = ridersOf(model, spec.linkage, main, hand);
+  const rides = ridersOf(film, spec.linkage, main, hand);
   /* take them off their tracks */
   const lifted = new Map<string, EditClip>();
   const spans = new Map<number, { startMs: number; endMs: number }[]>();
@@ -1275,7 +1594,7 @@ export function planMove(model: EditModel, spec: MoveSpec): (EditPlan & { landMs
   const inserted = new Set<string>();
   if (insertOn != null) {
     /* the insert point, worked out on the track as it was (where the hand is), then carried through the lift */
-    const point = spec.insertAtMs ?? insertPointOn(model, insertOn, spec.pointerMs, landMs + minOffset, hand);
+    const point = spec.insertAtMs ?? insertPointOn(film, insertOn, spec.pointerMs, landMs + minOffset, hand);
     const at = Math.max(0, mapThrough(point, insertOn, shifts));
     if (packed.length) {
       let t = at;
@@ -1350,9 +1669,21 @@ export function planMove(model: EditModel, spec: MoveSpec): (EditPlan & { landMs
     }
     track.clips.push(c);
   }
+  const shots = d.heads.size > 0;
+  if (shots) {
+    const put = new Map([...lifted.values()].map((c) => [c, c.startMs]));
+    partShots(d, rides, (track) => spec.mode === 'insert' || (magnet && track === main));
+    /* one that made room took the clips linked to it on its track along: those on other tracks go as far */
+    for (const [c, startMs] of put) {
+      const by = c.link ? Math.max(0, ...[...put].filter(([x]) => x.link === c.link).map(([x, was]) => x.startMs - was)) : 0;
+      const home = find(d, c.id)?.track;
+      const to = { startMs: startMs + by, endMs: startMs + by + lenOf(c) };
+      if (by && c.startMs === startMs && home && !home.clips.some((x) => x !== c && !rides.has(x.id) && overlap(x, to))) shiftClip(c, by);
+    }
+  }
   carry(d, rides);
   const plan = planOf(d);
-  return { ...plan, landMs };
+  return { ...plan, landMs: shots ? find(d, lead)?.clip.startMs ?? landMs : landMs };
 }
 
 /* ── trims ── */
@@ -1363,9 +1694,10 @@ export interface EdgeMove { id: string; kind: EdgeKind }
 
 /**
  * How far an edge can go, both ways: not past its source, not shorter than the shortest clip, not into a neighbor
- * on its track that is not moving along (one that is, the other side of a roll, is not a fence).
+ * on its track that is not moving along (one that is, the other side of a roll, is not a fence). `shot`: the clip with
+ * what a dissolve's head has of it (shotOf).
  */
-function rangeOf(track: EditTrack, c: EditClip, kind: EdgeKind, moving: ReadonlySet<string>): [number, number] {
+function rangeOf(track: EditTrack, c: EditClip, kind: EdgeKind, moving: ReadonlySet<string>, shot: EditClip): [number, number] {
   let lo = -Infinity;
   let hi = Infinity;
   const others = track.clips.filter((x) => x !== c);
@@ -1374,7 +1706,7 @@ function rangeOf(track: EditTrack, c: EditClip, kind: EdgeKind, moving: Readonly
   const fenceStart = prev && !moving.has(`${prev.id}:end`) ? prev.endMs - c.startMs : -c.startMs;
   const fenceEnd = next && !moving.has(`${next.id}:start`) ? next.startMs - c.endMs : Infinity;
   if (kind === 'start') {
-    lo = Math.max(-headRoomOf(c), fenceStart);
+    lo = Math.max(c.startMs - shot.startMs - headRoomOf(c), fenceStart);
     hi = Math.max(0, lenOf(c) - MIN_BLOCK_MS);
   } else if (kind === 'end') {
     lo = -Math.max(0, lenOf(c) - MIN_BLOCK_MS);
@@ -1385,8 +1717,8 @@ function rangeOf(track: EditTrack, c: EditClip, kind: EdgeKind, moving: Readonly
   } else {
     /* the content moves with the hand: dragged right, earlier playback frames come into the clip */
     if (c.still) return [0, 0];
-    lo = -tailRoomOf(c);
-    hi = headRoomOf(c);
+    const [before, past] = [shot.inMs / c.speed, Math.max(0, c.sourceMs - srcEndOf(shot)) / c.speed];
+    [lo, hi] = c.reverse ? [-before, past] : [-past, before];
   }
   return [Math.min(lo, 0), Math.max(hi, 0)];
 }
@@ -1412,16 +1744,18 @@ function slip(c: EditClip, ms: number): void {
  * it, a trim does not).
  */
 export function planEdges(model: EditModel, moves: readonly EdgeMove[], deltaMs: number, sw: Switches = NO_SWITCHES): EditPlan & { deltaMs: number } {
-  const d = draftOf(model);
-  const rides = ridersOf(model, sw.linkage, mainTrackOf(model), new Set(moves.map((m) => m.id)));
+  const { d, film, hand } = draftShots(model, moves.map((m) => m.id));
+  const rides = ridersOf(film, sw.linkage, mainTrackOf(model), new Set(hand));
+  const lifted = new Set([...d.heads.values()].map((h) => h.clip.id));
   const live = moves
+    .filter((m) => !lifted.has(m.id))
     .map((m) => ({ m, at: find(d, m.id) }))
     .filter((x): x is { m: EdgeMove; at: { track: EditTrack; clip: EditClip } } => Boolean(x.at && !x.at.track.locked));
   const moving = new Set(live.flatMap(({ m }) => (m.kind === 'shift' ? [`${m.id}:start`, `${m.id}:end`] : [`${m.id}:${m.kind}`])));
   let lo = -Infinity;
   let hi = Infinity;
   for (const { m, at } of live) {
-    const [a, b] = rangeOf(at.track, at.clip, m.kind, moving);
+    const [a, b] = rangeOf(at.track, at.clip, m.kind, moving, shotOf(d, at.clip));
     lo = Math.max(lo, a);
     hi = Math.min(hi, b);
   }
@@ -1448,9 +1782,9 @@ export function planRippleTrim(
   deltaMs: number,
   sw: Switches = NO_SWITCHES,
 ): EditPlan & { deltaMs: number } {
-  const d = draftOf(model);
-  const rides = ridersOf(model, sw.linkage, mainTrackOf(model), new Set(ids));
-  const parts = ids.map((id) => find(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked));
+  const { d, film, hand } = draftShots(model, ids);
+  const rides = ridersOf(film, sw.linkage, mainTrackOf(model), new Set(hand));
+  const parts = hand.map((id) => find(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked));
   const main = parts[0];
   if (!main) return { ...emptyPlan(), deltaMs: 0 };
   /*
@@ -1466,7 +1800,7 @@ export function planRippleTrim(
   let grow = edge === 'end' ? deltaMs : -deltaMs;
   for (const { clip } of parts) {
     grow = Math.max(grow, -Math.max(0, lenOf(clip) - MIN_BLOCK_MS));
-    grow = Math.min(grow, edge === 'end' ? tailRoomOf(clip) : headRoomOf(clip));
+    grow = Math.min(grow, edge === 'end' ? tailRoomOf(clip) : headRoomOf(clip) - (d.heads.get(clip.id)?.lap ?? 0));
   }
   const point = main.clip.endMs;
   const { tracks, bound } = follow(d, parts.map((p) => p.track.index));
@@ -1492,7 +1826,8 @@ export function planRippleTrim(
  * comes after closes up. Null when `atMs` is not inside the first clip.
  */
 export function planRippleTrimTo(model: EditModel, ids: readonly string[], edge: 'start' | 'end', atMs: number, sw: Switches = NO_SWITCHES): EditPlan | null {
-  const lead = model.flatMap((t) => t.clips).find((c) => c.id === ids[0]);
+  const { film, hand } = draftShots(model, ids);
+  const lead = film.flatMap((t) => t.clips).find((c) => c.id === hand[0]);
   if (!lead || !(atMs > lead.startMs + TOUCH_MS && atMs < lead.endMs - TOUCH_MS)) return null;
   const plan = planRippleTrim(model, ids, edge, edge === 'start' ? atMs - lead.startMs : atMs - lead.endMs, sw);
   return plan.ops.length ? plan : null;
@@ -1522,45 +1857,44 @@ export function planSpeed(
   speed: number,
   opts: { ripple: boolean; edge?: 'start' | 'end'; curve?: SpeedCurve | null } & Partial<Switches>,
 ): EditPlan & { slowest?: number } {
-  const d = draftOf(model);
-  const rides = ridersOf(model, opts.linkage, mainTrackOf(model), new Set(ids));
-  const parts = ids.map((id) => find(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked && takesSpeed(x.clip)));
+  const { d, film, hand } = draftShots(model, ids);
+  const rides = ridersOf(film, opts.linkage, mainTrackOf(model), new Set(hand));
+  const parts = hand.map((id) => find(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked && takesSpeed(x.clip)));
   const main = parts[0];
   if (!main || !(speed > 0)) return emptyPlan();
-  if (opts.curve !== undefined) {
-    const was = { startMs: main.clip.startMs, inMs: main.clip.inMs };
-    for (const { clip } of parts) {
-      /* where its file is at the film moment the first clip starts, against where that one's is */
-      const byMs = clip.inMs - was.inMs - (clip.startMs - was.startMs) * clip.speed;
-      if (opts.curve && !clip.page && !clip.still) clip.curve = clip === main.clip ? opts.curve : curveSlid(opts.curve, byMs);
-      else delete clip.curve;
-    }
-  }
-  /* linked footage that plays another part than the first clip has an average of its own along the same curve */
-  const speedFor = (c: EditClip) => (c === main.clip || !opts.curve || !c.curve ? speed
-    : curveAverage(c.curve, c.inMs / 1000, partEndMs(c) / 1000));
-  const grow = (c: EditClip) => (lenOf(c) * c.speed) / speedFor(c) - lenOf(c);
+  const was = { startMs: main.clip.startMs, inMs: main.clip.inMs };
+  const curves = new Map(parts.map(({ clip }) => {
+    if (opts.curve === undefined) return [clip, clip.curve];
+    if (!opts.curve || clip.page || clip.still) return [clip, undefined];
+    /* where its file is at the film moment the first clip starts, against where that one's is */
+    const byMs = clip.inMs - was.inMs - (clip.startMs - was.startMs) * clip.speed;
+    return [clip, clip === main.clip ? opts.curve : curveSlid(opts.curve, byMs)];
+  }));
+  /* linked footage that plays another part than the first clip, or a shot with more of it under its dissolve, has an
+     average of its own along the same curve */
+  const speeds = new Map(parts.map(({ clip }) => {
+    const shot = shotOf(d, clip), curve = curves.get(clip);
+    if (opts.curve && curve && (clip !== main.clip || shot !== clip)) return [clip, curveAverage(curve, shot.inMs / 1000, partEndMs(shot) / 1000)];
+    return [clip, curve && shot.speed !== clip.speed ? (shot.speed * speed) / clip.speed : speed];
+  }));
   if (!opts.ripple) {
     const head = opts.edge === 'start';
-    const slowest = slowestOf(parts, head);
+    const slowest = slowestOf(d, parts, head, (c) => speed / speeds.get(c)!);
     if (speed < slowest - 1e-9) return { ...emptyPlan(), slowest: Math.ceil(slowest * 100) / 100 };
     for (const { clip } of parts) {
-      const by = grow(clip), next = speedFor(clip);
-      if (head) clip.startMs -= by;
-      else clip.endMs += by;
-      clip.speed = next;
+      const by = setPace(d, clip, speeds.get(clip)!, curves.get(clip));
+      if (head) shiftClip(clip, -by);
     }
     carry(d, rides);
     return planOf(d);
   }
   const point = main.clip.endMs;
-  const by = grow(main.clip);
   const { tracks, bound } = follow(d, parts.map((p) => p.track.index));
   const skip = new Set(parts.map((p) => p.clip.id));
+  let by = 0;
   for (const { clip } of parts) {
-    const longer = grow(clip), next = speedFor(clip);
-    clip.endMs += longer;
-    clip.speed = next;
+    const longer = setPace(d, clip, speeds.get(clip)!, curves.get(clip));
+    if (clip === main.clip) by = longer;
   }
   rippleAt(d, point, by, tracks, skip, bound);
   carry(d, rides);
@@ -1569,9 +1903,9 @@ export function planSpeed(
 
 /**
  * How slow clips can get without a ripple: each grows only into the free time after it (its head: before it, back to
- * the film's start).
+ * the film's start). `asked`: for a shot with a dissolve, the speed asked for against the one all of the shot gets.
  */
-function slowestOf(parts: readonly { track: EditTrack; clip: EditClip }[], head: boolean): number {
+function slowestOf(d: Draft, parts: readonly { track: EditTrack; clip: EditClip }[], head: boolean, asked?: (c: EditClip) => number): number {
   let slowest = 0;
   for (const { track, clip } of parts) {
     let free: number;
@@ -1583,7 +1917,9 @@ function slowestOf(parts: readonly { track: EditTrack; clip: EditClip }[], head:
       if (!next.length) continue;
       free = Math.max(0, Math.min(...next.map((x) => x.startMs)) - clip.endMs);
     }
-    slowest = Math.max(slowest, (lenOf(clip) * clip.speed) / (lenOf(clip) + free));
+    const shot = shotOf(d, clip);
+    const needed = (lenOf(shot) * shot.speed) / (lenOf(shot) + free);
+    slowest = Math.max(slowest, shot === clip ? needed : needed * (asked?.(clip) ?? clip.speed / shot.speed));
   }
   return slowest;
 }
@@ -1593,11 +1929,12 @@ function slowestOf(parts: readonly { track: EditTrack; clip: EditClip }[], head:
  * the hundredth, up; 0 when none of them has a clip after it. What the inspector's slider shades as out of reach.
  */
 export function slowestSpeed(model: EditModel, ids: readonly string[]): number {
-  const parts = ids.flatMap((id) => model.flatMap((track) => {
+  const { d, hand } = draftShots(model, ids);
+  const parts = hand.flatMap((id) => d.tracks.flatMap((track) => {
     const clip = track.clips.find((c) => c.id === id);
     return clip && !track.locked && takesSpeed(clip) ? [{ track, clip }] : [];
   }));
-  return Math.ceil(slowestOf(parts, false) * 100) / 100;
+  return Math.ceil(slowestOf(d, parts, false) * 100) / 100;
 }
 
 /* ── where a sound taken off a video goes ── */
@@ -1686,7 +2023,7 @@ function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video
         track,
       });
       /* the sound as the next one sees it: on its track, or on a track opened for it (those after it one further down) */
-      const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, link };
+      const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, link, stream };
       if (typeof track === 'number') tracks.find((t) => t.index === track)!.clips.push(sound);
       else {
         tracks = tracks.map((t) => (t.index >= track.insert ? { ...t, index: t.index + 1 } : t));
