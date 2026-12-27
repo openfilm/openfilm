@@ -11,7 +11,7 @@
  */
 import { clipIdFor, kindOf, mapClipSources, playedAt, SPEED_MAX, SPEED_MIN } from '../lib/film-doc.mjs';
 import { curveClock } from '../lib/speed-curve.mjs';
-import { animationsOf, retimedStyle } from '../lib/clip-motion.mjs';
+import { animationsOf, retimedStyle, withAnimations } from '../lib/clip-motion.mjs';
 import { beforeMark } from '../lib/text-scan.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
@@ -154,7 +154,8 @@ export function reverseTrimSource(/** @type {Clip} */ outer, /** @type {Clip} */
 /**
  * A compound clip (`id`, its film `film` in `folder`) taken apart: its clips back in the film where it plays them,
  * on new tracks where it was (its film's first track on top), each cut to the part the clip plays; its clips' own
- * keyframes with them. A clip of its film whose name is taken here gets another, its keyframes renamed with it.
+ * keyframes with them. A clip of its film whose name is taken here gets another, its keyframes renamed with it; so do
+ * keyframes its clips share, when this film has others by that name.
  * What was hidden or muted, by its track there or by the one the clip is on, stays so.
  * At the clip's speed, its clips play as it played them: each video, sound and page that much faster (a still that much
  * shorter), placed, faded and moved in this film's seconds. Throws when a clip would be faster or slower than a clip
@@ -180,6 +181,17 @@ export function dissolvedOf(value, id, film, folder, durations) {
   const ops = [{ op: 'remove', clip: id }];
   /** @type {Record<string, string>} */
   const keyframes = {};
+  /** What shared keyframes are called here. @type {Map<string, string>} */
+  const shared = new Map();
+  const sharedName = (/** @type {string} */ played, /** @type {string} */ body) => {
+    let free = shared.get(played);
+    if (free == null) {
+      free = played;
+      for (let n = 2; (keyframes[free] ?? value.keyframes?.[free] ?? body) !== body; n++) free = `${played}-${n}`;
+      shared.set(played, free);
+    }
+    return free;
+  };
   let row = t;
   for (const track of film.tracks) {
     let placed = false;
@@ -231,7 +243,13 @@ export function dissolvedOf(value, id, film, folder, durations) {
       for (const played of playedBy(inner)) {
         const body = film.keyframes?.[played];
         if (body == null) continue;
-        keyframes[played.startsWith(`${inner.id}--`) ? `${name}${played.slice(inner.id.length)}` : played] = body;
+        if (played.startsWith(`${inner.id}--`)) { keyframes[`${name}${played.slice(inner.id.length)}`] = body; continue; }
+        const free = sharedName(played, body);
+        keyframes[free] = body;
+        if (free !== played) {
+          const style = /** @type {string} */ (clip.style);
+          clip.style = withAnimations(style, animationsOf(style).map((entry) => (entry.trim().split(/\s+/)[0] === played ? entry.trim().replace(played, () => free) : entry)));
+        }
       }
       if (name !== clip.id && typeof clip.style === 'string') clip.style = clip.style.split(`${clip.id}--`).join(`${name}--`);
       clip.id = name;

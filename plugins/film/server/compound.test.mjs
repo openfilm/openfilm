@@ -220,6 +220,44 @@ test('a clip of its film whose name is taken here gets another, its keyframes re
   assert.ok(back.keyframes['title-2--scale']);
 });
 
+test('keyframes the clips of its film share get another name when the film has others by theirs', () => {
+  const rise = '0% { translate: 0 80px }', grow = '0% { scale: .5 }';
+  const style = 'opacity: .9; animation: rise 1s ease-out both, title--scale 2s linear both';
+  const inner = {
+    stage: { w: 1920, h: 1080 },
+    tracks: [
+      { clips: [{ id: 'title', src: '../../title.html', at: 0, time: [0, 3], style }] },
+      { clips: [{ id: 'note', src: '../../note.html', at: 0, time: [0, 3], style: 'animation: rise 2s both' }] },
+    ],
+    keyframes: { rise, 'title--scale': '0% { scale: 1 }' },
+  };
+  const outer = (keyframes) => ({
+    stage: { w: 1920, h: 1080 },
+    tracks: [{ clips: [
+      { id: 'group', src: 'parts/group/film.html', at: 0 },
+      { id: 'own', src: 'own.html', at: 5, time: [0, 2], style: 'animation: rise 1s both' },
+    ] }],
+    keyframes,
+  });
+  const apart = (value) => {
+    const back = applyOps(structuredClone(value), dissolvedOf(value, 'group', inner, 'parts/group'));
+    const styles = Object.fromEntries(back.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip.style])));
+    return { styles, keyframes: back.keyframes };
+  };
+
+  const other = apart(outer({ rise: grow, 'rise-2': '0% { opacity: 0 }' }));
+  assert.equal(other.keyframes.rise, grow, 'the film keeps its own');
+  assert.equal(other.keyframes['rise-3'], rise);
+  assert.equal(other.styles.own, 'animation: rise 1s both');
+  assert.equal(other.styles.title, 'opacity: .9; animation: rise-3 1s ease-out both, title--scale 2s linear both');
+  assert.equal(other.styles.note, 'animation: rise-3 2s both');
+
+  /* the same ones, as in a film the clip was made in: no copy */
+  const same = apart(outer({ rise }));
+  assert.deepEqual(Object.keys(same.keyframes).sort(), ['rise', 'title--scale']);
+  assert.equal(same.styles.note, 'animation: rise 2s both');
+});
+
 test('a compound clip\'s folder is read from its source at once, however it is made', () => {
   const started = performance.now();
   assert.equal(compoundFolder(`${'#'.repeat(100_000)}\nx`), null);
