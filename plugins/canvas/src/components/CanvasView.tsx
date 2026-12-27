@@ -2425,7 +2425,20 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
               setMenu(null);
               void pickUpload(menu);
             }}
-            onFile={(file) => { setMenu(null); addFile(file.path, menu); }}
+            onFile={async (file, fromLibrary) => {
+              setMenu(null);
+              if (!fromLibrary) { addFile(file.path, menu); return; }
+              try {
+                const taken = await project(projectId).takeSaved(file.path);
+                if (!rootRef.current || boardRef.current !== boardId || !readyRef.current || switchingBoards.current) return;
+                if (menu.from && !now.current.nodes.some(n => n.id === menu.from?.node)) return;
+                if (!('path' in taken) || !taken.path || taken.path.startsWith('saved/') || resourceKindOf(taken.path) !== 'image') {
+                  onError(t('plugin.canvas.assets.uploadFailed'));
+                  return;
+                }
+                addFile(taken.path, menu);
+              } catch (error) { onError(error instanceof Error ? error.message : String(error)); }
+            }}
             onTemplate={(template) => { setMenu(null); void layTemplate(template, menu.at); }}
             onRemoveTemplate={(template) => { void removeTemplate(template); }}
           />
