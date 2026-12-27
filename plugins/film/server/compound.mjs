@@ -103,7 +103,11 @@ export function compoundOf(value, ids, ends, folder) {
   const tracks = [...new Set(picked.map((p) => p.t))].sort((a, b) => a - b);
   const first = tracks[0], under = value.tracks[first];
   const inTheWay = under.clips.some((c) => !want.has(c.id) && startOf(c) < end && (ends[c.id] ?? startOf(c)) > at);
-  const opened = inTheWay || tracks.some((t) => (under.hidden && !value.tracks[t].hidden) || (under.muted && !value.tracks[t].muted));
+  /* Keep a shared flag on the parent even when the other flag forces a new track.
+     Hiding every inner track would leave the nested film with no visible duration. */
+  const hidden = tracks.every((t) => value.tracks[t].hidden);
+  const muted = tracks.every((t) => value.tracks[t].muted);
+  const opened = inTheWay || (under.hidden && !hidden) || (under.muted && !muted);
 
   /* its film: the clips' tracks in their order, each clip moved to its time in it and named from its folder; hidden or
      muted as they were, unless the track the compound clip stands on is and says it for all of them */
@@ -119,7 +123,7 @@ export function compoundOf(value, ids, ends, folder) {
         for (const name of playedBy(clip)) if (value.keyframes?.[name] != null) keyframes[name] = value.keyframes[name];
         return moved;
       }),
-      ...silencedBy({ hidden: value.tracks[t].hidden && (opened || !under.hidden), muted: value.tracks[t].muted && (opened || !under.muted) }),
+      ...silencedBy({ hidden: !hidden && value.tracks[t].hidden, muted: !muted && value.tracks[t].muted }),
     })),
     keyframes,
   };
@@ -132,7 +136,7 @@ export function compoundOf(value, ids, ends, folder) {
   const name = folder.split('/').pop() ?? 'compound';
   const clip = { src: `${folder}/film.html`, id: name };
   ops.push(opened
-    ? { op: 'insert', clip, at, track: { insert: first } }
+    ? { op: 'insert', clip, at, track: { insert: first, ...silencedBy({ hidden, muted }) } }
     : { op: 'insert', clip, at, track: first });
   return { film, ops, at, end };
 }
