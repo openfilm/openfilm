@@ -404,7 +404,9 @@ export function cueLayout(settings, regions = new Set()) {
   const width = Math.min(most, Math.max(0, pct(s.size) ?? 100));
   const left = posAlign === 'line-left' ? pos : posAlign === 'line-right' ? pos - width : pos - width / 2;
   const textAlign = align === 'start' ? 'left' : align === 'end' ? 'right' : align;
-  if (s.region && regions.has(s.region) && !s.vertical && !s.line && !s.size) return { mode: 'region', region: s.region, left, width, align: textAlign };
+  /* WebVTT takes a cue out of its region for a direction, a line or a size of its own, not for one that says the default */
+  const inRegion = !s.vertical && (!s.line || s.line === 'auto') && (pct(s.size) ?? 100) === 100;
+  if (s.region && regions.has(s.region) && inRegion) return { mode: 'region', region: s.region, left, width, align: textAlign };
   if (!s.line || s.line === 'auto') return { mode: 'auto', left, width, align: textAlign };
   const [lineValue, lineAlign = 'start'] = s.line.split(',');
   const linePct = pct(lineValue);
