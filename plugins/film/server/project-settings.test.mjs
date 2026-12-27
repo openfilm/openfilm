@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { frameRateOf, parseProjectSettings, patchProjectSettings, PROJECT_SETTINGS_FILE, readProjectSettings } from './project-settings.mjs';
@@ -56,4 +58,38 @@ test('track heights are kept with the clips their tracks had, within the heights
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+/** `path` cannot be read the first `times` times, as while another program has it open on Windows. */
+function heldFor(t, path, times, platform = 'win32') {
+  const { readFile: read } = fs;
+  const was = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...was, value: platform });
+  t.mock.method(fs, 'readFile', async (file, ...rest) => {
+    if (String(file) === path && times-- > 0) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+    return read(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  const letGo = () => { t.mock.restoreAll(); syncBuiltinESMExports(); Object.defineProperty(process, 'platform', was); };
+  t.after(letGo);
+  return letGo;
+}
+
+test('a setting changed while another program holds the file keeps the film\'s frame rate; held for good, nothing is written', async (t) => {
+  const root = folder();
+  try {
+    const at = join(root, PROJECT_SETTINGS_FILE);
+    await patchProjectSettings(root, { fps: 24 });
+    let letGo = heldFor(t, at, 1);
+    assert.equal((await readProjectSettings(root)).fps, 24, 'waited for');
+    letGo();
+    letGo = heldFor(t, at, 2);
+    await patchProjectSettings(root, { trackNames: [{ name: 'Music', index: 3, clips: [] }] });
+    letGo();
+    assert.equal((await readProjectSettings(root)).fps, 24);
+    letGo = heldFor(t, at, Infinity, 'linux');
+    await assert.rejects(patchProjectSettings(root, { trackNames: null }), { code: 'EBUSY' });
+    letGo();
+    assert.equal((await readProjectSettings(root)).trackNames?.length, 1);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -12,8 +12,9 @@
  *                   lists it no more); isProjectFolder; outerProject (the project a folder is a part of: a timeline's,
  *                   a compound clip's film's, as projectParts names the folders that hold parts), projectParts
  *   its files       inside (a file of it to write, checked to be in it), readable (to read: a linked one followed),
- *                   inProject, bringIn (files copied or linked in), cleanName; writeAtomic; moveToTrash (the computer's
- *                   trash), recycle (Studio's recycle bin)
+ *                   inProject, bringIn (files copied or linked in), cleanName; writeAtomic, and readStore (a file
+ *                   to change and write back: null when there is none, waited for and never taken for none while
+ *                   another program holds it); moveToTrash (the computer's trash), recycle (Studio's recycle bin)
  *   its media       probe (a file's facts: its kind, size, length), frame (a picture of a clip at a moment), and how
  *                   each of its files was made (readMediaMade, media-made.mjs)
  *   the person's    sharedHome: Studio's folder of what is the person's in every project (templates, characters);
@@ -39,7 +40,7 @@ import { fileURLToPath } from 'node:url';
 export { TOOL_DIR, forgetProject, listProjects, openProject, projectById } from './projects.mjs';
 export { isProjectFolder, outerProject, projectParts } from '../../src/project-folder.mjs';
 export { bringIn, cleanName, inProject, inside, readable } from './files.mjs';
-export { writeAtomic } from './atomic.mjs';
+export { readStore, writeAtomic } from './atomic.mjs';
 export { moveToTrash } from './trash.mjs';
 export { recycle } from './recycle-bin.mjs';
 export { frame, probe } from './derived.mjs';

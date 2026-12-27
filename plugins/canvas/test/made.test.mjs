@@ -1,10 +1,12 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { writeCanvas } from '../boards.mjs';
+import { readCanvas, writeCanvas } from '../boards.mjs';
 import { canvasMadeRoute, readMade } from '../made.mjs';
 
 test('two writes in the same millisecond still read newest first', async () => {
@@ -68,4 +70,27 @@ test('a version made with `openfilm media get` is noted with the service, model 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a board written while the record cannot be read: those noted before stay, and the board is saved', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-made-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'assets/image'), { recursive: true });
+  for (const name of ['a', 'b']) writeFileSync(join(root, `assets/image/${name}.png`), name);
+  const board = (...versions) => writeCanvas(root, { nodes: [{ id: 'm', x: 0, y: 0, make: 'image', versions: versions.map((v) => `assets/image/${v}.png`) }], edges: [] });
+  const noted = async () => (await readMade(root)).map((m) => m.path);
+  await board('a');
+  const read = fs.readFile;
+  t.mock.method(fs, 'readFile', async (file, ...rest) => {
+    if (String(file).endsWith('canvas-made.json')) throw Object.assign(new Error('the file is held'), { code: 'EIO' });
+    return read(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  await board('b');
+  t.mock.restoreAll();
+  syncBuiltinESMExports();
+  assert.deepEqual(await noted(), ['assets/image/a.png']);
+  assert.deepEqual((await readCanvas(root)).nodes.map((n) => n.versions), [['assets/image/b.png']]);
+  await board('b');
+  assert.deepEqual(await noted(), ['assets/image/a.png', 'assets/image/b.png'], 'and the next save notes it');
 });

@@ -2,13 +2,13 @@
 /** The library's record, kept with Saved: each file's identity (what a project took from it remembers it by) and the
  * folders seen last. File bytes remain under Saved's existing access rules. */
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readFile, readlink, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, readlink, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
 import { libraryRoot, libraryRel, libraryBundleEntry, listLibrary, takeSaved } from './saved.mjs';
 import { PACKS } from './own-packs.mjs';
 import { kindOf, readable, relink } from './files.mjs';
-import { writeAtomic } from './atomic.mjs';
+import { readStore, writeAtomic } from './atomic.mjs';
 import { HttpError } from './http.mjs';
 import { listProjects, TOOL_DIR } from './projects.mjs';
 import { playedByPlugins } from './plugin-hooks.mjs';
@@ -37,12 +37,15 @@ let memo = null;
 /** @returns {Promise<Catalog>} */
 async function readCatalog(/** @type {string | undefined} */ file = undefined) {
   file ??= await catalogFile();
+  const info = await stat(file).catch(() => null);
+  if (info && memo?.file === file && memo.mtime === info.mtimeMs && memo.size === info.size) return memo.catalog;
+  /* throws while it cannot be read: only one that is not there, or is damaged, is an empty record */
+  const text = await readStore(file);
+  if (text === null) return empty();
   try {
-    const info = await stat(file);
-    if (memo?.file === file && memo.mtime === info.mtimeMs && memo.size === info.size) return memo.catalog;
-    const raw = JSON.parse(await readFile(file, 'utf8'));
+    const raw = JSON.parse(text);
     if (raw.version !== 1 || !raw.items) return empty();
-    memo = { file, mtime: info.mtimeMs, size: info.size, catalog: raw, json: JSON.stringify(raw) };
+    if (info) memo = { file, mtime: info.mtimeMs, size: info.size, catalog: raw, json: JSON.stringify(raw) };
     return raw;
   } catch { return empty(); }
 }
@@ -448,7 +451,8 @@ async function filmsByAsset() {
   const films = new Map();
   for (const project of await listProjects()) {
     if (project.missing) continue;
-    for (const { assetId, taken } of await bindingsOf(project.path)) {
+    /* one project's record that cannot be read does not keep the others' from being seen */
+    for (const { assetId, taken } of await bindingsOf(project.path).catch(() => /** @type {Binding[]} */ ([]))) {
       if (!await stillTaken(project.path, taken)) continue;
       const had = films.get(assetId);
       if (!had) films.set(assetId, [project.id]); else if (!had.includes(project.id)) had.push(project.id);
@@ -653,8 +657,9 @@ export async function forgetAssets(paths) {
 /** @typedef {{ assetId: string, source: string, mode: 'copy' | 'link', taken: Taken }} Binding */
 /** @param {string} root @returns {Promise<Binding[]>} */
 async function bindingsOf(root) {
+  const text = await readStore(join(root, TOOL_DIR, 'library-assets.json'));
   try {
-    return JSON.parse(await readFile(join(root, TOOL_DIR, 'library-assets.json'), 'utf8')).bindings ?? [];
+    return JSON.parse(text ?? '').bindings ?? [];
   } catch {
     return [];
   }
@@ -672,7 +677,8 @@ async function refreshReferences(moves) {
     const lib = await libraryRoot();
     for (const project of await listProjects()) {
       if (project.missing) continue;
-      const bindings = await bindingsOf(project.path);
+      /* one project's record that cannot be read now does not stop the others' */
+      const bindings = await bindingsOf(project.path).catch(() => /** @type {Binding[]} */ ([]));
       let changed = false;
       for (const binding of bindings) {
         const source = after(binding.source);
@@ -707,7 +713,7 @@ async function takenPresent(root, taken) {
 /** Reconnect a project that was offline when its library moved. An existing file or working link stays in use. */
 export async function repairLibraryReferences(/** @type {string} */ root) {
   return editBindings(async () => {
-    for (const binding of await bindingsOf(root)) {
+    for (const binding of await bindingsOf(root).catch(() => /** @type {Binding[]} */ ([]))) {
       if (binding.mode !== 'link' || !('path' in binding.taken) || await takenPresent(root, binding.taken)) continue;
       try { await relink(root, binding.taken.path, readable(await libraryRoot(), libraryRel(binding.source))); }
       catch { /* A deleted link or an offline source cannot be reconnected. */ }
@@ -798,7 +804,7 @@ export async function assetUsage(/** @type {unknown} */ source) {
   const projects = [];
   for (const project of await listProjects()) {
     if (project.missing) continue;
-    const binding = (await bindingsOf(project.path)).find((b) => b.assetId === meta.id);
+    const binding = (await bindingsOf(project.path).catch(() => /** @type {Binding[]} */ ([]))).find((b) => b.assetId === meta.id);
     if (!binding) continue;
     const paths = new Set(takenPaths(binding.taken));
     /* how many times the project's documents play it (the film's clips: plugin-hooks.mjs played) */

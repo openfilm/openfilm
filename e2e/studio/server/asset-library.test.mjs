@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fsPromises from 'node:fs/promises';
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
@@ -765,3 +765,76 @@ test('of several brought in at once, one that can not come is answered for by it
     /* not asked for each, the first that can not come is the answer */
     await call('saved/files/bring', 'POST', { into: 'saved', paths: [paths[1]] }, 500);
   }));
+
+/** `path` cannot be read the first `times` times, as while another program has it open on Windows. */
+function heldFor(t, path, times, platform = 'win32') {
+  const { readFile: read } = fsPromises;
+  /* A macOS temporary folder may be spelled /var here and /private/var by Studio. */
+  const target = realpathSync.native(path);
+  const matches = (file) => {
+    if (String(file) === path) return true;
+    try { return realpathSync.native(file) === target; } catch { return false; }
+  };
+  let failures = 0;
+  const was = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...was, value: platform });
+  t.mock.method(fsPromises, 'readFile', async (file, ...rest) => {
+    if (failures < times && matches(file)) {
+      failures++;
+      throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+    }
+    return read(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  const letGo = () => { t.mock.restoreAll(); syncBuiltinESMExports(); Object.defineProperty(process, 'platform', was); };
+  t.after(letGo);
+  return () => {
+    letGo();
+    assert.ok(failures >= (Number.isFinite(times) ? times : 1), 'the expected store reads were intercepted');
+  };
+}
+
+test('the library opened while another program holds its record keeps its tags, stars and collections', async (t) => {
+  await fixture(async ({ call, saved }) => {
+    const file = join(realpathSync(saved), '.openfilm-library.json');
+    await call('saved/files?at=saved');
+    await call('saved/meta', 'PATCH', { paths: ['saved/logo.svg'], tags: { add: ['Brand'] }, rating: 5 });
+    await call('saved/collections', 'POST', { op: 'create', name: 'Picks', paths: ['saved/logo.svg'] });
+    const said = async () => { const c = JSON.parse(await readFile(file, 'utf8')); return [c.items['saved/logo.svg']?.id, c.items['saved/logo.svg']?.tags, c.items['saved/logo.svg']?.rating, c.collections?.map((one) => one.name)]; };
+    const before = await said();
+    assert.deepEqual(before.slice(1), [['Brand'], 5, ['Picks']]);
+    /* read afresh, as after a restart: what Studio keeps of it in memory is known by the file's time */
+    let stamp = Date.now();
+    const restarted = () => utimes(file, new Date(), new Date(stamp += 2000));
+    await restarted();
+    let letGo = heldFor(t, file, 2);
+    await call('saved/files?at=saved');
+    letGo();
+    assert.deepEqual(await said(), before);
+    await restarted();
+    letGo = heldFor(t, file, Infinity, 'linux');
+    await call('saved/files?at=saved', 'GET', undefined, 500);
+    letGo();
+    assert.deepEqual(await said(), before);
+    assert.deepEqual((await call('saved/files?at=saved')).catalog.items['saved/logo.svg'].tags, ['Brand'], 'and it opens the next time');
+  });
+});
+
+test('a library file added to a film while another program holds the film\'s record of them keeps the others', async (t) => {
+  await fixture(async ({ call, saved }) => {
+    await writeFile(join(saved, 'second.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const { project } = await call('projects', 'POST', { name: 'Film' });
+    const add = (path) => call(`projects/${project.id}/library/add`, 'POST', { path, mode: 'copy' });
+    await add('saved/logo.svg');
+    const record = join(project.path, '.openfilm', 'library-assets.json');
+    let letGo = heldFor(t, record, 2);
+    await add('saved/second.svg');
+    letGo();
+    letGo = heldFor(t, record, Infinity, 'linux');
+    assert.equal((await call('saved/files?at=saved&view=unused')).files.length, 2, 'the library still opens');
+    assert.deepEqual((await call('saved/usage?path=saved/logo.svg')).projects, []);
+    letGo();
+    const { items } = await call(`saved/in-project?project=${project.id}`);
+    assert.deepEqual(items.map((item) => item.path).sort(), ['saved/logo.svg', 'saved/second.svg']);
+  });
+});

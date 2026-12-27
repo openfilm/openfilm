@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MARKERS_FILE, mergeMarkers, parseMarkers, readMarkers, writeMarkers } from '../markers.mjs';
@@ -70,4 +72,34 @@ test('writes with the list they were made from are done one at a time, each on w
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+/** `path` cannot be read the first `times` times, as while another program has it open on Windows. */
+function heldFor(t, path, times, platform = 'win32') {
+  const { readFile: read } = fsPromises;
+  const was = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...was, value: platform });
+  t.mock.method(fsPromises, 'readFile', async (file, ...rest) => {
+    if (String(file) === path && times-- > 0) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+    return read(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  const letGo = () => { t.mock.restoreAll(); syncBuiltinESMExports(); Object.defineProperty(process, 'platform', was); };
+  t.after(letGo);
+  return letGo;
+}
+
+test('a marker added while another program holds the file keeps the others; held for good, nothing is written', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-markers-held-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kept = await writeMarkers(root, [{ id: 'm1', t: 1, color: 'red' }, { id: 'm2', t: 2, color: 'red' }]);
+  let letGo = heldFor(t, join(root, MARKERS_FILE), 2);
+  const more = await writeMarkers(root, [...kept, { id: 'm3', t: 3, color: 'blue' }], { base: kept });
+  letGo();
+  assert.deepEqual(more.map((m) => m.id), ['m1', 'm2', 'm3']);
+  letGo = heldFor(t, join(root, MARKERS_FILE), Infinity, 'linux');
+  await assert.rejects(writeMarkers(root, [], { base: [] }), { code: 'EBUSY' });
+  await assert.rejects(readMarkers(root), { code: 'EBUSY' }, 'nor is it read as no markers');
+  letGo();
+  assert.deepEqual(await readMarkers(root), more);
 });

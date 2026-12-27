@@ -46,9 +46,9 @@
  *   POST agent { folder, ops?, by?, board? } → { ok: true, canvas, added, board: { id, name? }, boards } or { ok: false, text }
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { HttpError, TOOL_DIR, isProjectFolder, json, moveToTrash, readJson, writeAtomic } from 'openfilm/plugin-server';
+import { HttpError, TOOL_DIR, isProjectFolder, json, moveToTrash, readJson, readStore, writeAtomic } from 'openfilm/plugin-server';
 import { homeOf, named, namingOf, stepsNamed } from './home.mjs';
 import { pictureRefs } from './picture-refs.mjs';
 import { noteMade } from './made.mjs';
@@ -241,9 +241,9 @@ export async function readCanvas(root, board = MAIN_BOARD) {
   return (await readCanvasRev(root, board)).canvas;
 }
 
-/** The board and its revision, from one read of its file. @param {string} root @param {string} [board] @returns {Promise<{ canvas: Canvas, rev: string }>} */
+/** The board and its revision, from one read of its file; one that cannot be read now throws, never an empty board. @param {string} root @param {string} [board] @returns {Promise<{ canvas: Canvas, rev: string }>} */
 export async function readCanvasRev(root, board = MAIN_BOARD) {
-  const text = await readFile(boardFile(root, board), 'utf8').catch(() => null);
+  const text = await readStore(boardFile(root, board));
   let canvas;
   try { canvas = parseCanvas(JSON.parse(text ?? '')); } catch { canvas = { nodes: [], edges: [] }; }
   return { canvas, rev: revOf(text, board) };
@@ -282,8 +282,9 @@ async function keepCanvas(root, canvas, board, part = '') {
   const text = `${JSON.stringify(kept, null, 1)}\n`;
   await mkdir(dirname(boardFile(root, board)), { recursive: true });
   await writeAtomic(boardFile(root, board), text);
-  /* what it was given to show, noted for its history (made.mjs) */
-  await noteMade(root, /** @type {{ nodes: Array<Record<string, unknown>> }} */ (/** @type {unknown} */ (kept)), { part });
+  /* what it was given to show, noted for its history (made.mjs); not now: with the next write. The board is written,
+     and an agent told that it is not would take its steps again */
+  await noteMade(root, /** @type {{ nodes: Array<Record<string, unknown>> }} */ (/** @type {unknown} */ (kept)), { part }).catch(() => {});
   return { canvas: kept, rev: revOf(text, board) };
 }
 
@@ -300,12 +301,12 @@ export async function addBoard(root, canvas) {
   return made;
 }
 
-/** The project's boards: the first, then the others as they were made (their ids go up). @param {string} root */
+/** The project's boards: the first, then the others as they were made (their ids go up); one that cannot be read now, without its name. @param {string} root */
 export async function listBoards(root) {
   const others = (await readdir(join(root, BOARDS_DIR)).catch(() => /** @type {string[]} */ ([])))
     .flatMap((f) => (f.endsWith('.json') && BOARD_ID.test(f.slice(0, -5)) ? [f.slice(0, -5)] : [])).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
   return Promise.all([MAIN_BOARD, ...others].map(async (id) => {
-    const { name, nodes } = await readCanvas(root, id);
+    const { name, nodes } = await readCanvas(root, id).catch(() => /** @type {Canvas} */ ({ nodes: [], edges: [] }));
     return { id, ...(name ? { name } : {}), nodes: nodes.length };
   }));
 }

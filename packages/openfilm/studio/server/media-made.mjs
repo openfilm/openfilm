@@ -18,7 +18,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { fingerprint, isFingerprint } from '../../src/media-fingerprint.mjs';
-import { writeAtomic } from './atomic.mjs';
+import { readStore, writeAtomic } from './atomic.mjs';
 import { cleanName, inProject } from './files.mjs';
 import { madeByPlugins } from './plugin-hooks.mjs';
 import { projectRecordFile, readRecord, scanProject } from './media-index.mjs';
@@ -58,6 +58,19 @@ const isMade = (m) => Boolean(m) && typeof m === 'object' && typeof /** @type {a
   && Number.isFinite(/** @type {any} */ (m).at) && typeof /** @type {any} */ (m).ask === 'string' && Array.isArray(/** @type {any} */ (m).refs)
   && Boolean(/** @type {any} */ (m).args) && typeof /** @type {any} */ (m).args === 'object';
 
+/** What a record's text says, nothing for a damaged one. @param {string} text */
+function madeIn(text) {
+  /** @type {Record<string, Made>} */
+  const made = {};
+  try {
+    for (const [fp, m] of Object.entries(JSON.parse(text)?.made ?? {})) if (isFingerprint(fp) && isMade(m)) made[fp] = m;
+  } catch { /* damaged: as if nothing were known */ }
+  return made;
+}
+
+/** The record to add to: waited for while another program holds it, and throws when it still cannot be read. @param {string} root */
+const madeToAdd = async (root) => madeIn(await readStore(madeFile(root)) ?? '');
+
 /** What a project knows of how its media was made, by fingerprint (none, or unreadable: nothing). @param {string} root */
 export function readMade(root) {
   const file = madeFile(root);
@@ -65,12 +78,10 @@ export function readMade(root) {
   try { const info = statSync(file, { bigint: true }); stamp = `${info.ino}:${info.size}:${info.mtimeNs}`; } catch { kept.delete(file); return {}; }
   const had = kept.get(file);
   if (had?.stamp === stamp) return had.made;
-  /** @type {Record<string, Made>} */
-  const made = {};
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf8'));
-    for (const [fp, m] of Object.entries(raw?.made ?? {})) if (isFingerprint(fp) && isMade(m)) made[fp] = m;
-  } catch { /* unreadable: as if nothing were known */ }
+  let text;
+  /* held by another program: what was read before stands, and it is read again the next time it is asked for */
+  try { text = readFileSync(file, 'utf8'); } catch { return had?.made ?? {}; }
+  const made = madeIn(text);
   if (kept.size >= 256) kept.delete(kept.keys().next().value ?? '');
   kept.set(file, { stamp, made });
   return made;
@@ -126,7 +137,7 @@ export async function carryMade(root, path) {
   try {
     const abs = inProject(root, path);
     const fp = abs ? await fingerprint(abs) : null;
-    const here = readMade(root);
+    const here = await madeToAdd(root);
     if (!fp || here[fp]) return false;
     for (const p of (await listProjects()).filter((p) => !p.missing && p.path !== root)) {
       const m = (await known(p.path, readRecord(projectRecordFile(p.path)).files))[fp];
@@ -167,7 +178,7 @@ export async function noteMade(root, { verb, args, paths, via, by, model, files,
       else if (Array.isArray(value) && value.every((v) => typeof v === 'string' || typeof v === 'number')) asked[name] = value;
     }
     const ask = askOf(verb, asked, refs);
-    const made = { ...readMade(root) };
+    const made = await madeToAdd(root);
     let noted = 0;
     for (const [i, path] of files.entries()) {
       const abs = inProject(root, path);

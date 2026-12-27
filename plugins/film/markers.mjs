@@ -6,9 +6,9 @@
  * clip's id) in seconds of that clip's file (see the edit's lib/markers.ts). The film library's routes read and write
  * them (server.mjs: `projects/<p>/markers`).
  */
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { HttpError, TOOL_DIR, writeAtomic } from 'openfilm/plugin-server';
+import { HttpError, TOOL_DIR, readStore, writeAtomic } from 'openfilm/plugin-server';
 
 export const MARKERS_FILE = `${TOOL_DIR}/markers.json`;
 const COLORS = ['blue', 'green', 'yellow', 'orange', 'red', 'purple'];
@@ -43,10 +43,11 @@ export function parseMarkers(raw) {
   return out;
 }
 
-/** @param {string} root @returns {Promise<Marker[]>} */
+/** The project's markers: none when it has no file of them, or a damaged one; one that cannot be read now throws. @param {string} root @returns {Promise<Marker[]>} */
 export async function readMarkers(root) {
+  const text = await readStore(join(root, MARKERS_FILE));
   try {
-    return parseMarkers(JSON.parse(await readFile(join(root, MARKERS_FILE), 'utf8')));
+    return parseMarkers(JSON.parse(text ?? 'null'));
   } catch { return []; }
 }
 
