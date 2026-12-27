@@ -334,3 +334,46 @@ test('a held source record leaves no half-made copy or partially swapped referen
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), FILM);
   assert.equal(readFileSync(ref, 'utf8'), holding('../../film.html#t=0,4'));
 });
+
+/** Include empty directories and staging files as well as the original bytes. */
+function snapshot(dir) {
+  return Object.fromEntries(readdirSync(dir, { withFileTypes: true }).map((entry) => {
+    const path = join(dir, entry.name);
+    return [entry.name, entry.isDirectory() ? snapshot(path) : readFileSync(path)];
+  }));
+}
+
+for (const operation of ['create', 'publish', 'delete', 'swap', 'swap second film']) {
+  test(`${operation} restores the whole project when the atomic rename fails`, async (t) => {
+    const other = await createTimeline(root, { name: 'Other', from: '' });
+    const ref = await createTimeline(root, { name: 'Reference' });
+    writeFileSync(join(root, ref, 'film.html'), holding('../../film.html#t=0,4'));
+    writeFileSync(join(root, other, 'film.html'), FILM.replace('bed.mp3', 'other.mp3'));
+    writeFileSync(join(root, other, '.openfilm/settings.json'), '{"fps":25}\n');
+    writeFileSync(join(root, other, '.openfilm/markers.json'), '[{"id":"intro","t":1}]\n');
+    const before = snapshot(root);
+    const target = join(root, operation === 'swap second film' ? other + '/film.html' : '.openfilm/timelines.json');
+    const rename = fs.rename;
+    let failed = false;
+    const spy = t.mock.method(fs, 'rename', async (from, to) => {
+      if (!failed && to === target) {
+        failed = true;
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      }
+      return rename(from, to);
+    });
+    syncBuiltinESMExports();
+    try {
+      const edit = operation === 'create' ? createTimeline(root, { name: 'New', from: other })
+        : operation === 'publish' ? publishTimeline(root, 'New', join(root, other), FILM)
+        : operation === 'delete' ? deleteTimeline(root, other)
+        : makeMainTimeline(root, other, 'Main');
+      await assert.rejects(edit, { code: 'ENOSPC' });
+    } finally {
+      spy.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.ok(failed, 'the intended rename was intercepted');
+    assert.deepEqual(snapshot(root), before);
+  });
+}
