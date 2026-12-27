@@ -765,20 +765,33 @@ test('of several brought in at once, one that can not come is answered for by it
     /* not asked for each, the first that can not come is the answer */
     await call('saved/files/bring', 'POST', { into: 'saved', paths: [paths[1]] }, 500);
   }));
-/** `path` cannot be read the first `times` times, as while another program has it open on Windows. */
 
+/** `path` cannot be read the first `times` times, as while another program has it open on Windows. */
 function heldFor(t, path, times, platform = 'win32') {
   const { readFile: read } = fsPromises;
+  /* A macOS temporary folder may be spelled /var here and /private/var by Studio. */
+  const target = realpathSync.native(path);
+  const matches = (file) => {
+    if (String(file) === path) return true;
+    try { return realpathSync.native(file) === target; } catch { return false; }
+  };
+  let failures = 0;
   const was = Object.getOwnPropertyDescriptor(process, 'platform');
   Object.defineProperty(process, 'platform', { ...was, value: platform });
   t.mock.method(fsPromises, 'readFile', async (file, ...rest) => {
-    if (String(file) === path && times-- > 0) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+    if (failures < times && matches(file)) {
+      failures++;
+      throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+    }
     return read(file, ...rest);
   });
   syncBuiltinESMExports();
   const letGo = () => { t.mock.restoreAll(); syncBuiltinESMExports(); Object.defineProperty(process, 'platform', was); };
   t.after(letGo);
-  return letGo;
+  return () => {
+    letGo();
+    assert.ok(failures >= (Number.isFinite(times) ? times : 1), 'the expected store reads were intercepted');
+  };
 }
 
 test('the library opened while another program holds its record keeps its tags, stars and collections', async (t) => {
@@ -791,7 +804,8 @@ test('the library opened while another program holds its record keeps its tags, 
     const before = await said();
     assert.deepEqual(before.slice(1), [['Brand'], 5, ['Picks']]);
     /* read afresh, as after a restart: what Studio keeps of it in memory is known by the file's time */
-    const restarted = () => utimes(file, new Date(), new Date());
+    let stamp = Date.now();
+    const restarted = () => utimes(file, new Date(), new Date(stamp += 2000));
     await restarted();
     let letGo = heldFor(t, file, 2);
     await call('saved/files?at=saved');

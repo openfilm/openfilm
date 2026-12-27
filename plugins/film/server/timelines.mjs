@@ -26,7 +26,7 @@ import { existsSync } from 'node:fs';
 import { access, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
-import { readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
+import { readStore, whenFree, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { FILM_FILE, readFilmFile, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
 
@@ -197,17 +197,49 @@ async function knownFolder(root, folder) {
   return f;
 }
 
-/**
- * Studio's state of the film in `from` given to the one in `to` (folders of the project, '' its own). Written through
- * the kernel (writeAtomic), as every write here: Studio's journal knows it as the person's, not an agent's turn running
- * meanwhile. @param {string} root @param {string} from @param {string} to
+/** Each edit reads the index once, before touching any films. Keep another request from
+ * writing a different index in the meantime. Other projects are independent.
+ * @type {Map<string, Promise<unknown>>}
  */
-async function copyOwnState(root, from, to) {
-  for (const file of OWN_STATE) {
-    const source = join(root, from, file);
-    if (!existsSync(source)) continue;
-    await mkdir(join(root, to, '.openfilm'), { recursive: true });
-    await writeAtomic(join(root, to, file), await readFile(source));
+const writing = new Map();
+/** @template {unknown[]} A @template T @param {(root: string, ...args: A) => Promise<T>} edit */
+function serialized(edit) {
+  return async (/** @type {string} */ root, /** @type {A} */ ...args) => {
+    const key = resolve(root);
+    const write = () => edit(root, ...args);
+    const done = (writing.get(key) ?? Promise.resolve()).then(write, write);
+    writing.set(key, done);
+    try { return await done; }
+    finally { if (writing.get(key) === done) writing.delete(key); }
+  };
+}
+
+export const createTimeline = serialized(create);
+export const publishTimeline = serialized(publish);
+export const renameTimeline = serialized(rename);
+export const deleteTimeline = serialized(remove);
+export const orderTimelines = serialized(reorder);
+export const makeMainTimeline = serialized(makeMain);
+
+/** Keep a copy byte-for-byte, distinguishing a missing file from one held open. @param {string} path */
+async function optionalBytes(path) {
+  try { return await whenFree(() => readFile(path)); }
+  catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** Read all the settings, markers and subtitles before creating or replacing a film. @param {string} dir */
+const stateOf = (dir) => Promise.all(OWN_STATE.map((file) => optionalBytes(join(dir, file))));
+
+/** @param {string} dir @param {(Buffer | null)[]} state @param {boolean} [replace] */
+async function putState(dir, state, replace = false) {
+  for (const [i, file] of OWN_STATE.entries()) {
+    const at = join(dir, file);
+    const data = state[i];
+    if (data !== null) { await mkdir(join(dir, '.openfilm'), { recursive: true }); await writeAtomic(at, data); }
+    else if (replace) await rm(at, { force: true });
   }
 }
 
@@ -216,7 +248,7 @@ async function copyOwnState(root, from, to) {
  * or a copy of the timeline in `from` ('' the main one) with its settings and markers. Returns its folder.
  * @param {string} root @param {{ name: unknown, from?: string | null }} o
  */
-export async function createTimeline(root, { name, from = null }) {
+async function create(root, { name, from = null }) {
   const named = timelineName(name);
   const folders = await timelineFolders(root);
   if (folders.length + 1 >= TIMELINES_MAX) throw new TimelineError(`a project has ${TIMELINES_MAX} timelines at most`, 409);
@@ -225,12 +257,12 @@ export async function createTimeline(root, { name, from = null }) {
   let folder = `${TIMELINES}/${stem}`;
   for (let n = 2; existsSync(join(root, folder)); n++) folder = `${TIMELINES}/${stem}-${n}`;
   /* names that cannot be read: said before anything is made */
-  await readIndex(root);
+  const index = await readIndex(root);
   let text;
   if (source === null) {
     /* the main film's head (its stage, styles and fonts) only when main reads whole in strict UTF-8; else a clean head */
-    const mainBytes = await readFile(join(root, FILM_FILE)).catch(() => Buffer.alloc(0));
-    const mainRead = mainBytes.length ? readFilmUtf8(mainBytes) : null;
+    const mainBytes = await optionalBytes(join(root, FILM_FILE));
+    const mainRead = mainBytes?.length ? readFilmUtf8(mainBytes) : null;
     const main = mainRead?.doc ? mainRead.text : '';
     const head = main ? main.slice(0, Math.max(0, main.search(/<body\b/i))) : '';
     text = head ? `${movedFilmText(head, '', folder)}<body>\n</body>\n</html>\n` : '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n</body>\n</html>\n';
@@ -241,13 +273,13 @@ export async function createTimeline(root, { name, from = null }) {
   }
   const newDoc = text.trim() ? readFilmFile(text) : null;
   if (!newDoc?.doc) throw new TimelineError(`the new timeline cannot be read as a film: ${(newDoc?.problems ?? []).slice(0, 3).join(' ')}`, 422);
+  const state = source === null ? null : await stateOf(join(root, source));
   await mkdir(join(root, folder), { recursive: true });
   /* through the kernel, so Studio's journal knows it as the person's: a plain write while an agent's turn ran was taken
      for that turn's, and the new timeline's tab showed it writing there (River, 2026-12-08) */
   if (existsSync(join(root, folder, FILM_FILE))) throw new TimelineError('that timeline is there already', 409);
   await writeAtomic(join(root, folder, FILM_FILE), text);
-  if (source !== null) await copyOwnState(root, source, folder);
-  const index = await readIndex(root);
+  if (state) await putState(join(root, folder), state);
   index.names[folder] = named;
   index.order = [...index.order.filter((f) => f !== folder && (f === '' || folders.includes(f))), folder];
   await writeIndex(root, index);
@@ -259,11 +291,13 @@ export async function createTimeline(root, { name, from = null }) {
  * through the same journal as a new blank timeline.
  * @param {string} root @param {string} name @param {string} staged @param {string} text
  */
-export async function publishTimeline(root, name, staged, text) {
+async function publish(root, name, staged, text) {
   const published = readFilmFile(text);
   if (!text.trim() || !published.doc) throw new TimelineError(`the film to copy cannot be read: ${published.problems.slice(0, 3).join(' ') || 'film.html is empty'}`, 422);
-  const entries = await entriesOf(root, await readIndex(root));
+  const index = await readIndex(root);
+  const entries = await entriesOf(root, index);
   if (entries.length >= TIMELINES_MAX) throw new TimelineError(`a project has ${TIMELINES_MAX} timelines at most`, 409);
+  const state = await stateOf(staged);
   await mkdir(join(root, TIMELINES), { recursive: true });
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? '' : ` (${n})`;
@@ -276,12 +310,7 @@ export async function publishTimeline(root, name, staged, text) {
       throw e;
     }
     try {
-      for (const state of OWN_STATE) {
-        if (!existsSync(join(staged, state))) continue;
-        await mkdir(join(root, folder, '.openfilm'), { recursive: true });
-        await writeAtomic(join(root, folder, state), await readFile(join(staged, state)));
-      }
-      const index = await readIndex(root);
+      await putState(join(root, folder), state);
       index.names[folder] = named;
       index.order = [...entries.map(t => t.folder), folder];
       await writeAtomic(join(root, folder, FILM_FILE), text);
@@ -295,7 +324,7 @@ export async function publishTimeline(root, name, staged, text) {
 }
 
 /** What the timeline in `folder` ('' the main one) is called, now `name`. @param {string} root @param {string} folder @param {unknown} name */
-export async function renameTimeline(root, folder, name) {
+async function rename(root, folder, name) {
   const named = timelineName(name);
   const index = await readIndex(root);
   if (folder === '') index.main = named;
@@ -308,13 +337,12 @@ export async function renameTimeline(root, folder, name) {
  * deleted. Returns the id Studio knew it by ('' none), for Studio to forget it.
  * @param {string} root @param {string} folder
  */
-export async function deleteTimeline(root, folder) {
+async function remove(root, folder) {
   const f = await knownFolder(root, folder);
-  const id = (await readFile(join(root, f, '.openfilm', 'id'), 'utf8').catch(() => '')).trim();
+  const id = (await readStore(join(root, f, '.openfilm', 'id')) ?? '').trim();
   /* names that cannot be read: said before anything is deleted */
-  await readIndex(root);
-  await rm(join(root, f), { recursive: true, force: true });
   const index = await readIndex(root);
+  await rm(join(root, f), { recursive: true, force: true });
   delete index.names[f];
   index.order = index.order.filter((x) => x !== f);
   await writeIndex(root, index);
@@ -322,7 +350,7 @@ export async function deleteTimeline(root, folder) {
 }
 
 /** The timelines' tabs in `order` (their folders, '' the main one, which may be moved too). @param {string} root @param {unknown} order */
-export async function orderTimelines(root, order) {
+async function reorder(root, order) {
   const folders = await timelineFolders(root);
   const index = await readIndex(root);
   index.order = [...new Set((Array.isArray(order) ? order : []).filter((f) => typeof f === 'string' && (f === '' || folders.includes(f))))];
@@ -336,10 +364,13 @@ export async function orderTimelines(root, order) {
  * the main one is called when it was never named (the editor's "Timeline 01"), for it keeps its name in its new folder.
  * @param {string} root @param {string} folder @param {string} [mainName]
  */
-export async function makeMainTimeline(root, folder, mainName = '') {
+async function makeMain(root, folder, mainName = '') {
   const f = await knownFolder(root, folder);
   /* where each tab is now: each film keeps its place (and its name) as it moves to the other's folder */
-  const places = (await entriesOf(root, await readIndex(root))).map((t) => t.folder);
+  const index = await readIndex(root);
+  const places = (await entriesOf(root, index)).map((t) => t.folder);
+  /* each film's name as its tab says it (one never named: its folder's, the main one's as the editor calls it) */
+  const was = { main: index.main ?? (mainName ? timelineName(mainName) : undefined), other: index.names[f] ?? f.slice(TIMELINES.length + 1) };
   const [mainBuf, otherBuf] = await Promise.all([readFile(join(root, FILM_FILE)), readFile(join(root, f, FILM_FILE))]);
   const mainRead = readFilmUtf8(mainBuf), otherRead = readFilmUtf8(otherBuf);
   /* both films and every reference rewrite must still read (strict UTF-8) before anything on disk is touched */
@@ -350,8 +381,8 @@ export async function makeMainTimeline(root, folder, mainName = '') {
   let mainFinal = movedFilmText(other, f, '');
   let otherFinal = movedFilmText(main, '', f);
   const extraWrites = [];
-  for (const folder of ['', ...await timelineFolders(root)]) {
-    const base = folder === '' ? mainFinal : folder === f ? otherFinal : await readFile(join(root, filmOf(folder)), 'utf8').catch(() => null);
+  for (const folder of places) {
+    const base = folder === '' ? mainFinal : folder === f ? otherFinal : await readStore(join(root, filmOf(folder)));
     if (base === null) continue;
     const swapped = swappedFilms(base, folder, FILM_FILE, filmOf(f));
     if (readFilmFile(base).doc && !readFilmFile(swapped).doc) throw new TimelineError(`making the main one would break ${filmOf(folder)}`, 422);
@@ -360,25 +391,13 @@ export async function makeMainTimeline(root, folder, mainName = '') {
     else if (swapped !== base) extraWrites.push({ path: join(root, filmOf(folder)), text: swapped });
   }
   /* their state (small files) read whole first, then each written where the other's was; one that cannot be read throws */
-  const stateOf = async (/** @type {string} */ dir) => Promise.all(OWN_STATE.map((file) => readStore(join(root, dir, file))));
-  const [mainState, otherState] = await Promise.all([stateOf(''), stateOf(f)]);
-  const putState = async (/** @type {string} */ dir, /** @type {(string | null)[]} */ state) => {
-    for (const [i, file] of OWN_STATE.entries()) {
-      const at = join(root, dir, file);
-      const data = state[i];
-      if (data !== null) { await mkdir(join(root, dir, '.openfilm'), { recursive: true }); await writeAtomic(at, data); }
-      else await rm(at, { force: true });
-    }
-  };
-  await putState('', otherState);
-  await putState(f, mainState);
+  const [mainState, otherState] = await Promise.all([stateOf(root), stateOf(join(root, f))]);
+  await putState(root, otherState, true);
+  await putState(join(root, f), mainState, true);
   await writeAtomic(join(root, FILM_FILE), mainFinal);
   await writeAtomic(join(root, f, FILM_FILE), otherFinal);
   /* a film that held one of the two as a clip holds what was there: it, where it is now */
   for (const write of extraWrites) await writeAtomic(write.path, write.text);
-  const index = await readIndex(root);
-  /* each film's name as its tab says it (one never named: its folder's, the main one's as the editor calls it) */
-  const was = { main: index.main ?? (mainName ? timelineName(mainName) : undefined), other: index.names[f] ?? f.slice(TIMELINES.length + 1) };
   index.main = was.other;
   if (was.main !== undefined) index.names[f] = was.main; else delete index.names[f];
   /* the tabs where they were, each film's under its name: the main one's folder takes the place of the timeline made

@@ -272,3 +272,65 @@ test('a timeline renamed while another program holds the names keeps the others\
   letGo();
   assert.deepEqual(await names(), ['Vertical', 'Main', 'Promo']);
 });
+
+for (const operation of ['create', 'publish', 'delete', 'swap']) {
+  test(`${operation} uses the index read before changing any timeline files`, async (t) => {
+    const folder = await createTimeline(root, { name: 'Other' });
+    const at = join(root, '.openfilm', 'timelines.json');
+    const read = fs.readFile;
+    let reads = 0;
+    t.mock.method(fs, 'readFile', async (file, ...rest) => {
+      if (String(file) === at && ++reads > 1) throw Object.assign(new Error('held after preflight'), { code: 'EBUSY' });
+      return read(file, ...rest);
+    });
+    syncBuiltinESMExports();
+    try {
+      if (operation === 'create') await createTimeline(root, { name: 'New' });
+      if (operation === 'publish') await publishTimeline(root, 'New', root, FILM);
+      if (operation === 'delete') await deleteTimeline(root, folder);
+      if (operation === 'swap') await makeMainTimeline(root, folder, 'Main');
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.equal(reads, 1);
+    const index = JSON.parse(readFileSync(at, 'utf8'));
+    if (operation === 'delete') {
+      assert.equal(existsSync(join(root, folder)), false);
+      assert.deepEqual(index.names, {});
+    } else if (operation === 'swap') {
+      assert.notEqual(readFileSync(join(root, 'film.html'), 'utf8'), FILM);
+      assert.deepEqual([index.main, index.names[folder], index.order], ['Other', 'Main', [folder, '']]);
+    } else {
+      assert.ok(existsSync(join(root, 'timelines/New/film.html')));
+      assert.deepEqual(index.names, { [folder]: 'Other', 'timelines/New': 'New' });
+    }
+  });
+}
+
+test('concurrent timeline edits preserve both new tabs and the existing tab name', async () => {
+  const folder = await createTimeline(root, { name: 'Old' });
+  const [a, b] = await Promise.all([
+    createTimeline(root, { name: 'Copy' }), createTimeline(root, { name: 'Copy' }), renameTimeline(root, folder, 'Renamed'),
+  ]);
+  assert.notEqual(a, b);
+  const index = JSON.parse(readFileSync(join(root, '.openfilm', 'timelines.json'), 'utf8'));
+  assert.deepEqual(index.names, { [folder]: 'Renamed', [a]: 'Copy', [b]: 'Copy' });
+  assert.deepEqual(index.order, [folder, a, b]);
+});
+
+test('a held source record leaves no half-made copy or partially swapped reference', async (t) => {
+  const a = await createTimeline(root, { name: 'Other' });
+  const b = await createTimeline(root, { name: 'Reference' });
+  const ref = join(root, b, 'film.html');
+  writeFileSync(ref, holding('../../film.html#t=0,4'));
+  let letGo = heldFor(t, join(root, '.openfilm/settings.json'), 1, 'linux');
+  await assert.rejects(createTimeline(root, { name: 'Copy', from: '' }), { code: 'EBUSY' });
+  letGo();
+  assert.equal(existsSync(join(root, 'timelines/Copy')), false);
+  letGo = heldFor(t, ref, 1, 'linux');
+  await assert.rejects(makeMainTimeline(root, a, 'Main'), { code: 'EBUSY' });
+  letGo();
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), FILM);
+  assert.equal(readFileSync(ref, 'utf8'), holding('../../film.html#t=0,4'));
+});
