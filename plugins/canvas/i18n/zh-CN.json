@@ -641,6 +641,8 @@
       "subject": "主体层"
     },
     "menu": {
+      "project": "当前项目",
+      "images": "资产图片",
       "back": "返回",
       "builtIn": "内置",
       "fromAssets": "从素材库选择",

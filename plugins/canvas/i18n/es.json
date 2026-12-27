@@ -641,6 +641,8 @@
       "subject": "Sujeto"
     },
     "menu": {
+      "project": "Este proyecto",
+      "images": "Imágenes",
       "back": "Volver",
       "builtIn": "Incluida",
       "fromAssets": "Elegir de Recursos",

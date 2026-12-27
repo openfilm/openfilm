@@ -61,6 +61,109 @@ async function openBoard(run, { locale = 'zh-CN', beforeStudio, routePlaces, set
   }
 }
 
+test('canvas add menu searches project files and takes only the chosen image from Assets', { timeout: 90_000 }, async () => {
+  await openBoard(async ({ page, root, savedRoot }) => {
+    const takes = [];
+    page.on('request', req => { if (req.url().endsWith('/saved/take')) takes.push(req.postDataJSON().path); });
+    const menu = page.locator('[data-canvas-add-menu]');
+    const search = menu.locator('input');
+    await page.locator('.react-flow__pane').dblclick({ position: { x: 400, y: 240 } });
+    await menu.getByText('从素材库选择', { exact: true }).click();
+    await menu.getByText('v1.png', { exact: true }).waitFor();
+    assert.equal(await menu.getByText('F12.png', { exact: true }).count(), 0);
+    await search.fill('F12');
+    await menu.getByText('资产图片', { exact: true }).click();
+    await menu.getByText('F12.png', { exact: true }).waitFor();
+    assert.deepEqual(takes, []);
+    assert.deepEqual((await readdir(join(root, 'assets'))).sort(), ['pic.png', 'v1.png', 'v2.png']);
+    assert.equal(await search.inputValue(), 'F12');
+    await search.fill('');
+    const rows = menu.locator('button.of-menu-item');
+    assert.equal(await rows.count(), 40);
+    const visible = await rows.locator('span.truncate:not(.of-menu-hint)').allTextContents();
+    assert.equal(visible.length, 40);
+    const outside = Array.from({ length: 41 }, (_, i) => `extra-${i}.png`).find(name => !visible.includes(name));
+    assert.ok(outside);
+    await search.fill(`图片/${outside}`);
+    await menu.getByText(outside, { exact: true }).waitFor();
+    await menu.getByText('当前项目', { exact: true }).click();
+    assert.equal(await menu.getByText(outside, { exact: true }).count(), 0);
+    await search.fill('F12');
+    await menu.getByText('资产图片', { exact: true }).click();
+    await menu.getByText('F12.png', { exact: true }).waitFor();
+    await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    assert.equal(await menu.isVisible(), true);
+    assert.deepEqual(takes, []);
+    const first = page.waitForResponse(res => res.request().method() === 'PUT' && res.url().endsWith('/boards/main') && res.ok());
+    await search.press('Enter');
+    await first;
+    assert.deepEqual(takes, ['saved/图片/F12.png']);
+    await page.waitForFunction(() => document.querySelector('.react-flow__node img')?.naturalWidth > 0);
+    const { nodes } = JSON.parse(await readFile(join(root, '.openfilm', 'canvas.json'), 'utf8'));
+    assert.equal(nodes.length, 1);
+    const [added] = nodes;
+    assert.equal(added.path, 'assets/F12.png');
+    // At the empty board's initial 100% zoom the 622 × 350 card is centred on the double click.
+    assert.deepEqual([added.x, added.y], [400 - 311, 240 - 175]);
+    assert.deepEqual(await readFile(join(root, added.path)), PNG);
+    assert.deepEqual(await readFile(join(savedRoot, '图片', 'F12.png')), PNG);
+    assert.equal((await readdir(join(root, 'assets'))).length, 4);
+  }, { setup: async ({ root, savedRoot }) => {
+    await writeFile(join(root, '.openfilm', 'canvas.json'), JSON.stringify({ nodes: [], edges: [] }));
+    await mkdir(join(savedRoot, '图片'), { recursive: true });
+    await writeFile(join(savedRoot, '图片', 'F12.png'), PNG);
+    for (let i = 0; i < 41; i++) await writeFile(join(savedRoot, '图片', `extra-${i}.png`), PNG_ALT);
+  } });
+});
+
+test('canvas add menu keeps local and same-named library images distinct and never places a failed import', { timeout: 90_000 }, async () => {
+  await openBoard(async ({ page, root, savedRoot }) => {
+    const menu = page.locator('[data-canvas-add-menu]');
+    const takes = [];
+    page.on('request', req => { if (req.url().endsWith('/saved/take')) takes.push(req.postDataJSON().path); });
+    const pick = async (x, y, folder) => {
+      await page.locator('.react-flow__pane').dblclick({ position: { x, y } });
+      await menu.getByText('从素材库选择', { exact: true }).click();
+      await menu.locator('input').fill('PIC.PNG');
+      if (folder) {
+        await menu.getByText('资产图片', { exact: true }).click();
+        await menu.getByText('B', { exact: true }).waitFor();
+        assert.equal(await menu.getByText('pic.png', { exact: true }).count(), 2);
+        await menu.getByText(folder, { exact: true }).click();
+      } else await menu.getByText('pic.png', { exact: true }).click();
+    };
+    const paths = async () => JSON.parse(await readFile(join(root, '.openfilm', 'canvas.json'), 'utf8')).nodes.map(n => n.path);
+    const save = () => page.waitForResponse(res => res.request().method() === 'PUT' && res.url().endsWith('/boards/main') && res.ok());
+    await page.route('**/saved/take', route => route.fulfill({ status: 500, json: { error: 'test import failed' } }), { times: 1 });
+    await pick(360, 220, 'B');
+    await page.getByText(/test import failed/).first().waitFor();
+    assert.equal(await page.locator('.react-flow__node').count(), 0);
+    assert.deepEqual(await paths(), []);
+    await page.route('**/saved/take', route => route.fulfill({ json: { path: 'saved/B/pic.png' } }), { times: 1 });
+    await pick(360, 220, 'B');
+    await page.getByText('导入失败，请重试', { exact: true }).first().waitFor();
+    assert.deepEqual(await paths(), []);
+    assert.equal(await page.locator('.react-flow__node').count(), 0);
+    await Promise.all([save(), pick(360, 220)]);
+    assert.deepEqual(await paths(), ['assets/pic.png']);
+    assert.deepEqual(takes, ['saved/B/pic.png', 'saved/B/pic.png']);
+    await Promise.all([save(), pick(760, 220, 'B')]);
+    assert.deepEqual(await paths(), ['assets/pic.png', 'assets/pic 2.png']);
+    await Promise.all([save(), pick(360, 640, 'B')]);
+    assert.deepEqual(await paths(), ['assets/pic.png', 'assets/pic 2.png', 'assets/pic 2.png']);
+    assert.equal((await readdir(join(root, 'assets'))).length, 4);
+    assert.deepEqual(await readFile(join(root, 'assets', 'pic.png')), PNG);
+    assert.deepEqual(await readFile(join(root, 'assets', 'pic 2.png')), PNG_ALT);
+    assert.deepEqual(await readFile(join(savedRoot, 'B', 'pic.png')), PNG_ALT);
+  }, { setup: async ({ root, savedRoot }) => {
+    await writeFile(join(root, '.openfilm', 'canvas.json'), JSON.stringify({ nodes: [], edges: [] }));
+    for (const folder of ['A', 'B']) {
+      await mkdir(join(savedRoot, folder), { recursive: true });
+      await writeFile(join(savedRoot, folder, 'pic.png'), folder === 'A' ? PNG : PNG_ALT);
+    }
+  } });
+});
+
 async function closeMenu(page) {
   await page.keyboard.press('Escape');
   await page.locator('#ctxmenu-copy').waitFor({ state: 'detached' }).catch(() => {});
