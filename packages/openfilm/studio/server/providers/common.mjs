@@ -46,7 +46,7 @@ export const steadily = { first: 1000, most: 10_000 };
  * already, so a service away for a moment, or one that wants to be asked less often, is asked again for up to
  * `patience` (tests make it short).
  */
-export const takenJob = { patience: 3 * 60_000, throttled: true };
+export const takenJob = { patience: 3 * 60_000, paidJob: true };
 
 /**
  * What sends a run's requests: its door (door.mjs), which puts the key where the request writes `{key}`; without one
@@ -65,9 +65,10 @@ const sender = (ctx) => ctx.door?.fetch ?? ((/** @type {string | URL} */ url, /*
  * (`ctx.door`), which puts the key where it writes `{key}`. `patience`: said again (the same request) while the
  * service cannot be reached or is passing between processes, for up to that long (`ctx.patience`: no longer than this,
  * when someone sits before the page and waits); `keep`: answers handed back as they are, for the caller to read (an
- * asynchronous run's 404 or 409); `throttled`: a plain rate limit is waited out with that patience too.
+ * asynchronous run's 404 or 409); `paidJob` waits out rate limits for a job already taken.
+ * `resultFile` identifies a file request, whose refusal says nothing about the job itself.
  * @param {string} service @param {string} url @param {RequestInit} init @param {RunContext} ctx
- * @param {{ patience?: number, keep?: number[], stopOnCommandFailure?: boolean, retryThrottle?: boolean, throttled?: boolean }} [how]
+ * @param {{ patience?: number, keep?: number[], stopOnCommandFailure?: boolean, retryThrottle?: boolean, paidJob?: boolean, resultFile?: boolean }} [how]
  */
 export async function call(service, url, init, ctx, how = {}) {
   const until = Date.now() + Math.min(how.patience ?? 0, /** @type {{ patience?: number }} */ (ctx).patience ?? Infinity);
@@ -88,7 +89,7 @@ export async function call(service, url, init, ctx, how = {}) {
           continue;
         }
       }
-      const busy = Boolean(how.throttled) && res.status === 429 && !outOfBalance(429, await res.clone().text().catch(() => ''));
+      const busy = Boolean(how.paidJob) && res.status === 429 && !outOfBalance(429, await res.clone().text().catch(() => ''));
       if (!(busy || PASSING.has(res.status)) || Date.now() + wait > until) break;
       if (how.stopOnCommandFailure && /application\/json/i.test(res.headers.get('content-type') ?? '')) {
         const terminal = await res.clone().json().catch(() => null);
@@ -111,6 +112,11 @@ export async function call(service, url, init, ctx, how = {}) {
     await sleep(wait, ctx.signal);
   }
   if (res.ok || how.keep?.includes(res.status)) return res;
+  // Access to a result URL can expire before the job does. Poll the saved job again for a fresh URL.
+  if (how.resultFile && res.status >= 400 && res.status < 500) {
+    await res.body?.cancel().catch(() => {});
+    throw Object.assign(new Error(`${service} could not deliver the result file (${res.status}).`), { status: res.status, mediaUncertain: true });
+  }
   /* its status, and whether the service itself said it (a JSON answer, not a gateway's page): a run it refused is over */
   const error = Object.assign(await failure(service, res, ctx), { status: res.status, answered: /json/i.test(res.headers.get('content-type') ?? '') });
   if (init.method === 'POST' && res.status >= 500 && !new Headers(init.headers).has('idempotency-key')) Object.assign(error, { mediaUncertain: true });
@@ -309,7 +315,7 @@ export const dataUri = async (/** @type {string} */ path, /** @type {RunContext}
 /** Download what a service made (a file address it answered with); with patience (`how`, as `call`), one cut off on its way is fetched again. */
 export async function download(/** @type {string} */ service, /** @type {string} */ url, /** @type {RunContext} */ ctx, /** @type {RequestInit} */ init = {}, /** @type {Parameters<typeof call>[4]} */ how = {}) {
   for (let tries = how.patience ? 3 : 1, wait = steadily.first; ; wait *= 2) {
-    const res = await call(service, url, init, ctx, how);
+    const res = await call(service, url, init, ctx, how.paidJob ? { ...how, resultFile: true } : how);
     try {
       return { bytes: new Uint8Array(await res.arrayBuffer()), type: res.headers.get('content-type') };
     } catch (e) {

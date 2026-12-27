@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { filmCaptions, translateFilmSubtitles } from '../../../plugins/film/server/captions.mjs';
 import { readTranscript } from '../../../packages/openfilm/studio/server/transcripts.mjs';
 import { VERBS, WEB_VERBS, WHERE_TO_CONNECT, catalog, flagHelp, pendingRuns, recoverRuns, runGet, services, subtitleTranslator } from '../../../packages/openfilm/studio/server/get.mjs';
-import { wav } from '../../../packages/openfilm/studio/server/providers/common.mjs';
+import { download, takenJob, wav } from '../../../packages/openfilm/studio/server/providers/common.mjs';
 import { changeSettings, readSettings, kindOf, providersFile } from '../../../packages/openfilm/studio/server/keys.mjs';
 import { listProviders } from '../../../packages/openfilm/studio/server/providers/index.mjs';
 import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
@@ -1008,7 +1008,7 @@ test('a job taken and paid for is kept while only its answer, its file or the sa
     const error = await runGet(root, 'image', args).then(() => null, (e) => e);
     assert.ok(error, name);
     assert.equal((await pendingRuns(root)).length, 1, `${name}: kept`);
-    assert.match(error.message, /same command again within 24 hours, with the same service and key/, `${name}: how to have it without paying again`);
+    assert.match(error.message, /same command again before .*24 hours from the original request.*same service and key/, `${name}: how to have it without paying again`);
     assert.doesNotMatch(error.message, /or use another key|or switch to another service/, `${name}: another key or service pays again`);
     trouble = null; rmSync(target, { recursive: true, force: true });
     await runGet(root, 'image', args);
@@ -1043,7 +1043,34 @@ test('a job taken and paid for is kept while only its answer, its file or the sa
   assert.doesNotMatch(lost.message, /without paying again/);
 });
 
-test('the same picture asked for more than a day later is a new run, itself kept; one kept under another key is not said to be unpaid', async (t) => {
+test('an expired result address does not retire a paid job or blame the service key', async t => {
+  const root = project();
+  const fal = listProviders().find(p => p.id === 'fal');
+  const args = { out: 'delivered', prompt: 'collect the original job' };
+  let submitted = 0;
+  const downloads = [];
+  t.mock.method(fal, 'run', async (_verb, _args, ctx) => {
+    if (!ctx.resume) await ctx.checkpoint({ request_id: ++submitted });
+    else assert.equal(ctx.resume.request_id, 1);
+    const path = 'assets/image/delivered.png';
+    const door = { ...ctx.door, fetch: async url => {
+      downloads.push(url);
+      return downloads.length === 1 ? new Response('Expired', { status: 403 }) : new Response('image data');
+    } };
+    const address = 'https://storage.example.invalid/' + (ctx.resume ? 'renewed' : 'expired');
+    const { bytes } = await download('fal.ai', address, { ...ctx, door }, {}, takenJob);
+    return { files: [{ path, bytes }], index: [], receipt: { images: [{ src: path }] } };
+  });
+  await assert.rejects(runGet(root, 'image', args), /result file .*403.*before/);
+  assert.equal((await pendingRuns(root)).length, 1);
+  assert.deepEqual((await recoverRuns(root)).recovered, ['delivered']);
+  assert.equal(submitted, 1);
+  assert.deepEqual(downloads.map(url => new URL(url).pathname), ['/expired', '/renewed']);
+  assert.equal(readFileSync(join(root, 'assets/image/delivered.png'), 'utf8'), 'image data');
+  assert.deepEqual(await pendingRuns(root), []);
+});
+
+test('an expired paid picture requires an explicit new take; one kept under another key is not said to be unpaid', async (t) => {
   const root = project();
   const fal = listProviders().find((p) => p.id === 'fal');
   let submitted = 0, away = true;
@@ -1056,14 +1083,21 @@ test('the same picture asked for more than a day later is a new run, itself kept
     return { files: [{ path: 'assets/image/later.png', bytes: Buffer.from('png') }], index: [], receipt: { images: [{ src: 'assets/image/later.png' }] } };
   });
   const args = { out: 'later', prompt: 'a day later' };
-  await assert.rejects(runGet(root, 'image', args), /within 24 hours/);
+  await assert.rejects(runGet(root, 'image', args), /24 hours from the original request/);
   const runs = join(root, '.openfilm', 'media-runs');
   const file = join(runs, readdirSync(runs).find((name) => name.endsWith('.request.json')));
   const row = JSON.parse(readFileSync(file, 'utf8'));
-  writeFileSync(file, JSON.stringify({ ...row, created: row.created - 25 * 60 * 60_000 }));
+  const hour = 60 * 60_000;
+  writeFileSync(file, JSON.stringify({ ...row, created: row.created - 23 * hour }));
+  await assert.rejects(runGet(root, 'image', args), e => e.message.includes(new Date(row.created + hour).toISOString()));
+  assert.equal(submitted, 1, 'collecting close to expiry does not reset the deadline');
+  writeFileSync(file, JSON.stringify({ ...row, created: row.created - 25 * hour }));
   assert.deepEqual(await pendingRuns(root), []);
-  await assert.rejects(runGet(root, 'image', args), /within 24 hours/);
-  assert.equal(submitted, 2, 'the old one has gone: a new one is made');
+  await assert.rejects(runGet(root, 'image', args), /expired.*--fresh/);
+  assert.equal(submitted, 1, 'an expired record cannot silently charge again');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).key, row.key);
+  await assert.rejects(runGet(root, 'image', { ...args, fresh: true }), /24 hours from the original request/);
+  assert.equal(submitted, 2, 'only an explicit fresh take submits another job');
   assert.equal((await pendingRuns(root)).length, 1, 'the new one is kept');
   const before = (await readSettings()).keys.fal;
   try {

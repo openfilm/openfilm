@@ -420,7 +420,7 @@ async function omniUpload(clip, ctx, base, send) {
 async function omniFile(uri, ctx, base, send) {
   const at = ownAddress(NAME, uri, base);
   const id = /\/files\/([^/:?]+)/.exec(new URL(at).pathname)?.[1];
-  if (id) await fileReady(`files/${id}`, 'finish the clip', ctx, base, send);
+  if (id) await fileReady(`files/${id}`, 'finish the clip', ctx, base, send, true);
   return (await download(NAME, at, ctx, { headers: { 'x-goog-api-key': '{key}' } }, takenJob)).bytes;
 }
 
@@ -429,10 +429,10 @@ async function omniFile(uri, ctx, base, send) {
  * @param {string} name @param {string} what what failed, said when it does @param {RunContext} ctx @param {string} base
  * @param {Send} send
  */
-async function fileReady(name, what, ctx, base, send) {
+async function fileReady(name, what, ctx, base, send, resultFile = false) {
   if (!/^files\/[a-z0-9-]+$/i.test(name)) return;
   for (;;) {
-    const file = /** @type {any} */ (await (await send(`${base}/v1beta/${name}`, {}, ctx.signal, takenJob)).json());
+    const file = /** @type {any} */ (await (await send(`${base}/v1beta/${name}`, {}, ctx.signal, { ...takenJob, resultFile })).json());
     if (file?.state === 'FAILED') throw Object.assign(new Error(`Gemini Omni could not ${what}${text(file.error?.message) ? `: ${text(file.error.message)}` : ''}.`), { rejected: true });
     if (!file?.state || file.state === 'ACTIVE') return;
     await sleep(polling.ms, ctx.signal);

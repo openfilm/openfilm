@@ -361,7 +361,7 @@ async function video(args, ctx) {
   if (ctx.handOff && signed) file = { path, url: signed, type: 'video/mp4' };
   else {
     const address = ownAddress(NAME, text(state.unsigned_urls?.[0]) || `${root}/api/v1/videos/${encodeURIComponent(job.id)}/content?index=0`, root);
-    if (ctx.handOff && ctx.keep) file = await ctx.keep(path, await call(NAME, address, { headers: AUTH }, ctx, takenJob));
+    if (ctx.handOff && ctx.keep) file = await ctx.keep(path, await call(NAME, address, { headers: AUTH }, ctx, { ...takenJob, resultFile: true }));
     else { bytes = (await download(NAME, address, ctx, { headers: AUTH }, takenJob)).bytes; file = { path, bytes }; }
   }
   /* its length and size as made, when the file says (a continued clip may come back longer than asked) */

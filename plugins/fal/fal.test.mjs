@@ -295,6 +295,13 @@ test('a job taken is told as it is taken, and given back after a restart it is w
   seen.length = 0;
 });
 
+test('a denied download is distinct from a rejected job', async () => {
+  const usual = queue('bytedance/seedance-2.0/text-to-video', { video: { url: `${base}/files/out.mp4` } }, 1);
+  reply = call => call.url.pathname === '/files/out.mp4' ? [403, { detail: 'expired' }] : usual(call);
+  await assert.rejects(fal.run('video', { out: 'shot', prompt: 'a red car' }, { ...ctx(), checkpoint: async () => {} }),
+    e => e.status === 403 && e.mediaUncertain && !e.rejected);
+});
+
 test('a job taken is asked after again when the service is away or asked too often, and its file fetched again when it is cut off', async () => {
   seen.length = 0;
   const usual = queue('bytedance/seedance-2.0/text-to-video', { video: { url: `${base}/files/out.mp4` } }, 3);
