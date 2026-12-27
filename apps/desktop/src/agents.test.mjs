@@ -393,8 +393,12 @@ test("an agent whose shell may find another openfilm first has OpenFilm's guidan
 
 test("Codex keeps the session's PATH for each command, the app's openfilm first, after the person's own instructions", () => {
   const config = codexSessionConfig('Told.', { theirs: 'Be brief.', path: '/app/bin:/usr/bin', platform: 'darwin' });
-  assert.deepEqual(config, { developer_instructions: 'Be brief.\n\nTold.', 'shell_environment_policy.set.PATH': '/app/bin:/usr/bin' });
-  assert.deepEqual(codexSessionConfig('Told.', { path: 'C:\\app\\bin;C:\\Windows', platform: 'win32' }), { developer_instructions: 'Told.' });
+  assert.ok(config.developer_instructions.startsWith('Be brief.\n\nTold.\n\n'));
+  assert.equal(config['shell_environment_policy.set.PATH'], '/app/bin:/usr/bin');
+  assert.match(config.developer_instructions, /video-tool:video-understanding.*get_metadata.*video_view/);
+  assert.match(config.developer_instructions, /get permission.*frames and audio.*film look/);
+  assert.deepEqual(codexSessionConfig('Told.', { platform: 'win32', path: '', video: false }), { developer_instructions: 'Told.' });
+  assert.deepEqual(codexSessionConfig('Told.', { path: 'C:\\app\\bin;C:\\Windows', platform: 'win32' }), { developer_instructions: config.developer_instructions.slice('Be brief.\n\n'.length) });
 });
 
 test('the chat says it shows notices, so an agent sends its warnings as notices and not as words in its reply', async () => {

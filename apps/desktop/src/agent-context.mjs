@@ -278,7 +278,7 @@ const ENGLISH = new Set('the and of to with for this that is are it its you your
  * English's commonest.
  * @param {ReadonlyArray<{ type?: string, text?: string }>} blocks
  */
-export function replyLanguageNote(blocks) {
+export function replyLanguage(blocks) {
   const said = blocks.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')
     .replace(/```[\s\S]*?```|`[^`\n]*`|\u300c[^\u300d]*\u300d|\u300e[^\u300f]*\u300f|\u201c[^\u201d]*\u201d|\u00ab[^\u00bb]*\u00bb|"[^"\n]*"/g, ' ')
     .replace(/[A-Za-z0-9_-]*(?:\d|[_./:\\@#](?=[A-Za-z0-9]))[A-Za-z0-9_./:\\@#-]*/g, ' ');
@@ -295,6 +295,12 @@ export function replyLanguageNote(blocks) {
     const spanish = words.filter((w) => SPANISH.has(w)).length;
     if (spanish >= 2 && spanish > words.filter((w) => ENGLISH.has(w)).length) language = 'es';
   }
+  return language;
+}
+
+/** @param {ReadonlyArray<{ type?: string, text?: string }>} blocks */
+export function replyLanguageNote(blocks) {
+  const language = replyLanguage(blocks);
   return language ? `<${REPLY_LANGUAGE_TAG}>${REPLY_LANGUAGE[language]}</${REPLY_LANGUAGE_TAG}>` : '';
 }
 

@@ -33,6 +33,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isVideoCallName, videoCallName, videoCounts } from './codex-video-log.mjs';
 import { LOGGED_AGENTS, agentLogCalls } from './agent-logs.mjs';
 
 /** The agents whose records (or logs) are read. */
@@ -279,7 +280,16 @@ const CODEX_CONTEXT = [
 ];
 
 /** An output of a request (what the model said or asked for), as a part of its answer; null for anything else. */
-function codexOutput(item) {
+function codexOutput(item, tools) {
+  if (item?.type === 'function_call' || item?.type === 'custom_tool_call') {
+    const name = videoCallName(item);
+    if (name) {
+      // Match the result even without a usage record or in a replacement history.
+      const id = String(item.call_id ?? item.id ?? '');
+      tools.set(id, name);
+      return [{ type: 'toolCall', id, name, arguments: {} }];
+    }
+  }
   switch (item?.type) {
     case 'message': return item.role === 'assistant' ? codexParts(item.content) : null;
     case 'reasoning': {
@@ -313,10 +323,16 @@ function codexInput(item, tools) {
   }
   if (/_call_output$/.test(String(item?.type))) {
     const out = item.output;
+    const toolName = tools.get(item.call_id) ?? 'tool';
+    if (isVideoCallName(toolName)) {
+      const counts = videoCounts(Array.isArray(out) ? out : out?.content);
+      return { role: 'toolResult', toolCallId: String(item.call_id ?? ''), toolName,
+        content: [{ type: 'other', value: counts }], isError: out?.success === false || out?.isError === true };
+    }
     const content = typeof out === 'string' ? [{ type: 'text', text: out }]
       : Array.isArray(out) ? codexParts(out)
         : typeof out?.content === 'string' ? [{ type: 'text', text: out.content }] : [{ type: 'text', text: str(out) }];
-    return { role: 'toolResult', toolCallId: String(item.call_id ?? ''), toolName: tools.get(item.call_id) ?? 'tool', content, isError: out?.success === false };
+    return { role: 'toolResult', toolCallId: String(item.call_id ?? ''), toolName, content, isError: out?.success === false };
   }
   return null;
 }
@@ -359,10 +375,13 @@ export function codexCallsOf(entries, { from = 0, to = Infinity } = {}) {
     } else if (e?.type === 'compacted') {
       close(at, null);
       history.length = 0;
-      const kept = Array.isArray(p.replacement_history) ? p.replacement_history.map((i) => codexInput(i, tools) ?? (codexOutput(i) ? { role: 'assistant', content: codexOutput(i) } : null)).filter(Boolean) : [];
+      const kept = Array.isArray(p.replacement_history) ? p.replacement_history.map((i) => {
+        const content = codexOutput(i, tools);
+        return content ? { role: 'assistant', content } : codexInput(i, tools);
+      }).filter(Boolean) : [];
       history.push(...(kept.length ? kept : [{ role: 'context', as: 'user', label: 'compaction summary', content: [{ type: 'text', text: str(p.message) }] }]));
     } else if (e?.type === 'response_item') {
-      const said = codexOutput(p);
+      const said = codexOutput(p, tools);
       if (said) { sentAt ??= at; out.push(...said); continue; }
       const input = codexInput(p, tools);
       if (!input) continue;

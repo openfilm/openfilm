@@ -10,9 +10,10 @@
  * offering more than one; `auto` sends none), and its whole system prompt (agents.mjs ownAgentPrompt), in place of Pi's:
  * the request's system prompt is that text and nothing else, the same for every person, project and conversation and
  * all through one, so a model's cache of it holds. Pi adds no skills to it, and no SYSTEM.md is read. Its tools are
- * five, and the same all through: Pi's read, bash (PowerShell on Windows: pi-config.mjs agentTools), edit and write,
+ * Pi's read, bash (PowerShell on Windows: pi-config.mjs agentTools), edit and write,
  * and `ask`, questions for the person, with options, shown in the chat as Claude Code's and Codex's are (an ACP form);
- * a plugin's actions and the browser are `openfilm` commands it runs with bash, never tools.
+ * on compatible Astra connections, inspect_video runs a separate, bounded Responses task.
+ * A plugin's actions and the browser are `openfilm` commands it runs with bash, never tools.
  *
  * What a conversation is told of OpenFilm besides comes with its messages, as for every agent in the chat: the
  * project's folder, its own AGENTS.md (or CLAUDE.md), the skills given and the connectors signed in, and later what
@@ -47,7 +48,8 @@ import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici';
 import { agentSessionsDir, openLog } from './chat-store.mjs';
 import { WRITE_DESCRIPTION, staleWrites } from './stale-writes.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isBalanceError, isModelConnectionError, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { videoTool, videoTurn } from './video-read-tool.mjs';
+import { canReadVideo, IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isBalanceError, isModelConnectionError, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /* stdout is the protocol's: anything else Pi or a library prints goes to stderr */
 console.log = console.info = console.warn = console.debug = (...args) => process.stderr.write(`${args.map(String).join(' ')}\n`);
@@ -81,6 +83,7 @@ const config = JSON.parse(process.env.OPENFILM_PI ?? '{}');
 const VERSION = '1.1.0';
 /** @type {import('./pi-config.mjs').OwnModel[]} */
 const models = Array.isArray(config.models) ? config.models : [];
+const videoModel = models.find(canReadVideo);
 const byId = new Map(models.map((m) => [m.id, m]));
 const startModel = byId.has(config.model) ? config.model : models[0]?.id;
 
@@ -103,6 +106,7 @@ for (const m of models) {
   const key = typeof keys[m.keyEnv] === 'string' && keys[m.keyEnv] ? keys[m.keyEnv] : process.env[m.keyEnv];
   delete process.env[m.keyEnv];
   if (!key) continue;
+  keys[m.keyEnv] = key;
   await modelRuntime.setRuntimeApiKey(providerOf(m.id), key);
   if (m.levels.some((l) => l !== 'auto')) await modelRuntime.setRuntimeApiKey(THINKING(providerOf(m.id)), key);
 }
@@ -134,6 +138,7 @@ const optionsOf = (/** @type {{ model: string, effort: string }} */ entry) =>
 async function use(/** @type {any} */ entry, /** @type {string} */ model, /** @type {string} */ effort) {
   await entry.session.setModel(piModel(model, effort));
   if (effort !== 'auto') entry.session.setThinkingLevel(effort);
+  if (videoModel) entry.session.setActiveToolsByName(agentTools(process.platform, byId.get(model)));
   entry.model = model;
   entry.effort = effort;
 }
@@ -281,6 +286,19 @@ async function open(client, cwd, resumeId) {
       { name: 'openfilm-system-prompt', hidden: true, factory: (pi) => {
         pi.on('before_agent_start', () => ({ systemPrompt: config.systemPrompt }));
       } },
+      ...(videoModel ? [{ name: 'openfilm-video', hidden: true, factory: (pi) => pi.registerTool(videoTool({
+        cwd,
+        current: () => {
+          const entry = sessions.get(sessionId);
+          const model = byId.get(entry?.model);
+          return { model, key: model && keys[model.keyEnv], turn: entry?.videoTurn };
+        },
+        confirm: async (params) => {
+          awaitingAnswer = true;
+          try { return await client.createElicitation({ sessionId, ...params }); }
+          finally { awaitingAnswer = false; }
+        },
+      })) }] : []),
       { name: 'openfilm-ask', hidden: true, factory: (pi) => pi.registerTool(askTool(client, () => sessionId, (waiting) => { awaitingAnswer = waiting; })) },
     ],
   });
@@ -289,7 +307,9 @@ async function open(client, cwd, resumeId) {
   const { session } = await createAgentSession({
     cwd, agentDir: config.agentDir, modelRuntime, model: piModel(startModel, startEffort),
     ...(startEffort !== 'auto' ? { thinkingLevel: startEffort } : {}),
-    resourceLoader, sessionManager, settingsManager, tools: agentTools(),
+    resourceLoader, sessionManager, settingsManager,
+    // Pi also uses this list as the allowlist for later model switches.
+    tools: agentTools(process.platform, videoModel),
   });
   // Use Pi's retry loop so a retry starts after the last completed tool result.
   const retryable = session._isRetryableError.bind(session);
@@ -313,6 +333,7 @@ async function open(client, cwd, resumeId) {
     effort: now.thinking && levels.includes(session.thinkingLevel) ? session.thinkingLevel : !now.thinking && levels.includes('auto') ? 'auto' : byId.get(onModel)?.effort ?? 'auto' };
   /* a conversation taken up again on a model no longer set up: on the one a session starts on */
   if (!now.id) await use(entry, onModel, entry.effort);
+  else if (videoModel) session.setActiveToolsByName(agentTools(process.platform, byId.get(onModel)));
   sessionId = session.sessionId;
   entry.startProgress = () => {
     lastVisible = Date.now();
@@ -530,6 +551,7 @@ const connection = new acp.AgentSideConnection((client) => ({
     entry.overflow = null;
     entry.modelConnection = null;
     entry.retries = 0;
+    if (videoModel) entry.videoTurn = videoTurn(params.prompt);
     const progress = entry.startProgress();
     try {
       await observeModelTransport(session.model.baseUrl, entry.transport, async () => {
@@ -544,6 +566,7 @@ const connection = new acp.AgentSideConnection((client) => ({
       return { stopReason: stopReason(entry.overflow && last?.stopReason !== 'aborted' ? { stopReason: 'error', errorMessage: entry.overflow } : last, entry.overflow ? null : entry.modelConnection) };
     } finally {
       clearInterval(progress);
+      entry.videoTurn = null;
       entry.log?.end();
       entry.log = null;
     }

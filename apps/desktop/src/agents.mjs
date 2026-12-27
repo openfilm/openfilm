@@ -255,6 +255,16 @@ export function codexDeveloperInstructions(toml) {
   return text.trim() || null;
 }
 
+// The official video tools run inside Codex. ACP only carries the prompt and tool activity.
+// Look them up at the point of use. The adapter can publish its skill list before apps finish loading.
+const CODEX_VIDEO = [
+  'For questions or edit decisions about what happens or is heard in a selected video, prefer Codex’s official Video Understanding skill (video-tool:video-understanding) when available.',
+  'Discover the official video_understanding.get_metadata and video_understanding.video_view tools in Codex, even if the skill has not appeared yet.',
+  'A local file can be uploaded in full even for metadata. Before sending it, tell the person and get permission for that file unless already granted. Respect local-only requests. Never send unrelated files.',
+  'Reuse the video reference. Inspect time ranges with video_view, using both frames and audio when relevant and the model accepts audio. Report timing and only claim sounds you received.',
+  'If unavailable, declined or unsuccessful, use the usual OpenFilm film look, waveform and transcript workflow. Keep frame-accurate checks, renders and mechanical trims local.',
+].join(' ');
+
 /**
  * What Codex's adapter starts Codex with on top of its config.toml (CODEX_CONFIG): the app's instructions after the
  * person's own (`theirs`), and the PATH the session has (`path`), kept for each command. Codex runs a command after
@@ -262,9 +272,9 @@ export function codexDeveloperInstructions(toml) {
  * app's; the PATH its config sets is kept. A dotted key leaves the rest of their shell_environment_policy as it is.
  * Not on Windows, which has no such snapshot.
  */
-export function codexSessionConfig(instructions, { theirs = null, path, platform = process.platform }) {
+export function codexSessionConfig(instructions, { theirs = null, path, platform = process.platform, video = true }) {
   return {
-    developer_instructions: theirs ? `${theirs}\n\n${instructions}` : instructions,
+    developer_instructions: [theirs, instructions, video && CODEX_VIDEO].filter(Boolean).join('\n\n'),
     ...(platform === 'win32' ? {} : { 'shell_environment_policy.set.PATH': path }),
   };
 }
@@ -1664,7 +1674,7 @@ export class AgentSession {
     if (this.spec.adapter === AGENTS.codex.adapter) {
       this.ownLogs = shell.CODEX_HOME || join(homedir(), '.codex');
       const theirs = codexDeveloperInstructions(codexConfigText(shell));
-      env.CODEX_CONFIG = JSON.stringify(mergeConfig(codexSessionConfig(guidance, { theirs, path }), skills?.codexConfig ?? {}));
+      env.CODEX_CONFIG = JSON.stringify(mergeConfig(codexSessionConfig(guidance, { theirs, path, video: !this.opts.answerOnly && !this.opts.forget }), skills?.codexConfig ?? {}));
     }
     /* the others have no place for it: the message that tells the whole context carries it (prompt) */
     this.guidance = harness || this.spec.systemPrompt ? null : guidance;

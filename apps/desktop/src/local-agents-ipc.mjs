@@ -54,6 +54,7 @@ import { Worker } from 'node:worker_threads';
 import { recordProblem, problemsFile } from 'openfilm/problems';
 import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
+import { videoUpdate } from './codex-video-log.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
 import { logFile, loggedBlocks, openLog } from './chat-store.mjs';
@@ -344,6 +345,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
     /** @type {Map<string, { kind?: string, said: Set<string> }>} each tool call's, by its id (toolTouches) */
     const toolCalls = new Map();
+    const videoCalls = new Map();
     try {
       entry.session = new AgentSession({
         agent,
@@ -364,6 +366,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
         skills: skillsFor(agent, event.sender, typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key),
         harness: await harnessFor(agent),
         onUpdate: (update) => {
+          // Before the live event, replay buffer and turn log all keep their own copy.
+          if (agent === 'codex') update = videoUpdate(update, videoCalls);
           if (entry.info && update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
             entry.info.configOptions = update.configOptions;
           }
@@ -444,6 +448,9 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     /* an agent that takes no pictures is given none: the text names each one's file, which it can open itself */
     const images = entry.info?.promptCapabilities?.image ? imageBlocks(opts?.images) : [];
     entry.between = [];
+    // A fast retry can start and finish in the same millisecond as the refusal.
+    const attempt = Symbol();
+    entry.lastPrompt = attempt;
     if (turn) {
       entry.turn = turn;
       file.write(recovering ? 'resume' : 'prompt', { agent: entry.agent, cwd: entry.cwd, session: entry.info ?? null, opened: entry.session.opened ?? null, meta, text, images: images.length });
@@ -521,7 +528,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     if (refused && !entry.stale) {
       const at = entry.lastUsed;
       setTimeout(() => {
-        if (sessions.get(key) === entry && entry.lastUsed === at && !(entry.running > 0) && entry.pending.size === 0 && !entry.adopted) close(key);
+        if (sessions.get(key) === entry && entry.lastPrompt === attempt && entry.lastUsed === at && !(entry.running > 0) && entry.pending.size === 0 && !entry.adopted) close(key);
       }, STALE_CLOSE_MS);
     }
     return result;

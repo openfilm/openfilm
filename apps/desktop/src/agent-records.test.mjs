@@ -99,6 +99,39 @@ test("Codex's rollout: base instructions, what Codex put in, each request closed
   assert.equal(second.ms, 3000);
 });
 
+test('Codex video reads keep counts across exec, direct calls and compaction without copying the media (#888)', () => {
+  const parts = [
+    { type: 'input_text', text: 'private-cursor' },
+    { type: 'input_image', image_url: 'data:image/jpeg;base64,private-frame' },
+    { type: 'input_audio', audio_url: 'data:audio/wav;base64,private-audio' },
+  ];
+  const pairs = [
+    { type: 'custom_tool_call', call_id: 'a', name: 'exec', input: 'await tools.mcp__codex_apps__video_understanding_get_metadata({path:"private-path"})' },
+    { type: 'custom_tool_call_output', call_id: 'a', output: 'private-ref' },
+    { type: 'custom_tool_call', call_id: 'b', name: 'exec', input: 'const r = await tools.mcp__codex_apps__video_understanding_video_view({source_ref:"private-ref"})' },
+    { type: 'custom_tool_call_output', call_id: 'b', output: parts },
+    { type: 'function_call', call_id: 'c', name: 'mcp__codex_apps__video_understanding_video_view', arguments: '{"cursor":"private-cursor"}' },
+    { type: 'function_call_output', call_id: 'c', output: parts },
+    { type: 'function_call', call_id: 'd', name: 'mcp__another_server__video_understanding_video_view', arguments: '{}' },
+    { type: 'function_call_output', call_id: 'd', output: 'ordinary result' },
+  ];
+  for (const entries of [
+    pairs.map(payload => ({ type: 'response_item', payload })),
+    [{ type: 'compacted', payload: { replacement_history: pairs } }],
+  ]) {
+    const calls = codexCallsOf([...entries, { type: 'response_item', payload: { type: 'message', role: 'assistant', content: 'Done.' } }]);
+    assert.doesNotMatch(JSON.stringify(calls), /private-/);
+    assert.doesNotMatch(JSON.stringify(compactCalls(calls)), /private-/);
+    const results = calls.at(-1).messages.filter(m => m.role === 'toolResult');
+    assert.equal(results[0].toolName, 'mcp.codex_apps.video_understanding.get_metadata');
+    for (const result of results.slice(1, 3)) {
+      assert.deepEqual(result.content[0].value, { frames: 1, audioClips: 1 });
+    }
+    assert.equal(results[3].content[0].text, 'ordinary result');
+  }
+  assert.match(parts[2].audio_url, /private-audio/);
+});
+
 test("Codex's rollout: an older one closes requests by token_count; a compaction starts the history again", () => {
   const rows = [
     { timestamp: at(1), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'one' }] } },

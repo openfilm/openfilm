@@ -193,12 +193,28 @@ export function effortOption(/** @type {string[]} */ levels, /** @type {string} 
     options: levels.map((l) => ({ value: l, name: EFFORT_NAMES[l] ?? l })) };
 }
 
+/** Only reuse a person's own Astra connection. Third-party endpoints must speak Responses.
+ * On the official OpenAI host the same key can use Responses even for a Chat Completions model.
+ * @param {OwnModel | undefined} own
+ */
+export function canReadVideo(own) {
+  if (!own?.keyEnv?.startsWith('OPENFILM_BYOK_KEY_') || !/^(?:openai\/)?gpt-6\.3-astra$/.test(own.model)) return false;
+  try {
+    const url = new URL(own.baseUrl);
+    if (url.username || url.password || url.search || url.hash) return false;
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return false;
+    return own.api === PI_APIS.responses ||
+      (own.api === PI_APIS.chat && url.href.replace(/\/$/, '') === 'https://api.openai.com/v1');
+  } catch { return false; }
+}
+
 /**
  * Pi's tools for the app's own agent. Its commands run in PowerShell on Windows: Pi's `bash` there needs Git Bash,
  * which most people do not have, and failed every command without it. PowerShell comes with Windows.
+ * @param {NodeJS.Platform} [platform] @param {OwnModel} [model]
  */
-export function agentTools(platform = process.platform) {
-  return ['read', platform === 'win32' ? 'powershell' : 'bash', 'edit', 'write', 'ask'];
+export function agentTools(platform = process.platform, model = undefined) {
+  return ['read', platform === 'win32' ? 'powershell' : 'bash', 'edit', 'write', 'ask', ...(canReadVideo(model) ? ['inspect_video'] : [])];
 }
 
 /** A tool call as the chat reads it (ACP): its kind, its title, and what it was run with. */
@@ -207,6 +223,7 @@ export function toolCall(name, args) {
   const path = typeof a.path === 'string' ? a.path : typeof a.file_path === 'string' ? a.file_path : '';
   switch (name) {
     case 'bash': case 'powershell': return { kind: 'execute', title: String(a.command ?? name), rawInput: { command: String(a.command ?? '') } };
+    case 'inspect_video': return { kind: 'read', title: `Inspect video ${path}`, rawInput: { path, from: a.from, to: a.to } };
     case 'read': return { kind: 'read', title: `Read ${path}`, rawInput: { path } };
     case 'edit': return { kind: 'edit', title: `Edit ${path}`, rawInput: { path } };
     case 'write': return { kind: 'edit', title: `Write ${path}`, rawInput: { path } };
