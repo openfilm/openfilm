@@ -41,6 +41,10 @@ Tracked subject downloads [SAM 2.1 Tiny](https://github.com/facebookresearch/sam
 using the [Diffusion Studio ONNX conversion](https://huggingface.co/diffusionstudio/sam2.1-tiny-video-onnx-fp16/tree/66673b5db39371b7dd7847f4d3bc0d4f4179b79e)
 (Apache License 2.0). The pinned graphs and constants are listed in `src/vision-models.mjs`.
 
+Local video object removal can download [LaMa](https://github.com/advimman/lama) by Roman Suvorov and
+contributors (Apache License 2.0). The [Carve ONNX conversion](https://huggingface.co/Carve/LaMa-ONNX/tree/c3c0c9e468934d62e79c329e35d82dd09ff8c444)
+is downloaded only when requested or needed to fill a background. The application ships no model weights.
+
 Optional general subject extraction downloads **BiRefNet Lite** by Peng Zheng and contributors (MIT License),
 as the fixed-512 fp16 ONNX conversion from **studioludens/birefnet-lite-512**, revision
 `962e67969ec6acec9c19fab76acee4f5e22e990c`. Upstream: https://github.com/ZhengPeng7/BiRefNet; conversion:

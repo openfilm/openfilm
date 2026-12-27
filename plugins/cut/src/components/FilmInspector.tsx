@@ -125,7 +125,7 @@ export type LayerEdit = { element: StageElement; patch: OverrideGeometry | null 
 
 type T = ReturnType<typeof useT>;
 /** Opens the dialog that follows a subject through a clip: the clip, the one followed in it so far, what is done with the new one. */
-type TrackOpener = (block: TimelineBlock, id: string | undefined, apply: (id: string) => void) => void;
+type TrackOpener = (block: TimelineBlock, id: string | undefined, apply: (id: string) => void, erase?: boolean) => void;
 /** It for one clip, where there is something to follow: in a video, and not in a still of one. */
 const trackIn = (block: TimelineBlock, open: TrackOpener | undefined) => (
   open && block.src && !filmSrcIsStill(block.src) ? (id: string | undefined, apply: (id: string) => void) => open(block, id, apply) : undefined
@@ -1601,6 +1601,7 @@ function ClipPanel({
               {block.kind === 'video' && block.clipId ? (
                 <VideoEffectsSection look={look} clipIds={[block.clipId]} still={Boolean(block.src && filmSrcIsStill(block.src))} clip={{ loc: target!.loc, id: block.clipId, ...(own ? { ratio: own.w / own.h } : {}) }}
                   openTrack={trackIn(block, onTrack)} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview}
+                  {...(onTrack && footage && !block.anchor?.still ? { openErase: () => onTrack(block, undefined, () => {}, true) } : {})}
                   {...(effectsHost ? { host: effectsHost, toAll: effectsToAll(effectsHost, [target!.loc], commit) } : {})} />
               ) : null}
               <MaskSection
