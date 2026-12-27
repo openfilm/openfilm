@@ -21,7 +21,9 @@ test('`@` points at things and `/` names a skill: each opens only its own groups
   assert.deepEqual(matchMentionTrigger('/ car', ['@', '/']), { char: '/', leadOffset: 0, query: 'car', replaceableString: '/ car' });
   assert.deepEqual(matchMentionTrigger('用/ 卡', ['@', '/']), { char: '/', leadOffset: 1, query: '卡', replaceableString: '/ 卡' });
   for (const text of ['这就/', 'a/', '1/', '，/', '/ ']) assert.equal(matchMentionTrigger(text, ['/'])?.query, '', text);
-  for (const text of ['用/卡', '/car', 'assets/logo', 'https://x', '1/2', '/\n', '/\t', '/  cap', '/ cap ', '/ ' + 'a'.repeat(33)]) {
+  for (const text of ['/car', 'Now /car', 'Now / car']) assert.equal(matchMentionTrigger(text, ['/'])?.query, 'car');
+  assert.equal(matchMentionTrigger('用 /卡', ['/'])?.query, '卡');
+  for (const text of ['用/卡', 'assets/logo', 'https://x', '1/2', '/\n', '/\t', '/  cap', '/ cap ', '/ ' + 'a'.repeat(33)]) {
     assert.equal(matchMentionTrigger(text, ['@', '/']), null, text);
   }
   assert.equal(matchMentionTrigger('@clip / ca', ['@', '/'])?.char, '/');

@@ -98,13 +98,23 @@ test('slash tools in the desktop prompt editor', async t => {
     await press('ArrowLeft');
     await press('ArrowRight');
     await check('正文//', false);
-    await restore('');
-    await page.keyboard.type('/c');
-    await check('/c', false);
-    await page.keyboard.type('ap');
+    await restore('/cap');
     await check('/cap', false);
     for (let i = 0; i < 3; i++) await press('Backspace');
     await check('/', false);
+  });
+  await t.test('typing a compact skill name at a word boundary filters tools, typing a path closes them', async () => {
+    for (const before of ['', 'Now ']) {
+      await restore(before);
+      await page.keyboard.type('/cap');
+      await check(before + '/cap', true);
+      assert.equal(await menu.locator('input').inputValue(), 'cap');
+      await press('Escape');
+      await check(before + '/cap', false);
+    }
+    await restore('assets');
+    await page.keyboard.type('/cap');
+    await check('assets/cap', false);
   });
   await t.test('an existing space allows the delimiter but not moving into surrounding words', async () => {
     await restore('a cap');

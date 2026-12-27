@@ -119,10 +119,11 @@ export function matchMentionTrigger(textBeforeCursor: string, chars: readonly Me
   const { char, at } = found;
   const before = at > 0 ? textBeforeCursor[at - 1]! : '';
   if (char === '@' && EMAIL_LOCAL_CHAR.test(before)) return null;
-  // A slash starts a query only after one literal space. Keep it in the text removed on pick.
+  // Keep /skill at a word boundary. After a path component, require the explicit "/ " delimiter.
   const tail = textBeforeCursor.slice(at + 1);
-  if (char === '/' && tail && !tail.startsWith(' ')) return null;
-  const query = char === '/' ? tail.slice(1) : tail;
+  const spaced = char === '/' && tail.startsWith(' ');
+  if (char === '/' && tail && !spaced && before && !/\s/.test(before)) return null;
+  const query = spaced ? tail.slice(1) : tail;
   /* Whitespace ends the mention: file names can have spaces, but what follows a space is
      usually the next word, and a lingering menu would cover it. */
   if (query.length > MAX_QUERY_CHARS || /\s/.test(query)) return null;
