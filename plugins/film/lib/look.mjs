@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { setTimeout as delay } from 'node:timers/promises';
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
 import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
@@ -12,9 +12,9 @@ import { hasAlpha, streamTag } from 'openfilm/kernel/seekable';
 import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, soundIndex, spread, UsageError } from './shared.mjs';
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
 import { watch } from './watch.mjs';
+import { mediaRevision, sheetLayout, SHEET_BYTES, videoSheet } from './look-sheets.mjs';
 
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|webp|gif|mp3|wav|m4a|qta|aac|ogg|flac|aiff?|caf)$/i;
-const CELL_WIDTH = 480;
 /* a stretch with no picture longer than this is black on screen (a shorter one is clip times rounded) */
 const GAP_S = 0.02;
 /* the long edge of a single frame look writes: about what a model service reads a picture at without shrinking it */
@@ -30,6 +30,9 @@ const hasDecoder = (name) => {
 export async function look(args, opts = {}) {
   if (opts.apply && opts.loudness == null) throw new UsageError('--apply sets the volumes --loudness says: openfilm film look --loudness=-14 --apply');
   const { film: target, at, range, moments } = parseTarget(args);
+  const perRange = Math.max(1, Math.round(opts.count ?? (moments.length > 1 ? MOMENT_FRAMES : 12)));
+  const count = moments.length > 1 ? moments.reduce((n, t) => n + (Array.isArray(t) ? perRange : 1), 0) : perRange;
+  if (!Number.isFinite(count) || count > 200) throw new UsageError('One contact sheet holds up to 200 frames. Split the ranges or reduce --count.');
   if (MEDIA.test(target)) return lookMedia(target, at, range, opts, moments);
   /* several times or ranges: one sheet of them all, drawn in one opening of the film */
   const several = moments.length > 1;
@@ -157,8 +160,10 @@ export async function look(args, opts = {}) {
       await checkOverlaps();
       const wave = await waveform(s, from, to, from <= 1e-3 && to >= dur - 1e-3);
       const marks = joinPieces(m.sounds).filter((c) => (c.at ?? 0) >= from && (c.at ?? 0) < to).map((c) => ({ t: c.at ?? 0, name: basename(c.src) }));
-      const file = join(dir, several ? `${Number(from.toFixed(3))}-${fmt(to)}-${count}-moments.png` : `${Number(from.toFixed(3))}-${fmt(to)}.png`);
-      writeFileSync(file, await sheet(browser, shots.map((x) => ({ ...x, png: cellPicture(x.png, dir) })), m, from, to, wave, marks));
+      const layout = sheetLayout(count, m, Boolean(wave));
+      const picture = await sheet(browser, shots.map((x) => ({ ...x, png: cellPicture(x.png, dir, layout) })), layout, from, to, wave, marks);
+      const file = join(dir, `${Number(from.toFixed(3))}-${fmt(to)}${several ? `-${count}-moments` : ''}.${picture.ext}`);
+      writeFileSync(file, picture.data);
       files.push(file);
       sheetTimesOf.set(file, times);
     }
@@ -495,17 +500,19 @@ async function waveform(s, from, to, whole = true) {
   }
 }
 
+const thumbnail = ({ cellW, cellH }) => `scale=${cellW}:${cellH}:force_original_aspect_ratio=decrease,format=rgb24|rgba`;
+
 /**
- * A frame as small as its cell on the sheet (CELL_WIDTH wide, alpha kept): the sheet is one HTML string given to the
+ * A frame as small as its cell on the sheet (alpha kept): the sheet is one HTML string given to the
  * browser, and the full frames of a 4K stage (5 to 11 MB each as PNG) pass the 100 MB a page can be given. Through files,
  * not a pipe, and given up on after 30 s: the frame as it is when ffmpeg cannot.
  * @param {Buffer} png @param {string} dir
  */
-function cellPicture(png, dir) {
+function cellPicture(png, dir, layout) {
   const stem = join(dir, `.cell-${process.pid}-${hash(png)}`);
   try {
     writeFileSync(`${stem}-in.png`, png);
-    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', `${stem}-in.png`, '-vf', `scale=${CELL_WIDTH}:-1,format=rgb24|rgba`, '-frames:v', '1', `${stem}.png`],
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', `${stem}-in.png`, '-vf', thumbnail(layout), '-frames:v', '1', `${stem}.png`],
       { timeout: 30_000, windowsHide: true });
     return r.status === 0 ? readFileSync(`${stem}.png`) : png;
   } catch { return png; }
@@ -537,11 +544,10 @@ export function framePicture(png, dir) {
 
 // All cells are already frozen. Retry a busy compositor without sampling
 // the media again or extending the original screenshot deadline.
-export async function captureSheet(page) {
-  const until = performance.now() + 30_000;
+export async function captureSheet(page, options = {}, until = performance.now() + 30_000) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const picture = await page.screenshot({ fullPage: true, timeout: Math.max(1, Math.ceil(until - performance.now())) });
+      const picture = await page.screenshot({ ...options, fullPage: true, timeout: Math.max(1, Math.ceil(until - performance.now())) });
       if (!picture.length) throw new Error('Unable to capture screenshot: empty sheet');
       return picture;
     } catch (error) {
@@ -552,12 +558,21 @@ export async function captureSheet(page) {
   }
 }
 
-async function sheet(browser, shots, meta, from, to, wave, marks, label = 'sound mix') {
-  const cols = shots.length <= 4 ? shots.length : shots.length <= 9 ? 3 : 4;
-  const cellW = CELL_WIDTH;
-  const cellH = Math.round((cellW * meta.height) / meta.width);
-  /* a sound on its own has no frames: the sheet keeps the width of four, the waveform fills it */
-  const W = (cols || 4) * (cellW + 6) - 6;
+// Flat artwork and waveforms usually fit as lossless PNG. For photographic sheets ask Chromium for a JPEG,
+// lowering quality only when the last picture was too large. No re-seek, and no change to the original frames.
+async function compactSheet(page) {
+  const until = performance.now() + 30_000;
+  const png = await captureSheet(page, {}, until);
+  if (png.length <= 128 * 1024) return { data: png, ext: 'png' };
+  for (const quality of [84, 66, 44, 24, 12]) {
+    const jpg = await captureSheet(page, { type: 'jpeg', quality }, until);
+    if (jpg.length <= SHEET_BYTES) return jpg.length < png.length ? { data: jpg, ext: 'jpg' } : { data: png, ext: 'png' };
+  }
+  throw new UsageError('The contact sheet is too large. Try fewer frames with --count or look at a single time.');
+}
+
+async function sheet(browser, shots, { cols, cellW, cellH }, from, to, wave, marks, label = 'sound mix') {
+  const W = cols * (cellW + 6) - 6;
   const x = (t) => ((t - from) / (to - from)) * W;
   /* without frames to number, the waveform gets a line every second (every fifth for long ones) to read beats against */
   const step = to - from > 60 ? 5 : 1;
@@ -575,17 +590,17 @@ async function sheet(browser, shots, meta, from, to, wave, marks, label = 'sound
       }).join('');
     })();
   const html = `<body style="margin:0;background:#111;font:600 13px ui-monospace,monospace;color:#eee">
-    <div style="padding:6px;width:${W}px">
+    <div style="padding:6px;width:${W}px;overflow:hidden">
       <div style="display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:6px">
-        ${shots.map((s, i) => `<div style="position:relative;width:${cellW}px;height:${cellH}px"><img style="width:100%;height:100%;display:block;background:repeating-conic-gradient(#333 0 25%,#222 0 50%) 0 0/20px 20px" src="data:image/png;base64,${s.png.toString('base64')}"><span style="position:absolute;left:6px;top:4px;background:#000b;padding:1px 6px">${i + 1} · ${Number(s.t.toFixed(2))}s</span></div>`).join('')}
+        ${shots.map((s, i) => `<div style="position:relative;width:${cellW}px;height:${cellH}px;overflow:hidden"><img style="width:100%;height:100%;object-fit:contain;display:block;background:repeating-conic-gradient(#333 0 25%,#222 0 50%) 0 0/20px 20px" src="data:image/png;base64,${s.png.toString('base64')}"><span style="position:absolute;left:6px;top:4px;background:#000b;padding:1px 6px">${i + 1} · ${Number(s.t.toFixed(2))}s</span></div>`).join('')}
       </div>
       ${wave ? `<div style="position:relative;margin-top:6px;height:${shots.length ? 80 : 320}px;background:#000 url(data:image/png;base64,${wave.toString('base64')}) 0 0/100% 100%">${ticks}</div>
-      <div style="display:flex;justify-content:space-between;color:#888;margin-top:2px"><span>${Number(from.toFixed(2))}s</span><span>${label}${shots.length ? " · #n = frame n above" : ""}${marks.length ? ' · blue = where each sound starts' : ''}</span><span>${Number(to.toFixed(2))}s</span></div>` : ''}
+      <div style="display:flex;white-space:nowrap;justify-content:space-between;color:#888;margin-top:2px"><span>${Number(from.toFixed(2))}s</span><span>${label}${shots.length ? " · #n = frame n above" : ""}${marks.length ? ' · blue = where each sound starts' : ''}</span><span>${Number(to.toFixed(2))}s</span></div>` : ''}
     </div></body>`;
   const page = await browser.newPage({ viewport: { width: W + 12, height: 100 } });
   try {
     await page.setContent(html, { waitUntil: 'load' });
-    return await captureSheet(page);
+    return await compactSheet(page);
   } finally { await page.close(); }
 }
 
@@ -636,6 +651,7 @@ async function lookMedia(target, at, range, opts, moments = []) {
   const file = resolve(target);
   if (!existsSync(file) || !statSync(file).isFile()) throw new UsageError(`${target}: no such file`);
   const dir = outDir(homeFor(dirname(file)), 'look');
+  const revision = mediaRevision(file);
   const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,duration,nb_frames:stream_disposition=attached_pic:stream_tags=alpha_mode', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
   let info;
   try { info = parseFfprobeJson(probe.stdout); } catch { return { ok: false, lines: [`✗ ${target}: ffprobe cannot read it`], files: [] }; }
@@ -652,11 +668,11 @@ async function lookMedia(target, at, range, opts, moments = []) {
   const head = `${basename(file)}  ${video ? `${w}×${h}` : 'sound only'}${dur ? ` · ${fmt(dur)}` : ''}${fps && !still ? ` · ${Number(fps.toFixed(3))} fps` : ''}${audio ? ' · with sound' : ''}`;
   const libvpx = streamTag(video, 'alpha_mode') === '1' && LIBVPX[video.codec_name];
   const decode = libvpx && hasDecoder(libvpx) ? ['-c:v', libvpx] : [];
-  const grab = (t, thumbnail = false) => {
-    const out = join(dir, `.${name}-${fmt(t)}.png`);
+  const grab = (t, layout = null, work = dir) => {
+    const out = join(work, `.${name}-${fmt(t)}.png`);
     // Resize before base64 embedding: full-size high-bit-depth PNGs can exceed Node's string limit together. 8 bits, alpha kept.
     const seek = (at) => spawnSync('ffmpeg', ['-v', 'error', '-y', ...(still ? [] : ['-ss', String(at)]), ...decode, '-i', file,
-      ...(thumbnail ? ['-vf', `scale=${CELL_WIDTH}:-1,format=rgb24|rgba`] : []), '-frames:v', '1', out], { windowsHide: true });
+      ...(layout ? ['-vf', thumbnail(layout)] : []), '-frames:v', '1', out], { windowsHide: true });
     /* ffmpeg can exit 0 and write no file when the seek lands past its last decodable frame.
        A container's duration is often longer than its video track (an audio tail, an edit list,
        the last frame's own time), and `dur - 2/fps` does not always clear that gap: a real 24 fps
@@ -696,21 +712,36 @@ async function lookMedia(target, at, range, opts, moments = []) {
     const count = Math.max(1, Math.round(opts.count ?? 12));
     const last = Math.max(from, lastFrame);
     const times = !video ? [] : several ? picked : sheetTimes(from, Math.min(to, last), count);
-    let wave = null;
-    if (audio) {
-      const png = join(dir, `.${name}-wave.png`);
-      /* a sound on its own: the waveform is the whole sheet, so it gets the height to read beats in */
-      await ffmpeg(['-ss', String(from), '-t', String(to - from), '-i', file, '-filter_complex', `aformat=channel_layouts=mono,showwavespic=s=1920x${video ? 160 : 640}:colors=#ff8a4c:scale=sqrt`, '-frames:v', '1', png]).done;
-      wave = readFileSync(png); rmSync(png, { force: true });
-    }
-    const browser = await launch(opts.launch);
-    try {
-      const shots = times.map((t) => ({ t, png: grab(t, true) }));
-      const out = join(dir, `${name}-${Number(from.toFixed(3))}-${fmt(to)}${several ? `-${times.length}-moments` : ''}.png`);
-      writeFileSync(out, await sheet(browser, shots, { width: w || 1920, height: h || 1080 }, from, to, wave, [], 'its sound'));
+    const stem = `${name}-${Number(from.toFixed(3))}-${fmt(to)}${several ? `-${times.length}-moments` : ''}`;
+    const draw = async () => {
+      const work = mkdtempSync(join(dir, '.sample-'));
+      try {
+        const layout = sheetLayout(times.length, { width: w || 1920, height: h || 1080 }, audio);
+        let wave = null;
+        if (audio) {
+          const png = join(work, 'wave.png');
+          /* a sound on its own: the waveform is the whole sheet, so it gets the height to read beats in */
+          await ffmpeg(['-ss', String(from), '-t', String(to - from), '-i', file, '-filter_complex', `aformat=channel_layouts=mono,showwavespic=s=1920x${video ? 160 : 640}:colors=#ff8a4c:scale=sqrt`, '-frames:v', '1', png]).done;
+          wave = readFileSync(png);
+        }
+        const browser = await launch(opts.launch);
+        try {
+          const shots = times.map((t) => ({ t, png: grab(t, layout, work) }));
+          return await sheet(browser, shots, layout, from, to, wave, [], 'its sound');
+        } finally { await browser.close(); }
+      } finally { rmSync(work, { recursive: true, force: true }); }
+    };
+    if (video) {
+      const result = await videoSheet(dir, stem, { revision, times, from, to, decoder: decode }, draw, () => mediaRevision(file));
+      files.push(result.file);
+      sheetFrames = [result.file, times];
+      if (result.reused) watched.push('Reused the same source frames. If you already saw this sheet, use its timecodes without reading the image again.');
+    } else {
+      const picture = await draw();
+      const out = join(dir, `${stem}.${picture.ext}`);
+      writeFileSync(out, picture.data);
       files.push(out);
-      if (times.length) sheetFrames = [out, times];
-    } finally { await browser.close(); }
+    }
     if (opts.full && video && !still) watched.push(...await watchLines(file, fps ?? 30, from, to, { decode, alpha: hasAlpha(video) }));
   }
   return { ok: true, lines: [head, ...watched, ...wordsLine(file, { video: Boolean(video), audio, dur }), ...files.flatMap((f) => [`→ ${shown(f)}`, ...(sheetFrames?.[0] === f ? [framesLine(sheetFrames[1])] : [])])], files };
