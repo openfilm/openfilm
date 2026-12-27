@@ -1184,9 +1184,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       (error: unknown) => {
         if (stopped()) { finish(id, STOPPED); return; }
         const lastTurnId = (error as { lastTurnId?: string } | null)?.lastTurnId ?? id;
-        /* The compact row already holds the reason. Only offer retry for an original, complete message. */
+        /* Resending after a tool ran could repeat a cut or a paid request. Once work is recorded,
+           use the existing Continue action in the composer with the saved partial turn. */
         if ((error as LocalAgentFailure | null)?.stall) {
-          if (message && files && lastTurnId === message.id) stalledMessages.current.set(sessionId, { message, files });
+          const untouched = (localAgentTurn(lastTurnId) ?? turn).items.every(item => item.kind === 'notice');
+          if (untouched && message && files && lastTurnId === message.id) stalledMessages.current.set(sessionId, { message, files });
           finish(lastTurnId, { status: 'cancelled' });
           return;
         }
@@ -1931,6 +1933,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                               stall={localTurn?.state.stall ?? null}
                               stallTurnId={asset?.id ?? null}
                               onStallRetry={retryStalledTurn}
+                              onStallStop={stopTurn}
                               lastTurnRef={tail.lastTurnRef}
                             />
                           </ConversationMenuProvider>

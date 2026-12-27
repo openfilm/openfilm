@@ -84,6 +84,39 @@ test('concurrent desktop checks stay in separate project caches outside library 
   assert.deepEqual(await listed(), ['Film A', 'Film B', '_openfilm_diag_nocap', 'openfilm_diag_nocap']);
 });
 
+test('the idle warning survives reload and only the owning window can extend its live request', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'of-agent-wait-'));
+  const meta = { turnId: 'local:waiting', projectId: 'one' };
+  const active = Promise.withResolvers(), finish = Promise.withResolvers();
+  t.mock.method(AgentSession.prototype, 'start', async () => ({}));
+  t.mock.method(AgentSession.prototype, 'prompt', async function () {
+    this.modelWait = { waitId: 'current', timeoutMs: 900000, waitedMs: 300000, step: 'session/prompt', agentLabel: 'Codex' };
+    this.opts.onWait(this.modelWait);
+    active.resolve();
+    await finish.promise;
+    this.clearModelWait();
+    return 'end_turn';
+  });
+  t.mock.method(AgentSession.prototype, 'close', () => {});
+  const handlers = new Map(), events = [];
+  const ipc = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, { trusted: () => true });
+  t.after(() => { ipc.closeAll(); rmSync(cwd, { recursive: true, force: true }); });
+  const event = { sender: { once() {}, isDestroyed: () => false, send: (_, e) => events.push(e) } };
+  const call = (name, options, owner = event) => handlers.get('desktop:local-agents:' + name)(owner, options);
+  const { key } = await call('start', { agent: 'codex', cwd, meta });
+  const pending = call('prompt', { key, meta, text: 'hello' });
+  await active.promise;
+  const request = { key, waitId: 'current' };
+  assert.equal((await call('running', {}))[0].events.at(-1).wait.waitId, 'current');
+  assert.equal((await call('wait', request, { sender: {} })).ok, false);
+  assert.equal((await call('wait', { key, waitId: 'previous' })).ok, false);
+  assert.equal((await call('wait', request)).ok, true);
+  assert.equal(events.at(-1).wait.timeoutMs, 0);
+  finish.resolve();
+  assert.equal((await pending).ok, true);
+  assert.equal((await call('wait', request)).ok, false);
+});
+
 test('a confirmed stall closes its session and names the same turn log in chat and diagnostics', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'openfilm-stall-'));
   const meta = { turnId: 'local:stalled' };

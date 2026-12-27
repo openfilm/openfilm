@@ -701,6 +701,85 @@ test('Claude Code, silent while it thinks unseen, is waited on longer than the o
   assert.equal(stallLimit(AGENTS.deepseek), 5 * 60_000);
 });
 
+test('desktop chat warns at five minutes, can keep waiting once, and rereads the idle setting per turn (#888)', async (t) => {
+  const waits = [], requests = [], stops = [];
+  let limit = 15;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 1_000_000 });
+  const session = new AgentSession({ agent: 'codex', cwd: '.', agentWaitMinutes: () => limit, onWait: wait => waits.push(wait) });
+  session.sessionId = 'test';
+  session.conn = { agent: {
+    request: () => {
+      const r = Promise.withResolvers();
+      requests.push(r);
+      return r.promise;
+    },
+    notify: async (method) => { stops.push(method); requests.at(-1).resolve({ stopReason: 'cancelled' }); },
+  } };
+  const minutes = (n) => { for (let j = 0; j < 4 * n; j++) t.mock.timers.tick(15_000); };
+  const ask = () => session.prompt([{ type: 'text', text: 'cut' }]);
+  const finish = () => { session.spoke = true; requests.at(-1).resolve({ stopReason: 'end_turn' }); };
+  const first = ask();
+  minutes(4);
+  assert.equal(waits.length, 0);
+  minutes(1);
+  const reminder = waits.at(-1);
+  assert.equal(reminder.waitedMs, 300_000);
+  assert.equal(reminder.timeoutMs, 900_000);
+  assert.equal(session.keepWaiting('old'), false);
+  assert.equal(session.keepWaiting(reminder.waitId), true);
+  assert.equal(waits.at(-1).timeoutMs, 0);
+  minutes(30);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(stops, []);
+  finish();
+  assert.equal(await first, 'end_turn');
+  assert.equal(waits.at(-1), null);
+
+  limit = 10;
+  const second = ask();
+  minutes(5);
+  assert.equal(waits.at(-1).timeoutMs, 600_000);
+  assert.equal(session.keepWaiting(reminder.waitId), false);
+  minutes(5);
+  await assert.rejects(second, { code: 'agent-stalled', stall: { agentLabel: 'Codex', step: 'session/prompt', waitedMs: 600_000, timeoutMs: 600_000 } });
+  assert.deepEqual(stops, ['session/cancel']);
+
+  limit = 0;
+  const third = ask();
+  minutes(90);
+  assert.equal(waits.at(-1).timeoutMs, 0);
+  assert.equal(stops.length, 1);
+  finish();
+  assert.equal(await third, 'end_turn');
+  assert.equal(waits.at(-1), null);
+});
+
+test('an ACP progress event clears the idle reminder and a later silent interval is timed independently', async t => {
+  const { dir, program } = await fakeAcpAgent('deepseek', (m, send) => {
+    if (m.method === 'session/prompt') globalThis.promptId = m.id;
+    if (m.method === 'session/cancel') send({ jsonrpc: '2.0', id: globalThis.promptId, result: { stopReason: 'cancelled' } });
+    if (m.method === 'session/set_config_option') {
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'progress' } } } });
+      send({ jsonrpc: '2.0', id: m.id, result: { configOptions: [] } });
+    }
+  });
+  setChosenPaths({ deepseek: program });
+  const waits = [];
+  const notified = Promise.withResolvers();
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, remindMs: 100, stallMs: 500,
+    onWait: wait => { waits.push(wait); if (wait) notified.resolve(wait); } });
+  t.after(() => { session.close(); setChosenPaths({}); });
+  await session.start();
+  const pending = session.prompt([{ type: 'text', text: 'cut' }]);
+  const wait = await notified.promise;
+  assert.ok(session.keepWaiting(wait.waitId));
+  await session.setConfigOption('test', 'continue');
+  assert.equal(waits.at(-1), null);
+  await assert.rejects(pending, { code: 'agent-stalled' });
+  assert.equal(waits.length, 5);
+  assert.notEqual(waits[3].waitId, wait.waitId);
+});
+
 test('the time a computer slept is not counted as silence', { timeout: 20_000 }, async () => {
   const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
     if (m.method === 'session/prompt') {

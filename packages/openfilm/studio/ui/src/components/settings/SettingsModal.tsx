@@ -187,6 +187,7 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       <SettingsGroup title={t('settings.storage.group')}>
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
+      {studioHost?.agentWait ? <AgentWaitGroup /> : null}
       {studioHost?.tray ? <WindowGroup /> : null}
       {studioHost?.notifications ? <NotificationsGroup /> : null}
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
@@ -211,6 +212,25 @@ function WindowGroup() {
         description={t('settings.window.trayHint')}
         control={on === null ? null : <SettingsSwitch checked={on} label={t('settings.window.tray')} onChange={(next) => { setOn(next); void tray?.set(next); }} />}
       />
+    </SettingsGroup>
+  );
+}
+
+function AgentWaitGroup() {
+  const t = useT();
+  const pref = studioHost?.agentWait;
+  const [minutes, setMinutes] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (!pref) return;
+    void pref.get().then(setMinutes);
+    return pref.onChange(setMinutes);
+  }, [pref]);
+  return (
+    <SettingsGroup title={t('settings.agentWait.group')}>
+      <SettingsItem title={t('settings.agentWait.label')} description={t('settings.agentWait.hint')}
+        control={minutes == null ? null : <SettingsSelect label={t('settings.agentWait.label')} value={String(minutes)}
+          options={[10, 15, 30, 60, 0].map(m => ({ value: String(m), label: m ? t('settings.agentWait.minutes').replace('{n}', String(m)) : t('settings.agentWait.never') }))}
+          onChange={(next) => { void pref?.set(Number(next)); }} />} />
     </SettingsGroup>
   );
 }

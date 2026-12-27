@@ -21,6 +21,7 @@
  *   desktop:local-agents:adopt       { key, turnId | null, meta? }   what the agent does with nobody having written (a
  *                                    background task of its own came back) is the page's turn `turnId`: written in its
  *                                    log from the first of it (kept since the last turn), until null
+ *   desktop:local-agents:wait        { key, waitId } → keep this quiet spell open without resending
  *   desktop:local-agents:cancel      { key }
  *   desktop:local-agents:set-option  { key, configId, value }
  *   desktop:local-agents:permission  { key, requestId, optionId | null }   the page answers a permission request
@@ -212,13 +213,13 @@ export function agentProblem(entry, step, e, turnId = null) {
  * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`), where its `openfilm browser …`
  * commands go.
  * @param {{ trusted: (event: any) => boolean, openSignIn?: typeof openAgentSignIn, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
- *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
+ *           agentWaitMinutes?: () => number, harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string, conversation?: string) => Promise<{ name: string, type: string, url: string } | null> } | null, isAgentUpdating?: (id: string) => boolean,
  *           onTouch?: (touch: { cwd: string, turnId: string, paths: string[], call: string, ends: boolean, at: number }) => void }} opts
  *   `onTouch`: the files a turn's agent says a tool call of its changes (toolTouches), for Studio's journal of who wrote
  *   what: the call's id, whether it ended, and when the agent said it.
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgentSignIn, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgentSignIn, binDir = null, fallbackDir = null, env = {}, agentWaitMinutes, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (openfilm's problems.mjs), for its report */
@@ -401,6 +402,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
           const file = entry.turn && !entry.turn.done ? entry.turn.file : entry.adopted;
           file?.write('sent', { ...sent, prompt: loggedBlocks(cwd, sent.prompt) });
         },
+        agentWaitMinutes,
+        onWait: (wait) => send(entry, key, { kind: 'model-wait', wait }),
         onStall: (info) => send(entry, key, { kind: 'stalled', ...info }),
       });
       sessions.set(key, entry);
@@ -573,6 +576,12 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     }
     entry.between = [];
     return { ok: true };
+  });
+
+  handle('desktop:local-agents:wait', (event, opts) => {
+    const entry = sessions.get(opts?.key);
+    if (!entry || entry.sender !== event.sender || !entry.running || entry.turn?.stopRequested) return { ok: false };
+    return { ok: entry.session.keepWaiting(opts.waitId) };
   });
 
   handle('desktop:local-agents:cancel', async (_event, opts) => {

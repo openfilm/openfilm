@@ -2338,6 +2338,10 @@ export const en = {
       tray: "Keep in the taskbar's corner when closed",
       trayHint: "× puts OpenFilm at the right end of the taskbar, where agents and exports carry on. Click it there to open it again; right-click it to quit.",
     },
+    agentWait: {
+      group: "External agents", label: "Stop after inactivity", hint: "After 5 minutes without progress, you can choose to keep waiting in chat. Applies from the next turn.",
+      minutes: "{n} minutes", never: "Never",
+    },
     notifications: {
       group: 'Notifications',
       turns: 'When the agent finishes',

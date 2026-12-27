@@ -475,6 +475,71 @@ for (const errors of [ordinaryErrors, ['Rate limits exceeded: Too many videos'],
   }));
 }
 
+test('an idle message can keep waiting without resending or stop the current turn (#888)', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      const agent = window.openfilmDesktop.localAgents;
+      agent.prompt = async (key, text, meta) => {
+        window.calls.push({ key, text, id: meta.turnId });
+        window.wait = { waitId: 'live', step: 'session/prompt', waitedMs: 300000, timeoutMs: 900000, agentLabel: 'Codex' };
+        window.sendEvent({ kind: 'model-wait', key, wait: window.wait });
+        return new Promise(done => { window.done = done; });
+      };
+      agent.keepWaiting = async (key, id) => {
+        window.waited = id;
+        window.sendEvent({ kind: 'model-wait', key, wait: { ...window.wait, timeoutMs: 0 } });
+        return { ok: true };
+      };
+      agent.cancel = async (_, id) => { window.stopped = id; window.done({ ok: true, stopReason: 'cancelled' }); return { ok: true }; };
+    });
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Continue editing');
+    await editor.press('Enter');
+    const banner = page.locator('[data-model-wait]');
+    await banner.waitFor();
+    assert.match(await banner.innerText(), /15 minutes/);
+    await page.locator('[data-keep-waiting]').click();
+    await page.waitForFunction(() => window.waited === 'live');
+    await page.locator('[data-keep-waiting]').waitFor({ state: 'detached' });
+    assert.match(await banner.innerText(), /no automatic cutoff/);
+    await page.locator('[data-stop-waiting]').click();
+    await page.waitForFunction(() => window.stopped === window.calls[0].id);
+    await banner.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.calls.length), 1);
+  }));
+
+test('after partial work a timeout offers Continue instead of replaying the original request', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      const agents = window.openfilmDesktop.localAgents;
+      const send = agents.prompt;
+      agents.prompt = async (key, text, meta, images) => {
+        if (window.calls.length) {
+          window.calls.push({ key, text, id: meta.turnId, recovery: meta.recovery, images });
+          window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } } });
+          return { ok: true, stopReason: 'end_turn' };
+        }
+        window.sendEvent({ kind: 'update', key, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'First cut saved.' } } });
+        return send(key, text, meta, images);
+      };
+    });
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Tighten this scene');
+    await editor.press('Enter');
+    await page.locator('[data-stall-row]').waitFor();
+    await page.waitForFunction(() => window.last === 'cancelled');
+    assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+    await page.locator('[data-composer-action]').click();
+    await page.waitForFunction(() => window.calls.length === 2 && window.last === 'ready');
+    const [first, resumed] = await page.evaluate(() => window.calls);
+    assert.equal(resumed.id, first.id);
+    assert.equal(resumed.recovery, true);
+    assert.match(resumed.text, /First cut saved/);
+    assert.equal(resumed.images?.length ?? 0, 0);
+  }));
+
 test('retry sends the picture, Studio reference and skill again, and a late answer clears the stopping row', { timeout: 60_000 }, () =>
   withChat(async (page, mount) => {
     await mount();

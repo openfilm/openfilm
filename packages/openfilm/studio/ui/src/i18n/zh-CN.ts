@@ -2301,6 +2301,10 @@ export const zhCN: Words = {
       tray: "关闭窗口时保留在任务栏右下角",
       trayHint: "点 × 后 OpenFilm 留在任务栏右下角，智能体和导出继续进行。点那里的图标重新打开，右键它可以退出。",
     },
+    agentWait: {
+      group: "外部智能体", label: "无响应时自动停止", hint: "连续 5 分钟没有进展时先提醒。可在对话中继续等待。设置从下一轮起生效。",
+      minutes: "{n} 分钟", never: "从不",
+    },
     notifications: {
       group: '通知',
       turns: '智能体做完时提醒',

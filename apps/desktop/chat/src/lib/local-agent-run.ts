@@ -696,6 +696,12 @@ const turnByKey = new Map<string, LocalAgentTurn>();
 /** One event from the shell into its turn (live, or replayed after a reload). */
 function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
   if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
+  else if (event.kind === 'model-wait') {
+    const wait = event.wait as Omit<LocalStall, 'phase'> | null;
+    if (!turn.interrupted && (wait || turn.state.stall?.phase === 'waiting')) {
+      turn.patch({ stall: wait ? { ...wait, phase: 'waiting' } : null });
+    }
+  }
   else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
   else if (event.kind === 'permission') {
     const params = event.params as { toolCall?: { title?: string }; options?: Array<{ optionId: string; name: string; kind: string }> };
@@ -736,6 +742,10 @@ function listen(): void {
       return;
     }
     const turn = turnByKey.get(event.key);
+    if (event.kind === 'model-wait') {
+      if (turn) dispatch(turn, event);
+      return;
+    }
     if (event.kind === 'stalled') {
       if (turn && !turn.interrupted) turn.patch({ stall: { phase: 'stopping', step: event.step, waitedMs: event.waitedMs, timeoutMs: event.timeoutMs, agentLabel: event.agentLabel } });
       return;
@@ -752,7 +762,7 @@ function listen(): void {
     if (event.kind === 'exit') {
       endUnprompted(event.key);
       for (const [k, s] of sessions) if (s.key === event.key) sessions.delete(k);
-      if (turn && !turn.interrupted && !turn.state.error && !turn.state.stall) {
+      if (turn && !turn.interrupted && !turn.state.error && (!turn.state.stall || turn.state.stall.phase === 'waiting')) {
         turn.seal();
         turn.patch({ error: 'The agent stopped unexpectedly.' });
       }
@@ -1112,6 +1122,18 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
     const background = unprompted.get(key)?.turn === turn;
     if (background) endUnprompted(key, 'cancelled');
     await bridge.cancel(key, background ? undefined : turnId);
+  }
+}
+
+// The desktop confirms the decision on the same event channel, including after a reload.
+export async function keepWaitingForModel(turnId: string, waitId: string): Promise<void> {
+  const turn = turns.get(turnId);
+  if (!turn || turn.state.stall?.waitId !== waitId || turn.interrupted) return;
+  for (const [key, active] of turnByKey) {
+    if (turn === active) {
+      await desktopBridge()?.localAgents?.keepWaiting?.(key, waitId);
+      return;
+    }
   }
 }
 
