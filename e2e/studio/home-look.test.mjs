@@ -129,6 +129,49 @@ test('a landscape stands behind the page behind frosted glass, as frosted as one
   assert.deepEqual(errors, []);
 });
 
+test('customizing the home follows the system live and offers a draggable scrollbar', async (t) => {
+  const { page, open, errors } = await home(t);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1400, height: 680 });
+  await open('wall');
+  const card = page.locator('[data-part-shown="wall"]');
+  assert.equal((await css(card, '--page-bar')).trim(), '1');
+  await card.hover();
+  await page.mouse.wheel(0, 80);
+  const thumb = page.locator('[data-scroll-thumb][data-shown] > div');
+  await thumb.hover();
+  const from = await card.evaluate((el) => el.scrollTop);
+  assert.ok(from > 0);
+  const at = await thumb.boundingBox();
+  await page.mouse.down();
+  await page.locator('[data-scroll-thumb][data-held]').waitFor();
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2 + 70, { steps: 5 });
+  await page.mouse.up();
+  assert.ok(await card.evaluate((el) => el.scrollTop) > from);
+  await card.locator('[data-pick="system"]').click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  assert.equal(await page.locator('html').getAttribute('data-theme-mode'), 'system');
+  assert.deepEqual(errors, []);
+});
+
+test('more than twelve home backgrounds fit, and a full store keeps the ones already saved', async (t) => {
+  const { page, open, errors } = await home(t);
+  await open('wall');
+  const input = page.locator('[data-home-look] input[type="file"]');
+  const buffer = Buffer.from(await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]), 'base64');
+  const picture = (i) => ({ name: `picture-${i}.png`, mimeType: 'image/png', buffer });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-photo-add]').click()]);
+  await chooser.setFiles(Array.from({ length: 13 }, (_, i) => picture(i)));
+  await page.waitForFunction(() => document.querySelectorAll('[data-photo]').length === 13);
+  await page.evaluate(() => { navigator.storage.estimate = async () => ({ quota: 4096, usage: 4096 }); });
+  await input.setInputFiles(picture(14));
+  await page.locator('[data-home-look] [role="alert"]').filter({ hasText: 'free up space' }).waitFor();
+  assert.equal(await page.locator('[data-photo]').count(), 13);
+  assert.deepEqual(errors, []);
+});
+
 test('a picture and a film of one’s own go behind the page, are there again next time, and can be thrown away', async (t) => {
   const { page, errors, open, look } = await home(t);
   const picture = join(scratch, 'mine.png'), film = join(scratch, 'mine.mp4');

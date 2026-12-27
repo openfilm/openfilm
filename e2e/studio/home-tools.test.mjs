@@ -602,3 +602,16 @@ test('the small card stays as wide as it is however its list is scrolled, on eve
   }
   assert.deepEqual(errors, []);
 });
+
+test('Community skills opens the catalog from the composer and the skills panel (#868)', async (t) => {
+  for (const full of [false, true]) {
+    const { page, panel, errors } = await home(t);
+    if (full) await openAll(page, 'skills');
+    else await page.locator('[data-home-tool-menu]').click();
+    const source = full ? panel : page.locator('[data-home-tool-list]');
+    await source.getByRole('button', { name: 'Community skills' }).click();
+    await source.waitFor({ state: 'hidden' });
+    await page.getByPlaceholder('Search skills', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  }
+});

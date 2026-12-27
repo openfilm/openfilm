@@ -6,11 +6,11 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runConnectorCommand } from '../../../packages/openfilm/src/connector-cli.mjs';
 import { createConnectors } from './connectors.mjs';
-import { createPrograms, findApp, placesOf, runOf, setUp } from './local-programs.mjs';
+import { blenderExecutable, createPrograms, findApp, placesOf, runOf, setUp } from './local-programs.mjs';
 
 const windows = process.platform === 'win32';
 
@@ -243,6 +243,44 @@ test('a local connector is connected once with the person\'s yes, reached by age
   const after = await fetch(doors[0].url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
   assert.equal(after.status, 401);
   assert.match((await after.json()).error, /Connect Fake in OpenFilm first/);
+});
+
+test('the Blender picker accepts only absolute application paths, including macOS bundles and Windows executables', () => {
+  assert.equal(blenderExecutable('/Apps/Blender 5.2.app', 'darwin'), '/Apps/Blender 5.2.app/Contents/MacOS/Blender');
+  const win = 'D:\\3D\\Blender.EXE';
+  assert.equal(blenderExecutable(win, 'win32'), win);
+  assert.equal(blenderExecutable('D:\\3D\\blender.cmd', 'win32'), null);
+  assert.equal(blenderExecutable('bin/blender', 'linux'), null);
+  assert.equal(blenderExecutable('/opt/blender/blender', 'linux'), '/opt/blender/blender');
+});
+
+test('Blender outside the default locations is checked and used for setup only after consent', async (t) => {
+  const { dir, app, local } = fakeApp();
+  const selected = join(dirname(app), windows ? 'blender.exe' : 'blender');
+  copyFileSync(app, selected);
+  let pick = null;
+  let yes = false;
+  let asked = 0;
+  const def = { id: 'blender', local: { ...local, app: 'Blender', find: { [process.platform]: [join(dir, 'gone')] } } };
+  const connectors = createConnectors({ dataDir: dir, seal, unseal, openExternal: () => {}, defs: () => [def],
+    env: () => ({ PATH: process.env.PATH ?? '', HOME: dir }),
+    locateBlender: async (min) => { assert.equal(min, def.local.version.min); return pick; },
+    confirmLocal: async () => { asked++; return yes; } });
+  t.after(async () => { await connectors.close(); rmSync(dir, { recursive: true, force: true }); });
+  assert.deepEqual(await connectors.connect('blender'), { ok: false, error: 'Blender is not on this computer.', download: local.download });
+  pick = app;
+  assert.match((await connectors.connect('blender')).error, /Select the Blender/);
+  pick = selected;
+  def.local.version.min = '5.3';
+  assert.match((await connectors.connect('blender')).error, /5.3 or later.*5.2.1/);
+  assert.equal(asked, 0);
+  def.local.version.min = '5.1';
+  assert.deepEqual(await connectors.connect('blender'), { ok: false, error: 'cancelled', cancelled: true });
+  assert.equal(existsSync(join(dir, 'set-up.txt')), false);
+  yes = true;
+  assert.deepEqual(await connectors.connect('blender'), { ok: true });
+  assert.equal(readFileSync(join(dir, 'set-up.txt'), 'utf8'), selected);
+  assert.equal((await connectors.states())[0].version, '5.2.1');
 });
 
 test('a local connector whose app is not there says so, with where to get it, and asks nothing', async (t) => {

@@ -238,16 +238,22 @@
         "find": {
           "darwin": [
             "/Applications/Blender.app/Contents/MacOS/Blender",
-            "~/Applications/Blender.app/Contents/MacOS/Blender"
+            "~/Applications/Blender.app/Contents/MacOS/Blender",
+            "~/Library/Application Support/Steam/steamapps/common/Blender/Blender.app/Contents/MacOS/Blender"
           ],
           "win32": [
             "${ProgramFiles}/Blender Foundation/Blender */blender.exe",
+            "${LOCALAPPDATA}/Programs/Blender Foundation/Blender */blender.exe",
+            "${LOCALAPPDATA}/Programs/Blender */blender.exe",
+            "${ProgramFiles}/Steam/steamapps/common/Blender/blender.exe",
             "${ProgramFiles(x86)}/Steam/steamapps/common/Blender/blender.exe"
           ],
           "linux": [
             "blender",
             "/snap/bin/blender",
-            "/opt/blender*/blender"
+            "/opt/blender*/blender",
+            "~/.local/opt/blender*/blender",
+            "~/.local/share/Steam/steamapps/common/Blender/blender"
           ]
         },
         "bundle": {

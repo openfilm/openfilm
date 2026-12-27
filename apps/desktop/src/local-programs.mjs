@@ -13,7 +13,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, posix, win32 } from 'node:path';
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
 import { findExecutable } from './agent-installation.mjs';
 import { packageIn, programIn } from './npm-package.mjs';
@@ -49,6 +49,16 @@ const versionIn = (text) => text.match(/(\d+)\.(\d+)(?:\.(\d+))?/)?.slice(1).map
 const compare = (a, b) => { for (let i = 0; i < 3; i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d; } return 0; };
 /** whether a file is there and a file. @param {string} path */
 const isFile = (path) => { try { return statSync(path).isFile(); } catch { return false; } };
+
+/** The desktop file picker can return an app bundle on macOS. Keep its path literal, even with glob characters.
+ * @param {string} path @param {string} platform */
+export function blenderExecutable(path, platform) {
+  const paths = platform === 'win32' ? win32 : posix;
+  if (!paths.isAbsolute(path) || path.includes('\0')) return null;
+  if (platform === 'darwin' && /\.app$/i.test(path)) return paths.join(path, 'Contents', 'MacOS', 'Blender');
+  const name = paths.basename(path);
+  return (platform === 'win32' ? name.toLowerCase() === 'blender.exe' : /^blender$/i.test(name)) ? path : null;
+}
 
 /**
  * The paths a place names: `~` the person's home, `${NAME}` the system's variable (`${ProgramFiles}`), a `*` in a
@@ -115,18 +125,18 @@ const bundleVersionOf = (file) => new Promise((done) => {
 /**
  * Where a local connector's app is, whether it serves, and its program's command as it will run: what Connect checks
  * before anything is put in, and what a program is started with when the one kept no longer is there.
- * @param {Local} local @param {{ env: Record<string, string>, home?: string, platform?: string, bundles?: (id: string) => Promise<string[]> } & Ours} o
+ * @param {Local} local @param {{ env: Record<string, string>, home?: string, platform?: string, selected?: string, bundles?: (id: string) => Promise<string[]> } & Ours} o
  * @returns {Promise<Found>}
  */
-export async function findApp(local, { env, home = homedir(), platform = process.platform, bundles = bundlesOf, ...ours }) {
+export async function findApp(local, { env, home = homedir(), platform = process.platform, selected, bundles = bundlesOf, ...ours }) {
   const where = { env, home, platform };
   const places = local.find[/** @type {'darwin' | 'win32' | 'linux'} */ (platform)] ?? [];
-  const looked = places.length > 0 || (platform === 'darwin' && Boolean(local.bundle));
+  const looked = selected !== undefined || places.length > 0 || (platform === 'darwin' && Boolean(local.bundle));
   /** @type {string | null} */
   let app = null;
   let version;
   if (looked) {
-    const candidates = [...new Set([
+    const candidates = selected !== undefined ? [selected].filter(isFile) : [...new Set([
       ...places.flatMap((p) => placesOf(p, where)),
       ...(platform === 'darwin' && local.bundle ? (await bundles(local.bundle.id)).map((a) => join(a, local.bundle?.program ?? '')).filter(isFile) : []),
     ])];

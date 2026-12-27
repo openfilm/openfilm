@@ -10,6 +10,7 @@
   (function () {
     var t = 'dark';
     try { t = localStorage.getItem('openfilm.theme') || 'dark'; } catch (e) {}
+    document.documentElement.dataset.themeMode = t;
     if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
   })();

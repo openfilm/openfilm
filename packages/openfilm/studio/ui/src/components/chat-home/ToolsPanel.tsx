@@ -14,6 +14,7 @@ import { useLanguage, useT } from '@/i18n';
 import { COMMON_SCENES, type ThingId } from '@/lib/home-page';
 import { TOOL_KINDS, found, type ToolKind } from '@/lib/home-tools';
 import { VOICE_USES, wordOfUse } from '@/lib/voice-words';
+import { CommunitySkillsButton } from '../CommunitySkillsButton';
 import { CloneVoiceDialog } from '../library/CloneVoiceDialog';
 import { KindGuide } from '../library/PublishGuide';
 import { fillIn } from '../library-page/words';
@@ -281,6 +282,7 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
               <span className={css.gap} />
             </> : <>
               <h2>{words ? fillIn(t('homeTools.looking'), { q: words }) : t('homePage.group_tools')}</h2>
+              {page === 'skills' ? <CommunitySkillsButton className={bits.words} onLeave={onClose} /> : null}
               <label className={css.search}><Search strokeWidth={1.8} aria-hidden /><input ref={search} value={asked} placeholder={t('homeTools.find_often')} aria-label={t('homePage.search')} spellCheck={false} onChange={({ target }) => setAsked(target.value)} />
                 {asked ? <button type="button" aria-label={t('homePage.clear')} onClick={() => { setAsked(''); search.current?.focus(); }}><X strokeWidth={2.4} aria-hidden /></button> : null}</label>
               <button type="button" className={css.add} data-tools-add="" aria-haspopup="menu" aria-expanded={more.on} onClick={(event) => more.open(event, doing.adds(page), 'end')}>{t('homeTools.add')}<ChevronDown strokeWidth={2} aria-hidden /></button>

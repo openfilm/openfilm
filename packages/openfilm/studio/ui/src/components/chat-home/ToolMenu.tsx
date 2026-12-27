@@ -12,6 +12,7 @@ import { COMMON_SCENES, FIRST } from '@/lib/home-page';
 import { TOOL_KINDS, found, type ToolKind } from '@/lib/home-tools';
 import type { OwnSkill } from '@/lib/conversation-tools';
 import { mannersOf } from '@/lib/voice-words';
+import { CommunitySkillsButton } from '../CommunitySkillsButton';
 import { KindMark } from '../library-page/kind-mark';
 import type { Hearing } from './hearing';
 import { ThingIcon, type Thing } from './things';
@@ -53,6 +54,7 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
   const tongue = React.useSyncExternalStore(voiceTongue.subscribe, voiceTongue.get) || homeLanguage(language);
   const more = useMore();
   const asked = asking.asked.trim();
+  const community = <CommunitySkillsButton className={bits.words} onLeave={() => { asking.onClose('away'); hearing.stop(); }} />;
   const by = new Map<string, Thing | OwnSkill>();
 
   const row = (thing: Thing, where = ''): CardRow => {
@@ -109,7 +111,7 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
     if (tab !== 'voices') {
       const those = tab === 'skills' ? firstOfAll(all) : tools.connectors;
       return [
-        ...group(t('homeTools.mine'), those.filter(tools.on)),
+        ...group(t('homeTools.mine'), those.filter(tools.on), '', tab === 'skills' ? { aside: community } : {}),
         ...(tab === 'skills' && ours.length ? [{ title: t('homeTools.ofProject'), rows: ours.map(ownRow) }] : []),
         ...(tab === 'skills' && agents.length ? [{ title: t('homeTools.agentOwns'), rows: agents.map(ownRow) }] : []),
         ...group(t('homeTools.toInstall'), those.filter((thing) => !mine(thing)).slice(0, MORE)),
@@ -138,7 +140,7 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
       sift={SIFTS.length ? { value: sift, onChange: setSift, options: SIFTS.map((id) => ({ id, name: t(`homeTools.sift_${id || 'all'}`) })) } : undefined}
       groups={listed} waiting={!listed.length && (tools.waiting || !tools.voices)}
       none={asked ? { title: t('homeTools.notFound').replace('{q}', asked), text: t('homeTools.notFoundNote') } : { title: t('homeTools.empty'), text: t('homeTools.emptyNote') }}
-      left={tab === 'often' ? undefined : <button type="button" className={bits.words} data-tools-add={tab} aria-haspopup="menu" onClick={(event) => more.open(event, doing.adds(tab))}><Plus strokeWidth={1.7} aria-hidden />{t('homeTools.add')}</button>}
+      left={tab === 'often' ? community : <button type="button" className={bits.words} data-tools-add={tab} aria-haspopup="menu" onClick={(event) => more.open(event, doing.adds(tab))}><Plus strokeWidth={1.7} aria-hidden />{t('homeTools.add')}</button>}
       right={<button type="button" className={bits.words} data-home-all-tools="" onClick={() => onAll(tab === 'often' ? true : tab)}>{t('homePage.allTools')}<ChevronRight strokeWidth={1.7} aria-hidden /></button>}
       stays={more.on || Boolean(hearing.now)}
       onShown={(key) => { const one = key ? by.get(key) : undefined; if (one && 'kind' in one) hearing.warm(one); if (hearing.now && at.current === hearing.now.id && key !== at.current) hearing.stop(); at.current = key; }}

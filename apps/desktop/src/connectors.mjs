@@ -58,7 +58,7 @@ import { Readable } from 'node:stream';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
 import { McpOAuthProvider, OAuthCallbackServer, OAuthRegistrationError, adaptOAuthProvider, authorizeMcp, discoverOAuthServerInfo, parseWwwAuthenticate } from '@earendil-works/pi-mcp/oauth';
 import { headersWith, valuesFor } from 'openfilm/user-config';
-import { createPrograms, findApp, installNeed, runOf, setUp } from './local-programs.mjs';
+import { blenderExecutable, createPrograms, findApp, installNeed, runOf, setUp } from './local-programs.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { fetchPackage } from './npm-package.mjs';
 
@@ -189,6 +189,7 @@ const toolOf = (t) => ({ name: t.name, title: t.title ?? t.annotations?.title ??
  *   onChange?: () => void, log?: (line: string) => void, fetch?: typeof fetch, callbackHost?: string,
  *   confirm?: (ask: { id: string, title: string, tool: string, toolTitle: string, input: unknown }) => Promise<'once' | 'always' | 'no'>,
  *   env?: () => Record<string, string> | Promise<Record<string, string>>, idleMs?: number, platform?: string, node?: { command: string, env: Record<string, string> },
+ *   locateBlender?: (min: string) => Promise<string | null>,
  *   confirmLocal?: (ask: { id: string, title: string, app: string, consent?: Record<string, string>, command: string, setup: boolean, installs?: string }) => Promise<boolean> }} o
  */
 export function createConnectors(o) {
@@ -698,7 +699,22 @@ export function createConnectors(o) {
     try {
       const env = await envOf();
       const platform = o.platform ?? process.platform;
-      let found = await findApp(def.local, { env, ...where });
+      /** @type {string | undefined} */
+      let selected;
+      const lookup = () => findApp(def.local, { env, ...where, selected });
+      let found = await lookup();
+      /* Only the native picker can supply a path. Recheck that exact copy after installing any prerequisites. */
+      if (!found.ok && !found.need && !found.unfetched && id === 'blender' && def.local.app === 'Blender'
+        && def.local.version && o.locateBlender && !abort.signal.aborted) {
+        const picked = await o.locateBlender(def.local.version.min);
+        if (abort.signal.aborted) throw new Error('cancelled');
+        if (picked) {
+          const file = blenderExecutable(picked, platform);
+          if (!file) throw new Error('Select the Blender application or its executable.');
+          selected = file;
+          found = await lookup();
+        }
+      }
       /* the app there but a program it runs on not (uv): put in by its maker's own installer, once the person said yes */
       const missing = !found.ok && found.need ? def.local.needs?.find((n) => n.command === found.need && n.install?.[/** @type {'darwin' | 'win32' | 'linux'} */ (platform)]?.length) : undefined;
       if (!found.ok && !missing && !found.unfetched) { download = found.download; throw new Error(found.error); }
@@ -712,13 +728,13 @@ export function createConnectors(o) {
       if (missing) {
         const put = await installNeed(def.local, missing.command, { env, platform, signal: abort.signal, log });
         if (!put.ok) { download = put.download; throw new Error(put.error); }
-        found = await findApp(def.local, { env, ...where });
+        found = await lookup();
         if (!found.ok && !found.unfetched) { download = found.download; throw new Error(found.error); }
       }
       /* its own program, an npm package, not here yet (or another version of it is) */
       if (!found.ok && found.unfetched && def.local.package) {
         await fetchPackage(packages, def.local.package, { fetch: doFetch, signal: abort.signal, log });
-        found = await findApp(def.local, { env, ...where });
+        found = await lookup();
       }
       if (!found.ok) throw new Error(found.error);
       const ready = await setUp(def.local, found.app, { env: found.run.env, signal: abort.signal, log });

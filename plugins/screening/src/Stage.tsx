@@ -12,6 +12,7 @@ import { Loader2, SquareDashed, X } from 'lucide-react';
 import { liftedStyle, Preview, Tried, type CoverLivePlace, type FilmHandHere, type FilmInfo, type PreviewHandle } from '@openfilm/film/page';
 import { REGION_MIN_PX } from '@openfilm/film/page';
 import type { StageBox } from 'openfilm/studio';
+import { BrandLogo } from 'openfilm/studio/ui';
 import { useClock, type MarkState } from './Scrubber';
 import { boxMoved, SAME_S, type Clock, type Grip, type Mark } from './screening-model';
 
@@ -104,7 +105,14 @@ export function Stage({ stage, folder, preview, picture, lifted, live, veil, not
         {unread ?? nothing ? (
           <div className="pointer-events-none absolute -inset-px grid place-items-center bg-[var(--bg-raised)] p-8 text-center text-[13px] text-[var(--text-muted)]">
             {making && !unread ? <span aria-hidden className="absolute inset-0 animate-pulse motion-reduce:animate-none" style={{ animationDuration: '3.6s', background: 'radial-gradient(70% 90% at 50% 42%, color-mix(in srgb, var(--brand-wind-mid) 26%, transparent), transparent)' }} /> : null}
-            <span role="status" className="relative inline-flex items-center gap-2">{making && !unread ? <Loader2 size={15} strokeWidth={2} className="animate-spin" aria-hidden /> : null}{unread ?? making ?? nothing}</span>
+            <div data-capture-hide="" className="relative flex flex-col items-center gap-3">
+              {!unread && !paused && !watching && !live ? (
+                <span data-screening-brand="" className="inline-flex items-center gap-1.5 text-[17px] font-semibold tracking-tight opacity-75">
+                  <BrandLogo size={20} /><span aria-hidden>OpenFilm</span>
+                </span>
+              ) : null}
+              <span role="status" className="inline-flex items-center gap-2">{making && !unread ? <Loader2 size={15} strokeWidth={2} className="animate-spin" aria-hidden /> : null}{unread ?? making ?? nothing}</span>
+            </div>
           </div>
         ) : paused ? (
           <div data-preview-paused="" className="absolute -inset-px flex flex-col items-center justify-center gap-3 bg-[var(--bg-raised)] p-8 text-center">
