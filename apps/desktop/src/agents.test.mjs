@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AgentSession, CLIENT_CAPABILITIES, agentDefaults, closeEverySession, ownAgentPrompt, planProblem, probeFolder, CODEX_UTF8_CMD, agentShell, allowOption, codexDeveloperInstructions, codexLaunchEnv, codexSessionConfig, distinctOptions, errorCause, legacyOptions, optionsForModel, powerShellScript, powerShellLine, powerShellWindowLaunch, terminalScript, checkAgentProgram, readAgentStatus, setChosenPaths, signInScript, turnError, signInError, codexTooOld, ANTIGRAVITY_TESTED, antigravityTooOld, AGENTS, ownSignIn, codexServiceError, codexRefusal, codexNotice, explainFailure, stderrReason, withToolKind, OWN_GROUP, stopTree, winArg, CLAUDE_TESTED, claudeOutdated, keyFileRules, PATH_KEPT } from './agents.mjs';
+import { AgentSession, CLIENT_CAPABILITIES, agentDefaults, closeEverySession, ownAgentPrompt, planProblem, probeFolder, CODEX_UTF8_CMD, agentShell, allowOption, codexDeveloperInstructions, codexLaunchEnv, codexSessionConfig, distinctOptions, errorCause, legacyOptions, optionsForModel, powerShellScript, powerShellLine, powerShellWindowLaunch, terminalScript, checkAgentProgram, readAgentStatus, setChosenPaths, signInScript, turnError, signInError, codexTooOld, ANTIGRAVITY_TESTED, antigravityTooOld, AGENTS, ownSignIn, codexServiceError, codexRefusal, codexNotice, explainFailure, stderrReason, withToolKind, OWN_GROUP, stopTree, winArg, CLAUDE_TESTED, claudeOutdated, keyFileRules, PATH_KEPT, stallLimit } from './agents.mjs';
 import { spawn } from 'node:child_process';
 import { acpSignedIn, agentPatch, signOutAgent, formQuestions, formContent } from './agents.mjs';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
@@ -668,6 +668,58 @@ test('a turn with no agentPhase keeps running while visible progress arrives', a
     assert.equal(stop, 'end_turn');
     assert.equal(stalls.length, 0);
   } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
+
+test('Claude Code, silent while it thinks unseen, is waited on longer than the others', () => {
+  assert.equal(stallLimit(AGENTS.claude), 15 * 60_000);
+  assert.equal(stallLimit(AGENTS.deepseek), 5 * 60_000);
+});
+
+test('the time a computer slept is not counted as silence', { timeout: 20_000 }, async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
+    if (m.method === 'session/prompt') {
+      globalThis.pid = m.id;
+      setTimeout(() => {
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+        send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } });
+      }, 2500);
+    } else if (m.method === 'session/cancel') {
+      send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'cancelled' } });
+    }
+  }`);
+  setChosenPaths({ deepseek: program });
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 6000 });
+  const now = Date.now;
+  try {
+    await session.start();
+    const turn = session.prompt([{ type: 'text', text: 'hi' }]);
+    Date.now = () => now() + 3600_000;
+    assert.equal(await turn, 'end_turn');
+  } finally {
+    Date.now = now;
+    session.close();
+    setChosenPaths({});
+  }
+});
+
+test('an agent that stays silent after the computer slept is still given up on', { timeout: 20_000 }, async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
+    if (m.method === 'session/prompt') globalThis.pid = m.id;
+    else if (m.method === 'session/cancel') send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'cancelled' } });
+  }`);
+  setChosenPaths({ deepseek: program });
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 1000 });
+  const now = Date.now;
+  try {
+    await session.start();
+    const turn = session.prompt([{ type: 'text', text: 'hi' }]);
+    Date.now = () => now() + 3600_000;
+    await assert.rejects(turn, { code: 'agent-stalled' });
+  } finally {
+    Date.now = now;
     session.close();
     setChosenPaths({});
   }
