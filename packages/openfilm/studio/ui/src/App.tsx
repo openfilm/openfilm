@@ -35,14 +35,15 @@ import { activatePlugin } from './components/surfaces';
 import { heardFromStudio } from '@/lib/community-live';
 import { useHeldCursor } from './lib/held-cursor';
 
-const ProjectPage = lazyPage(() => import('./components/ProjectPage').then((m) => m.ProjectPage),
-  (_, retry) => <PageLoadFailure retry={retry} />);
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
 
 export function App() {
   useHeldCursor();
   /* the app's tabs, when Studio is a tab of an app's window */
   const tabs = studioHost?.tabs ?? null;
+  const [ProjectPage] = useState(() => lazyPage(() => import('./components/ProjectPage').then((m) => m.ProjectPage),
+    (_, retry) => <PageLoadFailure retry={retry} />,
+    tabs && /^win/i.test(navigator.platform) ? () => <BrandLoadingScreen labelKey="projects.opening" /> : undefined));
   /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
   const [path, setPath] = useState(location.pathname);
 
