@@ -105,10 +105,6 @@ export interface MentionTrigger {
   replaceableString: string;
 }
 
-/* After an ASCII letter, digit or one of these, `/` is part of a path, a URL or a fraction (a/b, http://, 1/2), not
-   the skills' menu. After a space, the start, or a CJK character it opens the menu. */
-const PATH_CHAR = /[A-Za-z0-9._%+\-/:~]/;
-
 /**
  * Whether the text before the caret ends in an `@` (or `/`) being typed: of the two, the one nearer the caret.
  *
@@ -122,8 +118,12 @@ export function matchMentionTrigger(textBeforeCursor: string, chars: readonly Me
   if (!found) return null;
   const { char, at } = found;
   const before = at > 0 ? textBeforeCursor[at - 1]! : '';
-  if (before && (char === '@' ? EMAIL_LOCAL_CHAR : PATH_CHAR).test(before)) return null;
-  const query = textBeforeCursor.slice(at + 1);
+  if (char === '@' && EMAIL_LOCAL_CHAR.test(before)) return null;
+  // Keep /skill at a word boundary. After a path component, require the explicit "/ " delimiter.
+  const tail = textBeforeCursor.slice(at + 1);
+  const spaced = char === '/' && tail.startsWith(' ');
+  if (char === '/' && tail && !spaced && before && !/\s/.test(before)) return null;
+  const query = spaced ? tail.slice(1) : tail;
   /* Whitespace ends the mention: file names can have spaces, but what follows a space is
      usually the next word, and a lingering menu would cover it. */
   if (query.length > MAX_QUERY_CHARS || /\s/.test(query)) return null;

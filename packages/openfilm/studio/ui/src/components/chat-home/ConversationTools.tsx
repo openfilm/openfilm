@@ -52,7 +52,7 @@ export function ConversationTools({ button, typed, ...given }: ConversationTools
     open: Boolean(ask), asked: ask?.query ?? '', own: Boolean(ask?.own), keys,
     onAsked: (query) => { if (ask && !ask.own) control.take(); setAsk({ query, own: true }); },
     onPress: () => { if (ask) shut(); else { setWanted(true); setAsk({ query: '', own: true }); } },
-    onClose: (why) => { if (ask?.query && !ask.own) { left.current = true; setAsk(null); } else shut(); if (why === 'escape') control.focus(); },
+    onClose: (why) => { if (ask && !ask.own) left.current = true; setAsk(null); if (why === 'escape') control.focus(); },
     onTaken: shut,
   };
   return <>
