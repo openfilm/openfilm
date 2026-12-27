@@ -16,7 +16,7 @@ import { plainTrack } from './track-layout.mjs';
  * @typedef {(
  *   | { op: 'set', clip: string, field: string, value?: unknown }
  *   | { op: 'move', clip: string, at: number, track?: number, newTrack?: number, newTrackAttrs?: Track['attrs'] }
- *   | { op: 'insert', clip?: Partial<Clip> & { src: string }, from?: string, at?: number, after?: string, track?: number | { insert: number }, newTrack?: number, newTrackAttrs?: Track['attrs'], link?: string | null }
+ *   | { op: 'insert', clip?: Partial<Clip> & { src: string }, from?: string, at?: number, after?: string, track?: number | { insert: number, hidden?: boolean, muted?: boolean }, newTrack?: number, newTrackAttrs?: Track['attrs'], link?: string | null }
  *   | { op: 'remove', clip: string }
  *   | { op: 'split', clip: string, at: number, time: [number, number], restTime: [number, number], restId?: string }
  *   | { op: 'split', clip: string, left: Record<string, PropValue>, right: Record<string, PropValue>, rightId?: string, frameCut?: number }
@@ -167,7 +167,7 @@ export function applyOps(value, ops, { keepEmpty = false } = {}) {
           value.tracks[where.t].clips.splice(where.c + 1, 0, clip);
         } else if (op.track != null && typeof op.track === 'object') {
           const at = Math.max(0, Math.min(value.tracks.length, Math.trunc(op.track.insert)));
-          value.tracks.splice(at, 0, { clips: [clip] });
+          value.tracks.splice(at, 0, { clips: [clip], ...(op.track.hidden ? { hidden: true } : {}), ...(op.track.muted ? { muted: true } : {}) });
         } else if (op.track == null && op.newTrack == null) {
           /* no track named: the last track showing the same kind of clip, else a new one at the end */
           const kind = studioKind(clip);

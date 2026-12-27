@@ -69,6 +69,12 @@ export function srcOutOf(/** @type {string} */ src, /** @type {string} */ folder
   return tidy(`${folder}/${src}`);
 }
 
+/** `hidden` and `muted` where any of `tracks` is: what a new track for their clips has. */
+const silencedBy = (/** @type {{ hidden?: boolean, muted?: boolean }[]} */ ...tracks) => ({
+  ...(tracks.some((track) => track.hidden) ? { hidden: true } : {}),
+  ...(tracks.some((track) => track.muted) ? { muted: true } : {}),
+});
+
 /** The @keyframes a clip's style plays, by name. */
 export const playedBy = (/** @type {Clip} */ clip) => animationsOf(typeof clip.style === 'string' ? clip.style : undefined)
   .map((entry) => entry.trim().split(/\s+/)[0]).filter((name) => typeof name === 'string' && name.length > 0);
@@ -78,7 +84,8 @@ export const playedBy = (/** @type {Clip} */ clip) => animationsOf(typeof clip.s
  * `ends`: where each clip of the film ends, in seconds (the editor knows; a file's own length is not in film.html).
  * Its film has a track for each track the clips were on, in their order, their times from the first one's start;
  * the clip stands on the first of those tracks where they were, on a new track above it when another clip there is in
- * the way. Null when none of them is in the film.
+ * the way, or when that track is hidden or muted and another of them is not. A hidden or muted track's clips stay so:
+ * by the track the clip stands on, else by their own in its film. Null when none of them is in the film.
  * @param {FilmValue} value @param {readonly string[]} ids @param {Record<string, number>} ends @param {string} folder
  * @returns {{ film: FilmValue, ops: Op[], at: number, end: number } | null}
  */
@@ -93,8 +100,13 @@ export function compoundOf(value, ids, ends, folder) {
   const end = Math.max(...picked.map((p) => ends[p.clip.id] ?? startOf(p.clip)));
   const round = (/** @type {number} */ n) => Math.round(n * 1000) / 1000;
 
-  /* its film: the clips' tracks in their order, each clip moved to its time in it and named from its folder */
   const tracks = [...new Set(picked.map((p) => p.t))].sort((a, b) => a - b);
+  const first = tracks[0], under = value.tracks[first];
+  const inTheWay = under.clips.some((c) => !want.has(c.id) && startOf(c) < end && (ends[c.id] ?? startOf(c)) > at);
+  const opened = inTheWay || tracks.some((t) => (under.hidden && !value.tracks[t].hidden) || (under.muted && !value.tracks[t].muted));
+
+  /* its film: the clips' tracks in their order, each clip moved to its time in it and named from its folder; hidden or
+     muted as they were, unless the track the compound clip stands on is and says it for all of them */
   /** @type {Record<string, string>} */
   const keyframes = {};
   const film = {
@@ -107,6 +119,7 @@ export function compoundOf(value, ids, ends, folder) {
         for (const name of playedBy(clip)) if (value.keyframes?.[name] != null) keyframes[name] = value.keyframes[name];
         return moved;
       }),
+      ...silencedBy({ hidden: value.tracks[t].hidden && (opened || !under.hidden), muted: value.tracks[t].muted && (opened || !under.muted) }),
     })),
     keyframes,
   };
@@ -116,11 +129,9 @@ export function compoundOf(value, ids, ends, folder) {
   /* the clips' own keyframes go with them (a preset's, shared, stays for the clips still playing it) */
   const own = Object.keys(keyframes).filter((name) => picked.some((p) => name.startsWith(`${p.clip.id}--`)));
   if (own.length) ops.push({ op: 'keyframes', set: Object.fromEntries(own.map((name) => [name, null])) });
-  const first = tracks[0];
-  const inTheWay = value.tracks[first].clips.some((c) => !want.has(c.id) && startOf(c) < end && (ends[c.id] ?? startOf(c)) > at);
   const name = folder.split('/').pop() ?? 'compound';
   const clip = { src: `${folder}/film.html`, id: name };
-  ops.push(inTheWay
+  ops.push(opened
     ? { op: 'insert', clip, at, track: { insert: first } }
     : { op: 'insert', clip, at, track: first });
   return { film, ops, at, end };
@@ -140,6 +151,7 @@ export function reverseTrimSource(/** @type {Clip} */ outer, /** @type {Clip} */
  * A compound clip (`id`, its film `film` in `folder`) taken apart: its clips back in the film where it plays them,
  * on new tracks where it was (its film's first track on top), each cut to the part the clip plays; its clips' own
  * keyframes with them. A clip of its film whose name is taken here gets another, its keyframes renamed with it.
+ * What was hidden or muted, by its track there or by the one the clip is on, stays so.
  * At the clip's speed, its clips play as it played them: each video, sound and page that much faster (a still that much
  * shorter), placed, faded and moved in this film's seconds. Throws when a clip would be faster or slower than a clip
  * can be (SPEED_MIN to SPEED_MAX).
@@ -220,7 +232,7 @@ export function dissolvedOf(value, id, film, folder, durations) {
       if (name !== clip.id && typeof clip.style === 'string') clip.style = clip.style.split(`${clip.id}--`).join(`${name}--`);
       clip.id = name;
       delete clip.at;
-      ops.push(placed ? { op: 'insert', clip, at: when, track: row } : { op: 'insert', clip, at: when, track: { insert: row } });
+      ops.push(placed ? { op: 'insert', clip, at: when, track: row } : { op: 'insert', clip, at: when, track: { insert: row, ...silencedBy(value.tracks[t], track) } });
       placed = true;
     }
     if (placed) row++;

@@ -68,6 +68,44 @@ test('a compound clip taken apart: its clips back where it plays them, cut to it
   ]);
 });
 
+test('hidden and muted tracks: their clips stay so in a compound clip, and out of it', () => {
+  const clip = (id) => ({ id, src: `assets/${id}.mp4`, time: [0, 4] });
+  const shown = (value) => value.tracks.map((t) => [t.clips.map((c) => c.id).join(), Boolean(t.hidden), Boolean(t.muted)]);
+  const all = { a: 4, b: 4, c: 4 };
+  const grouped = (tracks, ids) => {
+    const value = { stage: { w: 1920, h: 1080 }, tracks };
+    const made = compoundOf(value, ids, all, 'parts/compound-1');
+    const held = applyOps(structuredClone(value), made.ops);
+    const back = applyOps(structuredClone(held), dissolvedOf(held, 'compound-1', made.film, 'parts/compound-1'));
+    return { part: shown(made.film), held: shown(held), back: shown(back) };
+  };
+  const a = { clips: [clip('a')] }, b = { clips: [clip('b')], muted: true }, c = { clips: [clip('c')], hidden: true };
+  /* one heard, one muted, one hidden: each said by its own track in the compound clip's film */
+  assert.deepEqual(grouped([a, b, c], ['a', 'b', 'c']), {
+    part: [['a', false, false], ['b', false, true], ['c', true, false]],
+    held: [['compound-1', false, false]],
+    back: [['a', false, false], ['b', false, true], ['c', true, false]],
+  });
+  /* the first one's track muted: the compound clip is not put on it, or the other would go silent */
+  assert.deepEqual(grouped([b, a], ['a', 'b']), {
+    part: [['b', false, true], ['a', false, false]],
+    held: [['compound-1', false, false]],
+    back: [['b', false, true], ['a', false, false]],
+  });
+  /* all of them muted: it stays on the muted track, and that track unmuted is heard again */
+  assert.deepEqual(grouped([b, { ...a, muted: true }], ['a', 'b']), {
+    part: [['b', false, false], ['a', false, false]],
+    held: [['compound-1', false, true]],
+    back: [['b', false, true], ['a', false, true]],
+  });
+  /* a clip in the way on that track: a new track, so its film says it */
+  assert.deepEqual(grouped([{ clips: [clip('b'), { ...clip('c'), at: 3 }], muted: true }], ['b']), {
+    part: [['b', false, true]],
+    held: [['compound-1', false, false], ['c', false, true]],
+    back: [['b', false, true], ['c', false, true]],
+  });
+});
+
 test('a compound clip at a speed taken apart: its clips play as it played them', () => {
   const inner = { stage: { w: 1920, h: 1080 }, tracks: [
     { clips: [{ id: 'title', src: '../../title.html', at: 1, time: [0, 3], style: 'animation: title--scale 1s linear .5s both' }] },
