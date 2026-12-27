@@ -16,6 +16,12 @@ export * from './webvtt.mjs';
 /** @typedef {import('./webvtt.mjs').VttCue} VttCue */
 /** @typedef {import('./webvtt.mjs').Vtt} Vtt */
 
+/** A cue's horizontal span in frame percentages, for editing or export outside the region.
+ * @param {{ left: number, width: number }} cue @param {{ left: number, width: number }} region */
+export function cueFrameSpan(cue, region) {
+  return { left: region.left + region.width * cue.left / 100, width: region.width * cue.width / 100 };
+}
+
 /**
  * Find cues in file order even when several overlap or the playhead jumps backwards.
  * The latest end through each cue is monotone even when individual end times are not.

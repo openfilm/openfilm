@@ -3319,6 +3319,35 @@ Short
   }
 });
 
+test('a full-size WebVTT cue positions its text relative to its region', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-caption-region-position-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'bg.html'), page('bg', 2));
+  writeFileSync(join(dir, 'text.vtt'), `WEBVTT
+
+REGION
+id:low
+width:50%
+viewportanchor:25%,90%
+
+00:00:00.000 --> 00:00:02.000 region:low size:100% position:30%,line-left align:start
+Hello
+`);
+  const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [], captions: { src: 'text.vtt' } }, { clips: [{ id: 'bg', src: 'bg.html' }] },
+  ] });
+  const { film, close } = await open(dir, { timeline });
+  t.after(() => close());
+  await film.seek(1);
+  const layout = await film.page.locator('.cue-text').evaluate((el) => {
+    const region = el.closest('.cue-region')?.getBoundingClientRect();
+    const cue = el.parentElement.getBoundingClientRect();
+    return [region?.left, region?.width, cue.left, cue.width, el.getBoundingClientRect().left];
+  });
+  // The region starts at 80px. The cue starts another 30% of its 160px in and fills the remaining 70%.
+  assert.deepEqual(layout, [80, 160, 128, 112, 128]);
+});
+
 test('a caption in a region is never cut off at its top, however large its type or the box around it', { timeout: 60_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-caption-region-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

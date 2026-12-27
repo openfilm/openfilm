@@ -1,6 +1,6 @@
 // @ts-check
 import { installedFontFile, installedFonts } from 'openfilm/kernel/server/fonts';
-import { cueLayout } from '../lib/captions.mjs';
+import { cueFrameSpan, cueLayout } from '../lib/captions.mjs';
 
 /** @typedef {{ css: Record<string, string>, align?: string, settings?: string, region?: ReturnType<typeof import('../lib/captions.mjs').regionBox> }} CaptionLook */
 /** @typedef {{ name: string, path: string }} DraftFont */
@@ -96,7 +96,7 @@ export function captionPosition(look, stage, text = '') {
   const box = cueLayout(look.settings ?? '', new Set(look.region ? [look.region.id] : []));
   const region = box.mode === 'region' ? look.region : undefined;
   const half = Math.min(50, captionBlockHeight(look, stage, text) / stage.height * 50);
-  const x = region ?? box;
+  const x = region ? cueFrameSpan(box, region) : box;
   const y = region ? region.top + region.height - half
     : box.top != null ? box.top + (box.shift === -50 ? 0 : half) : 100 - (box.bottom ?? 4) - half;
   return { x: round(clamp((x.left + x.width / 2) / 100) * 2 - 1), y: round(1 - Math.max(half, Math.min(100 - half, y)) / 50) };

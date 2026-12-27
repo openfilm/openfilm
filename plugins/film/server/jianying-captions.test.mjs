@@ -68,6 +68,8 @@ test('multiline settings anchor the entire block at its start, centre or end and
   assert.deepEqual(at('auto'), { x: -0.2, y: -0.82 });
   const region = regionBox('id:side\nwidth:40%\nregionanchor:50%,100%\nviewportanchor:75%,80%');
   assert.deepEqual(captionPosition({ ...look, region, settings: 'region:side' }, stage, 'A\nB'), { x: 0.5, y: -0.5 });
+  assert.deepEqual(captionPosition({ ...look, region, settings: 'region:side size:100% position:30%,line-left align:start' }, stage, 'A\nB'), { x: 0.62, y: -0.5 });
+  assert.deepEqual(captionPosition({ ...look, region, settings: 'region:side line:auto position:70%,line-right align:end' }, stage, 'A\nB'), { x: 0.38, y: -0.5 });
   assert.deepEqual(captionPosition({ ...look, region, settings: 'region:side line:25%' }, stage, 'A\nB'), { x: 0, y: 0.4 });
   assert.deepEqual(captionPosition(undefined, stage, 'Legacy'), { x: 0, y: -0.8 });
 });

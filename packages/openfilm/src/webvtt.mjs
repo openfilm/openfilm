@@ -387,7 +387,7 @@ export const CAPTION_LINE_PCT = 6.25;
 const pct = (/** @type {string | undefined} */ v) => { const n = Number(String(v ?? '').replace(/%$/, '')); return String(v ?? '').endsWith('%') && Number.isFinite(n) ? n : null; };
 
 /**
- * Where a cue is drawn, as WebVTT lays it out, in % of the frame: `auto` with the cues stacked from the bottom (no
+ * Where a cue is drawn, in % of its region when in one, otherwise of the frame: `auto` stacked from the bottom (no
  * `line`), `region` in the region its `region` names, else placed by its `line`. Its width and left edge come from
  * `size` and `position` (no wider than leaves its position where it is), its text's alignment from `align`.
  * @param {string} settings @param {ReadonlySet<string>} [regions] the ids of the file's regions
@@ -404,7 +404,9 @@ export function cueLayout(settings, regions = new Set()) {
   const width = Math.min(most, Math.max(0, pct(s.size) ?? 100));
   const left = posAlign === 'line-left' ? pos : posAlign === 'line-right' ? pos - width : pos - width / 2;
   const textAlign = align === 'start' ? 'left' : align === 'end' ? 'right' : align;
-  if (s.region && regions.has(s.region) && !s.vertical && !s.line && !s.size) return { mode: 'region', region: s.region, left, width, align: textAlign };
+  /* WebVTT takes a cue out of its region for a direction, a line or a size of its own, not for one that says the default */
+  const inRegion = !s.vertical && (!s.line || s.line === 'auto') && (pct(s.size) ?? 100) === 100;
+  if (s.region && regions.has(s.region) && inRegion) return { mode: 'region', region: s.region, left, width, align: textAlign };
   if (!s.line || s.line === 'auto') return { mode: 'auto', left, width, align: textAlign };
   const [lineValue, lineAlign = 'start'] = s.line.split(',');
   const linePct = pct(lineValue);

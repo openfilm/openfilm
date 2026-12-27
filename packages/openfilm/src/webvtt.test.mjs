@@ -70,6 +70,17 @@ test('a cue sits at its position, no wider than fits about it, as WebVTT lays it
   for (const position of ['120%', '-5%', '20', '10%,start']) assert.deepEqual(box(`position:${position} size:80% align:start`), [0, 80], position);
 });
 
+test('a cue leaves its region for a line, a size or a direction of its own, not for the default ones', () => {
+  const mode = (settings) => cueLayout(settings, new Set(['low'])).mode;
+  for (const settings of ['', 'size:100%', 'line:auto', 'line:auto size:100% position:30% align:start']) {
+    assert.equal(mode(`region:low ${settings}`), 'region', settings);
+  }
+  assert.equal(mode('region:low size:80%'), 'auto');
+  assert.equal(mode('region:low line:10%'), 'placed');
+  assert.notEqual(mode('region:low vertical:rl'), 'region');
+  assert.equal(mode('region:other size:100%'), 'auto', 'a region the file does not have');
+});
+
 test('ignore an invalid position as a whole without collapsing the cue or erasing a valid position', () => {
   const layout = (settings) => cueLayout(readVtt(`WEBVTT\n\n00:00.000 --> 00:01.000 ${settings}\nHello\n`).cues[0].settings);
   for (const bad of ['%', '1e1%', '0x10%', '+5%', '.5%', '5.%', '20%,center,foo', '20%,', '20%,line-left,', '101%']) {
