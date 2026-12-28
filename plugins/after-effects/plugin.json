@@ -1,0 +1,109 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "after-effects",
+  "description": "Animate titles in After Effects, render video and inspect compositions.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/after-effects",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 197,
+      "icon": "plug",
+      "title": {
+        "en": "After Effects",
+        "zh-CN": "After Effects",
+        "ja": "After Effects",
+        "ko": "After Effects",
+        "es": "After Effects"
+      },
+      "summary": {
+        "en": "Animate titles in After Effects, render video and inspect compositions.",
+        "zh-CN": "在 After Effects 中制作动画标题、渲染视频和检查合成。",
+        "ja": "After Effects でタイトルを動かし、動画をレンダリングしたりコンポジションを確認したりできます。",
+        "ko": "After Effects에서 제목에 애니메이션을 적용하고 영상을 렌더링하거나 컴포지션을 확인합니다.",
+        "es": "Anima títulos, renderiza vídeos y revisa composiciones en After Effects."
+      },
+      "details": {
+        "en": "When to use it: Add an animated title to a clip, adjust the camera cut or inspect layers and footage.\nHow: Read .aepx files and composition snapshots offline. With licensed After Effects on Windows, create an editable six-layer project in the background or in the editor. Revise and render projects made by this tool as H.264 video with the source audio.",
+        "zh-CN": "什么时候用：给视频加动画标题、调整机位切换时间，或检查图层和素材引用。\n怎么用：离线读取 .aepx 和合成快照。使用 Windows 上已授权的 After Effects，可在后台或编辑器窗口创建六层可编辑工程。可修改本工具生成的工程，并渲染为保留原声的 H.264 视频。",
+        "ja": "使うとき：動画に動くタイトルを加えたり、カメラの切り替えやレイヤー、素材を確認したりします。\n使い方：.aepx とコンポジションのスナップショットはオフラインで読めます。ライセンス認証済みの Windows 版 After Effects で、バックグラウンドまたはエディターから6層のプロジェクトを作成します。このツールで作成したプロジェクトを編集し、元の音声を含む H.264 動画に書き出せます。",
+        "ko": "언제: 영상에 제목 애니메이션을 추가하고 카메라 전환 시점을 조정하거나 레이어와 소스를 확인합니다.\n사용법: .aepx와 컴포지션 스냅샷은 오프라인으로 읽습니다. 라이선스가 활성화된 Windows용 After Effects에서 백그라운드나 편집기 창을 통해 레이어 6개로 구성된 프로젝트를 만듭니다. 이 도구로 만든 프로젝트를 수정하고 원본 오디오를 포함한 H.264 영상으로 렌더링할 수 있습니다.",
+        "es": "Cuándo: Añade un título animado a un clip, ajusta el cambio de cámara o revisa las capas y los medios.\nCómo: Lee archivos .aepx y capturas de composiciones sin conexión. Con After Effects activado en Windows, crea un proyecto de seis capas en segundo plano o en el editor. Edita los proyectos creados con esta herramienta y expórtalos a H.264 con el audio original."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Add the animated title “First light” to this clip and render an MP4 with its original audio."
+          },
+          {
+            "say": "Which layers and footage files appear in this .aepx?"
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "给这段视频加上“晨光”动画标题，保留原声并渲染为 MP4。"
+          },
+          {
+            "say": "这个 .aepx 里有哪些图层，引用了哪些素材？"
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画に「朝の光」という動くタイトルを加え、元の音声を残して MP4 に書き出して。"
+          },
+          {
+            "say": "この .aepx のレイヤーと素材を教えて。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상에 ‘아침 햇살’이라는 제목 애니메이션을 넣고 원본 오디오를 살려 MP4로 렌더링해 주세요."
+          },
+          {
+            "say": "이 .aepx의 레이어와 참조 미디어를 알려 주세요."
+          }
+        ],
+        "es": [
+          {
+            "say": "Añade el título animado «Primera luz» a este vídeo y expórtalo a MP4 con el audio original."
+          },
+          {
+            "say": "¿Qué capas y archivos aparecen en este .aepx?"
+          }
+        ]
+      },
+      "about": "Animate titles in After Effects, render video and inspect compositions.",
+      "category": "picture",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Video creators",
+        "zh-CN": "视频创作者",
+        "ja": "映像クリエイター",
+        "ko": "영상 제작자",
+        "es": "Creadores de vídeo"
+      },
+      "on": false,
+      "beta": true,
+      "local": {
+        "app": "After Effects",
+        "systems": [
+          "win32"
+        ],
+        "download": "https://www.adobe.com/products/aftereffects.html",
+        "consent": {
+          "en": "Connecting lets agents read local .aepx and JSON files, start After Effects or aerender, run JSX and use local footage without asking again. They can create projects and save reports and videos in new folders. Editor mode changes the project in the active window. Only projects created by this connector can be edited or rendered.",
+          "zh-CN": "连接后，智能体可直接读取本地 .aepx 和 JSON 文件、启动 After Effects 或 aerender、运行 JSX、读取本地素材、新建工程，并将报告和视频保存到新文件夹，无需逐次确认。编辑器模式会更改当前窗口中的工程。只能修改或渲染此连接器创建的工程。",
+          "ja": "接続すると、エージェントは毎回の確認なしでローカルの .aepx と JSON を読み、After Effects または aerender を起動して JSX を実行できます。ローカル素材からプロジェクトを作成し、新しいフォルダーにレポートや動画を保存できます。エディターモードでは現在のウィンドウのプロジェクトが変わります。編集とレンダリングはこのコネクターで作成したプロジェクトに限ります。",
+          "ko": "연결하면 에이전트가 매번 확인을 받지 않고 로컬 .aepx와 JSON 파일을 읽고 After Effects 또는 aerender를 시작해 JSX를 실행할 수 있습니다. 로컬 소스로 프로젝트를 만들고 새 폴더에 보고서와 영상을 저장할 수 있습니다. 편집기 모드에서는 현재 창의 프로젝트가 변경됩니다. 이 커넥터로 만든 프로젝트만 수정하거나 렌더링할 수 있습니다.",
+          "es": "Al conectar, autorizas a los agentes a leer archivos .aepx y JSON locales, iniciar After Effects o aerender, ejecutar JSX y usar medios locales sin pedirte permiso cada vez. Pueden crear proyectos y guardar informes y vídeos en carpetas nuevas. El modo editor cambia el proyecto de la ventana activa. Solo se pueden editar o renderizar proyectos creados con este conector."
+        }
+      }
+    }
+  }
+}

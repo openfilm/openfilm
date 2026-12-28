@@ -35,7 +35,7 @@ export async function captionsOf(root, input, cwd) {
     src = speaks[0];
   }
   const heard = await readTranscript(root, src);
-  if (!heard) return no(`${src} has no transcript yet: openfilm media get asr --src ${src}`);
+  if (!heard) return no(`${src} has no transcript yet: openfilm media get asr --src ${src}, or write ${src.replace(/\.[^./]+$/, '')}.vtt with the words and their times.`);
   if (typeof input.lines !== 'string') {
     const rows = heardRows(heard.lines);
     return { ok: true, lines: [`# ${src}, as heard: a breath a row, with when it starts`, ...rows.map((r) => `${clock(r.startMs)}  ${r.text}`)], data: { src, rows } };

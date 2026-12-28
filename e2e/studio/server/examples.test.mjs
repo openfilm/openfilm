@@ -21,7 +21,7 @@ test('an index\'s examples: the films shared from OpenFilm, each with its addres
   const playback = { master: 'https://assets.openfilm.dev/films/mira/rain-night/v2/master.m3u8', preview: 'https://assets.openfilm.dev/films/mira/rain-night/v2/preview.mp4' };
   const examples = readExamples({
     examples: [
-      { name: 'rain-night', owner: 'mira', via: 'openfilm', title: ' Rain night ', description: 'Rain on a window.', duration: '1:29', category: 'music',
+      { name: 'rain-night', owner: 'mira', via: 'openfilm', title: ' Rain night ', description: 'Rain on a window.', duration: '1:29', category: 'music', categories: ['lyric', 'dance', 'lyric', 7, 'not a word'], styles: ['anime'],
         hosted: { parts: ['edit', 'canvas'], files: 12, bytes: 3456, manifest }, playback },
       /* listed from a repository, as the Community's index listed films before it was OpenFilm's own; the older shape */
       { name: 'one-prompt', owner: 'openfilm', repo: 'https://github.com/openfilm/examples', path: 'one-prompt', commit: 'a'.repeat(40), title: 'One Prompt', poster: 'look.jpg' },
@@ -35,7 +35,7 @@ test('an index\'s examples: the films shared from OpenFilm, each with its addres
   });
   assert.deepEqual(examples, [{
     id: 'mira.rain-night', title: 'Rain night', description: 'Rain on a window.', poster: `${hostedAddress('mira', 'rain-night')}/poster`,
-    video: playback.preview, duration: 89, url: hostedAddress('mira', 'rain-night', manifest), category: 'music', segments: [], owner: 'mira', shared: true,
+    video: playback.preview, duration: 89, url: hostedAddress('mira', 'rain-night', manifest), category: 'music', categories: ['lyric', 'dance'], styles: ['anime'], segments: [], owner: 'mira', shared: true,
     contents: { parts: ['edit', 'canvas'], files: 12, bytes: 3456 }, playback, remixable: false,
   }]);
   assert.deepEqual(readExamples(null), []);

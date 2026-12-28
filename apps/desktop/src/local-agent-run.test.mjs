@@ -123,3 +123,45 @@ test('a refused video handoff discards the unused session without marking skills
   assert.equal(at.starts, 2);
   assert.deepEqual(at.got, ['manual']);
 });
+
+test('a reloaded turn recalls its newest pending draft without committing context or losing the earlier draft', async () => {
+  agent();
+  const ended = Promise.withResolvers();
+  const turnId = 'local:queued', key = 'held';
+  const draft = { text: 'First', references: ['file1'] };
+  const events = [
+    { kind: 'input', id: 'a', text: 'First', state: 'followUp', draft },
+    { kind: 'input', id: 'b', text: 'Undo', state: 'followUp' },
+    { kind: 'input-recalled', id: 'b' },
+    { kind: 'input', id: 'c', text: 'Next', state: 'followUp', draft: { text: 'Next' } },
+    { kind: 'input', id: 'd', text: 'Now', state: 'steer' },
+  ];
+  const held = { key, agent: 'byok', cwd: '/p', meta: { turnId, projectId: 'p', sessionId: 'c6', turnNo: 1 }, events };
+  bridge.running = async () => {
+    bridge.running = () => ended.promise;
+    return [held];
+  };
+  const [restored] = await run.recoverLocalAgentTurns('p');
+  const { turn } = restored;
+  assert.deepEqual(turn.items.map(i => i.text), ['First', 'Next', 'Now']);
+  assert.deepEqual(run.latestQueuedInput(turn), { messageId: 'c', draft: { text: 'Next' } });
+  turn.onDelivery.set('c', () => assert.fail('withdrawn input committed'));
+  bridge.recall = async () => { throw new Error('connection lost'); };
+  assert.equal(await run.recallLocalAgentInput(turn, 'c'), false);
+  assert.equal(turn.onDelivery.has('c'), true);
+  bridge.recall = async (...args) => {
+    assert.deepEqual(args, [key, turnId, 'c']);
+    return { ok: true };
+  };
+  assert.equal(await run.recallLocalAgentInput(turn, 'd'), false, 'a steering message cannot be recalled');
+  assert.equal(await run.recallLocalAgentInput(turn, 'c'), true);
+  assert.equal(turn.onDelivery.has('c'), false);
+  assert.deepEqual(run.latestQueuedInput(turn), { messageId: 'a', draft });
+  assert.deepEqual(turn.items.map(i => i.text), ['First', 'Now']);
+  assert.ok(!JSON.stringify(turn.items).includes('file1'));
+  turn.input('a', 'First');
+  assert.equal(run.latestQueuedInput(turn), undefined);
+  assert.equal(await run.recallLocalAgentInput(turn, 'a'), false);
+  ended.resolve([{ ...held, done: { ok: true, stopReason: 'end_turn' } }]);
+  await restored.finished;
+});

@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, rmdir } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
+import { inAssetFolder } from '../../src/locations.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { cleanName } from './files.mjs';
 import { HttpError } from './http.mjs';
@@ -84,6 +85,7 @@ export async function protectSpaces(root, rels) {
     if (path && !path.includes(sep)) names.add(path.toLowerCase());
   }
   if (!names.size) return;
+  if ([...names].some(inAssetFolder)) throw new HttpError(403, 'What OpenFilm keeps of Assets cannot be moved or removed as a folder.');
   if (names.has(MANIFEST) || (await read(root)).spaces.some(space => names.has(dirFor(space.id).toLowerCase()))) {
     throw new HttpError(403, 'A file space cannot be moved or removed as a folder.');
   }

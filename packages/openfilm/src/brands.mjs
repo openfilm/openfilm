@@ -2,8 +2,8 @@
 /**
  * The person's brands as they are kept on this computer (品牌 in the Library): a logo, colors, letters, how a film of it
  * opens and ends, its mark in a corner, its captions and name straps, a voice and a piece of music. One folder each in
- * the shared Studio home's `brands/`: `brand.json`, and in `files/` its logo and an opening or ending filmed by the
- * person. `brands/worn.json` names the one that new films wear.
+ * their Assets (locations.mjs assetFolder): `brand.json`, and in `files/` its logo and an opening or ending filmed by the
+ * person. `worn.json` beside them names the one that new films wear.
  *
  * Only read here, by Studio (studio/server brands.mjs, which makes and changes them) and by the desktop app, which tells
  * an agent of them (apps/desktop agent-context.mjs). How each part is drawn is brand-pages.mjs.
@@ -11,7 +11,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BRAND_LASTS, BRAND_PARTS, BRAND_WAYS, brandInks, captionLook, HEX, INKS_MOST } from './brand-pages.mjs';
-import { sharedHome } from './locations.mjs';
+import { assetFolder } from './locations.mjs';
 import { roleOf, roleVoice, voiceFlags } from './roles.mjs';
 
 /**
@@ -28,8 +28,8 @@ export const BRAND_ID = /^[a-z0-9-]{1,80}$/;
 export const BRAND_FILE = /^[a-z]{1,20}-\d{1,6}\.(svg|png|jpg|webp|mp4|mov|m4v|webm)$/;
 export const BRAND_FILMS = /** @type {const} */ (['opening', 'ending']);
 
-/** Where they are kept. @param {string} [home] */
-export const brandsFolder = (home = sharedHome()) => join(home, 'brands');
+/** Where they are kept (`home`: the shared Studio home). @param {string} [home] */
+export const brandsFolder = (home) => assetFolder('brands', home);
 const text = (/** @type {unknown} */ v, /** @type {number} */ max) => (typeof v === 'string' ? v.replace(/[\u0000-\u0009\u000b-\u001f]+/g, ' ').trim().slice(0, max) : '');
 const object = (/** @type {unknown} */ v) => /** @type {Record<string, unknown>} */ (v && typeof v === 'object' ? v : {});
 

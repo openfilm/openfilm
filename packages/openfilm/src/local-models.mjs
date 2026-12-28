@@ -18,7 +18,7 @@ import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmS
 import { basename, dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { builtInRoot, fetchLibrary, libraryCache, libraryFile } from '../studio/server/library.mjs';
+import { builtInRoot, fetchLibrary, libraryCache, libraryFile, libraryProblem } from '../studio/server/library.mjs';
 import { nodeProgram } from './node-program.mjs';
 
 /** @typedef {{ path: string, bytes: number, sha256: string }} ModelFile */
@@ -61,8 +61,8 @@ export const modelOn = (/** @type {ModelEntry} */ m) => !existsSync(offFile(m));
 
 /** How long a failed fetch waits before it is tried by itself again. */
 const RETRY_MS = 60 * 60_000;
-/** A fetch running longer than this has died. */
-const STALE_MS = 2 * 60 * 60_000;
+/** A fetch running longer than this has died (its pid is another program's by now): a gigabyte on a slow line takes hours. */
+const STALE_MS = 24 * 60 * 60_000;
 
 const alive = (/** @type {number} */ pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const stateOf = (/** @type {ModelEntry} */ m) => {
@@ -116,13 +116,16 @@ export function setModelOn(/** @type {boolean} */ on, /** @type {ModelEntry} */ 
 }
 
 /** A fetch of the model running now stopped, and what it had written of its files thrown away. */
-function stopFetch(/** @type {ModelEntry} */ m) {
+function stopFetch(/** @type {ModelEntry} */ m, /** @type {Set<string>} */ kept) {
   const { pid } = stateOf(m);
   if (pid && pid !== process.pid && alive(pid)) { try { process.kill(pid); } catch { /* gone meanwhile */ } }
   for (const f of m.files) {
     const at = join(libraryCache(), f.path);
     try {
-      for (const name of readdirSync(dirname(at))) if (name.startsWith(`${basename(at)}.part-`)) rmSync(join(dirname(at), name), { force: true });
+      const prefix = `${basename(at)}.part-`;
+      for (const name of readdirSync(dirname(at))) {
+        if ((name.startsWith(prefix) && (!kept.has(f.path) || name === prefix + pid)) || (name === `${basename(at)}.part` && !kept.has(f.path))) rmSync(join(dirname(at), name), { force: true });
+      }
     } catch { /* its folder is not made yet */ }
   }
 }
@@ -133,8 +136,8 @@ function stopFetch(/** @type {ModelEntry} */ m) {
  */
 export function removeModel(/** @type {ModelEntry} */ m) {
   setModelOn(false, m);
-  stopFetch(m);
-  const kept = new Set(modelEntries().filter((o) => o.id !== m.id && modelReady(o)).flatMap((o) => o.files.map((f) => f.path)));
+  const kept = new Set(modelEntries().filter((o) => o.id !== m.id && (modelReady(o) || modelFetching(o))).flatMap((o) => o.files.map((f) => f.path)));
+  stopFetch(m, kept);
   for (const f of m.files) {
     const file = libraryFile(f.path);
     if (file && !kept.has(f.path) && !file.startsWith(builtInRoot())) rmSync(file, { force: true });
@@ -143,15 +146,16 @@ export function removeModel(/** @type {ModelEntry} */ m) {
   rmSync(stateFile(m), { force: true });
 }
 
-/** How much of the model is on this computer, in bytes: its files here, and what is written of the one coming. */
-export function modelBytesHere(/** @type {ModelEntry} */ m) {
+/** Files already here, plus the active worker's progress. Stale parts are not resumed and a shared runtime
+ * being fetched by a different worker does not count towards this download. */
+export function modelBytesHere(/** @type {ModelEntry} */ m, fetching = modelFetching(m)) {
+  const pid = fetching && stateOf(m).pid;
   let bytes = 0;
   for (const f of m.files) {
     if (libraryFile(f.path)) { bytes += f.bytes; continue; }
-    const at = join(libraryCache(), f.path);
-    try {
-      for (const name of readdirSync(dirname(at))) if (name.startsWith(`${basename(at)}.part-`)) bytes += statSync(join(dirname(at), name)).size;
-    } catch { /* its folder is not made yet */ }
+    if (!pid) continue;
+    try { bytes += Math.min(f.bytes, statSync(`${join(libraryCache(), f.path)}.part-${pid}`).size); }
+    catch { /* not started yet, or renamed while checking */ }
   }
   return bytes;
 }
@@ -190,7 +194,7 @@ export async function fetchModel(/** @type {ModelEntry} */ m) {
   try {
     for (const f of m.files) {
       const file = await fetchLibrary(f.path);
-      if (!file) throw new Error(`${f.path} could not be fetched`);
+      if (!file) throw new Error(`${f.path}: ${libraryProblem(f.path) ?? 'could not be fetched'}`);
       if (file.startsWith(builtInRoot())) continue;
       if (await sha256(file) !== f.sha256) { rmSync(file, { force: true }); throw new Error(`${f.path}: SHA-256 checksum mismatch`); }
     }

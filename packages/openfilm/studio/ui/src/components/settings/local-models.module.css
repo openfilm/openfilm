@@ -1,0 +1,118 @@
+/* The sheet keeps Settings' outer frame and close button. Only the catalog or the detail beneath its heading scrolls. */
+.store {
+  --gutter: clamp(18px, 3.2vw, 36px);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  color: var(--text);
+  container-type: inline-size;
+}
+.header, .device, .tabs, .identity, .actions, .status, .specs, .specs > span, .search, .back, .device > button {
+  display: flex;
+  align-items: center;
+}
+.header { flex: none; gap: 16px; padding: 17px 65px 17px var(--gutter) }
+.header h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25 }
+.header h2::before { content: ''; display: inline-block; height: 16px; margin: 0 16px 0 0; vertical-align: -2px; border-left: 1px solid var(--border-strong) }
+.back, .device > button { flex: none; gap: 7px; border-radius: 7px; height: 32px; padding: 0 9px; color: var(--text-muted); font-size: 13px; transition: background 120ms, color 120ms }
+.back { margin: 0 -9px; font-size: 14px }
+.back:hover, .device > button:hover { color: var(--text); background: var(--bg-hover) }
+.search { width: min(252px, 35%); gap: 9px; height: 32px; padding: 0 11px; margin-left: auto; border-radius: 8px; font-size: 13px; background: var(--bg-field); color: var(--text-muted) }
+.search:focus-within { box-shadow: 0 0 0 1px var(--border-strong) }
+.search input { flex: 1; min-width: 0; background: transparent; color: var(--text); outline: none }
+.search input::placeholder { color: var(--text-muted) }
+.search button:hover { color: var(--text) }
+.device { flex: none; gap: 16px; margin: 4px var(--gutter) 0; padding: 10px 15px; border-radius: 11px; font-size: 13px; background: color-mix(in srgb, var(--text) 4.5%, transparent) }
+.device strong { font-weight: 500; flex: none }
+.device > button { margin: 0 -7px 0 auto }
+.specs { flex-wrap: wrap; gap: 6px 16px; color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums }
+.device .specs { gap: 6px 24px; font-size: 13px }
+.specs > span { gap: 6px; min-width: 0; overflow-wrap: anywhere }
+.specs svg, .status svg { flex: none; width: 15px; height: 15px; stroke-width: 1.65 }
+.device .specs svg { width: 16px; height: 16px }
+.store > [role='alert'] { margin: 10px var(--gutter) 0; overflow-wrap: anywhere }
+.catalog:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0 }
+.tabs { flex: none; gap: 24px; margin: 12px var(--gutter) 0; border-bottom: 1px solid var(--settings-line); overflow-x: auto; scrollbar-width: none }
+.tabs button { display: flex; flex: none; align-items: center; gap: 6px; height: 46px; font-size: 14px; color: var(--text-muted); border-block: 2px solid transparent; outline-offset: -3px; transition: color 120ms }
+.tabs button:last-child { margin-left: auto }
+.tabs button:hover, .tabs button[aria-pressed='true'] { color: var(--text) }
+.tabs button[aria-pressed='true'] { font-weight: 500; border-bottom-color: currentColor }
+.tabs span { padding: 1px 6px; min-width: 20px; border-radius: 6px; background: var(--bg-field); font-weight: 500; font-size: 11.5px }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px var(--gutter) 32px }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(292px, 100%), 1fr)); gap: 16px }
+.empty { padding: 72px 0; text-align: center; font-size: 14px; color: var(--text-muted) }
+.card {
+  display: flex;
+  position: relative;
+  min-width: 0;
+  flex-direction: column;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 2.5%, var(--settings-page));
+  transition: background 140ms, border-color 140ms;
+}
+.card:has(.open:hover), .card:focus-within { background: color-mix(in srgb, var(--text) 4%, var(--settings-page)); border-color: var(--border-strong) }
+.identity { gap: 12px; font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere }
+.identity h3 { margin-bottom: 2px; font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: -0.012em; color: var(--text) }
+.open { text-align: left; outline: none }
+.open::after { content: ''; position: absolute; inset: 0; border-radius: 14px; cursor: pointer }
+.open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 1px }
+.mark {
+  --tone: light-dark(#286699, #85bcff);
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 30%;
+  corner-shape: squircle;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  color: var(--tone);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--tone) 20%, transparent), color-mix(in srgb, var(--tone) 8%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 9%, transparent);
+}
+.mark[data-project='BiRef'] { --tone: light-dark(#04675f, #64d6bd) }
+.mark[data-project='BiSe'] { --tone: light-dark(#983c59, #ff9db6) }
+.mark[data-project='ViT'] { --tone: light-dark(#6843a8, #bda2ff) }
+.card p { flex: 1; min-height: 3.1em; margin: 14px 0; font-size: 13px; color: var(--text-muted); line-height: 1.55 }
+.actions { gap: 10px; font-size: 13px; flex-wrap: wrap }
+.card .actions { justify-content: space-between; margin-top: 16px; min-height: 30px }
+.card .actions button { position: relative }
+.status { gap: 5px; color: var(--text-muted); font-size: 12.5px }
+.progress { min-width: 95px; flex: 1; color: var(--text); font-size: 12px }
+.progress progress { display: block; height: 4px; width: 100%; margin-top: 5px; border: none; border-radius: 4px; overflow: hidden }
+.progress progress::-webkit-progress-bar { background: var(--bg-pressed) }
+.progress progress::-webkit-progress-value { background: var(--accent) }
+.detail { margin: 12px auto; max-width: 780px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere }
+.detail .identity { flex-wrap: wrap; font-size: 13px; gap: 16px }
+.detail h3 { font-size: 21px }
+.detail a { display: inline-flex; align-items: center; gap: 6px }
+.detail a svg { flex: none }
+.detail dd a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong) }
+.detail dd a:hover { text-decoration-color: currentColor }
+.detail a:hover { color: var(--text) }
+.detail .actions { margin-left: auto; gap: 14px }
+.detail > p { margin-top: 18px }
+.detail dl { margin-top: 22px; border-top: 1px solid var(--settings-line) }
+.detail dl > div { display: flex; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--settings-line) }
+.detail dt { flex: none; width: 25%; color: var(--text-muted) }
+.detail dd > div { margin-top: 8px }
+@container (max-width: 750px) {
+  .tabs { gap: 16px }
+  .device { gap: 8px }
+  .device strong { display: none }
+  .device .specs { gap: 6px 14px }
+  .detail .actions { margin-left: 0 }
+}
+@container (max-width: 570px) {
+  .header { flex-wrap: wrap; gap: 10px 16px; padding-right: var(--gutter); padding-bottom: 10px }
+  .header h2 { margin-right: 40px; font-size: 16px }
+  .search { width: 100% }
+  .device { font-size: 12px; padding: 7px 10px }
+  .device .specs { font-size: 12px }
+  .tabs { margin-top: 4px }
+}

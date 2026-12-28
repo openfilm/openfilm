@@ -34,6 +34,42 @@ test('the arrow keys held down step a frame each, all of them counted, with a cl
     /* thirty frames a second: once the picture takes a step, one press is one of them */
     for (const end = Date.now() + 30_000; await playhead() !== 33 && Date.now() < end; await page.waitForTimeout(200)) { await page.keyboard.press('Home'); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(200); }
     assert.equal(await playhead(), 33);
+
+    /* after a press on the picture too: the film steps, and the clip taken in hand stays where it is */
+    const film = () => readFile(join(root, 'film.html'), 'utf8');
+    const before = await film();
+    const reach = async (ms, what) => {
+      for (const end = Date.now() + 15_000; await playhead() !== ms && Date.now() < end;) await page.waitForTimeout(50);
+      assert.equal(await playhead(), ms, what);
+    };
+    const picture = await page.locator('iframe[title="film"]:not([data-loading]):not([data-leaving])').first().boundingBox();
+    await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
+    await page.locator('[data-viewer-focus="1"]').waitFor();
+    await page.locator('[data-inspector-workspace]').waitFor();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await reach(167, 'four frames on');
+    await page.keyboard.press('ArrowLeft');
+    await reach(133, 'and one back');
+    await page.keyboard.press('Shift+ArrowRight');
+    await reach(467, 'ten on');
+    await page.waitForTimeout(700);
+    assert.equal(await film(), before, 'nothing moved on the picture');
+    /* moved with ⌘ (Ctrl) held: a pixel each, ten with ⇧, the playhead where it is */
+    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'Shift+ArrowDown']) await page.keyboard.press(`ControlOrMeta+${key}`);
+    for (const end = Date.now() + 15_000; !/left: 3px; top: 10px/.test(await film()) && Date.now() < end;) await page.waitForTimeout(50);
+    assert.match(await film(), /left: 3px; top: 10px/);
+    assert.equal(await playhead(), 467);
+    /* a step right after a move: the move is kept, the film steps */
+    await page.keyboard.press('ControlOrMeta+ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await reach(500, 'a frame on');
+    for (const end = Date.now() + 15_000; !/left: 4px; top: 10px/.test(await film()) && Date.now() < end;) await page.waitForTimeout(50);
+    assert.match(await film(), /left: 4px; top: 10px/);
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('ControlOrMeta+z');
+    for (const end = Date.now() + 15_000; await film() !== before && Date.now() < end;) await page.waitForTimeout(50);
+    assert.equal(await film(), before, 'undone');
+    await page.keyboard.press('Escape');
     /* as slow as a busy computer */
     await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
     const held = async (what) => {

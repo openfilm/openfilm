@@ -79,38 +79,42 @@ test('semantic forehead coverage respects the hairline and earlier masks are not
   await page.goto(site.url + '/index.html');
 
   await t.test('only confirmed skin above the landmark gains coverage, even with a tilted face', async () => {
-    // Supply deterministic segmentation logits without installing the optional model.
-    await page.route('**/vision-matting.mjs', route => route.fulfill({ contentType: 'text/javascript',
-      body: 'export async function visionSession() { return self.parseTask; }' }));
+    // Supply what the segmenter is sure of without installing the optional model.
     const results = await page.evaluate(async () => {
       const { parseFaces } = await import('/__film/vision-parse.mjs');
       const frame = new OffscreenCanvas(100, 100);
       const runs = [];
-      for (const sideways of [false, true]) {
+      for (const glasses of [false, true]) for (const sideways of [false, true]) {
         const point = (x, y) => sideways ? { x: 1 - y, y: x } : { x, y };
         const face = Array.from({ length: 478 }, () => point(.5, .5));
         face[10] = point(.5, .3); face[152] = point(.5, .7);
-        // The crop spans [21, 79) in both directions. Mark the first five rows as hair and hat.
-        const n = 58 * 58, data = new Float32Array(n * 19);
-        const index = (x, y, side) => sideways ? x * side + side - 1 - y : y * side + x;
-        for (let y = 0; y < 58; y++) for (let x = 0; x < 58; x++) {
-          const label = y < 5 ? (x < 29 ? 17 : 18) : 1;
-          data[label * n + index(x, y, 58)] = 1;
+        // The crop spans [21, 79) in both directions. Its first five rows are hair and a hat, and a frame's rim crosses the eyes.
+        const side = 58, own = new Float32Array(side * side), others = new Float32Array(side * side);
+        const index = (x, y, size) => sideways ? x * size + size - 1 - y : y * size + x;
+        for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+          const rim = glasses && y === 20 && x > 14 && x < 44;
+          own[index(x, y, side)] = y < 5 || rim ? 0 : 1;
+          others[index(x, y, side)] = rim || (y < 5 && x > 28) ? 1 : 0;
         }
-        self.parseTask = { inputNames: ['input'], outputNames: ['mask'],
-          run: async () => ({ mask: { dims: [1, 19, 58, 58], getData: async () => data, dispose() {} } }) };
-        const analysis = { skin: { w: 100, h: 100, data: new Uint8Array(10000).fill(128) } };
-        await parseFaces(frame, [face], analysis);
+        const none = { getAsFloat32Array: () => new Float32Array(side * side), width: side, height: side };
+        const task = { segment: (crop, done) => done({ confidenceMasks: [none, none, none, { ...none, getAsFloat32Array: () => own }, none, { ...none, getAsFloat32Array: () => others }] }) };
+        const plane = (channels) => ({ w: 100, h: 100, data: new Uint8Array(10000 * channels).fill(128) });
+        const analysis = { skin: plane(1), features: plane(4), makeup: plane(4) };
+        parseFaces(task, frame, [face], analysis);
         const sample = (x, y) => analysis.skin.data[index(x, y, 100)];
-        runs.push({ hair: sample(40, 25), hat: sample(60, 25), forehead: sample(50, 27), cheek: sample(50, 55) });
+        runs.push({ worn: glasses, glasses: analysis.glasses[0], hair: sample(40, 25), hat: sample(60, 25), forehead: sample(50, 27), cheek: sample(50, 55), rim: sample(50, 41),
+          painted: [analysis.features, analysis.makeup].map((p) => [p.data[index(50, 41, 100) * 4 + 1], p.data[index(50, 55, 100) * 4 + 1]]) });
       }
       return runs;
     });
-    for (const { hair, hat, forehead, cheek } of results) {
+    for (const { worn, glasses, hair, hat, forehead, cheek, rim, painted } of results) {
       assert.equal(hair, 0);
       assert.equal(hat, 0);
       assert.ok(forehead > 160 && forehead < 220, 'confident forehead skin retains a gradual fade');
       assert.equal(cheek, 128);
+      assert.equal(glasses, worn ? 1 : 0, 'a rim across the eyes is glasses, a hat is not');
+      assert.equal(rim, worn ? 0 : 128);
+      assert.deepEqual(painted, worn ? [[0, 128], [0, 128]] : [[128, 128], [128, 128]], 'no pigment on what lies over the face');
     }
   });
 

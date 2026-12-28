@@ -2329,6 +2329,10 @@ test('a page Windows had no network buffer for (net::ERR_NO_BUFFER_SPACE) is loa
     await film.close();
     f = failing(3, 'net::ERR_NO_BUFFER_SPACE');
     await assert.rejects(FilmPage.open(f.browser, site.url, 'p.html'), /ERR_NO_BUFFER_SPACE/);
+    /* one cut off as it loaded, too (#899) */
+    f = failing(1, 'net::ERR_ABORTED');
+    await (await FilmPage.open(f.browser, site.url, 'p.html')).close();
+    assert.equal(f.loads.count, 2);
     f = failing(1, 'net::ERR_CONNECTION_REFUSED');
     await assert.rejects(FilmPage.open(f.browser, site.url, 'p.html'), /ERR_CONNECTION_REFUSED/);
     assert.equal(f.loads.count, 1);

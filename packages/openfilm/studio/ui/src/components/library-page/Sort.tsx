@@ -9,6 +9,7 @@ import { useT } from '@/i18n';
 import { useLibraryPlaces } from '@/lib/library-places';
 import { asOne, nameKey, placeKey, type Called, type Home } from '@/lib/library-sorted';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
+import { takeWhole } from '@/lib/name-in-place';
 import { SAVED } from '@/lib/saved';
 import { shapeOf } from '@/lib/wall-layout';
 import { Chore, letBe, Quiet, see } from './chore';
@@ -121,7 +122,7 @@ function useWritten(over: typeof filesCalled, of: string, thought: string) {
 }
 function NewName({ of }: { of: string }) {
   const t = useT();
-  return <input className={css.field} data-library-home-name="" aria-label={t('libraryPage.folderName')} title={t('libraryPage.rename')} {...useWritten(foldersCalled, of, of)} />;
+  return <input onMouseDown={takeWhole} className={`of-rename ${css.field}`} data-library-home-name="" aria-label={t('libraryPage.folderName')} title={t('libraryPage.rename')} {...useWritten(foldersCalled, of, of)} />;
 }
 
 /* ── what they are called ── */
@@ -143,7 +144,7 @@ function Name({ one, file, onSee }: { one: Called; file: OwnFile; onSee: () => v
     <figure data-library-called={file.path}>
       <button type="button" className={css.seen} aria-label={file.name} onClick={onSee}><Small file={file} />{file.durationMs ? <span className={css.length}>{clock(file.durationMs)}</span> : null}</button>
       <button type="button" className={css.not} aria-label={t('libraryPage.notNamed')} title={t('libraryPage.notNamed')} onClick={() => letBe([nameKey(one.path)])}><X size={13} strokeWidth={2} /></button>
-      <figcaption><input className={css.field} aria-label={fillIn(t('libraryPage.nameFor'), { name: file.name })} {...useWritten(filesCalled, one.path, stemOf(one.name))} /><small>{file.name}</small></figcaption>
+      <figcaption><input onMouseDown={takeWhole} className={`of-rename ${css.field}`} aria-label={fillIn(t('libraryPage.nameFor'), { name: file.name })} {...useWritten(filesCalled, one.path, stemOf(one.name))} /><small>{file.name}</small></figcaption>
     </figure>
   );
 }

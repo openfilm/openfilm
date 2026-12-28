@@ -10,7 +10,7 @@ import type { Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useSideways } from '@/lib/sideways';
-import { ArrowUpRight, AudioLines, BookmarkPlus, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Folder, HardDrive, Info, RotateCcw, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BookmarkPlus, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, X, Folder, HardDrive, Info, RotateCcw, type LucideIcon } from 'lucide-react';
 import { LibraryIcon } from '../LibraryIcon';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -37,6 +37,7 @@ import { CategoryMark, useCategoryName, usePluginTabs, withTabs } from './plugin
 import { PluginSurface } from '../surfaces';
 import { SourceBadge, sourcesIn, type Source } from './SourceChips';
 import { useSavedLooks } from '@/lib/saved-looks';
+import { ShareIcon } from '../ShareIcon';
 import { arrangedCategories } from '@/lib/library-categories';
 import { PLAIN } from '@/lib/plain-picture';
 import { isClipMotion } from '@/lib/library';
@@ -50,7 +51,6 @@ import { providerName } from '@/lib/providers';
 import { STARRED, VoicesPane, type VoiceSample } from './VoicesPane';
 import { GENERATABLE, type GenerationActions } from '@/lib/asset-generation';
 import { GenerationPane } from './GenerationPane';
-import { packEntry, useSocial } from '@/lib/community-social';
 
 type OwnCategory = 'media' | 'voice' | 'captions' | 'cover' | 'coverPicture' | LibraryCategory;
 /* what the shown workbench gives the captions and the covers panes (the frame's `captions` and `covers`), which the
@@ -108,9 +108,7 @@ const GENERATE = '@generate';
    of it that they have not got yet (`@get`, or one of its packs: `@get:<pack>`) */
 const HAVE = '@have';
 const GET = '@get';
-/* 社区's packs the person bookmarked there (not saved: a bookmark is not the Library's) */
-const BOOKMARKED = `${GET}:@bookmarked`;
-/* 资源库's 一级 (where a kind's packs come from, as the Library page has it): all of a source's things (`@src:official`,
+/* 资产's 一级 (where a kind's packs come from, as the Library page has it): all of a source's things (`@src:official`,
    `@src:creators`, `@src:mine`); all of them is HAVE, the starred STARRED */
 const SRC = '@src:';
 type Src = 'all' | 'star' | 'official' | 'creators' | 'mine';
@@ -344,10 +342,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     return new Set([...seen].filter((g) => !other.has(g)));
   }, [index, cat]);
   const getting = group === GET || group.startsWith(`${GET}:`);
-  /* the groups of the packs bookmarked in the Community */
-  const social = useSocial();
-  const bookmarked = React.useMemo(() => new Set((index?.packs ?? []).filter((p) => { const entry = packEntry(p); return entry !== null && social.saved.includes(entry); }).map((p) => p.group)),
-    [index, social.saved]);
   const removedItems = useHiddenItems();
   const shown = React.useMemo(() => {
     const [section, of] = group.split(':');
@@ -368,7 +362,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         return Boolean(pack?.sections?.find((sec) => sec.id === group.slice(at + 1))?.items.includes(item.id));
       }
       if (getting) return (cat !== 'text' || text === ART || text === TEMPLATES)
-        && (group === GET || (group === BOOKMARKED ? bookmarked.has(item.group) : item.group === group.slice(GET.length + 1))) && (!q || named(item));
+        && (group === GET || item.group === group.slice(GET.length + 1)) && (!q || named(item));
       if (q) return named(item);
       if (group === HAVE) return cat !== 'text' || text === ART || text === TEMPLATES;
       if (group.startsWith(SRC)) return (cat !== 'text' || text === ART || text === TEMPLATES) && itemSource(item) === group.slice(SRC.length);
@@ -380,7 +374,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       if (cat === 'text') return text === section && (of ? item.group === of : !item.by);
       return item.group === group;
     }).sort((a, b) => Number(Boolean(a.still)) - Number(Boolean(b.still)));
-  }, [index, cat, q, group, added, hidden, favorites, getting, bookmarked, removedItems]);
+  }, [index, cat, q, group, added, hidden, favorites, getting, removedItems]);
   /* the person's own files starred: under the media's 收藏, beside the library's things starred */
   const mineStarred = !browse && cat === 'media' && group === STARRED;
   const starredListing = useSavedListing(mineStarred && isShown, true, { view: 'starred' });
@@ -670,7 +664,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       ...(browse ? [{ id: 'part', label: t('assetDrawer.newPart'), icon: <FolderOpen size={14} />, onSelect: () => setNaming({ what: 'part', id: pack.id }) }] : []),
       { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(pack.path) },
       /* shared as it is: the Community's own kind of pack */
-      { id: 'share', label: t('assetDrawer.sharePackOne'), icon: <Upload size={14} />, onSelect: () => askShare([pack.path]) },
+      { id: 'share', label: t('assetDrawer.sharePackOne'), icon: <ShareIcon size={14} />, onSelect: () => askShare([pack.path]) },
       { id: 'delete', label: t('libraryPage.trash'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(pack.path) },
     ];
   })() : line.kind === 'view' && line.key.startsWith(OWN_LINE) ? [
@@ -681,7 +675,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(line.key) },
     { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(line.key, Boolean(line.link)) },
     /* a folder of the person's own: its media files, shared with the Community as a pack */
-    { id: 'publish', label: t('assetDrawer.shareToCommunity'), icon: <Upload size={14} />, onSelect: () => askShare([line.key]) },
+    { id: 'publish', label: t('assetDrawer.shareToCommunity'), icon: <ShareIcon size={14} />, onSelect: () => askShare([line.key]) },
     { id: 'delete', label: t(line.link ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => setGone(line) },
   ] : line.kind === 'pack' ? [
     /* named for the person alone (the pack keeps its own name: its details say it, and put it back) */
@@ -959,15 +953,13 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const groupChip = (id: string, label: string, onPick: () => void) => (
     <button key={id} type="button" aria-pressed={group === id && !q} onClick={onPick} className={chipOn(group === id && !q)}>{label}</button>
   );
-  const morePack = getting && group !== GET && group !== BOOKMARKED ? group.slice(GET.length + 1) : null;
+  const morePack = getting && group !== GET ? group.slice(GET.length + 1) : null;
   /* the Community's: its packs of this kind not got yet, as chips over what they hold */
   const chipRow = place === 'community' ? (
     <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2.5" data-drawer-chips="community">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
         {[
           groupChip(GET, t('assetDrawer.all'), () => pickGroup(GET)),
-          /* what was bookmarked in the Community, at hand where it is used (saved as it is put in the film) */
-          groupChip(BOOKMARKED, t('social.saved'), () => pickGroup(BOOKMARKED)),
           ...morePacks.map((p) => groupChip(`${GET}:${p.id}`, p.name, () => pickGroup(`${GET}:${p.id}`))),
         ]}
       </div>
@@ -1234,7 +1226,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 ) : !items.length && !mineItems.length ? (
                   q ? <Empty icon="search" text={t('assetDrawer.nothing').replace('{q}', query.trim())} />
                     : group === STARRED ? <Empty icon="star" text={t('assetDrawer.noFavorites')} />
-                    : group === BOOKMARKED ? <Empty icon="community" text={t('social.savedNone')} />
                     : getting ? <Empty icon="community" text={t('assetDrawer.communityMoreNone').replace('{kind}', kindName)}
                         action={t('assetDrawer.openInCommunity')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
                     /* nothing got from the Community yet: the way to get some, its kind's page there */
@@ -1406,7 +1397,7 @@ function RailName({ value, onDone, onCancel, taken }: { value: string; onDone: (
         if (entered.current || e.currentTarget.value.trim() !== value.trim()) keep(e.currentTarget); else onCancel();
       }}
       /* the side's own box (RAIL_BOX), its name being written in it: as wide as the side, never wider */
-      className={`h-[26px] w-full min-w-0 shrink-0 rounded-[4px] bg-[var(--bg-field)] px-2.5 text-[11.5px] font-semibold text-[var(--text)] outline-none ring-1 ring-inset ${clash ? 'ring-[var(--err,#e5484d)]' : 'ring-[var(--accent)]'}`} />
+      className={`of-rename h-[26px] w-full min-w-0 shrink-0 rounded-[4px] bg-[var(--bg-pressed)] px-2.5 text-[11.5px] font-semibold ${clash ? 'text-[var(--err,#e5484d)]' : 'text-[var(--text)]'}`} />
     {clash ? <p role="alert" className="m-0 mt-1 px-0.5 text-[11px] leading-4 text-[var(--err,#e5484d)]">{t('assetDrawer.packNameTaken')}</p> : null}
     </div>
   );

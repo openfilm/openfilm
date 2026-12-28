@@ -1,8 +1,11 @@
 // The engine films are drawn with. A film is previewed in the desktop app's Chromium (Electron) and exported, looked
-// at and made into thumbnails in Playwright's headless shell (host.mjs launch). Both are the same Chromium version
-// and are started with the same switches that decide how a page draws, so what the preview shows is what an export
-// writes. The engine suite (src/engine.test.mjs, plugins/film/test/engine/) checks what this engine can do and that it draws the
-// same picture for the same t; it is run again whenever either side changes.
+// at and made into thumbnails in Playwright's headless shell (host.mjs launch); on a Mac with Apple silicon the app
+// exports in its own Chromium, unseen (macos-pages.mjs). Both are the same Chromium version and are started with the
+// same switches that decide how a page draws, so what the preview shows is what an export writes. They are known to
+// differ in one thing, on a Mac: words of a weight between two hundreds (450, 550), in a font without it, are given the
+// face towards 400 by the app's, which thickens it from 510 to 590, and the one away from it by the shell. The engine
+// suite (e2e/src/engine.test.mjs, plugins/film/test/engine/) checks what this engine can do and that it draws the same
+// picture for the same t; it is run again whenever either side changes.
 
 /**
  * The Chromium both sides draw with, its major version: Electron's (apps/desktop) and the headless shell of the
@@ -28,7 +31,7 @@ export function engineFeatures(platform = process.platform) {
   /* A 2D canvas drawn on the GPU through Skia Graphite flushes its recorded drawing every 4 KB instead of batching it.
      Without it, a canvas drawn stroke by stroke through `ctx.filter = 'blur(…)'` queued gigabytes of intermediate
      textures for one frame (7 to 9 GB in the GPU process; two such browsers froze a 16 GB Mac). With it, a few hundred
-     MB (src/browser-memory.test.mjs), and canvas pictures uploaded to WebGL stay fast. */
+     MB (e2e/src/browser-memory.test.mjs), and canvas pictures uploaded to WebGL stay fast. */
   return platform === 'darwin' ? ['Canvas2DAutoFlushParams:max_recorded_op_graphite_kb/4'] : [];
 }
 

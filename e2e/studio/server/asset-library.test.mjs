@@ -542,6 +542,11 @@ test('the library page: tags, stars and notes; collections; by tag, collection, 
     assert.deepEqual(all.catalog.items['saved/logo.svg'].tags, ['Brand']);
     assert.equal(all.catalog.items['saved/logo.svg'].note, 'the round one');
     assert.equal(all.catalog.items['saved/Shots/a.png'].rating, 4);
+    /* the page of the web it is of: an address, or none */
+    for (const [url, kept] of [['https://example.com/logo', 'https://example.com/logo'], ['javascript:alert(1)', undefined], ['http://example.com', 'http://example.com/'], ['', undefined]]) {
+      await call('saved/meta', 'PATCH', { paths: ['saved/logo.svg'], url });
+      assert.equal((await call('saved/files?at=saved&view=all')).catalog.items['saved/logo.svg'].url, kept);
+    }
     const byTag = await call('saved/files?at=saved&view=tag:blue');
     assert.deepEqual(byTag.files.map((file) => file.path), ['saved/Shots/a.png']);
     const { id } = await call('saved/collections', 'POST', { op: 'create', name: ' Picks ', paths: ['saved/logo.svg'] });

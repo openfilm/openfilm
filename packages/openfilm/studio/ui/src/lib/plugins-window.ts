@@ -12,10 +12,10 @@ import { isKind, type LibraryKind } from './library-kinds';
 import { sideHistory, type HomeSelection } from './side-history';
 
 /**
- * A place in the window: Mine (what the person bookmarked); films (`examples`: whole projects, made to start from); the stores, of plugins, of skills,
+ * A place in the window: films (`examples`: whole projects, made to start from); the stores, of plugins, of skills,
  * of things for the library (`assets`, or one kind of them, `kind:<kind>`); Publish; the stores' sources; an author.
  */
-export type PluginsLine = 'mine' |
+export type PluginsLine =
   /* the Library page's own, drawn by the Community's pane: its Tools (plugins, skills, connectors) and its saved packs */
   'tools' | 'packs' | 'plugins' | 'skills' | 'assets' | 'examples' | `kind:${FeatureKind}` | 'publish' | 'sources' | `author:${string}`
   /* the person's own profile (made there when they have none); their creator studio (its dashboard, comments and
@@ -26,8 +26,8 @@ export type PluginsLine = 'mine' |
   | 'write' | `write:${string}` | `film-publish:${string}` | `code-publish:${string}`
   /* the desktop page's own places: OpenFilm's guides, the model leaderboard, the makers (library/CommunityHome) */
   | 'tutorials' | 'benchmark' | 'creators'
-  /* what one takes part in (lib/activities), each on its page (library/ActivityPage) */
-  | `activity:${string}`;
+  /* what one takes part in (lib/activities): all of it (library/ActivitiesPage), each on its page (library/ActivityPage) */
+  | 'activities' | `activity:${string}`;
 export interface PluginsWindowState { open: boolean; fromHome?: HomeSelection | undefined; line: PluginsLine; page: string | null; query?: string; /** the place's sub-level (a kind of plugin, a category of skill) */ sub?: string | null }
 
 /** The Community's kinds of plugins. The services and the models on this computer are Settings' (Settings › Services). */
@@ -52,12 +52,12 @@ export function placeOfStore(line: PluginsLine, sub: string | null | undefined):
 /** Unqualified community links and older bookmarks open the film catalog. */
 export const FIRST_LINE: PluginsLine = 'examples';
 /**
- * A place by a name it had before (a link kept from then): what the person has is Mine; workbenches and connectors
- * are plugins; the starred are gone (what one keeps is added).
+ * A place by a name it had before (a link kept from then): workbenches and connectors are plugins; the starred and the
+ * bookmarked are gone, what one liked being on one's own page.
  */
 const OLD: Record<string, PluginsLine> = {
-  featured: FIRST_LINE, discover: 'plugins', 'kind:plugins': 'plugins', 'kind:skills': 'skills', 'kind:workbenches': 'plugins', 'kind:connectors': 'plugins', added: 'mine', favorites: 'mine',
-  'added:plugins': 'mine', 'added:skills': 'mine', 'added:assets': 'assets', 'favorites:plugins': 'mine', 'favorites:skills': 'mine', 'favorites:assets': 'assets',
+  featured: FIRST_LINE, discover: 'plugins', 'kind:plugins': 'plugins', 'kind:skills': 'skills', 'kind:workbenches': 'plugins', 'kind:connectors': 'plugins', mine: 'me', added: 'me', favorites: 'me',
+  'added:plugins': 'plugins', 'added:skills': 'skills', 'added:assets': 'assets', 'favorites:plugins': 'plugins', 'favorites:skills': 'skills', 'favorites:assets': 'assets',
 };
 const named = (line: string): PluginsLine => OLD[line] ?? line as PluginsLine;
 

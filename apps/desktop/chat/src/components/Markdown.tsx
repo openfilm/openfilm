@@ -276,9 +276,10 @@ function ChatFile({ href, text }: { href: string; text: string }) {
   </span></span>;
   // Open ranges, regions and named objects in Studio. Only use the path checked by the host,
   // including for old absolute links, and keep the original encoded fragment.
-  const hash = href.indexOf('#');
-  if (hash !== -1 && hash + 1 < href.length) {
-    return <AgentRefPill href={fileLink(path) + href.slice(hash)} label={text} />;
+  // A film's page is the film: Studio plays it, where a Browser tab would show its source.
+  const hash = href.indexOf('#'), fragment = hash !== -1 && hash + 1 < href.length ? href.slice(hash) : '';
+  if (fragment || /(?:^|\/)film\.html$/.test(path)) {
+    return <AgentRefPill href={fileLink(path) + fragment} label={text} />;
   }
   const open = async () => {
     try { setStatus(await app?.chatFile(path, 'open') ?? false); }

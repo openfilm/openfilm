@@ -24,7 +24,7 @@ import { existsSync, createReadStream, realpathSync } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, readFile, readdir, readlink, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, sep } from 'node:path';
 import { clipKind } from '../../src/media-kind.mjs';
-import { chosenFolder, savedRoot } from '../../src/locations.mjs';
+import { chosenFolder, inAssetFolder, savedRoot } from '../../src/locations.mjs';
 import { readableLink } from '../../src/media-links.mjs';
 import { HttpError } from './http.mjs';
 import { addCredits } from './credits.mjs';
@@ -116,6 +116,8 @@ export async function listLibrary({ at = '', recursive = false, skipFolder, know
     const visit = async (/** @type {import('node:fs').Dirent} */ entry, /** @type {import('node:fs').Stats | null | undefined} */ found = undefined) => {
       if (entry.name.startsWith('.')) return;
       const path = here ? `${here}/${entry.name}` : entry.name;
+      /* the folders OpenFilm keeps their subjects, boards and materials in have places of their own in Assets */
+      if (inAssetFolder(path)) return;
       const key = libraryPath(path);
       const abs = join(root, path);
       if (entry.isSymbolicLink()) {

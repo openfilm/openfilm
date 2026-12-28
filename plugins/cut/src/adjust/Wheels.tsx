@@ -20,8 +20,8 @@ const INSET = 9;
 const angleOf = (hue: number) => RED_AT + hue * 2 * Math.PI;
 const hueOf = (angle: number) => ((((angle - RED_AT) / (2 * Math.PI)) % 1) + 1) % 1;
 
-/** The color a wheel pushes toward at a hue, full: what its ring shows there. */
-function hueColor(hue: number): [number, number, number] {
+/** The color a wheel pushes toward at a hue (0–1 round from red), full: what its ring, and the color board, shows there. */
+export function hueColor(hue: number): [number, number, number] {
   const w = wheelAt({ r: 1, g: 1, b: 1, m: 1 }, hue, 1);
   const lo = Math.min(w.r, w.g, w.b), hi = Math.max(w.r, w.g, w.b);
   return [(w.r - lo) / (hi - lo), (w.g - lo) / (hi - lo), (w.b - lo) / (hi - lo)];

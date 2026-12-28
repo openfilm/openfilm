@@ -1,7 +1,8 @@
 /**
  * All the tools there are, in a window over Chat's home: skills, connectors and voices, each installed or used from where
  * it stands; and one's own of all three, which is where they are turned off and on, updated, published and uninstalled. Its head has the search and the one button to add by, and under them
- * the three kinds as tabs; at their end 我的, which has the same three show one's own alone, and what the list is sifted by. A skill or a connector
+ * the three kinds as tabs; at their end 我的, which has the same three show one's own alone, and what the list is sifted by. The voices have
+ * no button to add by: the cloning of one's own stands at the head of theirs (tools/CloneCard). A skill or a connector
  * is opened in place of the list and left for it again, where it was; a voice is only heard. One's own skill or connector
  * is given to the Community here too (tools/Publish), and one more of one's own is brought in, made or recorded here
  * (tools/Bring, Create, Record), each a page of this window and never another over it. Where one is in it is told by who opened it (`place`), so that a
@@ -22,6 +23,7 @@ import type { Hearing } from './hearing';
 import { ThingIcon, madeBy, type Thing } from './things';
 import { ActButton, MoreButton, OwnButtons, TagOf, useMore } from './tools/bits';
 import { Bring } from './tools/Bring';
+import { CloneCard } from './tools/CloneCard';
 import { Create } from './tools/Create';
 import { skillOf, type Doing, type Making, type SkillPart } from './tools/do';
 import { useMade } from './tools/made';
@@ -283,9 +285,9 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
             </> : <>
               <h2>{words ? fillIn(t('homeTools.looking'), { q: words }) : t('homePage.group_tools')}</h2>
               {page === 'skills' ? <CommunitySkillsButton className={bits.words} onLeave={onClose} /> : null}
-              <label className={css.search}><Search strokeWidth={1.8} aria-hidden /><input ref={search} value={asked} placeholder={t('homeTools.find_often')} aria-label={t('homePage.search')} spellCheck={false} onChange={({ target }) => setAsked(target.value)} />
+              <label className={css.search} data-alone={page === 'voices' ? '' : undefined}><Search strokeWidth={1.8} aria-hidden /><input ref={search} value={asked} placeholder={t('homeTools.find_often')} aria-label={t('homePage.search')} spellCheck={false} onChange={({ target }) => setAsked(target.value)} />
                 {asked ? <button type="button" aria-label={t('homePage.clear')} onClick={() => { setAsked(''); search.current?.focus(); }}><X strokeWidth={2.4} aria-hidden /></button> : null}</label>
-              <button type="button" className={css.add} data-tools-add="" aria-haspopup="menu" aria-expanded={more.on} onClick={(event) => more.open(event, doing.adds(page), 'end')}>{t('homeTools.add')}<ChevronDown strokeWidth={2} aria-hidden /></button>
+              {page === 'voices' ? null : <button type="button" className={css.add} data-tools-add="" aria-haspopup="menu" aria-expanded={more.on} onClick={(event) => more.open(event, doing.adds(page), 'end')}>{t('homeTools.add')}<ChevronDown strokeWidth={2} aria-hidden /></button>}
             </>}
             <button type="button" className={bits.icon} data-tools-close="" aria-label={t('chatHome.close')} onClick={onClose}><X strokeWidth={1.8} aria-hidden /></button>
           </header>
@@ -322,7 +324,10 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
                           : <CloneVoiceDialog inPage={css.clone} from="record" services={[...tools.makers]} onClose={back} onSaved={(voice, now) => { tools.reloadOwn(); if (now) doing.use(tools.asThing(voice)); else { toast.show(fillIn(t('homeTools.broughtVoice'), { name: voice.name })); open('voices', '', true); } }} />
                   }</div>
                   : opened ? <ToolPage key={opened.id} thing={opened} part={place.part} onPart={(part) => onPlace({ ...place, part })} tools={tools} doing={doing} hearing={hearing} own={owns} publish={madeBy(opened) === 'mine' ? publishing(opened, true) : undefined} />
-                    : listed}
+                    : <>
+                      {page === 'voices' && !words ? <CloneCard onClone={() => doing.make({ what: 'clone' })} /> : null}
+                      {listed}
+                    </>}
           </div>
         </main>
       </div>

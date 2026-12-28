@@ -15,7 +15,7 @@ export type DesktopAgentId = 'claude' | 'codex' | 'cursor' | 'copilot' | 'openco
 
 /** The chat's agents: the person's own (Codex, Claude Code, Qwen Code, …), and the app's own on their own key. */
 export type LocalAgentId = 'openfilm' | 'claude' | 'codex' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek' | 'antigravity'
-  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'byok';
+  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'zcode' | 'byok';
 
 /** One agent as the app's roster has it (apps/desktop/src/agent-roster.mjs; Studio's lib/host.ts HostAgent). */
 export interface RosterAgent {
@@ -61,6 +61,7 @@ export interface LocalAgentSessionInfo {
   resumed?: boolean;
   /** a message sent while it works can join the running turn (`steer`) */
   steering?: boolean;
+  followUp?: boolean;
   agentInfo: { name: string; title?: string; version?: string } | null;
   authMethods: Array<{ id: string; name: string; description?: string }>;
   /** Whether our MCP tools were handed over (not when the agent does not take HTTP). */
@@ -97,10 +98,24 @@ export interface LocalStall {
 
 export type LocalAgentFailure = { ok: false; error: string; code?: string; balance?: Balance; modelConnection?: ModelConnectionFailure; stall?: LocalStall; sessionClosed?: boolean };
 
+export type LiveInput = {
+  turnId: string;
+  messageId: string;
+  behavior: 'steer' | 'followUp';
+  label: string;
+  /** Composer state for a pending follow-up. Never passed to the agent. */
+  draft?: unknown;
+  text: string;
+  images?: PromptImage[];
+  sources?: LocalAgentTurnMeta['sources'];
+};
+
 /** session/update as is (ACP's SessionUpdate); the UI picks what to draw by `sessionUpdate`. */
 export type LocalAgentEvent =
+  | { key: string; kind: 'input'; id: string; text: string; state?: LiveInput['behavior'] | 'unsent' | 'unknown'; draft?: unknown }
+  | { key: string; kind: 'input-recalled'; id: string }
   | { key: string; kind: 'update'; update: { sessionUpdate: string } & Record<string, unknown> }
-  | { key: string; kind: 'permission'; requestId: string; params: { toolCall?: { title?: string }; options: Array<{ optionId: string; name: string; kind: string }> } }
+  | { key: string; kind: 'question-answer'; requestId: string; answers: Record<string, LocalAgentAnswer> | null }
   | { key: string; kind: 'question'; requestId: string; message: string; toolCallId: string | null; questions: LocalAgentQuestion[] }
   | { key: string; kind: 'model-wait'; wait: (Omit<LocalStall, 'phase'> & { waitId: string }) | null }
   | { key: string; kind: 'stalled'; step: string; waitedMs: number; timeoutMs: number; agentLabel?: string }
@@ -114,6 +129,8 @@ export interface PromptImage { data: string; mimeType: string }
 
 /** What the page hands the shell with a prompt, so a reloaded page can put the running turn back. */
 export interface LocalAgentTurnMeta {
+  /** Explicit attachments only, outside the prompt text. Read access lasts for this turn. */
+  sources?: Array<{ kind: 'file' | 'folder'; path: string }>;
   turnId: string;
   projectId: string;
   projectTitle: string;
@@ -256,20 +273,18 @@ export interface DesktopBridge {
     /** `images`: pictures sent after the text, to an agent that takes them (the shell asks the session) */
     /** `balance`: the service the app's own agent runs on had no balance left for it */
     /** `model`: the model that answered, for an agent whose session names none (GitHub Copilot's, from its record) */
-    prompt(key: string, text: string, meta?: LocalAgentTurnMeta, images?: PromptImage[]): Promise<{ ok: true; stopReason: string; model?: string; sessionClosed?: boolean } | LocalAgentFailure>;
+    prompt(key: string, text: string, meta?: LocalAgentTurnMeta, images?: PromptImage[]): Promise<{ ok: true; stopReason: string; model?: string; sessionClosed?: boolean; unsent?: boolean } | LocalAgentFailure>;
     /** Turns still held by the shell (a reload mid-turn). Older shells lack it. */
     running?(): Promise<LocalAgentRunningTurn[]>;
     /** The page has put this finished turn back: the shell forgets it. */
     ack?(key: string, turnId: string): Promise<{ ok: true }>;
-    /** A message sent while a turn runs, into that turn; ok: false when it did not join it. Older shells lack it. */
-    /** `turnId`: the message's own turn, which what the agent does from then on belongs to (Studio's journal of who wrote what). */
-    steer?(key: string, text: string, images?: PromptImage[], turnId?: string): Promise<{ ok: boolean; outcome: string }>;
+    steer?(key: string, input: LiveInput): Promise<{ outcome: string }>;
+    recall?(key: string, turnId: string, messageId: string): Promise<{ ok: boolean }>;
     /** What the agent does with nobody having written is the turn `turnId` (null: no longer), in its log. */
     adopt?(key: string, turnId: string | null, meta?: LocalAgentTurnMeta): Promise<{ ok: boolean }>;
     keepWaiting?(key: string, waitId: string): Promise<{ ok: boolean }>;
     cancel(key: string, turnId?: string): Promise<{ ok: true }>;
     setOption(key: string, configId: string, value: unknown): Promise<{ ok: boolean; error?: string; result?: { configOptions?: LocalAgentSessionInfo['configOptions'] } }>;
-    answerPermission(key: string, requestId: string, optionId: string | null): Promise<{ ok: boolean }>;
     /** Answers its question; null = skip. Older shells lack it (and never ask). */
     answerQuestion?(key: string, requestId: string, answers: Record<string, LocalAgentAnswer> | null): Promise<{ ok: boolean }>;
     close(key: string): Promise<{ ok: true }>;

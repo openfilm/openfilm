@@ -12,7 +12,7 @@ import { useShareMenu } from '../ShareButton';
 import { Tooltip } from '../Tooltip';
 import styles from './PostActs.module.css';
 
-export type PostActTone = 'reply' | 'like' | 'views' | 'save' | 'share';
+export type PostActTone = 'reply' | 'like' | 'views' | 'share';
 
 /**
  * One mark. With `onClick` a button (pressed, as like and save are once on, in its colour); without, what it counts

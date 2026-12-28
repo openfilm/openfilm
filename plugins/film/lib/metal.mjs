@@ -8,6 +8,8 @@ import { fileOf, kill } from './shared.mjs';
 import { framesIn } from './direct.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { metalDeliverySettings, tryMetalDelivery } from './metal-delivery.mjs';
+import { pageStream } from './metal-live.mjs';
+import { metalBehind, metalLook } from './metal-look.mjs';
 import { ffmpegRate } from './rate.mjs';
 
 const number = /^(-?(?:\d*\.)?\d+)(px|%)$/;
@@ -36,7 +38,7 @@ function filters(css) {
 
 // Fixed-size float4 blocks match Layer in metal-render.swift. Accept only
 // computed CSS shapes with a defined coverage function in that shader.
-/** @param {import('./metal-layers.mjs').MetalLayer} layer @param {number} [raster] */
+/** @param {import('./metal-layers.mjs').PlainLayer} layer @param {number} [raster] */
 export function metalParams({ box, position, scale, opacity, blend, filter, clip, mask }, raster = 1) {
   const [, , w, h] = box;
   if (box.length !== 4 || position.length !== 2 || !(w > 0 && h > 0 && scale > 0) ||
@@ -96,44 +98,135 @@ export function metalParams({ box, position, scale, opacity, blend, filter, clip
   return values;
 }
 
+/** The photos the Mac's compositor reads. */
+export const PHOTO = /\.(?:png|jpe?g|webp|gif|hei[cf])$/i;
+/** Whether the compositor can draw it. @param {import('./metal-layers.mjs').MetalLayer} layer @param {number} raster
+ * @param {{ w: number, h: number }} size The delivery's. */
+export function drawable(layer, raster, { w, h }) {
+  try {
+    if (layer.look) metalLook(layer.look, raster, [w, h]); else metalParams(layer, raster);
+    if (layer.behind) metalBehind(layer.behind, layer.look ?? layer, raster, [w, h]);
+    return true;
+  } catch { return false; }
+}
+
+/** @typedef {({ movie: number, params: number[], fit?: 'contain'|'fill' } | { movie: number, look?: number, size: [number, number] }
+ *   | { still: number, look?: number } | {}) & { grade?: number, matrix?: number, behind?: Laid }} Drawn No look: only what is behind it shows. A page of
+ *   one color is nothing else.
+ * @typedef {Omit<NonNullable<ReturnType<typeof metalBehind>>, 'look'> & { look: number }} Laid */
+
+/** Whether plain footage hides all there is under it. @param {import('./metal-layers.mjs').MetalLayer | undefined} layer @param {[number, number]} stage */
+const covers = (layer, [w, h]) => !!layer && !layer.look && !layer.behind && layer.opacity === 1 && layer.blend === 'normal' && layer.clip === 'none' && layer.mask === 'none'
+  && layer.fit !== 'contain' && layer.scale >= 1 && layer.box[0] <= 0 && layer.box[1] <= 0 && layer.box[0] + layer.box[2] >= w && layer.box[1] + layer.box[3] >= h;
+
+/** What a clip's picture goes through, by its file and the tables it says. @param {string} file @param {string[]} [luts] */
+export const colorKey = (file, luts = []) => [file, ...luts].join('\0');
+
 // Join contiguous reads across edits of the same source, even if the picture
 // moves between tracks. Never hold a decoder open across a gap in the timeline.
+// The Mac's reader steps over what fast footage leaves out: half a second at most, as opening it anew costs no more.
 /** @param {import('./metal-layers.mjs').MetalLayer[][]} layers @param {string} root @param {string} entry
- * @param {Set<string>} plain @param {number} fps @param {number} [scale] */
-export function metalPlan(layers, root, entry, plain, fps, scale = 1) {
+ * @param {Set<string>} plain @param {number} fps @param {number} [scale]
+ * @param {{ size: {w:number,h:number}, heic?: Map<string, string>, colors?: import('./metal-timeline.mjs').Colors, inks?: Map<string, string>,
+ *   late?: Map<string, number>, ground?: import('./metal-layers.mjs').Ground }} [looks] The delivery's size, for a
+ *   compositor that draws looks, the picture read for each HEIC, how each clip's numbers become colors, the color of each
+ *   flat page, by its clip, when a movie's first picture comes, and what the stage is under them all. */
+export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
   /** @type {{file: string, times: number[]}[]} */
   const movies = [];
+  /** @type {{file: string, size: [number, number]}[]} */
+  const stills = [];
+  /** @type {string[][]} */
+  const grades = [];
+  // A clip that stands still is one look for all its frames.
+  /** @type {Map<string, number>} */
+  const drawn = new Map();
+  /** @type {number[][]} */
+  const table = [];
   /** @type {Map<string, string>} */
   const sources = new Map();
+  /** @param {number[]} values */
+  const look = (values) => {
+    const key = values.join(), index = drawn.get(key) ?? table.push(values) - 1;
+    drawn.set(key, index);
+    return index;
+  };
+  /** A color over the whole stage. @param {string} color @param {[number, number]} stage @param {{ opacity: number, blend: string }} [how] */
+  const filled = (color, stage, how = { opacity: 1, blend: 'normal' }) => {
+    const ink = looks && metalBehind({ w: 1, h: 1, plain: true, clear: null, color, stage, filter: 'none' }, how, scale, [looks.size.w, looks.size.h]);
+    return ink ? [{ behind: { ...ink, look: look(ink.look) } }] : [];
+  };
+  /** @param {string} src */
+  const source = (src) => {
+    const file = sources.get(src) ?? fileOf(root, entry, srcHref(src));
+    sources.set(src, file);
+    return file;
+  };
+  // Before a movie's first picture the browser shows none.
+  const late = looks?.late?.size ? looks.late : null;
+  /** @param {import('./metal-layers.mjs').MetalLayer} layer */
+  const begun = (layer) => !late || !!layer.look?.still || layer.time >= (late.get(source(layer.src)) ?? 0);
   /** @type {number[]} */
   let previous = [];
-  const frames = layers.map(frame => {
-    if (frame.length > 3) throw new Error('too many layers');
-    const current = frame.map(layer => {
-      const file = sources.get(layer.src) ?? fileOf(root, entry, srcHref(layer.src));
-      sources.set(layer.src, file);
-      const t = layer.time;
-      if (!plain.has(file) || !/\.(?:mp4|mov|m4v)$/i.test(file) || !Number.isSafeInteger(t) || t < 0)
+  const frames = layers.map(all => {
+    const frame = all.filter(begun);
+    if (frame.length > (looks ? 16 : 3)) throw new Error('too many layers');
+    /** @type {number[]} */
+    const reading = [];
+    /** @type {Drawn[]} */
+    const current = looks?.ground && !covers(frame[0], looks.ground.stage) ? filled(looks.ground.color, looks.ground.stage) : [];
+    for (let layer of frame) {
+      if (layer.look && 'flat' in layer) {
+        const color = looks?.inks?.get(layer.id);
+        if (!color) throw new Error('unsupported page');
+        current.push(...filled(color, layer.look.box, layer.look));
+        continue;
+      }
+      const file = source(layer.src);
+      const back = layer.behind && looks ? metalBehind(layer.behind, layer.look ?? layer, scale, [looks.size.w, looks.size.h]) : null;
+      if (back?.together) {
+        // The two of them have the clip's opacity and blend: itself it lies whole on what is behind it.
+        if (!layer.look && back.ink && back.ink[3] < 1) throw new Error('unsupported fill');
+        const alone = { opacity: 1, blend: 'normal' };
+        layer = layer.look ? { ...layer, look: { ...layer.look, ...alone } } : { ...layer, ...alone };
+      }
+      const values = layer.look && looks ? metalLook(layer.look, scale, [looks.size.w, looks.size.h]) : null;
+      if (layer.look && !values && !back) continue; // nothing of it to be seen
+      const shows = { ...(values ? { look: look(values) } : {}), ...(back ? { behind: { ...back, look: look(back.look) } } : {}) };
+      if (layer.look?.still) {
+        if (!PHOTO.test(file)) throw new Error('unsupported photo');
+        const shown = looks?.heic?.get(file) ?? file;
+        const still = stills.findIndex(s => s.file === shown);
+        current.push({ still: still < 0 ? stills.push({ file: shown, size: layer.look.natural }) - 1 : still, ...shows });
+        continue;
+      }
+      const t = layer.time, colors = looks?.colors?.get(colorKey(file, layer.luts));
+      if ((!colors && (layer.luts || colors === null || !plain.has(file))) || !/\.(?:mp4|mov|m4v)$/i.test(file) || !Number.isSafeInteger(t) || t < 0)
         throw new Error('unsupported footage');
+      const tables = colors?.tables, known = tables ? grades.findIndex(g => g.join('\0') === tables.join('\0')) : -1;
+      const color = { ...(colors?.matrix ? { matrix: colors.matrix } : {}), ...(tables ? { grade: known < 0 ? grades.push(tables) - 1 : known } : {}) };
       const last = previous.findIndex(m => {
         const times = movies[m].times;
         const gap = t - times[times.length - 1];
-        return movies[m].file === file && gap >= 0 && gap <= Math.ceil(2e6 / fps);
+        return movies[m].file === file && gap >= 0 && gap <= Math.max(Math.ceil(2e6 / fps), looks ? 5e5 : 0);
       });
       const movie = last < 0 ? movies.push({ file, times: [] }) - 1 : previous.splice(last, 1)[0];
       movies[movie].times.push(t);
-      const params = metalParams(layer, scale);
-      return { movie, params, ...(layer.fit ? { fit: layer.fit } : {}) };
-    });
-    previous = current.map(l => l.movie);
+      reading.push(movie);
+      if (layer.look) current.push({ movie, size: layer.look.natural, ...shows, ...color });
+      else current.push({ movie, params: metalParams(layer, scale), ...(layer.fit ? { fit: layer.fit } : {}), ...shows, ...color });
+    }
+    previous = reading;
     return current;
   });
-  if (movies.length > 128) return null;
-  return { movies, frames };
+  if (movies.length > 128 || stills.length > 256 || grades.length > 64) return null;
+  return { movies, frames, ...(looks && scale !== 1 ? { raster: scale } : {}), ...(table.length ? { looks: table } : {}), ...(stills.length ? { stills } : {}),
+    ...(grades.length ? { grades } : {}) };
 }
 
 /** @typedef {NonNullable<ReturnType<typeof metalPlan>> & {width:number, height:number,
- * draftLayer?:boolean, overlay?:string, overlays?:string[], overlayIndices?:number[]}} MetalPlan */
+ * draftLayer?:boolean, overlay?:string, overlays?:string[], overlayIndices?:number[],
+ * live?: import('./metal-live.mjs').Live}} MetalPlan `live`: pages still to be drawn, in place of their pictures. */
 
 /** Both versions take the same uncompressed picture. Only the size of the
  * entire film determines whether to use the bitrate version.
@@ -245,6 +338,7 @@ async function encodePipe(exe, plan, file, options, reported = 0) {
         }
         if (cmd === exe && (plan.draftLayer ? coverage(line) : line === '.')) {
           written++;
+          pages?.through();
           alive.at = Date.now();
           if (written > reported) onFrame();
         } else error = (error + line + '\n').slice(-1024);
@@ -252,7 +346,11 @@ async function encodePipe(exe, plan, file, options, reported = 0) {
     });
     return child;
   }
+  const { live, ...job } = plan;
+  /** @type {Awaited<ReturnType<typeof pageStream>> | null} */
+  let pages = null;
   try {
+    if (live) pages = await pageStream(live, { signal, timeoutMs, alive });
     const gpu = start(exe, [], ['pipe', 'pipe', 'pipe']);
     if (!gpu.stdin || !gpu.stdout) throw new Error('missing compositor pipe');
     gpu.stdin.on('error', () => {}); // a rejected plan closes stdin early
@@ -262,7 +360,11 @@ async function encodePipe(exe, plan, file, options, reported = 0) {
       '-video_size', plan.width + 'x' + plan.height, '-framerate', ffmpegRate(rate), '-i', 'pipe:0',
       ...deliveryOutputs(format, file, rateFile)], [gpu.stdout, 'ignore', 'pipe']);
     gpu.stdout.destroy();
-    gpu.stdin.end(JSON.stringify(plan));
+    if (pages) {
+      for (const exit of exits) exit.then(() => pages?.stop(new Error('compositor ended')), (error) => pages?.stop(error));
+      gpu.stdin.write(`${JSON.stringify({ ...job, pages: pages.memory })}\n`);
+      await pages.run(gpu.stdin);
+    } else gpu.stdin.end(JSON.stringify(job));
     await encoderWait(Promise.all(exits), { signal, timeoutMs, alive });
     if (written !== plan.frames.length) throw new Error('incomplete picture');
     const counts = await Promise.all((rateFile ? [file, rateFile] : [file]).map(p => framesIn(p, signal)));
@@ -272,5 +374,6 @@ async function encodePipe(exe, plan, file, options, reported = 0) {
   } finally {
     for (const child of children) kill(child);
     await Promise.allSettled(exits);
+    await pages?.close();
   }
 }

@@ -240,10 +240,10 @@ test('the head keys all of the mask and goes from one keyframe to the next; a dr
   assert.equal(now['mask-x'][1][0], 2);
   assert.equal(now['mask-w'].length, 1, 'its size did not change');
   await until(async () => close(await e.green(), [65, 40, 85, 80], 1.5), 'and stays there', e.green);
-  /* the arrow keys move it on from there, not the clip: a pixel of the film each, ten with Shift, one step in all */
+  /* ⌘ and the arrow keys move it on from there, not the clip: a pixel of the film each, ten with Shift, one step in all */
   const dragged = await text();
   const box = (await e.rows())[0].clip.box;
-  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('ControlOrMeta+ArrowRight'); await page.keyboard.press('ControlOrMeta+ArrowRight'); await page.keyboard.press('ControlOrMeta+Shift+ArrowDown');
   await until(async () => Math.abs((await keys())['mask-y'][1][1] - now['mask-y'][1][1] - 1000 / 360) < 0.02, 'moved by the keys');
   assert.ok(Math.abs((await keys())['mask-x'][1][1] - now['mask-x'][1][1] - 200 / 640) < 0.02, JSON.stringify(await keys()));
   assert.deepEqual((await e.rows())[0].clip.box, box, 'the clip stays where it is');

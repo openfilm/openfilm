@@ -1,11 +1,11 @@
 /** The article directory, reading recommendations, and shared cards for article and creator pages. */
 import * as React from 'react';
-import { ArrowUpRight, Bookmark, ChartNoAxesColumn, ChevronDown, ChevronLeft, Copy, Ellipsis, Flag, Heart, LayoutGrid, Link2, PenLine, Play, RefreshCw, Star } from 'lucide-react';
+import { ArrowUpRight, ChartNoAxesColumn, ChevronDown, ChevronLeft, Copy, Ellipsis, Flag, Heart, LayoutGrid, Link2, PenLine, Play, RefreshCw, Star } from 'lucide-react';
 import { PostAct, PostShare } from './PostActs';
 import { ReplyIcon } from '../ReplyIcon';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName, useLibraryIndex } from '@/lib/library';
-import { commentsApi, exampleEntry, packEntry, setLiked, setSaved, skillEntry, useSocial } from '@/lib/community-social';
+import { commentsApi, exampleEntry, packEntry, setLiked, skillEntry, useSocial } from '@/lib/community-social';
 import { authorOf, seenExamples, seenSkills } from '@/lib/project-sources';
 import { useIsMine, useMyName, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
@@ -89,10 +89,10 @@ function PostCover({ article, className, children }: { article: CommunityTutoria
   );
 }
 
-/** Like or save from a card: asked to sign in first when no one is (and done once they are). */
-function cardAct(reason: 'like' | 'save', run: () => Promise<void>) {
-  const go = () => { void run().catch((e: unknown) => { askedToSignIn(e, reason, go); }); };
-  if (requireAccount(reason, go)) go();
+/** Like from a card: asked to sign in first when no one is (and done once they are). */
+function likeFromCard(run: () => Promise<void>) {
+  const go = () => { void run().catch((e: unknown) => { askedToSignIn(e, 'like', go); }); };
+  if (requireAccount('like', go)) go();
 }
 
 /** A card's lines under its picture (.tileLead's line height) and the room between them (.tileBody's gap). */
@@ -251,7 +251,7 @@ export function ArticleMark({ className }: { className: string }) {
  * post, so a row of them lines up however long each is and whatever it shows (River, 2026-12-05: posts may differ
  * in height only where they stand in a column; a row needs one shape). Every card is as tall as the others, in three
  * bands at the same places: who (their picture, their name, their handle only when it is not their name over again), the
- * post, and reply, like, views and save spread along its foot (a count of none says nothing). The post's band
+ * post, and reply, like and views spread along its foot (a count of none says nothing). The post's band
  * is always full (River, 2026-12-05: an empty line under the words reads badly): a post with a picture shows its title
  * on its own lines and what it says under it, on the lines its picture leaves (useLeadLines; River, 2026-12-05: the
  * words over the picture, and the title apart from them), then its picture (FramePicture; an article's marked Article at
@@ -265,7 +265,6 @@ export function ArticleTile({ article, onOpen = open }: { article: CommunityTuto
   const profile = usePublicMaker(article.owner);
   const entry = articleEntry(article);
   const liked = social.liked.has(entry);
-  const saved = social.saved.includes(entry);
   const counts = social.counts[entry];
   const kind = postKind(article);
   const media = postMedia(article);
@@ -317,12 +316,10 @@ export function ArticleTile({ article, onOpen = open }: { article: CommunityTuto
       )}
       <span className={styles.tileActs}>
         <PostAct tone="reply" label={t('social.reply')} icon={<ReplyIcon size={17} />} count={shown(counts?.comments)} onClick={reply.start} data={{ 'data-post-reply': '' }} />
-        <PostAct tone="like" label={t(liked ? 'social.liked' : 'social.like')} pressed={liked} onClick={() => cardAct('like', () => setLiked(entry, !liked))}
+        <PostAct tone="like" label={t(liked ? 'social.liked' : 'social.like')} pressed={liked} onClick={() => likeFromCard(() => setLiked(entry, !liked))}
           icon={<Heart size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} />} count={shown(counts?.likes)} data={{ 'data-post-like': liked ? 'on' : 'off' }} />
         <PostAct tone="views" label={t('articles.viewCount').replace('{n}', (counts?.views ?? 0).toLocaleString(language))} icon={<ChartNoAxesColumn size={17} />}
           count={shown(counts?.views)} data={{ 'data-post-views': '' }} />
-        <PostAct tone="save" label={t(saved ? 'social.saved' : 'social.save')} pressed={saved} onClick={() => cardAct('save', () => setSaved(entry, !saved))}
-          icon={<Bookmark size={17} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} />} data={{ 'data-post-save': saved ? 'on' : 'off' }} />
       </span>
       {reply.held}
     </article>
@@ -353,7 +350,7 @@ export function PickMark() {
  * as what it is (lib/community-tutorials postKind, postMedia): an article as a card (its cover wide, 文章 at
  * its foot, no reading time; with no picture of its own, 文章 over its title), a post its title on its own line, what it
  * says under it (six lines; 显示更多 shows the rest where it is), and its picture large under them (a film's with its
- * play mark); reply, like, save and share under it (reply answering it in place, in a reply window: ReplyDialog),
+ * play mark); reply, like and share under it (reply answering it in place, in a reply window: ReplyDialog),
  * its author's own as anyone's. The whole of it opens it; ⋯ at its top right copies its link or reports it (one's own:
  * manage it).
  */
@@ -366,7 +363,6 @@ function FeedPost({ article, picked, say }: { article: CommunityTutorial; picked
   const isMine = useIsMine();
   const entry = articleEntry(article);
   const liked = social.liked.has(entry);
-  const saved = social.saved.includes(entry);
   const counts = social.counts[entry];
   const kind = postKind(article);
   /* a post of words alone shows no picture, nor one of OpenFilm's drawn covers (lib/community-tutorials postMedia) */
@@ -454,7 +450,7 @@ function FeedPost({ article, picked, say }: { article: CommunityTutorial; picked
             ) : null}
           </>
         )}
-        {/* its row: reply, like and views spread along it, save and share together at its end; a count of none says nothing */}
+        {/* its row: reply, like and views spread along it, share at its end; a count of none says nothing */}
         <div className={styles.xActs}>
           <PostAct tone="reply" label={t('social.reply')} icon={<ReplyIcon size={18} />} count={counts?.comments ? compactCount(counts.comments, language) : null}
             onClick={reply.start} data={{ 'data-post-reply': '' }} />
@@ -465,8 +461,6 @@ function FeedPost({ article, picked, say }: { article: CommunityTutorial; picked
           <PostAct tone="views" label={t('articles.viewCount').replace('{n}', (counts?.views ?? 0).toLocaleString(language))} icon={<ChartNoAxesColumn size={18} />}
             count={counts?.views ? compactCount(counts.views, language) : null} data={{ 'data-post-views': '' }} />
           <span className={styles.xActsEnd}>
-            <PostAct tone="save" label={t(saved ? 'social.saved' : 'social.save')} pressed={saved} onClick={() => act(() => setSaved(entry, !saved))}
-              icon={<Bookmark size={18} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} />} data={{ 'data-post-save': saved ? 'on' : 'off' }} />
             <PostShare url={workUrl(entry)} title={title} data="post" />
           </span>
         </div>

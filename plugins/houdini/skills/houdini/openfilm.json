@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/houdini/skills/houdini",
+  "order": 195,
+  "icon": "plug",
+  "title": {
+    "en": "Houdini",
+    "zh-CN": "Houdini",
+    "ja": "Houdini",
+    "ko": "Houdini",
+    "es": "Houdini"
+  },
+  "summary": {
+    "en": "Animate objects and cameras in Houdini Apprentice, render shots for OpenFilm and check cache sequences.",
+    "zh-CN": "在 Houdini Apprentice 中制作物体和相机动画，渲染后带回 OpenFilm 剪辑，也可检查缓存序列。",
+    "ja": "Houdini Apprentice で物体とカメラを動かし、OpenFilm 用にレンダリングします。連番キャッシュも確認できます。",
+    "ko": "Houdini Apprentice에서 오브젝트와 카메라에 애니메이션을 적용하고 OpenFilm용 영상을 렌더링합니다. 캐시 시퀀스도 확인할 수 있습니다.",
+    "es": "Anima objetos y cámaras en Houdini Apprentice, renderiza planos para OpenFilm y revisa secuencias de caché."
+  },
+  "requires": []
+}

@@ -28,11 +28,11 @@
         "es": "Las herramientas creativas de Adobe para el agente: Express, Firefly, retoques de Photoshop y Adobe Stock."
       },
       "details": {
-        "en": "When to use it: you want a picture retouched, a design made or stock found with Adobe.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a title background with Adobe Firefly and put it at the start of the film\". The agent asks you before it changes anything in Adobe.",
-        "zh-CN": "什么时候用：想用 Adobe 修图、做设计或找图库素材。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 Adobe Firefly 生成一张片头背景图，放进片子开头」。智能体改动 Adobe 里的东西前会先问你。",
-        "ja": "使うとき：Adobe で画像を修正したり、デザインを作ったり、ストックを探したいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Adobe Firefly でタイトルの背景画像を作って、映像の冒頭に入れて」。Adobe の中を変える前には確認されます。",
-        "ko": "언제: Adobe로 사진 보정, 디자인, 스톡 찾기를 하고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Adobe Firefly로 타이틀 배경 이미지를 만들어 영상 앞부분에 넣어 줘\". Adobe의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: quieres retocar una imagen, hacer un diseño o buscar stock con Adobe.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Crea un fondo para el título con Adobe Firefly y ponlo al principio». El agente te pregunta antes de cambiar algo en Adobe."
+        "en": "When to use it: you want a picture retouched, a design made or stock found with Adobe.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a title background with Adobe Firefly and put it at the start of the film\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：想用 Adobe 修图、做设计或找图库素材。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 Adobe Firefly 生成一张片头背景图，放进片子开头」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Adobe で画像を修正したり、デザインを作ったり、ストックを探したいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Adobe Firefly でタイトルの背景画像を作って、映像の冒頭に入れて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Adobe로 사진 보정, 디자인, 스톡 찾기를 하고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Adobe Firefly로 타이틀 배경 이미지를 만들어 영상 앞부분에 넣어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres retocar una imagen, hacer un diseño o buscar stock con Adobe.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Crea un fondo para el título con Adobe Firefly y ponlo al principio». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

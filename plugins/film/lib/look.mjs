@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { setTimeout as delay } from 'node:timers/promises';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
 import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
 import { FILM_FILE, filmHtml, kindOf, readFilmFile } from './film-doc.mjs';
@@ -140,7 +140,7 @@ export async function look(args, opts = {}) {
         return out;
       };
       /* an agent's shell shows nothing until the command ends: say what is being done, so a long look never looks hung */
-      if (!process.stderr.isTTY) process.stderr.write(`  drawing ${count} frames twice (${fmt(from)}–${fmt(to)}) and mixing the sound…\n`);
+      if (!process.stderr.isTTY) (opts.say ?? console.error)(`  drawing ${count} frames twice (${fmt(from)}–${fmt(to)}) and mixing the sound…`);
       const first = await pass(shuffled(times, 1), true);
       const second = await pass(shuffled(times, 2));
       const shots = times.map((t) => ({ t, png: first.get(t) }));
@@ -159,7 +159,7 @@ export async function look(args, opts = {}) {
       await checkGaps(from, to);
       await checkOverlaps();
       const wave = await waveform(s, from, to, from <= 1e-3 && to >= dur - 1e-3);
-      const marks = joinPieces(m.sounds).filter((c) => (c.at ?? 0) >= from && (c.at ?? 0) < to).map((c) => ({ t: c.at ?? 0, name: basename(c.src) }));
+      const marks = joinPieces(m.sounds).filter((c) => (c.at ?? 0) >= from && (c.at ?? 0) < to).map((c) => ({ t: c.at ?? 0, name: basename(fileOf(s.root, s.entry, c.src)) }));
       const layout = sheetLayout(count, m, Boolean(wave));
       const picture = await sheet(browser, shots.map((x) => ({ ...x, png: cellPicture(x.png, dir, layout) })), layout, from, to, wave, marks);
       const file = join(dir, `${Number(from.toFixed(3))}-${fmt(to)}${several ? `-${count}-moments` : ''}.${picture.ext}`);
@@ -331,13 +331,14 @@ function listSounds(s, m, [a, b], warnings, heard = []) {
     /* a video without a sound track is in the film's sounds too (the player cannot tell): it has nothing to hear */
     const sounds = facts.streams?.filter((st) => st.codec_type === 'audio').length;
     if (facts.streams && !sounds) continue;
-    const name = `${c.src.replace(/^\//, '')}${c.stream > 1 ? ` #track=${c.stream}` : ''}`;
+    /* as the file is called: its src has a name's spaces and Chinese in codes */
+    const name = `${relative(s.root, file).replaceAll('\\', '/')}${c.stream > 1 ? ` #track=${c.stream}` : ''}`;
     if (facts.streams && soundIndex(c.stream) >= sounds) {
       warnings.push(`${name}: the file has ${sounds} sound${sounds === 1 ? '' : 's'}, so its sound ${c.stream} plays nothing`);
       continue;
     }
     /* named as film.html names it: a clip's id, else its file (a sound inside a film used as a clip is `outer/inner`) */
-    heard.push({ name: c.clip ? `#${c.clip}` : basename(c.src), volume: c.volume ?? 1, clip: c.clip });
+    heard.push({ name: c.clip ? `#${c.clip}` : basename(file), volume: c.volume ?? 1, clip: c.clip });
     const source = Number(facts.format?.duration) || 0;
     const length = Math.max(0, Math.min(c.to ?? source, source) - (c.from ?? 0)) / (c.speed ?? 1);
     if (at > b || at + length < a) continue;
@@ -585,7 +586,7 @@ async function sheet(browser, shots, { cols, cellW, cellH }, from, to, wave, mar
       const seen = new Set(); let row = 0;
       return marks.map((mk) => {
         const first = !seen.has(mk.name); seen.add(mk.name);
-        const label = first ? `<span style="position:absolute;left:4px;top:${2 + (row++ % 3) * 15}px;color:#5fd1ff;white-space:nowrap;background:#000a">${mk.name} ${count[mk.name] > 1 ? `×${count[mk.name]}` : `${Number(mk.t.toFixed(2))}s`}</span>` : '';
+        const label = first ? `<span style="position:absolute;left:4px;top:${2 + (row++ % 3) * 15}px;color:#5fd1ff;white-space:nowrap;background:#000a">${mk.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;')} ${count[mk.name] > 1 ? `×${count[mk.name]}` : `${Number(mk.t.toFixed(2))}s`}</span>` : '';
         return `<div style="position:absolute;left:${x(mk.t)}px;top:0;bottom:0;border-left:${first ? 2 : 1}px solid #5fd1ff">${label}</div>`;
       }).join('');
     })();
@@ -658,11 +659,13 @@ async function lookMedia(target, at, range, opts, moments = []) {
   /* a song's cover is no picture (host.mjs mediaFacts) */
   const video = (info.streams ?? []).find((x) => x.codec_type === 'video' && !x.disposition?.attached_pic);
   const audio = (info.streams ?? []).some((x) => x.codec_type === 'audio');
-  const still = /\.(png|jpe?g|webp|gif)$/i.test(file);
-  const dur = still ? 0 : Number(info.format?.duration ?? 0);
-  const [w, h] = video ? [video.width, video.height] : [0, 0];
   /* avg or r, whichever is a plausible rate: either can be a timebase (a WebM: avg 1000/1, r 30/1) */
   const rate = (v) => { const [a, b] = String(v ?? '').split('/').map(Number); const r = b ? a / b : a; return r > 0 && r <= 240 ? r : null; };
+  /* a GIF of more than a frame moves: it is looked at by its times, as a video is */
+  const moves = Number(info.format?.duration ?? 0) * (rate(video?.avg_frame_rate) ?? 0) > 1.5;
+  const still = /\.(png|jpe?g|webp)$/i.test(file) || (/\.gif$/i.test(file) && !moves);
+  const dur = still ? 0 : Number(info.format?.duration ?? 0);
+  const [w, h] = video ? [video.width, video.height] : [0, 0];
   const fps = video ? rate(video.avg_frame_rate) ?? rate(video.r_frame_rate) : null;
   const name = basename(file, extname(file));
   const head = `${basename(file)}  ${video ? `${w}×${h}` : 'sound only'}${dur ? ` · ${fmt(dur)}` : ''}${fps && !still ? ` · ${Number(fps.toFixed(3))} fps` : ''}${audio ? ' · with sound' : ''}`;
@@ -721,7 +724,7 @@ async function lookMedia(target, at, range, opts, moments = []) {
         if (audio) {
           const png = join(work, 'wave.png');
           /* a sound on its own: the waveform is the whole sheet, so it gets the height to read beats in */
-          await ffmpeg(['-ss', String(from), '-t', String(to - from), '-i', file, '-filter_complex', `aformat=channel_layouts=mono,showwavespic=s=1920x${video ? 160 : 640}:colors=#ff8a4c:scale=sqrt`, '-frames:v', '1', png]).done;
+          await ffmpeg(['-ss', String(from), '-t', String(to - from), '-i', file, '-filter_complex', `aformat=channel_layouts=mono,apad=whole_dur=${to - from},showwavespic=s=1920x${video ? 160 : 640}:colors=#ff8a4c:scale=sqrt`, '-frames:v', '1', png]).done;
           wave = readFileSync(png);
         }
         const browser = await launch(opts.launch);

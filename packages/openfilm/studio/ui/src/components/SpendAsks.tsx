@@ -80,7 +80,7 @@ function SpendDialog({ ask, answer }: { ask: HostAsk; answer: (id: string, allow
 
 /** A question about spending, or a notice, in the person's words. */
 function worded(ask: SpendAsk | StudioNotice, t: (path: string) => string): HostAsk {
-  if (ask.kind !== 'video') {
+  if (ask.kind === 'balance') {
     return {
       id: ask.id,
       title: t('asks.balanceTitle').replaceAll('{provider}', ask.provider),
@@ -93,7 +93,7 @@ function worded(ask: SpendAsk | StudioNotice, t: (path: string) => string): Host
   const resolution = t('asks.resolution').replace('{resolution}', ask.resolution ?? t('asks.modelDefault'));
   const facts = [by, resolution, ask.seconds ? `${ask.seconds}s` : null].filter(Boolean).join(' · ');
   return {
-    id: ask.id, title: t('asks.videoTitle'), body: [facts, ask.prompt ? `“${ask.prompt}”` : null].filter(Boolean).join('\n'),
+    id: ask.id, ...(ask.sessionId ? { sessionId: ask.sessionId } : {}), title: t('asks.videoTitle'), body: [facts, ask.prompt ? `“${ask.prompt}”` : null].filter(Boolean).join('\n'),
     allowLabel: t('asks.make'), denyLabel: t('asks.skip'),
     feedback: { label: t('asks.feedbackLabel'), placeholder: t('asks.feedbackPlaceholder'), submitLabel: t('asks.feedbackSubmit') },
   };

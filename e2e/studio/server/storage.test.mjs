@@ -8,7 +8,8 @@ import { deleteVersions, log, recoverVersions, saveVersion } from '../../../pack
 import { disk } from '../../../packages/openfilm/studio/server/history-store.mjs';
 import { tidyHistory } from '../../../packages/openfilm/studio/server/history-tidy.mjs';
 import { createProject } from '../../../packages/openfilm/studio/server/projects.mjs';
-import { AUTO, CACHE_BUDGET_GB, appParts, autoClean, cacheBudget, checkRoom, clearAppCache, clearProjectCache, keepWithin, projectUsage, roomFor, roomShort, storage, storageHint, sweepProjectCopies } from '../../../packages/openfilm/studio/server/storage.mjs';
+import { AUTO, CACHE_BUDGET_GB, appParts, assetParts, autoClean, cacheBudget, checkRoom, clearAppCache, clearProjectCache, keepWithin, projectUsage, roomFor, roomShort, skillParts, storage, storageHint, sweepProjectCopies } from '../../../packages/openfilm/studio/server/storage.mjs';
+import { bringKept, bringMaterials } from '../../../packages/openfilm/studio/server/assets-move.mjs';
 import { savedRoot } from '../../../packages/openfilm/src/locations.mjs';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 
@@ -197,6 +198,86 @@ test('what OpenFilm keeps for itself, in parts that add up to it; its cache of e
   assert.equal(existsSync(join(home, 'cache/examples')), false);
   assert.equal(existsSync(join(home, 'cache/vision/1/model.onnx')), true);
   assert.equal(existsSync(join(home, 'library/models/m.bin')), true);
+});
+
+test('Assets are what is in them, before it is all in their folder and after: each file library, what one made, what came from the Community, subjects, brands and boards; not the cache', async () => {
+  const home = process.env.OPENFILM_HOME;
+  const lib = process.env.OPENFILM_SAVED;
+  const space = '0f0f0f0f-0000-4000-8000-000000000000';
+  put(lib, 'Harbour/boats.jpg', 4000);
+  put(lib, '.openfilm-library.json', 100);
+  put(lib, '.openfilm/cache/waves/a.json', 700);
+  put(lib, `Space-${space}/logo.png`, 9000);
+  put(lib, 'OpenFilm Packs/Titles/one.html', 2000);
+  writeFileSync(join(lib, '.openfilm-spaces.json'), JSON.stringify({ version: 1, active: 'default', spaces: [{ id: 'default', name: '' }, { id: space, name: 'Client A' }] }));
+  const index = readdirSync(lib).includes('.openfilm-spaces.json') ? JSON.stringify({ version: 1, active: 'default', spaces: [{ id: 'default', name: '' }, { id: space, name: 'Client A' }] }).length : 0;
+  put(home, 'canvas-characters/mia/files/1.jpg', 3000);
+  put(home, 'canvas-characters/.aside/old/files/1.jpg', 50);
+  put(home, 'brands/ours/files/mark.png', 500);
+  put(home, 'library-boards/sea/board.json', 60);
+  put(home, 'library/community/v1/music/sea-v1-aa/sea.mp3', 1000);
+  put(home, 'library/community/v1/catalog.json', 20);
+  put(home, 'library/models/m.bin', 30);
+  put(home, 'prefs.json', 5);
+  const added = async (/** @type {(name: string, was: string) => string} */ at) => {
+    const { places, savedCache } = await storage({ fresh: true });
+    const parts = await assetParts();
+    assert.deepEqual(parts.map((p) => [p.key, p.name, p.bytes, p.path]), [
+      ['files', 'Client A', 9000, join(lib, `Space-${space}`)],
+      ['files', '', 4100 + index, lib],
+      ['subjects', undefined, 3050, at('OpenFilm Subjects', 'canvas-characters')],
+      ['materials', undefined, 2000, join(lib, 'OpenFilm Packs')],
+      ['fetched', undefined, 1000, at('OpenFilm Materials', 'library/community/v1')],
+      ['brands', undefined, 500, at('OpenFilm Brands', 'brands')],
+      ['boards', undefined, 60, at('OpenFilm Boards', 'library-boards')],
+    ]);
+    assert.equal(parts.reduce((n, p) => n + p.bytes, 0), places.saved);
+    assert.equal(savedCache.cache, 700);
+    /* and none of it is counted once more as OpenFilm's own, whose parts still add up to it */
+    assert.equal(places.app, 55);
+    assert.equal((await appParts()).reduce((n, p) => n + p.bytes, 0), 55);
+  };
+  await added((_, was) => join(home, was));
+  await bringKept();
+  await bringMaterials();
+  await added((name) => join(lib, name));
+  /* a kind whose last one was deleted is not said, though it has a way back */
+  rmSync(join(lib, 'OpenFilm Subjects/mia'), { recursive: true });
+  assert.ok(!(await assetParts()).some((p) => p.key === 'subjects'));
+});
+
+test('what an older OpenFilm fetched and nothing reads any more goes with the cache, only when it is cleared', async () => {
+  const home = process.env.OPENFILM_HOME;
+  put(home, 'library/stickers/emoji/a.webp', 300);
+  put(home, 'library/audio/music/a.mp3', 200);
+  put(home, 'library/models/m.bin', 30);
+  const parts = await appParts();
+  assert.deepEqual(parts.map((p) => [p.key, p.bytes, p.clearable]), [['cache', 500, 500], ['library', 30, undefined], ['other', 0, undefined]]);
+  assert.deepEqual(parts[1].items, [{ name: 'models', bytes: 30 }]);
+  await autoClean({ force: true, now: Date.now() + 365 * 864e5 });
+  assert.equal(existsSync(join(home, 'library/audio/music/a.mp3')), true);
+  assert.equal(await clearAppCache(), 500);
+  assert.deepEqual(readdirSync(join(home, 'library')), ['models']);
+});
+
+test('the person\'s skills are those they have: what was left of one half added is cache, cleared with it, unless it is being added now', async () => {
+  const mine = process.env.OPENFILM_SKILLS = join(process.env.OPENFILM_HOME, '..', 'Skills');
+  try {
+    const skill = '---\nname: cut-silence\ndescription: Cuts the silences out.\n---\nCut them.\n';
+    put(mine, 'cut-silence/notes.bin', 1000);
+    writeFileSync(join(mine, 'cut-silence', 'SKILL.md'), skill);
+    put(mine, '.adding-abc123/half/big.bin', 6000);
+    const bytes = 1000 + skill.length;
+    assert.deepEqual(await skillParts(), [{ name: 'cut-silence', bytes, path: join(mine, 'cut-silence') }]);
+    const { places } = await storage({ fresh: true });
+    assert.deepEqual([places.skills, places.app], [bytes, 6000]);
+    const [cache] = await appParts();
+    assert.deepEqual([cache.key, cache.bytes, cache.clearable], ['cache', 6000, 6000]);
+    assert.equal(await clearAppCache(), 0, 'written a moment ago: it is being added');
+    old(mine, '.adding-abc123/half', '.adding-abc123');
+    assert.equal(await clearAppCache(), 6000);
+    assert.deepEqual(readdirSync(mine), ['cut-silence']);
+  } finally { delete process.env.OPENFILM_SKILLS; }
 });
 
 test('cleaning by itself: old renders of the preview, old recycle bin projects and old example copies go; the work and fresh cache stay; off, nothing', async () => {

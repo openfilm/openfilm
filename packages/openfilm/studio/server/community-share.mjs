@@ -412,14 +412,14 @@ export async function socialCounts({ fetch: get, now = Date.now() } = {}) {
 }
 
 /**
- * What the person liked and saved in the Community. Not signed in: `{ signedIn: false, liked: [], saved: [] }`.
- * @param {Options} [o] @returns {Promise<{ signedIn: boolean, liked: string[], saved: string[] }>}
+ * What the person liked in the Community. Not signed in: `{ signedIn: false, liked: [] }`.
+ * @param {Options} [o] @returns {Promise<{ signedIn: boolean, liked: string[] }>}
  */
 export async function socialMine({ fetch: get } = {}) {
   const key = await accountKey();
-  if (!key) return { signedIn: false, liked: [], saved: [] };
-  const { liked, saved } = await ask('GET', '/v1/community/social/mine', { key, fetch: get, timeoutMs: 10_000 });
-  return { signedIn: true, liked: Array.isArray(liked) ? liked : [], saved: Array.isArray(saved) ? saved : [] };
+  if (!key) return { signedIn: false, liked: [] };
+  const { liked } = await ask('GET', '/v1/community/social/mine', { key, fetch: get, timeoutMs: 10_000 });
+  return { signedIn: true, liked: Array.isArray(liked) ? liked : [] };
 }
 
 /**
@@ -447,15 +447,6 @@ export async function activityJoin(id, method, body, { fetch: get } = {}) {
   const handed = /** @type {any} */ (body) ?? {};
   const { joined, count, film, link } = await ask(method, `/v1/community/activities/${id}/join`, { key, fetch: get, timeoutMs: 10_000, ...(method === 'POST' && typeof handed.link === 'string' ? { body: { film: String(handed.film ?? '').slice(0, 300), link: handed.link.slice(0, 600) } } : {}) });
   return { joined: Boolean(joined), count: Number.isInteger(count) ? count : null, film: typeof film === 'string' ? film : null, link: typeof link === 'string' ? link : null };
-}
-
-/** Saves an entry to come back to, or not. @param {unknown} id @param {boolean} on @param {Options} [o] @returns {Promise<{ saved: boolean }>} */
-export async function setSave(id, on, { fetch: get } = {}) {
-  const entry = entryOf(id);
-  const key = await accountKey();
-  if (!key) throw signInFirst();
-  const { saved } = await ask(on ? 'PUT' : 'DELETE', `/v1/community/saves?id=${encodeURIComponent(entry)}`, { key, fetch: get, timeoutMs: 10_000 });
-  return { saved: Boolean(saved) };
 }
 
 /**

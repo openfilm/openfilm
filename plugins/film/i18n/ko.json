@@ -191,5 +191,12 @@
   "source": {
     "cannotPreview": "이 파일은 여기서 미리 볼 수 없습니다.",
     "transcriptEmpty": "대사가 없습니다."
+  },
+  "timelines": {
+    "defaultName": "타임라인 {n}",
+    "tabs": "타임라인",
+    "all": "모든 타임라인",
+    "madeNew": "새로 만든 「{name}」이에요. 「{from}」은 그대로예요",
+    "back": "「{from}」(으)로 돌아가기"
   }
 }

@@ -1,6 +1,6 @@
 /**
  * What the person says of the files of their Library, and how they gather them (studio/server asset-library.mjs): tags,
- * stars (0 to 5), a note, kept with each file's identity (it follows the file as it moves); collections, gathered by
+ * stars (0 to 5), a note, the page of the web it is of, kept with each file's identity (it follows the file as it moves); collections, gathered by
  * hand or smart (a rule, applied as the Library page's filters are). The shelf is what the page's side shows of them:
  * every tag with how many files have it, the collections, how much the library holds.
  *
@@ -38,8 +38,8 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const libraryMeta = {
-  /** tags added, taken off or set; stars; a note: for many files at once */
-  edit: async (paths: string[], change: { tags?: { add?: string[]; remove?: string[]; set?: string[] }; rating?: number; note?: string }) => {
+  /** tags added, taken off or set; stars; a note; a page of the web ('': none): for many files at once */
+  edit: async (paths: string[], change: { tags?: { add?: string[]; remove?: string[]; set?: string[] }; rating?: number; note?: string; url?: string }) => {
     await send('PATCH', 'meta', { paths, ...change });
     refreshSaved();
   },

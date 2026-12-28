@@ -24,8 +24,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PLUGINS, pluginsDir } from '../../../src/plugins.mjs';
 import { appIconIn } from '../../../src/skills.mjs';
-import openfilm, { modelsStatus, runsAt } from './openfilm.mjs';
-import local from './local.mjs';
+import openfilm, { modelsStatus, runsAt, voiceService } from './openfilm.mjs';
+import local, { voiceModels } from './local.mjs';
 import comfyui, { comfyuiRoute } from './comfyui.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
 import { catalogOf, defaultOf, takesNoKey, wayOf } from './catalog.mjs';
@@ -155,15 +155,24 @@ export const providerSettings = () => readSettings();
  * longer make is chosen no more (what it is made with is the header's rule again). Written only when that changes
  * something.
  */
-export async function localModelsChanged() {
+export async function localModelsChanged(enable = false) {
   await local.refresh?.();
   const settings = await readSettings();
   const before = JSON.stringify(settings.use);
   const next = structuredClone(settings);
+  // Older versions could disconnect the entire service. Reconnect only on an explicit install or enable.
+  const reconnect = enable && next.off.includes(local.id);
+  if (reconnect) next.off = next.off.filter((id) => id !== local.id);
   for (const [verb, id] of Object.entries(next.use)) {
     if (id === local.id && (!providerKey(local, next) || !local.verbs.includes(/** @type {Verb} */ (verb)))) delete next.use[verb];
   }
-  if (JSON.stringify(next.use) !== before) await changeSettings((s) => { s.use = next.use; });
+  if (reconnect || JSON.stringify(next.use) !== before) await changeSettings((s) => {
+    if (reconnect) s.off = s.off.filter((id) => id !== local.id);
+    for (const [verb, id] of Object.entries(s.use)) {
+      if (id === local.id && settings.use[verb] === local.id && !next.use[verb]) delete s.use[verb];
+    }
+  });
+  return { off: next.off.includes(local.id) };
 }
 
 /**
@@ -325,6 +334,10 @@ async function state() {
     translateWith: settings.translateWith ?? null,
     /* translating turned off (None): nothing translates subtitles, posts or comments */
     translateOff: settings.translateOff === true,
+    /* what hears a person speak instead of typing: a model on this computer, or none chosen, OpenFilm's (`voiceService`) */
+    voiceInput: settings.voiceInput ?? null,
+    voiceService: voiceService(),
+    voiceModels: voiceModels(settings),
   };
 }
 
@@ -563,6 +576,13 @@ export async function providersRoute(req, res, parts, { openBrowser, logoutRetri
     const chosen = model == null ? null : translateWithOf(model);
     if (model != null && !chosen) throw new HttpError(400, 'model: { agent, options } as the agent\'s model picker says it, or null');
     await changeSettings((s) => { s.translateWith = chosen; s.translateOff = false; });
+    return json(res, 200, await state());
+  }
+  /* what hears a person speak: { model }, one of Local services' that hear speech, or null (OpenFilm's service) */
+  if (parts.length === 1 && parts[0] === 'voice-input' && req.method === 'PUT') {
+    const { model } = /** @type {{ model?: unknown }} */ (await readJson(req));
+    if (model !== null && !voiceModels(await readSettings()).some((m) => m.id === model)) throw new HttpError(400, 'model: a model that hears speech, installed on this computer and on, or null (OpenFilm\'s)');
+    await changeSettings((s) => { s.voiceInput = /** @type {string | null} */ (model); });
     return json(res, 200, await state());
   }
   if (parts.length === 1 && parts[0] === 'library-search' && req.method === 'PUT') {

@@ -198,6 +198,19 @@ test('the share names the models it was made with, each once whatever its case, 
   assert.deepEqual(seen.asked.models, ['Claude Opus 5.5', 'Seedance 2.0', '我自己的 LoRA']);
 });
 
+test('the share says where else the film can be watched, each address once, or refuses', async (t) => {
+  const { root } = project(t);
+  const seen = {};
+  const share = (more) => startFilmShare(root, request(more), { fetch: sharing(seen).get, ...how() });
+  for (const elsewhere of ['https://youtu.be/one', ['http://youtu.be/one'], ['javascript:alert(1)'], ['https://youtu.be/a b'], [`https://youtu.be/${'x'.repeat(500)}`], Array.from({ length: 9 }, (_, i) => `https://youtu.be/film${i}`)]) {
+    await assert.rejects(share({ elsewhere }), /elsewhere/, JSON.stringify(elsewhere).slice(0, 80));
+  }
+  const { job } = await share({ elsewhere: ['https://youtu.be/one', 'https://www.bilibili.com/video/BV1xx411c7mD', 'https://youtu.be/one'] });
+  const ended = await done(job);
+  assert.equal(ended.state, 'done', JSON.stringify(ended));
+  assert.deepEqual(seen.asked.elsewhere, ['https://youtu.be/one', 'https://www.bilibili.com/video/BV1xx411c7mD']);
+});
+
 test('a film\'s description, its README.md, goes with its edit always, and so do the pictures it shows; the rest stays media', async (t) => {
   const { root } = project(t, { more: {
     'Readme.md': '# How it was made\n\n![The sea](pictures/sea.jpg)\n\n![](<./pictures/two%20boats.png> "boats")\n\n![away](https://example.com/a.png) ![up](../up.png)',
@@ -574,7 +587,7 @@ test('a film is not shared without a sign-in, a well formed request, a poster an
 
 test('a listed film changed in its words alone, with no project: only its words go, and a new poster when one is given; a service from before says so', async (t) => {
   project(t);
-  const words = { language: 'en', agreed: true, name: 'rain-night', title: 'Rain Night', about: 'Rain on a window, then the street outside.', tags: ['rain'], models: ['Claude Opus 5.5'], chapters: [{ title: 'Window', from: 0, to: 20 }], notes: 'In English now' };
+  const words = { language: 'en', agreed: true, name: 'rain-night', title: 'Rain Night', about: 'Rain on a window, then the street outside.', tags: ['rain'], models: ['Claude Opus 5.5'], elsewhere: ['https://youtu.be/one'], chapters: [{ title: 'Window', from: 0, to: 20 }], notes: 'In English now' };
   const seen = {};
   const cloud = service({
     'POST /v1/community/films/rain-night/edit': (call) => {
@@ -587,7 +600,7 @@ test('a listed film changed in its words alone, with no project: only its words 
   let ended = await done((await startFilmEdit(words, { fetch: cloud.get })).job);
   assert.deepEqual([ended.state, ended.error, ended.submission.state], ['done', undefined, 'reviewing']);
   assert.equal(await reviewPreview('films/mika/rain-night', 'sub-9', async () => assert.fail()), 'listed');
-  assert.deepEqual(seen.asked, { language: 'en', title: 'Rain Night', about: 'Rain on a window, then the street outside.', notes: 'In English now', chapters: [{ title: 'Window', from: 0, to: 20 }], tags: ['rain'], models: ['Claude Opus 5.5'], agreed: true });
+  assert.deepEqual(seen.asked, { language: 'en', title: 'Rain Night', about: 'Rain on a window, then the street outside.', notes: 'In English now', chapters: [{ title: 'Window', from: 0, to: 20 }], tags: ['rain'], models: ['Claude Opus 5.5'], elsewhere: ['https://youtu.be/one'], agreed: true });
   assert.equal(cloud.puts.size, 0);
   assert.deepEqual(cloud.calls.map((c) => c.what), ['POST /v1/community/films/rain-night/edit', 'POST /v1/community/submissions/sub-9/commit']);
   /* a picture put in place of its poster: said by size and SHA-256, then uploaded */

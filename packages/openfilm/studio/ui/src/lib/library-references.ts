@@ -38,13 +38,13 @@ export const brandReference = (brand: { id: string; name: string }, kind: string
 });
 
 /**
- * A service the person connected, to be used for what they write. `server`: the command it is under for the agent
- * (openfilm/src/connector-cli.mjs).
+ * A connector's id is its command (openfilm/src/connector-cli.mjs). Several connectors can name the same MCP
+ * server, so only fall back to that name when given a plugin uid (owner/name) instead of a connector id.
  */
 export const connectorReference = ({ id, title, server, icon }: { id: string; title: string; server?: string | undefined; icon?: string | undefined }, kind: string): Reference => ({
   id: `library:connector:${id}`, owner: 'library', kind: 'connector', label: title, detail: kind, shows: false,
   ...(icon ? { image: { src: icon } } : { icon: 'link' }),
-  facts: `The person's own ${line(title, 80)}, connected here: they want it used for this. \`openfilm ${server ?? id}\` alone lists what it does.`,
+  facts: `The person's own ${line(title, 80)}, connected here: they want it used for this. \`openfilm ${id.includes('/') && server ? server : id}\` alone lists what it does.`,
 });
 
 /** What is told of a thing of the library's index (lib/library `LibraryItem`). */

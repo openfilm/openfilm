@@ -13,6 +13,7 @@ import { loadWavePeaks, warmedWavePeaks } from '@/lib/workspace-resources';
 import { CellActs } from './cell-acts';
 import { useStarred } from './desk';
 import { middleOf, momentsCell } from './moments';
+import { NameField, useNaming } from './naming';
 import css from './wall.module.css';
 import { bytes, clock, fillIn } from './words';
 import { useWait } from './wait';
@@ -199,24 +200,25 @@ export const FileCell = React.memo(function FileCell({ thing, width, height, nam
   const box = React.useRef<HTMLDivElement>(null);
   const [over, setOver] = React.useState(false);
   const rests = useWait(over && file.kind === 'video' && !file.bundle && !file.link?.missing, 90);
-  const { name } = file;
+  const { naming, name } = useNaming(box, file.name);
   const reads = file.kind === 'other';
   const moment = momentsCell.use().get(file.path);
   /* what moves is told apart from what does not, where its length is under it with its name */
   const format = named && !file.link?.missing && !reads ? MOVES.exec(file.name)?.[1] : undefined;
   return (
-    <div ref={box} className={`${css.cell} ${heap && !spread ? css.heap : ''}`} data-heap={heap ? (spread ? 'open' : 'closed') : undefined} data-plain={reads || file.kind === 'audio' || undefined} data-document={reads || undefined} style={height === undefined ? { width } : { width, height: `calc(${height}px + var(--under, 0px))` }} data-thing={thing.key} {...(moment ? { 'data-seen-at': moment.at / 1000 } : {})} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name} title={reads ? name : undefined}
+    <div ref={box} className={`${css.cell} ${heap && !spread ? css.heap : ''}`} data-heap={heap ? (spread ? 'open' : 'closed') : undefined} data-plain={reads || file.kind === 'audio' || undefined} data-document={reads || undefined} style={height === undefined ? { width } : { width, height: `calc(${height}px + var(--under, 0px))` }} data-thing={thing.key} {...(moment ? { 'data-seen-at': moment.at / 1000 } : {})} data-picked={picked || undefined} role="button" tabIndex={0} draggable={!naming} aria-pressed={picked} aria-label={name} title={reads && !naming ? name : undefined}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
       <div className={css.in}>
         {file.kind === 'audio' && !file.link?.missing ? <span className={css.sound}><WaveOf file={file} /></span> : reads && !file.link?.missing ? <Sheet name={file.name} file={file} /> : <Small file={file} at={moment && middleOf(moment)} />}
         {rests ? moment ? <From file={file} moment={moment} /> : <Along file={file} box={box} /> : null}
-        {named ? null : <span className={`${css.name} ${reads || file.kind === 'audio' ? css.said : ''}`}><b>{name}</b></span>}
+        {named || naming ? null : <span className={`${css.name} ${reads || file.kind === 'audio' ? css.said : ''}`}><b>{name}</b></span>}
         {format ? <span className={css.format}>{format}</span> : null}
         {file.from?.video !== undefined ? <span className={css.length}><Play size={10} fill="currentColor" strokeWidth={0} aria-hidden />{file.from.video ? clock(file.from.video) : null}</span> : null}
         {file.durationMs && (moment || !named) && (file.kind === 'video' || file.kind === 'audio') ? <span className={css.length} style={file.kind === 'audio' ? { color: 'inherit', textShadow: 'none' } : undefined}>{moment ? <Play size={10} fill="currentColor" strokeWidth={0} aria-hidden /> : null}{clock(moment?.at ?? file.durationMs)}</span> : null}
         {moment && file.durationMs ? <span className={css.found}>{moment.all.map(([from, until]) => <i key={from} style={{ left: `${(from / file.durationMs!) * 100}%`, width: `${((until - from) / file.durationMs!) * 100}%` }} />)}</span> : null}
       </div>
-      {named ? <span className={css.under} title={name}><b><EndSeen name={name} />{starred ? <Heart size={11} fill="currentColor" strokeWidth={0} data-name-starred="" /> : null}</b><small>{measureOf(file)}</small></span> : null}
+      {naming && !named ? <NameField naming={naming} wide className={css.nameOver} /> : null}
+      {named ? <span className={css.under} title={name}>{naming ? <NameField naming={naming} /> : <b><EndSeen name={name} />{starred ? <Heart size={11} fill="currentColor" strokeWidth={0} data-name-starred="" /> : null}</b>}<small>{measureOf(file)}</small></span> : null}
       {starred && !named ? <span className={css.starred}><Heart size={14} fill="currentColor" strokeWidth={0} /></span> : null}
       {heap ? <button type="button" className={css.count} data-library-heap="" title={spread ? undefined : fillIn(t('libraryPage.nearSame'), { n: heap })} onClick={(event) => { event.stopPropagation(); onHeap?.(file.path); }}><Copy size={13} strokeWidth={1.8} />{spread ? t('libraryPage.foldBack') : heap}</button> : null}
       <CellActs thing={thing} starred={starred} css={css} large />

@@ -15,11 +15,14 @@ import { useT } from '@/i18n';
 import { conversationAgent } from '@/lib/conversation-agent';
 import { refFromPill, refPill } from '../studio-refs';
 import { useSkillNames } from '@/lib/skill-names';
+import { isSpeaking, useSpoken } from '@/lib/voice';
 import { currentAgent, useLocalAgents } from '@/state/local-agent-store';
 import { app } from '../app-bridge';
 import { AddMenu } from './ComposerTools';
 import { Tooltip } from '@/components/Tooltip';
 import { ModelPopover } from './ModelPopover';
+import { VoiceButton, voicePlaceholder } from './VoiceButton';
+import { VoiceRow } from './VoiceRow';
 import { activatedSkillIds, type PromptReference, PromptEditor, stripPromptReferenceTokens, type PromptEditorHandle, type PromptEditorState } from './prompt-editor';
 
 /* a line of what is written, in px */
@@ -81,7 +84,11 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
       })),
     });
   }, []);
-  const ready = (wordless || Boolean(draft.text.trim())) && !busy;
+  const written = Boolean(draft.text.trim());
+  const ready = (wordless || written) && !busy;
+  /* spoken instead of typed: what was said, where one writes (lib/voice) */
+  const voice = useSpoken(editor, draft.text, () => { if (ready) onSend(); });
+  const spoken = voicePlaceholder(voice, t);
   const card = React.useRef<HTMLDivElement>(null);
   useGrowing(card);
   const pickFolder = async () => {
@@ -100,7 +107,7 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
           editor.current?.focus();
         }}>
         {children}
-        <div data-home-layout="">
+        <div data-home-layout="" data-speaking={isSpeaking(voice) || undefined}>
           <div data-home-input="">
             <PromptEditor
               ref={editor}
@@ -110,9 +117,9 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
               onSubmit={() => { if (ready) onSend(); }}
               onPasteFiles={onFiles}
               removeLabel={t('library.removeReference')}
-              placeholder={placeholder}
-              placeholderContent={slim || wordless ? placeholder : placeholder.split(/([/@])/).map((part, index) =>
-                part === '/' || part === '@' ? <kbd key={index}>{part}</kbd> : part)}
+              placeholder={spoken ?? placeholder}
+              placeholderContent={spoken ?? (slim || wordless ? placeholder : placeholder.split(/([/@])/).map((part, index) =>
+                part === '/' || part === '@' ? <kbd key={index}>{part}</kbd> : part))}
               ariaLabel={label}
               multilinePlaceholder={!slim}
               minHeight={slim ? LINE : 72}
@@ -129,13 +136,18 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
           <div data-home-actions="">
             {actions}
             <ModelPopover placement="auto" align="end" compact />
-            <Tooltip label={sendLabel} shortcut="Enter">
-              <button type="button" aria-label={sendLabel} disabled={!ready} onClick={onSend} data-home-send=""
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--text)] text-[var(--bg-panel)] transition duration-150 hover:opacity-85 active:scale-95 disabled:cursor-not-allowed disabled:bg-[var(--bg-field)] disabled:text-[var(--text-faint)] disabled:hover:opacity-100 disabled:active:scale-100">
-                {busy ? <Loader2 size={18} className="animate-spin" /> : <ArrowUp size={19} strokeWidth={2.1} />}
-              </button>
-            </Tooltip>
+            <VoiceButton voice={voice} round also={!busy}>
+              {busy || wordless || written || !voice.available ? (
+                <Tooltip label={sendLabel} shortcut="Enter">
+                  <button type="button" aria-label={sendLabel} disabled={!ready} onClick={onSend} data-home-send=""
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--text)] text-[var(--bg-panel)] transition-[opacity,scale] duration-150 hover:opacity-85 active:scale-95 disabled:cursor-not-allowed disabled:bg-[var(--bg-field)] disabled:text-[var(--text-faint)] disabled:hover:opacity-100 disabled:active:scale-100">
+                    {busy ? <Loader2 size={18} className="animate-spin" /> : <ArrowUp size={19} strokeWidth={2.1} />}
+                  </button>
+                </Tooltip>
+              ) : null}
+            </VoiceButton>
           </div>
+          {isSpeaking(voice) ? <VoiceRow voice={voice} round /> : null}
         </div>
       </div>
     </div>

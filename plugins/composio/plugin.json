@@ -28,11 +28,11 @@
         "es": "Apps que aquí no tienen conector, con tu propia cuenta de Composio: al vincular allí una app, el agente puede leer y trabajar en ella."
       },
       "details": {
-        "en": "When to use it: the app you need is not in this list; if it is, use its own connector. Composio's cloud keeps the sign-in of every app you link and records requests and answers for up to a year. In May 2026 an intruder there took some customers' credentials.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Get last week's new customers from my CRM through Composio\". Link only what you need. To stop, remove Composio in that app's own settings too. The agent asks you before it does anything there.",
-        "zh-CN": "什么时候用：你要的应用这里没有；有的话，直接用它自己的连接器。你绑的每个应用，登录凭证都存在 Composio 的云端，请求和返回的内容最长留一年。2026 年 5 月有人入侵了 Composio，拿走了部分客户的凭证。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 Composio 从我的 CRM 里取出上周的新客户名单」。只绑用得到的应用。不用了，还要去那个应用自己的设置里移除 Composio。智能体在那边做任何事之前都会先问你。",
-        "ja": "使うとき：必要なアプリがこの一覧にないとき。あるなら、そのコネクターを使ってください。つないだアプリの認証情報は Composio のクラウドに置かれ、やり取りの内容は最長 1 年残ります。2026 年 5 月には侵入があり、一部の顧客の認証情報が盗まれました。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Composio 経由で、CRM から先週の新規顧客を取ってきて」。つなぐのは必要なアプリだけに。やめるときは、そのアプリの設定からも Composio を外してください。そこで何かをする前には確認されます。",
-        "ko": "언제: 필요한 앱이 이 목록에 없을 때. 있다면 그 커넥터를 쓰세요. 연결한 앱의 로그인 정보는 Composio 클라우드에 보관되고, 요청과 답은 최대 1년 동안 기록됩니다. 2026년 5월에는 침입자가 일부 고객의 인증 정보를 가져갔습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Composio로 내 CRM에서 지난주 새 고객 목록을 가져와 줘\". 꼭 필요한 앱만 연결하세요. 그만 쓸 때는 그 앱의 설정에서도 Composio를 빼세요. 거기서 무엇을 하든 먼저 묻습니다.",
-        "es": "Cuándo: la app que necesitas no está en esta lista; si está, usa su conector. La nube de Composio guarda el acceso de cada app que vincules y registra peticiones y respuestas hasta un año. En mayo de 2026 un intruso se llevó credenciales de algunos clientes.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Trae de mi CRM los clientes nuevos de la semana pasada con Composio». Vincula solo lo necesario. Para dejarlo, quita Composio también en los ajustes de esa app. El agente te pregunta antes de hacer nada allí."
+        "en": "When to use it: the app you need is not in this list; if it is, use its own connector. Composio's cloud keeps the sign-in of every app you link and records requests and answers for up to a year. In May 2026 an intruder there took some customers' credentials.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Get last week's new customers from my CRM through Composio\". Link only what you need. To stop, remove Composio in that app's own settings too. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你要的应用这里没有；有的话，直接用它自己的连接器。你绑的每个应用，登录凭证都存在 Composio 的云端，请求和返回的内容最长留一年。2026 年 5 月有人入侵了 Composio，拿走了部分客户的凭证。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 Composio 从我的 CRM 里取出上周的新客户名单」。只绑用得到的应用。不用了，还要去那个应用自己的设置里移除 Composio。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：必要なアプリがこの一覧にないとき。あるなら、そのコネクターを使ってください。つないだアプリの認証情報は Composio のクラウドに置かれ、やり取りの内容は最長 1 年残ります。2026 年 5 月には侵入があり、一部の顧客の認証情報が盗まれました。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Composio 経由で、CRM から先週の新規顧客を取ってきて」。つなぐのは必要なアプリだけに。やめるときは、そのアプリの設定からも Composio を外してください。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 필요한 앱이 이 목록에 없을 때. 있다면 그 커넥터를 쓰세요. 연결한 앱의 로그인 정보는 Composio 클라우드에 보관되고, 요청과 답은 최대 1년 동안 기록됩니다. 2026년 5월에는 침입자가 일부 고객의 인증 정보를 가져갔습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Composio로 내 CRM에서 지난주 새 고객 목록을 가져와 줘\". 꼭 필요한 앱만 연결하세요. 그만 쓸 때는 그 앱의 설정에서도 Composio를 빼세요. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: la app que necesitas no está en esta lista; si está, usa su conector. La nube de Composio guarda el acceso de cada app que vincules y registra peticiones y respuestas hasta un año. En mayo de 2026 un intruso se llevó credenciales de algunos clientes.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Trae de mi CRM los clientes nuevos de la semana pasada con Composio». Vincula solo lo necesario. Para dejarlo, quita Composio también en los ajustes de esa app. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [
@@ -102,7 +102,7 @@
             {
               "icon": "send",
               "title": "操作",
-              "text": "发消息、建条目，先问你。"
+              "text": "发消息、建条目。"
             },
             {
               "icon": "gauge",
@@ -124,7 +124,7 @@
             {
               "icon": "send",
               "title": "Doing",
-              "text": "Asked of you first."
+              "text": "Send messages and create entries."
             },
             {
               "icon": "gauge",
@@ -146,7 +146,7 @@
             {
               "icon": "send",
               "title": "操作する",
-              "text": "先に確認されます。"
+              "text": "メッセージを送り、項目を追加します。"
             },
             {
               "icon": "gauge",
@@ -168,7 +168,7 @@
             {
               "icon": "send",
               "title": "다루기",
-              "text": "먼저 묻고 합니다."
+              "text": "메시지를 보내고 항목을 만듭니다."
             },
             {
               "icon": "gauge",
@@ -190,7 +190,7 @@
             {
               "icon": "send",
               "title": "Actuar",
-              "text": "Preguntándote antes."
+              "text": "Envía mensajes y crea entradas."
             },
             {
               "icon": "gauge",

@@ -12,7 +12,7 @@
  * the sign-in window asks first (lib/sign-in-gate) and the box opens once they are. Reading needs nothing.
  */
 import * as React from 'react';
-import { ChevronDown, ChevronUp, CornerDownRight, EllipsisVertical, Flag, Languages, ListFilter, Loader2, ThumbsUp, Trash2 } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronUp, CornerDownRight, EllipsisVertical, Flag, Heart, Languages, ListFilter, Loader2, MessageCircle, Trash2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { languageName, useTranslateTo } from '@/lib/translate-to';
 import { commentsApi, useSocial, type CommunityComment } from '@/lib/community-social';
@@ -28,7 +28,7 @@ import { MakerMark } from './CommunityHome';
 import { ReportDialog } from './ReportDialog';
 import { ContextMenu } from '../ContextMenu';
 import { ArticleBody, parseDoc } from './Article';
-import { CommentBox } from './CommentBox';
+import { CommentBox, draftOf } from './CommentBox';
 import styles from './WorkComments.module.css';
 
 type CommentSort = 'top' | 'new';
@@ -51,6 +51,8 @@ interface ItemProps {
   comment: CommunityComment;
   /** an answer (its picture at 24) */
   answer?: boolean;
+  /** in the column at the side (its picture at 32) */
+  side?: boolean;
   entry: string; op: string; me: string | null; locked: boolean;
   liked: ReadonlySet<string>; likes: (c: CommunityComment) => number;
   onLike: (c: CommunityComment) => void;
@@ -96,7 +98,7 @@ function Item(p: ItemProps) {
   const mine = Boolean(p.me && who.name === p.me);
   const maker = Boolean(who.name && p.op && who.name.toLowerCase() === p.op.toLowerCase());
   const toAuthor = () => { if (who.name) showPluginsLine(`author:${who.name}`); };
-  const size = p.answer ? 24 : 40;
+  const size = p.answer ? 24 : p.side ? 32 : 40;
   const said = p.translations[c.id];
   const differs = translatedDiffers(said, c.body);
   const shownText = differs && !said.original ? said.text : null;
@@ -132,9 +134,9 @@ function Item(p: ItemProps) {
             <div className={styles.acts}>
               <button type="button" className={styles.like} aria-pressed={liked} onClick={() => p.onLike(c)} title={t(liked ? 'social.liked' : 'social.like')}
                 aria-label={t(liked ? 'social.liked' : 'social.like')} data-comment-like={liked ? 'on' : 'off'}>
-                <ThumbsUp size={16} strokeWidth={liked ? 2.2 : 1.8} fill={liked ? 'currentColor' : 'none'} aria-hidden />
+                <Heart size={16} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />
               </button>
-              {likes ? <span className={styles.likes}>{likes.toLocaleString(language)}</span> : null}
+              {likes ? <span className={styles.likes} data-on={liked || undefined}>{likes.toLocaleString(language)}</span> : null}
               <button type="button" className={styles.reply} onClick={() => p.onReply(c)} data-comment-reply="">{t('social.reply')}</button>
             </div>
           </>
@@ -167,7 +169,7 @@ function Thread(p: Omit<ItemProps, 'onReply' | 'answer'> & { onPost: (body: stri
       <div className={styles.under}>
         {replying ? (
           <CommentBox key={replying.id} reply={replying.id === c.id ? '' : replying.author.name} formatting
-            placeholder={t('workComments.addReply')} onCancel={() => setReplying(null)}
+            placeholder={t('workComments.addReply')} draft={`${p.entry}/${replying.id}`} onClose={() => setReplying(null)}
             onPost={async (body) => { const ok = await p.onPost(body, c.id); if (ok) { setReplying(null); setOpen(true); } return ok; }} />
         ) : null}
         {n ? (
@@ -193,9 +195,10 @@ function Thread(p: Omit<ItemProps, 'onReply' | 'answer'> & { onPost: (body: stri
 
 /**
  * A work's comments. `op`: the work's maker (their @name in a grey pill). `inTab`: under
- * a work page's Comments tab, which names and counts them: Sort by alone over the box.
+ * a work page's Comments tab, which names and counts them: Sort by alone over the box. `side`: the column at the side
+ * of a film (library/FilmPage), as tall as its room: how many over them, they alone move, and the box stays at the foot.
  */
-export function CommentsSection({ entry, op = '', inTab = false }: { entry: string; op?: string; inTab?: boolean }) {
+export function CommentsSection({ entry, op = '', inTab = false, side = false }: { entry: string; op?: string; inTab?: boolean; side?: boolean }) {
   const t = useT();
   const language = useLanguage();
   const { target: translateTo } = useTranslateTo();
@@ -265,49 +268,56 @@ export function CommentsSection({ entry, op = '', inTab = false }: { entry: stri
   }, [list, sort, likes]);
   if (service === 'unavailable') return null;
   const total = list ? count : expected ?? 0;
+  const sortBy = (
+    <button type="button" className={styles.sort} aria-haspopup="menu" aria-expanded={Boolean(sortMenu)} data-comment-sort={sort} {...(side ? { title: t('workComments.sortBy'), 'aria-label': t('workComments.sortBy') } : {})}
+      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSortMenu(sortMenu ? null : { x: side ? r.right : r.left, y: r.bottom + 4 }); }}>
+      <ListFilter size={side ? 17 : 20} aria-hidden />{side ? null : t('workComments.sortBy')}
+    </button>
+  );
+  /* some in another language: all of them put in the reader's, as they come on screen; translated, back */
+  const translateAll = page.on ? (
+    <span className={styles.translateAll} data-comments-translated="">
+      <Languages size={14} aria-hidden />{t('articles.translatedBy')}
+      <button type="button" onClick={() => page.set(false)} data-comments-original="">{t('articles.showOriginal')}</button>
+    </span>
+  ) : said.foreign ? (
+    <button type="button" className={styles.translateAll} onClick={() => page.set(true)} data-comments-translate="">
+      <Languages size={14} aria-hidden />{t('articles.translateTo').replace('{lang}', languageName(translateTo, language))}
+    </button>
+  ) : null;
+  const picture = <span className={styles.me} aria-hidden>{myAvatar ? <img src={myAvatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={me ?? '?'} size={side ? 32 : 40} />}</span>;
+  /* words written before and not sent, where the row asks for some */
+  const unsent = draftOf(entry);
+  const box = writing ? (
+    <CommentBox line={!side} formatting placeholder={t(side ? 'workComments.ask' : 'workComments.add')} draft={entry} onClose={() => setWriting(false)}
+      onPost={async (body) => { const ok = await post(body); if (ok) setWriting(false); return ok; }} />
+  ) : side ? (
+    <button type="button" className={styles.ask} onClick={open} data-comment-join="">{picture}<span className={styles.askLine} data-unsent={unsent ? '' : undefined}><span>{unsent || t('workComments.ask')}</span><i aria-hidden><ArrowUp size={16} /></i></span></button>
+  ) : (
+    <button type="button" className={styles.add} onClick={open} data-comment-join="">{picture}<span className={styles.addLine} data-unsent={unsent ? '' : undefined}>{unsent || t('workComments.add')}</span></button>
+  );
+  const problem = error ?? translateFailed ? <p role="status" className={styles.error}>{error ?? translateFailed}</p> : null;
+  const threads = shown === null && expected !== 0 ? (
+    <div className={styles.waiting} role="status" aria-busy="true" aria-label={t('postComments.loading')} data-comments-loading="">
+      {Array.from({ length: Math.min(3, Math.max(1, expected ?? 2)) }, (_, i) => <div key={i}><i /><span /><span /></div>)}
+    </div>
+  ) : shown?.length ? (
+    <div className={styles.threads}>
+      {shown.map((c) => (
+        <Thread key={c.id} comment={c} side={side} entry={entry} op={op} me={me} locked={locked} liked={liked} likes={likes}
+          onLike={like} onPost={post} onRemove={remove} translations={translations} onTranslate={translate} />
+      ))}
+    </div>
+  ) : side ? <p className={styles.empty}><MessageCircle size={26} strokeWidth={1.5} aria-hidden />{t('social.noComments')}</p> : <p className={styles.none}>{t('social.noComments')}</p>;
   return (
-    <section ref={said.watch} id={`comments-${entry}`} className={styles.section} data-comments={entry} data-in-tab={inTab || undefined}>
+    <section ref={said.watch} id={`comments-${entry}`} className={styles.section} data-comments={entry} data-in-tab={inTab || undefined} data-side={side || undefined}>
       <div className={styles.top}>
-        {inTab ? null : <h2 className={styles.count}>{total === 1 ? t('workComments.oneComment') : t('workComments.comments').replace('{n}', total.toLocaleString(language))}</h2>}
-        <button type="button" className={styles.sort} aria-haspopup="menu" aria-expanded={Boolean(sortMenu)} data-comment-sort={sort}
-          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSortMenu(sortMenu ? null : { x: r.left, y: r.bottom + 4 }); }}>
-          <ListFilter size={20} aria-hidden />{t('workComments.sortBy')}
-        </button>
-        {/* some in another language: all of them put in the reader's, as they come on screen; translated, back */}
-        {page.on ? (
-          <span className={styles.translateAll} data-comments-translated="">
-            <Languages size={14} aria-hidden />{t('articles.translatedBy')}
-            <button type="button" onClick={() => page.set(false)} data-comments-original="">{t('articles.showOriginal')}</button>
-          </span>
-        ) : said.foreign ? (
-          <button type="button" className={styles.translateAll} onClick={() => page.set(true)} data-comments-translate="">
-            <Languages size={14} aria-hidden />{t('articles.translateTo').replace('{lang}', languageName(translateTo, language))}
-          </button>
-        ) : null}
+        {side ? <h2 className={styles.count}>{t('social.comments')}{total ? <small>{total.toLocaleString(language)}</small> : null}</h2>
+          : inTab ? null : <h2 className={styles.count}>{total === 1 ? t('workComments.oneComment') : t('workComments.comments').replace('{n}', total.toLocaleString(language))}</h2>}
+        {side ? <>{translateAll}{total > 1 ? sortBy : null}</> : <>{sortBy}{translateAll}</>}
       </div>
-      {writing ? (
-        <CommentBox line formatting placeholder={t('workComments.add')} onCancel={() => setWriting(false)}
-          onPost={async (body) => { const ok = await post(body); if (ok) setWriting(false); return ok; }} />
-      ) : (
-        <button type="button" className={styles.add} onClick={open} data-comment-join="">
-          <span className={styles.me} aria-hidden>{myAvatar ? <img src={myAvatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={me ?? '?'} size={40} />}</span>
-          <span className={styles.addLine}>{t('workComments.add')}</span>
-        </button>
-      )}
-      {error ?? translateFailed ? <p role="status" className={styles.error}>{error ?? translateFailed}</p> : null}
-      {shown === null && expected !== 0 ? (
-        <div className={styles.waiting} role="status" aria-busy="true" aria-label={t('postComments.loading')} data-comments-loading="">
-          {Array.from({ length: Math.min(3, Math.max(1, expected ?? 2)) }, (_, i) => <div key={i}><i /><span /><span /></div>)}
-        </div>
-      ) : shown?.length ? (
-        <div className={styles.threads}>
-          {shown.map((c) => (
-            <Thread key={c.id} comment={c} entry={entry} op={op} me={me} locked={locked} liked={liked} likes={likes}
-              onLike={like} onPost={post} onRemove={remove} translations={translations} onTranslate={translate} />
-          ))}
-        </div>
-      ) : <p className={styles.none}>{t('social.noComments')}</p>}
-      {sortMenu ? <ContextMenu x={sortMenu.x} y={sortMenu.y} onClose={() => setSortMenu(null)} items={SORTS.map((s) => ({ id: s, label: t(`workComments.sort_${s}`), checked: sort === s, onSelect: () => setSort(s) }))} /> : null}
+      {side ? <><div className={styles.moving} data-comments-moving="">{threads}</div><div className={styles.foot}>{problem}{box}</div></> : <>{box}{problem}{threads}</>}
+      {sortMenu ? <ContextMenu x={sortMenu.x} y={sortMenu.y} align={side ? 'end' : 'start'} onClose={() => setSortMenu(null)} items={SORTS.map((s) => ({ id: s, label: t(`workComments.sort_${s}`), checked: sort === s, onSelect: () => setSort(s) }))} /> : null}
     </section>
   );
 }

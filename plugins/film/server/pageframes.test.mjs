@@ -32,9 +32,9 @@ const posterOf = async (id) => {
   return Buffer.from(await res.arrayBuffer());
 };
 /* a film's first poster, asked for again while it is being drawn (503), as a card does */
-const firstPosterOf = async (id) => {
+const firstPosterOf = async (id, at = '') => {
   for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((r) => setTimeout(r, 250))) {
-    const res = await api(`/api/projects/${id}/poster`);
+    const res = await api(`/api/projects/${id}/poster${at}`);
     if (res.status !== 503) {
       assert.equal(res.status, 200);
       return Buffer.from(await res.arrayBuffer());
@@ -55,6 +55,22 @@ test('a project\'s card shows its film\'s first frame with something in it, past
   writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html' }] }] }));
   const first = await firstPosterOf(project.id);
   assert.ok(first.length > 5_000, `a picture, not the black of the fade (${first.length} bytes)`);
+  /* and as it is published, 1920 wide: black that wide is more than 5 KB, and films went out with a black cover */
+  const wide = await firstPosterOf(project.id, '?w=1920');
+  assert.ok(wide.length > 100_000, `the same picture, not the black before it (${wide.length} bytes)`);
+});
+
+test('a film black for its first seconds: its cover is a moment of its middle, as wide as it is asked for', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Dark') } })).json();
+  writeFileSync(join(project.path, 'p.html'), `<!doctype html><body style="margin:0;background:#000"><div id="b" style="width:1920px;height:1080px"></div><script>
+    const b = document.getElementById('b');
+    window.film = { duration: 12, frame(t) {
+      b.style.background = t < 4 ? '#000' : 'repeating-linear-gradient(37deg, #e33 0 23px, #3a7 23px 41px, #fd3 41px 67px, #36f 67px 89px)';
+    } };
+  </script></body>`);
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html' }] }] }));
+  const [card, wide] = [await firstPosterOf(project.id), await firstPosterOf(project.id, '?w=1920')];
+  assert.ok(card.length > 5_000 && wide.length > 100_000, `${card.length} and ${wide.length} bytes`);
 });
 
 test('a project\'s card: its film\'s first frame; once the film changes, the last one at once while the new one is drawn', async () => {
@@ -186,11 +202,29 @@ test('a page\'s poster is drawn clear, what it leaves unpainted transparent; its
     assert.equal(res.status, 200);
     return { type: res.headers.get('content-type'), body: Buffer.from(await res.arrayBuffer()) };
   };
+  /* asked while the film plays whether it is made already: that draws nothing, and is true once it was drawn */
+  const kept = async (q) => (await (await api(`/api/projects/${project.id}/media?path=p.html&${q}&kept=1`)).json()).kept;
+  assert.deepEqual([await kept('what=poster'), await kept('what=poster')], [false, false]);
   const poster = await media('what=poster');
   assert.equal(poster.type, 'image/webp');
+  assert.deepEqual([await kept('what=poster'), await kept('what=frame&ms=500&w=160'), await kept('what=probe')], [true, false, false]);
   assert.ok(poster.body.includes(Buffer.from('ALPH')), 'it keeps an alpha channel');
   const frame = await media('what=frame&ms=500&w=160');
   assert.equal(frame.type, 'image/jpeg');
+});
+
+test('a page with no size of its own has its poster in the film\'s shape, filled to its edges', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Four by three') } })).json();
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 1440, h: 1080 }, tracks: [{ clips: [{ id: 'p', src: 'p.html', time: [0, 2] }] }] }));
+  /* as pages are made for a film of one size: a stage of that size, in the page's corner */
+  writeFileSync(join(project.path, 'p.html'), '<!doctype html><body style="margin:0"><div style="width:1440px;height:1080px;background:#fc0"></div><script>window.film = { duration: 2, frame() {} }</script>');
+  const res = await api(`/api/projects/${project.id}/media?path=p.html&what=poster`);
+  assert.equal(res.status, 200);
+  const file = join(scratch, 'four-by-three.webp');
+  writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+  assert.equal(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim(), '480,360');
+  const right = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=2:2:476:180,format=rgba', '-frames:v', '1', '-f', 'rawvideo', '-']);
+  assert.ok(right[0] > 240 && right[1] > 190 && right[2] < 20 && right[3] === 255, `no empty strip at its right: ${[...right.subarray(0, 4)]}`);
 });
 
 test('a page clip\'s thumbnail shows the changes made in it (its overrides): another change, another picture', async () => {

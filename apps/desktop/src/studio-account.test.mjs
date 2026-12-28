@@ -44,7 +44,7 @@ test('Studio reports each switch and discards stale reads even when the same acc
     ['electron', 'export const utilityProcess = { fork: process.parentPort.fork };'],
     ['openfilm/server', 'export const startStudio = async () => ({}), vaultSealer = () => {};'],
     ['openfilm/browser', 'export const beginHeadlessInstallation = () => null, launch = async () => ({ close: async () => {} });'],
-    ['./ffmpeg-runtime.mjs', 'export const ffmpegInstallation = () => ({}), ffmpegOnPath = () => true, probeFfmpeg = async () => true;'],
+    ['./ffmpeg-runtime.mjs', 'export const ffmpegInstallation = () => ({}), ffmpegOnPath = () => true, followFfmpeg = async (path, tell) => tell({ found: true });'],
   ]);
   const hooks = registerHooks({
     resolve(name, context, next) {

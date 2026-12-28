@@ -70,6 +70,12 @@ self.onmessage = ({ data }) => {
         // Persist only precise editor stills. Export uses originals and never depends on preview resolution/cache.
         if (!exact && !playing && plan.profile === 'quality' && sourceVersion) void storeAnalysis(key, analysis, analysisBytes(analysis));
       }
+      // Asked who is in the picture, not for a picture: how much of each point is a person (layer-mask.mjs).
+      if (data.type === 'people') {
+        const { w, h, data: found } = analysis?.person ?? { w: 1, h: 1, data: new Uint8Array(1) }, copy = Uint8Array.from(found);
+        self.postMessage({ id, phase: 'ready', meta: { people: { w, h, data: copy }, profile, cache: hit, analysisMs } }, [copy.buffer]);
+        return;
+      }
       // Transfer a true passthrough directly. Transferring the bitmap
       // detaches this worker's handle so the finally close remains safe.
       const look = profile === 'original' ? { ...settings, cutout: false } : settings;

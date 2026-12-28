@@ -34,8 +34,8 @@ import {
   PRESET_SLOTS, presetsOn, radiusCorners, readMotion, RUN_STYLE, shadowOf, takesMotion, TEXT_DEFAULTS, textVars, withDeclarations, withoutRunKeys, withPreset, withShadow, withVars, WORD_CSS,
 } from '@openfilm/film/page';
 import type { ClipAudio, Mask, MaskBox, MaskStroke, Motion, Preset, PresetSlot, Shadow, TimelineBlock } from '@openfilm/film/page';
-import { finishOf } from './clip-color.ts';
-import { colorPropsOf, withColorKeysOf, withoutKeysOf } from './color-keys.ts';
+import { lookLayers, lookStyle } from './clip-color.ts';
+import { colorPropsOf, relayered, withColorKeysOf, withoutKeysOf } from './color-keys.ts';
 import { fadeMsOf } from './clip-fade.ts';
 import { canChangeSpeed } from './clip-speed.ts';
 import { BEAUTY_PROPERTIES, CUTOUT_PROPERTIES } from './effect-properties.ts';
@@ -157,9 +157,9 @@ export function attrsOf(clip: AttrClip, { keyframes, block }: { keyframes?: Read
   const [fadeIn, fadeOut] = fadeMsOf(clip);
   const shape = maskOf(read('mask-image'), read('mask-composite'), maskBoxOf(clip.box));
   const { mask: maskKeys, rest } = apart(readMotion(clip, keyframes as Record<string, string> | undefined));
-  const keys = withoutKeysOf(rest, colorPropsOf(rest)), colorKeys = withColorKeysOf({}, rest);
+  const keys = withoutKeysOf(rest, colorPropsOf(rest)), colorKeys = relayered(withColorKeysOf({}, rest), lookLayers({ id: clip.id, style: clip.style }));
   const filter = (filterParts(read('filter')) ?? []).filter(isColor);
-  const finish = finishOf({ id: clip.id, style: clip.style });
+  const finish = lookStyle({ id: clip.id, style: clip.style });
   const graded = read('--of-lut') != null;
   const corners = radiusCorners(read('border-radius'));
   const cast = shadowOf(read('filter'));

@@ -141,6 +141,9 @@ export async function writeColorFiles(projectId: string, writes: readonly { path
   return { undo: () => put('was'), redo: () => put('text') };
 }
 
+/** As the film's page says it (stage.js colorPeople); `none`: there are no people in the picture shown. */
+export interface PeopleState { phase: 'idle' | 'loading' | 'processing' | 'ready' | 'error'; download?: { received: number; bytes: number }; none?: boolean }
+
 /** What the inspector's color controls are given by the project view: a change shown on the picture, and written. */
 export interface ColorHost {
   projectId: string;
@@ -161,6 +164,17 @@ export interface ColorHost {
   picture?(ids: readonly string[]): string | null;
   /** A clip's own pictures at a few moments of it, small and as its file has them, for its color to be measured on (a still: itself). */
   moments?(id: string): string[];
+  /** How much of the picture layer `layer` of the clips `ids` works on, shown white on black in its place; null: the picture again. */
+  view?(ids: readonly string[], layer: number | null): void;
+  /** How far finding the people in the clips' pictures is, for a layer that works on them; `retry`: again, after it failed. */
+  people?(ids: readonly string[], retry?: boolean): Promise<PeopleState | null>;
+  /**
+   * A clip's picture as it is on screen now, small, for its scopes, named `seen`; `same`: still the one named `since`;
+   * `unread`: it cannot be read (a page's); null: none just now.
+   */
+  scope?(id: string, since: string | null): Promise<(import('./scopes.ts').ScopePicture & { seen: string }) | { same: true } | { unread: true } | null>;
+  /** Whether a clip is a still: its color is worked on as the screen shows it, a video's as light. */
+  still?(id: string): boolean;
   /** The film's other videos and stills, in their order, that a clip's color can be matched to. */
   others?(ids: readonly string[]): { clip: import('./clip-color.ts').ColorClip; name: string }[];
 }

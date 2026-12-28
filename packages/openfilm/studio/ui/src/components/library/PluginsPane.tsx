@@ -25,7 +25,7 @@ import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostAgentId, type HostConnector } from '@/lib/host';
 import { sideHistory } from '@/lib/side-history';
 import { preconnect } from '@/lib/film-stream';
-import { type FilmExample } from '@/lib/film-pages';
+import { useFilmKind, type FilmExample } from '@/lib/film-pages';
 import { inPersonsOrder, isConnector, isInstalled, pluginFileUrl, pluginHere, removePlugin, setPluginOn, setWorkbenchOrder, usePlugins, useWorkbenchOrder, type Plugin } from '@/lib/plugins';
 import { MAC, useActionName, useKeyHint } from '@/lib/keymap-store';
 import { comboText } from '@/lib/keymap';
@@ -38,7 +38,6 @@ import { authorOf, communityOf, forgetSeenSkills, makerOf, ownCopyOf, seenCatalo
 import { assetNamed, homeKinds, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
 import { installError } from '@/lib/install-error';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { Publisher } from '../ExamplesGallery';
 import { FilmCard } from './FilmCard';
 import { FilmsPage } from './FilmsPage';
 import type { ContextMenuEntry } from '../ContextMenu';
@@ -53,7 +52,6 @@ import { LARGE_DIALOG_COLUMN as PAGE_INSET } from '../dialog-chrome';
 import { useInSidePage } from '../SidePage';
 import { CommunityPageHead, StoreTools, usePublishItems, type CommunityMenuItem } from '../CommunityFrame';
 import { StoreSearch } from './StoreSearch';
-import { filmCategoryLabel } from '@/lib/community-films';
 import { BrowseTabs, Shelf as KindShelf, ShelfCards, type BrowseChoice } from './CommunityShelf';
 import { StoreBar } from './StoreBar';
 import { CreatorsFront, StorePage, type MakerShown, type MakerWork } from './CommunityStores';
@@ -64,6 +62,7 @@ import { CollectionGrid, CollectionPage, NewCollectionButton, StudioCollections 
 import { useCollections } from '@/lib/film-collections';
 import { AssetDetail } from './AssetDetail';
 import { cached, dropCached, readCached } from '@/lib/community-cache';
+import { ActivitiesPage } from './ActivitiesPage';
 import { ActivityPage } from './ActivityPage';
 import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, isCodeKind, type FeatureKind } from '../feature-kinds';
@@ -74,7 +73,7 @@ import { hostOf, useScriptsConsent } from '../scripts-consent';
 import { WorkbenchMark } from '../WorkbenchMark';
 import { AppIcon } from '../AppIcon';
 import { AddConnectorDialog, ConnectorActions, ConnectorBody, ConnectorKeyDialog, ConnectorMark, connectConnector, useConnectorStates } from './ConnectorPanel';
-import { CallOut, COVER_GRID, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreCard, WorkTabs } from './Store';
+import { CallOut, ManageButton, Pager, StateMark, STORE_GRID, StoreCardSkeleton, StoreCard, WorkTabs } from './Store';
 import detail from './DetailPage.module.css';
 import { GUIDE_KINDS, PublishGuide, type GuidePage } from './PublishGuide';
 import { ReportDialog } from './ReportDialog';
@@ -99,7 +98,7 @@ import { workUrl } from '@/lib/work-links';
 import { SaidIn } from './CommunitySocial';
 import { CommentsSection } from './WorkComments';
 import { wordIn } from '@/lib/community-words';
-import { AddButton, ASSET_GRID, AssetCover, CoverPicture, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, InMark, PackSheet, Shelf, shapeOf, StickerSheet, type BenchTileItem, type GroupItem } from './CommunityViews';
+import { AddButton, ASSET_GRID, AssetCover, CoverPicture, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, PackSheet, Shelf, shapeOf, StickerSheet, type BenchTileItem, type GroupItem } from './CommunityViews';
 import { licenseNote } from './AssetDetail';
 import { Toast, useToast } from '../Toast';
 import { useCommunityIndexEra } from '@/lib/community-live';
@@ -157,6 +156,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   onWorkTitle?: (title: string | null) => void;
 }) {
   const t = useT();
+  const filmKind = useFilmKind();
   /* drawn as the desktop sidebar's page (components/CommunityFrame): its first page and its own places are laid out
      as a community of makers' work is (library/CommunityHome) */
   const inPage = useInSidePage();
@@ -165,10 +165,8 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   const own = usePlugins();
   /* the makers' collections of their films the Community lists (library/FilmCollections) */
   const collections = useCollections();
-  /* what the person bookmarked in the Community (its 已收藏) */
+  /* what is liked in the Community: how many like each, and what the person does */
   const social = useSocial();
-  /* what was saved to come back to; a skill or a plugin is installed instead, and is with the person's own */
-  const savedOnes = React.useMemo(() => social.saved.filter((entry) => !entry.startsWith('skill:')), [social.saved]);
   const { articles } = useArticles();
   /* library files a menu asked to share (Publish shows them being shared), and how many shares ended here (the list of
      submissions is read again after each) */
@@ -573,7 +571,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     }
     if (w.kind === 'film' && entry) {
       const e = examples.find((x) => x.owner && exampleEntry({ id: x.id, owner: x.owner, ...(x.shared ? { shared: true as const } : {}) }) === entry);
-      if (e) return { title: wordIn(e.words, 'title', lang, e.title), cover: <ExampleCover example={e} playing={false} />, meta: e.category ? filmCategoryLabel(e.category, t) : undefined, onView: () => openExample(e.id) };
+      if (e) return { title: wordIn(e.words, 'title', lang, e.title), cover: <ExampleCover example={e} playing={false} />, meta: filmKind(e) ?? undefined, onView: () => openExample(e.id) };
     }
     /* a film's notes: read as people read them on their own (the Tutorials place lists none) */
     if (w.kind === 'tutorial' && entry?.startsWith('tutorial:')) {
@@ -740,12 +738,6 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     );
   };
   const catalogCard = (k: SkillEntry) => skillCard(k, false);
-  /* how many a pack holds, in its kind's words (12 sounds, 9 tracks) */
-  const packCount = (cat: string, n: number) => {
-    const key = `assetDrawer.packCount_${cat}`;
-    const said = t(key);
-    return (said === key ? t('assetDrawer.countItems') : said).replace('{n}', n.toLocaleString());
-  };
   /* one of the library's things large over the page: what to do with it is its pack's, got whole */
   const lightbox = <>{preview ? (
     <AssetDetail items={preview.items} at={preview.at} lang={lang} onAt={(at) => setPreview({ ...preview, at })} onClose={() => setPreview(null)}
@@ -800,29 +792,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   );
   const kindName = (kind: FeatureKind) => (inPage && kind === 'media' ? t('communityHome.mediaKind') : t(isCodeKind(kind) ? `assetDrawer.view_${kind}` : `assetDrawer.cat_${kind}`));
   /* the kind of film an example is, in words (none: Other) */
-  const exampleKind = (c: string | null) => filmCategoryLabel(c, t);
-  /* a thing on a picked shelf (the Community's featured.json), whatever its kind: its picture, its name, what kind of
-     thing it is and whose; a click opens it as its own page does (an example's page, a thing of the library large over
-     the page) */
-  const shelfCard = (thing: ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem>) => {
-    if (thing.kind === 'skill') return skillCard(thing.skill, true);
-    if (thing.kind === 'example') {
-      const e = thing.example;
-      return <StoreCard key={thing.key} icon={null} cover={(hover) => <ExampleCover example={e} playing={hover} />} title={e.title} summary={e.description || exampleKind(e.category)}
-        by={<Publisher owner={e.owner} />} meta={e.owner ? <WorkCount kind="likes" value={social.counts[filmKey(e)]?.likes ?? 0} /> : t('assetDrawer.featuredKind_example')} onOpen={() => openExample(e.id)} />;
-    }
-    if (thing.kind === 'pack') {
-      const p = thing.pack;
-      const name = nameOf(p.name, lang);
-      return <StoreCard key={thing.key} icon={null} cover={() => <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />} title={name} summary={p.about ?? ''}
-        by={p.by ? makerName(p.by) : undefined} meta={packCount(p.cats[0] ?? '', p.count)} onOpen={() => open(`${PACK_PAGE}${p.id}`)}
-        action={packIn(p) ? <InMark label={t('assetDrawer.stateGot')} /> : <AddButton label={t('assetDrawer.getNamed').replace('{name}', name)} onClick={() => addPack(p)} />} />;
-    }
-    const it = thing.asset;
-    return <StoreCard key={thing.key} icon={null} cover={() => <AssetCover item={it} lang={lang} />} title={nameOf(it.name, lang)} summary={(it.tags ?? []).slice(0, 4).join(' · ')}
-      by={it.by ? makerName(it.by) : undefined} meta={kindName(it.cat as FeatureKind)} onOpen={() => setPreview({ items: [it], at: 0 })} />;
-  };
-
+  const exampleKind = (e: Example) => filmKind(e) ?? t('assetDrawer.examplesOther');
   /* what the assets' places do (library/CommunityAssets): save and open a pack, open a thing among others */
   const hands: AssetsHands = {
     lang, packIn, packNewer, onSave: addPack, onPack: (p) => open(`${PACK_PAGE}${p.id}`), onItem: (list, at) => setPreview({ items: list, at }),
@@ -873,7 +843,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       const assets = creatorAssets();
       const theirPacks = assets.packs.filter(p => byWho(p.by) && matches(nameOf(p.name, lang), p.by));
       const alone = assets.items.filter(item => byWho(item.by) && matches(nameOf(item.name, lang), ...(item.tags ?? [])));
-      const filmWork = (e: Example): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', film: e, title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) });
+      const filmWork = (e: Example): CreatorResource => ({ key: `film:${e.id}`, kind: 'films', film: e, title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e), corner: lengthOf(e.duration), entry: e.owner ? exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) : null, cover: (hover) => <ExampleCover example={e} playing={hover} />, onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) });
       const skillWork = (k: SkillEntry): CreatorResource => ({
         key: k.uid, kind: isPlugin(k) ? 'plugins' : 'skills', title: words(k).title, meta: t(`assetDrawer.skillCat_${categoryOfSkill(k)}`), users: stats[k.uid]?.installs ?? null, entry: skillEntry(k.uid), onOpen: () => open(k.uid),
         /* a row: its mark, what it does */
@@ -922,7 +892,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
         /* and what they shared on its own, in no pack of theirs */
         ...alone.map((it, i, list): CreatorResource => ({ key: `asset:${it.id}`, kind: 'assets', title: nameOf(it.name, lang), meta: t(`assetDrawer.cat_${it.cat}`), cover: () => <AssetCover item={it} lang={lang} />, onOpen: () => setPreview({ items: list, at: i }) })),
       ];
-      /* one's own page: what they bookmarked and what they liked, each work as the Community lists it (whoever made it),
+      /* one's own page: what they liked, each work as the Community lists it (whoever made it),
          the newest first; one the Community no longer lists is left out */
       const byEntry = new Map<string, CreatorResource>();
       if (line === 'me') {
@@ -941,12 +911,11 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
         for (const p of library?.packs ?? []) { const entry = packEntry(p); if (entry && !p.retired) byEntry.set(entry, packWork(p)); }
       }
       const worksOf = (entries: Iterable<string>) => [...entries].map((entry) => byEntry.get(entry)).filter((r): r is CreatorResource => Boolean(r));
-      const savedWorks = worksOf(savedOnes);
       const likedWorks = worksOf(social.liked);
       return (
         <>
           {consent.dialog}
-          <CreatorView key={line} name={who} resources={resources} {...(line === 'me' ? { saved: savedWorks, liked: likedWorks } : {})} />
+          <CreatorView key={line} name={who} resources={resources} {...(line === 'me' ? { liked: likedWorks } : {})} />
           {lightbox}
         </>
       );
@@ -955,7 +924,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       <PluginsPage key={line} title={who} note={t('assetDrawer.note_author').replace('{n}', String(theirs.length + theirFilms.length + theirThings.length))}>
         {consent.dialog}
         <AuthorHead name={who} />
-        {theirFilms.length ? <div className={`mb-10 ${EXAMPLE_GRID}`}>{theirFilms.map((e) => <ExampleTile key={e.id} example={e} kind={exampleKind(e.category)} />)}</div> : null}
+        {theirFilms.length ? <div className={`mb-10 ${EXAMPLE_GRID}`}>{theirFilms.map((e) => <ExampleTile key={e.id} example={e} kind={exampleKind(e)} />)}</div> : null}
         {theirs.length ? <div className={`mb-10 ${STORE_GRID}`}>{theirs.map(catalogCard)}</div> : null}
         {theirThings.length ? <div className={ASSET_GRID.video}>{theirThings.map(assetTile)}</div> : null}
         {lightbox}
@@ -973,9 +942,9 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* Mine: what the person has, managed as Settings lists things. What can be updated first; their plugins in their
      order (dragged to change it: the top right's menu and its keys follow), each on its switch; their skills, each on
      its switch; what an agent brings of its own and what it connects to, folded into a line each */
-  /* the Community's 已收藏 (`mine`) is what was bookmarked there only; what the person has is the Library's: its Tools
-     (`tools`: plugins, skills, connectors, their updates) and its packs (`packs`: the Community's saved) */
-  if (line === 'mine' || line === 'tools' || line === 'packs') {
+  /* what the person has is the Library's: its Tools (`tools`: plugins, skills, connectors, their updates) and its packs
+     (`packs`: got from the Community) */
+  if (line === 'tools' || line === 'packs') {
     const tools = line === 'tools';
     /* one sort of them, as the Library's side lists them: the editors (plugins with a workbench), the connectors, the
        skills (the services and the models on this computer are Settings') */
@@ -1068,23 +1037,16 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const selfFresh = selfUpdates.filter((u) => u.at > selfSeen);
     /* a connector of the person's own, added by its address: in the app, among their tools */
     const canAddConnector = tools && Boolean(studioHost?.connectors?.add);
-    const nothing = line === 'mine' ? !savedOnes.length : line === 'packs' ? !packRows.length
+    const nothing = line === 'packs' ? !packRows.length
       : !(showEditors && benchItems.length) && !(showConnectors && (connectorRows.length || connectors.length || canAddConnector))
         && !(showSkills && (skillRows.length || agentsOwn.length));
     const count = t('assetDrawer.mineCount').replace('{plugins}', String(benchItems.length + connectorRows.length)).replace('{skills}', String(skillRows.length));
     return (
       <PluginsPage key={`${line}:${sort ?? ''}`} bare={bare} title={line === 'tools' ? t(sort === 'editors' ? 'desktopNavigation.libEditors' : sort === 'connectors' ? 'desktopNavigation.libConnectors'
           : sort === 'skills' ? 'desktopNavigation.libSkills' : 'desktopNavigation.libTools')
-        : line === 'packs' ? t('desktopNavigation.libPacks') : t('communityHome.saved')} note={nothing || !tools || sort ? undefined : count}>
+        : t('desktopNavigation.libPacks')} note={nothing || !tools || sort ? undefined : count}>
         {consent.dialog}{leavingDialog}
         {status}
-        {/* what the person bookmarked in the Community to come back to, the newest first */}
-        {line === 'mine' ? <SavedShelf card={shelfCard} find={(entry) => {
-          const example = examples.find((e) => e.owner && exampleEntry({ id: e.id, owner: e.owner, ...(e.shared ? { shared: true as const } : {}) }) === entry);
-          if (example) return { kind: 'example', key: entry, example };
-          const pack = (library?.packs ?? []).find((p) => packEntry(p) === entry);
-          return pack ? { kind: 'pack', key: entry, pack } : null;
-        }} /> : null}
         {/* what updated by itself since the person last looked: said once */}
         {tools && selfFresh.length ? (
           <div role="status" data-self-updates="" className="mb-6 flex items-start gap-3 rounded-[12px] bg-[var(--bg-field)] px-4 py-3">
@@ -1174,8 +1136,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
             <GroupList items={packRows} />
           </Shelf>
         ) : null}
-        {nothing ? (line === 'mine' ? <Empty text={t('social.savedNone')} action={{ label: t('communityHome.films'), run: () => showPluginsLine('examples') }} />
-          : line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
+        {nothing ? (line === 'packs' ? <Empty text={t('desktopNavigation.libPacksNone')} action={{ label: t('assetDrawer.getMore'), run: () => openPlugins({ line: 'assets' }) }} />
           : <Empty text={t(q ? 'desktopNavigation.libToolsNoneHere' : sort === 'connectors' ? 'libraryPage.noConnectors' : sort === 'skills' ? 'libraryPage.noSkills' : 'assetDrawer.mineNone')}
             action={q ? undefined : { label: t(sort === 'connectors' ? 'libraryPage.fromCommunity' : sort === 'skills' ? 'libraryPage.othersSkills' : 'assetDrawer.tab_plugins'),
               run: () => openPlugins(sort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: sort }) }} />) : null}
@@ -1211,7 +1172,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const posts = searchHits(result?.posts ?? [], articles ?? [], articleEntry);
     const openPost = (a: CommunityTutorial) => { onQuery?.(''); openTutorial(a.owner, a.name); };
     const people = result?.creators ?? [];
-    const filmTile = (e: Example) => <ExampleTile key={e.id} example={e} kind={exampleKind(e.category)} />;
+    const filmTile = (e: Example) => <ExampleTile key={e.id} example={e} kind={exampleKind(e)} />;
     /* the collections whose title, words or maker hold what was searched for */
     const collectionsFound = collections.filter((c) => [c.title, c.description, c.owner].some((x) => x.toLowerCase().includes(q)));
     const person = (m: SearchCreator) => <CreatorCard key={m.name} name={m.name} identity={m} onOpen={() => { onQuery?.(''); showPluginsLine(`author:${m.name}`); }} />;
@@ -1264,6 +1225,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     return what.includes('/') ? <CodePublishPage key={line} uid={what} /> : <CodeSourcePage key={line} kind={what === 'skill' ? 'skill' : 'plugin'} />;
   }
   if (line === 'benchmark') return <BenchmarkPage />;
+  if (line === 'activities') return <ActivitiesPage />;
   if (line.startsWith('activity:')) return <ActivityPage key={line} id={line.slice('activity:'.length)} />;
   /* everyone who shared something, each with the sorts of work they made and some of their works, counted as creatorsOf
      counts them */
@@ -1281,7 +1243,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const picture = (src: string) => <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />;
     const assets = creatorAssets();
     /* pictures first, the films before the rest; a skill or a plugin by how many use it */
-    for (const e of examples) add(e.owner, 'films', { key: `film:${e.id}`, title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e.category), corner: lengthOf(e.duration),
+    for (const e of examples) add(e.owner, 'films', { key: `film:${e.id}`, title: wordIn(e.words, 'title', lang, e.title), meta: exampleKind(e), corner: lengthOf(e.duration),
       ...(e.poster ? { picture: picture(e.poster) } : { icon: <Clapperboard size={18} aria-hidden /> }), onOpen: () => open(`${EXAMPLE_PAGE}${e.id}`) }, e.poster ? 0 : 3);
     for (const p of assets.packs) add(p.by, 'assets', { key: `pack:${p.id}`, title: nameOf(p.name, lang), meta: p.cats.map((c) => kindName(c as FeatureKind)).join(t('assetDrawer.listSep')),
       picture: <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`) }, 1);
@@ -1471,7 +1433,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   );
 }
 
-/** The Films place (library/FilmsPage): the published picks first, then the latest films. */
+/** The Films place (library/FilmsPage): the week's most liked, then the latest films. */
 function ExamplesStore({ examples, query, projectId }: { examples?: Example[] | null; query: string; projectId: string | null }) {
   return <FilmsPage {...(examples !== undefined ? { examples } : {})} query={query} projectId={projectId} />;
 }
@@ -1600,7 +1562,7 @@ function PluginPage({ plugin, counts, error, onBack, onGet, onRemove, leave, onS
         ],
         /* a connector is OpenFilm's as a provider is, of no account in the Community: no maker, as a provider's page */
         ...(connects ? {} : { maker: <WorkMaker name="openfilm" mark={<MakerMark name="openfilm" size={24} />} onOpen={() => showPluginsLine('author:openfilm')} /> }),
-        actions: <>{main}{entry ? <WorkSocial entry={entry} kept={false} /> : null}<WorkMore items={more} /></>,
+        actions: <>{main}{entry ? <WorkSocial entry={entry} /> : null}<WorkMore items={more} /></>,
         status,
         notice: error ? <p role="alert" className="text-[13.5px] text-[var(--warn)]">{error}</p> : undefined,
       }}
@@ -1611,7 +1573,7 @@ function PluginPage({ plugin, counts, error, onBack, onGet, onRemove, leave, onS
           ...pictures.map((file) => ({ key: `picture:${file}`, kind: 'image' as const, src: pluginFileUrl(plugin.id, file) })),
         ]} />
         : <MediaStage><PluginPoster mark={<WorkbenchMark plugin={plugin} size={128} />} glow={<WorkbenchMark plugin={plugin} size={128} />} points={highlights.map((h) => h.title)} /></MediaStage>}
-      bar={main && !connector ? <>{main}{entry ? <WorkSocial entry={entry} compact /> : null}</> : undefined}
+      bar={main && !connector ? <>{main}{entry ? <WorkSocial entry={entry} /> : null}</> : undefined}
       tabs={entry ? <WorkTabs tabs={[{ id: 'about' as const, label: t('work.aboutTab') }, { id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }]} at={tab} onAt={setTab} /> : undefined}
       side={
         <>
@@ -1933,7 +1895,7 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
         notice: pack.about ? <p className="max-w-[760px] text-[15px] leading-[1.7] text-[var(--text)]"><SaidIn words={pack.words} field="about" text={pack.about} /></p> : undefined,
       }}
       media={<MediaStage ratio="16 / 9"><PackSheet items={items} shape={shape} lang={lang} all={t('work.allItems').replace('{n}', items.length.toLocaleString())} onAll={toItems} /></MediaStage>}
-      bar={<>{main}{entry ? <WorkSocial entry={entry} compact /> : null}</>}
+      bar={<>{main}{entry ? <WorkSocial entry={entry} /> : null}</>}
       tabs={<div ref={tabsAt}><WorkTabs tabs={[{ id: 'items' as const, label: t('assetDrawer.packTabItems'), count: items.length }, ...(entry ? [{ id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }] : [])]} at={tab} onAt={setTab} /></div>}
       side={
         <>
@@ -2167,22 +2129,6 @@ function SourcesPanel({ onChanged }: { onChanged: () => void }) {
       <ConfirmDialog open={asking} title={t('assetDrawer.sourcesAddTitle')} description={t('assetDrawer.sourcesAddNote').replace('{host}', hostOf(draft.trim()))}
         confirmLabel={t('assetDrawer.sourcesAdd')} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); save([...(sources ?? []), draft.trim()]); }} />
     </>
-  );
-}
-
-/** What the person saved in the Community, as cards (the newest first); none: nothing shown. */
-function SavedShelf({ find, card }: {
-  find: (entry: string) => ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem> | null;
-  card: (thing: ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem>) => React.ReactNode;
-}) {
-  const t = useT();
-  const social = useSocial();
-  const things = social.saved.map(find).filter((x): x is ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem> => Boolean(x));
-  if (!things.length) return null;
-  return (
-    <Shelf title={t('social.savedShelf')}>
-      <div className={COVER_GRID} data-saved-shelf="">{things.map(card)}</div>
-    </Shelf>
   );
 }
 

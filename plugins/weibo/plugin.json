@@ -28,61 +28,61 @@
         "es": "Weibo desde aquí: el agente publica textos e imágenes, lee y responde comentarios y mira de qué se habla."
       },
       "details": {
-        "en": "When to use it: you announce your films on Weibo. It cannot post a video. Weibo first asks for a developer check with a face scan in its app; after a 7-day trial it uses credits you buy from Weibo.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a Weibo post for this film with the cover and two stills\". Weibo wants AI-made content declared, and each call spends credits. The agent asks you before it posts, answers or deletes.",
-        "zh-CN": "什么时候用：你在微博上宣传自己的片子。它发不了视频。要先用微博客户端扫脸做开发者认证；7 天试用之后，用的是在微博买的积分。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条片子写一条微博，配上封面和两张截图」。微博要求声明 AI 做的内容，每次调用都花积分。发布、回复、删除之前，智能体都会先问你。",
-        "ja": "使うとき：Weibo で動画を告知するとき。動画そのものは投稿できません。先に Weibo アプリで顔認証による開発者確認が必要で、7 日間のお試しのあとは Weibo で買うポイントを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の Weibo 投稿を、表紙と静止画 2 枚付きで書いて」。Weibo では AI で作った内容の申告が必要で、使うたびにポイントが減ります。投稿・返信・削除の前には確認されます。",
-        "ko": "언제: 웨이보에서 영상을 알릴 때. 영상 자체는 올릴 수 없습니다. 먼저 웨이보 앱에서 얼굴 인식으로 개발자 인증을 해야 하고, 7일 체험이 끝나면 웨이보에서 산 포인트를 씁니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 웨이보 글을 표지와 장면 사진 두 장과 함께 써 줘\". 웨이보는 AI로 만든 내용을 밝히도록 하며, 쓸 때마다 포인트가 듭니다. 올리거나 답하거나 지우기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: anuncias tus vídeos en Weibo. No puede publicar un vídeo. Weibo pide antes verificarte como desarrollador con un escaneo facial en su app; tras 7 días de prueba gasta créditos que se compran en Weibo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe una publicación de Weibo para este vídeo con la portada y dos fotogramas». Weibo exige declarar lo hecho con IA y cada consulta gasta créditos. El agente te pregunta antes de publicar, responder o borrar."
+        "en": "When to use it: you announce your films on Weibo. It cannot post a video. Weibo first asks for a developer check with a face scan in its app; after a 7-day trial it uses credits you buy from Weibo.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a Weibo post for this film with the cover and two stills\". Weibo wants AI-made content declared, and each call spends credits. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你在微博上宣传自己的片子。它发不了视频。要先用微博客户端扫脸做开发者认证；7 天试用之后，用的是在微博买的积分。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条片子写一条微博，配上封面和两张截图」。微博要求声明 AI 做的内容，每次调用都花积分。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Weibo で動画を告知するとき。動画そのものは投稿できません。先に Weibo アプリで顔認証による開発者確認が必要で、7 日間のお試しのあとは Weibo で買うポイントを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の Weibo 投稿を、表紙と静止画 2 枚付きで書いて」。Weibo では AI で作った内容の申告が必要で、使うたびにポイントが減ります。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 웨이보에서 영상을 알릴 때. 영상 자체는 올릴 수 없습니다. 먼저 웨이보 앱에서 얼굴 인식으로 개발자 인증을 해야 하고, 7일 체험이 끝나면 웨이보에서 산 포인트를 씁니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 웨이보 글을 표지와 장면 사진 두 장과 함께 써 줘\". 웨이보는 AI로 만든 내용을 밝히도록 하며, 쓸 때마다 포인트가 듭니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: anuncias tus vídeos en Weibo. No puede publicar un vídeo. Weibo pide antes verificarte como desarrollador con un escaneo facial en su app; tras 7 días de prueba gasta créditos que se compran en Weibo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe una publicación de Weibo para este vídeo con la portada y dos fotogramas». Weibo exige declarar lo hecho con IA y cada consulta gasta créditos. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [
           {
             "say": "给这条片子写一条微博，配上封面和两张截图",
-            "does": "写好文案、配好图，给你看过再发。"
+            "does": "写好文案、配上图片，按你的要求发布。"
           },
           {
             "say": "看看我上一条微博的评论，挑几条回复",
-            "does": "读评论，拟好回复，你点头再发。"
+            "does": "读完评论，挑几条回复。"
           }
         ],
         "en": [
           {
             "say": "Write a Weibo post for this film with the cover and two stills",
-            "does": "Writes it, adds the pictures and posts once you have seen it."
+            "does": "Writes the post, adds the pictures and publishes it as requested."
           },
           {
             "say": "Read the comments on my last post and answer a few",
-            "does": "Reads them, drafts answers and sends them when you agree."
+            "does": "Reads the comments and replies to a few."
           }
         ],
         "ja": [
           {
             "say": "この動画の Weibo 投稿を、表紙と静止画 2 枚付きで書いて",
-            "does": "文章と画像を用意し、確認してもらってから投稿します。"
+            "does": "投稿文を作成し、画像を付けて依頼どおりに投稿します。"
           },
           {
             "say": "前の投稿のコメントを読んで、いくつか返事して",
-            "does": "読んで返事の案を作り、了承後に送ります。"
+            "does": "コメントを読み、いくつかに返信します。"
           }
         ],
         "ko": [
           {
             "say": "이 영상의 웨이보 글을 표지와 장면 사진 두 장과 함께 써 줘",
-            "does": "글과 이미지를 준비하고, 확인을 받은 뒤 올립니다."
+            "does": "글을 작성하고 사진을 첨부해 요청대로 게시합니다."
           },
           {
             "say": "지난 글의 댓글을 보고 몇 개에 답해 줘",
-            "does": "읽고 답을 써 둔 뒤, 동의하면 보냅니다."
+            "does": "댓글을 읽고 몇 개에 답합니다."
           }
         ],
         "es": [
           {
             "say": "Escribe una publicación de Weibo para este vídeo con la portada y dos fotogramas",
-            "does": "La escribe, añade las imágenes y la publica cuando la hayas visto."
+            "does": "Redacta el texto, añade las imágenes y lo publica según tus instrucciones."
           },
           {
             "say": "Lee los comentarios de mi última publicación y responde a algunos",
-            "does": "Los lee, prepara respuestas y las envía si te parecen bien."
+            "does": "Lee los comentarios y responde a algunos."
           }
         ]
       },

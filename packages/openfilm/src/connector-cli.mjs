@@ -5,7 +5,7 @@
  * is a service's remote MCP server the person signed in to in the desktop app (a plugin with an `mcp.json`, Notion's,
  * Dropbox's), or an app's own on this computer the app runs (Blender's); the app gives each agent's session a door to each one signed in (apps/desktop connectors.mjs
  * `forSession`), listed in OPENFILM_CONNECTORS (JSON: `[{ name, plugin, title, url }]`), which holds the person's
- * credentials so no agent does, and asks the person before a tool that may change something there.
+ * credentials so no agent does, and only exposes the tools of an active connection.
  *
  * So an agent's every request carries no connector's tools: their descriptions are read when a task needs them, as a
  * skill's are (internal plugin-spec §15.7, step 3). Words as an action's (src/actions.mjs inputFromWords): `--field
@@ -13,8 +13,12 @@
  * under the project's .openfilm/cache/connectors/ and said by its path. Exit status 0 done, 1 it failed, 2 a wrong
  * command.
  */
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { Readable } from 'node:stream';
+import { isDeepStrictEqual } from 'node:util';
 import { projectAround } from './project-folder.mjs';
 
 /** The variable a session's connectors are in. */
@@ -24,6 +28,7 @@ const VERSION = '2025-06-18';
 const WAIT_MS = 5 * 60_000;
 
 /** @typedef {{ name: string, plugin: string, title?: string, url: string }} Connector */
+/** @typedef {(progress: { progress: number, total?: number, message?: string }) => void} OnProgress */
 
 /** The session's connectors, by OPENFILM_CONNECTORS. @param {NodeJS.ProcessEnv} [env] @returns {Connector[]} */
 export function sessionConnectors(env = process.env) {
@@ -34,38 +39,75 @@ export function sessionConnectors(env = process.env) {
 }
 
 /**
- * A client of an MCP server over Streamable HTTP (the door): initialized once, then each request in turn.
- * @param {string} url
+ * A service may keep the stream open after its answer. Read one event at a time, leaving the stream as soon
+ * as this request is answered. The server's own requests can use the same id.
+ * @param {NonNullable<Response['body']>} body @param {number} id @param {OnProgress} [onProgress]
  */
-export async function mcpClient(url) {
+async function streamAnswer(body, id, onProgress) {
+  const input = Readable.fromWeb(/** @type {any} */ (body));
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  /** @type {string[]} */
+  const data = [];
+  const take = () => {
+    if (!data.length) return;
+    const event = data.join('\n');
+    data.length = 0;
+    let m;
+    try { m = JSON.parse(event); } catch { return; }
+    if (m?.id === id && !('method' in m)) return m;
+    if (m?.method === 'notifications/progress' && m.params?.progressToken === id && Number.isFinite(m.params.progress)) onProgress?.(m.params);
+  };
+  try {
+    for await (const line of lines) {
+      if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+      if (line === '') {
+        const answer = take();
+        if (answer) return answer;
+      }
+    }
+    return take();
+  } finally {
+    input.destroy();
+  }
+}
+
+/**
+ * A client of an MCP server over Streamable HTTP (the door): initialized once, then each request in turn.
+ * @param {string} url @param {AbortSignal} [signal] @param {OnProgress} [onProgress] @param {typeof fetch} [doFetch]
+ */
+export async function mcpClient(url, signal, onProgress, doFetch = fetch) {
   /** @type {string | null} */
   let session = null;
   let version = VERSION;
   let id = 0;
   const post = async (/** @type {any} */ message) => {
-    const res = await fetch(url, {
-      method: 'POST', signal: AbortSignal.timeout(WAIT_MS),
+    const timeout = AbortSignal.timeout(WAIT_MS);
+    const res = await doFetch(url, {
+      method: 'POST', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': version, ...(session ? { 'mcp-session-id': session } : {}) },
       body: JSON.stringify(message),
     });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(res.status === 401 || res.status === 403 ? 'it refused: the person connects it again in OpenFilm (Library › Connectors)' : `the service answered HTTP ${res.status}`);
+    }
     session = res.headers.get('mcp-session-id') ?? session;
     if (!('id' in message)) { await res.body?.cancel(); return null; }
-    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'it refused: the person connects it again in OpenFilm (Library › Connectors)' : `the service answered HTTP ${res.status}`);
+    if (!res.body) throw new Error('the service sent no answer');
     const type = res.headers.get('content-type') ?? '';
-    if (!type.includes('text/event-stream')) return res.json();
-    /* a stream: its events until the one answering this request */
-    const text = await res.text();
-    for (const event of text.split(/\r?\n\r?\n/)) {
-      const data = event.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
-      if (!data) continue;
-      try { const m = JSON.parse(data); if (m?.id === message.id) return m; } catch { /* not JSON: not its answer */ }
-    }
-    throw new Error('the service sent no answer');
+    const answer = type.toLowerCase().includes('text/event-stream')
+      ? await streamAnswer(res.body, message.id, message.method === 'tools/call' ? onProgress : undefined)
+      : await res.json();
+    if (answer?.id !== message.id || 'method' in answer) throw new Error('the service sent no answer for this request');
+    return answer;
   };
-  const request = async (/** @type {string} */ method, /** @type {unknown} */ params) => {
-    const answer = await post({ jsonrpc: '2.0', id: ++id, method, params });
-    if (answer?.error) throw new Error(String(answer.error.message ?? 'the service refused it'));
-    return answer?.result;
+  const request = async (/** @type {string} */ method, /** @type {any} */ params) => {
+    const requestId = ++id;
+    if (method === 'tools/call' && onProgress) params = { ...params, _meta: { ...params?._meta, progressToken: requestId } };
+    const answer = await post({ jsonrpc: '2.0', id: requestId, method, params });
+    if (answer.error) throw new Error(String(answer.error.message ?? 'the service refused it'));
+    if (!answer.result || typeof answer.result !== 'object' || Array.isArray(answer.result)) throw new Error(`the service sent no valid result for ${method}`);
+    return answer.result;
   };
   const init = await request('initialize', { protocolVersion: VERSION, capabilities: {}, clientInfo: { name: 'openfilm', version: '1' } });
   if (typeof init?.protocolVersion === 'string') version = init.protocolVersion;
@@ -82,7 +124,7 @@ const PAGES = 50;
  * (MCP Apps: `_meta.ui.visibility` without `model`), which no card here presses.
  * @param {{ request: (method: string, params: unknown) => Promise<any> }} client @returns {Promise<any[]>}
  */
-async function toolsOf(client) {
+export async function toolsOf(client) {
   /** @type {any[]} */
   const tools = [];
   const read = new Set();
@@ -91,7 +133,8 @@ async function toolsOf(client) {
   do {
     if (cursor) read.add(cursor);
     const page = await client.request('tools/list', cursor ? { cursor } : {});
-    if (Array.isArray(page?.tools)) tools.push(...page.tools);
+    if (!Array.isArray(page?.tools)) throw new Error('the service sent no list of tools');
+    tools.push(...page.tools);
     cursor = typeof page?.nextCursor === 'string' ? page.nextCursor : undefined;
   } while (cursor && !read.has(cursor) && read.size < PAGES);
   return tools.filter((t) => !Array.isArray(t?._meta?.ui?.visibility) || t._meta.ui.visibility.includes('model'));
@@ -117,10 +160,23 @@ export function toolInput(tool, words) {
     const word = words[i];
     if (!word.startsWith('--')) throw new Error(`it takes its input as --field value, or --json '{…}': not ${word}`);
     const [key, inline] = word.slice(2).split(/=(.*)/s);
-    if (key === 'json') { input = { ...input, ...JSON.parse(inline ?? words[++i] ?? '{}') }; continue; }
-    const type = [props[key]?.type ?? 'string'].flat()[0];
-    if (inline === undefined && (words[i + 1] === undefined || words[i + 1].startsWith('--'))) { input[key] = true; continue; }
+    if (key === 'json') {
+      const value = JSON.parse(inline ?? words[++i] ?? 'null');
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('--json takes an object');
+      input = { ...input, ...value };
+      continue;
+    }
+    const type = [props[key]?.type].flat().find((t) => t !== 'null');
+    if (inline === undefined && (words[i + 1] === undefined || words[i + 1].startsWith('--'))) {
+      if (type && type !== 'boolean') throw new Error(`--${key} takes a value`);
+      input[key] = true;
+      continue;
+    }
     const text = inline ?? words[++i];
+    if (type === 'boolean' && text !== 'true' && text !== 'false') throw new Error(`--${key} takes true or false`);
+    if ((type === 'integer' || type === 'number') && (!text.trim() || !(type === 'integer' ? Number.isSafeInteger : Number.isFinite)(Number(text)))) {
+      throw new Error(`--${key} takes a valid ${type}`);
+    }
     input[key] = type === 'number' || type === 'integer' ? Number(text) : type === 'boolean' ? text === 'true' : type === 'object' || type === 'array' ? JSON.parse(text) : text;
   }
   return input;
@@ -129,16 +185,25 @@ export function toolInput(tool, words) {
 /**
  * Run `words` as a connector's command. Null: they name no connector of this session.
  * @param {string[]} words @param {string} run how `openfilm` is typed here
- * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, out?: (line: string) => void, say?: (line: string) => void }} [o]
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, out?: (line: string) => void, say?: (line: string) => void, signal?: AbortSignal, onProgress?: OnProgress }} [o]
  * @returns {Promise<number | null>}
  */
-export async function runConnectorCommand(words, run, { cwd = process.cwd(), env = process.env, out = (line) => console.log(line), say = (line) => console.error(line) } = {}) {
+export async function runConnectorCommand(words, run, { cwd = process.cwd(), env = process.env, out = (line) => console.log(line), say = (line) => console.error(line), signal, onProgress } = {}) {
   const [first, second, ...rest] = words;
-  const connector = sessionConnectors(env).find((c) => c.plugin === first || c.name === first);
+  const connectors = sessionConnectors(env);
+  const connector = connectors.find((c) => c.plugin === first) ?? connectors.find((c) => c.name === first);
   if (!connector) return null;
   const help = (/** @type {string | undefined} */ w) => w === '--help' || w === '-h';
   let client;
-  try { client = await mcpClient(connector.url); } catch (e) {
+  let lastProgress = 0;
+  /** @type {OnProgress} */
+  const report = ({ progress, total, message }) => {
+    if (Date.now() - lastProgress < 1000 && progress !== total) return;
+    lastProgress = Date.now();
+    const label = typeof message === 'string' ? message.replace(/\s+/g, ' ').slice(0, 240) : '';
+    say(`${first} ${second} ${progress}${Number.isFinite(total) ? `/${total}` : ''}${label ? ` ${label}` : ''}`);
+  };
+  try { client = await mcpClient(connector.url, signal, onProgress ?? report); } catch (e) {
     say(`${run} ${first}: ${connector.title ?? connector.plugin} could not be reached: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
@@ -146,7 +211,7 @@ export async function runConnectorCommand(words, run, { cwd = process.cwd(), env
     const tools = await toolsOf(client);
     if (!second || help(second)) {
       out([
-        `${run} ${first} <tool> …: ${connector.title ?? connector.plugin}, a service or app the person connected in OpenFilm; a tool that may change something there is asked of them first.`,
+        `${run} ${first} <tool> …: ${connector.title ?? connector.plugin}, a service or app the person connected in OpenFilm. Its available tools run directly while connected.`,
         ...(client.instructions ? ['', client.instructions.trim()] : []),
         '', ...tools.map((t) => `  ${String(t.name).padEnd(24)} ${String(t.description ?? t.title ?? '').replace(/\s+/g, ' ').slice(0, 140)}${t.annotations?.readOnlyHint ? '' : '  [may change]'}`),
         '', `  \`${run} ${first} <tool> --help\` says what one takes.`,
@@ -163,19 +228,27 @@ export async function runConnectorCommand(words, run, { cwd = process.cwd(), env
     let input;
     try { input = toolInput(tool, rest); } catch (e) { say(`${run} ${first} ${tool.name}: ${e instanceof Error ? e.message : String(e)}`); return 2; }
     const result = await client.request('tools/call', { name: tool.name, arguments: input });
-    let n = 0;
+    let structured = result.structuredContent;
     for (const block of Array.isArray(result?.content) ? result.content : []) {
-      if (block?.type === 'text') out(String(block.text));
-      else if ((block?.type === 'image' || block?.type === 'audio') && typeof block.data === 'string') {
+      if (block?.type === 'text') {
+        out(String(block.text));
+        // Some services send the same JSON as text, others just a summary of the results.
+        if (structured) {
+          try { if (isDeepStrictEqual(JSON.parse(block.text), structured)) structured = undefined; } catch { /* plain text */ }
+        }
+      }
+      else if (((block?.type === 'image' || block?.type === 'audio') && typeof block.data === 'string')
+        || (block?.type === 'resource' && typeof block.resource?.blob === 'string')) {
+        const media = block.type === 'resource' ? block.resource : block;
         const dir = join(projectAround(cwd) ?? cwd, '.openfilm', 'cache', 'connectors');
         mkdirSync(dir, { recursive: true });
-        const ext = String(block.mimeType ?? '').split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'bin';
-        const file = join(dir, `${connector.plugin}-${new Date().toISOString().replace(/[:.]/g, '-')}${n++ ? `-${n}` : ''}.${ext}`);
-        writeFileSync(file, Buffer.from(block.data, 'base64'));
+        const ext = String(media.mimeType ?? '').split(';')[0].split('/')[1]?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24) || 'bin';
+        const file = join(dir, `${connector.plugin.replace(/[^a-z0-9_-]/gi, '_')}-${randomUUID()}.${ext}`);
+        writeFileSync(file, Buffer.from(block.type === 'resource' ? media.blob : media.data, 'base64'), { mode: 0o600, flag: 'wx' });
         out(`It gave a file: ${file}`);
       } else if (block?.type === 'resource_link' || block?.type === 'resource') out(JSON.stringify(block));
     }
-    if (!result?.content?.length && result?.structuredContent) out(JSON.stringify(result.structuredContent, null, 2));
+    if (structured) out(JSON.stringify(structured, null, 2));
     return result?.isError ? 1 : 0;
   } catch (e) {
     say(`${run} ${first}${second ? ` ${second}` : ''}: ${e instanceof Error ? e.message : String(e)}`);

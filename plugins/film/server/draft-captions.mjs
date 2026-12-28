@@ -9,6 +9,10 @@ import { cueSettings } from '../lib/captions.mjs';
  * @typedef {import('./nle.mjs').NleRate} Rate
  * @typedef {{cue:DraftCue, start:number, end:number, position:{x:number,y:number}}} TimedCue */
 
+/** Whether two blocks are beside one another: their words' widths where the film's are known, else another middle.
+ * @param {{x:number, w:number}} a @param {{x:number, w:number}} b */
+const beside = (a, b) => Math.abs(a.x - b.x) >= Math.max(0.001, a.w + b.w);
+
 /**
  * Track VTT is already on the film clock. A cue is visible at start <= frame/fps < end.
  * Use integer milliseconds on both edges, including at 30000/1001. Keep a short
@@ -43,7 +47,7 @@ export function draftCaptionTracks(cues, timeline) {
   }
   // Native subtitle blocks do not stack automatically across tracks. Leave
   // explicit line positions alone, and move overlapping auto blocks upwards.
-  /** @type {{end:number, bottom:number, top:number, x:number}[]} */
+  /** @type {{end:number, bottom:number, top:number, x:number, w:number}[]} */
   let active = [];
   const items = [...sources.values()].flat().sort((a, b) =>
     a.start - b.start || (b.cue.captionTrack?.index ?? 0) - (a.cue.captionTrack?.index ?? 0));
@@ -51,12 +55,13 @@ export function draftCaptionTracks(cues, timeline) {
     const line = cueSettings(cue.draftLook?.settings ?? '').line;
     if (line && line !== 'auto') continue;
     const half = Math.min(1, captionBlockHeight(cue.draftLook, timeline, cue.text.trim()) / timeline.height);
+    const w = cue.draftLook?.drawn?.w ?? 0;
     active = active.filter(block => block.end > start);
     for (const block of active) {
-      if (block.x !== position.x || position.y + half <= block.bottom || position.y - half >= block.top) continue;
+      if (beside(block, { x: position.x, w }) || position.y + half <= block.bottom || position.y - half >= block.top) continue;
       position.y = Math.min(1 - half, block.top + half + 0.02);
     }
-    active.push({ end, x: position.x, bottom: position.y - half, top: position.y + half });
+    active.push({ end, x: position.x, w, bottom: position.y - half, top: position.y + half });
     if (active.length > 1) active.sort((a, b) => a.bottom - b.bottom);
   }
   return [...sources.values()].flatMap(list => {

@@ -1,3 +1,14 @@
+import { byName } from './media-folders.ts';
+
+/**
+ * Several files let go of or chosen together, by name, numbers as numbers (2 before 10): the system gives them in an
+ * order of its own, the one held or picked last often first. Paths of files in one folder are put in order the same way.
+ */
+export const inNameOrder = <T extends string | { name: string }>(files: Iterable<T>): T[] => {
+  const nameOf = (file: T) => (typeof file === 'string' ? file : file.name);
+  return [...files].sort((a, b) => byName(nameOf(a), nameOf(b)));
+};
+
 /** Capture File objects during the drop event; Chromium protects the drag store afterwards. */
 export function mediaDropFiles(data: Pick<DataTransfer, 'files' | 'items'>): File[] {
   const files = Array.from(data.files ?? []);

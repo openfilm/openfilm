@@ -7,6 +7,7 @@ import { useTarget } from './desk';
 import { Sheet, Small, WaveOf } from './FileCell';
 import { BodyContext } from './body';
 import { useLaidOut } from './boxed';
+import { NameField, useNaming } from './naming';
 import { revealCell } from './reveal';
 import css from './wall.module.css';
 import { useSpaceText } from '@/i18n/library-files';
@@ -82,11 +83,13 @@ const Row = React.memo(function Row({ thing, top, format }: { format: Intl.DateT
   const { list } = useTarget();
   const picked = useIsPicked(thing.key);
   const { file } = thing;
+  const box = React.useRef<HTMLDivElement>(null);
+  const { naming, name } = useNaming(box, file.name);
   const films = (file.used ?? []).flatMap((id) => list?.find((film) => film.id === id)?.name ?? []);
   return (
-    <div className={css.listRow} style={{ position: 'absolute', left: 0, right: 0, top }} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={file.name}>
+    <div ref={box} className={css.listRow} style={{ position: 'absolute', left: 0, right: 0, top }} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable={!naming} aria-pressed={picked} aria-label={file.name}>
       <span className={css.listPicture}>{file.kind === 'audio' ? <WaveOf file={file} bars={24} /> : file.kind === 'other' ? <Sheet name={file.name} file={file} /> : <Small file={file} />}</span>
-      <span title={file.name}>{file.name}</span>
+      {naming ? <NameField naming={naming} wide className={css.naming} /> : <span title={name}>{name}</span>}
       <span>{format.format(file.takenMs)}</span>
       <span>{file.durationMs ? clock(file.durationMs) : ''}</span>
       <span>{file.w && file.h ? `${file.w} × ${file.h}` : ''}</span>

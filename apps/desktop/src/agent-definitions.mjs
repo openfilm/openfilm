@@ -23,6 +23,8 @@ const definitions = {
   hermes: { name: 'Hermes Agent', install: 'https://hermes-agent.nousresearch.com/docs/getting-started/installation' },
   /* its npm package carries a program built for these alone (its installer picks by Node's platform and arch) */
   doubao: { name: 'Doubao', install: 'https://www.doubao.com/work/docs/zh-cn/doubao-cli', platforms: ['darwin-arm64', 'win32-x64', 'linux-x64'] },
+  /* ZCode speaks ACP through the community bridge zcode-acp-server (Apache-2.0); signed in in ZCode itself */
+  zcode: { name: 'ZCode', install: 'https://www.npmjs.com/package/zcode-acp-server' },
   byok: { name: 'Own key', install: null },
 };
 

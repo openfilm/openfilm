@@ -15,7 +15,8 @@
  * Everything renders on this machine, in Studio's server (see lib/export-jobs): the dialog closes as soon as the
  * exports are queued, and the export tray follows them.
  *
- * What was chosen last time for each destination is kept in this browser (localStorage) and comes back next time.
+ * What was chosen last time for each destination is kept in this browser (localStorage) and comes back next time; a
+ * frame rate only in the project it was picked in: any other starts at its own.
  */
 import {
   AlertTriangle, AudioLines, Captions, Check, ChevronRight, ChevronsUpDown, Clapperboard, Film, FolderArchive, FolderOpen, Images,
@@ -36,7 +37,7 @@ import { missingExportFaces, type ExportTextFace, type ProjectFont } from '../..
 import { familyRenders } from '../../lib/use-fonts';
 import { applyRangeDelivery, missingExportMedia, type MissingMediaClip, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
 import { capCutDraftHints, DEFAULT_NLE_MEDIA, NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
-import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
+import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportElsewhere, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { subtitleFile, videoSidecar } from '../../lib/video-sidecar';
 import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
 import { cleanMoments, filmFrameUrl, loadSharedMoments, momentAt, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
@@ -125,7 +126,7 @@ interface Settings {
   video: VideoExportSettings;
   gif: { width: number; fps: number; frame: FrameChoice; fill: FilmFrameFill };
   /** `source`: a block's clip id, or the whole film. */
-  alpha: { codec: ExportVideoCodec; source: string; shortEdge: number; scale: number; fps: number; audio: boolean };
+  alpha: { codec: ExportVideoCodec; source: string; shortEdge: number; scale: number; fps: number | 'source'; audio: boolean };
   /** `loudness`: the mix's, as a video's (lib/delivery-loudness); the stems stay as they are */
   audio: { format: 'wav' | 'm4a' | 'mp3'; mix: boolean; stems: boolean; loudness: number | null; loudnessChosen?: boolean };
   /** For an editing program: the sound as clips or as mixed stems. */
@@ -140,6 +141,8 @@ interface Settings {
   images: { as: ImageOutput; format: 'png' | 'jpg'; shortEdge: number; frame: FrameChoice; fill: FilmFrameFill };
   /** The project itself: a zip or a folder, and which parts besides its work (conversations and logs are private). */
   project: { as: 'zip' | 'folder' } & Record<ProjectPart, boolean>;
+  /** The project the frame rates were picked in (its id). */
+  ratesOf: string;
   /** Where exports are written. Empty = the default folder. */
   folder: string;
   /** Advanced open: what most exports leave as it is, under its heading (kept as it was left). */
@@ -151,12 +154,13 @@ const DEFAULTS: Settings = {
   softwareEncoding: false,
   video: { ...DEFAULT_VIDEO_EXPORT },
   gif: { width: 640, fps: 15, frame: 'current', fill: 'contain' },
-  alpha: { codec: 'prores4444', source: WHOLE_FILM, shortEdge: 1080, scale: 1, fps: 30, audio: true },
+  alpha: { codec: 'prores4444', source: WHOLE_FILM, shortEdge: 1080, scale: 1, fps: 'source', audio: true },
   audio: { format: 'wav', mix: true, stems: false, loudness: DELIVERY_LOUDNESS },
   nle: { app: 'auto', fps: 'source', audio: 'clips', media: DEFAULT_NLE_MEDIA, mediaChosen: false, alphaDraft: 'auto', alphaXml: 'prores4444' },
   subtitles: { format: 'srt' },
   images: { as: 'files', format: 'png', shortEdge: 1080, frame: 'current', fill: 'contain' },
   project: { as: 'zip', history: false, chat: false, logs: false },
+  ratesOf: '',
   folder: '',
   advanced: false,
 };
@@ -164,8 +168,8 @@ const DEFAULTS: Settings = {
 const STORE_KEY = 'openfilm.exportCenter.v1';
 
 /** Retain previous settings, including projects last exported from the former social-platform page. */
-function loadSettings(language: string, projectFps: number): Settings {
-  const first = DEFAULTS;
+function loadSettings(language: string, projectFps: number, projectId: string): Settings {
+  const first = { ...DEFAULTS, ratesOf: projectId };
   try {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as (Omit<Partial<Settings>, 'dest' | 'nle'> & {
       nle?: Partial<Settings['nle']> & { footage?: unknown; subtitles?: unknown };
@@ -176,7 +180,7 @@ function loadSettings(language: string, projectFps: number): Settings {
     if (!raw || typeof raw !== 'object') return first;
     const { footage: _oldFootage, subtitles: _oldSubtitles, ...savedNle } = raw.nle ?? {};
     /* what this version understands of a saved choice */
-    const nle = { ...DEFAULTS.nle, ...savedNle, ...readSavedNle(savedNle) };
+    const nle = { ...DEFAULTS.nle, ...savedNle, ...readSavedNle(savedNle), ...(raw.ratesOf === projectId ? {} : { fps: 'source' as const }) };
     const images = { ...DEFAULTS.images, ...raw.images };
     if (!IMAGE_OUTPUTS.includes(images.as)) images.as = 'files';
     if (raw.dest === 'slides') {
@@ -187,9 +191,12 @@ function loadSettings(language: string, projectFps: number): Settings {
     const previousPlatform = Array.isArray(raw.presets)
       ? raw.presets.find((id) => offered.some((p) => p.id === id))
       : language === 'zh-CN' ? 'bilibili' : 'youtube';
-    const video = raw.dest === 'social'
+    /* rates picked in another project, or kept before it was known in which: this one's own again */
+    const elsewhere = raw.ratesOf !== projectId;
+    let video = raw.dest === 'social'
       ? legacySocialVideo(previousPlatform ?? 'default', raw.socialQuality, raw.socialSubs, projectFps)
       : readVideoExport(raw.video);
+    if (elsewhere) video = videoExportElsewhere(video);
     if (exportPreset(video.preset) && !offered.some((p) => p.id === video.preset)) video.preset = 'custom';
     return {
       ...DEFAULTS,
@@ -198,7 +205,7 @@ function loadSettings(language: string, projectFps: number): Settings {
       /* sound starts on each time: switched off for one export and kept, every later one came out silent unnoticed */
       video,
       gif: { ...DEFAULTS.gif, ...raw.gif },
-      alpha: { ...DEFAULTS.alpha, ...raw.alpha, audio: true },
+      alpha: { ...DEFAULTS.alpha, ...raw.alpha, ...(elsewhere ? { fps: 'source' as const } : {}), audio: true },
       audio: { ...DEFAULTS.audio, ...raw.audio, loudness: keptLoudness(raw.audio ? raw.audio.loudness : DELIVERY_LOUDNESS, raw.audio?.loudnessChosen === true) },
       nle,
       softwareEncoding: raw.softwareEncoding === true,
@@ -208,6 +215,7 @@ function loadSettings(language: string, projectFps: number): Settings {
          folder is kept */
       project: { ...DEFAULTS.project, ...(raw.project?.as === 'folder' ? { as: 'folder' } : {}) },
       advanced: raw.advanced === true,
+      ratesOf: projectId,
     };
   } catch {
     return first;
@@ -429,7 +437,7 @@ export function ExportCenter(props: ExportCenterProps) {
 
   React.useEffect(() => {
     if (!open) { setHydrated(false); return; }
-    const loaded = loadSettings(language, props.projectFps ?? 30);
+    const loaded = loadSettings(language, props.projectFps ?? 30, props.projectId);
     const loadedAlphaClip = props.mgBlocks?.some((b) => b.clipId === loaded.alpha.source) ?? false;
     setMediaPicked(new Set(props.focusMediaIds));
     setS(props.focusMediaIds ? { ...loaded, dest: 'media' } : props.focusClipId
@@ -524,12 +532,13 @@ export function ExportCenter(props: ExportCenterProps) {
   const resolveFrame = (f: FrameChoice): FilmFrameId => (f === 'current' ? props.frame : f);
   /* 'source' is the project's own rate */
   const videoFps = videoExportFps(s.video, projectFps);
+  const alphaFps = s.alpha.fps === 'source' ? projectFps : s.alpha.fps;
 
   /* All four deliveries share the same picks. Read the old separate lists on first use, without losing a selection. */
   const [moments, setMoments] = React.useState<number[]>([]);
   React.useEffect(() => {
     if (!open || !(totalMs > 0)) return;
-    const output = loadSettings(language, projectFps).images.as;
+    const output = loadSettings(language, projectFps, props.projectId).images.as;
     const previous = output === 'pdf' || output === 'pptx' ? 'slides' : 'images';
     const list = cleanMoments(loadSharedMoments(props.projectId, previous) ?? [], totalMs, projectFps, MOMENTS_MAX.frames);
     setMoments(list);
@@ -654,8 +663,8 @@ export function ExportCenter(props: ExportCenterProps) {
       case 'alpha': {
         const a = s.alpha;
         return alphaBlock
-          ? [{ kind: 'video', codec: alphaCodec, clip: alphaBlock.clipId, scale: a.scale, fps: a.fps, quality: 'high', audio: a.audio, label: alphaBlock.label }]
-          : [{ kind: 'video', codec: alphaCodec, frame: 'native', shortEdge: a.shortEdge, fps: a.fps, quality: 'high', audio: a.audio, label: codecName(alphaCodec) }];
+          ? [{ kind: 'video', codec: alphaCodec, clip: alphaBlock.clipId, scale: a.scale, fps: alphaFps, quality: 'high', audio: a.audio, label: alphaBlock.label }]
+          : [{ kind: 'video', codec: alphaCodec, frame: 'native', shortEdge: a.shortEdge, fps: alphaFps, quality: 'high', audio: a.audio, label: codecName(alphaCodec) }];
       }
       case 'gif':
         return [{ kind: 'gif', frame: resolveFrame(s.gif.frame), fill: s.gif.fill, width: s.gif.width, fps: s.gif.fps, label: 'GIF' }];
@@ -688,7 +697,7 @@ export function ExportCenter(props: ExportCenterProps) {
         }];
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, videoFps, nleSourceFps, sidecar, subtitles, projectParts, moments, coverFirst, firstCover, scope, selectedMedia, hlg, hlgAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, videoFps, alphaFps, nleSourceFps, sidecar, subtitles, projectParts, moments, coverFirst, firstCover, scope, selectedMedia, hlg, hlgAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the sound a video's size target leaves room for: none when the film is known to have none */
   const targetAudio = (r: ExportRequest) => (r.kind === 'video' && r.audio && !knownSilent ? targetAudioBps(r.codec) : 0);
@@ -1376,7 +1385,7 @@ export function ExportCenter(props: ExportCenterProps) {
   if (dest === 'alpha') {
     const a = s.alpha;
     const chosen = alphaBlock ? alphaBlock.clipId : WHOLE_FILM;
-    stageInfo = `${codecName(alphaCodec)} · ${alphaBlock ? `${a.scale}×` : edgeName(a.shortEdge)} · ${a.fps} fps`;
+    stageInfo = `${codecName(alphaCodec)} · ${alphaBlock ? `${a.scale}×` : edgeName(a.shortEdge)} · ${alphaFps} fps`;
     /* the whole film only (no page of its own to take out): the stage as a video's, the picture and the strip under it;
        with pages, each a card to pick from */
     if (!blocks.length) stagePicture = filmFrameBox(stage, 'native', 'contain');
@@ -1443,10 +1452,11 @@ export function ExportCenter(props: ExportCenterProps) {
     footnote = x('alphaHint');
     advanced.push(
       <Field key="fps" label={x('fps')}>
-        <FpsPopup label={x('fps')} value={a.fps} rates={FPS_CHOICES} own={{ fps: projectFps, note: x('fpsProject') }} onPick={(fps) => patch('alpha', { fps })} />
+        <FpsPopup label={x('fps')} value={alphaFps} rates={FPS_CHOICES} own={{ fps: projectFps, note: x('fpsProject') }}
+          onPick={(fps) => patch('alpha', { fps: fps === projectFps ? 'source' : fps })} />
       </Field>,
     );
-    summary.push(`${a.fps} fps`);
+    summary.push(`${alphaFps} fps`);
   }
 
   if (dest === 'nle') {
@@ -1461,7 +1471,7 @@ export function ExportCenter(props: ExportCenterProps) {
       { value: 'finalcut' as const, label: NLE_APPS.finalcut.name, icon: EDITOR_ICON.finalcut },
       { value: 'otio' as const, label: NLE_APPS.otio.name, icon: EDITOR_ICON.otio },
     ];
-    const nleFps = s.nle.fps === 'source' ? (nleSourceFps ?? 30) : s.nle.fps;
+    const nleFps = s.nle.fps === 'source' ? (nleSourceFps ?? projectFps) : s.nle.fps;
     stageInfo = `${stageRatioName(stage)} · ${stage.w} × ${stage.h} · ${nleFps} fps`;
     /* the editors as their own icons, the one picked lit; what that one gets said under them; the timelines after.
        Centred in the stage while it all fits; when it does not, the list of timelines gives up its room and scrolls
@@ -1573,8 +1583,8 @@ export function ExportCenter(props: ExportCenterProps) {
     advanced.push(
       <Field key="fps" label={x('fps')}>
         <FpsPopup label={x('fps')} value={nleFps} rates={NLE_FPS}
-          own={nleSourceFps ? { fps: nleSourceFps, note: x('fpsSource') } : null}
-          onPick={(fps) => patch('nle', { fps: fps === nleSourceFps ? 'source' : fps })} />
+          own={nleSourceFps ? { fps: nleSourceFps, note: x('fpsSource') } : { fps: projectFps, note: x('fpsProject') }}
+          onPick={(fps) => patch('nle', { fps: fps === (nleSourceFps ?? projectFps) ? 'source' : fps })} />
       </Field>,
       <Field key="sound" label={x('nleAudio')} note={<span data-export-nle-sound={nleSilent ? 'silent' : s.nle.audio}>{nleSoundNote}</span>}>
         <Segmented

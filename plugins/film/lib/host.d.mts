@@ -1,4 +1,4 @@
-import type { Browser, Page } from 'playwright-core';
+import type { Browser, BrowserContext, Page } from 'playwright-core';
 export declare const HOST_FLAG: string;
 export declare const SEEK_INSIDE_FRAME: string;
 export declare const FILM_CLOCK: string;
@@ -24,6 +24,7 @@ export declare function presentsVideo(browser: Browser): Promise<boolean>;
 export declare function closeBrowsers(): Promise<void>;
 /** With `offline`: the origins still open to a page, and optionally who answers them (a cache). */
 export interface PageNetwork { allow?: readonly string[]; fetch?(url: string, headers: Record<string, string>): Promise<{ status: number; headers: Record<string, string>; body: Buffer }> }
+export declare function loadFailed(e: unknown): boolean;
 export declare class FrameError extends Error {
   missingFiles: string[];
   pageReadyClip?: string;
@@ -56,6 +57,8 @@ export declare class FilmPage {
   readonly captureCanvas: boolean;
   static open(browser: Browser, origin: string, entry: string, opts?: { pageObserver?: () => void; scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; pictureOnly?: boolean; overlayFrom?: Page | null; pageFacts?: MeasuredPages | null; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
   page: Page;
+  /** `unseen`: how a window of the app's own browser hands its pictures over (openfilm/kernel/macos-pages). */
+  context: BrowserContext & { unseen?: import('openfilm/kernel/macos-pages').Unseen };
   meta: FilmMeta;
   problems: Array<{ kind: string; message: string }>;
   externalRequests: Set<string>;
@@ -66,6 +69,8 @@ export declare class FilmPage {
    */
   seek(t: number, opts?: { timeoutMs?: number; sample?: number; samples?: number; preview?: boolean; surface?: import('playwright-core').JSHandle; captureNext?: boolean }): Promise<void>;
   capture(opts?: { format?: 'png' | 'jpeg' | 'webp'; quality?: number; width?: number }): Promise<Buffer>;
+  /** The page's picture as `take` takes it, once more for what the page showed late. */
+  picture<T>(take: () => Promise<T>): Promise<T>;
   /** What the page leaves unpainted from now on: clear (a capture keeps it transparent), else black. */
   ground(clear: boolean): Promise<void>;
   /** The chip that draws the page, as its driver names it; GraphicsStuck when the page cannot say in `ms` (30 s). */

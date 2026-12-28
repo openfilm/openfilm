@@ -9,23 +9,52 @@ import VideoToolbox
 
 private struct Layer: Decodable {
     enum Fit: String, Decodable { case cover, contain, fill }
-    let movie: Int
-    let params: [Float]
+    let movie: Int?
+    let still: Int?
+    // Plain footage says where it goes itself. Anything more is one of the job's looks.
+    let params: [Float]?
     let fit: Fit?
+    let look: Int?
+    // The footage's size upright, as the page that placed this look has it.
+    let size: [Int]?
+    // What its colours go through, one of the job's.
+    let grade: Int?
+    // How its numbers become colours, for footage that does not say it all itself: 709, 601 or 2020.
+    let matrix: Int?
+    // What it fills the stage behind it with. Neither params nor a look with it: that alone shows. Neither footage nor a
+    // photo, and it is a page of one colour.
+    let behind: Behind?
 }
 private struct Job: Decodable {
     let width, height: Int
+    /// Delivery pixels to one of the page's; 1 when left out.
+    let raster: Float?
     let draftLayer: Bool?
     let overlay: Data?
     let overlays: [Data]?
     let overlayIndices: [Int]?
+    let pages: LivePages?
     let movies: [MovieRequest]
+    let stills: [StillRequest]?
+    let looks: [[Float]]?
+    /// Each the .cube files of one grade, in order.
+    let grades: [[String]]?
     let frames: [[Layer]]
     let delivery: Delivery?
 }
 
+/// Pages a browser is still drawing, handed over as it goes: room for a few of its pictures in memory both can see. Each
+/// frame's line on standard input says in which its page is, `=` for the one before it and `-` for none.
+private struct LivePages: Decodable {
+    let memory: String
+    /// How many, how far apart, and the bytes from one row to the next.
+    let slots, place, stride: Int
+}
+
 private struct Delivery: Decodable {
-    let num, den, gop, quality, bits, trackScale: Int
+    let num, den, gop, quality, trackScale: Int
+    /// Frames that begin anew beside the first: the page cuts within this part.
+    let keys: [Int]?
 
     func time(_ frame: Int) -> CMTime {
         CMTime(value: Int64(frame * den), timescale: Int32(num))
@@ -62,8 +91,6 @@ private func coverage(_ buffer: MTLBuffer, _ width: Int, _ height: Int) -> Strin
 }
 
 private let shader = """
-#include <metal_stdlib>
-using namespace metal;
 struct Layer {
     float4 box, uv, style, clip, ab, cd, ellipse, mask, fx[6];
 };
@@ -90,21 +117,17 @@ float edge(float2 p, float2 a, float2 b) {
     return dot(p - a, float2(-d.y, d.x));
 }
 
-// The export browser sees SDR sources retagged with the sRGB transfer.
-// Convert SMPTE C primaries to the stage's BT.709 primaries in linear light.
-float3 onStage(float3 rgb) {
-    float3 c = select(pow((rgb + .055) / 1.055, float3(2.4)), rgb / 12.92, rgb <= .04045);
-    c = saturate(float3(dot(c, float3(.939542, .050181, .010277)),
-                        dot(c, float3(.017772, .965793, .016435)),
-                        dot(c, float3(-.001622, -.004370, 1.005992))));
-    return select(1.055 * pow(c, float3(1.0/2.4)) - .055, 12.92 * c, c <= .0031308);
-}
-
-float3 draw(float3 base, float2 pos, constant Layer& l, texture2d<float> y, texture2d<float> uv, thread float& coverage, bool isolated) {
+float3 draw(float3 base, float2 pos, constant Layer& l, texture2d<float> y, texture2d<float> uv,
+            device const packed_float3* table, uint4 edges, thread float& coverage, bool isolated) {
     float2 size = l.box.zw;
+    float2 corner = l.box.xy + size * (0.5 - l.style.x * 0.5);
+    // The picture's own rectangle on the stage: outside it a letterbox is transparent, including when another
+    // video is underneath. The box cuts a larger one, keeping every pixel it touches.
+    float2 local = pos - l.uv.xy;
+    if (any(local < 0) || any(local >= l.uv.zw) || any(pos < floor(corner + 1e-3))
+        || any(pos >= ceil(corner + size * l.style.x - 1e-3))) return base;
     // The browser snaps the origin of a scaled video to a device pixel.
-    float2 p = (pos - round(l.box.xy + size * (0.5 - l.style.x * 0.5))) / l.style.x;
-    if (any(p < 0) || any(p >= size)) return base;
+    float2 p = (pos - round(corner)) / l.style.x;
     float alpha = l.style.y;
     if (l.mask.z == 1) {
         // Rectangular clips use a scissor encompassing every touched pixel.
@@ -128,28 +151,8 @@ float3 draw(float3 base, float2 pos, constant Layer& l, texture2d<float> y, text
         alpha *= saturate((l.mask.y - r) / (l.mask.y - l.mask.x));
     }
     if (alpha <= 0) return base;
-    constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
-    // A negative UV extent encodes the contained picture's device rectangle. Leave
-    // its letterbox transparent, including when another video is underneath.
-    float2 st;
-    if (l.uv.z < 0) {
-        float2 local = pos - l.uv.xy;
-        if (any(local < 0) || any(local >= -l.uv.zw)) return base;
-        st = local / -l.uv.zw;
-    } else {
-        st = l.uv.xy + (p / size) * l.uv.zw;
-    }
-    float v = y.sample(linearSampler, st).r;
-    float2 cbcr = uv.sample(linearSampler, st).rg - 128.0/255.0;
-    if (l.mask.w == 0) {
-        v = (v * 255.0 - 16.0) / 219.0;
-        cbcr *= 255.0/224.0;
-    }
-    float3 rgb = l.style.w == 1 ?
-        v + float3(1.402 * cbcr.y, dot(cbcr, float2(-.344136, -.714136)), 1.772 * cbcr.x) :
-        v + float3(1.5748 * cbcr.y, dot(cbcr, float2(-.187324, -.468124)), 1.8556 * cbcr.x);
-    rgb = saturate(rgb);
-    if (l.style.w == 1) rgb = onStage(rgb);
+    // Everything above is in the shown picture's axes, the sample in the coded one's.
+    float3 rgb = footage(local / l.uv.zw, int(l.style.w), y, uv, table, edges);
     for (int i = 0; i < 6 && l.fx[i].x != 0; ++i) rgb = saturate(grade(rgb, l.fx[i]));
     // A draft stores the isolated layer as straight RGBA. Its editor applies
     // coverage when placing it above the other, independently movable tracks.
@@ -166,18 +169,38 @@ kernel void compose(texture2d<float> y0 [[texture(0)]], texture2d<float> uv0 [[t
                     texture2d<float> y2 [[texture(4)]], texture2d<float> uv2 [[texture(5)]],
                     texture2d<float, access::read> overlay [[texture(6)]],
                     constant Layer* layers [[buffer(0)]], constant uint4& info [[buffer(1)]],
-                    device uchar4* output [[buffer(2)]], uint2 pixel [[thread_position_in_grid]]) {
+                    device uchar4* output [[buffer(2)]], device const packed_float3* table [[buffer(4)]],
+                    constant uint4& edges [[buffer(5)]], uint2 pixel [[thread_position_in_grid]]) {
     float2 p = float2(pixel) + .5;
     float3 c = float3(0);
     float coverage = info.w == 0 ? 1.0 : 0.0;
-    if (info.y > 0) c = draw(c, p, layers[0], y0, uv0, coverage, info.w != 0);
-    if (info.y > 1) c = draw(c, p, layers[1], y1, uv1, coverage, false);
-    if (info.y > 2) c = draw(c, p, layers[2], y2, uv2, coverage, false);
+    if (info.y > 0) c = draw(c, p, layers[0], y0, uv0, table, edges, coverage, info.w != 0);
+    if (info.y > 1) c = draw(c, p, layers[1], y1, uv1, nullptr, uint4(0), coverage, false);
+    if (info.y > 2) c = draw(c, p, layers[2], y2, uv2, nullptr, uint4(0), coverage, false);
     if (info.z > 0) {
         float4 ink = overlay.read(pixel);
         c = c * (1 - ink.a) + ink.rgb;
     }
     output[pixel.y * info.x + pixel.x] = uchar4(round(saturate(float4(c.bgr, coverage)) * 255));
+}
+
+// One plain layer over the picture so far, among looks (metal-looks.swift) or graded.
+kernel void over(texture2d<float> y [[texture(0)]], texture2d<float> uv [[texture(1)]],
+                 constant Layer& layer [[buffer(0)]], constant uint& width [[buffer(1)]],
+                 device uchar4* output [[buffer(2)]], device const packed_float3* table [[buffer(4)]],
+                 constant uint4& edges [[buffer(5)]], uint2 pixel [[thread_position_in_grid]]) {
+    device uchar4& at = output[pixel.y * width + pixel.x];
+    float coverage = 1;
+    float3 c = draw(float3(at.zyx) / 255, float2(pixel) + .5, layer, y, uv, table, edges, coverage, false);
+    at = uchar4(round(saturate(float4(c.bgr, 1)) * 255));
+}
+
+// The film's pages over all of it.
+kernel void ink(texture2d<float, access::read> page [[texture(0)]], constant uint& width [[buffer(1)]],
+                device uchar4* output [[buffer(2)]], uint2 pixel [[thread_position_in_grid]]) {
+    device uchar4& at = output[pixel.y * width + pixel.x];
+    float4 ink = page.read(pixel);
+    at = uchar4(round(saturate(float4(float3(at.xyz) / 255 * (1 - ink.a) + ink.bgr, 1)) * 255));
 }
 """
 
@@ -188,13 +211,25 @@ private final class Input {
     private var result: Result<CVPixelBuffer, Error>?
     private let ready = DispatchSemaphore(value: 0)
     private var left: Int
-    let is601: Bool
+    let turn: Int
+    let deep: Bool
+    private let display: Bool
+    private let matrix: Int?
 
     init(_ request: MovieRequest) throws {
         let reader = try MovieReader(request)
         self.reader = reader
-        self.is601 = reader.is601
+        (turn, deep, display, matrix) = (reader.turn, reader.deep, reader.display, reader.matrix)
         self.left = request.times.count
+    }
+
+    /// What kind of footage it is to a shader (metal-colors.swift). Its colours are the stage's as it says itself, or as
+    /// the planner knows, or go through a table to them.
+    func kind(_ layer: Layer) throws -> Float {
+        let matrix = layer.matrix ?? self.matrix ?? 709
+        guard [709, 601, 2020].contains(matrix), self.matrix == nil || self.matrix == matrix,
+              display || layer.grade != nil || (layer.matrix != nil && matrix != 2020) else { throw Failure.plan }
+        return Float((matrix == 601 ? 1 : 0) + 2 * turn + (matrix == 2020 ? 8 : 0) + (deep ? 16 : 0))
     }
 
     func read() {
@@ -277,11 +312,11 @@ private final class MovieOutput {
     private let session: VTCompressionSession
     private let packets = Packets()
     private let settings: Delivery
-    private let file: String
+    private let keys: Set<Int>
 
-    init(_ job: Job, _ settings: Delivery, _ attributes: CFDictionary, quality: Bool) throws {
+    init(_ job: Job, _ settings: Delivery, _ attributes: CFDictionary) throws {
         self.settings = settings
-        file = quality ? "quality.mp4" : "rate.mp4"
+        keys = Set(settings.keys ?? [])
         let spec = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true]
         var created: VTCompressionSession?
         guard VTCompressionSessionCreate(allocator: nil, width: Int32(job.width), height: Int32(job.height),
@@ -293,24 +328,24 @@ private final class MovieOutput {
             guard VTSessionSetProperty(created, key: key, value: value) == noErr else { throw Failure.device }
         }
         try set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel)
+        // What FFmpeg asks of the same encoder and no more: no B-frames, and no expected frame rate, which above 30 a
+        // second alone raises the level. The parameter sets are then the same bytes, and a part written here joins one
+        // that FFmpeg wrote.
+        try set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
         try set(kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: settings.gop))
-        try set(kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: Double(settings.num) / Double(settings.den)))
         try set(kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2)
         try set(kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2)
         try set(kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
-        if quality {
-            try set(kVTCompressionPropertyKey_Quality, NSNumber(value: Double(settings.quality) / 100))
-        } else {
-            try set(kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: settings.bits))
-        }
+        try set(kVTCompressionPropertyKey_Quality, NSNumber(value: Double(settings.quality) / 100))
         guard VTCompressionSessionPrepareToEncodeFrames(created) == noErr else { throw Failure.device }
     }
 
     deinit { VTCompressionSessionInvalidate(session) }
 
     func submit(_ pixel: CVPixelBuffer, frame: Int) throws {
+        let key = keys.contains(frame) ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         let status = VTCompressionSessionEncodeFrame(session, imageBuffer: pixel,
-            presentationTimeStamp: settings.time(frame), duration: settings.time(1), frameProperties: nil,
+            presentationTimeStamp: settings.time(frame), duration: settings.time(1), frameProperties: key,
             infoFlagsOut: nil) { [packets] status, flags, sample in
                 packets.receive(status, flags, sample)
             }
@@ -327,7 +362,7 @@ private final class MovieOutput {
         try flush(.invalid)
         let samples = try packets.drain(count)
         guard let first = samples.first, let hint = CMSampleBufferGetFormatDescription(first) else { throw Failure.output }
-        let path = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(file)
+        let path = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("movie.mp4")
         let writer = try AVAssetWriter(outputURL: path, fileType: .mp4)
         writer.movieTimeScale = Int32(settings.trackScale)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: hint)
@@ -337,7 +372,7 @@ private final class MovieOutput {
         guard writer.startWriting() else { throw Failure.output }
         writer.startSession(atSourceTime: .zero)
         // VideoToolbox delivers compression callbacks in decode order. Keep the
-        // original PTS/DTS, including reordered B frames and the last duration.
+        // original PTS/DTS and the last duration.
         for sample in samples {
             while !input.isReadyForMoreMediaData {
                 guard writer.status == .writing else { throw Failure.output }
@@ -355,7 +390,7 @@ private final class MovieOutput {
 }
 
 private final class NativeDelivery {
-    let outputs: [MovieOutput]
+    let output: MovieOutput
     let pipeline: MTLComputePipelineState
     let pool: CVPixelBufferPool
     let settings: Delivery
@@ -366,8 +401,7 @@ private final class NativeDelivery {
               [1, 1001].contains(settings.den), (1...120120).contains(settings.num),
               (1...Int(Int32.max)).contains(settings.trackScale),
               (settings.trackScale * settings.den).isMultiple(of: settings.num),
-              (1...240).contains(settings.gop), [64, 72].contains(settings.quality),
-              (1...180_000_000).contains(settings.bits) else { throw Failure.plan }
+              (1...240).contains(settings.gop), [64, 72].contains(settings.quality) else { throw Failure.plan }
         self.settings = settings
         guard let fn = try device.makeLibrary(source: deliveryShader, options: nil).makeFunction(name: "to709")
             else { throw Failure.device }
@@ -383,18 +417,18 @@ private final class NativeDelivery {
         guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &created) == kCVReturnSuccess,
               let created else { throw Failure.device }
         pool = created
-        outputs = try [true, false].map { try MovieOutput(job, settings, attributes as CFDictionary, quality: $0) }
+        output = try MovieOutput(job, settings, attributes as CFDictionary)
     }
 
     func convert(_ cmd: MTLCommandBuffer, _ buffer: MTLBuffer, _ cache: CVMetalTextureCache,
                  frame: Int) throws -> (CVPixelBuffer, [CVMetalTexture]) {
-        // Never reuse a surface while either compression session retains it.
+        // Never reuse a surface while the compression session retains it.
         // Bound pool growth and drain older frames under decoder/encoder pressure.
         let limit = [kCVPixelBufferPoolAllocationThresholdKey as String: 12] as CFDictionary
         var destination: CVPixelBuffer?
         var status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &destination)
         if status == kCVReturnWouldExceedAllocationThreshold && frame >= 6 {
-            for output in outputs { try output.flush(settings.time(frame - 6)) }
+            try output.flush(settings.time(frame - 6))
             CVMetalTextureCacheFlush(cache, 0)
             status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &destination)
         }
@@ -427,30 +461,124 @@ private final class NativeDelivery {
     }
 }
 
+// Declared with a variable argument, which Swift leaves out; opening what is there already takes none.
+@_silgen_name("shm_open") private func openShared(_ name: UnsafePointer<CChar>, _ flags: Int32) -> Int32
+
+/// Standard input, a line at a time.
+private final class Lines {
+    private var rest = Data(), looked = 0, ended = false
+
+    /// Whether the next line is still to be written.
+    var waiting: Bool {
+        if ended || rest.contains(10) { return false }
+        var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        return poll(&input, 1, 0) == 0
+    }
+
+    func next() -> Data? {
+        while true {
+            if let end = rest[(rest.startIndex + looked)...].firstIndex(of: 10) {
+                let line = Data(rest[..<end])
+                rest = Data(rest[(end + 1)...])
+                looked = 0
+                return line
+            }
+            looked = rest.count
+            if ended { return rest.isEmpty ? nil : take() }
+            let more = FileHandle.standardInput.availableData
+            if more.isEmpty { ended = true } else { rest.append(more) }
+        }
+    }
+
+    /// What is left, its end unsaid.
+    private func take() -> Data {
+        defer { rest = Data(); looked = 0 }
+        return rest
+    }
+}
+
+/// The browser's pictures where it put them: the chip reads them there.
+private final class Live {
+    private let places: [MTLTexture]
+    private let lines: Lines
+    private var last: MTLTexture?
+
+    init(_ pages: LivePages, _ lines: Lines, width: Int, height: Int, _ device: MTLDevice) throws {
+        let step = device.minimumLinearTextureAlignment(for: .bgra8Unorm)
+        guard (2...32).contains(pages.slots), (width * 4...width * 4 + 4096).contains(pages.stride), pages.stride.isMultiple(of: step),
+              (pages.stride * height...pages.stride * height + 1 << 20).contains(pages.place), pages.place.isMultiple(of: step) else { throw Failure.plan }
+        let size = Int(getpagesize()), bytes = (pages.place * pages.slots + size - 1) / size * size
+        let file = openShared(pages.memory, O_RDWR)
+        guard file >= 0 else { throw Failure.overlay }
+        // Both have it now: with its name gone it goes with the last of them, however that one ends.
+        shm_unlink(pages.memory)
+        defer { close(file) }
+        var about = stat()
+        guard fstat(file, &about) == 0, Int(about.st_size) >= bytes,
+              let memory = mmap(nil, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0), memory != MAP_FAILED,
+              let buffer = device.makeBuffer(bytesNoCopy: memory, length: bytes, options: .storageModeShared,
+                                             deallocator: { memory, length in munmap(memory, length) }) else { throw Failure.overlay }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        desc.storageMode = .shared
+        desc.usage = .shaderRead
+        places = try (0..<pages.slots).map { slot in
+            guard let texture = buffer.makeTexture(descriptor: desc, offset: slot * pages.place, bytesPerRow: pages.stride) else { throw Failure.texture }
+            return texture
+        }
+        self.lines = lines
+    }
+
+    var waiting: Bool { lines.waiting }
+
+    func next() throws -> MTLTexture? {
+        guard let line = lines.next() else { throw Failure.overlay }
+        let word = String(decoding: line, as: UTF8.self)
+        if word == "-" { return nil }
+        if word == "=" {
+            guard let last else { throw Failure.overlay }
+            return last
+        }
+        guard let slot = Int(word), places.indices.contains(slot) else { throw Failure.overlay }
+        last = places[slot]
+        return last
+    }
+}
+
 private final class Renderer {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let pipeline: MTLComputePipelineState
+    /// What draws clips one at a time, for a film with more than plain footage.
+    private let passes: (looks: Looks, over: MTLComputePipelineState, ink: MTLComputePipelineState)?
+    private var stills = [Still?]()
+    private let grades: [Grade]
     let delivery: NativeDelivery?
     let cache: CVMetalTextureCache
     let blank: MTLTexture
     private var recent = [(index: Int, texture: MTLTexture)]()
+    private let live: Live?
     let job: Job
 
-    init(_ job: Job) throws {
+    init(_ job: Job, _ lines: Lines) throws {
         self.job = job
+        guard job.pages == nil || (job.overlay == nil && job.overlays == nil && job.overlayIndices == nil) else { throw Failure.plan }
         if job.overlays != nil || job.overlayIndices != nil {
             guard job.overlay == nil, let images = job.overlays, images.count <= 64,
                   let indices = job.overlayIndices, indices.count == job.frames.count,
                   indices.allSatisfy({ $0 == -1 || images.indices.contains($0) }) else { throw Failure.plan }
         }
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
-              let fn = try device.makeLibrary(source: shader, options: nil).makeFunction(name: "compose") else {
-            throw Failure.device
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw Failure.device }
+        let library = try device.makeLibrary(source: colorsShader + shader, options: nil)
+        func made(_ name: String) throws -> MTLComputePipelineState {
+            guard let function = library.makeFunction(name: name) else { throw Failure.device }
+            return try device.makeComputePipelineState(function: function)
         }
         self.device = device
         self.queue = queue
-        self.pipeline = try device.makeComputePipelineState(function: fn)
+        self.pipeline = try made("compose")
+        self.passes = job.frames.contains { !Renderer.simple($0) }
+            ? (looks: try Looks(device), over: try made("over"), ink: try made("ink")) : nil
+        self.grades = (job.grades ?? []).map { Grade($0, device) }
         self.delivery = try job.delivery.map { try NativeDelivery(job, $0, device) }
         var cache: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &cache) == kCVReturnSuccess, let cache else {
@@ -461,11 +589,13 @@ private final class Renderer {
             width: 1, height: 1, mipmapped: false)
         guard let blank = device.makeTexture(descriptor: desc) else { throw Failure.texture }
         self.blank = blank
+        self.live = try job.pages.map { try Live($0, lines, width: job.width, height: job.height, device) }
     }
 
     // Keep a pair of frequently alternating pages resident. Each miss creates a new immutable
     // texture: evicting a page must not overwrite one still being read by a submitted frame.
     private func overlay(at frame: Int) throws -> MTLTexture? {
+        if let live { return try live.next() }
         let index = job.overlayIndices?[frame] ?? (job.overlay == nil ? -1 : 0)
         if index == -1 { return nil }
         if let hit = recent.firstIndex(where: { $0.index == index }) {
@@ -493,86 +623,198 @@ private final class Renderer {
         return texture
     }
 
-    func render(_ layers: [Layer], _ inputs: [Input], _ buffer: MTLBuffer, frame: Int) throws -> () throws -> Void {
-        guard layers.count <= 3 else { throw Failure.plan }
-        let page = try overlay(at: frame)
-        let isolated = job.draftLayer == true
-        guard !isolated || (layers.count == 1 && page == nil) else { throw Failure.plan }
-        var params = [Float](repeating: 0, count: 56 * 3)
+    /// What a frame is drawn from, kept until the chip is done with it.
+    private struct Sources {
         var pixels = [CVPixelBuffer]()
         var textures = [CVMetalTexture]()
+        var stills = [MTLTexture]()
+    }
+
+    private func planes(_ pixel: CVPixelBuffer, _ input: Input, _ held: inout Sources) throws -> [MTLTexture] {
+        held.pixels.append(pixel)
+        let formats: [MTLPixelFormat] = input.deep ? [.r16Unorm, .rg16Unorm] : [.r8Unorm, .rg8Unorm]
+        return try (0...1).map { plane in
+            var ref: CVMetalTexture?
+            let status = CVMetalTextureCacheCreateTextureFromImage(nil, cache, pixel, nil,
+                formats[plane], CVPixelBufferGetWidthOfPlane(pixel, plane),
+                CVPixelBufferGetHeightOfPlane(pixel, plane), plane, &ref)
+            guard status == kCVReturnSuccess, let ref, let texture = CVMetalTextureGetTexture(ref) else {
+                throw Failure.texture
+            }
+            held.textures.append(ref)
+            return texture
+        }
+    }
+
+    /// Position a plain layer's fitted content before applying its scale or mask.
+    private func placed(_ layer: Layer, _ input: Input, _ pixel: CVPixelBuffer) throws -> [Float] {
+        guard var params = layer.params, params.count == 56 else { throw Failure.plan }
+        let turn = input.turn
+        let coded = [Float(CVPixelBufferGetWidth(pixel)), Float(CVPixelBufferGetHeight(pixel))]
+        let w = coded[turn % 2], h = coded[1 - turn % 2]
+        // Chromium snaps the painted video's origin and size independently to the page's pixels, then its corner to the
+        // stage's. Rounding only the far edge can add a line of footage to a centered letterbox.
+        let raster = job.raster ?? 1
+        func whole(_ v: Float) -> Float { (v + 0.5).rounded(.down) }
+        let fits = [params[2] / w, params[3] / h]
+        for axis in 0...1 {
+            let box = params[2+axis]
+            let fit = layer.fit == .fill ? fits[axis] : layer.fit == .contain ? min(fits[0], fits[1]) : max(fits[0], fits[1])
+            let extent = (axis == 0 ? w : h) * fit
+            let length = whole(extent / raster) * raster
+            guard length > 0 else { throw Failure.plan }
+            let offset = whole((box - extent) * params[4+axis] / raster) * raster
+            let scale = params[8]
+            let center = params[axis] + box * 0.5
+            params[4+axis] = whole(center + (offset - box * 0.5) * scale)
+            params[6+axis] = length * scale
+        }
+        params[11] = try input.kind(layer)
+        return params
+    }
+
+    /// Whether one pass draws a frame: plain footage, up to three clips of it, the lowest graded or not.
+    private static func simple(_ layers: [Layer]) -> Bool {
+        layers.count <= 3 && layers.allSatisfy { $0.look == nil && $0.behind == nil } && layers.dropFirst().allSatisfy { $0.grade == nil }
+    }
+
+    /// Those, with the pages over them.
+    private func plain(_ layers: [Layer], _ inputs: [Input], _ page: MTLTexture?, _ isolated: Bool,
+                       _ encoder: MTLComputeCommandEncoder, _ buffer: MTLBuffer, _ held: inout Sources) throws {
+        var params = [Float](repeating: 0, count: 56 * 3)
         var planes = [MTLTexture](repeating: blank, count: 6)
         for (i, layer) in layers.enumerated() {
-            guard layer.params.count == 56, inputs.indices.contains(layer.movie) else { throw Failure.plan }
-            let pixel = try inputs[layer.movie].next()
-            pixels.append(pixel)
-            params.replaceSubrange(i*56..<(i+1)*56, with: layer.params)
-            // Position the fitted content within the layer before applying its scale or mask.
-            let u = i * 56
-            let w = Float(CVPixelBufferGetWidth(pixel)), h = Float(CVPixelBufferGetHeight(pixel))
-            if layer.fit == .fill {
-                params[u+4] = 0
-                params[u+5] = 0
-                params[u+6] = 1
-                params[u+7] = 1
-            } else if layer.fit == .contain {
-                // Chromium snaps the painted video's origin and size independently. Rounding
-                // only the far edge can add a line of footage to a centered letterbox.
-                let fit = min(params[u+2] / w, params[u+3] / h)
-                for axis in 0...1 {
-                    let box = params[u+2+axis]
-                    let extent = (axis == 0 ? w : h) * fit
-                    let length = extent.rounded()
-                    guard length > 0 else { throw Failure.plan }
-                    let offset = ((box - extent) * params[u+4+axis]).rounded()
-                    let scale = params[u+8]
-                    let center = params[u+axis] + box * 0.5
-                    params[u+4+axis] = (center + (offset - box * 0.5) * scale).rounded()
-                    params[u+6+axis] = -length * scale
-                }
-            } else {
-                let fit = max(params[u+2] / w, params[u+3] / h)
-                let sw = params[u+2] / (fit * w), sh = params[u+3] / (fit * h)
-                params[u+4] *= 1 - sw
-                params[u+5] *= 1 - sh
-                params[u+6] = sw
-                params[u+7] = sh
-            }
-            params[u+11] = inputs[layer.movie].is601 ? 1 : 0
-            params[i*56+31] = CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ? 1 : 0
-            for plane in 0...1 {
-                var ref: CVMetalTexture?
-                let status = CVMetalTextureCacheCreateTextureFromImage(nil, cache, pixel, nil,
-                    plane == 0 ? .r8Unorm : .rg8Unorm, CVPixelBufferGetWidthOfPlane(pixel, plane),
-                    CVPixelBufferGetHeightOfPlane(pixel, plane), plane, &ref)
-                guard status == kCVReturnSuccess, let ref, let texture = CVMetalTextureGetTexture(ref) else {
-                    throw Failure.texture
-                }
-                textures.append(ref)
-                planes[2*i + plane] = texture
-            }
-        }
-        guard let cmd = queue.makeCommandBuffer(), let encoder = cmd.makeComputeCommandEncoder() else {
-            throw Failure.render
+            guard let movie = layer.movie, inputs.indices.contains(movie) else { throw Failure.plan }
+            let pixel = try inputs[movie].next()
+            params.replaceSubrange(i*56..<(i+1)*56, with: try placed(layer, inputs[movie], pixel))
+            planes.replaceSubrange(2*i...2*i+1, with: try self.planes(pixel, inputs[movie], &held))
         }
         encoder.setComputePipelineState(pipeline)
+        try color(layers.first, encoder)
         for (slot, plane) in planes.enumerated() { encoder.setTexture(plane, index: slot) }
         encoder.setTexture(page ?? blank, index: 6)
         var info = SIMD4<UInt32>(UInt32(job.width), UInt32(layers.count), page == nil ? 0 : 1, isolated ? 1 : 0)
         encoder.setBytes(params, length: params.count * MemoryLayout<Float>.size, index: 0)
         encoder.setBytes(&info, length: MemoryLayout.size(ofValue: info), index: 1)
         encoder.setBuffer(buffer, offset: 0, index: 2)
+        everywhere(encoder)
+    }
+
+    private func everywhere(_ encoder: MTLComputeCommandEncoder) {
         encoder.dispatchThreads(MTLSize(width: job.width, height: job.height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-        encoder.endEncoding()
+    }
+
+    /// A clip's grade, for whatever draws it next.
+    private func color(_ layer: Layer?, _ encoder: MTLComputeCommandEncoder) throws {
+        var edges = SIMD4<UInt32>()
+        if let index = layer?.grade {
+            guard grades.indices.contains(index) else { throw Failure.plan }
+            let tables = try grades[index].tables()
+            edges = tables.edges
+            encoder.setBuffer(tables.colors, offset: 0, index: 4)
+        } else {
+            encoder.setBytes(&edges, length: MemoryLayout.size(ofValue: edges), index: 4)
+        }
+        encoder.setBytes(&edges, length: MemoryLayout.size(ofValue: edges), index: 5)
+    }
+
+    /// Any other frame, one clip after another over the stage's black (or over nothing, for a clip drawn on its own).
+    private func stacked(_ layers: [Layer], _ inputs: [Input], _ page: MTLTexture?, _ isolated: Bool,
+                         _ encoder: MTLComputeCommandEncoder, _ buffer: MTLBuffer, _ held: inout Sources) throws {
+        guard let passes else { throw Failure.plan }
+        passes.looks.clear(encoder, buffer, opaque: !isolated, width: job.width, height: job.height)
+        let (width, height) = (job.width, job.height)
+        func look(_ index: Int) throws -> [Float] {
+            guard let looks = job.looks, looks.indices.contains(index) else { throw Failure.plan }
+            return looks[index]
+        }
+        for layer in layers {
+            // Its picture first: a photo's, or the next one of its footage.
+            let first, second: MTLTexture, size: [Int], footage: (pixel: CVPixelBuffer, kind: Float)?
+            if let still = layer.still {
+                guard stills.indices.contains(still), let texture = try stills[still]?.texture() else { throw Failure.plan }
+                held.stills.append(texture)
+                (first, second, size, footage) = (texture, blank, [texture.width, texture.height], nil)
+            } else if layer.movie == nil, layer.behind?.ink != nil {
+                // A page of one colour: nothing of its own to read.
+                (first, second, size, footage) = (blank, blank, [1, 1], nil)
+            } else {
+                guard let movie = layer.movie, inputs.indices.contains(movie) else { throw Failure.plan }
+                let pixel = try inputs[movie].next(), turn = inputs[movie].turn
+                let coded = [CVPixelBufferGetWidth(pixel), CVPixelBufferGetHeight(pixel)], planes = try planes(pixel, inputs[movie], &held)
+                (first, second, size) = (planes[0], planes[1], [coded[turn % 2], coded[1 - turn % 2]])
+                footage = (pixel, try inputs[movie].kind(layer))
+            }
+            var stage = buffer
+            if let behind = layer.behind {
+                if behind.together != nil { stage = try passes.looks.apart(encoder, width: width, height: height) }
+                try color(layer, encoder)
+                let back = try passes.looks.backdrop(behind, first, second, size: SIMD2(Float(size[0]), Float(size[1])), kind: footage?.kind, on: encoder)
+                try color(nil, encoder)
+                try passes.looks.draw(try look(behind.look), back, blank, on: encoder, stage, width: width, height: height)
+                passes.looks.done(back)
+            }
+            try color(layer, encoder)
+            if let index = layer.look {
+                var values = try look(index)
+                if let footage {
+                    guard layer.size == size else { throw Failure.plan }
+                    values[lookKind] = footage.kind
+                }
+                try passes.looks.draw(values, first, second, on: encoder, stage, width: width, height: height)
+            } else if layer.params != nil {
+                guard !isolated, let footage, let movie = layer.movie else { throw Failure.plan }
+                let params = try placed(layer, inputs[movie], footage.pixel)
+                encoder.setComputePipelineState(passes.over)
+                encoder.setTexture(first, index: 0)
+                encoder.setTexture(second, index: 1)
+                encoder.setBytes(params, length: params.count * MemoryLayout<Float>.size, index: 0)
+                row(encoder, stage)
+            } else if layer.behind == nil {
+                throw Failure.plan
+            }
+            if let together = layer.behind?.together { try passes.looks.join(stage, together, on: encoder, buffer, width: width, height: height) }
+        }
+        if let page {
+            encoder.setComputePipelineState(passes.ink)
+            encoder.setTexture(page, index: 0)
+            row(encoder, buffer)
+        }
+        if isolated { passes.looks.straighten(encoder, buffer, width: job.width, height: job.height) }
+    }
+
+    private func row(_ encoder: MTLComputeCommandEncoder, _ buffer: MTLBuffer) {
+        var width = UInt32(job.width)
+        encoder.setBytes(&width, length: MemoryLayout.size(ofValue: width), index: 1)
+        encoder.setBuffer(buffer, offset: 0, index: 2)
+        everywhere(encoder)
+    }
+
+    func render(_ layers: [Layer], _ inputs: [Input], _ buffer: MTLBuffer, frame: Int) throws -> () throws -> Void {
+        let page = try overlay(at: frame)
+        let isolated = job.draftLayer == true
+        guard !isolated || (layers.count <= 1 && page == nil) else { throw Failure.plan }
+        var held = Sources()
+        guard let cmd = queue.makeCommandBuffer(), let encoder = cmd.makeComputeCommandEncoder() else {
+            throw Failure.render
+        }
+        do {
+            defer { encoder.endEncoding() }
+            if Renderer.simple(layers) {
+                try plain(layers, inputs, page, isolated, encoder, buffer, &held)
+            } else {
+                try stacked(layers, inputs, page, isolated, encoder, buffer, &held)
+            }
+        }
         let surface = try delivery?.convert(cmd, buffer, cache, frame: frame)
         cmd.commit()
         return {
-            withExtendedLifetime((pixels, textures, page, surface)) { cmd.waitUntilCompleted() }
+            withExtendedLifetime((held, page, surface)) { cmd.waitUntilCompleted() }
             guard cmd.status == .completed else { throw Failure.render }
             if let delivery = self.delivery {
                 guard let surface else { throw Failure.output }
-                for output in delivery.outputs { try output.submit(surface.0, frame: frame) }
+                try delivery.output.submit(surface.0, frame: frame)
                 fputs("vt-frame\n", stderr)
                 return
             }
@@ -592,6 +834,21 @@ private final class Renderer {
         // start decoding when the cut is within the bounded lookahead.
         let inputs = try job.movies.map { request in try autoreleasepool { try Input(request) } }
         var started = 0
+        // Photos too are opened as their cut comes near, and let go of after the last.
+        let requests = job.stills ?? []
+        stills = Array(repeating: nil, count: requests.count)
+        var opened = 0
+        var last = [Int](repeating: -1, count: requests.count)
+        var halvings = [Float](repeating: 0, count: requests.count)
+        for (index, layers) in job.frames.enumerated() {
+            for layer in layers {
+                guard let still = layer.still else { continue }
+                guard requests.indices.contains(still), let look = layer.look, let looks = job.looks,
+                      looks.indices.contains(look), looks[look].count == lookLength else { throw Failure.plan }
+                last[still] = index
+                halvings[still] = max(halvings[still], looks[look][lookHalving])
+            }
+        }
         let buffers = try (0..<3).map { _ -> MTLBuffer in
             guard let buffer = device.makeBuffer(length: job.width * job.height * 4,
                 options: delivery == nil ? .storageModeShared : .storageModePrivate)
@@ -601,15 +858,22 @@ private final class Renderer {
         var pending = [() throws -> Void]()
         for (index, layers) in job.frames.enumerated() {
             try autoreleasepool {
-                let next = (layers.map(\.movie).max() ?? -1) + 3
+                let next = (layers.compactMap(\.movie).max() ?? -1) + 3
                 while started < min(inputs.count, next) { inputs[started].read(); started += 1 }
-                if pending.count == buffers.count { try pending.removeFirst()() }
+                let still = (layers.compactMap(\.still).max() ?? -1) + 3
+                while let halve = passes?.looks.halve, opened < min(requests.count, still) {
+                    stills[opened] = Still(requests[opened], queue, halving: halvings[opened], halve)
+                    opened += 1
+                }
+                // What is drawn goes out while the browser is at the next page: only then is its picture's place free again.
+                while pending.count == buffers.count || (!pending.isEmpty && live?.waiting == true) { try pending.removeFirst()() }
                 pending.append(try render(layers, inputs, buffers[index % buffers.count], frame: index))
+                for still in layers.compactMap(\.still) where last[still] == index { stills[still] = nil }
             }
         }
         for finish in pending { try finish() }
         if let delivery {
-            for output in delivery.outputs { try output.finish(job.frames.count) }
+            try delivery.output.finish(job.frames.count)
             fputs("vt-complete\n", stderr)
         }
     }
@@ -618,12 +882,26 @@ private final class Renderer {
 @main
 private struct MetalRender {
     static func main() {
+        let words = Array(CommandLine.arguments.dropFirst())
+        if words.first == "--readable" {
+            // A word for each file it is given, in their order.
+            var all = [Bool](repeating: false, count: words.count - 1)
+            all.withUnsafeMutableBufferPointer { found in
+                let found = found
+                DispatchQueue.concurrentPerform(iterations: found.count) { i in found[i] = autoreleasepool { readable(words[i + 1]) } }
+            }
+            print(all.map { $0 ? "yes" : "no" }.joined(separator: "\n"))
+            return
+        }
         do {
-            let job = try JSONDecoder().decode(Job.self, from: FileHandle.standardInput.readDataToEndOfFile())
+            // The job is one line; pages a browser is still drawing are said on the lines after it.
+            let lines = Lines()
+            guard let said = lines.next() else { throw Failure.plan }
+            let job = try JSONDecoder().decode(Job.self, from: said)
             guard (1...4096).contains(job.width), (1...4096).contains(job.height) else { throw Failure.plan }
-            let native = CommandLine.arguments.dropFirst().elementsEqual(["--metal-vt-2"])
+            let native = words == ["--metal-vt-3"]
             guard native == (job.delivery != nil) else { throw Failure.plan }
-            try Renderer(job).run()
+            try Renderer(job, lines).run()
         } catch {
             fputs("openfilm-metal: \(error)\n", stderr)
             exit(1)

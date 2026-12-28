@@ -64,8 +64,22 @@ test(
         /* Studio's windows: someone new starts in Chat, whose window with no project is its home (studio/ui lib/app-mode) */
         if (!localStorage.getItem('openfilm.mode')) localStorage.setItem('openfilm.mode', 'studio');
         window.openedProjects = [];
+        let update = null;
+        const listeners = new Set();
+        window.setUpdate = value => { update = value; for (const listener of listeners) listener(value); };
         window.openfilmHost = {
           version: 1,
+          update: {
+            onChange(listener) {
+              listeners.add(listener);
+              listener(update);
+              return () => listeners.delete(listener);
+            },
+            async restart() {
+              window.setUpdate({ ...update, waiting: 'exporting' });
+              return { ok: false, error: 'exporting' };
+            },
+          },
           /* The desktop window with no project open starts on Home. */
           conversations: {
             get: () => null,
@@ -373,9 +387,9 @@ test(
       await sidebarToggle.click();
       const sidebar = page.locator('[data-project-sidebar]');
       const sidebarName = (name) => sidebar.locator(`[data-navigation-project="${projects[1].id}"]`).getByText(name, { exact: true });
-      /* The Chats heading toggles the list. New project sits beside it. */
+      /* The Projects heading toggles the list. New project sits beside it. */
       assert.equal(await sidebar.getByRole('button', { name: 'Search projects', exact: true }).count(), 0);
-      const section = sidebar.getByRole('heading', { name: 'Chats', exact: true }).getByRole('button');
+      const section = sidebar.getByRole('heading', { name: 'Projects', exact: true }).getByRole('button');
       const treeState = () => sidebar.locator('[data-navigation-project]').evaluateAll(rows =>
         rows.map(row => [row.dataset.navigationProject, row.getAttribute('aria-expanded')]));
       await sidebarName('Brand story').click();
@@ -419,6 +433,38 @@ test(
       assert.equal(await section.getAttribute('aria-expanded'), 'false');
       await section.click();
       assert.deepEqual(await treeState(), treeBefore);
+
+      // A downloaded update stays above the account even in the narrowest sidebar.
+      const edge = sidebar.locator('[data-sidebar-edge]');
+      await edge.press('ArrowLeft');
+      await edge.press('ArrowLeft');
+      const notice = sidebar.locator('[data-update-notice]');
+      assert.equal(await notice.count(), 0);
+      await sidebarToggle.click();
+      await page.evaluate(() => {
+        localStorage.setItem('openfilm.update.later', '1.1.0'); // An earlier dismissal must not hide the button.
+        window.setUpdate({ status: 'ready', version: '1.1.0' });
+      });
+      await sidebarToggle.click();
+      const restart = notice.getByRole('button', { name: 'Restart to update', exact: true });
+      await restart.waitFor();
+      assert.equal(await notice.getByRole('button').count(), 1);
+      assert.equal(await notice.innerText(), 'Restart to update');
+      assert.ok(await notice.evaluate(row => {
+        const footer = document.querySelector('[data-navigation-footer]').getBoundingClientRect();
+        return row.getBoundingClientRect().bottom <= footer.top && footer.bottom <= innerHeight && row.scrollWidth <= row.clientWidth;
+      }));
+      await restart.click();
+      await notice.getByRole('status').filter({ hasText: /export is running/ }).waitFor();
+      await page.evaluate(() => window.setUpdate({ status: 'installing', version: '1.1.0' }));
+      await notice.getByRole('status').filter({ hasText: 'Restarting' }).waitFor();
+      assert.equal(await notice.getByRole('button').count(), 0);
+      await page.evaluate(() => window.setUpdate(null));
+      await notice.waitFor({ state: 'detached' });
+
+      await edge.press('ArrowRight');
+      await edge.press('ArrowRight');
+
       await sidebarName('Brand story').hover();
       await sidebar.locator(`[data-project-more="${projects[1].id}"]`).click();
       await page.getByRole('menuitem', { name: /^Rename\b/ }).click();

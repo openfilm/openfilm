@@ -1,4 +1,4 @@
-/* a maker's collections of films (FilmCollections.tsx): beside a film, in a grid, on their own page */
+/* a maker's collections of films (FilmCollections.tsx): under a film, in a grid, on their own page */
 
 .round { display: grid; flex: none; width: 40px; height: 40px; place-items: center; border-radius: 50%; color: var(--text); transition: background .15s ease; }
 .round:hover { background: var(--bg-hover); }
@@ -22,26 +22,12 @@
 .ghostPill:hover { background: rgb(255 255 255 / .2); }
 .whitePill:disabled, .fieldPill:disabled { opacity: .4; }
 
-/* ── beside a film: as tall as its films need, at most so much, the list slid ── */
-.panel { display: flex; flex-direction: column; margin-bottom: 24px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; }
-.panelHead { display: flex; align-items: flex-start; gap: 8px; padding: 12px 8px 4px 16px; }
-.panel:not([data-open]) .panelHead { padding-bottom: 12px; }
-.panelWords { flex: 1; min-width: 0; }
-.panelWords h2 { margin: 0; font-size: 20px; font-weight: 700; line-height: 28px; }
-.panelWords h2 button { display: -webkit-box; overflow: hidden; color: var(--text); text-align: left; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.panelWords h2 button:hover { text-decoration: underline; text-underline-offset: 3px; }
-.panelWords p { margin: 2px 0 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.panelWords p button { color: var(--text); font-weight: 500; }
-.panelWords p button:hover { text-decoration: underline; }
-.panelWords .panelNext { overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
-.switches { display: flex; gap: 4px; padding: 0 8px 4px; }
-.panelList { max-height: min(420px, 60vh); margin: 0; padding: 0 0 8px; overflow-y: auto; list-style: none; overscroll-behavior: contain; }
-.panelRow { display: grid; grid-template-columns: 28px 100px minmax(0, 1fr); gap: 8px; align-items: center; width: 100%; padding: 4px 12px 4px 0; text-align: left; transition: background .15s ease; }
-.panelRow:hover { background: var(--bg-hover); }
-.panelRow[aria-current="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.panelRow[aria-current="true"] .number { color: var(--text); }
-.panelPicture { display: block; width: 100px; }
-.panelPicture [class*="length"] { right: 3px; bottom: 3px; height: 16px; padding: 0 3px; font-size: 11px; line-height: 16px; }
+/* ── under a film: its name and which of how many over the row (FilmStrip) ── */
+.stripName { max-width: 100%; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
+.stripName:hover { text-decoration: underline; text-underline-offset: 3px; }
+.stripAt { margin-left: 8px; color: var(--text-faint); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.stripRound { width: 32px; height: 32px; color: var(--text-muted); }
+.stripRound[aria-pressed="true"] { color: var(--text); }
 
 /* ── the next film, over the one that ended ── */
 .countdown { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; border-radius: 12px; background: rgb(0 0 0 / .86); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: #fff; }

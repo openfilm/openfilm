@@ -14,7 +14,7 @@ const cache = new AnalysisCache();
 const mattes = new AnalysisCache(24 * 1024 * 1024);
 const faceCache = new AnalysisCache(24 * 1024 * 1024);
 const delegates = {};
-let segmenter, landmarker;
+let segmenter, landmarker, regions;
 const files = () => FilesetResolver.forVisionTasks(new URL('./vision/1.2.2/wasm', import.meta.url).href, true);
 async function make(Task, model, options, progress) {
   const bytes = await visionModelBytes(model, progress);
@@ -50,6 +50,14 @@ const faceTask = (progress) =>
     outputFacialTransformationMatrixes: false,
   }, progress).catch((error) => {
     landmarker = null;
+    throw error;
+  }));
+const regionsTask = (progress) =>
+  (regions ??= make(ImageSegmenter, 'face-regions.tflite', {
+    outputConfidenceMasks: true,
+    outputCategoryMask: false,
+  }, progress).catch((error) => {
+    regions = null;
     throw error;
   }));
 
@@ -90,7 +98,11 @@ export async function analyzeFrame({ frame, src, time, settings, preview = false
     if (!facial) {
       // All feature regions are strength-independent: turning a slider on no longer repeats neural inference.
       facial = faceAnalysis(faces, frame.width, frame.height, preview, preview ? settings : { lip: 1, eyeBright: 1, teeth: 1, darkCircles: 1, blush: 1, shadow: 1, smileLines: 1, light: 1 });
-      if (settings.quality >= .5) await parseFaces(frame, faces, facial, progress);
+      if (settings.quality >= .5 && faces.length) {
+        const task = await regionsTask(progress);
+        progress({ phase: 'processing', download: null });
+        parseFaces(task, frame, faces, facial);
+      }
       faceCache.set(faceKey, facial, analysisBytes(facial));
     }
     Object.assign(analysis, facial);
@@ -101,7 +113,7 @@ export async function analyzeFrame({ frame, src, time, settings, preview = false
   if (settings.cutout && settings.mode === 2) used.push(backends['subject.onnx']);
   if (settings.cutout && settings.mode === 4) used.push(backends['refine.onnx']);
   if (beauty || settings.personPreview || (settings.cutout && settings.mode === 4)) used.push(delegates['face.task']);
-  if (beauty && settings.quality >= .5) used.push(backends['face-parse.onnx']);
+  if (beauty && settings.quality >= .5) used.push(delegates['face-regions.tflite']);
   analysis.backend = [...new Set(used.filter(Boolean))].join(' / ') || 'WebGL';
   cache.set(key, analysis, analysisBytes(analysis));
   return analysis;

@@ -6,6 +6,7 @@
  * Reads no Electron module, so `node --test` can use it.
  */
 import { homedir } from 'node:os';
+import { problemLines } from 'openfilm/problems';
 
 /** A path as the report shows it: the home folder as ~. */
 export function tidy(path, home = homedir()) {
@@ -52,6 +53,25 @@ export function appReport({ version, flavor, packaged, channel = null, electron,
     '',
     ...own.map((a) => `  ${agentLine(a, versions[a.id] ?? null, home)}`),
     ...(byok ? [`  ${agentLine({ ...byok, path: null }, null, home)}`] : []),
+  ].join('\n');
+}
+
+/**
+ * What stands in for `openfilm doctor` when Studio does not answer in time (it reads every project's folder and asks
+ * npm, so on a slow disk or network it does not): the app, and the last week's problems, the agents' too. Before
+ * 2026-12-27 it had Studio's own alone, and an agent that kept failing left no trace in what people sent us.
+ * @param {{ version: string, flavor: string, electron: string, studio: boolean, problems: string, now?: Date }} facts
+ * `studio`: its process is there; `problems`: the file they are kept in
+ */
+export function shortReport({ version, flavor, electron, studio, problems, now = new Date() }) {
+  let recent;
+  try { recent = problemLines({ file: problems, count: 20, now }); } catch { recent = ['The local problem log could not be read.']; }
+  return [
+    `OpenFilm ${version} (${flavor}) · ${process.platform} ${process.arch} · Electron ${electron}`,
+    `Report copied at ${now.toISOString()}`,
+    `Studio utility process: ${studio ? 'present' : 'not running'}`,
+    '',
+    ...(recent.length ? recent : ['No problems recorded in the last 7 days.']),
   ].join('\n');
 }
 

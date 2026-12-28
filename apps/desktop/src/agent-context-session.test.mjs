@@ -13,6 +13,7 @@ process.env.OPENFILM_HOME = mkdtempSync(join(tmpdir(), 'of-ctx-home-'));
 delete process.env.OPENFILM_SHARED_HOME;
 process.env.OPENFILM_OFFICIAL_SKILLS = mkdtempSync(join(tmpdir(), 'of-ctx-installed-'));
 const { AgentSession, setChosenPaths } = await import('./agents.mjs');
+const { registerChatIpc } = await import('./chat-ipc.mjs');
 
 /** A fake agent: each prompt's blocks kept; a conversation taken up again by its id; "compact now" compacts it. */
 function fakeAgent(dir) {
@@ -30,6 +31,8 @@ function fakeAgent(dir) {
       if (r.method === 'session/resume') send({ jsonrpc: '2.0', id: r.id, result: {} });
       if (r.method === 'session/prompt') {
         appendFileSync(${JSON.stringify(prompts)}, JSON.stringify(r.params.prompt) + '\\n');
+        const last = r.params.prompt.at(-1).text;
+        if (last === 'cancel' || last === 'silent') return send({ jsonrpc: '2.0', id: r.id, result: { stopReason: last === 'cancel' ? 'cancelled' : 'end_turn' } });
         const text = r.params.prompt.map((b) => b.text ?? '').join('\\n');
         if (/compact now/.test(text)) update(r.params.sessionId, { sessionUpdate: 'notice', severity: 'info', title: 'Context compacted', description: 'Conversation compacted.' });
         update(r.params.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } });
@@ -48,11 +51,20 @@ test('an agent is told all with its first message, nothing while nothing changes
   mkdirSync(prefsHome);
   const agent = fakeAgent(dir);
   setChosenPaths({ kimi: agent.program });
-  const skills = { dataDir: join(dir, 'data'), prefsHome, mine: join(dir, 'mine') };
+  const handlers = new Map();
+  const { projectFiles } = registerChatIpc({ handle: (channel, fn) => handlers.set(channel, fn) }, {
+    trusted: () => true, projects: async () => [cwd], turns: {}, log: () => {},
+  });
+  const filesAt = (turnId) => handlers.get('desktop:chat:snapshot')({}, { project: cwd, turnId });
+  const skills = { dataDir: join(dir, 'data'), prefsHome, mine: join(dir, 'mine'), projectFiles };
   const said = (n) => agent.prompts()[n];
   const session = new AgentSession({ agent: 'kimi', cwd, skills });
   try {
     await session.start();
+    let stopped = false;
+    const pending = session.prompt([{ type: 'text', text: 'too early' }], { isStopped: () => stopped });
+    stopped = true;
+    assert.equal(await pending, 'cancelled');
     await session.prompt([{ type: 'text', text: 'hello' }]);
     assert.equal(said(0).length, 2, 'what it is told, then the person\'s message');
     assert.match(said(0)[0].text, /^<openfilm_instructions>\n# OpenFilm\n/, 'it has no place of its own for the guidance: with the first message');
@@ -69,7 +81,10 @@ test('an agent is told all with its first message, nothing while nothing changes
     await session.prompt([{ type: 'text', text: 'after' }]);
     assert.match(said(4)[0].text, /^<openfilm_instructions>[\s\S]*<openfilm_context>/, 'compacted: all again, the guidance too');
     assert.doesNotMatch(said(4)[0].text, /openfilm\/canvas/, 'as it is now');
-    await session.prompt([{ type: 'text', text: '把三个镜头剪成一支短片' }]);
+    await filesAt('first');
+    assert.equal(projectFiles(dir, 'first'), undefined, 'a turn in a different project');
+    assert.equal(projectFiles(cwd, 'other'), undefined, 'another turn');
+    await session.prompt([{ type: 'text', text: '把三个镜头剪成一支短片' }], { turnId: 'first' });
     assert.deepEqual(said(5), [
       { type: 'text', text: '把三个镜头剪成一支短片' },
       { type: 'text', text: '<openfilm_reply_language>回复语言：中文。写给对方看的每一句都用中文，第一句也是。</openfilm_reply_language>' },
@@ -84,9 +99,24 @@ test('an agent is told all with its first message, nothing while nothing changes
   try {
     const info = await again.start();
     assert.equal(info.resumed, true);
-    await again.prompt([{ type: 'text', text: 'back' }]);
+    mkdirSync(join(cwd, 'assets'));
+    writeFileSync(join(cwd, 'assets', 'new.mp4'), 'new footage');
+    await filesAt('second');
+    await again.prompt([{ type: 'text', text: 'back' }], { turnId: 'second' });
     assert.match(said(6)[0].text, /^<openfilm_context_note>\nSince you were last told:\n\nSkills given now, or changed[^\n]*\n- `openfilm\/canvas`/, 'only what changed');
     assert.doesNotMatch(said(6)[0].text, /openfilm_instructions|<openfilm_context>/);
+    assert.match(said(6)[0].text, /assets\/new\.mp4/);
+    await filesAt('third');
+    await again.prompt([{ type: 'text', text: 'and again' }], { turnId: 'third' });
+    assert.deepEqual(said(7), [{ type: 'text', text: 'and again' }]);
+    writeFileSync(join(cwd, 'notes.md'), 'new note');
+    await filesAt('fourth');
+    assert.equal(await again.prompt([{ type: 'text', text: 'cancel' }], { turnId: 'fourth' }), 'cancelled');
+    await filesAt('fifth');
+    await assert.rejects(again.prompt([{ type: 'text', text: 'silent' }], { turnId: 'fifth' }), { code: 'empty-turn' });
+    await filesAt('sixth');
+    await again.prompt([{ type: 'text', text: 'continue' }], { turnId: 'sixth' });
+    for (const index of [8, 9, 10]) assert.match(said(index)[0].text, /notes\.md/, 'not counted until delivered');
   } finally {
     again.close();
     await again.ended();

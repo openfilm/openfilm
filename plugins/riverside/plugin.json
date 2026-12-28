@@ -28,11 +28,11 @@
         "es": "Edita con Riverside: el agente edita tus grabaciones, añade rótulos con nombres y tu marca, corta clips y publica."
       },
       "details": {
-        "en": "When to use it: you record podcasts, interviews or webinars on Riverside.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add a lower third with each guest's name to the latest Riverside recording\". The agent asks you before it changes anything in Riverside.",
-        "zh-CN": "什么时候用：你在 Riverside 上录播客、访谈或网络研讨会。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给 Riverside 里最新那期加上每位嘉宾的名字条」。智能体改动 Riverside 里的东西前会先问你。",
-        "ja": "使うとき：ポッドキャストやインタビュー、ウェビナーを Riverside で収録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Riverside の最新の収録に、ゲストそれぞれの名前テロップを入れて」。Riverside の中を変える前には確認されます。",
-        "ko": "언제: Riverside로 팟캐스트, 인터뷰, 웨비나를 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Riverside 최신 녹화에 게스트마다 이름 자막을 넣어 줘\". Riverside의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: grabas pódcasts, entrevistas o webinars en Riverside.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade un rótulo con el nombre de cada invitado a la última grabación de Riverside». El agente te pregunta antes de cambiar algo en Riverside."
+        "en": "When to use it: you record podcasts, interviews or webinars on Riverside.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add a lower third with each guest's name to the latest Riverside recording\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你在 Riverside 上录播客、访谈或网络研讨会。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给 Riverside 里最新那期加上每位嘉宾的名字条」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：ポッドキャストやインタビュー、ウェビナーを Riverside で収録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Riverside の最新の収録に、ゲストそれぞれの名前テロップを入れて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Riverside로 팟캐스트, 인터뷰, 웨비나를 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Riverside 최신 녹화에 게스트마다 이름 자막을 넣어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: grabas pódcasts, entrevistas o webinars en Riverside.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade un rótulo con el nombre de cada invitado a la última grabación de Riverside». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

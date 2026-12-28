@@ -10,8 +10,8 @@
  * told what it can get here now, and for what is not connected, which services make it.
  *
  * A video clip spends a lot, so the person confirms it first, in the Studio page showing the project (an `ask` event on
- * its stream, answered with POST /api/get/asks/:id) while the CLI waits. With no page open, the agent is told to ask
- * the person and run it again with `--yes`.
+ * its stream, answered with POST /api/get/asks/:id) while the CLI waits. Only the person's own key can confirm
+ * spending with `--yes`. An agent needs the project open in Studio.
  *
  * A provider whose account has no balance left for a run (code 'balance', the same for every provider) is said once to
  * the person, in the Studio pages showing the project (a `notice` event, with where to top it up), and to the agent,
@@ -32,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { mediaTransfer } from './media-transfer.mjs';
+import { writingSession } from './atomic.mjs';
 import { fileURLToPath } from 'node:url';
 import { clipKind } from '../../src/media-kind.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
@@ -358,7 +359,7 @@ export async function checkArgs(root, verb, given, via) {
   if (args.out !== undefined && (!isOutputName(args.out) || /\.[a-z0-9]{2,4}$/i.test(args.out))) throw usage(OUT_IS_A_NAME);
   for (const [name, option] of Object.entries(spec.options)) {
     if (!option.path || args[name] === undefined) continue;
-    for (const rel of /** @type {string[]} */ ([args[name]].flat())) await projectFile(root, rel, name, option.path);
+    for (const rel of /** @type {string[]} */ ([args[name]].flat())) await projectFile(root, verb, rel, name, option.path);
   }
   if (typeof args.from === 'number' && typeof args.to === 'number' && !(args.to - args.from >= STS_LEAST_S)) throw usage(`--to comes at least ${STS_LEAST_S} s after --from`);
   if (args['last-frame'] && !args['first-frame']) throw usage('--last-frame needs --first-frame');
@@ -366,8 +367,8 @@ export async function checkArgs(root, verb, given, via) {
   return args;
 }
 
-/** A file of the project the option names, of the kind it wants. @param {string} root @param {string} rel @param {string} name @param {'speech' | 'picture' | 'clip'} want */
-async function projectFile(root, rel, name, want) {
+/** A file of the project the option names, of the kind it wants. @param {string} root @param {string} verb @param {string} rel @param {string} name @param {'speech' | 'picture' | 'clip'} want */
+async function projectFile(root, verb, rel, name, want) {
   let abs;
   try { abs = readable(root, rel); } catch { throw usage(`--${name} ${rel} is not a path inside the project`); }
   if (!(await stat(abs).catch(() => null))?.isFile()) throw usage(`--${name} ${rel} is not in the project`);
@@ -380,8 +381,9 @@ async function projectFile(root, rel, name, want) {
   if (want === 'speech' && relative(root, abs).split(sep).some((part) => part !== '..' && part.startsWith('.'))) {
     throw usage(`--${name} ${rel} belongs to the tools (a name starting with a dot), and its transcript would go beside it: copy it elsewhere in the project first`);
   }
-  /* nor beside one in a linked folder: said before the service is asked, and paid */
-  if (want === 'speech') {
+  /* nor beside one in a linked folder, where nothing is written: said before the service is asked, and paid. Only the
+     transcript of `asr` goes there: a voice changed or a picture made to speak is a file of the project's own */
+  if (verb === 'asr' && want === 'speech') {
     try { inside(root, transcriptPath(rel)); } catch { throw usage(`--${name} ${rel} is in a linked folder, and its transcript would go beside it: copy it into the project first`); }
   }
 }
@@ -1207,20 +1209,22 @@ export async function subtitleTranscriber() {
  * one page answers (or 15 minutes pass, or the run is called off); then `{ type: 'asked', id }` so every page drops it.
  * A Notice is told the same way, as `{ type: 'notice', notice }`, and wants no answer.
  * `roots`: the projects pages are watching now.
- * @typedef {{ type: 'ask', ask: Spend & { id: string } } | { type: 'asked', id: string } | { type: 'notice', notice: Notice & { id: string } }} AskEvent
+ * @typedef {{ type: 'ask', ask: Spend & { id: string, sessionId?: string } } | { type: 'asked', id: string } | { type: 'notice', notice: Notice & { id: string } }} AskEvent
  * @param {{ emit: (root: string, event: AskEvent) => void, roots: () => string[] }} pages
  */
 export function createAsks(pages) {
-  /** @type {Map<string, { root: string, event: { type: 'ask', ask: Spend & { id: string } }, settle: (answer: SpendAnswer) => void }>} */
+  /** @type {Map<string, { root: string, event: { type: 'ask', ask: Spend & { id: string, sessionId?: string } }, settle: (answer: SpendAnswer) => void }>} */
   const waiting = new Map();
   const real = (/** @type {string} */ path) => { try { return realpathSync(path); } catch { return resolve(path); } };
   return {
     /** @param {string} root @param {Spend} spend @param {AbortSignal} [signal] @returns {Promise<SpendAnswer | null>} */
     ask(root, spend, signal) {
+      if (signal?.aborted) return Promise.resolve('timeout');
       const shown = pages.roots().find((r) => real(r) === real(root));
       if (!shown) return Promise.resolve(null);
       const id = randomUUID();
-      const event = /** @type {const} */ ({ type: 'ask', ask: { id, ...spend } });
+      const sessionId = writingSession();
+      const event = /** @type {const} */ ({ type: 'ask', ask: { id, ...spend, ...(sessionId ? { sessionId } : {}) } });
       return new Promise((done) => {
         const settle = (/** @type {SpendAnswer} */ answer) => {
           clearTimeout(timer);
@@ -1294,9 +1298,10 @@ export async function quoteGet(verb, args, { via, model } = {}) {
  *   POST /api/get/library   { verb, args } → { code, lines }: a search of OpenFilm's own library (src/library-search.mjs),
  *                           answered with the library and its model kept loaded here, so it takes milliseconds
  * @param {Req} req @param {Res} res @param {string[]} parts the path after /api/get @param {ReturnType<typeof createAsks>} asks
+ * @param {'person' | 'agent'} caller authenticated by Studio
  * @param {(root: string) => void} [made] told once how the files a run landed were made is on record (media-made.mjs)
  */
-export async function getRoute(req, res, parts, asks, made) {
+export async function getRoute(req, res, parts, asks, caller, made) {
   await servicesReady();
   if (!parts.length && req.method === 'GET') {
     const query = new URL(req.url ?? '', 'http://studio').searchParams;
@@ -1344,8 +1349,12 @@ export async function getRoute(req, res, parts, asks, made) {
     const text = await runGet(root, String(body.verb ?? ''), given, {
       ...(typeof body.via === 'string' && body.via ? { via: body.via } : {}),
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
-      yes: body.yes === true,
-      ask: (spend) => asks.ask(root, spend, controller.signal),
+      yes: caller === 'person' && body.yes === true,
+      ask: async (spend) => {
+        const answer = await asks.ask(root, spend, controller.signal);
+        if (caller === 'agent' && answer === null) throw new GetError('Open the project in Studio to confirm this paid video. Nothing was submitted or charged.');
+        return answer;
+      },
       tell: (notice) => asks.tell(root, notice),
       ...(made ? { made } : {}),
       signal: controller.signal,

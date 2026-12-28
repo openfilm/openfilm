@@ -1,7 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -451,7 +451,7 @@ test('asr: a recording outside assets/ gets its transcript beside it too; the to
   await assert.rejects(runGet(timeline, 'asr', { src: '../../.git/talk.wav' }), (e) => e.code === 2 && /belongs to the tools/.test(e.message));
 
   /* no transcript can be written into a linked folder: refused before the service is asked */
-  const linked = mkdtempSync(join(tmpdir(), 'of-linked-'));
+  const linked = realpathSync(mkdtempSync(join(tmpdir(), 'of-linked-')));
   copyFileSync(join(root, 'talk.wav'), join(linked, 'talk.wav'));
   mkdirSync(join(root, 'assets'), { recursive: true });
   addLinkedPlaces([linked]);
@@ -461,6 +461,11 @@ test('asr: a recording outside assets/ gets its transcript beside it too; the to
     await assert.rejects(runGet(folder, 'asr', { src }), (e) => e.code === 2 && /linked folder/.test(e.message));
   }
   assert.equal(calls.length, asked);
+
+  /* what is made from one lands in the project, and writes nothing beside it: the voice of a linked recording is changed */
+  const changed = JSON.parse(await runGet(root, 'sts', { out: 'linked-ada', src: 'assets/linked/talk.wav', voice: 'v-1' }));
+  assert.equal(changed.src, 'assets/audio/vo/linked-ada.wav');
+  assert.deepEqual(readdirSync(linked), ['talk.wav']);
 });
 
 test('asr: a MiMo transcript lands beside the recording, its words carrying the time each stretch was said', async () => {

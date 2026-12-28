@@ -21,7 +21,7 @@ import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { openProject } from '@/lib/navigate';
 import { sideHistory } from '@/lib/side-history';
 import { SAVED } from '@/lib/saved';
-import { ArrangeButton, SizeSlider } from './Arrange';
+import { ArrangeButton } from './Arrange';
 import { Away } from './Away';
 import { useLanding } from './adds';
 import { useColumn } from './column-here';
@@ -152,7 +152,6 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
         tools={there && !small ? <>
           {film ? <button type="button" className={`${page.button} ${page.soft} ${page.small}`} data-library-this-film="" onClick={() => { if (film === desk.projectId) sideHistory.leave(); else openProject(film); }}>{t('libraryPage.openAFilm')}<ArrowUpRight size={14} strokeWidth={1.8} /></button> : null}
           {desk.tools && !first && inside.length ? <>
-            {view.as === 'wall' && shown !== 'audio' ? <SizeSlider /> : null}
             <ArrangeButton audio={shown === 'audio'} news={!at && Boolean(news)} onTidy={none ? undefined : () => goTidy()} />
             <FilterButton files={whole} asked={asked} known={known} kinds={narrows} />
           </> : null}

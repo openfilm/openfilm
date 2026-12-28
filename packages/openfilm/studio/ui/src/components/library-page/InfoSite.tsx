@@ -22,7 +22,7 @@ export function InfoSite() {
   const of = useSiteOf(open);
   const count = useSites()?.length ?? 0;
   if (!open) return <>
-    <h3 className={css.title} data-boxed="">{words('sites')}</h3>
+    <h3 className={css.title}>{words('sites')}</h3>
     <Part name={words('facts')}><dl className={css.kv}><Fact name={words('items')}>{count.toLocaleString()}</Fact></dl></Part>
     <p className={`${css.none} ${css.apart}`}>{words('siteHow')}</p>
   </>;

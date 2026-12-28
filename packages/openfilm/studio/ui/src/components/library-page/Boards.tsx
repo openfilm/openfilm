@@ -24,6 +24,7 @@ import { cameCell, dropBoard, freeName, freshCell, newBoard, openBoard, toPlace,
 import { useBoardText } from '@/i18n/library-boards';
 import css from './boards.module.css';
 import { Blank, Frame, Named } from './Frame';
+import { NameBox } from './naming';
 import page from './page.module.css';
 import { SmallHead } from './SmallHead';
 import { fillIn } from './words';
@@ -78,7 +79,7 @@ function All({ typed }: { typed: string }) {
                 {board.covers.length ? null : <ColumnMark name="board" size={26} />}
               </button>
               {naming === board.id
-                ? <Name text={board.name} says={words('rename')} onDone={(name) => { setNaming(null); if (name) void boardActions.about(board.id, { name }).catch(() => sayError(t('libraryPage.failed'))); }} />
+                ? <NameBox className={css.naming} value={board.name} onCancel={() => setNaming(null)} onDone={(name) => { setNaming(null); void boardActions.about(board.id, { name }).catch(() => sayError(t('libraryPage.failed'))); }} />
                 : <span className={css.name} title={board.name} onDoubleClick={() => setNaming(board.id)}>{board.name}</span>}
             </div>
           ))}
@@ -94,19 +95,6 @@ function Cover({ of: { path, crop, flip, grey }, width }: { of: BoardTold['cover
   const shown = useMediaImage(file && !file.link?.missing ? boardPicture(file, width / (crop?.w ?? 1)) : undefined, true, 'visible');
   const cut = crop ? { objectViewBox: `inset(${crop.y * 100}% ${(1 - crop.x - crop.w) * 100}% ${(1 - crop.y - crop.h) * 100}% ${crop.x * 100}%)` } : {};
   return <span>{shown ? <img src={shown} alt="" draggable={false} decoding="async" style={{ ...cut, ...(flip ? { transform: 'scaleX(-1)' } : {}), ...(grey ? { filter: 'grayscale(1)' } : {}) } as React.CSSProperties} /> : null}</span>;
-}
-
-/** Its name written over where it stands: kept with Enter or as one goes on, left as it was with Esc. */
-function Name({ text, says, onDone }: { text: string; says: string; onDone: (name: string) => void }) {
-  const left = React.useRef(false);
-  return <input className={css.naming} defaultValue={text} maxLength={60} spellCheck={false} aria-label={says} autoFocus onFocus={(event) => event.currentTarget.select()}
-    onKeyDown={(event) => {
-      if (event.nativeEvent.isComposing) return;
-      event.stopPropagation();
-      if (event.key === 'Escape') left.current = true;
-      if (event.key === 'Escape' || event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-    }}
-    onBlur={(event) => { const next = event.currentTarget.value.trim(); onDone(left.current || next === text ? '' : next); }} />;
 }
 
 /* ── one of them ── */

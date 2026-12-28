@@ -22,17 +22,19 @@
 .row, .word, .edge { -webkit-app-region: no-drag; app-region: no-drag; }
 .all { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* its first row stands in line with the page's name beside it */
-.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 10px 10px 16px 12px; scrollbar-width: none; }
+.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 9px 10px 16px 12px; scrollbar-width: none; }
 /* what is always in sight: the last of what scrolls fades out over it */
 .foot { position: relative; flex: none; padding: 6px 10px 12px 12px; }
 .foot::before { content: ''; position: absolute; right: 0; bottom: 100%; left: 0; height: 20px; background: linear-gradient(transparent, var(--side)); pointer-events: none; }
 
-.row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 28px; padding: 0 8px 0 9px; border-radius: 6px; color: color-mix(in srgb, var(--text) 93%, transparent); text-align: start; cursor: default; scroll-margin: 8px; }
+/* a hair between two that are lit: the edge of each is left clear, and the lines of the levels go on through it */
+.row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 30px; padding: 0 8px 0 9px; border-block: 1px solid transparent; border-radius: 6px / 7px; background-clip: padding-box; color: color-mix(in srgb, var(--text) 93%, transparent); text-align: start; cursor: default; scroll-margin: 8px; }
 .row { position: relative; outline: none; user-select: none; }
-.row:is(:hover, [data-asked]) { background: color-mix(in srgb, var(--text) 5%, transparent); }
-.row[aria-selected='true'] { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); }
+.row:is(:hover, [data-asked], :has(.naming)) { background-color: color-mix(in srgb, var(--text) 5%, transparent); }
+.row[aria-selected='true'] { background-color: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); }
 .row:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 40%, transparent); }
 .name { flex: 1; overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.naming { line-height: 20px; }
 .row small { flex: none; color: var(--text-muted); font: 400 11px / 18px var(--figures); }
 .row[aria-selected='true'] small { color: var(--text); }
 .row small.tail { overflow: hidden; max-width: 50%; color: var(--text-faint); font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
@@ -60,7 +62,7 @@
 .kids { padding-left: var(--step); }
 .kids > .node:not(:last-child)::after, .kids > .node:is(:last-child, :has(> .row[aria-selected='true']))::before { content: ''; position: absolute; box-sizing: border-box; left: -9.5px; top: 0; border: 0 solid var(--wire); pointer-events: none; }
 .kids > .node:not(:last-child)::after { bottom: 0; border-left-width: 1px; }
-.kids > .node:is(:last-child, :has(> .row[aria-selected='true']))::before { width: 7.5px; height: 14.5px; border-width: 0 0 1px 1px; border-bottom-left-radius: 6px; }
+.kids > .node:is(:last-child, :has(> .row[aria-selected='true']))::before { width: 7.5px; height: 15.5px; border-width: 0 0 1px 1px; border-bottom-left-radius: 6px; }
 /* one that folds has its triangle where the line would bend */
 .kids > .node:has(> .row > .turn)::before { width: 1px !important; border-width: 0 0 0 1px !important; border-radius: 0 !important; }
 .kids > .node > .row > .turn { left: -8px; width: 8px; }
@@ -76,10 +78,10 @@
 .none { margin: 2px 0 0; padding: 0 9px; color: var(--text-faint); font-size: 12px; line-height: 18px; text-wrap: pretty; }
 
 /* Where a drag lands inside the tree. */
-.row[data-drop='into'] { background: color-mix(in srgb, var(--text) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 46%, transparent); color: var(--text); }
+.row[data-drop='into'] { background-color: color-mix(in srgb, var(--text) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 46%, transparent); color: var(--text); }
 .row:is([data-drop='before'], [data-drop='after'])::after { content: ''; position: absolute; right: 4px; left: 7px; height: 2px; border-radius: 1px; background: var(--text); pointer-events: none; }
-.row[data-drop='before']::after { top: -1px; }
-.row[data-drop='after']::after { bottom: -1px; }
+.row[data-drop='before']::after { top: -2px; }
+.row[data-drop='after']::after { bottom: -2px; }
 
 .edge { position: absolute; z-index: 6; top: 0; right: -5px; bottom: 0; width: 9px; cursor: col-resize; outline: none; touch-action: none; -webkit-app-region: no-drag; app-region: no-drag; }
 .edge::after { content: ''; position: absolute; inset: 0 4px; background: transparent; transition: background .1s; }

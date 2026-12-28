@@ -561,6 +561,26 @@ test("Doubao: only ByteDance's Doubao CLI counts, as npm or pnpm installs it, no
   assert.equal(inDoubaoPackage(join(home, 'nothing-here')), false);
 });
 
+test("ZCode's community bridge (zcode-acp-server): found as npm installs it, its shim followed to the script it runs; the zcode CLI itself never taken for it", () => {
+  const home = mkdtempSync(join(tmpdir(), 'of-zcode-'));
+  const npmBin = join(home, 'npm');
+  const script = put(join(npmBin, 'node_modules', 'zcode-acp-server', 'dist', 'cli.js'), '#!/usr/bin/env node\n', 0o755);
+  put(join(npmBin, 'zcode-acp-server.cmd'), npmShim('node_modules\\zcode-acp-server\\dist\\cli.js'));
+  assert.equal(cmdTarget(join(npmBin, 'zcode-acp-server.cmd')), script);
+  /* ZCode's own CLI (`zcode`) beside it: not the bridge, which only its own bin name stands for */
+  put(join(npmBin, 'zcode.cmd'), npmShim('node_modules\\zcode\\cli.cjs'));
+  const none = { home, env: { PATH: '' }, pathDirs: [], applicationDirs: [] };
+  assert.equal(detectAgentInstallation('zcode', none).cli, null);
+  if (process.platform === 'win32') {
+    assert.equal(detectAgentInstallation('zcode', { ...none, pathDirs: [npmBin] }).cli, script);
+  } else {
+    /* npm's global bin link (…/bin/zcode-acp-server → …/lib/node_modules/zcode-acp-server/dist/cli.js) */
+    symlinkSync(script, join(npmBin, 'zcode-acp-server'));
+    put(join(npmBin, 'zcode'), '#!/usr/bin/env node\n', 0o755);
+    assert.equal(detectAgentInstallation('zcode', { ...none, pathDirs: [npmBin] }).cli, join(npmBin, 'zcode-acp-server'));
+  }
+});
+
 test("Qoder's China edition counts; the Qoder IDE's own `qoder` command does not", () => {
   if (process.platform === 'win32') return;
   const home = mkdtempSync(join(tmpdir(), 'of-qoder-'));

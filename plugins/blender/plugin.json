@@ -28,11 +28,11 @@
         "es": "Blender en este ordenador para el agente: títulos 3D, planos de producto y escenas, renderizados en tu proyecto."
       },
       "details": {
-        "en": "When to use it: your shots, titles or product renders are made in Blender, or you want the agent to make 3D pieces for the film.\nHow: Blender 5.1 or later and uv must be on this computer. Connect once: OpenFilm puts Blender Lab's official MCP add-on into Blender (restart Blender if it was open). Then just ask in the chat. Keep Blender open for work in your scene; renders the agent makes for the film run in the background without it. The agent asks you before it runs code in Blender.",
-        "zh-CN": "什么时候用：镜头、标题或产品渲染在 Blender 里做，或者想让智能体给片子做 3D 的部分。\n怎么用：这台电脑上要有 Blender 5.1 或更新版本和 uv。点一次「连接」：OpenFilm 会把 Blender Lab 官方的 MCP 插件装进 Blender（如果 Blender 开着，重启一下它）。之后在对话里直接说。要在你的场景里改东西时让 Blender 开着；智能体给片子做的渲染在后台跑，不用开 Blender。智能体在 Blender 里运行代码前会先问你。",
-        "ja": "使うとき：ショットやタイトル、商品レンダリングを Blender で作るとき、またはエージェントに映像用の 3D を作らせたいとき。\n使い方：このコンピュータに Blender 5.1 以降と uv が必要です。一度「接続」すると、OpenFilm が Blender Lab 公式の MCP アドオンを Blender に入れます（Blender を開いていたら再起動してください）。あとはチャットで頼むだけ。シーンでの作業中は Blender を開いたままに。映像用のレンダリングは Blender を開かずバックグラウンドで動きます。Blender でコードを実行する前には確認されます。",
-        "ko": "언제: 샷, 타이틀, 제품 렌더를 Blender에서 만들거나, 에이전트에게 영상에 쓸 3D를 맡기고 싶을 때.\n사용법: 이 컴퓨터에 Blender 5.1 이상과 uv가 있어야 합니다. 「연결」을 한 번 누르면 OpenFilm이 Blender Lab 공식 MCP 애드온을 Blender에 설치합니다(Blender가 열려 있었다면 다시 시작하세요). 그다음 대화에서 말하면 됩니다. 장면에서 작업할 때는 Blender를 열어 두세요. 영상용 렌더는 Blender 없이 백그라운드에서 돌아갑니다. Blender에서 코드를 실행하기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tus planos, títulos o renders de producto se hacen en Blender, o quieres que el agente haga piezas 3D para la película.\nCómo: necesitas Blender 5.1 o posterior y uv en este ordenador. Conecta una vez: OpenFilm instala en Blender el complemento MCP oficial de Blender Lab (reinicia Blender si estaba abierto). Luego pídelo en el chat. Deja Blender abierto para trabajar en tu escena; los renders que el agente hace para la película van en segundo plano sin él. El agente te pregunta antes de ejecutar código en Blender."
+        "en": "When to use it: Use the Blender desktop app to make 3D titles, scenes and product shots. Requires Blender 5.1 or later and uv. Use Windows, a Mac with Apple silicon, or Linux.\nHow: Connect installs the official Blender Lab MCP add-on. If Blender was open, save your changes and restart it. Keep Blender open to work in its active scene or capture the window. OpenFilm can read saved .blend files and render in the background with the window closed. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：用 Blender 桌面版制作三维片头、场景和产品镜头。需要 Blender 5.1 或更新版本和 uv。支持 Windows、搭载 Apple 芯片的 Mac 和 Linux。\n怎么用：点击「连接」会安装 Blender Lab 官方 MCP 插件。如果 Blender 已打开，请保存工作并重启 Blender。要操作当前场景或截取窗口，请保持 Blender 打开。读取已保存的 .blend 文件和后台渲染时可以关闭窗口。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Blender デスクトップ版で 3D タイトル、シーン、製品映像を制作できます。Blender 5.1 以降と uv が必要です。Mac では Apple シリコンが必要です。\n使い方：接続すると Blender Lab 公式の MCP アドオンがインストールされます。Blender を開いていた場合は、作業を保存してから再起動してください。現在のシーンの操作や画面の撮影には Blender を開いたままにします。保存済みの .blend ファイルの読み取りやバックグラウンドでのレンダリングはウィンドウを閉じても行えます。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Blender 데스크톱 앱으로 3D 타이틀, 장면, 제품 영상을 만듭니다. Blender 5.1 이상과 uv가 필요합니다. Mac은 Apple Silicon 모델이 필요합니다.\n사용법: 연결하면 Blender Lab 공식 MCP 애드온이 설치됩니다. Blender가 열려 있었다면 작업을 저장하고 다시 시작하세요. 현재 장면을 편집하거나 화면을 캡처할 때는 Blender를 열어 두세요. 창을 닫아도 저장된 .blend 파일을 읽거나 백그라운드에서 렌더링할 수 있습니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: Usa la aplicación de escritorio de Blender para crear títulos 3D, escenas y tomas de producto. Necesitas Blender 5.1 o posterior y uv. En Mac se requiere un chip de Apple.\nCómo: Al conectar se instala el complemento MCP oficial de Blender Lab. Si Blender estaba abierto, guarda tu trabajo y reinícialo. Déjalo abierto para editar la escena activa o capturar la ventana. Con la ventana cerrada, OpenFilm puede leer archivos .blend guardados y renderizar en segundo plano. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "en": [
@@ -239,14 +239,20 @@
           "darwin": [
             "/Applications/Blender.app/Contents/MacOS/Blender",
             "~/Applications/Blender.app/Contents/MacOS/Blender",
-            "~/Library/Application Support/Steam/steamapps/common/Blender/Blender.app/Contents/MacOS/Blender"
+            "/Applications/Blender*.app/Contents/MacOS/Blender",
+            "~/Applications/Blender*.app/Contents/MacOS/Blender",
+            "~/Library/Application Support/Steam/steamapps/common/Blender/Blender.app/Contents/MacOS/Blender",
+            "/opt/homebrew/Caskroom/blender/*/Blender.app/Contents/MacOS/Blender",
+            "/usr/local/Caskroom/blender/*/Blender.app/Contents/MacOS/Blender",
+            "blender"
           ],
           "win32": [
             "${ProgramFiles}/Blender Foundation/Blender */blender.exe",
+            "${ProgramFiles(x86)}/Steam/steamapps/common/Blender/blender.exe",
+            "${ProgramFiles}/Steam/steamapps/common/Blender/blender.exe",
             "${LOCALAPPDATA}/Programs/Blender Foundation/Blender */blender.exe",
             "${LOCALAPPDATA}/Programs/Blender */blender.exe",
-            "${ProgramFiles}/Steam/steamapps/common/Blender/blender.exe",
-            "${ProgramFiles(x86)}/Steam/steamapps/common/Blender/blender.exe"
+            "blender"
           ],
           "linux": [
             "blender",
@@ -299,23 +305,19 @@
             "${APP}",
             "--background",
             "--online-mode",
+            "--python-exit-code",
+            "1",
             "--python",
             "${PLUGIN_ROOT}/setup.py"
           ]
         ],
         "consent": {
-          "en": "The agent can then work in Blender through Blender Lab's official MCP server: read your scenes, run Python in Blender to make and change them, and render into your project. It asks you before each change, unless you allow it while OpenFilm is open.\n\nConnecting puts Blender Lab's MCP add-on into Blender, from Blender Lab's extensions site, and turns on Blender's Allow Online Access, which the add-on needs.",
-          "zh-CN": "之后智能体能通过 Blender Lab 官方的 MCP 服务在 Blender 里工作：读你的场景，在 Blender 里运行 Python 来做和改场景，把渲染放进你的项目。每次改动前它都会先问你，除非你选择在 OpenFilm 打开期间都允许。\n\n连接时会从 Blender Lab 的扩展站把它的 MCP 插件装进 Blender，并打开 Blender 的「允许联网访问」，这个插件需要它。",
-          "ja": "エージェントは Blender Lab 公式の MCP サーバーを通じて Blender で作業できるようになります：シーンを読み、Blender で Python を実行してシーンを作ったり変えたりし、プロジェクトにレンダリングします。変更の前には毎回確認します（OpenFilm を開いている間は許可、も選べます）。\n\n接続すると、Blender Lab の拡張機能サイトから MCP アドオンを Blender に入れ、アドオンに必要な「オンラインアクセスを許可」をオンにします。",
-          "ko": "이후 에이전트는 Blender Lab 공식 MCP 서버를 통해 Blender에서 작업할 수 있습니다: 장면을 읽고, Blender에서 Python을 실행해 장면을 만들고 바꾸며, 프로젝트에 렌더링합니다. 바꾸기 전에는 매번 묻습니다(OpenFilm이 열려 있는 동안 허용도 고를 수 있습니다).\n\n연결하면 Blender Lab 확장 사이트에서 MCP 애드온을 Blender에 설치하고, 애드온에 필요한 「온라인 액세스 허용」을 켭니다.",
-          "es": "El agente podrá trabajar en Blender con el servidor MCP oficial de Blender Lab: leer tus escenas, ejecutar Python en Blender para crearlas y cambiarlas, y renderizar en tu proyecto. Te pregunta antes de cada cambio, salvo que lo permitas mientras OpenFilm esté abierto.\n\nAl conectar se instala en Blender el complemento MCP de Blender Lab, desde su sitio de extensiones, y se activa «Permitir acceso en línea» de Blender, que el complemento necesita."
-        },
-        "allow": [
-          "jump_to_tab_by_name",
-          "jump_to_tab_by_space_type",
-          "jump_to_view3d_object_by_name",
-          "jump_to_view3d_object_data_by_name"
-        ]
+          "en": "The agent can then work in Blender through Blender Lab's official MCP server: read your scenes, run Python in Blender to make and change them, and render into your project. Once connected, the agent can use the tools you authorize without asking each time.\n\nConnecting puts Blender Lab's MCP add-on into Blender, from Blender Lab's extensions site, and turns on Blender's Allow Online Access, which the add-on needs.",
+          "zh-CN": "之后智能体能通过 Blender Lab 官方的 MCP 服务在 Blender 里工作：读你的场景，在 Blender 里运行 Python 来做和改场景，把渲染放进你的项目。连接后，智能体可直接使用你授权的工具，无需逐次确认。\n\n连接时会从 Blender Lab 的扩展站把它的 MCP 插件装进 Blender，并打开 Blender 的「允许联网访问」，这个插件需要它。",
+          "ja": "エージェントは Blender Lab 公式の MCP サーバーを通じて Blender で作業できるようになります：シーンを読み、Blender で Python を実行してシーンを作ったり変えたりし、プロジェクトにレンダリングします。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。\n\n接続すると、Blender Lab の拡張機能サイトから MCP アドオンを Blender に入れ、アドオンに必要な「オンラインアクセスを許可」をオンにします。",
+          "ko": "이후 에이전트는 Blender Lab 공식 MCP 서버를 통해 Blender에서 작업할 수 있습니다: 장면을 읽고, Blender에서 Python을 실행해 장면을 만들고 바꾸며, 프로젝트에 렌더링합니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.\n\n연결하면 Blender Lab 확장 사이트에서 MCP 애드온을 Blender에 설치하고, 애드온에 필요한 「온라인 액세스 허용」을 켭니다.",
+          "es": "El agente podrá trabajar en Blender con el servidor MCP oficial de Blender Lab: leer tus escenas, ejecutar Python en Blender para crearlas y cambiarlas, y renderizar en tu proyecto. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez.\n\nAl conectar se instala en Blender el complemento MCP de Blender Lab, desde su sitio de extensiones, y se activa «Permitir acceso en línea» de Blender, que el complemento necesita."
+        }
       }
     }
   }

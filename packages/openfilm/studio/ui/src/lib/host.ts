@@ -669,6 +669,8 @@ export interface StudioHost {
     self: { projectId: string; workbench: string } | null;
     list: () => readonly HostWorkbenchWindow[];
     subscribe: (listener: () => void) => () => void;
+    /** A native menu over an embedded page. Returns the selected id, null on dismissal, or false to use Studio's menu. */
+    tabMenu?: (request: { x: number; y: number; items: ({ id: string; label: string; disabled?: boolean } | null)[] }) => Promise<string | null | false>;
     open: (request: { projectId: string; page: string; workbench: string; at?: { x: number; y: number } | null }) => void;
     show: (projectId: string, workbench: string) => void;
     dock: () => void;
@@ -701,8 +703,9 @@ export interface HostSite {
   keepable: boolean; keeping: string | null;
 }
 
-/** A question about spending, worded for the person (see `asks`). */
+/** A request for approval, worded for the person (see `asks`). */
 export interface HostAsk {
+  sessionId?: string;
   id: string; title: string; body: string | null; allowLabel: string; denyLabel: string;
   feedback?: { label: string; placeholder: string; submitLabel: string };
 }
@@ -733,7 +736,7 @@ export type HostUpdate = {
 };
 
 export type HostAgentId = 'openfilm' | 'codex' | 'claude' | 'antigravity' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek'
-  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'byok';
+  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'zcode' | 'byok';
 /**
  * What was searched for an agent (`agents.diagnose`): the report to copy, the program's name, where it was found, and
  * when it was not, why: chosen-missing (the program chosen is gone) · wsl (only inside WSL, which the app cannot use) ·
@@ -943,7 +946,10 @@ export function applyStudioHost(root: HTMLElement = document.documentElement) {
   if (!titlebar) return;
   /* in the page's px: the page zoomed out, the controls take more of them (the app tells each change) */
   const set = (inset: unknown, insetRight?: unknown) => {
-    if (typeof insetRight === 'number' && Number.isFinite(insetRight) && insetRight > 0) root.style.setProperty('--titlebar-right-x', `${Math.min(insetRight, 300)}px`);
+    const right = typeof insetRight === 'number' && Number.isFinite(insetRight) && insetRight > 0 ? Math.min(insetRight, 300) : 0;
+    root.toggleAttribute('data-host-titlebar-right', right > 0);
+    if (right) root.style.setProperty('--titlebar-right-x', `${right}px`);
+    else root.style.removeProperty('--titlebar-right-x');
     if (typeof inset !== 'number' || !Number.isFinite(inset) || inset < 0) return;
     root.style.setProperty('--titlebar-logo-x', `${Math.min(inset, 200)}px`);
     root.dataset.hostTitlebarInset = inset === 0 ? 'none' : 'controls';

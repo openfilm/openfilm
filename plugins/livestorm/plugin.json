@@ -28,11 +28,11 @@
         "es": "Organiza webinars con Livestorm: el agente crea eventos y sesiones, inscribe a la gente y lee la asistencia, el chat y las preguntas."
       },
       "details": {
-        "en": "When to use it: you run webinars or live events on Livestorm as a workspace admin or owner.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Set up a webinar next Thursday at 6 pm to launch the film\". Livestorm's support turns on the workspace's API first. The agent asks you before it changes anything in Livestorm.",
-        "zh-CN": "什么时候用：你在 Livestorm 上办网络研讨会或直播活动，并且是工作区的管理员或所有者。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「下周四晚上 6 点办一场网络研讨会，发布这部片子」。要先请 Livestorm 客服为工作区开通 API。智能体改动 Livestorm 里的东西前会先问你。",
-        "ja": "使うとき：Livestorm でウェビナーやライブイベントを運営していて、ワークスペースの管理者かオーナーのとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「来週木曜の 18 時に、作品公開のウェビナーを設定して」。先に Livestorm のサポートにワークスペースの API を有効にしてもらいます。Livestorm の中を変える前には確認されます。",
-        "ko": "언제: Livestorm에서 웨비나나 라이브 이벤트를 운영하는 워크스페이스 관리자나 소유자일 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"다음 주 목요일 오후 6시에 영상 공개 웨비나를 잡아 줘\". 먼저 Livestorm 지원팀이 워크스페이스의 API를 켜 줘야 합니다. Livestorm의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: organizas webinars o eventos en directo en Livestorm como administrador o propietario del espacio de trabajo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Prepara un webinar el jueves que viene a las 18:00 para estrenar el vídeo». Primero, el soporte de Livestorm activa la API del espacio de trabajo. El agente te pregunta antes de cambiar algo en Livestorm."
+        "en": "When to use it: you run webinars or live events on Livestorm as a workspace admin or owner.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Set up a webinar next Thursday at 6 pm to launch the film\". Livestorm's support turns on the workspace's API first. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你在 Livestorm 上办网络研讨会或直播活动，并且是工作区的管理员或所有者。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「下周四晚上 6 点办一场网络研讨会，发布这部片子」。要先请 Livestorm 客服为工作区开通 API。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Livestorm でウェビナーやライブイベントを運営していて、ワークスペースの管理者かオーナーのとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「来週木曜の 18 時に、作品公開のウェビナーを設定して」。先に Livestorm のサポートにワークスペースの API を有効にしてもらいます。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Livestorm에서 웨비나나 라이브 이벤트를 운영하는 워크스페이스 관리자나 소유자일 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"다음 주 목요일 오후 6시에 영상 공개 웨비나를 잡아 줘\". 먼저 Livestorm 지원팀이 워크스페이스의 API를 켜 줘야 합니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: organizas webinars o eventos en directo en Livestorm como administrador o propietario del espacio de trabajo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Prepara un webinar el jueves que viene a las 18:00 para estrenar el vídeo». Primero, el soporte de Livestorm activa la API del espacio de trabajo. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

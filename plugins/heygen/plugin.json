@@ -28,11 +28,11 @@
         "es": "Vídeos con avatar en HeyGen: el agente escribe el guion y tu avatar lo presenta, o traduce un vídeo."
       },
       "details": {
-        "en": "When to use it: you want a presenter on screen without filming, or a video in another language. It uses the credits in your HeyGen plan.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a 30-second video of my avatar presenting this product\". The agent asks you before it makes a video or changes anything in HeyGen.",
-        "zh-CN": "什么时候用：你想要有人出镜讲解又不想拍，或者要把视频做成别的语言。用的是你 HeyGen 套餐里的额度。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用我的数字人做一条 30 秒的产品介绍」。智能体做视频或改动 HeyGen 里的东西前会先问你。",
-        "ja": "使うとき：撮影なしで話し手を出したいとき、映像を別の言語にしたいとき。HeyGen プランのクレジットを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「私のアバターでこの製品を紹介する 30 秒の動画を作って」。動画を作ったり HeyGen の中を変えたりする前には確認されます。",
-        "ko": "언제: 촬영 없이 발표자를 화면에 세우거나 영상을 다른 언어로 만들 때. HeyGen 요금제의 크레딧을 씁니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 아바타로 이 제품을 소개하는 30초 영상을 만들어 줘\". 영상을 만들거나 HeyGen의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: quieres a alguien presentando sin grabar, o un vídeo en otro idioma. Usa los créditos de tu plan de HeyGen.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de 30 segundos con mi avatar presentando este producto». El agente te pregunta antes de crear un vídeo o cambiar algo en HeyGen."
+        "en": "When to use it: you want a presenter on screen without filming, or a video in another language. It uses the credits in your HeyGen plan.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a 30-second video of my avatar presenting this product\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你想要有人出镜讲解又不想拍，或者要把视频做成别的语言。用的是你 HeyGen 套餐里的额度。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用我的数字人做一条 30 秒的产品介绍」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：撮影なしで話し手を出したいとき、映像を別の言語にしたいとき。HeyGen プランのクレジットを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「私のアバターでこの製品を紹介する 30 秒の動画を作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 촬영 없이 발표자를 화면에 세우거나 영상을 다른 언어로 만들 때. HeyGen 요금제의 크레딧을 씁니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 아바타로 이 제품을 소개하는 30초 영상을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres a alguien presentando sin grabar, o un vídeo en otro idioma. Usa los créditos de tu plan de HeyGen.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de 30 segundos con mi avatar presentando este producto». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -28,6 +28,7 @@ import { FilesWall, useLaid, useStacks } from './laid';
 import { useHeardFrom, usePlaying } from './listen';
 import { useMoments } from './moments';
 import { bandCell, dropConditions, labelOf, pressCondition, useKnown } from './narrow';
+import { NameField, useCard, useNaming } from './naming';
 import page from './page.module.css';
 import { Grown } from './parted';
 import { usePlace } from './place';
@@ -242,20 +243,22 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const Quote = React.memo(function Quote({ thing, line, words }: { thing: File; line: Line; words: readonly string[] }) {
   const { file } = thing;
   const from = line.at / 1000;
-  const [ref, near] = useNearViewport<HTMLDivElement>(600);
+  const [watch, near] = useNearViewport<HTMLDivElement>(600);
+  const [card, ref] = useCard(watch);
+  const { naming, name } = useNaming(card, file.name);
   const picture = useMediaImage(file.kind === 'video' ? `/api/saved/media?what=frame&ms=${Math.round(line.at)}&w=240&path=${encodeURIComponent(file.path)}&v=${Math.round(file.mtimeMs)}` : undefined, near, 'visible');
   const heard = useHeardFrom(thing.key) === from;
   const playing = usePlaying(thing.key);
   const lit = React.useMemo(() => line.text.split(new RegExp(`(${words.map(escaped).join('|')})`, 'giu')), [line.text, words]);
   return (
-    <div ref={ref} className={css.quote} data-thing={thing.key} data-from={from} data-heard={heard || undefined} role="button" tabIndex={0} draggable aria-pressed={heard}>
+    <div ref={ref} className={css.quote} data-thing={thing.key} data-from={from} data-heard={heard || undefined} role="button" tabIndex={0} draggable={!naming} aria-pressed={heard}>
       <span className={css.moment}>
         {picture ? <img src={picture} alt="" draggable={false} /> : null}
         {heard && playing === 'playing' ? <span className={tiles.bars} aria-hidden><i /><i /><i /></span> : <Play size={14} fill="currentColor" strokeWidth={0} />}
       </span>
       <span className={css.line}>
         <b title={line.text}>{lit.map((piece, i) => (i % 2 ? <em key={i}>{piece}</em> : piece))}</b>
-        <small>{file.name} · {clock(line.at)}</small>
+        {naming ? <NameField naming={naming} className={css.naming} /> : <small>{name} · {clock(line.at)}</small>}
       </span>
     </div>
   );

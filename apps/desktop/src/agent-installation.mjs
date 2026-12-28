@@ -68,6 +68,10 @@ export const AGENT_PROGRAMS = Object.freeze({
   /* Doubao CLI is an npm package (@bytedance/doubao-cli): npm's own folders for programs, which the PATH has, and
      on Windows %APPDATA%\npm (windowsBinDirs). Only ByteDance's counts (notTheAgent): other tools are called `doubao` */
   doubao: { names: ['doubao'] },
+  /* ZCode's community bridge (zcode-acp-server) is an npm package: npm's own folders for programs, and on Windows
+     %APPDATA%\npm. The bridge's bin name alone: `zcode` is the CLI itself, which the bridge starts (it is never
+     taken for the bridge), and a bare `zcode-acp` opens the bridge's desktop app before its `server` subcommand */
+  zcode: { names: ['zcode-acp-server'] },
 });
 
 /* where the Devin CLI is inside Devin.app, Devin Desktop (macOS) */

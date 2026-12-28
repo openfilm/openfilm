@@ -1,17 +1,14 @@
 /**
- * Liking and saving one thing of the Community, as its page shows them: Like with how many do, Save (to the person's
- * Saved), the way to its comments (library/WorkComments for a work, library/PostComments for a post); its words in the
- * person's language; a plain box to write in (Composer, a chat's). Reading needs nothing.
+ * What the Community's pages share: what the service said, in the person's words; a work's words in the person's
+ * language; a plain box to write in (Composer, a chat's). Reading needs nothing.
  */
-import { useCommunityService } from '@/lib/community-service';
 import * as React from 'react';
-import { Bookmark, Heart, Languages, Smile } from 'lucide-react';
+import { Languages, Smile } from 'lucide-react';
 import { rememberEmoji } from '@/lib/emoji';
 import { EmojiPanel } from './CommentBox';
-import { ReplyIcon } from '../ReplyIcon';
 import { said, type Words } from '@/lib/community-words';
 import { useLanguage, useT } from '@/i18n';
-import { setLiked, setSaved, SocialError, useSocial } from '@/lib/community-social';
+import { SocialError } from '@/lib/community-social';
 
 /* what the service said, in the person's words when it is one of its own */
 export function useSocialSaid() {
@@ -23,57 +20,18 @@ export function useSocialSaid() {
   };
 }
 
-/** Like and Save for one thing; its comments' count leads to them. `entry`: as the Community names it. */
-export function SocialActions({ entry, comments = true }: { entry: string; comments?: boolean }) {
-  const t = useT();
-  const social = useSocial();
-  const said = useSocialSaid();
-  const service = useCommunityService();
-  const [note, setNote] = React.useState<string | null>(null);
-  const liked = social.liked.has(entry);
-  const saved = social.saved.includes(entry);
-  const counts = social.counts[entry];
-  const act = (run: () => Promise<void>) => { setNote(null); void run().catch((e) => setNote(said(e))); };
-  /* a service with no Community: nothing to like or save there */
-  if (service === 'unavailable') return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2" data-social={entry}>
-      {/* as a maker's page shows them: the bookmark and the heart beside the main button, the heart with how
-          many like it; Save (into the Library) is the page's own main button, not here */}
-      <button type="button" aria-pressed={saved} onClick={() => act(() => setSaved(entry, !saved))} data-social-save={saved ? 'on' : 'off'}
-        aria-label={t(saved ? 'social.saved' : 'social.save')} title={t(saved ? 'social.saved' : 'social.save')}
-        className={`grid h-8 w-8 place-items-center rounded-lg border transition ${saved ? 'border-transparent bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg-hover)]'}`}>
-        <Bookmark size={15} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} aria-hidden />
-      </button>
-      <button type="button" aria-pressed={liked} onClick={() => act(() => setLiked(entry, !liked))} data-social-like={liked ? 'on' : 'off'}
-        aria-label={t(liked ? 'social.liked' : 'social.like')} title={t(liked ? 'social.liked' : 'social.like')}
-        className={`inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium transition ${liked ? 'border-transparent bg-[color-mix(in_srgb,#ff3b5c_16%,transparent)] text-[#ff5c76]' : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg-hover)]'}`}>
-        <Heart size={15} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />
-        {counts?.likes ? <span className="tabular-nums">{counts.likes.toLocaleString()}</span> : null}
-      </button>
-      {comments ? (
-        <a href={`#comments-${entry}`} onClick={(e) => { e.preventDefault(); document.getElementById(`comments-${entry}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-[13px] text-[var(--text-muted)] hover:text-[var(--text)]">
-          <ReplyIcon size={14} strokeWidth={2} aria-hidden />{(counts?.comments ?? 0).toLocaleString()}
-        </a>
-      ) : null}
-      {note ? <span role="status" className="text-[12.5px] text-[var(--text-muted)]">{note}</span> : null}
-    </div>
-  );
-}
-
 /**
  * A work's words as the person reads them: in their language; when OpenFilm translated them, marked so, with the way
  * to its author's own words and back.
  */
-export function SaidIn({ words, field, text, className }: { words?: Words | undefined; field: 'about' | 'title' | 'description'; text: string; className?: string }) {
+export function SaidIn({ words, field, text, className, draw }: { words?: Words | undefined; field: 'about' | 'title' | 'description'; text: string; className?: string; /** how the words are drawn (a film's tags in them); as they are without */ draw?: (text: string) => React.ReactNode }) {
   const t = useT();
   const language = useLanguage();
   const [original, setOriginal] = React.useState(false);
   const shown = said(words, field, language, text);
   return (
     <span className={className} data-said={shown.machine ? (original ? 'original' : 'translated') : undefined}>
-      {original ? shown.original : shown.text}
+      {draw ? draw(original ? shown.original : shown.text) : original ? shown.original : shown.text}
       {shown.machine ? (
         <button type="button" onClick={() => setOriginal(!original)} data-said-toggle=""
           className="ml-2 inline-flex items-center gap-1 whitespace-nowrap align-baseline text-[12px] text-[var(--text-faint)] hover:text-[var(--text)]">
@@ -96,7 +54,7 @@ export function Composer({ onPost, placeholder, autoFocus = false, onCancel, onL
   const t = useT();
   const [body, setBody] = React.useState('');
   const [busy, setBusy] = React.useState(false);
-  const [emojiAt, setEmojiAt] = React.useState<DOMRect | null>(null);
+  const [emojiAt, setEmojiAt] = React.useState<HTMLElement | null>(null);
   const area = React.useRef<HTMLTextAreaElement | null>(null);
   const field = (el: HTMLTextAreaElement | null) => {
     area.current = el;
@@ -128,7 +86,7 @@ export function Composer({ onPost, placeholder, autoFocus = false, onCancel, onL
         className="min-h-[64px] w-full resize-y rounded-[10px] border border-[var(--border)] bg-transparent px-3 py-2 text-[13.5px] leading-[20px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[color-mix(in_srgb,var(--text)_36%,transparent)]" />
       <div className="flex items-center justify-end gap-2">
         {onLocked ? null : (
-          <button type="button" aria-pressed={Boolean(emojiAt)} onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget.getBoundingClientRect())}
+          <button type="button" aria-pressed={Boolean(emojiAt)} onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget)}
             title={t('postComments.emoji')} aria-label={t('postComments.emoji')} data-comment-emoji=""
             className="mr-auto grid h-8 w-8 place-items-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
             <Smile size={17} aria-hidden />

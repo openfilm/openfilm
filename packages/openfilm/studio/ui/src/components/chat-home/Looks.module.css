@@ -1,8 +1,17 @@
-/* The button at the page's corner and the card it opens, on which one chooses how Chat's home looks (HomeStyle, HomeLooks):
-   a sheet of glass that floats over the page and moves nothing on it. Its parts are tabs; in each, what is seen is picked
+/* The buttons at the page's corner and the card each opens (`--beside`: how far from the corner a button is), a sheet of
+   glass that floats over the page and moves nothing on it. The card on which one chooses how Chat's home looks (HomeStyle,
+   HomeLooks) is drawn here, what OpenSource has on its own in its own style. Its parts are tabs; in each, what is seen is picked
    by a picture of it, and what is set stands in boxes, a line each. */
-.corner { position: absolute; z-index: 5; top: 12px; right: calc(18px + var(--titlebar-right-x, 0px)); -webkit-app-region: no-drag; app-region: no-drag; }
-.corner button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: color-mix(in srgb, var(--text) 70%, transparent); transition: background-color .15s, color .15s, scale .15s; }
+/* On Windows both actions share the native caption buttons' 36px row. */
+.corner, .card { --button-top: 12px; --button-size: 34px; }
+:global([data-host-titlebar-right]) :is(.corner, .card) { --button-top: 3px; --button-size: 30px; }
+:global([data-host-titlebar-right]) .corner button svg { width: 16px; height: 16px; }
+:global([data-host-titlebar-right]) .corner:has([data-home-customize])::after {
+  content: ''; position: absolute; right: -15px; top: 8px; width: 1px; height: 14px;
+  background: color-mix(in srgb, var(--ink, var(--text)) 18%, transparent); pointer-events: none;
+}
+.corner { position: absolute; z-index: 5; top: var(--button-top); right: calc(18px + var(--beside, 0px) + var(--titlebar-right-x, 0px)); -webkit-app-region: no-drag; app-region: no-drag; }
+.corner button { display: grid; place-items: center; width: var(--button-size); height: var(--button-size); border-radius: 50%; color: color-mix(in srgb, var(--text) 70%, transparent); transition: background-color .15s, color .15s, scale .15s; }
 .corner button:is(:hover, [aria-expanded='true']) { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
 .corner button:active { scale: .94; }
 /* over a wall it is on glass of its own */
@@ -11,7 +20,7 @@
 .corner[data-walled] button { background: color-mix(in srgb, var(--ink) 14%, transparent); color: var(--ink); backdrop-filter: blur(20px) saturate(1.6); }
 .corner[data-walled] button:is(:hover, [aria-expanded='true']) { background: color-mix(in srgb, var(--ink) 25%, transparent); }
 
-.card { --quiet: color-mix(in srgb, var(--text) 6%, transparent); --line: color-mix(in srgb, var(--text) 9%, transparent); position: absolute; z-index: 6; top: 54px; right: 14px; display: flex; flex-direction: column; width: 360px; max-width: calc(100% - 28px); max-height: calc(100% - 68px); overflow: hidden; border-radius: 22px; background: color-mix(in srgb, var(--bg-raised) 82%, transparent); box-shadow: inset 0 0 0 .5px color-mix(in srgb, #fff 60%, transparent), 0 0 0 .5px rgb(0 0 0 / .14), 0 28px 70px -14px rgb(0 0 0 / .36), 0 6px 18px rgb(0 0 0 / .08); color: var(--text); outline: none; transform-origin: calc(100% - 22px) -14px; animation: unfold .32s cubic-bezier(.32, .72, 0, 1); backdrop-filter: blur(50px) saturate(1.8); -webkit-app-region: no-drag; app-region: no-drag; }
+.card { --card-top: calc(var(--button-top) + var(--button-size) + 8px); --quiet: color-mix(in srgb, var(--text) 6%, transparent); --line: color-mix(in srgb, var(--text) 9%, transparent); position: absolute; z-index: 6; top: var(--card-top); right: 14px; display: flex; flex-direction: column; width: 360px; max-width: calc(100% - 28px); max-height: calc(100% - var(--card-top) - 14px); overflow: hidden; border-radius: 22px; background: color-mix(in srgb, var(--bg-raised) 82%, transparent); box-shadow: inset 0 0 0 .5px color-mix(in srgb, #fff 60%, transparent), 0 0 0 .5px rgb(0 0 0 / .14), 0 28px 70px -14px rgb(0 0 0 / .36), 0 6px 18px rgb(0 0 0 / .08); color: var(--text); outline: none; transform-origin: calc(100% - 4px - var(--button-size) / 2 - var(--beside, 0px) - var(--titlebar-right-x, 0px)) -14px; animation: unfold .32s cubic-bezier(.32, .72, 0, 1); backdrop-filter: blur(50px) saturate(1.8); -webkit-app-region: no-drag; app-region: no-drag; }
 :global([data-theme='dark']) .card { background: rgb(32 34 37 / .8); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .2), 0 0 0 .5px rgb(0 0 0 / .5), 0 28px 70px -14px rgb(0 0 0 / .66); }
 .card[data-leaving] { animation: fold .18s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @keyframes unfold { from { opacity: 0; transform: scale(.82); } }

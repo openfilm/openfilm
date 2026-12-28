@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REPLY_MAX, SO_FAR_MAX, videoHandoff, withConversationSoFar } from '../chat/src/lib/conversation-so-far.ts';
+import { REPLY_MAX, SO_FAR_MAX, videoHandoff, withConversationSoFar, withInterruptedTask } from '../chat/src/lib/conversation-so-far.ts';
 
 const saved = (prompt, ...replies) => ({
   turn: { id: prompt, prompt },
@@ -108,4 +108,25 @@ test('a long reply is cut, and a long conversation keeps its latest turns', () =
 test('an empty turn does not make the new session claim history was cut', () => {
   const sent = withConversationSoFar([saved('hello', 'hi'), saved('')], 'Now the music');
   assert.doesNotMatch(sent, /latest of it/);
+});
+
+test('a replacement session or handoff receives additions in order, never discarded or unconfirmed requests', () => {
+  const turn = saved('Inspect', 'Reading');
+  turn.items.push(
+    { kind: 'input', text: 'Do not publish' },
+    { kind: 'input', text: 'Discard me', inputState: 'unsent' },
+    { kind: 'input', text: 'Maybe sent', inputState: 'unknown' },
+    { kind: 'input', text: 'Queued only', inputState: 'followUp' },
+    { kind: 'act', act: 'working', outcome: 'failed', detail: 'render' },
+    { kind: 'act', act: 'chat.ask', ask: { question: 'Audience?', answer: 'Beginners', status: 'answered' } },
+    { kind: 'act', act: 'chat.ask', ask: { question: 'Skipped?', status: 'skipped' } },
+    { kind: 'text', text: 'Finished' },
+  );
+  const context = withConversationSoFar([turn], 'Next');
+  assert.match(context, /Person: Inspect\nYou: Reading\nPerson: Do not publish\nPerson: Audience\? Beginners\nYou: Finished/);
+  const handoff = withInterruptedTask([], turn);
+  assert.match(handoff, /Do not publish/);
+  assert.match(handoff, /Audience\? Beginners/);
+  assert.match(handoff, /failed working render/);
+  assert.doesNotMatch(context + handoff, /Discard me|Maybe sent|Queued only|Skipped/);
 });

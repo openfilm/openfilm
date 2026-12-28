@@ -227,11 +227,12 @@ export async function derive(root, { what, path: at, folder, folderOf, params, l
     /* a frame of a page with no size of its own laid out as the preview and the export lay it: over the film's whole
        stage. Opened 1920 × 1080, a 4:3 film's pages were drawn into a wider picture, the page at its left and black
        beside it, and the cover's strip, cropping each to 4:3, was dark between its pictures (River, 2026-12-09: "预览的
-       时间条怎么好多黑的啊"). A 1920 × 1080 stage is what it was opened at already: its frames are drawn as before */
-    const stage = what === 'frame' && !look?.size ? await filmStageOf(root) : null;
+       时间条怎么好多黑的啊"). Its poster too: in the media pane it had an empty strip at its right (River, 2026-12-27). A
+       1920 × 1080 stage is what it was opened at already: its pictures are drawn as before */
+    const stage = (what === 'frame' || at !== FILM_PAGE) && !look?.size ? await filmStageOf(root) : null;
     const size = look?.size ?? (stage && !(stage.w === 1920 && stage.h === 1080) ? stage : null);
     const picture = await pageFrame(root, folder, at, what === 'poster' ? -1 : Number(params.get('ms')), what === 'poster' ? 480 : Number(params.get('w')),
-      /** @type {object[] | null} */ (look?.overrides ?? null), size, what === 'poster' || params.get('clear') === '1').catch(drawRefused);
+      /** @type {object[] | null} */ (look?.overrides ?? null), size, what === 'poster' || params.get('clear') === '1', params.get('kept') === '1').catch(drawRefused);
     return { picture, changing: true };
   }
   return null;

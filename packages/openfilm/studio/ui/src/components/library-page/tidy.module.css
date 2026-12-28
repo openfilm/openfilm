@@ -1,13 +1,10 @@
-/* 整理: a column one reads down, a line between one thing to do and the next, its button at its right. */
+/* 整理: a column one reads down, one thing to do after another, its button at its right. */
 .chores { max-width: 920px; }
-.chore { padding: 8px 0 32px; }
-.chore + .chore { padding-top: 28px; border-top: 1px solid var(--frame-line); }
+.chore { padding: 8px 0 40px; }
 .chore > header { display: flex; align-items: flex-start; gap: 24px; margin-bottom: 16px; }
 .chore > header > div { flex: 1; min-width: 0; }
 .chore h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
 .chore header p { margin-top: 2px; color: var(--text-muted); }
-.clean > div { min-height: 260px; }
-.clean + .chore { border-top: 1px solid var(--frame-line); padding-top: 28px; }
 
 /* one file to a line */
 .moved > div { display: flex; align-items: center; gap: 16px; padding: 6px 0; }
@@ -50,15 +47,4 @@
 .keep:hover { background: var(--glass-hover); }
 .poor figure:hover .keep, .keep:focus-visible { opacity: 1; }
 
-/* what takes the room */
-.bar { display: flex; gap: 2px; overflow: hidden; height: 12px; border-radius: 6px; }
-.bar i { flex: 1 1 0; min-width: 3px; }
-:is(.bar, .parts) i[data-of='used'] { background: var(--accent); }
-:is(.bar, .parts) i[data-of='unused'] { background: color-mix(in srgb, var(--text) 38%, var(--bg-panel)); }
-:is(.bar, .parts) i[data-of='cache'] { background: var(--found); }
-.parts { margin: 12px 0 0; padding: 0; list-style: none; }
-.parts li { display: flex; align-items: center; gap: 10px; height: 36px; }
-.parts li > i { width: 8px; height: 8px; border-radius: 50%; }
-.parts li > small { color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.parts li > button { margin-right: -10px; margin-left: auto; }
 @media (prefers-reduced-motion: reduce) { .one img, .near, .keep { transition: none; } }

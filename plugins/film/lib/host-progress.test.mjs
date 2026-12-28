@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage, launch, serve } from './host.mjs';
 import { render } from './render.mjs';
 import { browserFailed } from './browser-pool.mjs';
+import { failureOf } from './render-retry.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
@@ -64,6 +66,51 @@ test('a page\'s own ready that says it gets further is waited for past the limit
     await assert.rejects(FilmPage.open(browser, site.url, 'mute.html', { readyMs: 1000 }), /film\.ready did not finish within 1 s/);
   } finally {
     await browser.close();
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a page that waits for an address elsewhere names it and is not tried again; one slow with its own files is', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-open-elsewhere-'));
+  /* answers nothing, but `/late` after its headers */
+  const silent = createServer((req, res) => { if (req.url?.startsWith('/late')) res.writeHead(200, { 'content-type': 'text/css' }).flushHeaders(); });
+  await new Promise((done) => silent.listen(0, '127.0.0.1', () => done(undefined)));
+  const far = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (silent.address()).port}`;
+  const film = '<script>window.film={duration:1,frame(){}}</script>';
+  writeFileSync(join(dir, 'font.html'), `<!doctype html><link rel="stylesheet" href="${far}/css2?family=Inter&key=secret">${film}`);
+  writeFileSync(join(dir, 'late.html'), `<!doctype html><link rel="stylesheet" href="${far}/late.css">${film}`);
+  writeFileSync(join(dir, 'video.html'), `<!doctype html><video src="${far}/clip.mp4" preload="auto"></video>${film}`);
+  /* its own file is still on its way as well: the computer may be busy */
+  writeFileSync(join(dir, 'both.html'), `<!doctype html><link rel="stylesheet" href="${far}/css2"><img src="own.png">${film}`);
+  /* what a script asks for holds no page up */
+  writeFileSync(join(dir, 'asked.html'), `<!doctype html><script>fetch('${far}/count')</script><img src="own.png">${film}`);
+  writeFileSync(join(dir, 'own.png'), '');
+  const site = await serve(dir);
+  const browser = await launch();
+  try {
+    const opened = (entry) => FilmPage.open(browser, site.url, entry, { loadMs: 1500 }).then(() => assert.fail(`${entry} loaded`), (e) => e);
+    for (const [entry, address] of [['font.html', '/css2'], ['late.html', '/late.css'], ['video.html', '/clip.mp4']]) {
+      const error = await opened(entry);
+      assert.equal(error.message, `${entry} did not load within 1.5 s: no answer from ${far}${address}. Keep a copy of it in the project, or take it out of the page`);
+      assert.equal(failureOf(error), 'other', `${entry}: another try would wait the same`);
+    }
+    /* the page's own file is held back, as a busy computer holds it back */
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...args) => {
+      const context = await newContext(...args);
+      await context.route('**/own.png', () => {});
+      return context;
+    };
+    for (const entry of ['both.html', 'asked.html']) {
+      const error = await opened(entry);
+      assert.equal(error.name, 'TimeoutError', entry);
+      assert.equal(failureOf(error), 'passing', `${entry}: its own file may come the next time`);
+    }
+  } finally {
+    await browser.close();
+    silent.closeAllConnections();
+    await new Promise((done) => silent.close(done));
     await site.close();
     rmSync(dir, { recursive: true, force: true });
   }

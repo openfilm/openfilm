@@ -28,11 +28,11 @@
         "es": "Revisión con Frame.io: el agente lee los comentarios del equipo, sube montajes y trae material."
       },
       "details": {
-        "en": "When to use it: you share cuts for review in Frame.io (V4 accounts).\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Read every comment on this film in Frame.io and make a new cut that answers them\". The agent asks you before it changes anything in Frame.io.",
-        "zh-CN": "什么时候用：你在 Frame.io 上发版本给别人审（V4 账号）。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「读一下 Frame.io 上这条片子的所有批注，按批注改一版」。智能体改动 Frame.io 里的东西前会先问你。",
-        "ja": "使うとき：Frame.io でカットをレビューに出しているとき（V4 アカウント）。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Frame.io のこの映像へのコメントをすべて読んで、それに沿って直して」。Frame.io の中を変える前には確認されます。",
-        "ko": "언제: Frame.io에서 컷을 검토받을 때(V4 계정).\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Frame.io에 달린 이 영상의 모든 코멘트를 읽고 그대로 고친 버전을 만들어 줘\". Frame.io의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: compartes montajes para revisión en Frame.io (cuentas V4).\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Lee todos los comentarios de esta película en Frame.io y haz una versión que los resuelva». El agente te pregunta antes de cambiar algo en Frame.io."
+        "en": "When to use it: you share cuts for review in Frame.io (V4 accounts).\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Read every comment on this film in Frame.io and make a new cut that answers them\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你在 Frame.io 上发版本给别人审（V4 账号）。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「读一下 Frame.io 上这条片子的所有批注，按批注改一版」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Frame.io でカットをレビューに出しているとき（V4 アカウント）。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Frame.io のこの映像へのコメントをすべて読んで、それに沿って直して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Frame.io에서 컷을 검토받을 때(V4 계정).\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Frame.io에 달린 이 영상의 모든 코멘트를 읽고 그대로 고친 버전을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: compartes montajes para revisión en Frame.io (cuentas V4).\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Lee todos los comentarios de esta película en Frame.io y haz una versión que los resuelva». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

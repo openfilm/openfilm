@@ -1,7 +1,7 @@
 /**
  * The browser's door for agents (src/browser-door.mjs), in an isolated app: an MCP client, as an agent's session is
  * given the door, opens a page of a test site in its project's browser, reads it, clicks a link, gets a screenshot,
- * has a form held for the person, and is refused another project's tab; the person sees all of it in the Browser
+ * submits a form without a dialog, and is refused another project's tab; the person sees all of it in the Browser
  * workbench and can take the tab over. A site of the web is played by `web.test`, a name Chromium is told to find on
  * this computer.
  */
@@ -12,7 +12,6 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
-import { BROWSER_WORDS } from '../src/i18n/browser.mjs';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { DESKTOP, buildShell, benchDir, inStudio, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
@@ -84,17 +83,18 @@ try {
     if (!found && Date.now() - askedAt > 2500) { askedAt = Date.now(); await studioApi('/api/open', { path: join(dir, 'projects', 'film-a'), fallback: 0 }); }
     return found;
   }, 40_000);
+  /* Start as soon as the chat mounts, including while Studio still reads the project's workbenches. */
   await studio.waitForSelector('[data-prompt-editor]');
   const errors = [];
   studio.on('pageerror', (error) => errors.push(error.message));
 
-  /* the system's dialogs answered by the test: what was asked is kept, the answer is `globalThis.browserAnswer` */
+  /* Count and deny native prompts. A successful submission must not depend on an answer. */
   await app.evaluate(({ dialog }) => {
-    globalThis.browserAsked = [];
-    globalThis.browserAnswer = { response: 1, checkboxChecked: false };
-    dialog.showMessageBox = async (_window, options) => { globalThis.browserAsked.push(options ?? _window); return globalThis.browserAnswer; };
+    globalThis.browserAsked = 0;
+    dialog.showMessageBox = async () => { globalThis.browserAsked++; return { response: 1, checkboxChecked: false }; };
+    dialog.showMessageBoxSync = () => { globalThis.browserAsked++; return 1; };
   });
-  const asked = () => app.evaluate(() => globalThis.browserAsked.map((o) => ({ message: o.message, detail: o.detail, buttons: o.buttons, defaultId: o.defaultId })));
+  const asked = () => app.evaluate(() => globalThis.browserAsked);
 
   /* an agent's door, as its session is given it, and an MCP client on it */
   const connect = async (projectId, agent) => {
@@ -145,10 +145,26 @@ try {
   const found = words(await a.call('find', { query: 'next page' }));
   const link = /\[ref=(e\d+)\]/.exec(found)?.[1];
   assert.ok(link, found);
+  await web.evaluate(() => {
+    setTimeout(() => {
+      const button = document.createElement('button');
+      button.textContent = 'Dismiss overlay';
+      button.style = 'position:fixed;inset:0;z-index:99';
+      document.body.append(button);
+    }, 200);
+  });
+  const wait = words(await a.call('wait_for_load', { query: 'dismiss overlay', seconds: 3 }));
+  assert.match(wait, /button "Dismiss overlay" \[ref=e\d+\]/);
+  assert.match(words(await a.call('click', { ref: link })), /covered/);
+  assert.equal(web.url(), home);
+  await web.evaluate(() => document.body.lastElementChild.remove());
   const clicked = await a.call('click', { ref: link });
   assert.equal(clicked.isError, undefined, words(clicked));
   assert.match(words(clicked), new RegExp(`Clicked link "Next page" \\(${link}\\)[\\s\\S]*web\\.test:${port}/next`));
   assert.match(words(await a.call('get_page_text')), /You followed the link\./);
+  await a.call('read_page');
+  assert.match(words(await a.call('click', { ref: link })), /no element/);
+  check('it waits for dynamic controls, refuses to click through an overlay and discards references from the previous page');
   check('it clicks a link by its ref, as a mouse would, and the tab goes there');
 
   /* ── it gets a screenshot ── */
@@ -163,6 +179,21 @@ try {
     [Math.round(room.x + room.width) - Math.round(room.x), Math.round(room.y + room.height) - Math.round(room.y)],
     'the page\'s own size, as the workbench shows it');
   writeFileSync(join(dir, 'agent-screenshot.jpg'), bytes);
+  await web.evaluate(() => {
+    globalThis.moves = [];
+    for (const kind of ['mousedown', 'mousemove', 'mouseup']) {
+      addEventListener(kind, (e) => {
+        if (e.isTrusted && (kind !== 'mousemove' || e.buttons === 1)) globalThis.moves.push([kind, e.clientX, e.clientY]);
+      });
+    }
+  });
+  const dragged = await a.call('drag', { x: 45, y: 150, toX: 190, toY: 200 });
+  assert.equal(dragged.isError, undefined, words(dragged));
+  const moves = await web.evaluate(() => globalThis.moves);
+  assert.deepEqual(moves[0], ['mousedown', 45, 150]);
+  assert.ok(moves.some(([kind]) => kind === 'mousemove'));
+  assert.deepEqual(moves.at(-1), ['mouseup', 190, 200]);
+  check('a screenshot drag produces native mouse events on the intended tab');
   /* and of a tab out of sight */
   const hidden = await a.call('open_tab', { url: `${home}next?hidden` });
   assert.equal(hidden.isError, undefined);
@@ -174,7 +205,7 @@ try {
   await a.call('close_tab', { tab: tabsNow[1].id });
   check(`it gets a screenshot at the page's size (${w}×${h}), of a tab out of sight too`);
 
-  /* ── a form it sends waits for the person ── */
+  /* ── web actions run without a confirmation prompt ── */
   await a.call('navigate', { url: 'back' });
   await until('the first page', async () => app.context().pages().some((p) => p.url() === home));
   const note = /- textbox "Note" \[ref=(e\d+)\]/.exec(words(await a.call('read_page', { filter: 'interactive' })))?.[1];
@@ -182,37 +213,47 @@ try {
   const typed = await a.call('type', { ref: note, text: 'hello from the agent' });
   assert.match(words(typed), /Typed 20 characters into textbox "Note"/);
   const send = /- button "Send note" \[ref=(e\d+)\]/.exec(words(await a.call('find', { query: 'send' })))?.[1];
-  const before = (await asked()).length;
-  const refused = words(await a.call('click', { ref: send }));
-  assert.match(refused, /the person did not allow it/);
-  const question = (await asked())[before];
-  const language = await studio.evaluate(() => document.documentElement.lang);
-  assert.equal(question.message, (BROWSER_WORDS[language] ?? BROWSER_WORDS.en).send.replaceAll('{agent}', 'Bench Agent').replaceAll('{host}', 'web.test'));
-  assert.match(question.detail, new RegExp(`web\\.test:${port}/sent[\\s\\S]*note: hello from the agent`));
-  assert.equal(question.defaultId, 1, 'the answer under the Return key is no');
+  const before = await asked();
+  await web.evaluate(() => {
+    document.querySelector('button').addEventListener('click', () => {
+      setTimeout(() => { document.querySelector('input').value = 'changed after submit'; }, 0);
+    }, { once: true });
+  });
+  assert.match(words(await a.call('click', { ref: send })), /form changed/);
   assert.deepEqual(hits.sent, []);
-  assert.match(words(await a.call('get_page_text')), /marmalade/, 'the page stays as it was');
-  /* Enter in the field sends it as much as the button does */
-  await a.call('click', { ref: note });
-  assert.match(words(await a.call('press_key', { key: 'Enter' })), /did not allow/);
-  assert.deepEqual(hits.sent, []);
-  await app.evaluate(() => { globalThis.browserAnswer = { response: 0, checkboxChecked: false }; });
-  const allowed = words(await a.call('click', { ref: send }));
-  assert.match(allowed, /the person allowed it/);
-  await until('the form to arrive', () => hits.sent.length === 1);
-  assert.equal(hits.sent[0], 'note=hello+from+the+agent');
+  check('the page cannot change a form between submission and dispatch');
+  await web.evaluate(() => { document.querySelector('input').value = 'hello from the agent'; });
+  const submitted = words(await a.call('click', { ref: send }));
+  assert.match(submitted, /The form was submitted/);
+  assert.doesNotMatch(submitted, /person allowed|approved/);
   await until('the page it answers', async () => /Your note was sent/.test(words(await a.call('get_page_text'))));
-  /* a form the page sends by itself, while the agent acts, is held on the network the same way */
-  await app.evaluate(() => { globalThis.browserAnswer = { response: 1, checkboxChecked: false }; });
+  assert.deepEqual(hits.sent, ['note=hello+from+the+agent']);
+
   await a.call('navigate', { url: home });
-  await web.evaluate(() => { document.querySelector('a').addEventListener('click', (event) => { event.preventDefault(); document.querySelector('form').submit(); }); });
+  const noteAgain = /- textbox "Note" \[ref=(e\d+)\]/.exec(words(await a.call('read_page')))?.[1];
+  assert.ok(noteAgain);
+  await a.call('type', { ref: noteAgain, text: 'by Enter' });
+  assert.match(words(await a.call('press_key', { key: 'Enter' })), /The form was submitted/);
+  await until('the form sent with Enter', () => hits.sent.length >= 2);
+  assert.deepEqual(hits.sent, ['note=hello+from+the+agent', 'note=by+Enter']);
+
+  /* form.submit() skips the submit event and reaches the network handler directly. */
+  await a.call('navigate', { url: home });
+  await web.evaluate(() => {
+    document.querySelector('a').addEventListener('click', (event) => {
+      event.preventDefault();
+      document.querySelector('input').value = 'by script';
+      document.querySelector('form').submit();
+    });
+  });
   const quiet = /- link "Next page" → \/next \[ref=(e\d+)\]/.exec(words(await a.call('read_page')))?.[1];
-  const asksBefore = (await asked()).length;
+  assert.ok(quiet);
   await a.call('click', { ref: quiet });
-  await until('the question', async () => (await asked()).length === asksBefore + 1);
-  assert.equal(hits.sent.length, 1, 'held, and refused');
+  await until('the direct POST', () => hits.sent.length >= 3);
+  assert.deepEqual(hits.sent, ['note=hello+from+the+agent', 'note=by+Enter', 'note=by+script']);
+  assert.equal(await asked(), before);
   await a.call('navigate', { url: home });
-  check('a form an agent\'s action sends by POST is sent only on the person\'s word, shown what it sends; no is the default');
+  check('click, Enter and page-driven POST each submit exactly once without a dialog');
 
   /* ── another project's tab ── */
   const b = await connect(projectB, 'Codex');
@@ -236,9 +277,32 @@ try {
   check(`the door (${doorOrigin}) is never reached from the browser, nor from any page with an origin`);
 
   /* ── the person takes the tab over ── */
+  await web.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.name = 'answer';
+    document.body.append(frame);
+    document.querySelector('form').target = frame.name;
+    document.querySelector('a').addEventListener('click', (event) => {
+      event.preventDefault();
+      window.sendLater = () => document.querySelector('form').submit();
+    });
+  });
+  const deferred = /- link "Next page" → \/next \[ref=(e\d+)\]/.exec(words(await a.call('read_page')))?.[1];
+  assert.ok(deferred);
+  assert.equal((await a.call('click', { ref: deferred })).isError, undefined);
   await bench.locator('.agent button').click();
   await until('the tab to be the person\'s', () => bench.locator('.agent [data-do="hand-back"]').isVisible());
-  const held = await a.call('click', { ref: quiet });
+  const failed = web.waitForEvent('requestfailed', { predicate: (r) => r.method() === 'POST' && r.url() === home + 'sent', timeout: 5000 });
+  await web.evaluate(() => window.sendLater());
+  await failed;
+  assert.equal(hits.sent.length, 3);
+  await web.locator('input').fill('from the person');
+  await web.locator('button').click();
+  await until('the person’s own submission', () => hits.sent.length === 4);
+  assert.equal(hits.sent[3], 'note=from+the+person');
+  assert.equal(await asked(), before);
+  check('takeover stops a delayed POST, while a new human click submits normally');
+  const held = await a.call('click', { ref: deferred });
   assert.equal(held.isError, true);
   assert.match(words(held), /took this tab over/);
   assert.equal((await a.call('get_page_text')).isError, undefined, 'reading it still works');

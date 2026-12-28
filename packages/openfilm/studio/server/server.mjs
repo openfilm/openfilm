@@ -78,12 +78,14 @@ import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
 import { busyInPlugins, closePlugins, fromPlugins, historyHooks, noteFor, noteSaid, openedByPlugins, playedByPlugins, projectCoverReader, tellPlugins, watchedByPlugins } from './plugin-hooks.mjs';
 import { CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
-import { BUILT_IN, catalogNow, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, listAsSaid, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
+import { BUILT_IN, catalogNow, fetchItem, forgetMaterialsFolder, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, listAsSaid, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
+import { addedRecord } from './media-added.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
 import { carryMade, madeView } from './media-made.mjs';
-import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart } from '../../src/plugins.mjs';
+import { pluginOfSkill, PLUGINS, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart } from '../../src/plugins.mjs';
 import { createReconnector, missingMedia, reconnect } from './media-reconnect.mjs';
-import { AUTO, appParts, autoClean, autoCleanOn, cacheBudget, checkRoom, clearAppCache, clearProjectCache, lastAutoClean, setAutoClean, storage, storageHint, sweepProjectCopies } from './storage.mjs';
+import { AUTO, appParts, assetParts, autoClean, autoCleanOn, cacheBudget, checkRoom, clearAppCache, clearProjectCache, lastAutoClean, setAutoClean, skillParts, storage, storageHint, sweepProjectCopies } from './storage.mjs';
+import { bringKept, bringMaterials } from './assets-move.mjs';
 import { chooseSaved, chooseStorage, replaceSaved } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
 import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, prepareSaveFile, takeSaved } from './saved.mjs';
@@ -122,7 +124,7 @@ import { connectorId } from '../../src/connector-list.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
 import { communityStats, countInstall, keepStatsIn } from './community-stats.mjs';
 import { searchCommunity } from './community-search.mjs';
-import { accountKey, keepSocialIn, socialChanged, sendViews, addComment, keepCommentPicture, communityProfile, communityService, entryComments, likedComments, setCommentLike, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, readPublicProfile, readPublicProfiles, PROFILES_AT_ONCE, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareJobs, shareAgain, cancelShare, putShareAway, shareKinds, shareables, sharesRunning, holdShares, resumeShares, README, startCodeShare, startShare, withdrawSubmission, deleteWork, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, articleAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
+import { accountKey, keepSocialIn, socialChanged, sendViews, addComment, keepCommentPicture, communityProfile, communityService, entryComments, likedComments, setCommentLike, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, readPublicProfile, readPublicProfiles, PROFILES_AT_ONCE, removeComment, reportEntry, setLike, socialCounts, socialMine, saveCommunityProfile, shareJob, shareJobs, shareAgain, cancelShare, putShareAway, shareKinds, shareables, sharesRunning, holdShares, resumeShares, README, startCodeShare, startShare, withdrawSubmission, deleteWork, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, articleAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
 import { fetchHostedFile, fetchHostedProject, hostedAddress, parseHosted } from './fetch-hosted.mjs';
 import { communityPictures, tutorialCover, tutorialPictureKey } from './community-pictures.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
@@ -130,6 +132,7 @@ import { autoUpdateSkills, communitySources, entrySharers, entrySources, setComm
 import { createLogoutRetries } from './logout-retries.mjs';
 import { freshProviders, listProviders, providersRoute, servicesReady } from './providers/index.mjs';
 import { voicesRoute } from './voices.mjs';
+import { speechRoute } from './speech.mjs';
 import { localModelsRoute } from './local-models.mjs';
 import { agentWriteRoute } from './agent-write.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
@@ -201,8 +204,8 @@ const SKILL_SAY = new Set(['installed', 'update', 'replace', 'rollback', 'auto-u
  *   `projectsFolder`, refused where prefs are written), and whether what was thrown away is cleaned by itself
  *   (PUT storage/auto)
  * - a voice made from a recording (POST voices), which says they may use whoever speaks in it
- * - money: those services, a service's billing page (providers/<id>/billing), the answer to a question about spending
- *   (get/asks/<id>), and an action that spends said yes to (the actions' route)
+ * - money: those services, a service's billing page (providers/<id>/billing), the answer to a paid video request
+ *   (get/asks/<id>)
  * - private submission previews, including reads
  * A plugin's own route (plugins/<id>/…, plugin-servers.mjs) is judged as Studio's own at the same
  * path, so no plugin opens one of these to an agent.
@@ -549,9 +552,19 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   const savedRequests = new Set();
   /** @type {Promise<unknown> | null} */
   let movingStorage = null;
+  /* what of the person's Assets was kept elsewhere before comes into their folder (assets-move.mjs): the materials
+     behind the rest, which nothing waits for */
+  let assetsComing = Promise.resolve();
+  let materialsComing = Promise.resolve();
+  const bringAssets = () => {
+    const failed = (/** @type {string} */ what, /** @type {unknown} */ e) => console.warn(`assets: ${what} stays where it was: ${e instanceof Error ? e.message : String(e)}`);
+    assetsComing = bringKept(failed).catch((e) => failed('the rest', e));
+    materialsComing = assetsComing.then(() => bringMaterials(failed)).catch((e) => failed('the rest', e));
+  };
 
   /** The library moved from `oldSaved`: its pages and references follow, then the old copy goes to the trash. @param {string} oldSaved */
   async function savedMoved(oldSaved) {
+    forgetMaterialsFolder();
     pages.folderUrl({ id: SAVED_ORIGIN_ID, path: savedRoot() });
     let recycled = false;
     try {
@@ -574,6 +587,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (movingStorage) throw new HttpError(409, 'The asset library is already moving.');
     const to = typeof asked === 'string' ? resolve(asked) : asked === null ? null : chosenFolder('projectsFolder');
     const change = (async () => {
+      await materialsComing;
       await Promise.allSettled(savedRequests);
       if (lost) {
         await replaceSaved(asked, lost);
@@ -593,7 +607,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     })();
     movingStorage = change;
     try { return await change; }
-    finally { movingStorage = null; }
+    finally { movingStorage = null; forgetMaterialsFolder(); bringAssets(); }
   }
 
   /** @param {Req} req @param {Res} res */
@@ -701,9 +715,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       || (head === 'library' && ((group === 'packs' && action === 'save') || (group === 'stock' && req.method === 'POST')))
       || (head === 'projects' && (action === 'saved' || (action === 'library' && parts[3] === 'add')
         || (group && !action && req.method === 'GET' && (movingStorage || chosenFolder('savedFolder')))));
+    /* a subject, a brand or a board made or changed: in the folder they are all in, once they are */
+    const changes = (req.method ?? 'GET') !== 'GET';
+    const changesAssets = changes && head === 'library' && ['roles', 'brands', 'boards'].includes(group);
+    if (changesAssets) await assetsComing;
+    /* a plugin may keep one too (openfilm/plugin-server assetFolder); how long it takes over the rest is its own */
+    if (changes && head === 'plugins') { await assetsComing; while (movingStorage) await movingStorage.catch(() => {}); }
     /* answered as the request it is: a share it begins keeps it (http.mjs asking) */
     const asked = { req, method: req.method ?? 'GET', path: `${path}${url.search}` };
-    if (!usesSaved) return asking.run(asked, () => apiRoute(req, res, url, parts, caller));
+    if (!usesSaved && !changesAssets) return asking.run(asked, () => apiRoute(req, res, url, parts, caller));
     while (movingStorage) await movingStorage.catch(() => {});
     const run = asking.run(asked, () => apiRoute(req, res, url, parts, caller));
     savedRequests.add(run);
@@ -765,6 +785,16 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, { version: VERSION, latest, newer: Boolean(latest && olderThanThis(VERSION, latest)), checkedAt, checking: !process.env.OPENFILM_NO_UPDATE_CHECK && !FROM_SOURCE, source: FROM_SOURCE,
         ...(updating ? { update: updating } : {}) });
     }
+    /* Settings → MCP: how an agent outside runs this OpenFilm (src/outside-command.mjs), and what the
+       plugins on let it do, by plugin */
+    if (parts[0] === 'outside' && parts.length === 1 && req.method === 'GET') {
+      const { actionTable } = await import('../../src/actions.mjs');
+      const { outsideCommand } = await import('../../src/outside-command.mjs');
+      const table = (await actionTable({ project: null })).filter((a) => a.where !== 'app');
+      return json(res, 200, { ...outsideCommand(), can: [...new Set(table.map((a) => a.plugin))].map((id) => ({
+        id, title: PLUGINS.find((p) => p.id === id)?.title ?? { en: id }, actions: table.filter((a) => a.plugin === id).map((a) => a.title),
+      })) });
+    }
     /* Settings → Developer's diagnostic report: `openfilm doctor` (src/doctor.mjs), as this Studio sees the computer */
     if (parts[0] === 'doctor' && parts.length === 1 && req.method === 'GET') {
       const report = await doctor({ studio: { origin, version: VERSION, ...(stays ? { app: true } : {}) } });
@@ -812,6 +842,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* ── own keys and who makes each kind of media (Settings → Services): never a key back; see providers/index.mjs ── */
     if (parts[0] === 'providers') return providersRoute(req, res, parts.slice(1), { openBrowser, logoutRetries });
     if (parts[0] === 'voices') return voicesRoute(req, res, parts.slice(1));
+    /* what a person says into the composer's microphone, as text (speech.mjs) */
+    if (parts[0] === 'speech' && parts.length === 1) return speechRoute(req, res);
     /* the models that run on this computer (Settings → Services → Local services; local-models.mjs) */
     if (parts[0] === 'local-models') return localModelsRoute(req, res, parts.slice(1));
     /* what the person changed in a project while an agent worked, kept over its writes: the note for the agent named
@@ -842,7 +874,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* ── `openfilm media get`: media from a provider, landed in the project; spending is asked here first (see get.mjs) ── */
     if (parts[0] === 'get') {
       making += req.method === 'POST' ? 1 : 0;
-      try { return await getRoute(req, res, parts.slice(1), asks, (root) => watchers.emit(root, { type: 'files', made: true })); } finally { making -= req.method === 'POST' ? 1 : 0; }
+      try { return await getRoute(req, res, parts.slice(1), asks, caller, (root) => watchers.emit(root, { type: 'files', made: true })); } finally { making -= req.method === 'POST' ? 1 : 0; }
     }
 
 
@@ -1127,10 +1159,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const file = rel(at);
         if (what === 'probe') return json(res, 200, isPage(file) ? {} : await probe(lib, file));
         if (what === 'wave') return json(res, 200, await waveform(lib, file));
-        const jpeg = what === 'page' ? await firstPage(lib, file)
-          : what === 'poster' && !isPage(file) ? await poster(lib, file)
-          : what === 'frame' && !isPage(file) ? await frame(lib, file, Number(url.searchParams.get('ms')), Number(url.searchParams.get('w')))
-          : null;
+        const picture = async (/** @type {boolean} */ keptOnly) => (what === 'poster' && !isPage(file) ? poster(lib, file, keptOnly)
+          : what === 'frame' && !isPage(file) ? frame(lib, file, Number(url.searchParams.get('ms')), Number(url.searchParams.get('w')), null, keptOnly)
+          : null);
+        if (url.searchParams.get('kept') === '1') return json(res, 200, { kept: await madeAlready(what, () => picture(true)) });
+        const jpeg = what === 'page' ? await firstPage(lib, file) : await picture(false);
         if (!jpeg) throw new HttpError(400, 'what: probe, poster, frame, page or wave, of a media file');
         res.writeHead(200, { 'content-type': pictureType(jpeg), 'cache-control': 'private, max-age=86400', 'content-length': jpeg.length });
         return res.end(jpeg);
@@ -1281,6 +1314,18 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       openFile(found.paths[0]);
       return json(res, 200, { ok: true });
     }
+    /* the person's Assets and their skills, part by part (storage.mjs); one's folder shown in the system's file manager */
+    if (parts[0] === 'storage' && (parts[1] === 'assets' || parts[1] === 'skills') && parts.length <= 3) {
+      const list = parts[1] === 'assets' ? await assetParts() : await skillParts();
+      if (parts.length === 2 && req.method === 'GET') return json(res, 200, { parts: list });
+      if (parts[2] === 'open' && req.method === 'POST') {
+        const { path } = /** @type {{ path?: unknown }} */ (await readJson(req) ?? {});
+        const found = list.find((p) => p.path === path);
+        if (!found) throw new HttpError(404, 'there is no such part');
+        openPath(found.path, true);
+        return json(res, 200, { ok: true });
+      }
+    }
     /* a project's cache cleared ({ id }), the library's ({ saved: true }), or every one's ({}) */
     if (parts[0] === 'storage' && parts[1] === 'clear' && parts.length === 2 && req.method === 'POST') {
       const { id, saved } = /** @type {{ id?: unknown, saved?: unknown }} */ (await readJson(req));
@@ -1298,13 +1343,19 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'plugins' && parts.length === 1 && req.method === 'GET') return json(res, 200, { plugins: pluginsShown(), order: workbenchOrder(), start: workbenchStart() });
     /* the plugins' actions (src/actions.mjs), for a project: listed (GET /api/actions?project=<id>), and run, as a page or
        another plugin asks (POST /api/actions/<plugin>/<action>?project=<id>, { input, confirmed }), apart, in the
-       project's folder; one that spends or sends runs once the page says the person agreed (`confirmed`) */
+       project's folder. Paid video generation is checked separately by getRoute. */
     if (parts[0] === 'actions' && (parts.length === 1 && req.method === 'GET' || (parts.length === 3 || parts.length === 4) && req.method === 'POST')) {
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
-      if (id && !project) throw new HttpError(404, 'no such project');
-      const { actionTable, runAction } = await import('../../src/actions.mjs');
-      const table = await actionTable({ project: project?.path ?? null });
+      const folder = url.searchParams.get('folder');
+      let root = folder;
+      if (folder) {
+        try { root = realpathSync(folder); } catch { throw new HttpError(404, 'no such project'); }
+      }
+      const project = id || root ? (await listProjects()).find((p) => !p.missing && (id ? p.id === id : p.path === root)) ?? null : null;
+      if ((id || folder) && !project) throw new HttpError(404, 'no such project');
+      const { input, confirmed } = /** @type {{ input?: unknown, confirmed?: unknown }} */ (req.method === 'POST' ? await readJson(req) ?? {} : {});
+      const { actionTable, externalAction, inputProblems, runAction } = await import('../../src/actions.mjs');
+      const table = (await actionTable({ project: project?.path ?? null })).filter(a => caller !== 'agent' || a.where !== 'terminal');
       if (req.method === 'GET') {
         return json(res, 200, { actions: table.map((a) => ({ id: a.id, plugin: a.plugin, name: a.name, title: a.title, description: a.description, effects: a.effects, input: a.input })) });
       }
@@ -1312,12 +1363,20 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const plugin = parts.length === 4 ? `${parts[1]}/${parts[2]}` : parts[1];
       const action = table.find((a) => a.plugin === plugin && a.name === parts[parts.length - 1]);
       if (!action) throw new HttpError(404, 'no such action, or its plugin is off');
-      const { input, confirmed } = /** @type {{ input?: unknown, confirmed?: unknown }} */ (await readJson(req) ?? {});
-      /* the person's yes to what costs money is theirs to give: an agent asks them (its tool's own way), and never says
-         it for them; one that sends something out, an agent may say yes to (personsSay) */
-      if (confirmed === true && caller === 'agent' && action.effects === 'spend') throw new HttpError(403, 'only the person says yes to what costs money');
+      const stop = new AbortController();
+      res.once('close', () => { if (!res.writableEnded) stop.abort(); });
+      // The person already enabled the plugin. An agent still needs a registered project and valid input.
+      const inApp = caller === 'agent' && externalAction(action);
+      if (inApp) {
+        if (!project) throw new HttpError(403, 'Open the project in OpenFilm to run this action.');
+        const problems = inputProblems(action, input ?? {});
+        if (problems.length) throw new HttpError(400, problems.join('\n'));
+      }
       const said = /** @type {string[]} */ ([]);
-      const { written, ...answer } = await runAction(action, input ?? {}, { project: project?.path ?? null, cwd: project?.path ?? studioHome(), run: 'openfilm', say: (line) => said.push(line), confirmed: confirmed === true, apart: true });
+      const { written, ...answer } = await runAction(action, input ?? {}, {
+        project: project?.path ?? null, cwd: project?.path ?? studioHome(), run: 'openfilm', say: (line) => said.push(line),
+        confirmed: inApp || confirmed === true, apart: true, signal: stop.signal,
+      });
       /* run for an agent's conversation (`x-openfilm-session`): what it wrote is that conversation's turn's */
       const session = writingSession();
       if (session && project && written?.length) turnJournal.touchSession(project.path, session, written);
@@ -1745,17 +1804,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'community' && parts[1] === 'profile' && parts.length === 2 && (req.method === 'GET' || req.method === 'PUT')) {
       return json(res, 200, req.method === 'PUT' ? await saveCommunityProfile(await readJson(req)) : await communityProfile());
     }
-    /* liking, saving and commenting on what the Community lists (community-share.mjs): the counts (GET `social`), what
-       the person liked and saved (GET `social/mine`), a like or a save (PUT/DELETE `likes|saves?id=`), an entry's
-       comments (GET `comments?id=`), one more (POST `comments` { id, body, parent? }), one's own taken back (DELETE
+    /* liking and commenting on what the Community lists (community-share.mjs): the counts (GET `social`), what the
+       person liked (GET `social/mine`), a like (PUT/DELETE `likes?id=`), an entry's comments (GET `comments?id=`), one more (POST `comments` { id, body, parent? }), one's own taken back (DELETE
        `comments/<id>`) */
     if (parts[0] === 'community' && parts[1] === 'social' && parts.length === 2 && req.method === 'GET') return json(res, 200, { items: await socialCounts() });
     if (parts[0] === 'community' && parts[1] === 'social' && parts[2] === 'mine' && parts.length === 3 && req.method === 'GET') return json(res, 200, await socialMine());
     /* views of films and posts (lib/community-views.ts), sent on and not waited for */
     if (parts[0] === 'community' && parts[1] === 'views' && parts.length === 2 && req.method === 'POST') { void sendViews(await readJson(req)); return json(res, 200, { ok: true }); }
-    if (parts[0] === 'community' && (parts[1] === 'likes' || parts[1] === 'saves') && parts.length === 2 && (req.method === 'PUT' || req.method === 'DELETE')) {
-      const id = url.searchParams.get('id');
-      return json(res, 200, parts[1] === 'likes' ? await setLike(id, req.method === 'PUT') : await setSave(id, req.method === 'PUT'));
+    if (parts[0] === 'community' && parts[1] === 'likes' && parts.length === 2 && (req.method === 'PUT' || req.method === 'DELETE')) {
+      return json(res, 200, await setLike(url.searchParams.get('id'), req.method === 'PUT'));
     }
     if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'GET') return json(res, 200, await entryComments(url.searchParams.get('id')));
     /* which of an entry's comments the person liked (GET `comments/liked?id=`); a comment liked or not (PUT/DELETE `comment-likes?comment=`) */
@@ -2172,11 +2229,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     const project = await projectById(parts[1]);
     const rest = parts.slice(2).join('/');
-    /** A reference changes .openfilm metadata, which the project file watcher skips. @template T @param {() => Promise<T>} work */
+    /** A reference, or when media came in, changes .openfilm metadata, which the project file watcher skips. @template T @param {() => Promise<T>} work */
     const notifyReferences = async (work) => {
-      const before = mediaReferences(project.path);
+      const before = mediaReferences(project.path), noted = addedRecord(project.path);
       try { return await work(); }
-      finally { if (before !== mediaReferences(project.path)) watchers.emit(project.path, { type: 'files' }); }
+      finally { if (before !== mediaReferences(project.path) || noted !== addedRecord(project.path)) watchers.emit(project.path, { type: 'files' }); }
     };
     /* Never enter or write into a project removed outside Studio, even if cache writers left its folder behind. A
        project need not have a film (src/project-folder.mjs): film.html missing (none yet, being written again, or lost)
@@ -2695,16 +2752,28 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          as an export draws them; a compound clip's film's sound). A page's picture changes with any file the page
          loads, which the address cannot say, so it is asked again each time, an unchanged one answered in a word (304) */
       const folder = pages.folderUrl(project);
-      for (const { value: derive } of await fromPlugins('derive')) {
-        if (typeof derive !== 'function') continue;
-        const made = await derive(project.path, { what, path: at, folder, folderOf: (/** @type {string} */ root) => pages.folderUrl({ id: project.id, path: root }), params: url.searchParams });
-        if (!made) continue;
+      const derived = async () => {
+        for (const { value: derive } of await fromPlugins('derive')) {
+          const made = typeof derive === 'function' ? await derive(project.path, { what, path: at, folder, folderOf: (/** @type {string} */ root) => pages.folderUrl({ id: project.id, path: root }), params: url.searchParams }) : null;
+          if (made) return made;
+        }
+        return null;
+      };
+      /* a file's poster, or a frame of it; null: neither was asked for */
+      const picture = async (/** @type {boolean} */ keptOnly) => (what === 'poster' ? poster(project.path, at, keptOnly)
+        /* a video's frame is cut from its proxy when it has one (an H.264 one: one with an alpha is not a JPEG's to read) */
+        : what === 'frame' ? frame(project.path, at, Number(url.searchParams.get('ms')), Number(url.searchParams.get('w')),
+          clipKind(at) === 'video' ? [readyProxy(project.path, at, readPrefs().proxies.height)].find((copy) => copy?.endsWith('.mp4')) ?? null : null, keptOnly)
+        : null);
+      if (url.searchParams.get('kept') === '1') return json(res, 200, { kept: await madeAlready(what, async () => await derived() ?? picture(true)) });
+      const made = await derived();
+      if (made) {
         if ('json' in made) return json(res, 200, made.json);
-        const picture = /** @type {Buffer} */ (made.picture);
-        const tag = `"${createHash('sha1').update(picture).digest('hex').slice(0, 16)}"`;
+        const bytes = /** @type {Buffer} */ (made.picture);
+        const tag = `"${createHash('sha1').update(bytes).digest('hex').slice(0, 16)}"`;
         if (req.headers['if-none-match'] === tag) { res.writeHead(304, { etag: tag, 'cache-control': 'private, no-cache' }); return res.end(); }
-        res.writeHead(200, { 'content-type': pictureType(picture), 'cache-control': made.changing ? 'private, no-cache' : 'private, max-age=86400', etag: tag, 'content-length': picture.length });
-        return res.end(picture);
+        res.writeHead(200, { 'content-type': pictureType(bytes), 'cache-control': made.changing ? 'private, no-cache' : 'private, max-age=86400', etag: tag, 'content-length': bytes.length });
+        return res.end(bytes);
       }
       if (what === 'probe') return json(res, 200, await probe(project.path, at));
       if (what === 'scene-cuts') {
@@ -2763,11 +2832,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const to = url.searchParams.get('to');
         return json(res, 200, await loudness(project.path, at, Number(url.searchParams.get('from') ?? 0), to == null ? undefined : Number(to), stream));
       }
-      const jpeg = what === 'poster' ? await poster(project.path, at)
-        /* a video's frame is cut from its proxy when it has one (an H.264 one: one with an alpha is not a JPEG's to read) */
-        : what === 'frame' ? await frame(project.path, at, Number(url.searchParams.get('ms')), Number(url.searchParams.get('w')),
-          clipKind(at) === 'video' ? [readyProxy(project.path, at, readPrefs().proxies.height)].find((copy) => copy?.endsWith('.mp4')) ?? null : null)
-        : null;
+      const jpeg = await picture(false);
       if (!jpeg) throw new HttpError(400, 'what: probe, poster, frame, wave, scene-cuts, follow or loudness');
       /* a media file's frame: the address names the file's version (the page adds its mtime), so the browser keeps it */
       res.writeHead(200, { 'content-type': pictureType(jpeg), 'cache-control': 'private, max-age=86400', 'content-length': jpeg.length });
@@ -2907,6 +2972,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       refuse('404 Not Found');
     })().catch(() => refuse('500 Internal Server Error'));
   });
+  bringAssets();
   /* a project's page that connects as Studio starts finds its plugins' files followed */
   await followsRead;
   /* the services, from their plugins, before anything asks for them */
@@ -3425,6 +3491,15 @@ async function exampleFile(/** @type {string} */ id, /** @type {string} */ path)
     }
   }
   return inside(await exampleFolderHere(id), path);
+}
+
+/**
+ * What `GET media?…&kept=1` answers: whether the poster or the frame asked for is made already, its file unchanged.
+ * Asked while the film plays, when nothing may be made for it (lib/media-queue.ts showKept).
+ * @param {string | null} what @param {() => Promise<unknown>} read the picture, an error when it would have to be made
+ */
+async function madeAlready(what, read) {
+  return (what === 'poster' || what === 'frame') && await read().then(Boolean, () => false);
 }
 
 /** A poster's or frame's type by its first bytes: a page's poster drawn clear is a WebP, a clear picture's a PNG. */

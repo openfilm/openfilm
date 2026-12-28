@@ -8,13 +8,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { basename, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
-/** A name beside `path` for the bytes on their way to it; of a very long one its beginning, as a disk takes names of 255 bytes. */
-export function tempPath(/** @type {string} */ path) {
-  const name = basename(path), end = `.${randomBytes(6).toString('hex')}.tmp`;
+/** A name beside `path` for the bytes on their way to it. */
+export const tempPath = (/** @type {string} */ path) => beside(path, `.${randomBytes(6).toString('hex')}.tmp`);
+/** `path` with `end` after it; of a very long name its beginning, as a disk takes names of 255 bytes. */
+function beside(/** @type {string} */ path, /** @type {string} */ end) {
+  const name = basename(path);
   return Buffer.byteLength(name) + end.length <= 255 ? path + end : path.slice(0, path.length - name.length) + [...name].slice(0, 50).join('') + end;
 }
 
@@ -154,4 +157,31 @@ export async function writeAtomic(path, data, options) {
     await rm(tmp, { force: true });
     throw e;
   }
+}
+
+/** How long a file held counts as held: past that, what held it ended without letting it go (whenFree takes five seconds). */
+const HELD_MS = 10_000;
+
+/**
+ * `work`, which reads a file and writes it as it then is to be, while nothing else here changes that file: not Studio,
+ * nor an agent's `openfilm` beside it, each a process of its own. Without it, two that read the same text both write,
+ * and the first one's change is gone though it was said made. Held by a file beside it, named as one on its way
+ * (tempPath) is, so no watch or list takes it for the project's. `work` must not hold the same file again.
+ * @template T @param {string} path @param {() => Promise<T>} work @returns {Promise<T>}
+ */
+export async function holding(path, work) {
+  const held = beside(path, `.${'0'.repeat(12)}.tmp`);
+  for (;;) {
+    try { await writeFile(held, '', { flag: 'wx' }); break; }
+    catch (e) {
+      const code = /** @type {NodeJS.ErrnoException} */ (e).code ?? '';
+      /* on Windows one being let go says it is busy */
+      if (code !== 'EEXIST' && !(process.platform === 'win32' && BUSY.has(code) && existsSync(held))) throw e;
+    }
+    const since = (await stat(held).catch(() => null))?.mtimeMs;
+    if (since !== undefined && Date.now() - since > HELD_MS) await rm(held, { force: true }).catch(() => {});
+    else await new Promise((done) => setTimeout(done, 5));
+  }
+  try { return await work(); }
+  finally { await whenFree(() => rm(held, { force: true })).catch(() => {}); }
 }

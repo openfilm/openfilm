@@ -12,6 +12,14 @@ import {
 
 const PROFILE = ['C:', 'Users', 'someone'].join('\\');
 
+test('Windows editors receive the shared profile directory needed by Unity Package Manager', () => {
+  const source = { ALLUSERSPROFILE: 'C:\\ProgramData', USERPROFILE: PROFILE, EXTRA_SECRET: 'omit' };
+  assert.deepEqual(osEnvironment(source, { platform: 'win32' }), {
+    ALLUSERSPROFILE: source.ALLUSERSPROFILE, USERPROFILE: PROFILE,
+  });
+  assert.equal(osEnvironment(source, { platform: 'darwin' }).ALLUSERSPROFILE, undefined);
+});
+
 const USER = `\r
 HKEY_CURRENT_USER\\Environment\r
     Path    REG_EXPAND_SZ    %USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;%NVM_HOME%;%NVM_SYMLINK%;C:\\Users\\someone\\AppData\\Roaming\\npm\r

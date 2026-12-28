@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  LUT_FULL, adjustWrite, apartPaths, clipAdjust, clipFilter, clipLut, copyWrite, draftOf, filterWrite, keptApart, layerWrite, lookOf, lookTable, lookWrite, lutAmountWrite, lutAt, lutName, lutParts, lutWrite, readLut, skinOf, thenWrite, throughTable, wearsLook, wornPath,
+  LUT_FULL, addLayer, adjustWrite, apartPaths, beforeLayer, clipAdjust, clipFilter, clipLut, colorPaths, copyWrite, draftOf, dropLayer, filterWrite, keptApart, layerNumbers, layerOff, layerWrite, lookOf, lookTable, lookWrite, lutAmountWrite, lutAt, lutName, lutParts, lutWrite, offWrite, orderLayers, readLut, skinOf, thenWrite, throughTable, wearsLook, wornPath,
   type ColorClip, type ColorText, type ColorWrite,
 } from './clip-color.ts';
-import { chainOf, compile, elementsOf, isImportedLut, measuredOf, newCtf, parseCube, withMeasured } from 'openfilm/color';
-import { filterNamed, gradeFilter } from '@openfilm/film/page';
+import { KEY_PLAIN, adjustOf, chainOf, compile, elementsOf, isImportedLut, isOff, measuredOf, newCtf, parseColorTransform, parseCube, withAdjust, withKey, withMeasured, withOff } from 'openfilm/color';
+import { declared, filterNamed, gradeFilter } from '@openfilm/film/page';
 
 const STANDARD = { 'looks/in-rec709.ctf': '<in/>', 'looks/out-rec709.ctf': '<out/>' };
 const grade = { mix: [1.05, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.95, 0], sat: 0.9 };
@@ -240,4 +240,118 @@ test('a look’s table draws a picture as the look itself does', () => {
   throughTable(lookTable({ layer: null, after: [] }, real), same);
   assert.ok([...same].every((v, i) => Math.abs(v - was[i]!) <= 1), 'nothing in it: nothing done');
   throughTable('', same);
+});
+
+test('several layers of color: each its own file, one over another, put out, taken away and copied', () => {
+  const p = project({ id: 'a', style: undefined }, { id: 'a-2', style: undefined }, { id: 'c', style: undefined });
+  const { text } = p, a = () => p.clip('a'), half = () => p.clip('a-2'), all = () => [a(), half(), p.clip('c')];
+  const set = (clip: ColorClip, number: number, exposure: number) => layerWrite([clip], text, 'own', (old) => withAdjust(old, { exposure }), STANDARD, number);
+  const says = (clip: ColorClip) => layerNumbers(clip).map((n) => adjustOf(text(wornPath(clip, n)) ?? null).exposure);
+  const layers = (clip: ColorClip) => chainOf(clip.style).filter((f) => f.includes('/shot-'));
+  p.write(set(a(), 1, 1));
+  assert.deepEqual([layerNumbers(a()), colorPaths(a())], [[1], ['looks/shot-a.ctf']]);
+
+  /* one put over it, there though it is empty, and set back to nothing */
+  const added = addLayer([a()], text, STANDARD);
+  assert.equal(added.number, 2);
+  assert.deepEqual(added.write.files.map((f) => f.path), ['looks/shot-a~2.ctf'], 'what is there already is not written again');
+  p.write(added.write);
+  assert.deepEqual([layers(a()), says(a())], [['looks/shot-a.ctf', 'looks/shot-a~2.ctf'], [1, 0]]);
+  p.write(set(a(), 2, 0.5));
+  p.write(set(a(), 2, 0));
+  assert.deepEqual(layers(a()), ['looks/shot-a.ctf', 'looks/shot-a~2.ctf'], 'it stays until it is taken away');
+  p.write(set(a(), 2, 0.5));
+  p.write(set(a(), 1, 0));
+  assert.deepEqual([layers(a()), says(a())], [['looks/shot-a.ctf', 'looks/shot-a~2.ctf'], [0, 0.5]], 'among others an empty first one keeps its place');
+  p.write(set(a(), 1, 1));
+  assert.deepEqual([layers(a()), says(a())], [['looks/shot-a.ctf', 'looks/shot-a~2.ctf'], [1, 0.5]], 'and goes back under it');
+
+  /* cut in two: a layer changed of one leaves the other's, and its other layers are shared yet */
+  p.write({ styles: [{ id: 'a-2', style: a().style! }], files: [] });
+  assert.deepEqual(says(half()), [1, 0.5]);
+  p.write(keptApart(set(half(), 2, -1), all(), text));
+  assert.deepEqual([says(a()), says(half()), layers(half())], [[1, 0.5], [1, -1], ['looks/shot-a.ctf', 'looks/shot-a-2~2.ctf']]);
+  const w = set(a(), 1, 2);
+  assert.deepEqual(apartPaths(w, all()), ['looks/shot-a-2.ctf', 'looks/shot-a.ctf']);
+  p.write(keptApart(w, all(), text));
+  assert.deepEqual([says(a()), says(half()), layers(half())], [[2, 0.5], [1, -1], ['looks/shot-a-2.ctf', 'looks/shot-a-2~2.ctf']]);
+
+  /* put out: there, doing nothing, and on again as it was */
+  const before = text('looks/shot-a~2.ctf');
+  p.write(offWrite([a()], text, 2, true));
+  assert.deepEqual([layerOff(a(), text, 1), layerOff(a(), text, 2), parseColorTransform(text('looks/shot-a~2.ctf')!, 'x.ctf').length], [false, true, 0]);
+
+  /* copied, saved and pasted: layer by layer, the one put out as it is; one layer does what they do together */
+  p.write(copyWrite(a(), [p.clip('c')], text, STANDARD));
+  assert.deepEqual([layers(p.clip('c')), layerOff(p.clip('c'), text, 2), says(p.clip('c'))[0]], [['looks/shot-c.ctf', 'looks/shot-c~2.ctf'], true, 2]);
+  assert.match(text('looks/shot-c~2.ctf')!, /id="shot-c~2"/);
+  assert.equal(elementsOf(lookOf(a(), text)!.layer!).length, 1, 'one put out is not in it');
+  p.write(offWrite([a()], text, 2, false));
+  assert.equal(text('looks/shot-a~2.ctf'), before);
+  const look = lookOf(a(), text)!;
+  assert.equal(elementsOf(look.layer!).length, 2);
+  assert.ok(wearsLook(a(), look, text) && !wearsLook(half(), look, text));
+  p.write(lookWrite([p.clip('c')], look, text, STANDARD));
+  assert.deepEqual([layers(p.clip('c')), says(p.clip('c'))], [['looks/shot-c.ctf', 'looks/shot-c~2.ctf'], [2, 0.5]]);
+
+  /* taken away: one of them, then the first, whose place the one over it takes */
+  p.write(dropLayer([p.clip('c')], text, 2));
+  assert.deepEqual([layers(p.clip('c')), says(p.clip('c'))], [['looks/shot-c.ctf'], [2]]);
+  p.write(keptApart(dropLayer([half()], text, 1), all(), text));
+  assert.deepEqual([layers(half()), says(half()), says(a())], [['looks/shot-a-2.ctf'], [-1], [2, 0.5]]);
+  assert.match(text('looks/shot-a-2.ctf')!, /id="shot-a-2"/);
+  p.write(dropLayer([half()], text, 1));
+  assert.deepEqual([half().style ?? null, layerNumbers(half())], [null, [1]], 'the last one: no grade');
+});
+
+test('layers in another order, each with its own finish and place, kept apart where they are worn and saved', () => {
+  const p = project({ id: 'a', style: undefined }, { id: 'c', style: '--of-place: person; --of-vignette-2: 1' });
+  const { text } = p, a = () => p.clip('a'), c = () => p.clip('c');
+  const set = (number: number, exposure: number) => p.write(layerWrite([a()], text, 'own', (old) => withAdjust(old, { exposure }), STANDARD, number));
+  const layers = (clip: ColorClip) => chainOf(clip.style).filter((f) => f.includes('/shot-'));
+  const says = (clip: ColorClip) => layerNumbers(clip).map((n) => adjustOf(text(wornPath(clip, n)) ?? null).exposure);
+  p.write(addLayer([a()], text, STANDARD)!.write);
+  p.write(addLayer([a()], text, STANDARD)!.write);
+  set(2, 2); set(3, 3);
+  assert.deepEqual([layerNumbers(a()), says(a())], [[1, 2, 3], [0, 2, 3]]);
+
+  /* moved: the files keep their names, and what a style says of each stays with it */
+  p.write({ files: [], styles: [{ id: 'a', style: `${a().style}; --of-place-2: ellipse x 50 y 50 w 40 h 40; --of-grain-3: 0.4` }] });
+  p.write(orderLayers([a()], text, [3, 1, 2], STANDARD));
+  assert.deepEqual([layerNumbers(a()), layers(a())], [[3, 1, 2], ['looks/shot-a~3.ctf', 'looks/shot-a.ctf', 'looks/shot-a~2.ctf']], 'the empty first one too');
+  assert.match(declared(a().style!, '--of-place-2')!, /^ellipse/);
+  assert.deepEqual([chainOf(a().style)[0], chainOf(a().style).at(-1)], ['looks/in-rec709.ctf', 'looks/out-rec709.ctf']);
+
+  /* what comes to a layer: those before it, with what is theirs */
+  assert.deepEqual(chainOf(beforeLayer([a()], 1).styles[0]!.style), ['looks/in-rec709.ctf', 'looks/shot-a~3.ctf', 'looks/out-rec709.ctf']);
+  const before = beforeLayer([a()], 1).styles[0]!.style!;
+  assert.deepEqual([declared(before, '--of-grain-3'), declared(before, '--of-place-2') ?? null], ['0.4', null]);
+  assert.equal(beforeLayer([a()], 3).styles[0]!.style, null, 'to the first in the grade, the picture as it is');
+  /* a draft says where its layers work */
+  assert.match(draftOf(orderLayers([a()], text, [1, 2, 3], STANDARD), 'a')!.style, /--of-place-2: ellipse/);
+
+  /* worn by another: in this order, numbered as they come, nothing left of what that one said of its own */
+  p.write(offWrite([a()], text, 2, true));
+  const look = lookOf(a(), text)!;
+  assert.deepEqual([look.over!.map((l) => (l ? adjustOf(withOff(l, false)).exposure : null)), look.over!.map((l) => isOff(l))], [[3, 0, 2], [false, false, true]]);
+  assert.deepEqual(Object.keys(look.finish).sort(), ['--of-grain', '--of-place-3']);
+  p.write(lookWrite([c()], look, text, STANDARD));
+  assert.deepEqual([layers(c()), layerNumbers(c()).map((n) => layerOff(c(), text, n))], [['looks/shot-c.ctf', 'looks/shot-c~2.ctf', 'looks/shot-c~3.ctf'], [false, false, true]]);
+  p.write(offWrite([c()], text, 3, false));
+  assert.deepEqual(says(c()), [3, 0, 2]);
+  p.write(offWrite([a()], text, 2, false));
+  assert.deepEqual(['--of-place', '--of-vignette-2', '--of-grain', '--of-place-3'].map((k) => declared(c().style!, k)?.split(' ')[0] ?? null), [null, null, '0.4', 'ellipse']);
+  const lit = lookOf(a(), text)!;
+  assert.ok(wearsLook(c(), lit, text) && wearsLook(a(), lit, text) && !wearsLook(a(), look, text));
+  assert.ok(!wearsLook({ ...c(), style: c().style!.replace('w 40', 'w 41') }, lit, text), 'elsewhere on the picture it is another look');
+
+  /* what one layer in place of them all does is what those on the whole picture do */
+  assert.deepEqual([adjustOf(lit.layer).exposure, elementsOf(lit.layer!).length], [3, 1], 'not the one with a place');
+  p.write(layerWrite([a()], text, 'own', (old) => withKey(old, { ...KEY_PLAIN, color: [0.4, 0.4, 0.5] }), STANDARD, 3));
+  assert.equal(lookOf(a(), text)!.layer, null, 'nor one on some colors');
+
+  /* one taken away: its place and its finish with it, those of the one that comes in the first's place under its new number */
+  p.write(dropLayer([c()], text, 1));
+  assert.deepEqual([layerNumbers(c()), says(c())], [[1, 3], [0, 2]]);
+  assert.deepEqual([declared(c().style!, '--of-grain') ?? null, declared(c().style!, '--of-place-3')?.split(' ')[0]], [null, 'ellipse']);
 });

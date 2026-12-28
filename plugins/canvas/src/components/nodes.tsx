@@ -209,7 +209,7 @@ function Frame({ id, selected, icon: Icon, title, meta, by, note, end, aspect, c
               }}
               /* as wide as its words, to a limit */
               size={Math.max(2, draft.length)}
-              className="nodrag min-w-[3ch] max-w-[240px] rounded bg-[var(--cv-float)] px-1 text-[var(--cv-ink)] outline outline-[var(--cv-ring)] [field-sizing:content]" />
+              className="nodrag of-rename min-w-[3ch] max-w-[240px] text-[var(--cv-ink)] [field-sizing:content]" />
           ) : onRename ? (
             <span data-canvas-title="" role="button" tabIndex={0} title={t('plugin.canvas.canvas.video.renameHint')} className="max-w-[240px] truncate rounded-sm focus-visible:outline"
               onDoubleClick={(event) => { event.stopPropagation(); rename(); }}
@@ -285,7 +285,7 @@ function Shown({ id, file, selected, words }: { id: string; file: WorkspaceResou
   if (file.kind === 'audio') return <SoundCard file={file} words={words} />;
   const page = file.kind === 'mg' ? board.sources.pagePoster?.(file) : undefined;
   return page
-    ? <img src={page} alt="" draggable={false} className="block h-full w-full object-cover" />
+    ? <img src={page} alt="" draggable={false} className="block h-full w-full object-contain" />
     : <div className="flex h-full w-full items-center justify-center bg-[var(--cv-card-2)] text-[var(--cv-ghost)]"><Clapperboard size={30} /></div>;
 }
 

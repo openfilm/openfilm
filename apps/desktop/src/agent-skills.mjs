@@ -259,19 +259,19 @@ function defaultsFile(dir, name, settings) {
  * `browserFor`: the browser's door of the session's project (browser-door.mjs doorFor): not a tool of the agent's but
  * where its `openfilm browser …` commands go (BROWSER_DOOR_ENV), as a plugin's actions are commands and never tools.
  * @param {{ cwd: string, env?: Record<string, string>, dataDir: string, mine?: string, prefsHome?: string, allowed?: string[],
- *   mcpAllowed?: string[], home?: string, connectorsFor?: (servers: Array<{ name: string, plugin: string, type: string }>) => Promise<Array<{ name: string, type: string, url: string }>>,
- *   browserFor?: () => Promise<{ name: string, title?: string, type: string, url: string } | null> }} o
+ *   mcpAllowed?: string[], home?: string, signal?: AbortSignal, connectorsFor?: (servers: Array<{ name: string, plugin: string, type: string }>, signal?: AbortSignal) => Promise<Array<{ name: string, type: string, url: string }>>,
+ *   browserFor?: (signal?: AbortSignal) => Promise<{ name: string, title?: string, type: string, url: string } | null> }} o
  */
 export async function sessionSkills(agent, o) {
   sweepLinkFolders(o.dataDir);
   const [given, on, browser] = await Promise.all([
     skillsOf(agent, o), connectorsLib().then((c) => c.connectorServers(o.prefsHome, o.mine ? { mine: o.mine } : {}), () => []),
-    o.browserFor ? o.browserFor().catch(() => null) : null,
+    o.browserFor ? o.browserFor(o.signal).catch(() => null) : null,
   ]);
   /* the connectors on (openfilm/connectors connectorServers: OpenFilm's, the Community's, the person's own) that the
      person signed in to in OpenFilm, each at its door here
      (connectors.mjs forSession), never with credentials of its own */
-  const connectors = on.length && o.connectorsFor ? await o.connectorsFor(on).catch(() => []) : [];
+  const connectors = on.length && o.connectorsFor ? await o.connectorsFor(on, o.signal).catch(() => []) : [];
   if (!connectors.length && !browser) return given;
   /* neither is a tool: each is a command (`openfilm <connector> <tool>`, openfilm/src/connector-cli.mjs; `openfilm
      browser …`), its door in the session's environment, and what a connector does is read when a task needs it */

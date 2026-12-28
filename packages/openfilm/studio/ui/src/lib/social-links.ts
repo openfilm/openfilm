@@ -147,7 +147,7 @@ export function linkWords(href: string): string {
 }
 
 /** the addresses in words a share copied around them (抖音's 长按复制此条消息… https://v.douyin.com/… 8@5.com) */
-const linksIn = (text: string) => text.match(/https?:\/\/[^\s，。！？、；：“”‘’"'<>()（）【】「」]+/gi) ?? [];
+export const linksIn = (text: string) => text.match(/https?:\/\/[^\s，。！？、；：“”‘’"'<>()（）【】「」]+/gi) ?? [];
 /** the platform's own address in words a share copied around it, if they hold one */
 const sharedIn = (platform: SocialPlatform, text: string) => linksIn(text).find((found) => platform.host.test(hostOf(found))) ?? null;
 /** a name as it was typed, without the ＠ before it or what people write before one on the platform, if it has such

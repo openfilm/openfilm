@@ -282,6 +282,20 @@ test('Mac draft discovery follows directory symlinks and skips ordinary files an
   assert.equal(chosen(missing), fallback);
 });
 
+test('Windows drafts use a directory when a file replaces the configured location', t => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-drafts-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const taken = join(home, '原草稿位置').replaceAll('\\', '/');
+  writeFileSync(taken, 'unrelated file');
+  for (const [app, folder] of [['jianying', 'JianyingPro'], ['capcut', 'CapCut']]) {
+    const where = { platform: 'win32', home, localAppData: home, read: () => 'currentCustomDraftPath=' + taken };
+    const fallback = join(home, folder, 'User Data', 'Projects', 'com.lveditor.draft');
+    assert.equal(draftsRoot(app, where), null);
+    mkdirSync(fallback, { recursive: true });
+    assert.equal(draftsRoot(app, where), fallback);
+  }
+});
+
 test('a draft says which app wrote it: 剪映 or CapCut', () => {
   const jy = jianyingDraft(plan(), { name: 'Film', folder: '/d/Film', root: '/d' }).info;
   const cc = jianyingDraft(plan(), { app: 'capcut', name: 'Film', folder: '/d/Film', root: '/d' }).info;
@@ -377,11 +391,13 @@ test('lines of words: the app\'s own text, layered among the pictures as in the 
   assert.equal(material.check_flag, 7 | 8 | 32, 'a fill, an edge, a shadow');
   assert.equal(material.font_path, '/drafts/Film/media/fonts/Douyin.ttf');
   assert.equal(material.letter_spacing, 0.05);
+  assert.deepEqual([material.fixed_width, material.fixed_height, material.inner_padding, material.sub_template_id], [-1, -1, -1, -1],
+    'no box of a set size: left out, the editor reads one 0 wide and 0 high');
   const content = JSON.parse(material.content);
   assert.equal(content.text, '你好\nworld');
   const [style] = content.styles;
   assert.deepEqual(style.range, [0, 8]);
-  assert.equal(style.size, 14.4, '108 px on a 1080-wide picture: a tenth of its short edge');
+  assert.equal(style.size, 17.3, '108 px on a 1080-wide picture: a tenth of its width');
   assert.equal(style.bold, false);
   assert.deepEqual(style.font, { id: '', path: '/drafts/Film/media/fonts/Douyin.ttf' });
   assert.deepEqual(style.strokes, [{ width: 0.04, content: { render_type: 'solid', solid: { alpha: 1, color: [107 / 255, 51 / 255, 0] } } }]);

@@ -17,10 +17,14 @@ still hidden in the sampled frames, it can run LaMa once on a 512 px crop of tha
 is a separate H.264 MP4 with AAC audio where present. Review before applying, especially for moving
 cameras, changing light or overlapping subjects. Applying replaces only the selected clip and can be undone.
 
-A deployment can set `OPENFILM_VISION_MODEL_BASE_URL` to a public HTTPS base such as an R2 custom domain.
-Store the exact upstream bytes at `<base>/<sha256>/<manifest name>`. Leave it unset to use each pinned
-publisher URL directly. A missing or invalid mirror object falls back to that URL. Both paths enforce the
-manifest's byte count and SHA-256. Only the host reads this setting. Project files cannot override it.
+Models come from OpenFilm's own host, `https://openfilm.dev/library/models/vision/<sha256>/<manifest name>`, and
+from their publisher (the manifest's URL) where that does not have the file or does not answer. Both hold the same
+bytes, and the manifest's byte count and SHA-256 are enforced either way. A download that breaks off goes on from
+where it stopped, after a restart too (`../../src/model-download.mjs`). `OPENFILM_VISION_MODEL_BASE_URL` puts another
+base in place of OpenFilm's host. Only the host reads this setting. Project files cannot override it.
+
+`node scripts/vision-models-publish.mjs <folder>` gathers every model from its publisher, checked, laid out as the
+host serves them. Run it when the manifest changes and upload the folder before a version that names a new file.
 
 Portrait detail uses MODNet (`portrait.onnx`, 12,984,781 bytes). Fast portrait uses MediaPipe Selfie Segmenter
 landscape (`person.tflite`, 250,177 bytes). Face retouching uses MediaPipe Face Landmarker (`face.task`,
@@ -34,10 +38,10 @@ Its analysis resolution is at most 512 px during playback and 1024 px when pause
 slower than portrait detail and is not advertised as real-time processing. Definite trimap regions
 remain exact; an incorrect coarse mask can still limit the result. Tiny disconnected body parts may be lost.
 
-Optional semantic beauty uses BiSeNet ResNet18 (53,205,364 bytes, about 54 MB) on an expanded square crop of
-each detected face. RGB ImageNet normalization, the first output head and the model's 19-class labels are used.
-Skin retouching excludes hair, glasses, brows, eyes and lips; lip/eye/mouth masks follow semantic regions.
-Glasses protection attenuates eye/nose geometry and excludes spectacle pixels from smoothing. Face warps
+Optional finer face regions use Google's Selfie Multiclass segmenter (`face-regions.tflite`, 16,371,837 bytes, 256x256,
+float32) on an expanded square crop of each detected face. It tells face skin from hair, clothes, accessories and
+other skin such as a hand. Every landmark region (skin, lips, eyes, mouth, pigments) keeps to what of the face is bare.
+Glasses protection attenuates eye/nose geometry, and a frame's pixels take no retouching. Face warps
 use an aspect-correct basis aligned to the eyes, with reduced frontal shaping on turned faces.
 Landmark regions remain the default, with semantic processing explicitly selected in the inspector.
 Texture retention restores fine residual detail after bilateral smoothing; blemish reduction targets darker local
@@ -71,4 +75,4 @@ https://github.com/microsoft/onnxruntime
 https://github.com/hustvl/ViTMatte
 https://huggingface.co/hustvl/vitmatte-small-composition-1k
 https://huggingface.co/Xenova/vitmatte-small-composition-1k/tree/6bc1297f6140f055a227b6d2cfe8c093281f35d2
-https://github.com/yakhyo/face-parsing
+https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Multiclass%20Segmentation.pdf

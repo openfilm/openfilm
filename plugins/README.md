@@ -16,8 +16,10 @@ Coverr, Canva China, Gaoding, Huaban, Boords, Zernio, bundle.social, Upload-Post
 Tencent Meeting, Kapwing, invideo, Submagic, sync.so, VEED, Spline, Wistia, HappyScribe, Cleanvoice, Loudly, 1of10,
 DeepL, Fathom, Circleback, Krisp, Plaud, Otter.ai, Tactiq, Fellow, Readwise, Lucid, Whimsical, Eraser, Excalidraw+,
 tldraw, Mermaid, Flourish, Pixso, MasterGo, FlowUs, flomo, Weibo, Typeform, Tally, Jotform, Bitly, Klaviyo, Brevo,
-MailerLite, Wrike, Smartsheet and Composio, each in the folder of its name) and to Blender, DaVinci Resolve and Jianying
-on the person's computer (`blender`, `davinci-resolve`, `jianying`, with a skill each), and those that work through a
+MailerLite, Wrike, Smartsheet, Composio and CapCut, each in the folder of its name) and to Blender, DaVinci Resolve and Jianying
+on the person's computer (`blender`, `davinci-resolve`, `jianying`, with a skill each), the Windows scene and animation
+tools for Unreal Engine, Unity, Houdini Apprentice and Godot (`unreal-engine`, `unity`, `houdini`, `godot`), the After Effects XML and snapshot
+reader (`after-effects`) and the Premiere Pro interchange XML reader (`premiere-pro`), and those that work through a
 company's own command line, with a skill and no `mcp.json` (Box, Asana, Shopify, Baidu Netdisk, iQIYI's creator
 accounts and WeCom: `box`, `asana`, `shopify`, `baidu-netdisk`, `iqiyihao`, `wecom`), all of which the Community
 lists as OpenFilm's own and the person installs; the services media is made with on the person's own key (ElevenLabs,
@@ -264,7 +266,9 @@ command (`openfilm <plugin> <action> …`), which every agent runs from its shel
 alike, and whose `--help` says the whole of it (so no agent's requests carry a plugin's tools: it reads one when a task
 needs it); a line of Studio's search (⌘K) for one that needs nothing more; and a call from a page or another plugin
 (`actions.run` in `openfilm/studio`, Studio's `/api/actions`). An agent host with no shell can have them as tools:
-`openfilm mcp` serves them by the Model Context Protocol. The input is the same JSON for each, checked by the action's
+`openfilm mcp` serves them by the Model Context Protocol, beside a few of its own for what such an agent cannot do for
+itself (open a project, read the skills, read and write the project's files). A plugin is on the person's Settings, MCP
+and command line, by its actions' titles. The input is the same JSON for each, checked by the action's
 schema.
 
 ```json
@@ -293,10 +297,14 @@ schema.
   c2 --warmth 0.4`. Any field is `--field value`, and `--json '{…}'` the input whole; a list or an object is JSON, a
   `.json` file's name, or `-` for standard input. `openfilm grade tint --help` says what it takes, from the schema.
 - `run`: the module of the plugin's folder and the function it exports, `async (input, context) => answer`: `context` is
-  `{ project, folder, cwd, run, say }` (the project around, its own folder, where it was asked from, how `openfilm` is
-  typed, a line said meanwhile); the answer `{ ok, lines, data? }` (`usage: true` when what was asked is wrong). OpenFilm's
-  own plugins' run in OpenFilm; anyone else's in a process of their own, as long as the plugin is on.
+  `{ project, folder, cwd, run, say, signal }` (the project around, its own folder, where it was asked from, how `openfilm`
+  is typed, a line said meanwhile, an AbortSignal for when it is no longer wanted; a process of its own is ended then); the
+  answer `{ ok, lines, data?, pictures? }` (`usage: true` when what was asked is wrong;
+  `pictures`, the files of those it made, are shown whole to an agent that cannot open a path). OpenFilm's own plugins'
+  run in OpenFilm; anyone else's in a process of their own, as long as the plugin is on.
 - `description`, and each field's: for an agent, what it does and when to use it, read whole in `--help`.
+- `where`: `terminal`, only an agent in a terminal has it; `app`, it works only for an agent the app started, so one
+  outside is not offered it.
 - `default: true`: run by `openfilm <plugin>` alone (the canvas's `read`, the browser's `tabs`). `openfilm <plugin>
   --help` lists a plugin's actions, and every action is only ever `openfilm <plugin> <action>`: no word of its own.
 
@@ -671,8 +679,11 @@ sends it.
 
 **Between workbenches.**
 
-- `addTo(name, paths, { show })`: put files of the project, by path, into the workbench `name` (`addTo('edit', [path])` puts
+- `addTo(name, paths, { show, openingTitle })`: put files of the project, by path, into the workbench `name` (`addTo('edit', [path])` puts
   them at the end of the film; `show: true` shows that workbench after). Kept until that workbench is there to take them.
+  For a single video sent to Cut, optional `openingTitle: { text: 'First take', style: 'classic' }` adds a separate
+  editable text clip over the first three seconds (or less for short clips) in the same undo step. Use
+  `'classic'`, `'bold'` or `'label'` and a nonempty line of text. Omit it to send only the video.
 - `links`: a link read, as `show` is given one: `links.parse(link)` its path and what after `#` (null: it names nothing
   in the project); `links.time(fragment)` the moment (`{ at }`) or stretch (`{ start, end }`) of its `t=`, and
   `links.box(fragment)` the part of the picture of its `xywh=`, each null when it has none.
@@ -680,7 +691,7 @@ sends it.
   the film shows the edit with it selected.
 - `provide(name, { add, command, opens, show, settle, restored, describe, hover, draft, reveal, frame, complete })`: what
   your own workbench takes while it is there (the last six are about its references: References, above);
-  returns the way to take it back. `add(paths, { show })` is called for `addTo`; `command(command)` for a command meant
+  returns the way to take it back. `add(paths, { show, openingTitle })` is called for `addTo`; `command(command)` for a command meant
   for it alone. `opens`: the files it shows, as patterns of paths in the project (`film.html`, `.openfilm/canvas.json`,
   `looks/*.cube`, `**/*.cube`: `*` in a name, `**` across folders, matched against the whole path); a link to one of
   them shows your workbench and calls `show(link)` with it. The pattern that names a path most closely wins. Studio
@@ -851,8 +862,10 @@ lets run.
 ### React
 
 `openfilm/studio/react` is the same for an element drawn with React: `useProject(id)` (the project's `get()`, drawn again as it
-changes), `useProvide(name, workbench)`, `useCommand(listener)`, `useTopBar(owner, tools)` and `useBlock(owner, id)` (a
-block drawn while the component is there: its `slot`, to draw into with `createPortal`, and whether it is `shown`), and
+changes), `useProvide(name, workbench)`, `useCommand(listener)`, `useTopBar(owner, tools)` and `useBlock(owner, id, projectId)`
+(a block drawn while the component is there: its `slot`, to draw into with `createPortal`, and whether it is `shown`; name
+the project, as each of a film's timelines is a page of its own kept in the window, whose blocks would else share one
+place; `usePageInFront(projectId)` says whether that page is the one in front), and
 `useT()`, the person's language: `t('plugin.<id>.<key>')` says a word of the plugin's own, brought with
 `addPluginWords(id, files)` from `openfilm/studio` (its `i18n/<language>.json`, as a bundler's glob gives them; English
 where a language lacks one), and outside React `lookup(path)`. OpenFilm's own plugins carry all their words so (Cut's,

@@ -135,10 +135,10 @@ function neutral(px: Float32Array): { slope: number[]; offset: number[] } {
 
 /**
  * What puts a clip's picture right by itself: `rgb` its pixels as its file has them, `into` the working space (its
- * footage's input) and `out` of it to the screen.
+ * footage's input), `out` of it to the screen; `before`: what other layers of its color make of it first.
  */
-export function autoCdl(rgb: Float32Array, into: Grade, out: Grade): Cdl {
-  const working = through(rgb, into);
+export function autoCdl(rgb: Float32Array, into: Grade, out: Grade, before: readonly Grade[] = []): Cdl {
+  const working = before.reduce(through, through(rgb, into));
   const { slope, offset } = neutral(working);
   const plain = through(working, cdlOf({ slope, offset, saturation: 1 }));
 

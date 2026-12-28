@@ -14,13 +14,13 @@
         "image": "替换图片",
         "video": "替换视频"
       },
-      "reveal": "在素材库中显示",
-      "saveLibrary": "存入资源库",
-      "saveLibraryAdded": "已存入资源库（{place}）",
-      "saveLibraryEmpty": "资源库里还没有可用目录，请先在资源库新建目录",
-      "saveLibraryFailed": "存入资源库失败：{error}",
-      "saveLibraryLoading": "正在读取资源库目录…",
-      "saveLibraryUnreadable": "资源库目录读取失败，请稍后重试",
+      "reveal": "在素材中显示",
+      "saveLibrary": "存入资产",
+      "saveLibraryAdded": "已存入资产（{place}）",
+      "saveLibraryEmpty": "资产里还没有可用目录，请先在资产里新建目录",
+      "saveLibraryFailed": "存入资产失败：{error}",
+      "saveLibraryLoading": "正在读取资产目录…",
+      "saveLibraryUnreadable": "资产目录读取失败，请稍后重试",
       "split": "宫格切分",
       "splitAuto": "自动识别格线",
       "splitAutoAbout": "按图里找到的分隔线切开",
@@ -492,7 +492,7 @@
         "effects": "运镜",
         "styles": "风格"
       },
-      "title": "素材库",
+      "title": "素材",
       "unlike": "取消收藏"
     },
     "light": {
@@ -645,7 +645,7 @@
       "images": "资产图片",
       "back": "返回",
       "builtIn": "内置",
-      "fromAssets": "从素材库选择",
+      "fromAssets": "从素材选择",
       "fromNode": "引用该节点生成",
       "intoNode": "添加参考",
       "nodes": "添加节点",
@@ -716,7 +716,7 @@
       "connect": "去设置连接服务",
       "expand": "展开",
       "followSettings": "跟随设置",
-      "fromAssets": "素材库",
+      "fromAssets": "素材",
       "fromBoard": "画布参考",
       "mentionAdd": "添加参考",
       "mentionPictures": "图片",
@@ -733,7 +733,7 @@
         "others": "连接后可用",
         "search": "搜索模型"
       },
-      "nothingInAssets": "素材库里还没有图片",
+      "nothingInAssets": "素材里还没有图片",
       "placeholder": {
         "image": "上传参考图、输入文字，描述你想生成的图片",
         "music": "描述音乐，如：舒缓的钢琴，带一点忧伤，60 BPM",

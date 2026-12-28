@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Runs the user's own Codex / Claude Code in the chat panel (see apps/desktop/src/local-agents-ipc.mjs).
+ * Runs Pi and the user's external agents in the chat panel (see apps/desktop/src/local-agents-ipc.mjs).
  *
  * These turns never touch the server: no progress stream, nothing stored there. The shell starts the
  * agent's ACP adapter on this machine; what it says and does arrives event by event on
@@ -22,11 +22,11 @@ import {
   publicAsk,
   AGENT_ASK_ANSWER_MAX,
   type AgentAct,
-  type PublicGenerationEvent,
 } from '@openfilm/shared';
 import type { Turn } from '@openfilm/shared';
 import type { Balance } from '@/lib/balance';
 import { chatTurns, putChatTurn, readableTranscript, type SavedTurn } from '@/lib/chat-store';
+import { keptPrefs } from '@/lib/conversation-agent';
 import { withConversationSoFar } from '@/lib/conversation-so-far';
 import { app } from '../app-bridge';
 import { withLocalReferences } from '../studio-refs';
@@ -37,6 +37,7 @@ import { reduceTranscript, type TranscriptItem, type TranscriptPlanEntry } from 
 import {
   desktopBridge,
   type LocalAgentAnswer,
+  type LiveInput,
   type LocalAgentEvent,
   type LocalAgentFailure,
   type LocalAgentId,
@@ -61,6 +62,7 @@ export function isLocalAgentTurnId(id: string): boolean {
 
 export interface LocalActivity {
   act: AgentAct;
+  external?: boolean;
   query?: string;
   /** File name / command, see TranscriptItem.detail. */
   detail?: string;
@@ -115,7 +117,12 @@ function commandDetail(title: string, rawInput: Record<string, unknown>): string
   command = command.replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/, '').trim();
   /* Before the command is known, Claude Code's title is just "Terminal": it says nothing, so show nothing */
   if (!command || (!argv && typeof raw !== 'string' && /^terminal$/i.test(command))) return undefined;
-  return clipDetail(command);
+  /* Tool arguments can contain a signed URL, a credential or text typed into a page.
+     Show only the executable and, for the app's command, the subcommand. */
+  const [program, action] = command.split(/\s+/, 2);
+  const name = baseName(program!);
+  if (!/^[\w.-]+$/.test(name)) return undefined;
+  return clipDetail(name === 'openfilm' && action && /^[\w-]+$/.test(action) ? `${name} ${action}` : name);
 }
 
 /** The words actually searched for in titles like "Search for 'x' in path" or "Web search: x". */
@@ -165,8 +172,8 @@ export function localToolActivity(
   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<string, unknown> & { server?: unknown; tool?: unknown; arguments?: unknown };
   const tool = ourToolName(name, rawInput);
   if (tool) return publicActivity(tool, input.arguments ?? (input.server === 'openfilm' ? {} : rawInput)) ?? null;
-  /* Other MCP tools (Codex's own browser, computer use…): not film work, not drawn */
-  if (typeof input.server === 'string' || /^mcp[._]/.test(name)) return null;
+  /* A connector's arguments and output can include account data. Only its lifecycle belongs in the chat. */
+  if (typeof input.server === 'string' || /^mcp[._]/i.test(name)) return { act: 'command.run', external: true };
   const files = touchedFiles(extra, input);
   const detail = (value: string | undefined) => (value ? { detail: value } : {});
   switch (kind) {
@@ -217,53 +224,19 @@ const LOOK_ONLY = new Set<AgentAct>(['files.read', 'files.search', 'research.sea
 
 type AcpUpdate = Extract<LocalAgentEvent, { kind: 'update' }>['update'];
 
-/**
- * One ACP session/update → one public event for the chat panel (or null). Pure.
- *
- * `partId` numbers the paragraphs of the turn: chunks of one paragraph merge into one row, and a tool
- * call in between starts a new one, as in the server's stream.
- */
-export function acpUpdateToEvent(
-  update: AcpUpdate,
-  ctx: { turnNo: number; part: number; tool?: string },
-): PublicGenerationEvent | null {
-  switch (update.sessionUpdate) {
-    case 'agent_message_chunk': {
-      const content = update.content as { type?: string; text?: string } | undefined;
-      if (content?.type !== 'text' || !content.text) return null;
-      return { type: 'agent-text', turnNo: ctx.turnNo, partId: `${ctx.turnNo}:${ctx.part}`, text: content.text };
-    }
-    case 'agent_thought_chunk':
-      return { type: 'agent-thinking' };
-    case 'tool_call': {
-      const activity = localToolActivity(
-        update.title as string | undefined,
-        update.kind as string | undefined,
-        update.rawInput,
-        { locations: (update as { locations?: unknown }).locations, content: (update as { content?: unknown }).content },
-      );
-      if (!activity) return null;
-      return {
-        type: 'agent-act',
-        callId: String(update.toolCallId),
-        turnNo: ctx.turnNo,
-        act: activity.act,
-        ...(activity.query ? { query: activity.query } : {}),
-      };
-    }
-    case 'tool_call_update': {
-      const status = update.status as string | undefined;
-      if (status !== 'completed' && status !== 'failed') return null;
-      /* Our own MCP tools: what the result made (audio, an image, look's screenshot) goes through the same
-         projection as on the server. The tool name is only on the first tool_call; the caller keeps it and passes it in. */
-      const asset = ctx.tool && status === 'completed'
-        ? publicActivityResult(ctx.tool, toolResultText(update.content, (update as { rawOutput?: unknown }).rawOutput))
-        : null;
-      return { type: 'agent-act-done', callId: String(update.toolCallId), ...(asset ? { asset } : {}) };
-    }
-    default:
-      return null;
-  }
+function messagePhase(update: AcpUpdate): TranscriptItem['phase'] {
+  type Phase = { phase?: unknown };
+  const meta = update._meta as { openfilm?: Phase; codex?: Phase; jetbrains?: { air?: Phase } } | undefined;
+  const phase = meta?.openfilm?.phase ?? meta?.codex?.phase ?? meta?.jetbrains?.air?.phase;
+  return phase === 'commentary' || phase === 'final_answer' ? phase : undefined;
+}
+
+/** Counts have to come from the tool. Never infer progress from output, timing, or a percentage in prose. */
+function toolProgress(update: AcpUpdate): number | undefined {
+  const meta = update._meta as { openfilm?: { progress?: { progress?: number; total?: number } } } | undefined;
+  const { progress, total } = meta?.openfilm?.progress ?? {};
+  if (typeof progress === 'number' && typeof total === 'number' && Number.isFinite(total)
+    && total > 0 && progress >= 0 && progress <= total) return progress / total;
 }
 
 /** This turn's transcript as an external store. */
@@ -273,11 +246,12 @@ export interface LocalTranscriptStore {
 }
 
 export interface LocalRunState {
+  /** The running session can accept and acknowledge both kinds of user input. */
+  liveInput?: false | Record<string, unknown>;
+  preparingInput?: boolean;
   thinking: boolean;
   /** Goes up by one after each tool call: the film may have changed, so the picture should be re-evaluated. */
   revision: number;
-  /** A permission request waiting for the user's answer, or null. */
-  permission: { requestId: string; title: string; options: Array<{ optionId: string; name: string; kind: string }> } | null;
   /** The question it asked the user (Claude Code's AskUserQuestion, Codex's request_user_input), waiting for an answer, or null. */
   question: { requestId: string; callId: string; questions: LocalAgentQuestion[]; closed?: boolean } | null;
   error: string | null;
@@ -292,15 +266,12 @@ type Listener = () => void;
 /** One local agent turn: the transcript and some state, both external stores, so only subscribers re-render. */
 export class LocalAgentTurn {
   items: TranscriptItem[] = [];
-  state: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null, stall: null };
+  state: LocalRunState = { thinking: false, revision: 0, question: null, error: null, balance: null, stall: null };
   private listeners = new Set<Listener>();
   private part = 0;
-  private lastWasText = false;
+  /* ACP sends deltas. Give the shared reducer whole snapshots so even a repeated space survives. */
+  private paragraph?: { id?: string; phase?: TranscriptItem['phase']; text: string };
   interrupted = false;
-  /* Each paragraph accumulates its full text here. The panel's merge (mergeStreamText) is made for whole
-     snapshots and drops a chunk already present in the text as a repeat, so a lone space in ACP's small
-     deltas could vanish ("the5-second"). Handing over the whole paragraph, it is taken as is. */
-  private partText = new Map<number, string>();
 
   constructor(readonly turnId: string, readonly agent: LocalAgentId, readonly turnNo: number, saved: TranscriptItem[] = []) {
     this.items = saved;
@@ -329,11 +300,54 @@ export class LocalAgentTurn {
     this.emit();
   }
 
+  /** The active model and effort stay fixed for the lifetime of a prompt, including across reloads. */
+  enableInput(info?: LocalAgentSessionInfo): void {
+    this.patch({ liveInput: info?.steering && info.followUp && desktopBridge()?.localAgents?.steer
+      ? keptPrefs(info.configOptions ?? [], {}) : false });
+  }
+
   /** When its last update arrived (see drain). */
   lastEventAt = Date.now();
 
   /** The model that answered, when its session names none (GitHub Copilot's, from its record): for the footer. */
   model: string | null = null;
+
+  private closeText(phase = this.paragraph?.phase): void {
+    if (!this.paragraph) return;
+    this.patchItem(`text:${this.turnNo}:${this.part}`, { pending: false, ...(phase ? { phase } : {}) });
+    this.paragraph = undefined;
+    this.part += 1;
+  }
+
+  /** Commit context changes only when Pi actually consumes the input, even if its RPC returns later. */
+  readonly onDelivery = new Map<string, () => void>();
+  /** Drafts stay off the saved transcript. Only undelivered follow-ups can be edited again. */
+  readonly queuedDrafts = new Map<string, unknown>();
+
+  recalled(id: string): void {
+    if (!this.queuedDrafts.delete(id)) return;
+    this.onDelivery.delete(id);
+    this.items = this.items.filter(item => item.id !== `input:${id}`);
+    this.emit();
+  }
+
+  /** Pending inputs can arrive ahead of the rest of an answer. Delivery is the conversation boundary. */
+  input(id: string, text: string, inputState?: TranscriptItem['inputState'], draft?: unknown): void {
+    const rowId = `input:${id}`;
+    const existing = this.items.find((item) => item.id === rowId);
+    if (existing && (!existing.inputState || existing.inputState === inputState)) return;
+    if (inputState === 'followUp') this.queuedDrafts.set(id, draft);
+    else this.queuedDrafts.delete(id);
+    if (!inputState) this.onDelivery.get(id)?.();
+    if (!inputState || inputState === 'unsent') this.onDelivery.delete(id);
+    if (existing && inputState) this.patchItem(rowId, { inputState });
+    else {
+      if (!inputState) { this.closeText(); this.closeThought(); }
+      const before = existing ? this.items.filter((item) => item !== existing) : this.items;
+      this.items = [...before, { id: rowId, kind: 'input', text: existing?.text ?? text, turnNo: this.turnNo, pending: false, inputState }];
+    }
+    this.emit();
+  }
 
   apply(update: AcpUpdate): void {
     this.lastEventAt = Date.now();
@@ -341,72 +355,47 @@ export class LocalAgentTurn {
     if (this.recoveryPrefix && (kind === 'tool_call' || kind === 'tool_call_update') && update.toolCallId != null) {
       update = { ...update, toolCallId: this.recoveryPrefix + String(update.toolCallId) };
     }
-    const closed = kind !== 'agent_thought_chunk' && this.closeThought();
-    if (kind === 'tool_call' || kind === 'agent_thought_chunk' || kind === 'plan' || kind === 'notice') {
-      if (this.lastWasText) this.part += 1;
-      this.lastWasText = false;
-    }
-    if (kind === 'agent_thought_chunk') { this.think(update); return; }
-    if (kind === 'plan') { this.plan(update); return; }
-    if (kind === 'notice') { this.agentNotice(update); return; }
-    const callId = (update as { toolCallId?: unknown }).toolCallId;
-    const tool = kind === 'tool_call_update' && callId != null
-      ? this.calls.get(String(callId))?.tool
-        ?? ourToolName((update as { title?: unknown }).title as string | undefined, (update as { rawInput?: unknown }).rawInput)
-      : undefined;
-    let event = acpUpdateToEvent(update, { turnNo: this.turnNo, part: this.part, ...(tool ? { tool } : {}) });
-    if (kind === 'agent_message_chunk') this.lastWasText = true;
-    if (kind === 'tool_call' && event?.type === 'agent-act') {
-      const u = update as { toolCallId?: unknown; title?: unknown; kind?: unknown; rawInput?: unknown; locations?: unknown; content?: unknown };
-      const tool = ourToolName(typeof u.title === 'string' ? u.title : undefined, u.rawInput);
-      this.calls.set(String(u.toolCallId), {
-        ...(typeof u.title === 'string' ? { title: u.title } : {}),
-        ...(typeof u.kind === 'string' ? { kind: u.kind } : {}),
-        ...(u.rawInput != null ? { rawInput: u.rawInput } : {}),
-        ...(tool ? { tool } : {}),
-      });
-      /* It asked the user through our MCP (ask_user): the question and options go on this row, and the panel shows the card */
-      const input = (u.rawInput && typeof u.rawInput === 'object' ? u.rawInput : {}) as { tool?: unknown; arguments?: unknown };
-      this.pendingAsk = publicAsk(
-        typeof input.tool === 'string' ? `mcp__openfilm__${input.tool}` : String(u.title ?? '').replace(/^mcp[._]openfilm[._]/, 'mcp__openfilm__'),
-        input.arguments ?? u.rawInput,
-      ) ?? undefined;
-      this.pendingDetail = localToolActivity(
-        typeof u.title === 'string' ? u.title : undefined,
-        typeof u.kind === 'string' ? u.kind : undefined,
-        u.rawInput,
-        { locations: u.locations, content: u.content },
-      )?.detail;
-    }
-    if (kind === 'tool_call_update') this.refineAct(update);
-    if (!event) { if (closed || kind === 'tool_call_update') this.emit(); return; }
-    if (event.type === 'agent-text') {
-      const full = (this.partText.get(this.part) ?? '') + event.text;
-      this.partText.set(this.part, full);
-      event = { ...event, text: full };
-    }
-    this.items = reduceTranscript(this.items, event);
-    if (event.type === 'agent-act') {
-      const detail = this.pendingDetail;
-      this.pendingDetail = undefined;
-      if (detail) this.patchItem(`act:${event.callId}`, { detail });
-      const ask = this.pendingAsk;
-      this.pendingAsk = undefined;
-      if (ask) this.patchItem(`act:${event.callId}`, { ask });
-    }
+    const closedThought = kind !== 'agent_thought_chunk' && this.closeThought();
     let revision = this.state.revision;
-    if (event.type === 'agent-act-done') {
-      const act = this.items.find((item) => item.id === `act:${event.callId}`)?.act;
-      if (!act || !LOOK_ONLY.has(act)) revision += 1;
+    switch (kind) {
+      case 'agent_thought_chunk': this.closeText(); this.think(update); return;
+      case 'plan': this.closeText(); this.plan(update); return;
+      case 'notice': this.closeText(); this.agentNotice(update); return;
+      case 'agent_message_chunk': this.message(update); break;
+      case 'tool_call':
+      case 'tool_call_update':
+        if (this.tool(update)) revision += 1;
+        break;
+      default: if (closedThought) this.emit(); return;
     }
     /* the state is a new object only when it changed: the chat around the turn re-renders on it, the words do not */
-    if (this.state.thinking || this.state.revision !== revision) this.state = { ...this.state, thinking: false, revision };
+    if (this.state.revision !== revision) this.state = { ...this.state, revision };
     this.emit();
   }
 
-  /** acpUpdateToEvent only yields the closed-set fields; the file name / command reaches the next agent-act from here. */
-  private pendingDetail: string | undefined;
-  private pendingAsk: TranscriptItem['ask'];
+  private message(update: AcpUpdate): void {
+    const id = typeof update.messageId === 'string' ? update.messageId : undefined;
+    const phase = messagePhase(update);
+    const content = update.content as { type?: string; text?: string } | undefined;
+    if (content?.type !== 'text' || typeof content.text !== 'string') return;
+    const current = this.paragraph;
+    const changedId = current?.id && id && current.id !== id;
+    /* Pi knows whether it called tools only when the message ends. Its closing chunk carries no text. */
+    if (!content.text) {
+      if (current && !changedId && (phase || id)) this.closeText(phase);
+      return;
+    }
+    if (changedId || (phase && current?.phase && current.phase !== phase)) this.closeText();
+    const setPhase = phase && !this.paragraph?.phase;
+    this.paragraph ??= { text: '' };
+    this.paragraph.id ??= id;
+    this.paragraph.phase ??= phase;
+    this.paragraph.text += content.text;
+    const partId = `${this.turnNo}:${this.part}`;
+    this.items = reduceTranscript(this.items, { type: 'agent-text', turnNo: this.turnNo, partId, text: this.paragraph.text });
+    if (setPhase) this.patchItem(`text:${partId}`, { phase });
+  }
+
   /** Each call's first title, kind and input: later updates often carry only the fields that changed. */
   private calls = new Map<string, { title?: string; kind?: string; rawInput?: unknown; tool?: string }>();
   private thoughtNo = 0;
@@ -440,6 +429,7 @@ export class LocalAgentTurn {
     if (!this.openThought) return false;
     this.patchItem(this.openThought, { pending: false, endedAt: Date.now() });
     this.openThought = null;
+    this.state = { ...this.state, thinking: false };
     return true;
   }
 
@@ -484,27 +474,55 @@ export class LocalAgentTurn {
 
   private noticeNo = 0;
 
-  /** Later fields make the row clearer (Codex sends an edit's diff later, and the title may change). */
-  private refineAct(update: AcpUpdate): void {
-    const u = update as { toolCallId?: unknown; title?: unknown; kind?: unknown; rawInput?: unknown; locations?: unknown; content?: unknown };
-    if (u.title == null && u.locations == null && u.content == null && u.rawInput == null && (update as { rawOutput?: unknown }).rawOutput == null) return;
-    const id = `act:${String(u.toolCallId)}`;
+  /** Calls can arrive whole or in parts. Keep one row per id and settle only from a terminal status.
+   * Returns whether the workspace may have changed. */
+  private tool(update: AcpUpdate): boolean {
+    if (update.toolCallId == null) return false;
+    const callId = String(update.toolCallId);
+    const id = `act:${callId}`;
     const item = this.items.find((entry) => entry.id === id);
-    if (!item) return;
-    /* A question asked through our MCP (ask_user): the answer is on the first line of the tool result */
-    if (item.ask && !item.ask.status) {
-      const outcome = askOutcome(toolResultText(u.content, (update as { rawOutput?: unknown }).rawOutput));
-      if (outcome) this.patchItem(id, { ask: { ...item.ask, ...outcome } });
+    if (item?.outcome) return false;
+    const first = this.calls.get(callId);
+    const title = typeof update.title === 'string' ? update.title : first?.title;
+    const kind = typeof update.kind === 'string' ? update.kind : first?.kind;
+    const rawInput = update.rawInput ?? first?.rawInput;
+    const tool = ourToolName(title, rawInput) ?? first?.tool;
+    const activity = localToolActivity(title, kind, rawInput, { locations: update.locations, content: update.content });
+    const status = update.status;
+    const settled = status === 'completed' || status === 'failed';
+    const patch: Partial<TranscriptItem> = {};
+    if (!item) {
+      if (!activity && status !== 'failed') return false;
+      this.closeText();
+      const input = rawInput as { arguments?: unknown } | null;
+      const ask = tool ? publicAsk(tool, input?.arguments ?? rawInput) : undefined;
+      this.items = reduceTranscript(this.items, {
+        type: 'agent-act', callId, turnNo: this.turnNo, act: activity?.act ?? 'working',
+        ...(activity?.query ? { query: activity.query } : {}),
+        ...(ask ? { ask: { question: ask.question, options: ask.options } } : {}),
+      });
     }
-    const first = this.calls.get(String(u.toolCallId));
-    const activity = localToolActivity(
-      typeof u.title === 'string' ? u.title : first?.title,
-      typeof u.kind === 'string' ? u.kind : first?.kind,
-      u.rawInput ?? first?.rawInput ?? {},
-      { locations: u.locations, content: u.content },
-    );
-    if (!activity || activity.act !== item.act) return;
-    if (activity.detail && activity.detail !== item.detail) this.patchItem(id, { detail: activity.detail });
+    if (!settled) this.calls.set(callId, { title, kind, rawInput, tool });
+    if (activity?.external && !item?.external) {
+      patch.external = true;
+      patch.detail = patch.query = undefined;
+    } else if (!item?.external && activity?.detail && activity.detail !== item?.detail && (!item || item.act === activity.act)) {
+      patch.detail = activity.detail;
+    }
+    if (item?.ask && !item.ask.status && status === 'completed') {
+      const outcome = askOutcome(toolResultText(update.content, update.rawOutput));
+      if (outcome) patch.ask = { ...item.ask, ...outcome };
+    }
+    const progress = toolProgress(update);
+    if (progress != null && progress !== item?.progress) patch.progress = progress;
+    if (settled) {
+      this.calls.delete(callId);
+      const asset = tool && status === 'completed' ? publicActivityResult(tool, toolResultText(update.content, update.rawOutput)) : null;
+      this.items = reduceTranscript(this.items, { type: 'agent-act-done', callId, ...(asset ? { asset } : {}) });
+      patch.outcome = status;
+    }
+    if (Object.keys(patch).length) this.patchItem(id, patch);
+    return settled && !LOOK_ONLY.has(item?.act ?? activity?.act ?? 'working');
   }
 
   /**
@@ -519,17 +537,18 @@ export class LocalAgentTurn {
   }
 
   /** Ends the turn: finalizes any text and acts still open. */
-  seal(stall?: LocalStall): void {
+  seal(queued: 'unsent' | 'unknown' = 'unsent', stall?: LocalStall): void {
+    this.closeText();
     this.closeThought();
-    this.items = this.items.map((item) => {
-      if (item.ask?.status === 'closed') return { ...item, pending: false, ask: { ...item.ask, status: undefined } };
-      return item.pending ? { ...item, pending: false } : item;
-    });
+    this.calls.clear();
+    this.onDelivery.clear();
+    this.queuedDrafts.clear();
+    this.items = restingItems(this.items, queued);
     /* A cancellation request can race a normal answer. Only a confirmed timeout leaves the row. */
     const finalStall = stall && !this.interrupted
       ? { ...stall, phase: 'stopped' as const, manualStopped: this.state.stall?.manualStopped }
       : null;
-    this.state = { ...this.state, thinking: false, permission: null, question: null, stall: finalStall };
+    this.state = { ...this.state, thinking: false, question: null, stall: finalStall };
     this.emit();
   }
 
@@ -551,6 +570,7 @@ export class LocalAgentTurn {
     if (toolCallId != null) toolCallId = this.recoveryPrefix + toolCallId;
     const existing = toolCallId != null && this.items.some((item) => item.id === `act:${toolCallId}`);
     const callId = existing ? toolCallId! : `ask:${requestId}`;
+    this.closeText();
     this.closeThought();
     this.items = reduceTranscript(this.items, { type: 'agent-act', callId, turnNo: this.turnNo, act: 'chat.ask', ask });
     this.synthetic = existing ? this.synthetic : new Set(this.synthetic).add(callId);
@@ -696,23 +716,27 @@ const turnByKey = new Map<string, LocalAgentTurn>();
 /** One event from the shell into its turn (live, or replayed after a reload). */
 function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind: string }): void {
   if (event.kind === 'update') turn.apply(event.update as Parameters<LocalAgentTurn['apply']>[0]);
+  else if (event.kind === 'input') {
+    const input = event as Extract<LocalAgentEvent, { kind: 'input' }>;
+    turn.input(input.id, input.text, input.state, input.draft);
+  }
+  else if (event.kind === 'input-recalled' && typeof event.id === 'string') turn.recalled(event.id);
   else if (event.kind === 'model-wait') {
     const wait = event.wait as Omit<LocalStall, 'phase'> | null;
     if (!turn.interrupted && (wait || turn.state.stall?.phase === 'waiting')) {
       turn.patch({ stall: wait ? { ...wait, phase: 'waiting' } : null });
     }
   }
-  else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as never);
-  else if (event.kind === 'permission') {
-    const params = event.params as { toolCall?: { title?: string }; options?: Array<{ optionId: string; name: string; kind: string }> };
-    turn.patch({
-      permission: {
-        requestId: event.requestId as string,
-        title: params.toolCall?.title ?? '',
-        options: params.options ?? [],
-      },
-    });
+  else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as LocalAgentQuestion[]);
+  else if (event.kind === 'question-answer') {
+    const q = turn.state.question;
+    if (q && q.requestId === event.requestId) turn.answered(q.callId, answerText(q.questions, event.answers as Record<string, LocalAgentAnswer> | null));
   }
+}
+
+/** A turn that ended because the model could write no more, not because it was done, says so in its last row. */
+function sayCut(turn: LocalAgentTurn, stopReason: string | undefined): void {
+  if (stopReason === 'max_tokens') turn.notice('agent.answerCut');
 }
 
 /** Recovered turns (see recoverLocalAgentTurns) wait on the shell's `done` for their key. */
@@ -763,7 +787,7 @@ function listen(): void {
       endUnprompted(event.key);
       for (const [k, s] of sessions) if (s.key === event.key) sessions.delete(k);
       if (turn && !turn.interrupted && !turn.state.error && (!turn.state.stall || turn.state.stall.phase === 'waiting')) {
-        turn.seal();
+        turn.seal('unknown');
         turn.patch({ error: 'The agent stopped unexpectedly.' });
       }
       const waiter = doneWaiters.get(event.key);
@@ -771,7 +795,7 @@ function listen(): void {
       return;
     }
     if (turn?.interrupted) {
-      if (event.kind === 'permission') void bridge.answerPermission(event.key, event.requestId, null);
+      if (event.kind === 'input' && !event.state) turn.input(event.id, event.text);
       else if (event.kind === 'question') void bridge.answerQuestion?.(event.key, event.requestId, null);
       return;
     }
@@ -780,10 +804,10 @@ function listen(): void {
     const taken = turn ?? (event.kind === 'update' && opensUnprompted(event.update) ? openUnprompted(event.key) : null);
     if (taken && !turn) { dispatch(taken, event as Record<string, unknown> & { kind: string }); return; }
     if (!turn) {
-      /* The turn has ended or belongs to another window: a permission request must not hang, so deny it,
+      /* The turn has ended or belongs to another window: dismiss a question left with no listener,
          unless it is a turn still running from before this page reloaded (the shell still holds it): then
          the question goes back into the conversation for the person to answer */
-      if (event.kind === 'permission' || event.kind === 'question') void denyUnlessHeld(event);
+      if (event.kind === 'question') void denyUnlessHeld(event);
       return;
     }
     /* Match agents.mjs SPOKE for updates. Session metadata alone does not mean the prompt was accepted. */
@@ -792,13 +816,12 @@ function listen(): void {
   });
 }
 
-async function denyUnlessHeld(event: Extract<LocalAgentEvent, { kind: 'permission' | 'question' }>): Promise<void> {
+async function denyUnlessHeld(event: Extract<LocalAgentEvent, { kind: 'question' }>): Promise<void> {
   const bridge = desktopBridge()?.localAgents;
   if (!bridge) return;
   const held = await bridge.running?.().then((list) => list.some((r) => r.key === event.key && !r.done), () => false);
   if (held) return;
-  if (event.kind === 'permission') void bridge.answerPermission(event.key, event.requestId, null);
-  else void bridge.answerQuestion?.(event.key, event.requestId, null);
+  void bridge.answerQuestion?.(event.key, event.requestId, null);
 }
 
 export function localAgentTurn(turnId: string): LocalAgentTurn | null {
@@ -812,7 +835,7 @@ export function createLocalAgentTurn(turnId: string, agent: LocalAgentId, turnNo
   return turn;
 }
 
-const IDLE: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null, stall: null };
+const IDLE: LocalRunState = { thinking: false, revision: 0, question: null, error: null, balance: null, stall: null };
 const NOOP_SUB = () => () => {};
 
 /**
@@ -883,7 +906,7 @@ export async function runLocalAgentTurn({
   /** Pages omitted because the saved session already knew them. */
   restoreSkills?: () => Promise<string>;
   onDispatch?: () => void;
-}): Promise<{ stopReason: string; lastTurnId: string }> {
+}): Promise<{ stopReason: string; unsent?: boolean }> {
   const bridge = desktopBridge()?.localAgents;
   if (!bridge) throw new Error('This needs the OpenFilm Mac app.');
   listen();
@@ -922,11 +945,9 @@ export async function runLocalAgentTurn({
   const live = session;
   live.onOptions = onOptions;
   const key = session.key;
-  /* A message sent while it ran may have joined this turn. */
-  const last = () => turnByKey.get(key) ?? turn;
   let stall: LocalStall | undefined;
   try {
-    if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
+    if (isStopped?.()) return { stopReason: 'cancelled' };
     if (pendingHandoff && !retryHandoff) throw new Error(translate('composer.recoveryUnavailable'));
     const setOption = async ([configId, value]: [string, unknown]) => {
       const option = live.info.configOptions?.find((o) => o.id === configId);
@@ -952,12 +973,12 @@ export async function runLocalAgentTurn({
     for (const entry of picked.filter(isModel)) await setOption(entry);
     for (const entry of picked.filter((entry) => !isModel(entry))) await setOption(entry);
     onOptions?.(live.info.configOptions);
-    if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
+    if (isStopped?.()) return { stopReason: 'cancelled' };
 
     // Setting the model can block. Check after all options, before adopting or prompting the new session.
     if (pendingHandoff && meta) {
       const replay = await retryHandoff?.();
-      if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
+      if (isStopped?.()) return { stopReason: 'cancelled' };
       if (!replay || sessions.get(sessionKey) !== live) throw new Error(translate('composer.recoveryUnavailable'));
       text = replay;
       meta = { ...meta, handoff: true };
@@ -968,31 +989,32 @@ export async function runLocalAgentTurn({
        src/agent-context.mjs): the message goes as the person wrote it */
     if (live.replaces && restoreSkills) {
       text += await restoreSkills();
-      if (isStopped?.() || sessions.get(sessionKey) !== live) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
+      if (isStopped?.() || sessions.get(sessionKey) !== live) return { stopReason: 'cancelled' };
     }
     if (live.unused) onSessionInfo?.(live.info);
     live.unused = live.replaces = false;
     onDispatch?.();
-    const r = await bridge.prompt(key, withLocalReferences(text, localSources), meta, images?.length ? images : undefined);
+    const reply = bridge.prompt(key, withLocalReferences(text, localSources), meta, images?.length ? images : undefined);
+    turn.enableInput(live.info);
+    const r = await reply;
     /* The answer to the prompt can overtake its last updates (the closing words of its reply): stop
        listening only once they have stopped coming, or the saved reply ends mid-sentence. */
-    if (!last().interrupted) await drain(last());
+    if (!turn.interrupted) await drain(turn);
     if (r.sessionClosed && sessions.get(sessionKey)?.key === key) sessions.delete(sessionKey);
     if (!r.ok) {
       stall = r.stall;
-      throw Object.assign(new Error(r.error), { lastTurnId: last().turnId, code: r.code, stall, balance: r.balance, modelConnection: r.modelConnection });
+      throw Object.assign(new Error(r.error), { code: r.code, stall, balance: r.balance, modelConnection: r.modelConnection });
     }
-    started(turn);
-    turn.model = last().model = r.model ?? null;
-    return { stopReason: r.stopReason, lastTurnId: last().turnId };
+    if (!r.unsent) started(turn);
+    turn.model = r.model ?? null;
+    sayCut(turn, r.stopReason);
+    return { stopReason: r.stopReason, unsent: r.unsent };
   } finally {
     startedHooks.delete(turn);
-    const ended = last();
-    if (turn !== ended) turn.seal();
-    ended.seal(stall);
+    turn.seal(undefined, stall);
     turnByKey.delete(key);
     turnEndedAt.set(key, Date.now());
-    if (current === turn || current === ended) current = null;
+    if (current === turn) current = null;
     if (pendingHandoff) {
       if (sessions.get(sessionKey) === live) sessions.delete(sessionKey);
       await bridge.close(key).catch(() => {});
@@ -1000,34 +1022,42 @@ export async function runLocalAgentTurn({
   }
 }
 
-/** Whether a message sent while this turn runs can join it (the agent takes steering), rather than wait for its end. */
-export function canSteer(turnId: string): boolean {
-  if (!desktopBridge()?.localAgents?.steer) return false;
-  for (const [key, t] of turnByKey) {
-    if (t.turnId !== turnId) continue;
-    for (const s of sessions.values()) if (s.key === key) return s.info.steering === true;
+/**
+ * A supplement is part of the same run. Its input event survives reloads, and cancellation,
+ * file ownership and the eventual result all stay attached to the original turn.
+ */
+export async function steerLocalAgentTurn(input: LiveInput): Promise<string> {
+  const bridge = desktopBridge()?.localAgents;
+  const turn = turns.get(input.turnId);
+  if (!bridge?.steer || !turn || turn.interrupted) return 'failed';
+  const key = [...turnByKey].find(([, active]) => active === turn)?.[0];
+  if (!key) return 'promptRequired';
+  try {
+    return (await bridge.steer(key, input)).outcome;
+  } catch {
+    // A dropped response can follow a successful enqueue. Never send it a second time.
+    return 'unknown';
   }
-  return false;
 }
 
-/**
- * A message sent while `fromTurnId` runs, into that turn, as in the agent's own chat: once it has joined, what the
- * agent says and does from then on goes to `next` (the message's own turn in the conversation), and `from` is done.
- * False when it did not join (the turn ended meanwhile, the agent refused): the caller sends it as a turn of its own.
- */
-export async function steerLocalAgentTurn(fromTurnId: string, next: LocalAgentTurn, text: string, images?: PromptImage[]): Promise<boolean> {
+export function latestQueuedInput(turn: LocalAgentTurn): { messageId: string; draft?: unknown } | undefined {
+  const last = [...turn.queuedDrafts].at(-1);
+  return last && { messageId: last[0], draft: last[1] };
+}
+
+/** Restore only after the live agent removed this exact message, never after a timeout or delivery. */
+export async function recallLocalAgentInput(turn: LocalAgentTurn, messageId: string): Promise<boolean> {
   const bridge = desktopBridge()?.localAgents;
-  const key = [...turnByKey].find(([, t]) => t.turnId === fromTurnId)?.[0];
-  if (!bridge?.steer || !key) return false;
-  turns.set(next.turnId, next);
-  const r = await bridge.steer(key, text, images?.length ? images : undefined, next.turnId).catch(() => null);
-  const from = turnByKey.get(key);
-  if (!r?.ok || !from || from.turnId !== fromTurnId) return false;
-  await drain(from, 150, 1000);
-  from.seal();
-  turnByKey.set(key, next);
-  current = next;
-  return true;
+  if (!bridge?.recall || turn.interrupted || !turn.queuedDrafts.has(messageId)) return false;
+  const key = [...turnByKey].find(([, active]) => active === turn)?.[0];
+  if (!key) return false;
+  try {
+    if (!(await bridge.recall(key, turn.turnId, messageId)).ok) return false;
+    turn.recalled(messageId);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface RecoveredLocalTurn {
@@ -1075,10 +1105,12 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
     }
     let finished: RecoveredLocalTurn['finished'];
     if (r.done) {
-      turn.seal(r.done.ok ? undefined : r.done.stall);
+      if (r.done.ok) sayCut(turn, r.done.stopReason);
+      turn.seal(undefined, r.done.ok ? undefined : r.done.stall);
       finished = Promise.resolve(r.done);
     } else {
       turnByKey.set(r.key, turn);
+      turn.enableInput(r.info);
       current = turn;
       finished = new Promise<Awaited<RecoveredLocalTurn['finished']>>((resolve) => {
         doneWaiters.set(r.key, resolve);
@@ -1089,7 +1121,8 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
         }, () => {});
       }).then(async (result) => {
         if (!turn.interrupted) await drain(turn);
-        turn.seal(result.ok ? undefined : result.stall);
+        if (result.ok) sayCut(turn, result.stopReason);
+        turn.seal(undefined, result.ok ? undefined : result.stall);
         turnByKey.delete(r.key);
         if (current === turn) current = null;
         return result as Awaited<RecoveredLocalTurn['finished']>;
@@ -1151,17 +1184,6 @@ export async function disconnectStalledSession(turnId: string): Promise<void> {
   if (bridge) await bridge.close(key).catch(() => {});
 }
 
-export async function answerLocalAgentPermission(turnId: string, optionId: string | null): Promise<void> {
-  const bridge = desktopBridge()?.localAgents;
-  const turn = turns.get(turnId);
-  const pending = turn?.state.permission;
-  if (!bridge || !turn || !pending) return;
-  for (const [key, t] of turnByKey) {
-    if (t === turn) await bridge.answerPermission(key, pending.requestId, optionId);
-  }
-  turn.patch({ permission: null });
-}
-
 /**
  * Answers its question. `answers` is keyed by question id; null = skip (it goes on with its own judgment).
  * The row records the answer: for one question the answer itself, for several a "question answer" line each.
@@ -1174,15 +1196,19 @@ export async function answerLocalAgentQuestion(turnId: string, answers: Record<s
   for (const [key, t] of turnByKey) {
     if (t === turn) await bridge.answerQuestion?.(key, pending.requestId, answers);
   }
-  const said = pending.questions
-    .map((q) => {
+  if (turn.state.question?.requestId === pending.requestId) turn.answered(pending.callId, answerText(pending.questions, answers));
+}
+
+function answerText(questions: LocalAgentQuestion[], answers: Record<string, LocalAgentAnswer> | null): string | null {
+  return questions
+    .map(q => {
       const a = answers?.[q.id];
-      const text = a ? ('label' in a ? a.label : a.text.trim()) : '';
-      return text ? (pending.questions.length > 1 ? `${q.question} ${text}` : text) : '';
+      if (!a || typeof a !== 'object') return '';
+      const text = 'label' in a ? a.label : a.text?.trim();
+      return text ? (questions.length > 1 ? `${q.question} ${text}` : text) : '';
     })
     .filter(Boolean)
-    .join('\n');
-  turn.answered(pending.callId, said || null);
+    .join('\n') || null;
 }
 
 /**
@@ -1209,9 +1235,17 @@ export function undoLocalAgentTurn(projectId: string, turnId: string): void {
 }
 const undoneTurn = (turn: Turn) => (turn as Turn & { undone?: unknown }).undone === true;
 
-/** A running turn's rows as they are kept while it runs: as read back after the app closed on it, nothing still going. */
-export function restingItems(items: TranscriptItem[]): TranscriptItem[] {
-  return items.some((item) => item.pending) ? items.map((item) => (item.pending ? { ...item, pending: false } : item)) : items;
+/**
+ * A normal stop clears both Pi queues. A crash only gives us the last saved frame, so delivery
+ * of a queued message is uncertain. Never present a stopped operation as running or completed.
+ */
+export function restingItems(items: TranscriptItem[], queued: 'unknown' | 'unsent' = 'unknown'): TranscriptItem[] {
+  return items.map(item => {
+    if (item.inputState === 'steer' || item.inputState === 'followUp') return { ...item, inputState: queued };
+    if (item.ask?.status === 'closed') return { ...item, pending: false, ask: { ...item.ask, status: undefined } };
+    if (item.kind === 'act' && item.pending) return { ...item, pending: false, outcome: 'interrupted', progress: undefined };
+    return item.pending ? { ...item, pending: false } : item;
+  });
 }
 
 /** what a turn the app closed on (or crashed in) says, kept while it ran and read back with it not running */
@@ -1230,7 +1264,10 @@ export function loadLocalAgentTurns(projectId: string, sessionId: string | null)
     .filter(({ turn }) => (!sessionId || turn.sessionId === sessionId) && !undoneTurn(turn))
     .map(({ turn, items }) => {
       if (typeof turn.prompt !== 'string') turn = { ...turn, prompt: '' };
-      if (ACTIVE_STATUSES.has(turn.status) && !runningTurns.has(turn.id)) turn = { ...turn, status: 'error', error: INTERRUPTED };
+      if (ACTIVE_STATUSES.has(turn.status) && !runningTurns.has(turn.id)) {
+        turn = { ...turn, status: 'error', error: INTERRUPTED };
+        items = restingItems(readableTranscript(items));
+      }
       return { turn, items: readableTranscript(items) };
     })
     .filter(({ turn, items }) => !isEmptyBackgroundTurn(turn, items));
@@ -1261,10 +1298,11 @@ export async function recoverLoggedTurns(projectId: string): Promise<number> {
         latest = resumed;
         turn = new LocalAgentTurn(turnId, resumed.agent, resumed.turnNo, turn.items);
         if (resumed.resumedWith) turn.notice('composer.resumedWith', resumed.resumedWith);
-      } else if (event.kind === 'update' || event.kind === 'question' || event.kind === 'permission') dispatch(turn, event);
+      } else dispatch(turn, event);
     }
-    turn.seal();
     const done = [...events].reverse().find((e) => e.kind === 'done') as ({ ok: true; stopReason?: string } | LocalAgentFailure) | undefined;
+    if (done?.ok) sayCut(turn, done.stopReason);
+    turn.seal(done ? 'unsent' : 'unknown');
     const patch = !done ? { status: 'error' as const, error: INTERRUPTED }
       : done.ok === false ? { status: 'error' as const, error: String(done.error ?? INTERRUPTED), modelConnection: done.modelConnection }
         : done.stopReason === 'cancelled' ? { status: 'cancelled' as const } : { status: 'ready' as const };
@@ -1336,12 +1374,12 @@ export function useRunningLocalTurns(): RunningLocalTurn[] {
 }
 
 /**
- * The conversations of these running turns that wait on the person: a permission or a question asked of them. Told
+ * The conversations of these running turns that wait on the person: a question asked of them. Told
  * again only when that changes (each turn's store also changes with every word streamed).
  */
 export function useWaitingLocalTurns(list: readonly RunningLocalTurn[]): ReadonlySet<string> {
   const read = React.useCallback(() => list
-    .filter((r) => { const state = localAgentTurn(r.id)?.state; return Boolean(state?.permission || state?.question); })
+    .filter((r) => { const state = localAgentTurn(r.id)?.state; return Boolean(state?.question); })
     .map((r) => r.sessionId).sort().join('\n'), [list]);
   const [key, setKey] = React.useState(read);
   React.useEffect(() => {

@@ -17,7 +17,7 @@ export const TRANSPORT = Object.freeze({ NSAllowsArbitraryLoads: false, NSAllows
 
 /** `mac.extendInfo`: what macOS shows when the app asks (the entitlements let it ask: build/entitlements.mac.plist). */
 export const USAGE = Object.freeze({
-  NSMicrophoneUsageDescription: 'OpenFilm records sound from the microphone when you press Record, and uses it for sites you allow in its browser.',
+  NSMicrophoneUsageDescription: 'OpenFilm records sound from the microphone when you press Record or speak a message, and uses it for sites you allow in its browser.',
   NSCameraUsageDescription: 'OpenFilm uses the camera only for sites you allow in its browser.',
   NSAudioCaptureUsageDescription: 'OpenFilm doesn’t record your computer’s sound. If macOS asks, you can say no.',
   NSBluetoothAlwaysUsageDescription: 'OpenFilm doesn’t use Bluetooth. If macOS asks, you can say no.',

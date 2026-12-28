@@ -25,7 +25,7 @@ import { inOwnPacks, OWN_PACKS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf } from '@/lib/library-meta';
 import { libraryFileItems } from '@/components/library/LibraryInspector';
-import { Folders, Star, Upload } from 'lucide-react';
+import { Folders, Star } from 'lucide-react';
 import { askShare } from '@/lib/community-share';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { fileRef, stillUrl } from '@/lib/file-refs';
@@ -46,6 +46,7 @@ import { AssetViewer, type Viewed } from '@/components/viewer/AssetViewer';
 import { useOtherProjects } from '@/lib/other-projects';
 import { WorkspaceLibraryPane } from '@/components/WorkspaceLibraryPane';
 import { FilmLibraryPlace } from './film-library';
+import { ShareIcon } from '@/components/ShareIcon';
 import type { useProjectFrame } from './ProjectFrame';
 import { useWiring, useWiringsOf, wiringStore, type Wiring } from './frame';
 import { fileTakers } from '@/studio/hub';
@@ -116,7 +117,7 @@ export function useLibraryShown(projectId: string, of: {
   const others = asked.startsWith('other:');
   const mediaScope = asked === 'project' || others || asked.startsWith('library:') || !placesRead || folders.some((p) => p.path === asked) ? asked : 'library:all';
   /* the Library's own places are scopes too (`library:all`, `library:recent`, `library:collection:<id>`,
-     `library:smart:<id>`: the drawer's 资源库, as the Library's page has them) */
+     `library:smart:<id>`: the drawer's 资产, as the Library's page has them) */
   const libraryPlace = mediaScope.startsWith('library:') ? mediaScope.slice('library:'.length) : null;
   const shelf = useLibraryShelf(mediaScope !== 'project' && !others);
   const smart = libraryPlace?.startsWith('smart:') ? shelf?.collections.find((c) => c.id === libraryPlace.slice('smart:'.length)) ?? null : null;
@@ -225,8 +226,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const { show: showToast } = toast;
   /* a project that brings skills not allowed in it yet says so as it opens, once, with the way to look at them
      (src/skills.mjs projectSkillAllowed): nothing of them reaches an agent until then. They are looked at among the
-     person's skills, each waiting one with its own 查看并允许 (lib/plugins-window openYourSkills: the Library's 插件和技能
-     › 技能). Not the Community's 已收藏 (`mine`), its bookmarks alone, where this went until 2026-12-14 */
+     person's skills, each waiting one with its own button to look at it and allow it (lib/plugins-window openYourSkills) */
   React.useEffect(() => {
     if (!projectId) return;
     let live = true;
@@ -245,7 +245,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     const media = files.filter((f) => f.kind === 'video' || f.kind === 'image' || f.kind === 'audio');
     return files.length ? [{ id: 'star', label: t(all ? 'assetDrawer.unstar' : 'assetDrawer.star'), icon: <Star size={14} />,
       onSelect: () => { for (const f of files) void starSaved(f.path, !all); } },
-    ...(media.length && media.length === files.length ? [{ id: 'share', label: t('assetDrawer.shareToCommunity'), icon: <Upload size={14} />, onSelect: () => askShare(media.map((f) => f.path)) }] : []),
+    ...(media.length && media.length === files.length ? [{ id: 'share', label: t('assetDrawer.shareToCommunity'), icon: <ShareIcon size={14} />, onSelect: () => askShare(media.map((f) => f.path)) }] : []),
     { id: 'star-sep', separator: true } as const] : [];
   };
   /* a file of the library here is the Library's too: its stars on its tile, its stars and a collection on its

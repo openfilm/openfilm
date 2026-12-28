@@ -4,7 +4,7 @@ In the OpenFilm desktop app, open a project, select **+**, and open **Avatar**. 
 
 ## What is included
 
-The gallery opens with Shu Yan, Aheng and Xiaolu. Select **All** to see all seven. Switching presenters updates the example and recommended voice while keeping any script you typed or voice you selected manually.
+The gallery opens with Shu Yan, Aheng and Xiaolu. Select **All** to see all seven or filter by portrait or landscape. The filter only changes the gallery. Switching presenters updates the example and recommended voice while keeping any script you typed or voice you selected manually.
 
 | Presenter | Format | Example |
 | --- | --- | --- |
@@ -27,8 +27,17 @@ The seven JPEGs in [portraits](portraits) are original AI-generated images of fi
 - On Windows with an NVIDIA GPU, the optional [local Kokoro and Ditto service](../../scripts/avatar-local/README.md) supports Mandarin scripts and 1–60 seconds of speech. Shu Yan, Aheng and Xiaolu each select a different stock voice. Choose **Generate speech** to hear the script before rendering.
 - The [voice mappings](src/lib/presenters.ts) reference the providers' voice IDs. Audio samples are requested on playback through Studio's library. The voice files and generated videos are not distributed with the plugin.
 - **Generate speech** is optional. It synthesizes the actual script and may incur a charge. The same recording is reused when rendering, including after a video failure. Editing the text, changing the voice or changing the speech service requires new speech.
+- The editor warns when the estimated script length falls outside the video model's limits. An estimate is advisory. The actual recording determines whether the video can be made.
 - To skip speech synthesis, switch to **Recording** and choose a project audio file or import one. The recording sets the video duration. The editor checks the selected model's duration limits.
 - Previews leave the timeline untouched. **Send to Cut** uses the saved project video. A new take leaves any previously inserted clip intact.
+
+## Finished videos and titles
+
+Choose **Video** to select an existing project video or import a finished take by dropping it on the preview or clicking **Import video**. The original audio stays with the video. This workflow needs no generation service.
+
+With any input, enter an optional **Opening title** and choose Classic, Bold or Label. Editing a title after the first three seconds returns the preview to the start. Drafts for existing videos are kept separately for this editor session. Leave the title empty to send just the video.
+
+**Send to Cut** adds the video and a separate, editable text clip together. The title lasts three seconds or the length of the video, whichever is shorter. Both are saved in the project and one undo removes the pair. Cut uses the project canvas, so check positioning there if the video has a different aspect ratio.
 
 ## Verification
 

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { after, before, test } from 'node:test';
+import { patience } from '../../src/model-download.mjs';
+
+patience.waitsMs = [];
 
 /* the models as the library publishes them, listed with their sums in the package's local-models.json: two
    transcription models, a big one of two files and a small one */
@@ -38,7 +42,7 @@ before(async () => {
   const { json } = await import('./http.mjs');
   api = createServer((req, res) => {
     const parts = (req.url ?? '').split('/').filter(Boolean).slice(2);
-    localModelsRoute(req, res, parts).catch((/** @type {any} */ e) => json(res, e.status ?? 500, { error: e.message }));
+    localModelsRoute(req, res, parts).catch((/** @type {any} */ e) => json(res, e.status ?? 500, { error: e.message, ...e.extra }));
   });
   await new Promise((done) => api.listen(0, '127.0.0.1', () => done(undefined)));
   base = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (api.address()).port}/api/local-models`;
@@ -47,12 +51,195 @@ after(() => { library.close(); api.close(); });
 
 const call = async (/** @type {string} */ path, method = 'GET', body = undefined) => {
   const res = await fetch(`${base}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  return { status: res.status, models: /** @type {{ models?: any[] }} */ (await res.json()).models };
+  return { status: res.status, .../** @type {{ models?: any[], device?: any, code?: string }} */ (await res.json()) };
 };
+
+test('voice input offers the speech models installed and on, SenseVoiceSmall first, which never makes subtitles', async (t) => {
+  const { changeSettings, readSettings } = await import('./keys.mjs');
+  const { chooseProvider } = await import('./providers/index.mjs');
+  const { voiceModels } = await import('./providers/local.mjs');
+  const { hearsHere } = await import('./local-voice.mjs');
+  const manifest = join(pkg, 'local-models.json');
+  const original = readFileSync(manifest, 'utf8');
+  const entries = JSON.parse(original);
+  for (const id of ['sensevoice-small', 'birefnet-lite']) {
+    const path = `models/${id}/model.onnx`;
+    entries.models.push({ id, files: listed({ [path]: 'test' }) });
+    mkdirSync(join(pkg, path, '..'), { recursive: true });
+    writeFileSync(join(pkg, path), 'test');
+  }
+  writeFileSync(manifest, JSON.stringify(entries));
+  t.after(async () => {
+    writeFileSync(manifest, original);
+    rmSync(join(pkg, 'models'), { recursive: true, force: true });
+    rmSync(join(process.env.OPENFILM_LIBRARY_CACHE, 'models'), { recursive: true, force: true });
+    await changeSettings((s) => { s.off = []; s.model = {}; s.use = {}; });
+    await call('');
+  });
+  const offered = async () => voiceModels(await readSettings()).map((m) => m.id);
+  assert.deepEqual(await offered(), ['sensevoice-small'], 'a model that hears nothing is not among them');
+  assert.equal(await chooseProvider('asr'), null, 'it times no word, so it is never chosen for subtitles');
+  assert.equal(hearsHere('sensevoice-small', await readSettings()), true);
+  assert.equal(hearsHere('birefnet-lite', await readSettings()), false);
+  await changeSettings((s) => { s.off = ['local']; });
+  assert.deepEqual(await offered(), [], 'none while Local services is off');
+  assert.ok((await call('')).models.filter((m) => !m.vision).every((m) => !m.on));
+  await call('/sensevoice-small', 'PUT', { on: true });
+  assert.deepEqual(await offered(), ['sensevoice-small'], 'turned on, the whole is on again');
+  for (const [path, body] of Object.entries({ ...files, ...whisper })) {
+    mkdirSync(join(pkg, path, '..'), { recursive: true });
+    writeFileSync(join(pkg, path), body);
+  }
+  assert.deepEqual(await offered(), ['sensevoice-small', 'whisper-small', 'whisper-large-v3-turbo']);
+  await call('/sensevoice-small', 'PUT', { on: false });
+  assert.deepEqual(await offered(), ['whisper-small', 'whisper-large-v3-turbo']);
+  assert.equal((await call('/sensevoice-small/dictate', 'POST')).status, 404);
+});
+
+test('SenseVoice can use its pinned conversion before mirroring, without overriding a custom library', async (t) => {
+  const { fetchLibrary } = await import('./library.mjs');
+  const custom = process.env.OPENFILM_LIBRARY_URL;
+  const rel = 'models/sensevoice-small/tokens.txt';
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(url);
+    return url.startsWith('https://huggingface.co/') ? new Response('tokens') : new Response(null, { status: 404 });
+  });
+  try {
+    assert.equal(await fetchLibrary(rel), null);
+    assert.deepEqual(calls, [custom + '/' + rel]);
+    delete process.env.OPENFILM_LIBRARY_URL;
+    const path = await fetchLibrary(rel);
+    assert.equal(readFileSync(path, 'utf8'), 'tokens');
+    assert.match(calls.at(-1), /^https:\/\/huggingface\.co\/csukuangfj\/sherpa-onnx-sense-voice-[\w-]+\/resolve\/[a-f0-9]{40}\/tokens\.txt$/);
+    assert.equal(await fetchLibrary('models/sensevoice-small/other.txt'), null);
+    assert.equal(calls.length, 4);
+  } finally {
+    process.env.OPENFILM_LIBRARY_URL = custom;
+    rmSync(join(process.env.OPENFILM_LIBRARY_CACHE, 'models'), { recursive: true, force: true });
+  }
+});
+
+test('the catalog uses each cache volume, including a cache that has not been created yet', async (t) => {
+  const home = process.env.OPENFILM_HOME;
+  const cache = process.env.OPENFILM_LIBRARY_CACHE;
+  t.mock.method(fs, 'statfs', async (path) => ({ bavail: path === home ? 1 : 2, bsize: 4096 }));
+  const { models, device } = await call('');
+  assert.equal(device.platform, process.platform);
+  assert.equal(device.arch, process.arch);
+  assert.equal(typeof device.cpu, 'string');
+  assert.equal(device.totalMemoryBytes, os.totalmem());
+  assert.equal(device.freeDiskBytes, 8192);
+  assert.equal(device.visionFreeDiskBytes, 4096);
+  assert.equal(existsSync(join(cache, 'models')), false);
+  assert.equal(existsSync(join(home, 'cache', 'vision')), false);
+  const vision = models.filter((m) => m.vision);
+  assert.equal(vision.length, 8);
+  assert(vision.every((m) => m.requiredDiskBytes === m.bytes && m.compatibility === 'disk'));
+  const id = vision[0].id;
+  const denied = await call(`/${id}/install`, 'POST');
+  assert.deepEqual([denied.status, denied.code], [409, 'disk']);
+  assert.equal((await call(`/${id}`, 'PUT', { on: true })).status, 409);
+  assert.equal((await call(`/${id}`, 'DELETE')).status, 200);
+});
+
+test('install rechecks disk and physical memory before spawning a worker and returns a fresh catalog', async (t) => {
+  let free = 21, ram = 16e9;
+  t.mock.method(fs, 'statfs', async () => ({ bavail: free, bsize: 1 }));
+  t.mock.method(os, 'totalmem', () => ram);
+  const turbo = (result) => result.models.find((m) => m.id === 'whisper-large-v3-turbo');
+  assert.equal(turbo(await call('')).compatibility, 'ok');
+  free = 20;
+  const denied = await call('/whisper-large-v3-turbo/install', 'POST');
+  assert.deepEqual([denied.status, denied.code, denied.device.freeDiskBytes, turbo(denied).requiredDiskBytes],
+    [409, 'disk', 20, 21]);
+  free = 1e9;
+  ram = 8 * 2 ** 30;
+  assert.equal(turbo(await call('')).compatibility, 'tight', 'model fits but leaves little room for the editor');
+  ram = 5e9;
+  const tooBig = await call('/whisper-large-v3-turbo/install', 'POST');
+  assert.deepEqual([tooBig.status, tooBig.code, turbo(tooBig).compatibility], [409, 'memory', 'memory']);
+  assert.equal(tooBig.models.find((m) => m.id === 'whisper-small').compatibility, 'ok');
+  assert(tooBig.models.filter((m) => m.vision).every((m) => m.compatibility === 'ok'));
+  assert(!existsSync(join(process.env.OPENFILM_LIBRARY_CACHE, 'models', 'whisper-large-v3-turbo.json')));
+});
+
+test('a cached file counts, a stale partial does not, and a live partial reserves only its remaining bytes', async (t) => {
+  const cache = join(process.env.OPENFILM_LIBRARY_CACHE, 'models');
+  const dir = join(cache, 'whisper-large-v3-turbo');
+  const turbo = (result) => result.models.find((m) => m.id === 'whisper-large-v3-turbo');
+  t.mock.method(fs, 'statfs', async () => ({ bavail: 7, bsize: 1 }));
+  mkdirSync(dir, { recursive: true });
+  try {
+    writeFileSync(join(dir, 'config.json'), 'vocab bytes');
+    writeFileSync(join(dir, 'encoder.onnx.part-0'), 'stale');
+    const waiting = turbo(await call(''));
+    assert.deepEqual([waiting.requiredDiskBytes, waiting.compatibility], [10, 'disk']);
+    writeFileSync(join(cache, 'whisper-large-v3-turbo.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+    writeFileSync(join(dir, `encoder.onnx.part-${process.pid}`), 'onnx');
+    const running = turbo(await call(''));
+    assert.deepEqual([running.installing.bytes, running.requiredDiskBytes, running.compatibility], [15, 6, 'ok']);
+    const busy = await call('/whisper-small/install', 'POST');
+    assert.deepEqual([busy.status, busy.code], [409, 'disk']);
+  } finally { rmSync(cache, { recursive: true, force: true }); }
+});
+
+test('unavailable volume information is distinct from a full disk', async (t) => {
+  t.mock.method(fs, 'statfs', async () => { throw new Error('unknown'); });
+  t.mock.method(os, 'totalmem', () => 8e9);
+  const { device, models } = await call('');
+  assert.equal(device.freeDiskBytes, null);
+  assert.equal(device.visionFreeDiskBytes, null);
+  assert(models.every((m) => m.compatibility === 'unknown'));
+});
+
+test('a pending effect reserves its volume and cannot be interrupted from the store', async (t) => {
+  const effect = (result) => result.models.find((m) => m.id === 'selfie-segmenter');
+  const free = effect(await call('')).bytes;
+  t.mock.method(fs, 'statfs', async () => ({ bavail: free, bsize: 1 }));
+  const request = globalThis.fetch;
+  const { promise, resolve } = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', (url, options) => url.startsWith(base) ? request(url, options) : promise);
+  try {
+    const result = await call('/selfie-segmenter/install', 'POST');
+    assert.equal(result.status, 200);
+    assert.equal(effect(result).installing.bytes, 0);
+    assert.equal(result.models.find((m) => m.id === 'whisper-small').compatibility, 'disk');
+    assert.equal((await call('/selfie-segmenter', 'DELETE')).status, 409);
+  } finally { resolve(new Response('offline', { status: 503 })); }
+  for (let i = 0; i < 100 && effect(await call('')).installing; i++) await new Promise((done) => setTimeout(done, 10));
+  assert.equal(effect(await call('')).failed, true);
+  assert.equal((await call('/selfie-segmenter', 'DELETE')).status, 200);
+});
+
+test('removing a provider leaves shared files and temporary parts needed by another running download', async () => {
+  const manifest = join(pkg, 'local-models.json');
+  const original = readFileSync(manifest, 'utf8');
+  const entries = JSON.parse(original);
+  entries.models[0].files.push(...entries.models[1].files);
+  const cache = join(process.env.OPENFILM_LIBRARY_CACHE, 'models');
+  const dir = join(cache, 'whisper-large-v3-turbo');
+  const part = join(dir, `encoder.onnx.part-${process.pid}`);
+  try {
+    writeFileSync(manifest, JSON.stringify(entries));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(cache, 'whisper-large-v3-turbo.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+    writeFileSync(join(dir, 'config.json'), 'vocab bytes');
+    writeFileSync(part, 'onnx');
+    const result = await call('/whisper-small', 'DELETE');
+    assert.equal(result.status, 200);
+    assert.equal(result.models.find((m) => m.id === 'whisper-small').requiredDiskBytes, 12);
+    assert(existsSync(join(dir, 'config.json')));
+    assert(existsSync(part));
+  } finally {
+    writeFileSync(manifest, original);
+    rmSync(cache, { recursive: true, force: true });
+  }
+});
 
 test('a local model is installed, turned off and on, and uninstalled', async () => {
   let { models } = await call('');
-  assert.deepEqual(models?.map((m) => [m.id, m.kind, m.by, m.installed, m.on, m.builtIn]), [
+  assert.deepEqual(models?.filter((m) => !m.vision).map((m) => [m.id, m.kind, m.by, m.installed, m.on, m.builtIn]), [
     ['whisper-small', 'asr', 'OpenAI', false, false, false], ['whisper-large-v3-turbo', 'asr', 'OpenAI', false, false, false]]);
   const turbo = () => models?.find((m) => m.id === 'whisper-large-v3-turbo');
   assert.equal(turbo().bytes, 21, 'its files\' size');
@@ -64,6 +251,7 @@ test('a local model is installed, turned off and on, and uninstalled', async () 
     ({ models } = await call(''));
   }
   assert.equal(turbo().installed, true, 'fetched and checked, in a process of its own');
+  assert.equal(turbo().requiredDiskBytes, 0);
   assert.equal(turbo().on, true);
 
   ({ models } = await call('/whisper-large-v3-turbo', 'PUT', { on: false }));
@@ -163,7 +351,7 @@ test('a corrupt file is rejected with a reason, and Install retries successfully
     assert.equal(small.failed, true);
     assert.equal(small.installed, false);
     assert.equal(small.installing, undefined);
-    assert.match(small.error, /models\/whisper-small\/config.json: SHA-256 checksum mismatch/);
+    assert.match(small.error, /^models\/whisper-small\/config\.json: 127\.0\.0\.1:\d+: a file of another size$/);
     assert.equal(existsSync(join(process.env.OPENFILM_LIBRARY_CACHE, 'models/whisper-small/config.json')), false);
   } finally { writeFileSync(file, original); }
   ({ models } = await call('/whisper-small/install', 'POST'));

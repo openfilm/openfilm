@@ -5,7 +5,7 @@
  * boards as one likes, and it is followed by its identity in the library (asset-library.mjs) as it is renamed or moved.
  * One in the bin, on a disk that is away or gone for good keeps its place on the board, empty.
  *
- * Each is a folder of the shared Studio home, `library-boards/<id>/board.json`, so that one deleted has a way back as
+ * Each is a folder in the person's Assets (src/locations.mjs assetFolder), `<id>/board.json`, so that one deleted has a way back as
  * other things of the person's have (kept-things.mjs). It is saved whole, some moments after each change; `rev` counts
  * those, and a page that knows an older one is told so instead of writing over the newer.
  *
@@ -20,7 +20,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { sharedHome } from '../../src/locations.mjs';
+import { assetFolder } from '../../src/locations.mjs';
 import { identitiesOf, placesOf } from './asset-library.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { HttpError, json, readJson } from './http.mjs';
@@ -54,7 +54,7 @@ const COVERS = 3;
 const ID = /^[a-z0-9-]{1,80}$/;
 const THING_ID = /^[a-z0-9]{1,24}$/;
 
-export const boardsDir = () => join(sharedHome(), 'library-boards');
+export const boardsDir = () => assetFolder('boards');
 const { inTurn, drop, back } = keptThings({ dir: boardsDir, id: ID, file: /^$/, what: 'board', named: async (dir) => ((await readKept(dir)) ? [] : null) });
 const clean = (/** @type {unknown} */ v) => cleanText(v, NAME_MAX).replace(/\n/g, ' ');
 

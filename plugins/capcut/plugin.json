@@ -1,0 +1,108 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "capcut",
+  "description": "Search CapCut's catalog for effects and fonts, and inspect edits in CapCut cloud drafts.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/capcut",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 199,
+      "icon": "plug",
+      "title": {
+        "en": "CapCut",
+        "zh-CN": "CapCut",
+        "ja": "CapCut",
+        "ko": "CapCut",
+        "es": "CapCut"
+      },
+      "summary": {
+        "en": "Search CapCut for effects and fonts, and inspect edits in cloud drafts.",
+        "zh-CN": "在 CapCut 中查找特效和字体，查看云端草稿的剪辑内容。",
+        "ja": "CapCut でエフェクトやフォントを検索し、クラウド下書きの編集内容を確認します。",
+        "ko": "CapCut에서 효과와 글꼴을 찾고 클라우드 초안의 편집 내용을 확인합니다.",
+        "es": "Busca efectos y fuentes en CapCut y revisa los cambios en borradores en la nube."
+      },
+      "details": {
+        "en": "When to use it: Find a transition or font, or review an existing CapCut cloud draft.\nHow: Connect and sign in to CapCut in your browser. CapCut receives your queries. Uploads send files to CapCut and generation can spend credits. For a local desktop draft, use OpenFilm’s editing project export without connecting.",
+        "zh-CN": "什么时候用：在 CapCut 中挑选转场或字体，或查看已有的云端草稿。\n怎么用：点「连接」并在浏览器中登录 CapCut。查询会发给 CapCut，上传会传送文件，生成内容可能消耗积分。要在桌面版继续剪辑，可直接用 OpenFilm 的「导出剪辑工程」生成本地草稿，无需连接。",
+        "ja": "使うとき：トランジションやフォントを探したり、CapCut のクラウド下書きを確認したりするとき。\n使い方：「接続」を選び、ブラウザで CapCut にログインします。検索内容とアップロードしたファイルは CapCut に送信され、生成にはクレジットがかかる場合があります。デスクトップ用の下書きは接続せずに OpenFilm から編集プロジェクトとして書き出せます。",
+        "ko": "언제: 전환 효과나 글꼴을 찾거나 CapCut 클라우드 초안을 검토할 때 사용합니다.\n사용법: 연결을 누르고 브라우저에서 CapCut에 로그인하세요. 검색어와 업로드한 파일은 CapCut에 전송되며 생성 시 크레딧이 소모될 수 있습니다. 데스크톱용 로컬 초안은 연결 없이 OpenFilm에서 편집 프로젝트로 내보낼 수 있습니다.",
+        "es": "Cuándo: Para buscar una transición o una fuente, o revisar un borrador de CapCut en la nube.\nCómo: Conecta e inicia sesión en CapCut en el navegador. CapCut recibe tus consultas y los archivos que subas. Generar contenido puede consumir créditos. Para crear un borrador local, exporta un proyecto de edición desde OpenFilm sin conectar la cuenta."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Find three subtle transitions for a travel montage without uploading my clips.",
+            "does": "Searches CapCut’s catalog using a text description and compares the options."
+          },
+          {
+            "say": "Check whether the cut changed in this CapCut cloud draft.",
+            "does": "Checks the saved revision and compares available timing information with the previous draft."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "给旅行短片找三种自然的转场，不要上传我的素材。",
+            "does": "只用文字检索 CapCut 素材库，比较可选转场。"
+          },
+          {
+            "say": "看看这份 CapCut 云端草稿的剪点有没有改过。",
+            "does": "检查已保存的版本，并对比前后两版可读取的时间信息。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "映像をアップロードせずに、旅行動画向けの自然なトランジションを3つ探して。",
+            "does": "テキストだけで CapCut の素材を検索し、候補を比較します。"
+          },
+          {
+            "say": "このクラウド下書きの編集点が変わったか確認して。",
+            "does": "CapCut に保存されたバージョンを確認し、前の下書きとタイミングを比較します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 영상을 업로드하지 않고 여행 영상에 어울리는 자연스러운 전환 효과 세 가지를 찾아줘.",
+            "does": "텍스트만으로 CapCut 라이브러리를 검색하고 후보를 비교합니다."
+          },
+          {
+            "say": "이 클라우드 초안의 편집점이 달라졌는지 확인해 줘.",
+            "does": "CapCut에 저장한 버전을 확인하고 이전 초안과 편집 시점을 비교합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca tres transiciones suaves para un vídeo de viajes sin subir mis clips.",
+            "does": "Busca en el catálogo de CapCut con una descripción de texto y compara las opciones."
+          },
+          {
+            "say": "Comprueba si han cambiado los cortes de este borrador en la nube.",
+            "does": "Revisa la versión guardada en CapCut y compara los tiempos con el borrador anterior."
+          }
+        ]
+      },
+      "about": "Search CapCut’s catalog and inspect existing cloud drafts through its remote MCP service.",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "generation",
+      "audience": {
+        "en": "Editors who use CapCut cloud projects",
+        "zh-CN": "使用 CapCut 云端工程的剪辑师",
+        "ja": "CapCut のクラウドプロジェクトを使う編集者",
+        "ko": "CapCut 클라우드 프로젝트를 사용하는 편집자",
+        "es": "Editores que trabajan en la nube de CapCut"
+      },
+      "on": false,
+      "beta": true,
+      "signIn": {
+        "scopes": ["capcut:mcp"]
+      }
+    }
+  }
+}

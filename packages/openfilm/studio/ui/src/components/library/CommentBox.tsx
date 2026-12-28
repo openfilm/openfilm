@@ -5,8 +5,11 @@
  * at the right. A reply (`reply`), on a line: the person's picture, one line underlined that grows as it is written,
  * the name answered already in it (@name), emoji under it, Cancel and Reply. `line`: a first comment on such a line
  * too (a work's comments, library/WorkComments): the picture at 40, the line, Cancel and Comment; `formatting` gives a
- * line Aa beside its emoji, the formatting bar over the line when on. Words and emoji only for now: no pictures, no
- * clips (River, 2026-11-30). ⌘↵ sends it; Esc with nothing more in it puts it away.
+ * line Aa beside its emoji, the formatting bar over the line when on. Aa is off each time a box opens. Words and emoji
+ * only for now: no pictures, no clips (River, 2026-11-30). ⌘↵ sends it; Esc with nothing more in it puts it away.
+ *
+ * A press anywhere else puts it away too, its words kept (`draft`, where): the row it opened from shows them
+ * (`draftOf`), and opened again they are in it (River, 2026-12-27). Cancel lets them go.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
@@ -17,25 +20,29 @@ import { EMOJI, EMOJI_GROUPS, GROUP_MARK, recentEmoji, rememberEmoji, type Emoji
 import { MakerMark } from './CommunityHome';
 import styles from './CommentBox.module.css';
 
-const FORMAT_AT = 'openfilm.comment-format';
+/** Words written and not sent yet, by where they were written, while the app is open. */
+const drafts = new Map<string, string>();
+export const draftOf = (at: string): string => drafts.get(at) ?? '';
 
-/** The emoji, by kind, in a panel over the box (the reply window has it too, ReplyDialog). */
-export function EmojiPanel({ anchor, onPick, onClose }: { anchor: DOMRect; onPick: (emoji: string) => void; onClose: () => void }) {
+/** The emoji, by kind, in a panel over the box (the reply window has it too, ReplyDialog). `anchor`: its button, which closes it again. */
+export function EmojiPanel({ anchor, onPick, onClose }: { anchor: HTMLElement; onPick: (emoji: string) => void; onClose: () => void }) {
   const t = useT();
   const [group, setGroup] = React.useState<EmojiGroup>('recent');
   const box = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) onClose(); };
+    /* pressed on its own button, the button closes it: closed here first, that press would open it again */
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose(); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
     window.addEventListener('pointerdown', away, true);
     window.addEventListener('keydown', key, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key, true); };
-  }, [onClose]);
+  }, [anchor, onClose]);
   const list = group === 'recent' ? recentEmoji() : EMOJI[group];
   /* over the button when there is room above it, else under it; inside the window */
   const height = 300, width = 332;
-  const top = anchor.top - height - 8 > 8 ? anchor.top - height - 8 : Math.min(anchor.bottom + 8, window.innerHeight - height - 8);
-  const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
+  const at = anchor.getBoundingClientRect();
+  const top = at.top - height - 8 > 8 ? at.top - height - 8 : Math.min(at.bottom + 8, window.innerHeight - height - 8);
+  const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8));
   return createPortal(
     <div ref={box} className={styles.emoji} style={{ top, left, width, height }} role="dialog" aria-label={t('postComments.emoji')} data-emoji-panel="">
       <div className={styles.emojiTabs} role="tablist">
@@ -52,11 +59,14 @@ export function EmojiPanel({ anchor, onPick, onClose }: { anchor: DOMRect; onPic
   );
 }
 
-export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, reply = null, line = false, formatting = false }: {
+export function CommentBox({ placeholder, draft, onPost, onClose, autoFocus = true, reply = null, line = false, formatting = false }: {
   placeholder: string;
+  /** where its words are kept until they are sent */
+  draft: string;
   /** its words: true once it is said */
   onPost: (body: string) => Promise<boolean>;
-  onCancel: () => void;
+  /** put away: cancelled, or a press elsewhere */
+  onClose: () => void;
   autoFocus?: boolean;
   /** a reply: the name answered, written at its start ('' answers with no name first) */
   reply?: string | null;
@@ -70,17 +80,16 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
   const answering = reply !== null;
   const lineForm = answering || line;
   const start = reply ? `@${reply} ` : '';
-  const [body, setBody] = React.useState(start);
+  const [body, setBody] = React.useState(() => draftOf(draft) || start);
   const [busy, setBusy] = React.useState(false);
-  const [format, setFormatNow] = React.useState(() => { try { return localStorage.getItem(FORMAT_AT) === 'on'; } catch { return false; } });
-  const setFormat = (on: boolean) => { setFormatNow(on); try { localStorage.setItem(FORMAT_AT, on ? 'on' : 'off'); } catch { /* not kept */ } };
-  const [emojiAt, setEmojiAt] = React.useState<DOMRect | null>(null);
+  const [format, setFormat] = React.useState(false);
+  const [emojiAt, setEmojiAt] = React.useState<HTMLElement | null>(null);
   const me = useOwnProfileSeen()?.profile ?? null;
 
   /* the box grows with what is written, to a point (a reply's line from one line) */
   React.useLayoutEffect(() => { const el = area.current; if (el) { el.style.height = '0px'; el.style.height = `${Math.min(Math.max(el.scrollHeight, lineForm ? 24 : 66), 340)}px`; } }, [body, lineForm]);
-  /* a line opens with the caret at its end (a reply's after the name) */
-  React.useEffect(() => { if (lineForm && autoFocus) { const el = area.current; el?.focus(); el?.setSelectionRange(start.length, start.length); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /* it opens with the caret at the end of what is in it (a reply's name, words kept from before) */
+  React.useEffect(() => { if (autoFocus) { const el = area.current; el?.focus(); el?.setSelectionRange(body.length, body.length); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* what is chosen in the words replaced by `text`, the caret (or a part of `text`) chosen after */
   const put = (text: string, choose?: [number, number]) => {
@@ -120,19 +129,36 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
 
   /* something said besides the name it answers */
   const said = body.trim().length > 0 && body.trim() !== start.trim();
+  React.useEffect(() => { if (said) drafts.set(draft, body); else drafts.delete(draft); }, [draft, body, said]);
+  const cancel = () => { drafts.delete(draft); onClose(); };
+  /* a press elsewhere puts it away, once what was pressed has done its work: put away as the pointer goes down, the page
+     would move under it. One that began in the box (words chosen, let go outside) is not elsewhere; one that closes
+     the emoji closes them alone */
+  const box = React.useRef<HTMLDivElement>(null);
+  const now = React.useRef({ emoji: emojiAt, onClose });
+  now.current = { emoji: emojiAt, onClose };
+  React.useEffect(() => {
+    let elsewhere = false;
+    let timer = 0;
+    const down = (e: PointerEvent) => { elsewhere = !now.current.emoji && !box.current?.contains(e.target as Node); };
+    const click = () => { if (elsewhere) timer = window.setTimeout(() => now.current.onClose()); elsewhere = false; };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('click', click, true);
+    return () => { window.clearTimeout(timer); window.removeEventListener('pointerdown', down, true); window.removeEventListener('click', click, true); };
+  }, []);
   const ready = !busy && said;
   const send = async () => {
     if (!ready) return;
     setBusy(true);
-    if (await onPost(body.trim())) setBody(start);
+    if (await onPost(body.trim())) { drafts.delete(draft); setBody(start); }
     setBusy(false);
   };
   const keys = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); }
-    if (e.key === 'Escape' && !said) { e.preventDefault(); onCancel(); }
+    if (e.key === 'Escape' && !said) { e.preventDefault(); cancel(); }
   };
   const emojiButton = (
-    <button type="button" className={styles.tool} aria-pressed={Boolean(emojiAt)} onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget.getBoundingClientRect())} title={t('postComments.emoji')} aria-label={t('postComments.emoji')} data-comment-emoji=""><Smile size={lineForm ? 19 : 17} /></button>
+    <button type="button" className={styles.tool} aria-pressed={Boolean(emojiAt)} onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget)} title={t('postComments.emoji')} aria-label={t('postComments.emoji')} data-comment-emoji=""><Smile size={lineForm ? 19 : 17} /></button>
   );
   const emojiPanel = emojiAt ? <EmojiPanel anchor={emojiAt} onClose={() => setEmojiAt(null)} onPick={(e) => { rememberEmoji(e); put(e); }} /> : null;
   const aaButton = (
@@ -160,7 +186,7 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
   if (lineForm) {
     const size = answering ? 24 : 40;
     return (
-      <div className={styles.reply} style={{ '--me': `${size}px` } as React.CSSProperties} data-comment-composer="" data-reply={answering ? '' : undefined} data-line={answering ? undefined : ''}>
+      <div ref={box} className={styles.reply} style={{ '--me': `${size}px` } as React.CSSProperties} data-comment-composer="" data-reply={answering ? '' : undefined} data-line={answering ? undefined : ''}>
         <span className={styles.replyMe} aria-hidden>{me?.avatar ? <img src={me.avatar} alt="" referrerPolicy="no-referrer" /> : <MakerMark name={me?.name ?? '?'} size={size} />}</span>
         <div className={styles.replyWords}>
           {formatting && format ? bar : null}
@@ -168,7 +194,7 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
           <div className={styles.replyFoot}>
             <div className={styles.lineTools}>{emojiButton}{formatting ? aaButton : null}</div>
             <span className={styles.count} data-near={body.length > 900 || undefined}>{body.length > 800 ? `${body.length}/1000` : ''}</span>
-            <button type="button" className={styles.ghost} onClick={onCancel}>{t('communityHome.cancel')}</button>
+            <button type="button" className={styles.ghost} onClick={cancel}>{t('communityHome.cancel')}</button>
             <button type="button" className={styles.send} disabled={!ready} onClick={() => void send()} data-comment-send="">{busy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : null}{t(answering ? 'social.reply' : 'postComments.comment')}</button>
           </div>
         </div>
@@ -178,16 +204,16 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
   }
 
   return (
-    <div className={styles.box} data-comment-composer="" data-format={format || undefined}>
+    <div ref={box} className={styles.box} data-comment-composer="" data-format={format || undefined}>
       {format ? bar : null}
-      <textarea ref={area} value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} autoFocus={autoFocus} placeholder={placeholder} onKeyDown={keys} />
+      <textarea ref={area} value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} placeholder={placeholder} onKeyDown={keys} />
       <div className={styles.foot}>
         <div className={styles.tools}>
           {emojiButton}
           {aaButton}
         </div>
         <span className={styles.count} data-near={body.length > 900 || undefined}>{body.length > 800 ? `${body.length}/1000` : ''}</span>
-        <button type="button" className={styles.ghost} onClick={onCancel}>{t('communityHome.cancel')}</button>
+        <button type="button" className={styles.ghost} onClick={cancel}>{t('communityHome.cancel')}</button>
         <button type="button" className={styles.send} disabled={!ready} onClick={() => void send()} data-comment-send="">{busy ? <Loader2 size={14} className={styles.spin} aria-hidden /> : null}{t('postComments.comment')}</button>
       </div>
       {emojiPanel}

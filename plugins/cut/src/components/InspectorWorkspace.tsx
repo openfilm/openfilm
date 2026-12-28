@@ -13,6 +13,8 @@ type WorkspaceContext = {
   active: string;
   /** The page of it shown, for a tab with several. */
   page?: InspectorPage;
+  /** What stays over the page while it is scrolled is put here (the color's scopes); null until it is on the page. */
+  above?: HTMLElement | null;
   register: (id: string) => void;
   remove: (id: string) => void;
 };
@@ -90,6 +92,7 @@ export function InspectorWorkspace({ kind, children, label }: {
   const [counts, setCounts] = React.useState<ReadonlyMap<string, number>>(() => new Map());
   const sections = React.useMemo(() => new Set(counts.keys()), [counts]);
   const scroll = React.useRef<HTMLDivElement>(null);
+  const [above, setAbove] = React.useState<HTMLElement | null>(null);
   const id = React.useId();
   const add = React.useCallback((key: string, by: 1 | -1) => setCounts((before) => {
     const next = new Map(before);
@@ -132,7 +135,7 @@ export function InspectorWorkspace({ kind, children, label }: {
     if (pendingSection) reveal(pendingSection);
     return () => { sectionRequests.delete(reveal); };
   }, [sections, kind]);
-  const context = React.useMemo(() => ({ active, ...(page ? { page } : {}), register, remove }), [active, page, register, remove]);
+  const context = React.useMemo(() => ({ active, ...(page ? { page } : {}), above, register, remove }), [active, page, above, register, remove]);
 
   return (
     <InspectorWorkspaceContext.Provider value={context}>
@@ -163,6 +166,7 @@ export function InspectorWorkspace({ kind, children, label }: {
             </div>
           </div>
         ) : null}
+        <div ref={setAbove} className="contents" />
         <div className={styles.scroll} ref={scroll} id={`${id}-content`}
           role={tabs.length > 1 ? 'tabpanel' : undefined}
           aria-labelledby={tabs.length > 1 ? `${id}-${active}` : undefined}>

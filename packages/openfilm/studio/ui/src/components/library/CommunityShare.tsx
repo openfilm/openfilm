@@ -12,7 +12,7 @@
  * Also the head of an author's page: their name and words in the Community, for one who shares from OpenFilm.
  */
 import React from 'react';
-import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Flag, Loader2, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Flag, Loader2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import {
   askEditFilm, askPublishKind, namesFor, shareTutorialAgain, shareApi, wordsOf, worksApi,
@@ -31,6 +31,7 @@ import { ArticleBody, parseDoc } from './Article';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
 import { MenuSelect } from '../MenuSelect';
+import { ShareIcon } from '../ShareIcon';
 import { GuideBrief, GuideSheet } from './PublishGuide';
 
 /* a name in the Community: 3 to 30 lowercase letters and digits, words joined by single underscores, a letter at least */
@@ -249,7 +250,7 @@ function SendStep({ agree, license, ready, sharing, doneText, onShare, onDone }:
           {error ? <p role="alert" className="mt-3 text-[var(--warn)]">{error}</p> : null}
           <div className="mt-3 flex items-center gap-3">
             <SettingsButton variant="primary" disabled={!ready || !agreed || busy} onClick={onShare}>
-              {busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Upload size={14} aria-hidden />}{t('assetDrawer.shareAction')}
+              {busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ShareIcon size={14} aria-hidden />}{t('assetDrawer.shareAction')}
             </SettingsButton>
             {busy ? (
               <span className="text-[13.5px] tabular-nums text-[var(--text-muted)]" data-share-progress={job?.state ?? 'preparing'}>
@@ -292,8 +293,6 @@ export function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) =
   };
 }
 
-/** The kinds of film the Community's examples are sorted by (lib/film-kinds). */
-export { FILM_KINDS } from '@/lib/film-kinds';
 export const FILM_PROBLEM: Record<string, string> = {
   'playback-long': 'shareFilmProblem_playback_long', 'playback-large': 'shareFilmProblem_playback_large',
   'project-changed': 'shareFilmProblem_project_changed', 'no-film': 'shareFilmProblem_no_film', 'no-length': 'shareFilmProblem_no_length', 'too-big': 'shareFilmProblem_too_big', 'render-long': 'shareFilmProblem_render_long', 'too-many': 'shareFilmProblem_too_many', secret: 'shareFilmProblem_secret', poster: 'shareFilmProblem_poster',

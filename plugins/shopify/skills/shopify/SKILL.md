@@ -9,10 +9,10 @@ Here a finished film becomes a video on a product's page. Customers see that pag
 
 ## The first time
 
-1. `shopify version`. Missing? Offer `npm install --global @shopify/cli@latest`; it wants Node 22.12 or later, and Git.
-2. Straight after installing, run `shopify config autoupgrade off`, or it swaps itself for a newer version when it likes.
-3. Give every `shopify` command the variable `SHOPIFY_CLI_NO_ANALYTICS=1`. Without it, the program reports to Shopify how it is used.
-4. `shopify store auth list --json` shows the stores it may work in. To add one, run this in the background, and tell the person that Shopify's page will open in their browser, where they sign in and allow it:
+1. Set `SHOPIFY_CLI_NO_ANALYTICS=1` for every `shopify` command, including the first version check. In PowerShell, use `$env:SHOPIFY_CLI_NO_ANALYTICS = '1'` in the same process. This disables usage reports. Even a version check may still contact the network.
+2. Run `shopify version`. If missing, offer `npm install --global @shopify/cli@latest`. It needs Node 22.12 or later and Git.
+3. After installing, use `shopify config autoupgrade off` to turn off automatic upgrades.
+4. Read `sessions` in the output of `shopify store auth list --json`. An empty list means there are no direct store sessions, even when the exit code is zero. To add one, first tell the person that Shopify's page will open in their browser, where they sign in and allow it. When they agree, run this in the background:
 
        shopify store auth --store <name>.myshopify.com --scopes read_products,write_products,write_files
 

@@ -25,7 +25,9 @@ import { serviceFetch } from './service-fetch.mjs';
  * `closes`: the moment it does; `judging`: in how many days after it the winners are named; `running`: it is on */
 
 const ID = /^[a-z0-9][a-z0-9-]{0,79}$/, DAY = /^\d{4}-\d{2}-\d{2}$/, WINNER = /^example:[a-z0-9][\w.-]{0,99}\/[a-z0-9][\w.-]{0,99}$/;
-const PICTURES = /^https:\/\/openfilm\.dev\/(?:library\/community\/v1\/blobs\/[a-f0-9]{64}|assets\/media\/[a-z0-9_./-]{1,160}\.(?:jpe?g|png|webp))$/;
+/* the site's own pictures, and the Community's files: those at openfilm.dev, which sends each on, or at the host they are
+   kept at, as an index may name them from now on (0.6.0 took the first alone, so an index names that one while it is used) */
+const PICTURES = /^https:\/\/(?:openfilm\.dev\/assets\/media\/[a-z0-9_./-]{1,160}\.(?:jpe?g|png|webp)|(?:assets\.)?openfilm\.dev\/library\/community\/v1\/blobs\/[a-f0-9]{64})$/;
 const PICTURE_MOST = 6 * 1024 * 1024, KEPT = 24, MOST = 60;
 
 /** A record of one text in several languages; none of it well formed is an empty one. @param {unknown} raw @param {number} most @param {boolean} [lines] */

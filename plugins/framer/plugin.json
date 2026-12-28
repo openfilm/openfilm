@@ -28,11 +28,11 @@
         "es": "Tu web en Framer: el agente pone tus vídeos y sus textos en tus páginas y publica cuando lo digas."
       },
       "details": {
-        "en": "When to use it: your website is built in Framer.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Put the new trailer from YouTube at the top of my Framer home page\". The agent asks you before it changes anything in Framer.",
-        "zh-CN": "什么时候用：你的网站是用 Framer 做的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把 YouTube 上的新预告片放到我 Framer 首页最上面」。智能体改动 Framer 里的东西前会先问你。",
-        "ja": "使うとき：サイトを Framer で作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「YouTube の新しい予告編を Framer のトップページの一番上に置いて」。Framer の中を変える前には確認されます。",
-        "ko": "언제: 웹사이트를 Framer로 만들었을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"YouTube의 새 예고편을 Framer 홈페이지 맨 위에 넣어 줘\". Framer의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu web está hecha en Framer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon el nuevo tráiler de YouTube arriba del todo en mi página de inicio de Framer». El agente te pregunta antes de cambiar algo en Framer."
+        "en": "When to use it: your website is built in Framer.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Put the new trailer from YouTube at the top of my Framer home page\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的网站是用 Framer 做的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把 YouTube 上的新预告片放到我 Framer 首页最上面」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：サイトを Framer で作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「YouTube の新しい予告編を Framer のトップページの一番上に置いて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 웹사이트를 Framer로 만들었을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"YouTube의 새 예고편을 Framer 홈페이지 맨 위에 넣어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu web está hecha en Framer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon el nuevo tráiler de YouTube arriba del todo en mi página de inicio de Framer». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/premiere-pro/skills/premiere-pro",
+  "order": 198,
+  "icon": "plug",
+  "title": {
+    "en": "Premiere Pro",
+    "zh-CN": "Premiere Pro",
+    "ja": "Premiere Pro",
+    "ko": "Premiere Pro",
+    "es": "Premiere Pro"
+  },
+  "summary": {
+    "en": "Build editable Premiere XML timelines and compare exported cuts.",
+    "zh-CN": "剪切、重排视频并生成可编辑的 Premiere XML，核对素材与剪辑点。",
+    "ja": "Premiere 用の編集可能な XML を作成し、素材と編集点を確認します。",
+    "ko": "Premiere용 편집 가능한 XML을 만들고 미디어와 편집점을 확인합니다.",
+    "es": "Crea secuencias XML editables para Premiere y compara los cortes."
+  },
+  "requires": [
+    "film"
+  ]
+}

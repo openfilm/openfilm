@@ -50,6 +50,8 @@
 
 /* the gap to the first section is the section's own, so what scrolls goes away close under the pages */
 .pages { flex: none; padding: 12px 16px 2px; }
+/* six of them, each by its whole name in every language */
+.pages [role='tab'] { padding: 0 1px; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .scroll fieldset:disabled { opacity: .5; }

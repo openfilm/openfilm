@@ -29,11 +29,11 @@
         "es": "La web junto a tu chat: consulta y busca referencias sin salir del proyecto."
       },
       "details": {
-        "en": "When to use it: you want to read a page, check a reference or look at a site while you work on the film.\nHow it is kept apart: sites get their own storage, never the app's or your own browser's, and none of them reaches your projects or this computer's files.\nWhat it asks: a site gets your camera, microphone or notifications only after you say so, site by site.\nWhere it works: in the desktop app.\nWhat agents do there: the agent you chat with can open, read and click through pages in the project's tabs while you watch; Take Over stops it, and a form it would send waits for you.",
-        "zh-CN": "什么时候用：做片子的时候想读一个网页、查一个参考、看一个网站。\n怎么隔离：网站用自己的存储，碰不到应用和你自己浏览器里的数据，也碰不到你的项目和这台电脑上的文件。\n它会问什么：网站要用摄像头、麦克风或通知，要你逐个网站同意才行。\n在哪里能用：桌面应用。\n智能体能做什么：和你聊天的智能体可以在项目的标签页里打开、阅读、点击网页，你在旁边看着；点「接管」它就停手，它要提交的表单要等你同意。",
-        "ja": "使うとき：制作中にページを読む、参考を確かめる、サイトを見るとき。\n分け方：サイトは専用の保存領域を使い、アプリやあなたのブラウザのデータ、プロジェクトやこのコンピュータのファイルには届きません。\n尋ねること：カメラ、マイク、通知は、サイトごとにあなたが許可してから。\n使える場所：デスクトップアプリ。\nエージェントができること：チャット中のエージェントは、あなたが見ている前でプロジェクトのタブのページを開き、読み、クリックできます。「引き継ぐ」で止まり、送信しようとするフォームはあなたの許可を待ちます。",
-        "ko": "언제 쓰나요: 영상을 만들다가 페이지를 읽거나 참고 자료를 확인하거나 사이트를 볼 때.\n어떻게 분리되나요: 사이트는 자체 저장소만 쓰고, 앱이나 내 브라우저의 데이터, 프로젝트와 이 컴퓨터의 파일에는 닿지 못합니다.\n무엇을 묻나요: 카메라, 마이크, 알림은 사이트마다 허용한 뒤에만 씁니다.\n어디서 쓰나요: 데스크톱 앱.\n에이전트가 하는 일: 채팅 중인 에이전트가 프로젝트의 탭에서 페이지를 열고 읽고 클릭하며, 당신은 그것을 지켜봅니다. 「넘겨받기」를 누르면 멈추고, 보내려는 양식은 당신의 허락을 기다립니다.",
-        "es": "Cuándo usarlo: quieres leer una página, comprobar una referencia o ver un sitio mientras trabajas en el vídeo.\nCómo se mantiene aparte: los sitios tienen su propio almacenamiento, nunca el de la app ni el de tu navegador, y ninguno llega a tus proyectos ni a los archivos de este ordenador.\nQué pregunta: un sitio usa tu cámara, micrófono o notificaciones solo después de que lo permitas, sitio por sitio.\nDónde funciona: en la app de escritorio.\nQué hacen los agentes: el agente con el que hablas puede abrir, leer y recorrer páginas en las pestañas del proyecto mientras miras; Tomar el control lo detiene, y un formulario que fuera a enviar espera tu permiso."
+        "en": "When to use it: you want to read a page, check a reference or look at a site while you work on the film.\nHow it is kept apart: sites get their own storage, never the app's or your own browser's, and none of them reaches your projects or this computer's files.\nWhat it asks: a site gets your camera, microphone or notifications only after you say so, site by site.\nWhere it works: in the desktop app.\nWhat agents do there: the agent can open pages, click and submit forms in the project's tabs without a confirmation prompt. Choose Take Over to stop it.",
+        "zh-CN": "什么时候用：做片子的时候想读一个网页、查一个参考、看一个网站。\n怎么隔离：网站用自己的存储，碰不到应用和你自己浏览器里的数据，也碰不到你的项目和这台电脑上的文件。\n它会问什么：网站要用摄像头、麦克风或通知，要你逐个网站同意才行。\n在哪里能用：桌面应用。\n智能体能做什么：智能体可以在项目的标签页里打开网页、点击和提交表单，无需逐次确认。点「接管」就能让它停下。",
+        "ja": "使うとき：制作中にページを読む、参考を確かめる、サイトを見るとき。\n分け方：サイトは専用の保存領域を使い、アプリやあなたのブラウザのデータ、プロジェクトやこのコンピュータのファイルには届きません。\n尋ねること：カメラ、マイク、通知は、サイトごとにあなたが許可してから。\n使える場所：デスクトップアプリ。\nエージェントができること：エージェントはプロジェクトのタブでページを開き、クリックやフォーム送信を確認なしで行えます。「引き継ぐ」で止められます。",
+        "ko": "언제 쓰나요: 영상을 만들다가 페이지를 읽거나 참고 자료를 확인하거나 사이트를 볼 때.\n어떻게 분리되나요: 사이트는 자체 저장소만 쓰고, 앱이나 내 브라우저의 데이터, 프로젝트와 이 컴퓨터의 파일에는 닿지 못합니다.\n무엇을 묻나요: 카메라, 마이크, 알림은 사이트마다 허용한 뒤에만 씁니다.\n어디서 쓰나요: 데스크톱 앱.\n에이전트가 하는 일: 에이전트는 프로젝트 탭에서 별도의 확인 없이 페이지를 열고 클릭하거나 양식을 제출할 수 있습니다. 「넘겨받기」를 누르면 멈춥니다.",
+        "es": "Cuándo usarlo: quieres leer una página, comprobar una referencia o ver un sitio mientras trabajas en el vídeo.\nCómo se mantiene aparte: los sitios tienen su propio almacenamiento, nunca el de la app ni el de tu navegador, y ninguno llega a tus proyectos ni a los archivos de este ordenador.\nQué pregunta: un sitio usa tu cámara, micrófono o notificaciones solo después de que lo permitas, sitio por sitio.\nDónde funciona: en la app de escritorio.\nQué hacen los agentes: el agente puede abrir páginas, hacer clic y enviar formularios en las pestañas del proyecto sin pedir confirmación. Pulsa Tomar el control para detenerlo."
       },
       "about": "tabs of the web beside the chat, each page kept apart from the app and the computer; once on, agents use the project's tabs too (openfilm browser …), the person watching",
       "category": "tool",
@@ -66,7 +66,8 @@
             "properties": {},
             "additionalProperties": false
           },
-          "run": "actions.mjs#tabs"
+          "run": "actions.mjs#tabs",
+          "where": "app"
         },
         "open": {
           "title": {
@@ -91,7 +92,8 @@
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#open"
+          "run": "actions.mjs#open",
+          "where": "app"
         },
         "navigate": {
           "title": {
@@ -115,7 +117,7 @@
               },
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               }
             },
             "additionalProperties": false,
@@ -123,7 +125,8 @@
               "url"
             ]
           },
-          "run": "actions.mjs#navigate"
+          "run": "actions.mjs#navigate",
+          "where": "app"
         },
         "select": {
           "title": {
@@ -151,7 +154,8 @@
               "tab"
             ]
           },
-          "run": "actions.mjs#select"
+          "run": "actions.mjs#select",
+          "where": "app"
         },
         "close": {
           "title": {
@@ -179,7 +183,8 @@
               "tab"
             ]
           },
-          "run": "actions.mjs#close"
+          "run": "actions.mjs#close",
+          "where": "app"
         },
         "wait": {
           "title": {
@@ -189,25 +194,30 @@
             "ko": "로딩 기다리기",
             "es": "Esperar a la página"
           },
-          "description": "Wait until a tab has finished loading, at most 30 seconds.",
+          "description": "Wait up to 30 seconds for page load or for a find query to match, returning the matching refs.",
           "effects": "read",
           "input": {
             "type": "object",
             "properties": {
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               },
               "seconds": {
                 "type": "number",
                 "minimum": 0,
                 "maximum": 30,
                 "description": "The most to wait, at most 30 (default 10)."
+              },
+              "query": {
+                "type": "string",
+                "description": "Words to match as in find."
               }
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#wait"
+          "run": "actions.mjs#wait",
+          "where": "app"
         },
         "text": {
           "title": {
@@ -224,7 +234,7 @@
             "properties": {
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               },
               "max_chars": {
                 "type": "integer",
@@ -235,7 +245,8 @@
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#text"
+          "run": "actions.mjs#text",
+          "where": "app"
         },
         "read": {
           "title": {
@@ -252,7 +263,7 @@
             "properties": {
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               },
               "filter": {
                 "type": "string",
@@ -275,7 +286,8 @@
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#read"
+          "run": "actions.mjs#read",
+          "where": "app"
         },
         "find": {
           "title": {
@@ -299,7 +311,7 @@
               },
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               }
             },
             "additionalProperties": false,
@@ -307,7 +319,8 @@
               "query"
             ]
           },
-          "run": "actions.mjs#find"
+          "run": "actions.mjs#find",
+          "where": "app"
         },
         "screenshot": {
           "title": {
@@ -317,19 +330,20 @@
             "ko": "스크린샷",
             "es": "Capturar la pantalla"
           },
-          "description": "A picture of what a tab shows, written under the project's .openfilm/cache/browser/ and said by its path: read it to see it. Its pixels are the coordinates click, hover and scroll take.",
+          "description": "A picture of what a tab shows, written under the project's .openfilm/cache/browser/ and said by its path: read it to see it. Its pixels are the coordinates click, drag, hover and scroll take.",
           "effects": "read",
           "input": {
             "type": "object",
             "properties": {
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               }
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#screenshot"
+          "run": "actions.mjs#screenshot",
+          "where": "app"
         },
         "click": {
           "title": {
@@ -375,12 +389,13 @@
               },
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               }
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#click"
+          "run": "actions.mjs#click",
+          "where": "app"
         },
         "type": {
           "title": {
@@ -411,7 +426,7 @@
               },
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               }
             },
             "additionalProperties": false,
@@ -419,7 +434,8 @@
               "text"
             ]
           },
-          "run": "actions.mjs#type"
+          "run": "actions.mjs#type",
+          "where": "app"
         },
         "key": {
           "title": {
@@ -448,7 +464,7 @@
               },
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               }
             },
             "additionalProperties": false,
@@ -456,7 +472,8 @@
               "key"
             ]
           },
-          "run": "actions.mjs#key"
+          "run": "actions.mjs#key",
+          "where": "app"
         },
         "scroll": {
           "title": {
@@ -501,12 +518,13 @@
               },
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               }
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#scroll"
+          "run": "actions.mjs#scroll",
+          "where": "app"
         },
         "hover": {
           "title": {
@@ -536,12 +554,54 @@
               },
               "tab": {
                 "type": "string",
-                "description": "The tab's id (from tabs). None: the tab in front."
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               }
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#hover"
+          "run": "actions.mjs#hover",
+          "where": "app"
+        },
+        "drag": {
+          "title": {
+            "en": "Drag",
+            "zh-CN": "拖动",
+            "ja": "ドラッグ",
+            "ko": "드래그",
+            "es": "Arrastrar"
+          },
+          "description": "Drag with the left mouse button from (x, y) to (toX, toY) in the latest screenshot.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "toX": {
+                "type": "number"
+              },
+              "toY": {
+                "type": "number"
+              },
+              "tab": {
+                "type": "string",
+                "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "x",
+              "y",
+              "toX",
+              "toY"
+            ]
+          },
+          "run": "actions.mjs#drag",
+          "where": "app"
         }
       }
     }

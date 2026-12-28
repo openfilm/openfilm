@@ -28,11 +28,11 @@
         "es": "Traducciones de DeepL: el agente pasa tus subtítulos, títulos y guiones a otros idiomas y corrige o reescribe tus textos."
       },
       "details": {
-        "en": "When to use it: you want DeepL's wording for a film in several languages. A free account translates 50,000 characters a month; paid plans add tone and your own glossaries.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Translate this film's subtitles into Japanese and Spanish, keep the timing\". The agent asks you before it changes anything in DeepL.",
-        "zh-CN": "什么时候用：你要做多语言版本，想用 DeepL 的译文。免费账号每个月能译 50,000 个字符，付费套餐还能选语气、用自己的术语表。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子的字幕译成日语和西班牙语，时间轴别动」。智能体改动 DeepL 里的东西前会先问你。",
-        "ja": "使うとき：複数の言語の動画に DeepL の訳を使いたいとき。無料アカウントは月 50,000 文字まで。有料プランでは口調や自分の用語集も使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の字幕を英語とスペイン語に訳して、タイミングはそのままで」。DeepL の中を変える前には確認されます。",
-        "ko": "언제: 여러 언어로 만드는 영상에 DeepL의 번역을 쓰고 싶을 때. 무료 계정은 한 달에 50,000자까지 번역하고, 유료 요금제는 말투와 나만의 용어집도 쓸 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 자막을 일본어와 스페인어로 번역해 줘, 타이밍은 그대로\". DeepL의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: quieres las traducciones de DeepL para un vídeo en varios idiomas. Una cuenta gratuita traduce 50.000 caracteres al mes; los planes de pago añaden el tono y tus glosarios.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Traduce los subtítulos de este vídeo al japonés y al inglés sin tocar los tiempos». El agente te pregunta antes de cambiar algo en DeepL."
+        "en": "When to use it: you want DeepL's wording for a film in several languages. A free account translates 50,000 characters a month; paid plans add tone and your own glossaries.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Translate this film's subtitles into Japanese and Spanish, keep the timing\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你要做多语言版本，想用 DeepL 的译文。免费账号每个月能译 50,000 个字符，付费套餐还能选语气、用自己的术语表。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子的字幕译成日语和西班牙语，时间轴别动」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：複数の言語の動画に DeepL の訳を使いたいとき。無料アカウントは月 50,000 文字まで。有料プランでは口調や自分の用語集も使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の字幕を英語とスペイン語に訳して、タイミングはそのままで」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 여러 언어로 만드는 영상에 DeepL의 번역을 쓰고 싶을 때. 무료 계정은 한 달에 50,000자까지 번역하고, 유료 요금제는 말투와 나만의 용어집도 쓸 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 자막을 일본어와 스페인어로 번역해 줘, 타이밍은 그대로\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres las traducciones de DeepL para un vídeo en varios idiomas. Una cuenta gratuita traduce 50.000 caracteres al mes; los planes de pago añaden el tono y tus glosarios.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Traduce los subtítulos de este vídeo al japonés y al inglés sin tocar los tiempos». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

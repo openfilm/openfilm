@@ -225,3 +225,17 @@ export function setOp(text, name, xml, { before } = {}) {
   if (point < 0) throw new Error('not a color transform file: no </ProcessList>');
   return `${text.slice(0, point)}${xml}\n${text.slice(point)}`;
 }
+
+/* a layer put out: its operations inside an Info, which every reader of these files passes over */
+const OUT_OPEN = '    <Info name="off">\n', OUT_CLOSE = '    </Info>\n';
+/** Whether a layer is put out: it has what it does, and does nothing. @param {string | null | undefined} text */
+export const isOff = (text) => Boolean(text && elementsOf(text).some((e) => e.tag === 'Info' && e.name === 'off'));
+/** A layer's text put out, or on again (as it was). @param {string} text @param {boolean} off */
+export function withOff(text, off) {
+  if (isOff(text) === off) return text;
+  const open = /<ProcessList\b[^>]*>[ \t]*\n?/i.exec(text), end = text.search(/[ \t]*<\/ProcessList>/i);
+  if (!open || end < 0) return text;
+  const from = open.index + open[0].length, inside = text.slice(from, end);
+  const has = off ? OUT_OPEN + inside + OUT_CLOSE : inside.split(OUT_OPEN).join('').split(OUT_CLOSE).join('');
+  return text.slice(0, from) + has + text.slice(end);
+}

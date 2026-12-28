@@ -21,7 +21,8 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .name { font-size: 15px; font-weight: 600; line-height: 22px; }
 .note { margin-top: 8px; padding-block: 5px; line-height: 20px; }
 :is(.name, .note):hover { background: var(--bg-hover); }
-:is(.name, .note):focus { background: var(--bg-field); }
+.name:focus { background: none; }
+.note:focus { background: var(--bg-field); }
 .note::placeholder { color: var(--text-faint); opacity: 1; }
 .lines { color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .lines p { font-variant-numeric: tabular-nums; }
@@ -47,6 +48,7 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 :is(.row, .bar) small { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .idle { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 0; color: var(--text-muted); }
 .idle .copy { margin: 0 0 0 auto; }
+:is(.row, .bar) + :is(.row, .bar) { margin-top: 2px; }
 /* how much there is of each, beside the most there is */
 .bar { height: 28px; }
 .bar > span { flex: none; overflow: hidden; width: 84px; text-overflow: ellipsis; white-space: nowrap; }
@@ -60,13 +62,13 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .words { display: flex; flex-wrap: wrap; gap: 6px; }
 .words button { height: 28px; padding: 0 10px; border-radius: 6px; background: var(--bg-field); }
 .words button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
-/* the colours it is made of, each as wide as there is of it */
-.strip { display: flex; gap: 2px; height: 24px; }
-.strip > :is(button, span) { flex: 1 1 0; min-width: 8px; border-radius: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent); transition: transform .1s; }
-.strip > :first-child { border-start-start-radius: 6px; border-end-start-radius: 6px; }
-.strip > :last-child { border-start-end-radius: 6px; border-end-end-radius: 6px; }
-.strip button:hover { transform: scaleY(1.16); }
-.strip button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--text); z-index: 1; }
+/* the colours it is made of, side by side in a ring of their own */
+.dots { display: flex; flex-wrap: wrap; gap: 6px; width: fit-content; min-height: 26px; padding: 6px 9px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--well-edge); }
+/* not known yet: their room is kept */
+.dots:empty { visibility: hidden; }
+.dots > * { flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); transition: transform .1s; }
+.dots > button:hover { transform: scale(1.18); }
+.dots > button[aria-pressed='true'] { box-shadow: 0 0 0 1.5px var(--side), 0 0 0 3px var(--text); }
 /* words as they were said: the first of them, and the rest when asked for */
 .long { display: -webkit-box; overflow: hidden; margin: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-height: 22px; overflow-wrap: anywhere; user-select: text; }
 .long[data-open] { display: block; }
@@ -105,27 +107,27 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .copy:hover { background: var(--bg-hover); color: var(--text); }
 .none { margin: 0; color: var(--text-faint); }
 .apart { margin-top: 14px; }
-@media (prefers-reduced-motion: reduce) { .strip button { transition: none; } .strip button:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dots > * { transition: none; } .dots > button:hover { transform: none; } }
 
 /* ── beside one's files: a column of its own, the whole height, always there ──
-   Its picture and its colours; its name and what one says of it, each in a well; then what is known of it, a line
-   each, its tags; and at the end what is done with it. */
+   Its picture and its colours in the middle; its name and what one says of it, each in a well; then its parts, a line
+   between each and the next; and at the end what is done with it. */
 [data-library-desk] .info { grid-area: 1 / 3 / -1 / 4; width: var(--info-w, 264px); margin: 0; border-radius: 0; border-left: 1px solid var(--frame-line); background: var(--side); font-size: 13px; }
 /* it begins at the window's top, as far from it as from its sides; under the window's own buttons where they stand over it (Windows) */
 [data-library-desk] .info::before { content: ''; flex: none; height: 6px; -webkit-app-region: drag; app-region: drag; }
 :global(:root[style*='--titlebar-right-x']) [data-library-desk] .info::before { height: var(--file-top); }
 [data-library-desk] .info > .scroll { padding: 8px 15px 24px; }
-[data-library-desk] .info :is(.title, .name, .note) { width: 100%; margin: 0; padding: 7px 10px; border-radius: 6px; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); font-size: 13px; font-weight: 400; line-height: 20px; }
+[data-library-desk] .info :is(.name, .note) { width: 100%; margin: 0; padding: 7px 10px; border-radius: 6px; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); font-size: 13px; font-weight: 400; line-height: 20px; }
 [data-library-desk] .info :is(.name, .note):hover { background: var(--well); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); }
-[data-library-desk] .info :is(.name, .note):focus { background: var(--well-deep); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 40%, transparent); }
+[data-library-desk] .info :is(.name, .note):focus { background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); }
 [data-library-desk] .info .note { margin-top: 10px; }
 [data-library-desk] .info .note::placeholder { color: var(--text-muted); }
-/* what is said of it without a word one can change: no well */
-[data-library-desk] .info .title:not([data-boxed]) { padding: 0; background: none; box-shadow: none; font-weight: 500; }
+/* what one can not call something else has no well */
+[data-library-desk] .info .title { font-size: 13px; font-weight: 500; line-height: 20px; }
 [data-library-desk] .info .title + .lines { margin-top: 2px; }
 
-[data-library-desk] .info .part { margin-top: 18px; }
-[data-library-desk] .info .part h4 { margin-bottom: 7px; color: var(--text-muted); font-size: 12px; font-weight: 500; line-height: 18px; }
+[data-library-desk] .info .part { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--frame-line); }
+[data-library-desk] .info .part h4 { margin-bottom: 8px; color: var(--text-muted); font-size: 12px; font-weight: 500; line-height: 18px; }
 [data-library-desk] .info .bar { height: 26px; font-size: 12px; }
 [data-library-desk] .info .bar > span { flex: 1; }
 [data-library-desk] .info .bar > small { font: 400 11.5px / 18px var(--figures); }
@@ -136,15 +138,23 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 [data-library-desk] .info .idle { font-size: 12px; }
 [data-library-desk] .info .long { font-size: 12px; line-height: 20px; }
 
-/* the picture on a ground of its own, whatever its shape; its colours close under it */
-.look { display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--cell); }
-.look > .view { margin: 0; border-radius: 0; }
-.look > .view time { position: absolute; right: 7px; bottom: 6px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, .58); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 17px; }
-.strip[data-library-info-colours] { gap: 4px; height: 16px; margin-top: 10px; }
-.strip[data-library-info-colours] button[aria-pressed='true'] { box-shadow: 0 0 0 1px var(--side), 0 0 0 2px var(--text); }
-.strip[data-library-info-colours] button:hover { transform: none; filter: brightness(1.08); }
-.strip[data-library-info-colours] > :is(button, span) { flex: 1 1 0 !important; border-radius: 4px; }
-[data-library-desk] .info :is(.look, .sound, .strip, .runs) + .name { margin-top: 14px; }
+/* the picture alone, with room round it, and in its corner what kind of file it is; its colours under it */
+.look { display: grid; place-items: center; padding: 18px 12px 0; }
+.look > .view { margin: 0; }
+.look > .view :is(time, .ending) { position: absolute; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, .58); color: #fff; font-size: 11px; font-style: normal; font-variant-numeric: tabular-nums; line-height: 17px; }
+.look > .view time { right: 7px; bottom: 7px; }
+.look > .view .ending { top: 7px; left: 7px; font-size: 10px; font-weight: 500; letter-spacing: .02em; pointer-events: none; }
+.dots[data-library-info-colours] { justify-content: center; margin: 16px auto 0; }
+[data-library-desk] .info :is(.look, .sound, .dots, .runs) + .name { margin-top: 18px; }
+/* the page of the web it is of: a field as those over it, and the way there at its end */
+.web { position: relative; margin-top: 10px; }
+.web input { width: 100%; height: 34px; padding: 0 10px; border-radius: 6px; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); color: var(--text); font-size: 13px; text-overflow: ellipsis; outline: none; }
+.web input:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); }
+.web input:focus { box-shadow: inset 0 0 0 1px var(--well-edge); }
+.web input::placeholder { color: var(--text-muted); opacity: 1; }
+.web:has(a) input { padding-right: 34px; }
+.web a { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: var(--text-muted); }
+.web a:hover { background: var(--bg-hover); color: var(--text); }
 
 /* what is done with it, always in sight at the foot, the same for every kind: the one main thing, the rest as marks */
 .foot { position: relative; display: flex; flex: none; flex-direction: column; gap: 8px; padding: 6px 14px 14px; }
@@ -173,7 +183,7 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .runs > button { flex: none; }
 .runs > span:not(:has([data-library-strip])) { display: flex; align-items: center; gap: 10px; }
 /* a recording: its sound where a picture has its picture */
-.sound { gap: 0; height: 88px; margin-top: 0; padding: 0 12px 0 6px; border-radius: 6px; background: var(--cell); }
+.sound { gap: 0; height: 88px; margin-top: 12px; padding: 0 12px 0 6px; border-radius: 6px; background: var(--cell); }
 .sound > span:not(:has([data-library-strip])) > div { height: 40px; }
 
 /* what is known of it, a line each: what it is, and in figures of one width what it says */
@@ -191,16 +201,29 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .stars { display: flex; height: 21px; margin-left: -2px; }
 .stars button { padding: 0 2px; color: var(--text-faint); }
 .stars button:is(:hover, [aria-pressed='true']) { color: var(--text); }
-/* small words that can be pressed: its tags, its folder */
-.tags { display: flex; flex-wrap: wrap; gap: 5px; font-size: 12px; }
-.tags :is(button, label) { display: flex; align-items: center; gap: 5px; max-width: 100%; height: 24px; padding: 0 8px; border-radius: 5px; background: var(--bg-hover); color: color-mix(in srgb, var(--text) 88%, transparent); }
-.tags button:hover { background: var(--bg-pressed); color: var(--text); }
-.tags button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tags svg { flex: none; color: var(--text-muted); }
-.tags button[data-tag] svg { margin-right: -2px; opacity: .6; }
-.tags label { flex: 1; min-width: 92px; padding: 0 4px; background: none; cursor: text; }
-.tags input { flex: 1; width: 40px; min-width: 0; background: none; color: var(--text); font-size: 12px; outline: none; }
+/* small words, each with the × that takes it off: its tags, its folder; and at their end what adds one */
+.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.tagged { display: flex; max-width: 100%; height: 26px; border-radius: 6px; background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--well-edge); color: color-mix(in srgb, var(--text) 88%, transparent); }
+.tagged button { display: flex; align-items: center; min-width: 0; padding: 0 9px; border-radius: 6px; }
+.tagged button:hover { background: var(--bg-pressed); color: var(--text); }
+.tagged button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tagged button > span > svg { display: inline-block; margin: -2px 6px 0 0; color: var(--text-muted); vertical-align: middle; }
+.tagged button[data-library-info-out] { flex: none; justify-content: center; width: 24px; padding: 0 3px 0 0; color: var(--text-muted); }
+.tagged button:has(+ [data-library-info-out]) { padding-right: 5px; }
+.other { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--text-muted); }
+.other:hover { background: var(--bg-hover); color: var(--text); }
+.tags label { display: flex; align-items: center; justify-content: center; min-width: 26px; max-width: 100%; height: 26px; border-radius: 6px; color: var(--text-muted); cursor: pointer; }
+.tags label:hover { background: var(--bg-hover); color: var(--text); }
+.tags label svg { flex: none; }
+.tags input { min-width: 1px; background: none; color: var(--text); font-size: 12px; outline: none; field-sizing: content; }
 .tags input::placeholder { color: var(--text-muted); opacity: 1; }
+.tags:not([data-none]) input:not(:focus):placeholder-shown { width: 1px; }
+.tags label:focus-within { gap: 5px; padding: 0 9px 0 6px; background: var(--well); box-shadow: inset 0 0 0 1px var(--well-edge); cursor: text; }
+.tags[data-none] label { gap: 8px; width: 100%; height: 32px; border-radius: 7px; background: var(--bg-hover); }
+.tags[data-none] label:hover:not(:focus-within) { background: var(--bg-pressed); }
+.tags[data-none] input { font-size: 13px; cursor: inherit; }
+.tags[data-none] input::placeholder { color: var(--text); }
+.tags[data-none] input:focus::placeholder { color: var(--text-muted); }
 /* a website that is open: its mark and its name; what is kept from it */
 .siteHead { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .siteHead > div { min-width: 0; }

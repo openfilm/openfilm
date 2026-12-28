@@ -2,7 +2,8 @@
  * The Community's activities (studio/server/community-activities.mjs): what one takes part in, written and changed at any
  * time in OpenFilm's own console, how one takes part among it. One with prizes closes at a moment, is judged for some days,
  * and then says who won, whose credits come with it. The one running is on Chat's home (components/chat-home/ActivityDeck), all of them,
- * those that ended among them, are under 活动 there, and each has its page in the Community (library/ActivityPage).
+ * those that ended among them, are under 活动 there and on a page of their own (library/ActivitiesPage), and each has its page in the
+ * Community (library/ActivityPage).
  */
 import * as React from 'react';
 import { useLanguage, useT, type Language } from '@/i18n';
@@ -41,6 +42,8 @@ export const activityPicture = (activity: Activity): string => `/api/activities/
 export const withoutPicture = (event: React.SyntheticEvent<HTMLImageElement>): void => { event.currentTarget.style.visibility = 'hidden'; };
 /** One's page in the Community; `fromHome`: come to from Chat's home, and left for it. */
 export const openActivity = (id: string, fromHome = false): void => openPlugins({ line: `activity:${id}`, ...(fromHome ? { fromHome: { query: '', category: null } } : {}) });
+/** The page of all of them; `fromHome`: as for one. */
+export const openActivities = (fromHome = false): void => openPlugins({ line: 'activities', ...(fromHome ? { fromHome: { query: '', category: null } } : {}) });
 /** Its films: those with its tag. */
 export const entered = (activity: Activity, tags: readonly string[] | undefined): boolean => Boolean(activity.tag && tags?.some((tag) => tag.toLowerCase() === activity.tag!.toLowerCase()));
 
@@ -77,6 +80,21 @@ export function useActivityDays(): (activity: Activity) => { days: string; stand
     if (closes && judging && state === 'judging') return { days: t('activity.judgedBy').replace('{when}', new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(new Date(Date.parse(closes) + judging * 86_400_000))), stands: said };
     const day = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', timeZone: 'UTC' }), start = new Date(from);
     return { days: until ? day.formatRange(start, new Date(until)) : t('activity.since').replace('{day}', day.format(start)), stands: said };
+  };
+}
+
+/** How long is left of it, in whole days, then in whole hours; empty: it is not on, or has no end. */
+export function useTimeLeft(): (activity: Activity) => string {
+  const language = useLanguage(), t = useT(), [now, look] = React.useState(Date.now);
+  React.useEffect(() => { const timer = window.setInterval(() => look(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
+  return ({ running, closes, until }) => {
+    /* a day ends with it, by this computer's clock */
+    const end = closes ? new Date(closes) : until ? new Date(`${until}T24:00:00`) : null;
+    if (!running || !end) return '';
+    const hours = Math.floor((end.getTime() - now) / 3_600_000);
+    if (hours < 1) return t('activity.soon');
+    const time = new Intl.NumberFormat(language, { style: 'unit', unit: hours < 24 ? 'hour' : 'day', unitDisplay: 'long' }).formatToParts(hours < 24 ? hours : Math.floor(hours / 24));
+    return t('activity.left').replace('{time}', time.map(({ value }) => value.trim()).filter(Boolean).join(language === 'ko' ? '' : ' '));
   };
 }
 

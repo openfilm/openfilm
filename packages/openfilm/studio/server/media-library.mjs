@@ -15,6 +15,7 @@ import { basename, join, sep } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
 import { readableLink } from '../../src/media-links.mjs';
 import { bringIn, kindOf, readable } from './files.mjs';
+import { inAssetFolder } from '../../src/locations.mjs';
 import { libraryRoot as savedRoot } from './saved.mjs';
 import { carryMade, wordsByFingerprint } from './media-made.mjs';
 import { projectRecordFile, readRecord, scanProject } from './media-index.mjs';
@@ -68,6 +69,7 @@ export async function savedFiles() {
       if (!shown(e.name)) continue;
       const abs = join(dir, e.name);
       const path = rel ? `${rel}/${e.name}` : e.name;
+      if (inAssetFolder(path)) continue;
       /* a link the person made is followed to a place they linked; any other leads nowhere */
       const linked = e.isSymbolicLink() ? (readableLink(root, abs) ? await stat(abs).catch(() => null) : null) : undefined;
       if (linked === null) continue;

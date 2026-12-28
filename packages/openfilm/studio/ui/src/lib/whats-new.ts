@@ -18,497 +18,497 @@ export interface ReleaseNote { kind: NoteKind; text: string }
 export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
 
 export const RELEASE: ReleaseNotes = {
-  "version": "0.6.0",
-  "date": "2026-12-26",
+  "version": "0.6.1",
+  "date": "2026-12-28",
   "notes": {
     "en": [
       {
         "kind": "new",
-        "text": "Two ways to work, switched at the top of the sidebar: in Chat you say what you want and the film is made; Studio is the full editor."
+        "text": "Speak instead of typing: press the microphone in the composer. Settings → Services → Voice input can use a model on this computer instead."
       },
       {
         "kind": "new",
-        "text": "Create is where a film begins: write what you want, add files, assets and tools, and pick the model. Choose what the page shows and what stands behind it."
+        "text": "While OpenFilm works, press Enter to add instructions or Option+Enter (Alt+Enter on Windows) to queue a request. The queue sits above the message box. With the box empty, repeat the shortcut to recall the last request."
       },
       {
         "kind": "new",
-        "text": "Saw a video you like? Paste its link on Create, look through its shots, and say what yours should be about."
+        "text": "A clip can have several layers of color, each for a shape, the people in the picture or one color. The new color board sets color, saturation and exposure in one place."
       },
       {
         "kind": "new",
-        "text": "Screening plays the film beside the conversation. Draw a box on the picture to say what to change, or watch it full screen."
+        "text": "AI video eraser can remove an object from a short, steady clip on this computer. Compare the result with the original before you apply it."
       },
       {
         "kind": "new",
-        "text": "Assets keeps your files, characters and brands together with music, stickers, filters and effects. Beside a film, press one to try it on the film before you put it in."
+        "text": "Find and download models that run on this computer in Settings → Services → Local services, with the space and memory each one needs."
       },
       {
         "kind": "new",
-        "text": "The Avatar editor: a presenter, or a photo of your own, speaks your script, and goes to the timeline in one click."
+        "text": "Claude Code, Codex, Cursor and other agents can make a whole film in OpenFilm: see MCP and command line in Settings."
       },
       {
         "kind": "new",
-        "text": "Color: Auto color, matching one clip to another, your own presets, and keyframes on every color setting."
+        "text": "Events have a page of their own, with their prizes, the time left and past winners."
       },
       {
         "kind": "new",
-        "text": "Speed can follow a curve, with six shapes to start from, and slowed clips can have the frames in between filled in."
+        "text": "Say where else your film can be watched, with links to Douyin, RedNote, Bilibili, YouTube and more. Tags are now written with # in the description."
       },
       {
         "kind": "new",
-        "text": "Track a subject to cut out one person or object. Draw a mask by hand, and let it follow what is under it."
+        "text": "Computer Use is off by default. Once connected, it can operate the desktop app you name. Connected tools and browser forms run without a prompt."
       },
       {
         "kind": "new",
-        "text": "Mend a video's picture in the inspector: reduce noise, remove flicker, add motion blur."
-      },
-      {
-        "kind": "new",
-        "text": "Clean up a clip's sound on its own: enhance the voice, reduce noise or echo, and have music go lower while someone speaks."
-      },
-      {
-        "kind": "new",
-        "text": "Detect beats to put markers on the music, or split a video by scene, in one step."
-      },
-      {
-        "kind": "new",
-        "text": "More than 100 new connectors, among them Jianying, Box, Asana and Shopify: use them from the chat, on your own account."
-      },
-      {
-        "kind": "new",
-        "text": "New models: Seedance 2.6, Seed-Audio 1.5, Doubao TTS 3.0 and Kling 4.5 Preview, and Fish Audio voices with your own key."
-      },
-      {
-        "kind": "new",
-        "text": "Creator Studio prepares a video for Douyin, RedNote, Bilibili, WeChat Channels and Kuaishou, with its own words and cover for each."
+        "text": "On Windows, new experimental connectors work with Unreal Engine, Unity, Houdini, Godot and After Effects. You can also export editable XML for Premiere Pro and search CapCut’s cloud catalog for effects and fonts."
       },
       {
         "kind": "improved",
-        "text": "The inspector is laid out anew: a tab each for picture, sound, speed, motion and color, and effects are picked from pictures of what they do."
+        "text": "On a Mac with Apple silicon, edited footage exports about two to eight times as fast, with its color, effects and transitions."
       },
       {
         "kind": "improved",
-        "text": "Paste attributes carries everything a clip was given: place, crop, mask, color, cutout, speed, sound and fades. Tick what you want."
+        "text": "OpenFilm’s built-in agent runs commands as you without asking each time. You can still answer questions and review charges before generating a paid video."
       },
       {
         "kind": "improved",
-        "text": "Scrubbing and playing 4K and multi-camera footage is smoother, most of all on Windows."
+        "text": "When an agent has shown no progress for five minutes, you are told and can keep waiting. Settings → General sets when it stops by itself."
       },
       {
         "kind": "improved",
-        "text": "On Windows, exports cut people out on the graphics chip instead of one processor core."
+        "text": "Chat shows one timeline at a time, with a switch under the film. Export there opens the full export window."
       },
       {
         "kind": "improved",
-        "text": "Captions you corrected by hand follow the voice when you cut, trim or move it, with your words kept."
+        "text": "Everything in Assets is kept in one folder and renamed right where its name stands, and a file’s details are easier to read."
       },
       {
         "kind": "improved",
-        "text": "Version history first keeps what you have now when you restore a version, and can bring back a single file."
+        "text": "A film’s page in the Community keeps the film on the left, and its maker and the comments on the right."
       },
       {
         "kind": "improved",
-        "text": "What you were writing is still in the composer after you switch projects or restart, each chat its own."
+        "text": "Files brought in together are placed by the numbers in their names, 2 before 10."
+      },
+      {
+        "kind": "improved",
+        "text": "When a chat reaches the model’s video limit, Continue carries the task into a new chat."
+      },
+      {
+        "kind": "improved",
+        "text": "With your own service, a picture or video it has accepted is not paid for twice when the download or the saving fails."
       },
       {
         "kind": "fixed",
-        "text": "Settings counts each cached file once, and the cache limit is checked every ten minutes while a project is open."
+        "text": "On Windows, a canvas, markers or Assets no longer lose what they had when another program holds their file for a moment."
       },
       {
         "kind": "fixed",
-        "text": "On a Mac, a clip no longer looks darker in the preview as soon as it is given a color or an effect."
+        "text": "OpenFilm no longer asks you to install ffmpeg when its own is only slow to start, as on Windows after an update."
+      },
+      {
+        "kind": "fixed",
+        "text": "Trimming, moving or deleting a shot next to a cross dissolve keeps the shots around it together."
+      },
+      {
+        "kind": "fixed",
+        "text": "Films no longer stay blank when OpenFilm was updated while it was open."
+      },
+      {
+        "kind": "fixed",
+        "text": "A film that opens on black no longer goes out with a black cover."
       }
     ],
     "zh-CN": [
       {
         "kind": "new",
-        "text": "两种用法，在侧边栏顶部随时切换：在「Chat」里说一句想要什么，片子就做好；「Studio」是完整的剪辑器。"
+        "text": "说话代替打字：按下输入框里的麦克风就行。也可以在「设置 → 服务商 → 语音输入」里换成装在本机的模型。"
       },
       {
         "kind": "new",
-        "text": "「创作」是做片子的起点：写下想要的，加上文件、资产和工具，选好模型。页面显示哪些内容、背景是什么，都可以自己定。"
+        "text": "任务进行中，回车可补充要求，Option + 回车（Windows 用 Alt + 回车）可排队。队列按顺序显示在输入框上方。输入框为空时，按同一快捷键撤回最后一条。"
       },
       {
         "kind": "new",
-        "text": "看到喜欢的视频？在「创作」里贴上链接，看看它的每个镜头，再说说你的要讲什么。"
+        "text": "一个片段可以叠加多层调色，每层只作用于一个形状、画面里的人或某一种颜色。新增颜色板，色彩、饱和度和曝光在一处调。"
       },
       {
         "kind": "new",
-        "text": "「放映」在对话旁边播放影片：在画面上框一下就能说要改哪里，也可以全屏观看。"
+        "text": "「AI 视频消除」可以在本机从一段较短、画面平稳的视频里去掉物体，先和原片对比，满意再用。"
       },
       {
         "kind": "new",
-        "text": "「资产」把你的文件、角色和品牌，以及音乐、贴纸、滤镜和特效放在一起。剪片时点一下，先在影片上试看，再决定要不要放进去。"
+        "text": "在「设置 → 服务商 → 本地服务」里查找和下载能在本机运行的模型，每个需要多少空间和内存都写清楚了。"
       },
       {
         "kind": "new",
-        "text": "新增数字人编辑器：用自带的主播，或者自己的照片，念出你的稿子，一键放到时间线上。"
+        "text": "Claude Code、Codex、Cursor 等其他智能体也能在 OpenFilm 里做完一整部片子：见设置里的「MCP 和命令行」。"
       },
       {
         "kind": "new",
-        "text": "调色：智能调色、让一个片段的颜色跟另一个一致、存成自己的预设，每一项颜色设置都能打关键帧。"
+        "text": "「活动」有了自己的页面：奖项、剩余时间和往期获奖者都在这里。"
       },
       {
         "kind": "new",
-        "text": "速度可以按曲线变化，有六种现成的形状；放慢的片段可以用「智能补帧」补上中间的画面。"
+        "text": "分享到社区的影片可以附上抖音、小红书、B 站、YouTube 等平台的链接。标签直接在简介里用 # 写。"
       },
       {
         "kind": "new",
-        "text": "用「点选跟踪」抠出指定的人或物；蒙版可以手绘，也能跟着画面里的东西走。"
+        "text": "「电脑操作」默认关闭，连接后可操作你指定的桌面应用。使用已连接的工具和提交网页表单时不再逐次弹窗。"
       },
       {
         "kind": "new",
-        "text": "在检查器里修复视频画面：降噪、去频闪、加动态模糊。"
-      },
-      {
-        "kind": "new",
-        "text": "单独处理一个片段的声音：人声美化、降噪、去回声；有人说话时，音乐可以自动压低。"
-      },
-      {
-        "kind": "new",
-        "text": "一步自动识别音乐的节奏点并打上标记，或者把视频按镜头分割开。"
-      },
-      {
-        "kind": "new",
-        "text": "新增 100 多个连接器，包括剪映、Box、Asana 和 Shopify：在对话里用你自己的账号直接操作。"
-      },
-      {
-        "kind": "new",
-        "text": "新模型：Seedance 2.6、Seed-Audio 1.5、豆包语音合成 3.0 和 Kling 4.5 Preview；填自己的 key 还能用 Fish Audio 的配音。"
-      },
-      {
-        "kind": "new",
-        "text": "「创作者中心」可以为抖音、小红书、B 站、视频号和快手准备视频，每个平台单独写文案、选封面。"
+        "text": "在 Windows 上，新增 Unreal Engine、Unity、Houdini、Godot 和 After Effects 的连接器（试验功能）。还可以为 Premiere Pro 导出可编辑的 XML 时间线，在 CapCut 云端搜索特效和字体。"
       },
       {
         "kind": "improved",
-        "text": "检查器重新排布：画面、音频、速度、动画和颜色各有一页，特效直接看着效果图来选。"
+        "text": "在 Apple 芯片的 Mac 上，实拍素材剪成的片子导出快了约 2 到 8 倍，带调色、特效和转场的也一样。"
       },
       {
         "kind": "improved",
-        "text": "「粘贴属性」会带上片段的全部设置：位置、裁切、蒙版、颜色、抠像、速度、声音和淡入淡出，想要哪些就勾哪些。"
+        "text": "内置智能体以你的身份运行命令，不再逐条弹窗。需要你做选择时会提问，付费生成视频前仍需你确认。"
       },
       {
         "kind": "improved",
-        "text": "拖动和播放 4K、多机位素材更流畅，Windows 上最明显。"
+        "text": "智能体连续 5 分钟没有进展时会提醒你，可以选择继续等。多久后自动停止，在「设置 → 通用」里定。"
       },
       {
         "kind": "improved",
-        "text": "在 Windows 上导出时，人像抠像改由显卡完成，不再只占用一个处理器核心。"
+        "text": "Chat 里一次只显示一条时间线，在影片下方切换。那里的「导出」会打开完整的导出窗口。"
       },
       {
         "kind": "improved",
-        "text": "手动改过的字幕，在剪切、修剪或移动人声时会跟着走，改过的字也会保留。"
+        "text": "「资产」里的东西都放在同一个文件夹里，名字在原处就能改，文件详情也重新排过，更好读。"
       },
       {
         "kind": "improved",
-        "text": "恢复版本前，版本历史会先保存现在的内容；也可以只恢复其中一个文件。"
+        "text": "社区的影片页分成左右两边：左边看片，右边是作者和评论。"
       },
       {
         "kind": "improved",
-        "text": "切换项目或重启后，没发出去的话还在输入框里，每个对话各存各的。"
+        "text": "一起导入的多个文件按名字里的数字排好，2 在 10 前面。"
+      },
+      {
+        "kind": "improved",
+        "text": "对话里的视频数量到了模型上限时，点「继续」可以带着任务和进度换到新对话里接着做。"
+      },
+      {
+        "kind": "improved",
+        "text": "用自己的服务生成时，任务已被接受但下载或保存失败，重试会取回原来的结果，不会再付一次钱。"
       },
       {
         "kind": "fixed",
-        "text": "设置里的缓存大小，每个文件只算一次；打开项目时，每十分钟检查一次缓存上限。"
+        "text": "在 Windows 上，画布、标记或「资产」的文件被其他程序短暂占用时，不会再丢失原来的内容。"
       },
       {
         "kind": "fixed",
-        "text": "在 Mac 上，片段加了颜色或特效后，预览画面不会再变暗。"
+        "text": "OpenFilm 自带的 ffmpeg 只是启动慢时（比如 Windows 上刚更新完），不会再让你去安装 ffmpeg。"
+      },
+      {
+        "kind": "fixed",
+        "text": "修剪、移动或删除叠化旁边的镜头时，相邻的镜头不会再散开。"
+      },
+      {
+        "kind": "fixed",
+        "text": "OpenFilm 开着时完成更新，影片不会再变成空白、要重启才恢复。"
+      },
+      {
+        "kind": "fixed",
+        "text": "开头是黑场的影片，发布时封面不会再是黑的。"
       }
     ],
     "ja": [
       {
         "kind": "new",
-        "text": "使い方は 2 つ。サイドバーの上でいつでも切り替えられます。「Chat」では作りたいものを伝えるだけで動画ができ、「Studio」は本格的なエディターです。"
+        "text": "入力欄のマイクを押せば、話すだけで入力できます。「設定 → サービス → 音声入力」で、このコンピューター上のモデルにも切り替えられます。"
       },
       {
         "kind": "new",
-        "text": "動画づくりは「作成」から。作りたいものを書き、ファイル、アセット、ツールを加えて、モデルを選びます。ページに出す内容と背景も選べます。"
+        "text": "作業中は Enter で指示を追加し、Option+Enter（Windows は Alt+Enter）で次の依頼を予約できます。入力欄の上に順番が表示されます。入力欄が空のときに同じキーを押すと、最後の依頼を取り戻せます。"
       },
       {
         "kind": "new",
-        "text": "気に入った動画があれば、「作成」にリンクを貼り、カットを見ながら、自分の動画で伝えたいことを書いてください。"
+        "text": "1 つのクリップに色のレイヤーを重ね、図形の中、映っている人、特定の色だけに効かせられます。新しいボードでは、色、彩度、露出をまとめて調整できます。"
       },
       {
         "kind": "new",
-        "text": "「試写」は会話の横で動画を再生します。映像を枠で囲んで直したいところを伝えたり、全画面で見たりできます。"
+        "text": "「AI動画消しゴム」で、短く手ぶれの少ない動画から、このコンピューター上で物を消せます。元の映像と見比べてから適用できます。"
       },
       {
         "kind": "new",
-        "text": "「アセット」には、ファイル、キャラクター、ブランドと、音楽、ステッカー、フィルター、エフェクトがまとまっています。動画の横では、押すとまず動画の上で試せます。"
+        "text": "「設定 → サービス → ローカルサービス」で、このコンピューターで動くモデルを探してダウンロードできます。必要な容量とメモリもわかります。"
       },
       {
         "kind": "new",
-        "text": "アバターエディターが加わりました。用意された話し手や自分の写真が原稿を読み上げ、ワンクリックでタイムラインに入ります。"
+        "text": "Claude Code、Codex、Cursor など、ほかのエージェントからも OpenFilm で動画を最後まで作れます。設定の「MCP とコマンドライン」をご覧ください。"
       },
       {
         "kind": "new",
-        "text": "カラー：自動補正、別のクリップへの色合わせ、自分のプリセット、すべての色設定のキーフレームに対応しました。"
+        "text": "イベントの専用ページができました。賞、残り時間、これまでの受賞者を見られます。"
       },
       {
         "kind": "new",
-        "text": "速度をカーブで変えられます。6 つの形から始められ、遅くしたクリップは間のフレームを補えます。"
+        "text": "コミュニティの動画に、Douyin、RedNote、Bilibili、YouTube などのリンクを添えられます。タグは説明文に # で書きます。"
       },
       {
         "kind": "new",
-        "text": "「対象を追跡」で特定の人や物を切り抜けます。マスクは手で描け、映像の中のものを追いかけます。"
+        "text": "「コンピューター操作」は初期状態ではオフです。接続すると指定したアプリを操作できます。接続済みツールの使用やウェブフォームの送信で毎回の確認はありません。"
       },
       {
         "kind": "new",
-        "text": "インスペクタで動画の画質を直せます。ノイズを減らし、ちらつきを取り、モーションブラーを加えます。"
-      },
-      {
-        "kind": "new",
-        "text": "クリップごとに音を整えられます。声を美しくし、ノイズや反響を減らし、話し声のときに音楽を下げます。"
-      },
-      {
-        "kind": "new",
-        "text": "音楽のビートを検出してマーカーを付けたり、動画をシーンごとに分割したりが一度でできます。"
-      },
-      {
-        "kind": "new",
-        "text": "100 以上のコネクタが加わりました。Jianying、Box、Asana、Shopify などを、自分のアカウントでチャットから使えます。"
-      },
-      {
-        "kind": "new",
-        "text": "新しいモデル：Seedance 2.6、Seed-Audio 1.5、Doubao TTS 3.0、Kling 4.5 Preview。自分のキーがあれば Fish Audio の音声も使えます。"
-      },
-      {
-        "kind": "new",
-        "text": "「クリエイタースタジオ」で、Douyin、RedNote、Bilibili、WeChat Channels、Kuaishou 向けに、文章とカバーをそれぞれ用意できます。"
+        "text": "Windows で、Unreal Engine、Unity、Houdini、Godot、After Effects と連携できるようになりました（試験機能）。Premiere Pro 用の編集可能な XML タイムラインを書き出したり、CapCut のクラウドでエフェクトやフォントを検索したりできます。"
       },
       {
         "kind": "improved",
-        "text": "インスペクタを並べ直しました。映像、オーディオ、速度、アニメ、カラーのタブに分かれ、エフェクトは見本の画像から選べます。"
+        "text": "Apple シリコン搭載の Mac で、撮影素材を編集した動画の書き出しが約 2〜8 倍速くなりました。カラー、エフェクト、トランジション付きでも同様です。"
       },
       {
         "kind": "improved",
-        "text": "「属性をペースト」がクリップの設定をすべて運びます。位置、切り抜き、マスク、色、背景除去、速度、音、フェードから選べます。"
+        "text": "内蔵エージェントは毎回確認せずにあなたの権限でコマンドを実行します。選択が必要なときは質問し、有料の動画生成前には確認を求めます。"
       },
       {
         "kind": "improved",
-        "text": "4K やマルチカメラの素材の移動と再生がなめらかになりました。Windows で特に違いが出ます。"
+        "text": "エージェントに 5 分間進展がないと通知し、そのまま待つこともできます。自動停止までの時間は「設定 → 一般」で決められます。"
       },
       {
         "kind": "improved",
-        "text": "Windows の書き出しで、人物の切り抜きを 1 つの CPU コアではなくグラフィックスで処理します。"
+        "text": "Chat ではタイムラインを 1 つずつ表示し、動画の下で切り替えます。書き出しは、設定を選べるウィンドウが開きます。"
       },
       {
         "kind": "improved",
-        "text": "手で直した字幕が、声を切ったり動かしたりしてもついていき、直した言葉も残ります。"
+        "text": "「アセット」の中身が 1 つのフォルダーにまとまりました。名前はその場で変更でき、ファイルの詳細も見やすくなりました。"
       },
       {
         "kind": "improved",
-        "text": "バージョンを復元する前に、今の内容をバージョン履歴に保存します。ファイルを 1 つだけ戻すこともできます。"
+        "text": "コミュニティの動画ページは、左に動画、右に作者とコメントという並びになりました。"
       },
       {
         "kind": "improved",
-        "text": "プロジェクトを切り替えても再起動しても、書きかけのメッセージが入力欄に残ります。チャットごとに保存されます。"
+        "text": "まとめて読み込んだファイルは、名前の数字の順に並びます（2 は 10 の前）。"
+      },
+      {
+        "kind": "improved",
+        "text": "チャットがモデルの動画数の上限に達しても、「続ける」で作業を新しいチャットに引き継げます。"
+      },
+      {
+        "kind": "improved",
+        "text": "自分のサービスで受け付け済みの画像や動画は、ダウンロードや保存に失敗しても、二重に課金されません。"
       },
       {
         "kind": "fixed",
-        "text": "設定のキャッシュサイズは各ファイルを 1 回だけ数え、プロジェクトを開いている間は 10 分ごとに上限を確認します。"
+        "text": "Windows で、ほかのプログラムが一時的にファイルを使っていても、キャンバス、マーカー、アセットの内容が失われなくなりました。"
       },
       {
         "kind": "fixed",
-        "text": "Mac で、色やエフェクトを付けたクリップがプレビューで暗くなることはなくなりました。"
+        "text": "内蔵の ffmpeg の起動が遅いだけのとき（Windows での更新直後など）に、インストールを求めなくなりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "クロスディゾルブの隣のカットをトリム、移動、削除しても、前後のカットがずれなくなりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "OpenFilm を開いたまま更新しても、動画が表示されなくなることはなくなりました。"
+      },
+      {
+        "kind": "fixed",
+        "text": "冒頭が黒い動画を公開しても、カバーが真っ黒にならなくなりました。"
       }
     ],
     "ko": [
       {
         "kind": "new",
-        "text": "두 가지 방식을 사이드바 위에서 언제든 바꿀 수 있습니다. ‘Chat’에서는 원하는 것을 말하면 영상이 만들어지고, ‘Studio’는 전체 편집기입니다."
+        "text": "입력창의 마이크를 누르고 말로 입력하세요. 설정 → 서비스 → 음성 입력에서 이 컴퓨터에 설치한 모델로 바꿀 수도 있습니다."
       },
       {
         "kind": "new",
-        "text": "영상은 ‘만들기’에서 시작합니다. 원하는 것을 쓰고, 파일과 에셋과 도구를 더하고, 모델을 고르세요. 페이지에 보일 내용과 배경도 고를 수 있습니다."
+        "text": "작업 중 Enter로 지시를 추가하고 Option+Enter(Windows에서는 Alt+Enter)로 요청을 대기열에 넣으세요. 입력란 위에 순서대로 표시됩니다. 입력란이 비었을 때 같은 단축키를 누르면 마지막 요청을 다시 편집할 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "마음에 드는 영상을 봤다면 ‘만들기’에 링크를 붙여 넣고, 장면을 살펴본 뒤 내 영상의 내용을 알려 주세요."
+        "text": "클립 하나에 색 레이어를 여러 개 쌓고, 도형 안이나 사람, 특정 색에만 적용할 수 있습니다. 새 보드에서는 색, 채도, 노출을 한곳에서 조절합니다."
       },
       {
         "kind": "new",
-        "text": "‘시사’는 대화 옆에서 영상을 재생합니다. 화면에 상자를 그려 고칠 곳을 말하거나 전체 화면으로 보세요."
+        "text": "‘AI 동영상 지우개’로 짧고 흔들림이 적은 영상에서 이 컴퓨터만으로 물체를 지울 수 있습니다. 원본과 비교한 뒤 적용하세요."
       },
       {
         "kind": "new",
-        "text": "‘에셋’에 내 파일, 캐릭터, 브랜드와 음악, 스티커, 필터, 효과가 함께 있습니다. 영상 옆에서는 누르면 넣기 전에 영상에서 먼저 볼 수 있습니다."
+        "text": "설정 → 서비스 → 로컬 서비스에서 이 컴퓨터에서 실행되는 모델을 찾아 내려받으세요. 필요한 저장 공간과 메모리도 표시됩니다."
       },
       {
         "kind": "new",
-        "text": "아바타 편집기가 생겼습니다. 준비된 진행자나 내 사진이 대본을 읽고, 한 번의 클릭으로 타임라인에 들어갑니다."
+        "text": "Claude Code, Codex, Cursor 같은 다른 에이전트로도 OpenFilm에서 영상 한 편을 끝까지 만들 수 있습니다. 설정의 ‘MCP와 명령줄’을 확인하세요."
       },
       {
         "kind": "new",
-        "text": "색상: 자동 보정, 다른 클립에 색 맞추기, 나만의 프리셋, 모든 색상 설정의 키프레임을 쓸 수 있습니다."
+        "text": "이벤트 전용 페이지가 생겼습니다. 상, 남은 시간, 지난 수상자를 볼 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "속도를 곡선으로 바꿀 수 있습니다. 여섯 가지 모양에서 시작하고, 느려진 클립은 사이 프레임을 채울 수 있습니다."
+        "text": "커뮤니티에 올린 영상에 Douyin, RedNote, Bilibili, YouTube 등의 링크를 달 수 있습니다. 태그는 설명에 #으로 적습니다."
       },
       {
         "kind": "new",
-        "text": "‘피사체 추적’으로 특정 사람이나 물건을 따낼 수 있습니다. 마스크는 직접 그릴 수 있고, 화면 속 대상을 따라갑니다."
+        "text": "컴퓨터 조작은 기본적으로 꺼져 있습니다. 연결하면 지정한 데스크톱 앱을 조작할 수 있습니다. 연결된 도구 사용이나 웹 양식 제출 시 매번 확인하지 않습니다."
       },
       {
         "kind": "new",
-        "text": "인스펙터에서 영상 화질을 고칠 수 있습니다. 노이즈를 줄이고, 깜박임을 없애고, 모션 블러를 더하세요."
-      },
-      {
-        "kind": "new",
-        "text": "클립마다 소리를 다듬을 수 있습니다. 목소리를 보정하고, 잡음과 울림을 줄이고, 말할 때 음악을 자동으로 낮춥니다."
-      },
-      {
-        "kind": "new",
-        "text": "음악의 비트를 감지해 마커를 넣거나, 영상을 장면별로 나누는 일을 한 번에 할 수 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "새 커넥터가 100개 넘게 생겼습니다. Jianying, Box, Asana, Shopify 등을 내 계정으로 채팅에서 쓸 수 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "새 모델: Seedance 2.6, Seed-Audio 1.5, Doubao TTS 3.0, Kling 4.5 Preview. 내 키가 있으면 Fish Audio 음성도 쓸 수 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "‘크리에이터 스튜디오’에서 Douyin, RedNote, Bilibili, WeChat Channels, Kuaishou에 올릴 영상을 글과 표지까지 따로 준비할 수 있습니다."
+        "text": "Windows에서 Unreal Engine, Unity, Houdini, Godot, After Effects와 연결할 수 있습니다(실험 기능). Premiere Pro용 편집 가능한 XML 타임라인을 내보내고 CapCut 클라우드에서 효과와 글꼴을 검색할 수도 있습니다."
       },
       {
         "kind": "improved",
-        "text": "인스펙터를 새로 배치했습니다. 화면, 오디오, 속도, 애니메이션, 색상이 탭으로 나뉘고, 효과는 예시 그림을 보고 고릅니다."
+        "text": "Apple 실리콘 Mac에서 촬영본을 편집한 영상을 약 2~8배 빠르게 내보냅니다. 색 보정, 효과, 전환이 있어도 마찬가지입니다."
       },
       {
         "kind": "improved",
-        "text": "‘속성 붙여넣기’가 클립의 모든 설정을 옮깁니다. 위치, 자르기, 마스크, 색상, 배경 제거, 속도, 소리, 페이드 중에서 고르세요."
+        "text": "내장 에이전트는 매번 묻지 않고 사용자 권한으로 명령을 실행합니다. 선택이 필요하면 질문하고 유료 동영상을 생성하기 전에 확인을 요청합니다."
       },
       {
         "kind": "improved",
-        "text": "4K와 멀티캠 소재를 탐색하고 재생할 때 더 부드럽습니다. Windows에서 차이가 가장 큽니다."
+        "text": "에이전트가 5분 동안 진행이 없으면 알려 주며, 계속 기다릴 수 있습니다. 자동으로 멈출 시간은 설정 → 일반에서 정합니다."
       },
       {
         "kind": "improved",
-        "text": "Windows에서 내보낼 때 인물 배경 제거를 CPU 코어 하나가 아니라 그래픽 칩으로 처리합니다."
+        "text": "Chat은 타임라인을 한 번에 하나씩 보여 주며, 영상 아래에서 바꿀 수 있습니다. 내보내기를 누르면 전체 내보내기 창이 열립니다."
       },
       {
         "kind": "improved",
-        "text": "직접 고친 자막이 목소리를 자르거나 옮길 때 함께 움직이고, 고친 문구도 그대로 남습니다."
+        "text": "에셋의 모든 항목이 폴더 하나에 모이고, 이름은 그 자리에서 바로 바꿀 수 있으며, 파일 정보도 보기 쉬워졌습니다."
       },
       {
         "kind": "improved",
-        "text": "버전을 복원하기 전에 지금 내용을 버전 기록에 먼저 저장합니다. 파일 하나만 되돌릴 수도 있습니다."
+        "text": "커뮤니티의 영상 페이지는 왼쪽에 영상, 오른쪽에 만든 사람과 댓글을 보여 줍니다."
       },
       {
         "kind": "improved",
-        "text": "프로젝트를 바꾸거나 다시 시작해도 쓰던 메시지가 입력창에 남아 있습니다. 채팅마다 따로 저장됩니다."
+        "text": "함께 가져온 파일은 이름의 숫자 순서대로 놓입니다. 2가 10보다 앞에 옵니다."
+      },
+      {
+        "kind": "improved",
+        "text": "대화가 모델의 영상 개수 한도에 이르면, 계속을 눌러 새 대화에서 작업을 이어 갈 수 있습니다."
+      },
+      {
+        "kind": "improved",
+        "text": "내 서비스가 이미 접수한 이미지나 영상은 다운로드나 저장에 실패해도 비용이 두 번 청구되지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "설정의 캐시 크기는 파일마다 한 번만 세고, 프로젝트가 열려 있는 동안 10분마다 한도를 확인합니다."
+        "text": "Windows에서 다른 프로그램이 파일을 잠시 사용 중이어도 캔버스, 마커, 에셋의 내용이 사라지지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "Mac에서 색상이나 효과를 넣은 클립이 미리보기에서 더 어두워 보이지 않습니다."
+        "text": "내장 ffmpeg가 느리게 시작될 뿐인데(예: Windows에서 업데이트 직후) ffmpeg를 설치하라고 하지 않습니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "크로스 디졸브 옆의 컷을 자르거나 옮기거나 지워도 주변 컷이 흐트러지지 않습니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "OpenFilm을 켜 둔 채 업데이트해도 영상이 빈 화면으로 남지 않습니다."
+      },
+      {
+        "kind": "fixed",
+        "text": "검은 화면으로 시작하는 영상을 게시해도 커버가 검게 나오지 않습니다."
       }
     ],
     "es": [
       {
         "kind": "new",
-        "text": "Dos formas de trabajar, que cambias arriba en la barra lateral: en Chat dices lo que quieres y el vídeo se hace; Studio es el editor completo."
+        "text": "Habla en vez de escribir: pulsa el micrófono del cuadro de mensaje. En Ajustes → Servicios → Entrada por voz puedes usar un modelo de este ordenador."
       },
       {
         "kind": "new",
-        "text": "Crear es donde empieza un vídeo: escribe lo que quieres, añade archivos, recursos y herramientas, y elige el modelo. También decides qué muestra la página y su fondo."
+        "text": "Mientras trabaja OpenFilm, pulsa Intro para añadir instrucciones u Opción+Intro (Alt+Intro en Windows) para poner una petición en la cola que aparece sobre el cuadro de texto. Con el cuadro vacío, repite el atajo para recuperar la última petición."
       },
       {
         "kind": "new",
-        "text": "¿Has visto un vídeo que te gusta? Pega su enlace en Crear, mira sus planos y di de qué irá el tuyo."
+        "text": "Un clip puede tener varias capas de color, cada una para una forma, las personas de la imagen o un solo color. El nuevo tablero reúne color, saturación y exposición."
       },
       {
         "kind": "new",
-        "text": "Proyección muestra el vídeo junto a la conversación. Dibuja un recuadro en la imagen para decir qué cambiar, o míralo a pantalla completa."
+        "text": "El borrador de vídeo con IA quita un objeto de un clip corto y estable en este ordenador. Compara el resultado con el original antes de aplicarlo."
       },
       {
         "kind": "new",
-        "text": "Recursos reúne tus archivos, personajes y marcas con música, stickers, filtros y efectos. Junto a un vídeo, pulsa uno para probarlo antes de ponerlo."
+        "text": "En Ajustes → Servicios → Servicios locales puedes buscar y descargar modelos que funcionan en este ordenador, con el espacio y la memoria que necesitan."
       },
       {
         "kind": "new",
-        "text": "Editor de avatares: un presentador, o una foto tuya, lee tu guion y pasa a la línea de tiempo con un clic."
+        "text": "Claude Code, Codex, Cursor y otros agentes pueden hacer una película entera en OpenFilm: mira MCP y línea de comandos en Ajustes."
       },
       {
         "kind": "new",
-        "text": "Color: Color automático, igualar un clip con otro, ajustes propios y fotogramas clave en cada control de color."
+        "text": "Los eventos tienen su propia página, con los premios, el tiempo que queda y los ganadores anteriores."
       },
       {
         "kind": "new",
-        "text": "La velocidad puede seguir una curva, con seis formas para empezar, y los clips ralentizados pueden rellenar los fotogramas intermedios."
+        "text": "Indica dónde más se puede ver tu película, con enlaces a Douyin, RedNote, Bilibili, YouTube y otros. Las etiquetas se escriben con # en la descripción."
       },
       {
         "kind": "new",
-        "text": "Seguir un sujeto recorta a una persona u objeto concreto. Dibuja una máscara a mano y haz que siga lo que hay debajo."
+        "text": "El control del ordenador viene desactivado. Al conectarlo, puede manejar la aplicación que indiques. Los agentes pueden usar las herramientas conectadas y enviar formularios web sin pedir permiso cada vez."
       },
       {
         "kind": "new",
-        "text": "Mejora la imagen de un vídeo en el inspector: reduce el ruido, quita el parpadeo y añade desenfoque de movimiento."
-      },
-      {
-        "kind": "new",
-        "text": "Limpia el sonido de cada clip: mejora la voz, reduce el ruido o el eco, y baja la música cuando alguien habla."
-      },
-      {
-        "kind": "new",
-        "text": "Detecta los pulsos de la música para poner marcadores, o divide un vídeo por escenas, en un solo paso."
-      },
-      {
-        "kind": "new",
-        "text": "Más de 100 conectores nuevos, entre ellos Jianying, Box, Asana y Shopify: úsalos desde el chat con tu propia cuenta."
-      },
-      {
-        "kind": "new",
-        "text": "Modelos nuevos: Seedance 2.6, Seed-Audio 1.5, Doubao TTS 3.0 y Kling 4.5 Preview, y las voces de Fish Audio con tu propia clave."
-      },
-      {
-        "kind": "new",
-        "text": "Estudio de creador prepara un vídeo para Douyin, RedNote, Bilibili, WeChat Channels y Kuaishou, con su texto y portada para cada uno."
+        "text": "En Windows, nuevos conectores experimentales funcionan con Unreal Engine, Unity, Houdini, Godot y After Effects. También puedes exportar secuencias XML editables para Premiere Pro y buscar efectos y fuentes en la nube de CapCut."
       },
       {
         "kind": "improved",
-        "text": "El inspector tiene un orden nuevo: una pestaña para imagen, audio, velocidad, animación y color, y los efectos se eligen viendo lo que hacen."
+        "text": "En un Mac con chip de Apple, el metraje editado se exporta entre dos y ocho veces más rápido, con su color, efectos y transiciones."
       },
       {
         "kind": "improved",
-        "text": "Pegar atributos lleva todo lo que tiene un clip: posición, recorte, máscara, color, velocidad, audio y fundidos. Marca lo que quieras."
+        "text": "El agente integrado de OpenFilm ejecuta comandos con tus permisos sin pedir confirmación cada vez. Te pregunta cuando necesita una decisión y pide tu aprobación antes de generar un vídeo de pago."
       },
       {
         "kind": "improved",
-        "text": "Recorrer y reproducir material 4K y multicámara es más fluido, sobre todo en Windows."
+        "text": "Si un agente no avanza durante cinco minutos, te avisa y puedes seguir esperando. En Ajustes → General decides cuándo se detiene solo."
       },
       {
         "kind": "improved",
-        "text": "En Windows, al exportar, el recorte de personas usa la tarjeta gráfica y no un solo núcleo del procesador."
+        "text": "Chat muestra una línea de tiempo cada vez, con un selector bajo la película. Exportar abre allí la ventana de exportación completa."
       },
       {
         "kind": "improved",
-        "text": "Los subtítulos que corregiste a mano siguen a la voz cuando la cortas, recortas o mueves, y conservan tus palabras."
+        "text": "Todo lo de Recursos está en una sola carpeta y se renombra donde aparece su nombre. Los detalles de cada archivo se leen mejor."
       },
       {
         "kind": "improved",
-        "text": "El historial de versiones guarda lo que tienes ahora antes de restaurar una versión, y puede recuperar un solo archivo."
+        "text": "La página de una película en la Comunidad deja la película a la izquierda, y a su autor y los comentarios a la derecha."
       },
       {
         "kind": "improved",
-        "text": "Lo que estabas escribiendo sigue ahí al cambiar de proyecto o reiniciar, en cada chat por separado."
+        "text": "Los archivos que se importan juntos se colocan por el número de su nombre: el 2 antes que el 10."
+      },
+      {
+        "kind": "improved",
+        "text": "Cuando un chat llega al límite de vídeos del modelo, Continuar lleva la tarea a un chat nuevo."
+      },
+      {
+        "kind": "improved",
+        "text": "Con tu propio servicio, una imagen o un vídeo ya aceptado no se paga dos veces si falla la descarga o el guardado."
       },
       {
         "kind": "fixed",
-        "text": "Ajustes cuenta cada archivo de la caché una sola vez y, con un proyecto abierto, comprueba el límite cada diez minutos."
+        "text": "En Windows, un lienzo, los marcadores o Recursos ya no pierden su contenido cuando otro programa ocupa su archivo un momento."
       },
       {
         "kind": "fixed",
-        "text": "En Mac, un clip ya no se ve más oscuro en la vista previa al darle un color o un efecto."
+        "text": "OpenFilm ya no pide instalar ffmpeg cuando el suyo solo tarda en arrancar, como en Windows tras una actualización."
+      },
+      {
+        "kind": "fixed",
+        "text": "Recortar, mover o borrar un plano junto a un fundido encadenado ya no separa los planos de al lado."
+      },
+      {
+        "kind": "fixed",
+        "text": "Las películas ya no se quedan en blanco si OpenFilm se actualiza mientras está abierto."
+      },
+      {
+        "kind": "fixed",
+        "text": "Una película que empieza en negro ya no se publica con una portada negra."
       }
     ]
   }

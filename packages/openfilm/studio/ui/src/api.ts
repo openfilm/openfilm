@@ -8,6 +8,9 @@ import { notifyProjectRenamed } from '@/lib/projects-page';
 import { watchStudioVersion } from '@/lib/studio-version';
 
 /** `working`: an agent of the app's chat is working in it right now (it cannot be deleted meanwhile). */
+/** GET /api/outside: the command an agent outside types, the same as an MCP server's, whether it is the desktop app's own (nothing to install), and what each plugin on lets it do. */
+export interface OutsideAgents { typed: string; mcp: { command: string; args: string[] }; app: boolean;
+  can: Array<{ id: string; title: Record<string, string>; actions: Array<Record<string, string>> }> }
 /** GET /api/version: this Studio's, and npm's latest (null when never learnt; `checking` false: never asked). */
 export interface StudioVersion { version: string; latest: string | null; newer: boolean; checkedAt: number | null; checking: boolean; source: boolean;
   /** the update Studio runs from the top bar (lib/web-update), or one that failed */
@@ -105,19 +108,20 @@ export interface BeautyPreset {
 /**
  * A person's own color preset (studio/server/color-presets.mjs): `layer`, a color file's text; the files after it,
  * each by its path in a project and its name in the store (colorPresetFile reads it); the finish; and a small table of
- * the whole look, for its picture.
+ * the whole look, for its picture. `over`: a look of several layers, each of them (null: nothing in it).
  */
 export interface ColorPreset {
   id: string;
   name: string;
   layer: string | null;
+  over?: (string | null)[];
   after: { path: string; file: string }[];
   finish: Record<string, string>;
   table: string;
   createdAt: string;
 }
 /** What one is saved from: the files after its layer with their texts. */
-export type ColorPresetInput = Pick<ColorPreset, 'name' | 'layer' | 'finish' | 'table'> & { after: { path: string; text: string }[] };
+export type ColorPresetInput = Pick<ColorPreset, 'name' | 'layer' | 'over' | 'finish' | 'table'> & { after: { path: string; text: string }[] };
 
 /** Studio's own preferences, the same for every project (studio/server/prefs.mjs). */
 export interface StudioPrefs {
@@ -153,6 +157,10 @@ export type AutoClean = { on: boolean; cacheDays: number; binDays: number; appCa
 export type StorageHint = { clearable: number; budget: number; auto: boolean; low: { free: number; keep: number; clearable: number } | null };
 /** A part of what OpenFilm keeps for itself (studio/server/storage.mjs appParts). */
 export type AppPart = { key: string; bytes: number; paths: string[]; clearable?: number; items?: { name: string; bytes: number }[] };
+/** A part of the person's Assets (studio/server/storage.mjs assetParts): a file library (`name`: '' until it is given one), or all of a kind. */
+export type AssetPart = { key: 'files' | 'materials' | 'fetched' | 'subjects' | 'brands' | 'boards'; id?: string; name?: string; bytes: number; path: string };
+/** One of the person's own skills on the disk. */
+export type SkillPart = { name: string; title?: Record<string, string>; bytes: number; path: string };
 /** A project in OpenFilm's recycle bin (studio/server/recycle-bin.mjs). */
 export type RecycledProject = { id: string; name: string; from: string; at: string; size: number }
 interface StorageMove {
@@ -191,6 +199,8 @@ export const api = {
   version: (check = false) => call<StudioVersion>(`version${check ? '?check=1' : ''}`),
   /** the newest openfilm, run in the background (`openfilm update`): Studio starts again on it; refused (ApiError, `body.code`) while busy */
   update: () => call<{ update: NonNullable<StudioVersion['update']> }>('update', { method: 'POST', json: {} }),
+  /** how an agent outside OpenFilm runs it, and what it can do (Settings → MCP) */
+  outside: () => call<OutsideAgents>('outside'),
   /** `openfilm doctor`, run by this Studio: the report to paste into an issue (src/doctor.mjs) */
   doctor: (signal?: AbortSignal) => call<{ ok: boolean; text: string }>('doctor', { signal }),
   /** what went wrong in the last two weeks, newest first (src/problems.mjs) */
@@ -212,6 +222,9 @@ export const api = {
   /** what the desktop sidebar says of the room OpenFilm takes; cleared, every project's cache and OpenFilm's own, the bytes that came back */
   storageHint: () => call<StorageHint>('storage/hint'),
   clearForHint: () => call<{ freed: number; hint: StorageHint }>('storage/hint/clear', { method: 'POST', json: {} }),
+  assetParts: () => call<{ parts: AssetPart[] }>('storage/assets').then((r) => r.parts),
+  skillParts: () => call<{ parts: SkillPart[] }>('storage/skills').then((r) => r.parts),
+  openPart: (of: 'assets' | 'skills', path: string) => call<{ ok: true }>(`storage/${of}/open`, { method: 'POST', json: { path } }),
   openAppPart: (key: string) => call<{ ok: true }>('storage/app/open', { method: 'POST', json: { key } }),
   /** clear one project's cache (`id`) */
   clearProjectCache: (id: string) => call<StorageUsage & { freed: number }>('storage/clear', { method: 'POST', json: { id } }),
@@ -433,9 +446,10 @@ export type SavedGroupClip = { track: number; at: number; clip: Record<string, u
 /** What is said of a thing put in Saved: a clip's id (a file's path beside it), a name, and how long and big it is. */
 export type SavedAsk = { id?: string; name?: string; durationMs?: number; w?: number; h?: number };
 
-/** What an agent's `openfilm media get` asks the person before it spends (studio/server/get.mjs). */
+/** A project page asks before paid video generation. */
 export type SpendAsk = {
-  id: string; kind: 'video'; provider: string; model?: string; seconds?: number; resolution?: string; prompt?: string;
+  id: string; sessionId?: string;
+  kind: 'video'; provider: string; model?: string; seconds?: number; resolution?: string; prompt?: string;
 };
 
 /** What the person is told without a question (studio/server/get.mjs): a provider with no balance left for a run. */

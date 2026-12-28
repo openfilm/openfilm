@@ -20,7 +20,7 @@ import { BUILT_IN } from 'openfilm/kernel/server/library';
 import { existsSync } from 'node:fs';
 import { installedFontFile } from 'openfilm/kernel/server/fonts';
 import { fadeGain } from '../lib/film-doc.mjs';
-import { casedAs, jianyingShadow } from './jianying-captions.mjs';
+import { casedAs, draftFont, jianyingShadow } from './jianying-captions.mjs';
 import { exportNameKey } from './nle.mjs';
 
 /** Where a project keeps the library's text component (as the editor's isTextClip has it). */
@@ -344,7 +344,7 @@ export async function jianyingText(look, { stage, seconds, length, fade, fontFil
     const own = file && EDITOR_FONTS.test(file) && existsSync(file) ? file : null;
     const faceWeight = l.face ? Math.max(...l.face.weight.split(/\s+/).map((w) => (w === 'bold' ? 700 : Number(w) || 400))) : 0;
     const font = own ? { name: l.family, path: own } : l.family ? await installedFontFile([l.family]) : undefined;
-    return { font, own: Boolean(own), bold: l.weight >= 600 && !(own && faceWeight >= 600) };
+    return { font: font && await draftFont(font), own: Boolean(own), bold: l.weight >= 600 && !(own && faceWeight >= 600) };
   };
   /* of words `base` px tall: in em of them */
   const em = (/** @type {number} */ px, base = look.px) => String(Math.round((px / base) * 1e4) / 1e4);

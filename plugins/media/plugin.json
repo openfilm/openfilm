@@ -47,7 +47,7 @@
             "type": "object",
             "properties": {
               "what": {
-                "description": "The kind of media (music, sfx, sticker, image, video, voice…); without it, what there is.",
+                "description": "The kind of media (music, sfx, sticker, image, video, voice…); without it, what there is. A kind's options are fields beside this one: its --prompt is prompt.",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64

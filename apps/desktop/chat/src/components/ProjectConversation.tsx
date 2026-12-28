@@ -3,13 +3,13 @@
 import React from 'react';
 import { AGENT_DEFINITIONS, isAgentId } from '../../../src/agent-definitions.mjs';
 import type { PublicProgressSnapshot, TurnAttachment } from '@openfilm/shared';
-import { BellRing, Check, ChevronRight, Copy, FolderOpen, KeyRound, Undo2 } from 'lucide-react';
-import { AgentActivityList, ChatTurnAnchorContext, formatWorkDuration, StallLine, StatusLine, type AgentActivityItem } from './AgentActivityRow';
+import { BellRing, ChevronRight, FolderOpen, KeyRound, Undo2 } from 'lucide-react';
+import { AgentActivityList, ChatTurnAnchorContext, CopyButton, formatWorkDuration, StallLine, StatusLine, type AgentActivityItem } from './AgentActivityRow';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { BrandLogo } from './BrandLogo';
 import { ChatBoundary } from './ChatBoundary';
 import { StickToBottomContext } from './useStickToBottom';
-import { answerStart, countedSteps, plainRows } from '@/lib/agent-activity-runs';
+import { answerStart, countedSteps, plainRows, unfinished } from '@/lib/agent-activity-runs';
 import {
   preferTranscript,
   toTraceLogItems,
@@ -308,7 +308,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
   if (live || running) watched.current = true;
   const collapsed = settled && (!isLast || !watched.current);
   const items = React.useMemo(
-    () => (live ? liveTranscript : preferTranscript(lastLive.current ?? [], storedItems ?? [])),
+    () => live ? liveTranscript : storedItems ?? lastLive.current ?? [],
     // lastLive only changes while live, and live is in the deps.
     [live, liveTranscript, storedItems],
   );
@@ -405,7 +405,8 @@ const ConversationTurn = React.memo(function ConversationTurn({
       {/* What the agent did. Fully open while running; for turns you didn't watch, the process folds to one line and the answer stands out. */}
       <ChatTurnAnchorContext.Provider value={turnAnchor}>
         <TurnBody rows={rows} collapsed={collapsed} {...(entry.durationMs ? { durationMs: entry.durationMs } : {})}
-          status={running && !stall ? <StatusLine items={rows ?? NO_ROWS} fallback={liveActivity} ownAgent={entry.agent === 'byok' || entry.agent === 'openfilm'} /> : null} />
+          status={running && !stall ? <StatusLine items={rows ?? NO_ROWS} fallback={liveActivity} ownAgent={entry.agent === 'byok' || entry.agent === 'openfilm'}
+            toolRunning={items.some((item) => item.kind === 'act' && item.pending)} /> : null} />
       </ChatTurnAnchorContext.Provider>
       {stall ? <StallLine stall={stall} turnId={entry.assetId} onRetry={onStallRetry} onStop={onStallStop} /> : null}
       {/* Only for older turns you didn't watch (after a reload, scrolling back). The turn you watched has its
@@ -593,7 +594,10 @@ function TurnBody({
   durationMs?: number;
   status: React.ReactNode;
 }) {
-  const split = React.useMemo(() => (rows && collapsed ? answerStart(rows) : -1), [rows, collapsed]);
+  /* A sent message or a failed step must still be visible after reopening the conversation. */
+  const split = React.useMemo(() => (
+    rows && collapsed && !rows.some(row => row.kind === 'input' || unfinished(row)) ? answerStart(rows) : -1
+  ), [rows, collapsed]);
   const work = React.useMemo(() => (rows && split >= 0 ? rows.slice(0, split) : null), [rows, split]);
   const answer = React.useMemo(() => (rows && split >= 0 ? rows.slice(split) : null), [rows, split]);
   // Loading/error feedback is separate and never hides an existing reply.
@@ -677,29 +681,6 @@ function WorkSummary({ items, durationMs }: { items: AgentActivityItem[]; durati
 /* Kept visible by keyboard focus only (:focus-visible): after a click on copy the focus stays on the button,
    and with focus-within the line would never hide again. */
 const HOVER_LINE = 'opacity-0 transition-opacity duration-150 has-[:focus-visible]:opacity-100 [@media(hover:none)]:opacity-100';
-
-/** Copy button: shows a tick once copied. */
-function CopyButton({ text }: { text: string }) {
-  const t = useT();
-  const [copied, setCopied] = React.useState(false);
-  const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    }).catch(() => {});
-  };
-  return (
-    <button
-      type="button"
-      onClick={copy}
-      aria-label={copied ? t('turnFrame.copied') : t('turnFrame.copy')}
-      title={copied ? t('turnFrame.copied') : t('turnFrame.copy')}
-      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-    >
-      {copied ? <Check size={13} /> : <Copy size={13} />}
-    </button>
-  );
-}
 
 /**
  * The line under a reply: copy, who answered (icon only) · the model · how long ago, and how it stopped if it
@@ -792,7 +773,7 @@ function PromptFooter({ entry }: { entry: ProjectVersion }) {
   return (
     <div className={`flex h-6 min-w-0 items-center justify-end gap-1 text-[11.5px] text-[var(--text-faint)] group-hover/ask:opacity-100 ${HOVER_LINE}`}>
       {when ? <span className="px-1">{when}</span> : null}
-      {text ? <CopyButton text={text} /> : null}
+      {text ? <CopyButton text={text} input /> : null}
     </div>
   );
 }
@@ -824,9 +805,11 @@ export function primeStoredTranscript(
   items: TranscriptItem[],
   source: 'ssr' | 'live' = 'ssr',
 ): void {
-  STORED_TRANSCRIPTS.set(assetId, preferTranscript(STORED_TRANSCRIPTS.get(assetId) ?? [], items));
-  if (source === 'live') FETCHED_TRANSCRIPTS.delete(assetId);
-  else FETCHED_TRANSCRIPTS.add(assetId);
+  // A renderer unmount may still hold the last streaming frame after the turn was saved.
+  // Keep the authoritative record, including delivery, tool outcomes and message order.
+  if (source === 'live' && FETCHED_TRANSCRIPTS.has(assetId)) return;
+  STORED_TRANSCRIPTS.set(assetId, items);
+  if (source !== 'live') FETCHED_TRANSCRIPTS.add(assetId);
 }
 
 const PENDING_TRANSCRIPTS = new Map<string, Promise<TranscriptItem[]>>();
@@ -925,5 +908,5 @@ function useStoredTranscript(assetId: string, enabled: boolean) {
     };
   }, [assetId, enabled, attempt]);
 
-  return { items, loading, error, retry };
+  return { items: STORED_TRANSCRIPTS.get(assetId) ?? items, loading, error, retry };
 }

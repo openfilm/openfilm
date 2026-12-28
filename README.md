@@ -74,6 +74,16 @@ npx skills add openfilm/openfilm
 
 > Make a 20-second launch video for my CLI, with music.
 
+With the desktop app there is nothing to install: **Settings → MCP** has the sentence to send your agent,
+which then works in the OpenFilm you have open.
+
+**An app that only takes MCP** (Claude Desktop, for one). Add OpenFilm to its MCP settings; it opens projects, reads the
+skills, writes the film, looks at its frames and exports it:
+
+```json
+{ "mcpServers": { "openfilm": { "command": "npx", "args": ["-y", "openfilm@latest", "mcp"] } } }
+```
+
 ### Install as an agent plugin
 
 From [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) (OpenFilm skills):

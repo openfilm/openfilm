@@ -28,6 +28,13 @@
 .titleInput, .aboutInput { display: block; width: 100%; margin: 4px 0 0; padding: 0 68px 0 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--text); font: inherit; line-height: 1.6; }
 .titleInput { font-size: 17px; font-weight: 600; }
 .aboutInput { min-height: 48px; font-size: 15px; }
+/* its tags in the accent's colour as they are written: the words drawn behind the field, whose own are clear */
+.tagged { display: grid; }
+.tagged > * { grid-area: 1 / 1; min-width: 0; }
+.tagged textarea { position: relative; color: transparent; caret-color: var(--text); }
+.tagged textarea::selection { background: color-mix(in srgb, var(--accent) 34%, transparent); color: transparent; }
+.drawn { white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+.drawn b { color: var(--accent); font-weight: inherit; }
 .titleInput::placeholder, .aboutInput::placeholder, .readmeInput::placeholder { color: color-mix(in srgb, var(--text) 26%, transparent); }
 .count { position: absolute; right: 12px; bottom: 9px; color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .count[data-short] { color: var(--warn, #ff8a4c); }
@@ -36,6 +43,9 @@
 .aboutFull { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--warn, #ff8a4c); }
 .aboutFull button { color: var(--accent); font-size: 12px; font-weight: 500; }
 .aboutFull button:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* the film's own link, copied to go in the posts elsewhere */
+.footCopy { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--accent); font-size: 12px; font-weight: 500; vertical-align: bottom; }
+.footCopy:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fieldFoot[data-problem] { color: var(--warn, #ff8a4c); }
 /* its 说明: a field as the others, as tall as what is written; its large window opened from its corner */
 /* the 说明, first in 更多: its box, the corner that opens the large window */
@@ -64,13 +74,6 @@
 .rowName { display: flex; flex-direction: column; gap: 3px; padding-top: 7px; color: var(--text); font-size: 13.5px; font-weight: 600; }
 .rowName em { color: var(--text-faint); font-size: 11.5px; font-style: normal; font-weight: 400; line-height: 1.4; }
 @container (max-width: 640px) { .row { grid-template-columns: minmax(0, 1fr); gap: 6px; } .rowName { padding-top: 0; } }
-.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 36px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-field); cursor: text; transition: border-color .12s ease; }
-.tags:hover { border-color: var(--text-faint); }
-.tag { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: 6px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font-size: 12.5px; }
-.tag button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--text-faint); }
-.tag button:hover { background: var(--bg-hover); color: var(--text); }
-.tags input { flex: 1; min-width: 160px; height: 26px; padding: 0 4px; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px; }
-.tags input::placeholder { color: var(--text-faint); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .select { display: flex; flex-direction: column; gap: 6px; }
 .select em { color: var(--text-faint); font-size: 12px; font-style: normal; }

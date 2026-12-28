@@ -10,6 +10,11 @@
  *   Curves   the tone curve, of all three channels or of one
  *   Wheels   shadows, midtones, highlights and the whole picture, each pushed toward a color: the primary ones (lift,
  *            gamma, gain, each on all of the picture) or the log ones (each on its own part of it)
+ *   Board    the same four parts of the picture on one field (ColorBoardPage): the color, the saturation, the brightness
+ *
+ * A clip may have several layers of it, one over another (ColorLayers): each has all of the pages but the filter's for
+ * itself, on what the ones before it make of the picture, with keyframes, a finish and a place of its own (ColorPlace:
+ * the part of the picture, and the colors, it works on).
  *
  * All of it but the effects' finish (declarations of the clip's own style: PictureSections) is files of the project
  * (lib/clip-color): the clip's own layer, and a filter's file at the end of its chain; so the film plays and exports them at the footage's own depth, the color workbench shows the same grade with
@@ -22,17 +27,18 @@
  * keyframes (lib/color-keys), each with its own mark: what moves is seen, and changed, where the playhead is.
  */
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { Ban, BookmarkPlus, CopyCheck, Plus, RotateCcw, X } from 'lucide-react';
 import { useLanguage, useLibraryAdded, useLibraryIndex, type useT } from 'openfilm/studio/react';
 import { PLAIN, inLibrary, libraryUrl, nameOf, setAdded, useColorPresets, type LibraryItem } from 'openfilm/studio';
-import { declared, filterNamed, FINISH_KEYS, packToAdd, withDeclarations, type FinishKey, type Motion } from '@openfilm/film/page';
+import { declared, filterNamed, FINISH_KEYS, inLayer, packToAdd, withDeclarations, type FinishKey, type Motion } from '@openfilm/film/page';
 import {
-  ADJUST_KEYS, ADJUST_RANGE, clipFilter, clipLut, colorPaths, copyWrite, filterWrite, finishOf, layerWrite, LUT_FULL, lutAmountWrite, lutName, lutParts, lutWrite, readLut, wornPath, thenWrite, withFinish,
+  ADJUST_KEYS, ADJUST_RANGE, addLayer, afterDrop, clipFilter, clipLut, colorPaths, copyWrite, dropLayer, filterWrite, finishOf, freeLayer, layerNumbers, layerOff, layerStyleOf, layerWrite, lit, offWrite, LUT_FULL, lutAmountWrite, lutName, lutParts, lutWrite, orderLayers, readLut, wornPath, thenWrite, withFinish,
   type AdjustKey, type ColorClip, type ColorText, type ColorWrite, type LutAmount,
 } from '../lib/clip-color';
 import type { ClipKeys, ClipsKeys } from '../lib/clip-keys';
 import {
-  colorProp, colorPropsOf, editLayer, editLayerAll, editNumber, keyedAt, keysOf, layerAt, markColor, movesOf, numbersAt, withColorKeysOf, withoutKeysOf,
+  atLayer, colorProp, colorPropsOf, editLayer, editLayerAll, editNumber, isLayerProp, keyedAt, keysOf, layerAt, markColor, movesOf, numbersAt, relayered, withColorKeysOf, withoutKeysOf,
   type ColorPart, type ColorProp, type LayerChange,
 } from '../lib/color-keys';
 import { layerId as idOf, momentWrite, together, withMotions } from '../lib/color-moment';
@@ -42,13 +48,17 @@ import type { Look } from '../lib/look';
 import { inspectorPlace, type InspectorPage } from '../lib/inspector-sections';
 import { InspectorWorkspaceContext } from './InspectorWorkspace';
 import {
-  BALANCE_OP, HSL_COLORS, MATCH_OP, PLAIN_CURVE, PRIMARY_ZONES, RGB_CURVES, ZONES, ZONE_LIMIT, adjustOf, curvesOf, hslOf, measuredOf, newCtf, primaryWheelsOf, setOp, wheelsOf, withAdjust, withCurves, withHsl, withoutMeasured, withPrimaryWheels, withWheels,
+  BALANCE_OP, HSL_COLORS, MATCH_OP, PLAIN_CURVE, PRIMARY_ZONES, RGB_CURVES, ZONES, ZONE_LIMIT, adjustOf, curvesOf, hslOf, measuredOf, newCtf, primaryWheelsOf, setOp, wheelsOf, withAdjust, withCurves, withHsl, withoutMeasured, withPrimaryWheels, withWheels, withZoneSaturation, zoneSaturationOf,
   type HslBand, type HslColor, type Points, type PrimaryZone, type RgbCurve, type Wheel, type Zone,
 } from 'openfilm/color';
 import { CurveEditor } from '../adjust/CurveEditor';
 import { ColorWheel } from '../adjust/Wheels';
 import { overallOf, overallWheel } from '../adjust/overall';
+import { BOARD_PARTS, ColorBoardPage } from './ColorBoardPage';
+import { ColorLayers } from './ColorLayers';
 import { ColorMeasured, measuredWrite } from './ColorMeasured';
+import { ColorScopes } from './ColorScopes';
+import { ColorPlace, type PlaceStage } from './ColorPlace';
 import { ColorPresets, freeName, presetOf } from './ColorPresets';
 import { KeyMark, KeyNav } from './KeyframesSection';
 import { FinishFields } from './PictureSections';
@@ -100,12 +110,13 @@ const setParts = (set: 'primary' | 'log'): ColorProp[] => (set === 'log' ? ZONES
 /** The finish's sliders, before and after the one the color's own layer has among the effects. */
 const FINISH_FIRST: readonly FinishKey[] = ['sharpen', 'clarity', 'grain'], FINISH_LAST: readonly FinishKey[] = ['vignette'];
 /** Each page's own, which putting the page back takes away. */
-const PAGE_PARTS: Record<'filter' | 'basic' | 'hsl' | 'curves' | 'wheels', readonly ColorProp[]> = {
+const PAGE_PARTS: Record<'filter' | 'basic' | 'hsl' | 'curves' | 'wheels' | 'board', readonly ColorProp[]> = {
   filter: [colorProp('filter')],
   basic: [...ADJUST_KEYS.map(colorProp), ...FINISH_PARTS],
   hsl: HSL_COLORS.flatMap((c) => HSL_KEYS.map((k) => colorProp(`${c}-${k}`))),
   curves: RGB_CURVES.map((k) => colorProp(curvePart(k))),
   wheels: [...PRIMARY_ZONES.flatMap(WHEEL_PARTS.primary), ...ZONES.flatMap(WHEEL_PARTS.log), ...WHEEL_PARTS.overall],
+  board: BOARD_PARTS,
 };
 
 /** A box that knows its width: its contents drawn for it. */
@@ -122,8 +133,11 @@ function Wide({ children }: { children: (w: number) => React.ReactNode }) {
   return <div ref={ref} className="w-full">{w ? children(w) : null}</div>;
 }
 
-/** `look`: the same clips' own style, which their finish is said in; `keys`: one clip's keyframes (or a shot's in pieces, its clips), `each`: several clips', in their order. */
-type ColorProps = { clips: readonly ColorClip[]; look: Look; host: ColorHost; t: T; keys?: ClipKeys | null; each?: ClipsKeys | null };
+/**
+ * `look`: the same clips' own style, which their finish is said in; `keys`: one clip's keyframes (or a shot's in pieces,
+ * its clips), `each`: several clips', in their order; `place`: what a shape a layer works in is edited on the picture with.
+ */
+type ColorProps = { clips: readonly ColorClip[]; look: Look; host: ColorHost; t: T; keys?: ClipKeys | null; each?: ClipsKeys | null; place?: PlaceStage };
 
 export function ClipColorSection(props: ColorProps) {
   const workspace = React.useContext(InspectorWorkspaceContext);
@@ -133,11 +147,18 @@ export function ClipColorSection(props: ColorProps) {
   const selection = JSON.stringify([props.host.projectId, ...props.clips.map((c) => c.id)]);
   const [opened, setOpened] = React.useState<string | null>(null);
   React.useEffect(() => { if (active) setOpened(selection); }, [active, selection]);
-  if (active || opened === selection) return <ColorFields {...props} page={workspace?.page ?? 'basic'} />;
-  return <>{(['filter', 'color-measured', 'adjust', 'hsl', 'curves', 'wheels'] as const).map((id) => <Section key={id} id={id} title={props.t('plugin.cut.inspector.adjust')} bare>{null}</Section>)}</>;
+  if (active || opened === selection) {
+    return (
+      <>
+        {active && workspace?.above && props.host.scope ? createPortal(<ColorScopes ids={props.clips.map((c) => c.id)} host={props.host} t={props.t} />, workspace.above) : null}
+        <ColorFields {...props} page={workspace?.page ?? 'basic'} />
+      </>
+    );
+  }
+  return <>{(['filter', 'color-measured', 'adjust', 'hsl', 'curves', 'wheels', 'board'] as const).map((id) => <Section key={id} id={id} title={props.t('plugin.cut.inspector.adjust')} bare>{null}</Section>)}</>;
 }
 
-function ColorFields({ clips, look, host, t, page, keys = null, each = null }: ColorProps & { page: InspectorPage }) {
+function ColorFields({ clips, look, host, t, page, keys = null, each = null, place = {} }: ColorProps & { page: InspectorPage }) {
   const lang = useLanguage();
   const index = useLibraryIndex();
   const paths = React.useMemo(() => clips.flatMap(colorPaths), [clips]);
@@ -151,7 +172,14 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
   const [said, setSaid] = React.useState<string | null>(null);
   const [importingLut, setImportingLut] = React.useState(false);
   const lutInput = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => { setSaid(null); setWhy(null); }, [ids.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* which of their layers is in hand: the first, until another is picked */
+  const [picked, setPicked] = React.useState(1);
+  React.useEffect(() => { setSaid(null); setWhy(null); setPicked(1); }, [ids.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const numbers = React.useMemo(() => [...new Set(clips.flatMap(layerNumbers))], [clips]);
+  const number = numbers.includes(picked) ? picked : 1;
+  const idIn = (c: ColorClip) => idOf(c, number);
+  const outAt = (n: number) => clips.some((c) => layerOff(c, text, n));
+  const out = outAt(number);
 
   const common = <V,>(fn: (c: ColorClip) => V): V | typeof MIXED => {
     const value = fn(first);
@@ -166,13 +194,15 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
   const motions = keys ? clips.map(() => keys.motion) : each?.motions ?? clips.map(() => STILL);
   const at = keys?.at ?? null, frame = keys?.frame ?? 0;
   const motionOf = (c: ColorClip) => motions[clips.indexOf(c)] ?? STILL;
-  const moves = (parts: readonly ColorProp[]) => motions.some((m) => movesOf(m, parts));
-  /* one that moves cannot be changed while the playhead is off the clip */
-  const held = (parts: readonly ColorProp[]) => Boolean(keys && keys.at == null && moves(parts));
-  /* each clip's own layer as it is there (what its file says of the parts that stand) */
+  /* the pages name the parts as the first layer's; these are the same of the layer in hand */
+  const here = (parts: readonly ColorProp[]) => parts.map((p) => atLayer(p, number));
+  const moves = (parts: readonly ColorProp[]) => motions.some((m) => movesOf(m, here(parts)));
+  /* one that moves cannot be changed while the playhead is off the clip, nor what is in a layer put out */
+  const held = (parts: readonly ColorProp[]) => (out && parts.some(isLayerProp)) || Boolean(keys && keys.at == null && moves(parts));
+  /* each clip's layer in hand as it is there (what its file says of the parts that stand) */
   const moment = at == null ? 0 : Math.round(at * 1000) / 1000;
   const motionKey = motions.some((m) => colorPropsOf(m).length) ? JSON.stringify(motions) : '';
-  const layers = React.useMemo(() => clips.map((c, i) => layerAt(text(wornPath(c)) ?? null, motions[i] ?? STILL, moment, idOf(c))), [clips, text, motionKey, motionKey && moment]); // eslint-disable-line react-hooks/exhaustive-deps
+  const layers = React.useMemo(() => clips.map((c, i) => layerAt(lit(text(wornPath(c, number)) ?? null), motions[i] ?? STILL, moment, idIn(c), number)), [clips, text, number, motionKey, motionKey && moment]); // eslint-disable-line react-hooks/exhaustive-deps
   const own = (c: ColorClip) => layers[clips.indexOf(c)] ?? null;
 
   const show = (w: ColorWrite | null) => { if (w) host.preview(momentWrite(w, clips, motionOf, (c) => at ?? host.at?.(c.id) ?? 0, lutFiles.text, filterFor, STANDARD), ids); };
@@ -186,13 +216,13 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
   };
   /** Each clip's own layer changed by `edit` (given its text as it is where the playhead is), what moves of it by a keyframe there; null: it cannot be, just now. */
   const onOwn = (edit: (old: string | null, clip: ColorClip) => string, said?: LayerChange['said']): ColorWrite | null => together(clips.map((clip, i) => {
-    const had = text(wornPath(clip)) ?? null, motion = motions[i] ?? STILL;
+    const had = text(wornPath(clip, number)) ?? null, motion = motions[i] ?? STILL;
     const change: LayerChange = { edit: (old) => edit(old, clip), ...(said ? { said } : {}) };
-    const next = keys ? editLayer(had, motion, at, frame, change, idOf(clip)) : editLayerAll(had, motion, change, idOf(clip));
-    return next && { ...layerWrite([clip], text, 'own', () => next.layer, STANDARD), ...(next.motion === motion ? {} : { motions: [{ id: clip.id, motion: next.motion }] }) };
+    const next = keys ? editLayer(had, motion, at, frame, change, idIn(clip), number) : editLayerAll(had, motion, change, idIn(clip), number);
+    return next && { ...layerWrite([clip], text, 'own', () => next.layer, STANDARD, number), ...(next.motion === motion ? {} : { motions: [{ id: clip.id, motion: next.motion }] }) };
   }));
   /** Each clip's file itself changed, whatever moves. */
-  const onFile = (edit: (old: string | null, clip: ColorClip) => string) => layerWrite(clips, text, 'own', edit, STANDARD);
+  const onFile = (edit: (old: string | null, clip: ColorClip) => string) => layerWrite(clips, text, 'own', edit, STANDARD, number);
   /** How strong each clip's filter or LUT is changed: by a keyframe where it moves, else by `still`. */
   const onStrength = (part: 'filter' | 'lut', apply: FieldApply, still: (clip: ColorClip) => ColorWrite): ColorWrite | null => together(clips.map((clip, i) => {
     const motion = motions[i] ?? STILL, prop = colorProp(part);
@@ -203,14 +233,14 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
 
   /* a row's keyframe mark, and a head's for all of its rows */
   const press = (parts: readonly ColorProp[]) => {
-    if (!keys || at == null || !ready) return;
+    if (!keys || at == null || !ready || (out && parts.some(isLayerProp))) return;
     void write(together(clips.map((clip) => {
-      const worn = clipFilter(clip), lut = clipLut(clip), finish = finishOf(clip);
+      const worn = clipFilter(clip), lut = clipLut(clip), finish = finishOf(clip, number);
       const m = markColor({
-        text: text(wornPath(clip)) ?? null, finish: Object.fromEntries(FINISH_KEYS.map((k) => [`of-${k}`, Number(finish[`--of-${k}`] ?? 0) || 0])),
+        text: text(wornPath(clip, number)) ?? null, finish: Object.fromEntries(Object.entries(finish).map(([k, v]) => [k.slice(2), Number(v ?? 0) || 0])),
         filter: worn ? Math.round(worn.amount * 100) : 100, lut: lut ? lutParts(lut).strength : 100,
-      }, keys.motion, parts, at, frame, idOf(clip));
-      let w: ColorWrite = m.layer == null ? { styles: [], files: [] } : layerWrite([clip], text, 'own', () => m.layer!, STANDARD);
+      }, keys.motion, here(parts), at, frame, idIn(clip));
+      let w: ColorWrite = m.layer == null ? { styles: [], files: [] } : layerWrite([clip], text, 'own', () => m.layer!, STANDARD, number);
       if (m.finish) {
         const set = Object.fromEntries(Object.entries(m.finish).map(([k, v]) => [`--${k}`, v ? String(Math.round(v * 100) / 100) : null]));
         w = thenWrite(w, [clip], text, ([c]) => ({ files: [], styles: [{ id: c!.id, style: withDeclarations(c!.style ?? '', set) || null }] }));
@@ -222,25 +252,35 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
     })));
   };
   const mark = (parts: readonly ColorProp[]) => (keys ? (
-    <KeyMark t={t} keys={keysOf(keys.motion, parts)} on={at != null} at={at ?? 0} frame={frame} here={keyedAt(keys.motion, parts, at, frame)} onDiamond={() => press(parts)} />
+    <KeyMark t={t} keys={keysOf(keys.motion, here(parts))} on={at != null} at={at ?? 0} frame={frame} here={keyedAt(keys.motion, here(parts), at, frame)} onDiamond={() => press(parts)} />
   ) : undefined);
   const nav = (parts: readonly ColorProp[]) => (keys ? (
-    <KeyNav t={t} keys={keysOf(keys.motion, parts)} on={at != null} at={at ?? 0} frame={frame} here={keyedAt(keys.motion, parts, at, frame)}
+    <KeyNav t={t} keys={keysOf(keys.motion, here(parts))} on={at != null} at={at ?? 0} frame={frame} here={keyedAt(keys.motion, here(parts), at, frame)}
       label={t(parts.length > 1 ? 'plugin.cut.inspector.colorKeyAll' : 'plugin.cut.inspector.keyAdd')} onDiamond={() => press(parts)} onSeek={keys.onSeek} />
   ) : undefined);
 
   /* ── basic: the sliders ── */
   /* All sliders read the same adjustment. Parse each clip once, even on a large selection. */
   const values = React.useMemo(() => layers.map(adjustOf), [layers]);
-  const slider = (key: AdjustKey) => {
+  const slider = (key: AdjustKey, name?: string) => {
     const r = ADJUST_RANGE[key], part = colorProp(key), keyed = mark([part]);
-    const change = (apply: FieldApply) => onOwn((old, clip) => withAdjust(old, { [key]: Math.min(r.max, Math.max(r.min, Math.round(apply(adjustOf(old)[key]) / r.step) * r.step)) }, idOf(clip)));
+    const change = (apply: FieldApply) => onOwn((old, clip) => withAdjust(old, { [key]: Math.min(r.max, Math.max(r.min, Math.round(apply(adjustOf(old)[key]) / r.step) * r.step)) }, idIn(clip)));
     const firstValue = values[0]![key];
     const v = values.every((a) => a[key] === firstValue) ? firstValue : MIXED;
     return (
-      <SliderField key={key} label={t(`plugin.cut.inspector.colorKeys.${key}`)} row={part} {...(keyed ? { nav: keyed } : {})} value={ready ? v : undefined} min={r.min} max={r.max} step={r.step} neutral={0}
+      <SliderField key={key} label={name ?? t(`plugin.cut.inspector.colorKeys.${key}`)} row={atLayer(part, number)} {...(keyed ? { nav: keyed } : {})} value={ready ? v : undefined} min={r.min} max={r.max} step={r.step} neutral={0}
         unit={UNIT[key] ?? ''} disabled={!ready || held([part])}
         onPreview={(_, apply) => show(change(apply))} onCommit={(_, apply) => { void write(change(apply)); }} onRevert={revert} />
+    );
+  };
+
+  /* the saturation of the dark, the middle or the bright part alone (the board's) */
+  const saturationAt = (z: Zone, apply: FieldApply) => onOwn((old, clip) => withZoneSaturation(old, { [z]: Math.max(-100, Math.min(100, Math.round(apply(zoneSaturationOf(old)[z])))) }, idIn(clip)));
+  const saturationSlider = (z: Zone, name: string) => {
+    const part = colorProp(`saturation-${z}`), keyed = mark([part]);
+    return (
+      <SliderField label={name} row={atLayer(part, number)} {...(keyed ? { nav: keyed } : {})} value={ready ? common((c) => zoneSaturationOf(own(c))[z]) : undefined} min={-100} max={100} neutral={0} disabled={!ready || held([part])}
+        onPreview={(_, apply) => show(saturationAt(z, apply))} onCommit={(_, apply) => { void write(saturationAt(z, apply)); }} onRevert={revert} />
     );
   };
 
@@ -312,44 +352,53 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
   const [color, setColorState] = React.useState<HslColor>(() => { const c = kept('openfilm.inspector.hslColor', 'red') as HslColor; return HSL_COLORS.includes(c) ? c : 'red'; });
   const setColor = (c: HslColor) => { setColorState(c); keep('openfilm.inspector.hslColor', c); };
   const bands = page === 'hsl' ? common((c) => hslOf(own(c))) : null;
-  const hslAt = (key: keyof HslBand, apply: FieldApply) => onOwn((old, clip) => withHsl(old, { [color]: { [key]: Math.max(-100, Math.min(100, Math.round(apply(hslOf(old)?.[color][key] ?? 0)))) } }, idOf(clip)));
+  const hslAt = (key: keyof HslBand, apply: FieldApply) => onOwn((old, clip) => withHsl(old, { [color]: { [key]: Math.max(-100, Math.min(100, Math.round(apply(hslOf(old)?.[color][key] ?? 0)))) } }, idIn(clip)));
   const hslPlain = Object.fromEntries(HSL_COLORS.map((c) => [c, { hue: 0, saturation: 0, lightness: 0 }]));
 
   /* ── curves and wheels: the first clip's, written to all of those picked ── */
   const [channel, setChannelState] = React.useState<RgbCurve>(() => { const c = kept('openfilm.inspector.curve', 'master') as RgbCurve; return RGB_CURVES.includes(c) ? c : 'master'; });
   const setChannel = (c: string) => { setChannelState(c as RgbCurve); keep('openfilm.inspector.curve', c); };
   const curvePoints = (k: RgbCurve): Points => {
-    const now = numbersAt(motions[0]!, colorProp(curvePart(k)), moment);
+    const now = numbersAt(motions[0]!, colorProp(curvePart(k), number), moment);
     return now ? Array.from({ length: now.length / 2 }, (_, i) => [now[2 * i]!, now[2 * i + 1]!]) : curvesOf(own(first))[k];
   };
-  const curveAt = (k: RgbCurve, p: Points) => onOwn((old, clip) => withCurves(old, { [k]: p }, idOf(clip)), { [curvePart(k)]: p.flat() });
+  const curveAt = (k: RgbCurve, p: Points) => onOwn((old, clip) => withCurves(old, { [k]: p }, idIn(clip)), { [curvePart(k)]: p.flat() });
   const [wheelSet, setWheelSetState] = React.useState<'primary' | 'log'>(() => (kept('openfilm.inspector.wheels', 'primary') === 'log' ? 'log' : 'primary'));
   const setWheelSet = (v: string) => { const set = v === 'log' ? 'log' : 'primary'; setWheelSetState(set); keep('openfilm.inspector.wheels', set); };
   const wheels = wheelsOf(own(first)), primary = primaryWheelsOf(own(first));
   const moved = (w: Wheel) => !same(w, PLAIN_WHEEL);
-  const wheelAt = (z: Zone, w: Wheel) => onOwn((old, clip) => withWheels(old, { [z]: w }, idOf(clip)));
-  const primaryAt = (z: PrimaryZone, w: Wheel) => onOwn((old, clip) => withPrimaryWheels(old, { [z]: w }, idOf(clip)));
+  const wheelAt = (z: Zone, w: Wheel) => onOwn((old, clip) => withWheels(old, { [z]: w }, idIn(clip)));
+  const primaryAt = (z: PrimaryZone, w: Wheel) => onOwn((old, clip) => withPrimaryWheels(old, { [z]: w }, idIn(clip)));
   const firstAdjust = values[0]!;
   const overall = overallWheel(firstAdjust.temperature, firstAdjust.tint, firstAdjust.exposure);
-  const overallAt = (w: Wheel) => onOwn((old, clip) => withAdjust(old, overallOf(w), idOf(clip)));
+  const overallAt = (w: Wheel) => onOwn((old, clip) => withAdjust(old, overallOf(w), idIn(clip)));
 
   /* what puts the page shown back as it was, when there is anything to */
   const parts = page in PAGE_PARTS ? PAGE_PARTS[page as keyof typeof PAGE_PARTS] : [];
   const moving = moves(parts);
-  const back: ColorWrite | null = !ready ? null
+  const still0 = (old: string | null, clip: ColorClip, set: readonly AdjustKey[]) => withAdjust(old, Object.fromEntries(set.map((k) => [k, 0])), idIn(clip));
+  const back: ColorWrite | null = !ready || (out && page !== 'filter') ? null
     : page === 'filter' ? (worn ? filterOf('', 1) : null)
-    : page === 'basic' ? (moving || values.some((v) => ADJUST_KEYS.some((k) => v[k])) || clips.some((c) => measuredOf(own(c), BALANCE_OP) || measuredOf(own(c), MATCH_OP) || Object.values(finishOf(c)).some(Boolean))
-      ? withFinish(onFile((old, clip) => withoutMeasured(withAdjust(old, Object.fromEntries(ADJUST_KEYS.map((k) => [k, 0])), idOf(clip)))), Object.fromEntries(FINISH_KEYS.map((k) => [`--of-${k}`, null]))) : null)
+    : page === 'board' ? (moving || clips.some((c) => Object.values(wheelsOf(own(c))).some(moved) || Object.values(zoneSaturationOf(own(c))).some(Boolean)) || values.some((v) => v.temperature || v.tint || v.exposure || v.saturation)
+      ? onFile((old, clip) => withZoneSaturation(still0(withWheels(old, Object.fromEntries(ZONES.map((z) => [z, PLAIN_WHEEL])), idIn(clip)), clip, ['temperature', 'tint', 'exposure', 'saturation']), { shadows: 0, midtones: 0, highlights: 0 }, idIn(clip))) : null)
+    : page === 'basic' ? (moving || values.some((v) => ADJUST_KEYS.some((k) => v[k])) || clips.some((c) => measuredOf(own(c), BALANCE_OP) || measuredOf(own(c), MATCH_OP) || Object.values(finishOf(c, number)).some(Boolean))
+      ? withFinish(onFile((old, clip) => withoutMeasured(still0(old, clip, ADJUST_KEYS))), Object.fromEntries(FINISH_KEYS.map((k) => [`--of-${inLayer(k, number)}`, null]))) : null)
     : page === 'hsl' ? (moving || bands === null || bands === MIXED || !same(bands, hslPlain) ? onFile((old, clip) => without(old, 'hsl', clip)) : null)
-    : page === 'curves' ? (moving || clips.some((c) => RGB_CURVES.some((k) => !same(curvesOf(own(c))[k], PLAIN_CURVE[k]))) ? onFile((old, clip) => withCurves(old, Object.fromEntries(RGB_CURVES.map((k) => [k, PLAIN_CURVE[k]])), idOf(clip))) : null)
+    : page === 'curves' ? (moving || clips.some((c) => RGB_CURVES.some((k) => !same(curvesOf(own(c))[k], PLAIN_CURVE[k]))) ? onFile((old, clip) => withCurves(old, Object.fromEntries(RGB_CURVES.map((k) => [k, PLAIN_CURVE[k]])), idIn(clip))) : null)
     : (moving || clips.some((c) => Object.values({ ...wheelsOf(own(c)), ...primaryWheelsOf(own(c)) }).some(moved)) || values.some((v) => v.temperature || v.tint || v.exposure)
-      ? onFile((old, clip) => withAdjust(withPrimaryWheels(withWheels(old, Object.fromEntries(ZONES.map((z) => [z, PLAIN_WHEEL])), idOf(clip)), Object.fromEntries(PRIMARY_ZONES.map((z) => [z, PLAIN_WHEEL])), idOf(clip)), { temperature: 0, tint: 0, exposure: 0 }, idOf(clip))) : null);
-  const reset = back && moving ? withMotions(back, clips, motionOf, (m) => withoutKeysOf(m, parts)) : back;
+      ? onFile((old, clip) => withAdjust(withPrimaryWheels(withWheels(old, Object.fromEntries(ZONES.map((z) => [z, PLAIN_WHEEL])), idIn(clip)), Object.fromEntries(PRIMARY_ZONES.map((z) => [z, PLAIN_WHEEL])), idIn(clip)), { temperature: 0, tint: 0, exposure: 0 }, idIn(clip))) : null);
+  /* one more layer over those there are, and the one in hand put out or taken away: what moves of it goes with it */
+  const add = async () => { const more = addLayer(clips, text, STANDARD); if (more && await write(more.write)) setPicked(more.number); };
+  const drop = async () => {
+    const i = numbers.indexOf(number);
+    if (await write(withMotions(dropLayer(clips, text, number), clips, motionOf, (m, clip) => relayered(m, afterDrop(clip, number))))) setPicked(numbers[i - 1] ?? 1);
+  };
+  const reset = back && moving ? withMotions(back, clips, motionOf, (m) => withoutKeysOf(m, here(parts))) : back;
 
   /* the grade and the finish of the clip in hand on every other video and still of the film, when it has any */
   const others = clips.length === 1 ? (host.clips?.() ?? []).filter((c) => c.id !== first.id) : [];
   const colored = colorPropsOf(motionOf(first));
-  const graded = Boolean(declared(first.style ?? '', '--of-lut')) || Object.values(finishOf(first)).some(Boolean) || colored.length > 0;
+  const graded = Boolean(declared(first.style ?? '', '--of-lut')) || Object.values(layerStyleOf(first)).some(Boolean) || colored.length > 0;
   const [applying, setApplying] = React.useState(false);
   const applyAll = async () => {
     setApplying(true); setWhy(null); setSaid(null);
@@ -358,11 +407,16 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
          clip in hand each is put right by its own */
       const now = await readColorTexts(host.projectId, others.flatMap(colorPaths));
       const texts: ColorText = (path) => now(path) ?? text(path);
-      const auto = measuredOf(own(first), BALANCE_OP);
-      const of = auto ? await measureEach(others, (c) => measureAuto(host, c)) : null;
       /* a color that moves goes on to the others as it moves, at the same moments of each */
-      const copy = withMotions(withFinish(copyWrite(first, others, texts, STANDARD), finishOf(first)), others, (c) => host.motion?.(c.id) ?? STILL, (m) => withColorKeysOf(m, motionOf(first)));
-      const w = of ? thenWrite(copy, others, texts, (then, read) => measuredWrite(then, read, BALANCE_OP, (c) => ({ whole: of.get(c.id), strength: auto!.strength }))) : copy;
+      let w = withMotions(copyWrite(first, others, texts, STANDARD), others, (c) => host.motion?.(c.id) ?? STILL, (m) => withColorKeysOf(m, motionOf(first)));
+      for (const n of layerNumbers(first)) {
+        const auto = measuredOf(lit(text(wornPath(first, n)) ?? null), BALANCE_OP);
+        if (!auto) continue;
+        /* of what the layers before it make of each one's picture, as they are by now */
+        const now = w, given: ColorText = (path) => now.files.find((f) => f.path === path)?.text ?? texts(path);
+        const of = await measureEach(others.map((c) => ({ ...c, style: now.styles.find((s) => s.id === c.id)?.style ?? undefined })), (c) => measureAuto(host, c, n, given));
+        w = thenWrite(now, others, texts, (then, read) => measuredWrite(then, read, BALANCE_OP, (c) => ({ whole: of.get(c.id), strength: auto.strength }), n));
+      }
       if (await write(w)) setSaid(t('plugin.cut.inspector.colorApplied').replace('{n}', String(others.length)));
     } catch { setWhy(t('plugin.cut.inspector.measureFailed')); }
     finally { setApplying(false); }
@@ -430,13 +484,22 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
         ) : null}
       </Section>
 
-      <ColorMeasured clips={clips} text={text} ready={ready} host={host} show={show} write={write} revert={revert} t={t} />
+      <Section id="color-layers" title={t('plugin.cut.inspector.colorLayers')} bare>
+        {page === 'filter' ? null : (
+          <>
+          <ColorLayers numbers={numbers} at={number} off={outAt} full={freeLayer(clips) == null} disabled={!ready} onPick={setPicked} onAdd={() => { void add(); }} onOrder={(order) => { void write(orderLayers(clips, text, order, STANDARD)); }} onOff={(off) => { void write(offWrite(clips, text, number, off)); }} onDrop={() => { void drop(); }} t={t} />
+          <ColorPlace {...place} clips={clips} number={number} out={out} ready={ready} motions={motions} keys={keys} own={own} onOwn={onOwn} host={host} show={show} write={write} revert={revert} t={t} />
+          </>
+        )}
+      </Section>
+
+      <ColorMeasured key={number} clips={clips} number={number} text={text} ready={ready && !out} host={host} show={show} write={write} revert={revert} t={t} />
 
       {GROUPS.map((g, i) => (
-        <Section key={g.id} id={i ? `adjust-${g.id}` : 'adjust'} title={t(`plugin.cut.inspector.colorGroups.${g.id}`)} aside={nav([...g.keys.map(colorProp), ...(g.id === 'effects' ? FINISH_PARTS : [])])}>
-          {g.id === 'effects' ? <FinishFields look={look} t={t} keys={FINISH_FIRST} moves={finishMoves} /> : null}
-          {g.keys.map(slider)}
-          {g.id === 'effects' ? <FinishFields look={look} t={t} keys={FINISH_LAST} moves={finishMoves} /> : null}
+        <Section key={g.id} id={i ? `adjust-${g.id}` : 'adjust'} title={t(`plugin.cut.inspector.colorGroups.${g.id}`)} aside={nav([...g.keys.map((k) => colorProp(k)), ...(g.id === 'effects' ? FINISH_PARTS : [])])}>
+          {g.id === 'effects' ? <FinishFields look={look} t={t} layer={number} disabled={out} keys={FINISH_FIRST} moves={finishMoves} /> : null}
+          {g.keys.map((k) => slider(k))}
+          {g.id === 'effects' ? <FinishFields look={look} t={t} layer={number} disabled={out} keys={FINISH_LAST} moves={finishMoves} /> : null}
         </Section>
       ))}
 
@@ -464,7 +527,7 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
             {HSL_KEYS.map((k) => {
               const part = colorProp(`${color}-${k}`), keyed = mark([part]);
               return (
-                <SliderField key={`${color}-${k}`} label={t(`plugin.cut.inspector.hslKeys.${k}`)} row={part} {...(keyed ? { nav: keyed } : {})} value={!ready ? undefined : bands === MIXED ? common((c) => hslOf(own(c))?.[color][k] ?? 0) : bands[color][k]}
+                <SliderField key={`${color}-${k}`} label={t(`plugin.cut.inspector.hslKeys.${k}`)} row={atLayer(part, number)} {...(keyed ? { nav: keyed } : {})} value={!ready ? undefined : bands === MIXED ? common((c) => hslOf(own(c))?.[color][k] ?? 0) : bands[color][k]}
                   min={-100} max={100} neutral={0} disabled={!ready || held([part])}
                   onPreview={(_, apply) => show(hslAt(k, apply))} onCommit={(_, apply) => { void write(hslAt(k, apply)); }} onRevert={revert} />
               );
@@ -481,8 +544,8 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
                 options={RGB_CURVES.map((k) => ({ value: k, changed: moves([colorProp(curvePart(k))]), label: <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: CHANNEL[k] }} />{t(`plugin.cut.inspector.curveKeys.${k}`)}</span> }))} />
               {nav([colorProp(curvePart(channel))])}
             </div>
-            <div title={t('plugin.cut.inspector.curveHint')} data-key-row={colorProp(curvePart(channel))} className={held([colorProp(curvePart(channel))]) ? 'pointer-events-none opacity-45' : undefined}>
-              <CurveEditor key={`${first.id}-${channel}`} kind={channel} points={curvePoints(channel)} histogram={null}
+            <div title={t('plugin.cut.inspector.curveHint')} data-key-row={colorProp(curvePart(channel), number)} className={held([colorProp(curvePart(channel))]) ? 'pointer-events-none opacity-45' : undefined}>
+              <CurveEditor key={`${first.id}-${number}-${channel}`} kind={channel} points={curvePoints(channel)} histogram={null}
                 onPreview={(p) => show(curveAt(channel, p))} onCommit={(p) => { void write(curveAt(channel, p)); }} />
             </div>
           </>
@@ -503,21 +566,31 @@ function ColorFields({ clips, look, host, t, page, keys = null, each = null }: C
               return (
                 <div className="grid grid-cols-2 justify-items-center gap-x-5 gap-y-4 py-1">
                   {wheelSet === 'log' ? ZONES.map((z) => (
-                    <ColorWheel key={`${first.id}-${z}`} wheel={wheels[z]} label={t(`plugin.cut.inspector.wheelKeys.${z}`)} size={size} limit={ZONE_LIMIT[z]} nav={mark(WHEEL_PARTS.log(z))} disabled={held(WHEEL_PARTS.log(z))}
+                    <ColorWheel key={`${first.id}-${number}-${z}`} wheel={wheels[z]} label={t(`plugin.cut.inspector.wheelKeys.${z}`)} size={size} limit={ZONE_LIMIT[z]} nav={mark(WHEEL_PARTS.log(z))} disabled={held(WHEEL_PARTS.log(z))}
                       onPreview={(wh) => show(wheelAt(z, wh))} onCommit={(wh) => { void write(wheelAt(z, wh)); }} onReset={() => { void write(wheelAt(z, PLAIN_WHEEL)); }} />
                   )) : PRIMARY_ZONES.map((z) => (
-                    <ColorWheel key={`${first.id}-${z}`} wheel={primary[z]} label={t(`plugin.cut.inspector.wheelKeys.${z}`)} size={size} nav={mark(WHEEL_PARTS.primary(z))} disabled={held(WHEEL_PARTS.primary(z))}
+                    <ColorWheel key={`${first.id}-${number}-${z}`} wheel={primary[z]} label={t(`plugin.cut.inspector.wheelKeys.${z}`)} size={size} nav={mark(WHEEL_PARTS.primary(z))} disabled={held(WHEEL_PARTS.primary(z))}
                       onPreview={(wh) => show(primaryAt(z, wh))} onCommit={(wh) => { void write(primaryAt(z, wh)); }} onReset={() => { void write(primaryAt(z, PLAIN_WHEEL)); }} />
                   ))}
-                  <ColorWheel key={`${first.id}-overall`} wheel={overall} label={t('plugin.cut.inspector.wheelKeys.overall')} size={size} nav={mark(WHEEL_PARTS.overall)} disabled={held(WHEEL_PARTS.overall)}
+                  <ColorWheel key={`${first.id}-${number}-overall`} wheel={overall} label={t('plugin.cut.inspector.wheelKeys.overall')} size={size} nav={mark(WHEEL_PARTS.overall)} disabled={held(WHEEL_PARTS.overall)}
                     readout={(wh) => { const e = overallOf(wh).exposure; return `${e > 0 ? '+' : ''}${e.toFixed(2)} EV`; }}
                     onPreview={(wh) => show(overallAt(wh))} onCommit={(wh) => { void write(overallAt(wh)); }}
-                    onReset={() => { void write(onOwn((old, clip) => withAdjust(old, { temperature: 0, tint: 0, exposure: 0 }, idOf(clip)))); }} />
+                    onReset={() => { void write(onOwn((old, clip) => withAdjust(old, { temperature: 0, tint: 0, exposure: 0 }, idIn(clip)))); }} />
                 </div>
               );
             }}
           </Wide>
           </>
+        ) : null}
+      </Section>
+
+      <Section id="board" title={t('plugin.cut.inspector.workspace.pages.board')} bare>
+        {page === 'board' ? (
+          <ColorBoardPage key={`${first.id}-${number}`} wheels={{ ...wheels, overall }} adjust={firstAdjust} saturation={zoneSaturationOf(own(first))} ready={ready} held={held} moves={moves} mark={mark} nav={nav}
+            slider={(z, kind, name) => (kind === 'exposure' ? slider(z === 'overall' ? 'exposure' : LINE_OF[z], name) : z === 'overall' ? slider('saturation', name) : saturationSlider(z, name))}
+            setWheel={(z, w) => (z === 'overall' ? onOwn((old, clip) => { const { temperature, tint } = overallOf(w); return withAdjust(old, { temperature, tint }, idIn(clip)); }) : wheelAt(z, w))}
+            setSliders={(set) => onOwn((old, clip) => withAdjust(old, set, idIn(clip)))} setSaturation={(z, v) => saturationAt(z, () => v)}
+            show={show} write={write} revert={revert} t={t} />
         ) : null}
       </Section>
 

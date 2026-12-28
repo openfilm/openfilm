@@ -1,5 +1,5 @@
 /**
- * Whatever in the Community is done with the person's OpenFilm account (liking, bookmarking, commenting, following,
+ * Whatever in the Community is done with the person's OpenFilm account (liking, commenting, following,
  * reporting, publishing, signing up for an activity) asked for while no one is signed in: one window says what signing in is for and signs them
  * in (components/SignInDialog, mounted once for the whole app), and what they asked for then carries on by itself.
  * It opens the moment the button is pressed, in place of a toast saying to go and sign in or
@@ -10,7 +10,7 @@
  */
 import * as React from 'react';
 
-export type SignInReason = 'publish' | 'like' | 'save' | 'comment' | 'follow' | 'report' | 'join';
+export type SignInReason = 'publish' | 'like' | 'comment' | 'follow' | 'report' | 'join';
 
 export interface SignInAsk {
   reason: SignInReason;

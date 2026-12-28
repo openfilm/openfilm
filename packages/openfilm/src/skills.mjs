@@ -49,7 +49,7 @@ import { NAME, UID, VERSION, nameFrom } from './plugin-rules.mjs';
 import { assertInstallable } from './plugin-check.mjs';
 import { parseSkillFile } from './skill-file.mjs';
 import { actionsOf } from './actions.mjs';
-import { forWhere } from './system-prompt.mjs';
+import { forWhere, whereNow } from './system-prompt.mjs';
 import { isPluginFolder, readManifest, readMcpServers } from './plugin-manifest.mjs';
 import { serviceOf } from './service-manifest.mjs';
 import { localOf } from './local-connector.mjs';
@@ -367,7 +367,7 @@ export { parseSkillFile };
  *   plugin's server code answers (hooksOf)
  *   the files of a project a plugin writes (`permissions.files`: patterns as `opens` writes them, `**` + `/*.cube`), held
  *   to them where Studio writes for it (its page's: studio/server/plugin-pages.mjs); `spend`: it spends money through the
- *   services the person connected (`permissions.spend`), each time asked as an agent's spending is
+ *   services the person connected (`permissions.spend`), disclosed before the plugin is enabled
  *   where an app shows it and what it builds on (openfilm.json, each optional): `requires` the skills an agent reads
  *   before it (by name: ownSkills), `kind` a way of working or a look, `order` among its kind,
  *   `icon` a mark's name, `cover` a picture and `preview` a video in its folder, `repository` where its source is read,
@@ -1018,11 +1018,13 @@ export function givenCatalogue({ home, ...where } = {}) {
 /**
  * What `openfilm` alone prints after the system prompt (bin/openfilm.mjs): the skills given here, as every agent's
  * catalogue lists them (catalogueLines), and what one of them builds on that OpenFilm has not, said so the agent works
- * without it knowingly. Nothing of a plugin that is off.
+ * without it knowingly. Nothing of a plugin that is off, nor, outside the app, of one whose actions only the app's own
+ * agents have (`where` app).
  * @param {{ home?: string, project?: string | null, mine?: string, official?: string }} [where]
  */
 export function promptSkills(where = {}) {
-  const skills = givenCatalogue(where);
+  const apart = new Set(whereNow() === 'app' ? [] : pluginStates(where.home).filter((p) => p.actions?.length && p.actions.every((a) => a.where === 'app')).flatMap((p) => p.skills.map((name) => `openfilm/${name}`)));
+  const skills = givenCatalogue(where).filter((s) => !apart.has(s.name));
   const { missing } = ownSkills(where.home);
   const lines = skills.length ? [CATALOGUE_HEAD, ...catalogueLines(skills)] : ['Skills: none, no OpenFilm plugin is on.'];
   if (missing.size) lines.push(`- Not here, though required: ${[...missing].map(([name, by]) => `\`${name}\` (by ${by.join(', ')})`).join('; ')}.`);

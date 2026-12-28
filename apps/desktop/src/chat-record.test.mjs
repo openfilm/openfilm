@@ -108,3 +108,11 @@ test('multiple timelines ignore bad file changes and still mark the last changed
   assert.deepEqual(partsLastChanged(null, turns), []);
   assert.deepEqual(partsLastChanged({ tabs }, turns), [tabs[1]]);
 });
+
+test('a message is for the timeline its conversation is at in Studio, and for the one seen in Chat', async () => {
+  const { partsMeant } = await import('../chat/src/lib/part-tabs.ts');
+  const parts = { shown: 'b', tabs: [{ id: 'a', aim: 'held' }, { id: 'b' }] };
+  assert.deepEqual(partsMeant(parts, false), ['a']);
+  assert.deepEqual(partsMeant(parts, true), ['b']);
+  assert.deepEqual(partsMeant(null, true), [], 'one timeline alone: nothing to say');
+});

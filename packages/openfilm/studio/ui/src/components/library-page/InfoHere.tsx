@@ -9,6 +9,7 @@ import { useLanguage, useT } from '@/i18n';
 import { useColours, type Colours } from '@/lib/library-colours';
 import { conditionWord, TONES, type Condition, type Tone } from '@/lib/library-search';
 import type { OwnFile } from '@/lib/library-wall';
+import { TIDY, useLibrarySpot } from '@/lib/library-kinds';
 import { beginWith } from './begin';
 import { useDesk } from './desk';
 import { hereCell, type FileKind, type Here } from './here';
@@ -18,6 +19,7 @@ import { Fact, Part, Shade } from './InfoFile';
 import { narrowCell, pressCondition } from './narrow';
 import { useSorting } from './sorting';
 import { goTidy, useTidy } from './tidying';
+import { takeWhole } from '@/lib/name-in-place';
 import { savedActions } from '@/lib/saved';
 import { shelfActions, useLibraryPlaces } from '@/lib/library-places';
 import { sayError } from '@/lib/library-undo';
@@ -39,7 +41,7 @@ export function InfoHere() {
   const here = hereCell.use();
   const name = here?.title || scope.active.name || words('primary');
   return <>
-    {here?.onTitle ? <Written key={`name:${here.folder ?? name}`} text={name} says={t('libraryPage.rename')} most={60} onKeep={here.onTitle} /> : <h3 className={css.title} data-boxed="">{name}</h3>}
+    {here?.onTitle ? <Written key={`name:${here.folder ?? name}`} text={name} says={t('libraryPage.rename')} most={60} onKeep={here.onTitle} /> : <h3 className={css.title}>{name}</h3>}
     {here?.folder ? <FolderNote key={here.folder} path={here.folder} /> : null}
     {here && (here.folder || here.all.length) ? <Told here={here} /> : <p className={`${css.none} ${css.apart}`}>{t('libraryPage.pickToSee')}</p>}
     {here?.folder && here.all.length ? <Export paths={[here.folder]} /> : null}
@@ -51,7 +53,7 @@ export function Written({ text: was, says, most, note = false, onKeep, data }: {
   const [text, setText] = React.useState(was);
   const leave = React.useRef(false);
   React.useEffect(() => setText(was), [was]);
-  return <textarea className={note ? css.note : css.name} rows={1} value={text} maxLength={most} spellCheck={false} aria-label={says} {...(note ? { placeholder: says } : {})} {...(data ?? { [note ? 'data-library-folder-note' : 'data-library-folder-name']: '' })}
+  return <textarea className={note ? css.note : `of-rename ${css.name}`} rows={1} value={text} maxLength={most} spellCheck={false} aria-label={says} {...(note ? { placeholder: says } : { 'data-name-field': '', onMouseDown: takeWhole })} {...(data ?? { [note ? 'data-library-folder-note' : 'data-library-folder-name']: '' })}
     onChange={(event) => setText(note ? event.target.value : event.target.value.replace(/[\r\n]+/g, ' '))}
     onBlur={() => { const next = text.trim(); if (leave.current || next === was || (!next && !note)) setText(was); else onKeep(next); leave.current = false; }}
     onKeyDown={(event) => {
@@ -77,6 +79,7 @@ function Told({ here }: { here: Here }) {
   const pressed = narrowCell.use();
   const lang = useLanguage();
   const { all, shown, kind, onKind, narrows, top } = here;
+  const { at } = useLibrarySpot();
   const { size, lasts, last } = React.useMemo(() => shown.reduce((sum, file) => ({ size: sum.size + file.size, lasts: sum.lasts + (file.kind === 'video' ? file.durationMs ?? 0 : 0), last: Math.max(sum.last, file.takenMs) }), { size: 0, lasts: 0, last: 0 }), [shown]);
   const kinds = React.useMemo(() => { const of = new Map<FileKind, number>(); for (const file of all) of.set(kindOf(file), (of.get(kindOf(file)) ?? 0) + 1); return KINDS.flatMap((one) => { const n = of.get(one); return n ? [{ id: one, n }] : []; }); }, [all]);
   /* what is only to be looked at is not waiting for anything */
@@ -103,12 +106,12 @@ function Told({ here }: { here: Here }) {
       </Part>
     ) : null}
     <Tones files={shown} narrows={narrows} />
-    {top ? <ToTidy /> : null}
+    {top && at !== TIDY ? <ToTidy /> : null}
     {!top && narrows && shown.length && shown.length <= MOST ? <button type="button" className={css.make} data-library-info-make="" onClick={() => void beginWith(desk, shown.map(fileThing))}>{t(shown.length > 1 ? 'libraryPage.makeThem' : 'libraryPage.makeIt')}</button> : null}
   </>;
 }
 
-/** What the pictures are made of, all together: each colour as it is in them, as wide as there is of it, in the order of the rainbow. */
+/** What the pictures are made of, all together: each colour as it is in them, in the order of the rainbow. */
 export function tonesOf(files: readonly OwnFile[], colours: Colours): readonly { tone: Tone; share: number; hex: string; n: number }[] {
   const all = new Map<Tone, { share: number; rgb: [number, number, number]; n: number }>();
   for (const { path } of files) {
@@ -131,8 +134,8 @@ function Tones({ files, narrows }: { files: readonly OwnFile[]; narrows?: boolea
   if (tones.length < 2 && !tones.some(({ tone }) => pressed.includes(`color:${tone}`))) return null;
   return (
     <Part name={t('libraryPage.colours')}>
-      <div className={css.strip} data-library-info-tones="">
-        {tones.map(({ tone, share, hex, n }) => { const id: Condition = `color:${tone}`; return <Shade key={tone} tone={tone} hex={hex} share={share} says={`${conditionWord(id, lang)} ${n.toLocaleString()}`} on={pressed.includes(id)} onPress={narrows ? () => pressCondition(id, lang) : undefined} />; })}
+      <div className={css.dots} data-library-info-tones="">
+        {tones.map(({ tone, hex, n }) => { const id: Condition = `color:${tone}`; return <Shade key={tone} tone={tone} hex={hex} says={`${conditionWord(id, lang)} ${n.toLocaleString()}`} on={pressed.includes(id)} onPress={narrows ? () => pressCondition(id, lang) : undefined} />; })}
       </div>
     </Part>
   );

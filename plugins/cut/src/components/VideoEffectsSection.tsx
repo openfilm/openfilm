@@ -490,7 +490,7 @@ export function VideoEffectsSection({
                     if (event.key === 'Enter') void commitRename(preset);
                     else if (event.key === 'Escape') setRenamingId(null);
                   }}
-                  className={fieldStyles.rename}
+                  className={`of-rename ${fieldStyles.rename}`}
                 />
               ) : preset.name}
               after={(

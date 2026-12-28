@@ -28,11 +28,11 @@
         "es": "Tu Fastmail para el agente: busca y lee correos, redacta respuestas y se ocupa de tu calendario y contactos."
       },
       "details": {
-        "en": "When to use it: your client mail and schedule are in Fastmail.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find the client's notes on the second cut and draft a reply\". At sign-in you choose whether it may only read, also write, or also send. The agent asks you before it changes anything in Fastmail.",
-        "zh-CN": "什么时候用：你和客户的邮件、日程都在 Fastmail 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找出客户对第二版的意见，起草一封回复」。登录时由你选：只读、可写，还是也能发信。智能体改动 Fastmail 里的东西前会先问你。",
-        "ja": "使うとき：クライアントとのメールや予定が Fastmail にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「二稿へのクライアントの意見を探して返信を下書きして」。サインイン時に、読むだけか、書き込みも、送信も許すかを選べます。Fastmail の中を変える前には確認されます。",
-        "ko": "언제: 고객과의 메일과 일정이 Fastmail에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"두 번째 편집본에 대한 고객 의견을 찾아 답장 초안을 써 줘\". 로그인할 때 읽기만, 쓰기까지, 보내기까지 중에서 고릅니다. Fastmail의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: el correo con tus clientes y tu agenda están en Fastmail.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca las notas del cliente sobre el segundo montaje y redacta una respuesta». Al iniciar sesión eliges si solo puede leer, también escribir o también enviar. El agente te pregunta antes de cambiar algo en Fastmail."
+        "en": "When to use it: your client mail and schedule are in Fastmail.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find the client's notes on the second cut and draft a reply\". At sign-in you choose whether it may only read, also write, or also send. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你和客户的邮件、日程都在 Fastmail 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找出客户对第二版的意见，起草一封回复」。登录时由你选：只读、可写，还是也能发信。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：クライアントとのメールや予定が Fastmail にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「二稿へのクライアントの意見を探して返信を下書きして」。サインイン時に、読むだけか、書き込みも、送信も許すかを選べます。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 고객과의 메일과 일정이 Fastmail에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"두 번째 편집본에 대한 고객 의견을 찾아 답장 초안을 써 줘\". 로그인할 때 읽기만, 쓰기까지, 보내기까지 중에서 고릅니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: el correo con tus clientes y tu agenda están en Fastmail.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca las notas del cliente sobre el segundo montaje y redacta una respuesta». Al iniciar sesión eliges si solo puede leer, también escribir o también enviar. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -124,7 +124,7 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
     if (disabled || !canOwnWindow()) return;
     studioHost?.windows?.open({ projectId, page: pageProjectId, workbench: name, at: at ?? null });
   };
-  const [menu, setMenu] = React.useState<{ name: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = React.useState<{ name: string; x: number; y: number; inline?: boolean } | null>(null);
   /* the pointer left the page while a tab is dragged (where it is dropped is read from the drop itself, when it says) */
   const leftPage = React.useRef(false);
   const newTabTitle = t('canvas.newWorkbenchTab');
@@ -240,6 +240,23 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
     { id: 'close-right', label: t('workbenchTabs.closeRight'), disabled: !right.length && !newTab, onSelect: () => closeGroup(right, true) },
     { id: 'close-others', label: t('workbenchTabs.closeOthers'), disabled: !left.length && !right.length && !newTab, onSelect: () => closeGroup([...left, ...right], true) },
   ] : [];
+  /* Ask before mounting the DOM menu. Even one frame of overlap makes the Browser hide its page.
+     Look up the action again on selection in case the tabs changed while the menu was open. */
+  const tabMenu = studioHost?.windows?.tabMenu;
+  const currentEntries = React.useEffectEvent(() => menuEntries);
+  React.useEffect(() => {
+    if (!menu || menu.inline || !tabMenu) return;
+    const items = currentEntries().map(entry => 'separator' in entry ? null : { id: entry.id, label: entry.label, disabled: entry.disabled });
+    let cancelled = false;
+    void tabMenu({ x: menu.x, y: menu.y, items }).catch(() => false as const).then(id => {
+      if (cancelled) return;
+      if (id === false) { setMenu({ ...menu, inline: true }); return; }
+      setMenu(null);
+      const chosen = currentEntries().find(entry => entry.id === id);
+      if (chosen && !('separator' in chosen) && !chosen.disabled) chosen.onSelect?.();
+    });
+    return () => { cancelled = true; };
+  }, [menu, tabMenu]);
   if (!now || (!tabs.length && !newTab)) return null;
   /* where the dragged tab would land, unless that is where it is */
   const from = dragging ? tabs.findIndex(tab => tab.name === dragging.name) : -1;
@@ -285,6 +302,6 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
     </div>
     <button type="button" className={tabStyles.add} data-add-workbench disabled={disabled}
       aria-label={newTabTitle} title={newTabTitle} onClick={onOpenNewTab}><Plus size={16} aria-hidden /></button>
-    {menu && menuEntries.length ? <ContextMenu x={menu.x} y={menu.y} items={menuEntries} onClose={() => setMenu(null)} /> : null}
+    {menu && (!tabMenu || menu.inline) && menuEntries.length ? <ContextMenu x={menu.x} y={menu.y} items={menuEntries} onClose={() => setMenu(null)} /> : null}
   </div>;
 }

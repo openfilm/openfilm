@@ -26,9 +26,10 @@ channel('undici:request:headers').subscribe(({ request, response }) => {
   const headers = response.headers;
   if (!Array.isArray(headers)) return;
   for (let i = 0; i < headers.length; i += 2) {
-    if (!/^(?:x-request-id|request-id|cf-ray)$/i.test(String(headers[i]))) continue;
+    const name = String(headers[i]).toLowerCase();
     const value = String(headers[i + 1]).trim();
-    if (/^[\w.-]{1,128}$/.test(value)) { wire.requestId = value; break; }
+    if (name === 'retry-after' && /^\d{1,6}$/.test(value)) wire.retryAfterMs = Number(value) * 1000;
+    if (!wire.requestId && /^(?:x-request-id|request-id|cf-ray)$/.test(name) && /^[\w.-]{1,128}$/.test(value)) wire.requestId = value;
   }
 });
 channel('undici:request:error').subscribe(({ request, error }) => {

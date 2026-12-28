@@ -28,11 +28,11 @@
         "es": "Tu web en Wix: el agente añade vídeos, entradas y textos a tu web y los mantiene al día."
       },
       "details": {
-        "en": "When to use it: your website, shop or blog is on Wix.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Post this film on my Wix blog with a short write-up\". The agent asks you before it changes anything in Wix.",
-        "zh-CN": "什么时候用：你的网站、店铺或博客在 Wix 上。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子发到我的 Wix 博客，配一段短介绍」。智能体改动 Wix 里的东西前会先问你。",
-        "ja": "使うとき：Web サイト・ショップ・ブログが Wix にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を短い紹介文付きで Wix のブログに投稿して」。Wix の中を変える前には確認されます。",
-        "ko": "언제: 웹사이트, 상점, 블로그가 Wix에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 짧은 소개와 함께 내 Wix 블로그에 올려 줘\". Wix의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu web, tienda o blog está en Wix.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Publica esta película en mi blog de Wix con un texto breve». El agente te pregunta antes de cambiar algo en Wix."
+        "en": "When to use it: your website, shop or blog is on Wix.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Post this film on my Wix blog with a short write-up\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的网站、店铺或博客在 Wix 上。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子发到我的 Wix 博客，配一段短介绍」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Web サイト・ショップ・ブログが Wix にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を短い紹介文付きで Wix のブログに投稿して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 웹사이트, 상점, 블로그가 Wix에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 짧은 소개와 함께 내 Wix 블로그에 올려 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu web, tienda o blog está en Wix.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Publica esta película en mi blog de Wix con un texto breve». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

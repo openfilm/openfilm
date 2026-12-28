@@ -637,6 +637,98 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
   transition: background 150ms ease, color 150ms ease;
 }
 
+/*
+ * What one writes in a conversation. One line: the words between Add and the microphone and Send. `tall` (more than a
+ * line, or something over the words): the words have the whole width, the buttons a line of their own under them.
+ */
+.openfilm-composer-line {
+  display: grid;
+  grid-template: 'start words end' auto / auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding: 8px;
+}
+.openfilm-composer-line[data-composer-line='tall'] {
+  grid-template: 'words words words' auto 'start . end' auto / auto minmax(0, 1fr) auto;
+}
+.openfilm-composer-line > [data-composer-start] { grid-area: start; display: flex; }
+/* on one line nothing at its sides: use-one-line.ts reckons its room from the buttons and the gaps alone */
+.openfilm-composer-line > [data-composer-words] { grid-area: words; min-width: 0; padding: 3px 0; }
+.openfilm-composer-line[data-composer-line='tall'] > [data-composer-words] { padding: 4px 6px 0; }
+.openfilm-composer-line > [data-composer-end] { grid-area: end; display: flex; align-items: center; gap: 4px; }
+.openfilm-composer-line > [data-voice-row] { grid-column: 1 / -1; }
+
+/* the files a message brings, over its words */
+.openfilm-held {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-height: 156px;
+  overflow-y: auto;
+  padding: 12px 14px 2px 12px;
+}
+.openfilm-held-file { position: relative; display: inline-flex; max-width: 100%; }
+.openfilm-held-file > button:first-child {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 60px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  background: var(--bg-field);
+  color: var(--text);
+  text-align: left;
+}
+.openfilm-held-picture { width: 100px; }
+.openfilm-held-picture > img { width: 100%; height: 100%; object-fit: cover; }
+/* its edge, over the picture */
+.openfilm-held-picture::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); }
+.openfilm-held-card { max-width: 200px; gap: 10px; padding: 0 14px 0 12px; }
+.openfilm-held-card > i { display: grid; flex-shrink: 0; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--bg-pressed); color: var(--text-muted); }
+.openfilm-held-card > span { display: grid; min-width: 0; font-size: 12.5px; line-height: 17px; }
+.openfilm-held-card b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.openfilm-held-card small { color: var(--text-muted); font-size: 11.5px; }
+.openfilm-held-file em { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bg-field) 62%, transparent); color: var(--text); }
+.openfilm-held-file[data-state='failed'] > button:first-child { box-shadow: inset 0 0 0 1.5px var(--err); }
+.openfilm-held-file > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.openfilm-held-x {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg-raised);
+  color: var(--text-muted);
+}
+.openfilm-held-x:hover { background: var(--bg-pressed); color: var(--text); }
+
+/* under what one writes: what the film is made with at the left, who makes it at the right */
+.openfilm-composer-foot {
+  container: composer-foot / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 0 4px;
+}
+.openfilm-composer-foot > [data-composer-model] { display: flex; justify-content: flex-end; min-width: 0; margin-inline-start: auto; }
+
+/* The composer's buttons while one speaks (components/VoiceRow). The sound comes in at the right and goes out at the left. */
+.openfilm-voice-row {
+  animation: openfilm-voice-row 180ms ease-out;
+}
+@keyframes openfilm-voice-row {
+  from { opacity: 0; }
+}
+.openfilm-voice-wave {
+  mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 16px), transparent);
+}
+
 [data-studio-start] {
   --chat-column: 656px;
 }

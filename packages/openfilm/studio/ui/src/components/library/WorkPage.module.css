@@ -87,7 +87,7 @@
 .quiet { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: 13px; }
 .quiet:hover { color: var(--text); }
 
-/* buttons of the head: the main one filled, the square ones outlined (the heart and bookmark) */
+/* buttons of the head: the main one filled, the square ones outlined (the heart) */
 .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 20px; border-radius: 10px; background: var(--text); color: var(--bg-panel, var(--bg-raised)); font-size: 14px; font-weight: 650; white-space: nowrap; transition: opacity .15s ease, transform .1s ease; }
 .primary:hover:not(:disabled) { opacity: .9; }
 .primary:active:not(:disabled) { transform: scale(.97); }
@@ -98,7 +98,7 @@
 .secondary[data-danger]:hover:not(:disabled) { color: var(--err, #ff6b6b); }
 .square { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; height: 40px; padding: 0 11px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 10px; color: var(--text); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; transition: background .15s ease, border-color .15s ease, color .15s ease; }
 .square:hover { border-color: color-mix(in srgb, var(--text) 34%, transparent); background: var(--bg-hover); }
-.square[aria-pressed='true'][data-like] { border-color: transparent; background: color-mix(in srgb, #ff3b5c 15%, transparent); color: #ff5c76; }
+.square[aria-pressed='true'][data-like] { border-color: transparent; background: color-mix(in srgb, var(--like) 15%, transparent); color: var(--like); }
 .square[aria-pressed='true'][data-save] { border-color: transparent; background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .square[aria-pressed='true'] svg { animation: pop .32s cubic-bezier(.3, 1.6, .5, 1); }
 @keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }

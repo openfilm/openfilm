@@ -40,6 +40,8 @@ export { changesPicture, colorFiles, isCoverPath } from './lib/picture-files';
 export { useAgentWorking } from './lib/agent-working';
 /* the film being changed: as the server last wrote it, with the person's edits, drawn before it is shown, and their steps */
 export { emptyFilm, PRESENT_WITHIN_MS, useFilm, type FilmState, type Step } from './lib/use-film';
+/* the project's timelines, as every editor of its page has them */
+export { numberedTimeline, timelineLabel, useFilmTimelines, type FilmTimelines } from './lib/film-timelines';
 /* its picture drawn again as the folder changes, and when the shell asks */
 export { useFilmFiles, useReloadPicture } from './lib/use-film-picture';
 /* the pictures of its clips along a strip, as they load */

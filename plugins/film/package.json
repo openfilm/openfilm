@@ -11,6 +11,7 @@
       "default": "./src/model.ts"
     },
     "./testing": "./test/stage-of.mjs",
+    "./nle": "./server/nle.mjs",
     "./pages": "./server/film-pages.mjs"
   },
   "scripts": {

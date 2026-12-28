@@ -29,6 +29,7 @@ import { outerProject } from '../../src/project-folder.mjs';
 import { removeFile, replaceFile } from './atomic.mjs';
 import { cardOf, copyFromCard, nameFromCard } from './cards.mjs';
 import { LEAVE_IN_PLACE, cloneOnly, macClones } from './clone.mjs';
+import { addedAt, addedRecord, moveAdded, noteAdded } from './media-added.mjs';
 import { FileError, inside, readable } from './project-paths.mjs';
 
 export const ASSETS = 'assets';
@@ -176,6 +177,8 @@ export async function listFiles(root) {
   // Group them once instead of resolving every alias in every subdirectory.
   /** @type {Map<string, ReturnType<typeof mediaReferences>>} */
   const references = new Map();
+  /* when a file that shares its date with the original came in (media-added.mjs) */
+  const noted = addedRecord(root);
   for (const ref of mediaReferences(root)) {
     const dir = dirname(join(root, ...ref.name.split('/')));
     const group = references.get(dir);
@@ -213,7 +216,7 @@ export async function listFiles(root) {
         continue;
       }
       if (!info) continue;
-      if (media) files.push({ path: rel, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.mtimeMs) });
+      if (media) files.push({ path: rel, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: addedAt(noted, rel, info) });
       /* what a plugin opens (film.html, the edit's) is the project's own, not one of its pages; one in a part of the
          project (a folder the plugins' `parts` name: a compound clip's film, a cover) says so */
       else if (/\.html?$/i.test(entry.name) && !projectMarks().includes(rel)) {
@@ -502,6 +505,7 @@ export async function moveFile(root, from, asked, { toRoot = root, alone = false
     if (!alias && !media) await rename(dst, src);
     throw e;
   }
+  if (!alias) await moveAdded(root, (path) => sidecars.find((move) => move.from === path)?.to ?? where(path));
   const moved = await repoint(root, posix(relative(root, src)), posix(relative(root, dst)));
   const rewritten = await relinkAfterMove(root, posix(relative(root, src)), posix(relative(root, dst)), sidecars, pages);
   return { path: posix(relative(root, dst)), clips: moved, pages: rewritten };
@@ -786,6 +790,8 @@ export async function bringIn(root, into, paths, mode, { anywhere = false, platf
   await mkdir(dir, { recursive: true });
   /** @type {string[]} */
   const landed = [];
+  /** What came in as a second name, and when: its own date can't say (media-added.mjs) @type {Parameters<typeof noteAdded>[1]} */
+  const second = [];
   /** A link to `from` in the folder, or the one already there. */
   const linkIn = async (/** @type {string} */ from, /** @type {import('node:fs').Stats} */ info, /** @type {string} */ name) => {
     /* Project references need permission before lookup. Saved reads links from disk, even in a folder named assets. */
@@ -813,69 +819,75 @@ export async function bringIn(root, into, paths, mode, { anywhere = false, platf
     if (anywhere && linked) addLinkedPlaces([from]);
     return linked;
   };
-  for (const path of paths) {
-    if (typeof path !== 'string' || !isAbsolute(path)) throw new FileError('a full path, please');
-    const from = realpathSync.native(path);
-    const info = await stat(from);
-    if (info.isDirectory()) {
-      const child = relative(from, realpathSync.native(dir));
-      if (!child || (!isAbsolute(child) && child !== '..' && !child.startsWith('..' + sep))) {
-        throw new FileError('a folder cannot go inside itself');
-      }
-    }
-    const onIt = await card(from);
-    const cleaned = cleanName(onIt && info.isDirectory() ? nameFromCard(from, onIt) : sourceName ? sourceName(path) : basename(from));
-    const name = platform === 'win32' ? cleaned.replace(/[. ]+$/, '') : cleaned;
-    if (!name || name.startsWith('.')) throw new FileError(`${basename(from)} can't be named here`);
-    if (mode === 'link' && !onIt) {
-      const rel = await linkIn(from, info, name);
-      if (!rel) throw new FileError(`Windows could not create a link to “${name}” in this library. No copy was made. Check link permissions or choose Copy instead.`, 403);
-      landed.push(rel);
-      continue;
-    }
-    /* under a hidden name until it is all there: the pane never shows half a file */
-    const part = join(dir, `.${process.pid}.${Date.now()}${++imports}.importing`);
-    try {
-      /* whether it came in taking no room: its own date is then left alone (a second name shares it with the first) */
-      let free = false;
-      if (onIt) await copyFromCard(from, part, { onCopied });
-      else if (mode !== 'copy') {
-        try { await clone(from, part, info.isDirectory()); free = true; }
-        catch {
-          await removeFile(part, { recursive: true, force: true });
-          if (!info.isDirectory()) { try { await sameFile(from, part); free = true; } catch { /* another disk, or one with no second names */ } }
+  try {
+    for (const path of paths) {
+      if (typeof path !== 'string' || !isAbsolute(path)) throw new FileError('a full path, please');
+      const from = realpathSync.native(path);
+      const info = await stat(from);
+      if (info.isDirectory()) {
+        const child = relative(from, realpathSync.native(dir));
+        if (!child || (!isAbsolute(child) && child !== '..' && !child.startsWith('..' + sep))) {
+          throw new FileError('a folder cannot go inside itself');
         }
-        const rel = !free && await atLeast(from, big) ? await linkIn(from, info, name) : null;
-        if (rel) {
-          landed.push(rel);
-          onLinked?.(rel);
-          continue;
+      }
+      const onIt = await card(from);
+      const cleaned = cleanName(onIt && info.isDirectory() ? nameFromCard(from, onIt) : sourceName ? sourceName(path) : basename(from));
+      const name = platform === 'win32' ? cleaned.replace(/[. ]+$/, '') : cleaned;
+      if (!name || name.startsWith('.')) throw new FileError(`${basename(from)} can't be named here`);
+      if (mode === 'link' && !onIt) {
+        const rel = await linkIn(from, info, name);
+        if (!rel) throw new FileError(`Windows could not create a link to “${name}” in this library. No copy was made. Check link permissions or choose Copy instead.`, 403);
+        landed.push(rel);
+        continue;
+      }
+      /* under a hidden name until it is all there: the pane never shows half a file */
+      const part = join(dir, `.${process.pid}.${Date.now()}${++imports}.importing`);
+      try {
+        /* whether it came in taking no room: its own date is then left alone (a second name shares it with the first) */
+        let free = false;
+        if (onIt) await copyFromCard(from, part, { onCopied });
+        else if (mode !== 'copy') {
+          try { await clone(from, part, info.isDirectory()); free = true; }
+          catch {
+            await removeFile(part, { recursive: true, force: true });
+            if (!info.isDirectory()) { try { await sameFile(from, part); free = true; } catch { /* another disk, or one with no second names */ } }
+          }
+          const rel = !free && await atLeast(from, big) ? await linkIn(from, info, name) : null;
+          if (rel) {
+            landed.push(rel);
+            onLinked?.(rel);
+            continue;
+          }
+        } else {
+          /* a copy was asked for: a clone is one, where the disk makes it */
+          try { await clone(from, part, info.isDirectory()); free = true; } catch { await removeFile(part, { recursive: true, force: true }); }
         }
-      } else {
-        /* a copy was asked for: a clone is one, where the disk makes it */
-        try { await clone(from, part, info.isDirectory()); free = true; } catch { await removeFile(part, { recursive: true, force: true }); }
+        if (!free && !onIt) {
+          if (info.isDirectory()) await cp(from, part, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (src) => !basename(src).startsWith('.') });
+          else await copyFile(from, part, constants.COPYFILE_FICLONE);
+        }
+        /* dated now, as it came in (a copy on Windows keeps the original's date): the pane lists it after the rest. A
+           second name shares the original's date, which stays as it is: when it came in is noted instead */
+        const shares = !info.isDirectory() && free ? await stat(part) : null;
+        const named = shares && shares.nlink > 1 ? shares : null;
+        if (!info.isDirectory() && !named) {
+          const now = new Date();
+          await utimes(part, now, now);
+        }
+        const rel = await queuedImport(dir, async () => {
+          const at = join(dir, freeIn(root, dir, name));
+          await replaceFile(part, at);
+          return posix(relative(root, at));
+        });
+        landed.push(rel);
+        if (named && !anywhere) second.push({ path: rel, size: named.size, mtime: Math.round(named.mtimeMs), added: Date.now() });
+        if (onIt) onCard?.(rel, onIt.name);
+      } catch (e) {
+        await discardImport(part, e);
+        throw e;
       }
-      if (!free && !onIt) {
-        if (info.isDirectory()) await cp(from, part, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (src) => !basename(src).startsWith('.') });
-        else await copyFile(from, part, constants.COPYFILE_FICLONE);
-      }
-      /* dated now, as it came in (a copy on Windows keeps the original's date): the pane lists it after the rest */
-      if (!info.isDirectory() && !(free && (await stat(part)).nlink > 1)) {
-        const now = new Date();
-        await utimes(part, now, now);
-      }
-      const rel = await queuedImport(dir, async () => {
-        const at = join(dir, freeIn(root, dir, name));
-        await replaceFile(part, at);
-        return posix(relative(root, at));
-      });
-      landed.push(rel);
-      if (onIt) onCard?.(rel, onIt.name);
-    } catch (e) {
-      await discardImport(part, e);
-      throw e;
     }
-  }
+  } finally { await noteAdded(root, second); }
   return landed;
 }
 

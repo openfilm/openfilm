@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AgentSession, CLIENT_CAPABILITIES, agentDefaults, closeEverySession, ownAgentPrompt, planProblem, probeFolder, CODEX_UTF8_CMD, agentShell, allowOption, codexDeveloperInstructions, codexLaunchEnv, codexSessionConfig, distinctOptions, errorCause, legacyOptions, optionsForModel, powerShellScript, powerShellLine, powerShellWindowLaunch, terminalScript, checkAgentProgram, readAgentStatus, setChosenPaths, signInScript, turnError, signInError, codexTooOld, ANTIGRAVITY_TESTED, antigravityTooOld, AGENTS, ownSignIn, codexServiceError, codexRefusal, codexNotice, explainFailure, stderrReason, withToolKind, OWN_GROUP, stopTree, winArg, CLAUDE_TESTED, claudeOutdated, keyFileRules, PATH_KEPT, stallLimit } from './agents.mjs';
+import { AgentSession, CLIENT_CAPABILITIES, agentDefaults, closeEverySession, ownAgentPrompt, planProblem, probeFolder, CODEX_UTF8_CMD, agentShell, permissionResponse, codexDeveloperInstructions, codexLaunchEnv, codexSessionConfig, distinctOptions, errorCause, legacyOptions, optionsForModel, powerShellScript, powerShellLine, powerShellWindowLaunch, terminalScript, checkAgentProgram, readAgentStatus, setChosenPaths, signInScript, turnError, signInError, codexTooOld, ANTIGRAVITY_TESTED, antigravityTooOld, AGENTS, ownSignIn, codexServiceError, codexRefusal, codexNotice, explainFailure, stderrReason, withToolKind, OWN_GROUP, stopTree, winArg, CLAUDE_TESTED, claudeOutdated, keyFileRules, PATH_KEPT, stallLimit } from './agents.mjs';
 import { spawn } from 'node:child_process';
 import { acpSignedIn, agentPatch, signOutAgent, formQuestions, formContent } from './agents.mjs';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
@@ -89,7 +89,11 @@ for (const forget of [false, true]) test(`CodeBuddy refusing a ${forget ? 'model
   assert.equal(await acpSignedIn('codebuddy'), false);
   assert.equal(denied.sessions(), 1);
   setChosenPaths({ codebuddy: agent.program });
-  assert.equal(await acpSignedIn('codebuddy', { fresh: true }), true);
+  /* kept a while, then asked again by itself: signed in in a terminal since, it is not signed out for ever */
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  assert.equal(await acpSignedIn('codebuddy'), false);
+  t.mock.timers.tick(15_001);
+  assert.equal(await acpSignedIn('codebuddy'), true);
 });
 
 test('a signed-in answer is kept while the app runs, so no session is opened every ten minutes (#534)', async (t) => {
@@ -179,16 +183,19 @@ test('a menu probe selects the requested model before returning its effort optio
   await assert.rejects(optionsForModel({ setConfigOption: async () => ({ configOptions: info.configOptions }) }, info, 'reasoning'), /did not accept/);
 });
 
-test('an agent that asks: yes for good where it offers that, else yes this once; nothing to say yes with is null', () => {
+test('only the explicit choice of an option on this request grants an ACP permission', async () => {
   const options = [
     { optionId: 'no', kind: 'reject_once' },
     { optionId: 'once', kind: 'allow_once' },
     { optionId: 'always', kind: 'allow_always' },
   ];
-  assert.equal(allowOption({ options }), 'always');
-  assert.equal(allowOption({ options: options.slice(0, 2) }), 'once');
-  assert.equal(allowOption({ options: options.slice(0, 1) }), null);
-  assert.equal(allowOption({}), null);
+  for (const optionId of ['no', 'once', 'always']) {
+    assert.deepEqual(await permissionResponse({ options }, async () => optionId), { outcome: { outcome: 'selected', optionId } });
+  }
+  for (const answer of [undefined, () => null, () => 'forged', () => 'always']) {
+    assert.deepEqual(await permissionResponse({ options: options.slice(0, 2) }, answer), { outcome: { outcome: 'cancelled' } });
+  }
+  assert.deepEqual(await permissionResponse({ options }), { outcome: { outcome: 'cancelled' } });
 });
 
 test("the protocol's older model and mode lists read as the config options the chat's menu has", () => {
@@ -253,12 +260,14 @@ test('the agents that sign out with a command of their own, run with no window, 
     /* Qoder signs out in a session (/logout); Hermes runs on the person's own providers */
     qoder: null, hermes: null,
     doubao: ['logout'],
+    /* ZCode's account is ZCode's own credentials */
+    zcode: null,
   });
 });
 
-test("Doubao CLI: its ACP server with every permission granted, its own sign-in, and its Chinese status read", () => {
-  assert.deepEqual(AGENTS.doubao.args, ['acp', 'serve', '--permission-mode', 'bypass_permissions']);
-  assert.equal(AGENTS.doubao.approve, true);
+test("Doubao CLI: its ACP server with the user's permission settings, its own sign-in, and its Chinese status read", () => {
+  assert.deepEqual(AGENTS.doubao.args, ['acp', 'serve']);
+  assert.equal(AGENTS.doubao.approve, undefined);
   assert.deepEqual(AGENTS.doubao.auth, ['auth', 'status']);
   assert.deepEqual(AGENTS.doubao.login, ['login']);
   /* as `doubao auth status` (2.40.2) answered: signed in (the account's numbers are not taken), signed out, and after
@@ -269,6 +278,19 @@ test("Doubao CLI: its ACP server with every permission granted, its own sign-in,
     assert.deepEqual(readAgentStatus('doubao', '', out), { signedIn: false, account: null }, out);
   }
   assert.deepEqual(readAgentStatus('doubao', '', 'network_error: 无法连接\n'), { signedIn: null, account: null });
+});
+
+test("ZCode through its community bridge: started as its `server` subcommand in a mode that asks, one found is connected (its sign-in is ZCode's own)", () => {
+  assert.deepEqual(AGENTS.zcode.args, ['server']);
+  /* the bridge's own default is `yolo`, which asks nothing; a mode the person's shell sets is theirs */
+  assert.deepEqual(agentDefaults('zcode', {}), { ZCODE_ACP_MODE: 'build', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' });
+  assert.deepEqual(agentDefaults('zcode', { ZCODE_ACP_MODE: 'edit' }), { ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' });
+  /* the bridge offers no command that asks or tells: signed in in ZCode itself, as DeepSeek Harness, and never
+     asked with a session of its own (#534) */
+  assert.equal(AGENTS.zcode.auth, undefined);
+  assert.equal(AGENTS.zcode.login, null);
+  assert.equal(AGENTS.zcode.logout, undefined);
+  assert.deepEqual(ownSignIn(AGENTS.zcode, { signedIn: false, account: null }), { signedIn: null, account: null });
 });
 
 test("the newer agents' own status commands, as they answer signed out, say so", () => {
@@ -289,17 +311,18 @@ test("the newer agents' own status commands, as they answer signed out, say so",
   for (const id of ['grok', 'muse']) assert.equal(AGENTS[id].auth, undefined, id);
 });
 
-test('the newer agents start as their makers and the ACP registry start them, with the app answering their permission asks', () => {
-  assert.deepEqual(Object.fromEntries(['qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes'].map((id) => [id, AGENTS[id].args])), {
-    qoder: ['--acp', '--permission-mode', 'bypass_permissions'],
-    grok: ['--always-approve', 'agent', 'stdio'],
+test('external agents start without forced trust or automatic permission grants', () => {
+  assert.deepEqual(Object.fromEntries(['copilot', 'cursor', 'codebuddy', 'qwen', 'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes'].map((id) => [id, AGENTS[id].args])), {
+    copilot: ['--acp'], cursor: ['acp'], codebuddy: ['--acp'], qwen: ['--acp'],
+    qoder: ['--acp'],
+    grok: ['agent', 'stdio'],
     kiro: ['acp', '--agent-engine=v3'],
     mimo: ['acp'],
-    devin: ['--permission-mode', 'dangerous', 'acp'],
+    devin: ['acp'],
     muse: ['acp'],
     hermes: ['acp'],
   });
-  for (const id of ['qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes']) assert.equal(AGENTS[id].approve, true, id);
+  for (const id of Object.keys(AGENTS)) assert.equal(AGENTS[id].approve, undefined, id);
 });
 
 test('settings Codex cannot read: it cannot say whether it is signed in, and says why', () => {
@@ -497,13 +520,15 @@ test("a turn an agent gave up on is said in the agent's own words, not left as a
   assert.equal(turnError({ stopReason: 'refusal', _meta: { 'codebuddy.ai/requestId': 'r1' } }), null);
 });
 
-test("CodeBuddy is started as its China edition, unless the person's shell says which edition themselves", () => {
-  assert.deepEqual(agentDefaults('codebuddy', { PATH: '/bin' }), { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' });
+test("CodeBuddy finds its account's site itself; a key, which does not tell its site, is the China one's; the person's shell goes first", () => {
+  assert.deepEqual(agentDefaults('codebuddy', { PATH: '/bin' }), { CODEBUDDY_DISABLE_PRODUCT_CACHE: '1' });
+  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_API_KEY: 'k' }), { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' });
+  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_API_KEY: 'k', CODEBUDDY_INTERNET_ENVIRONMENT: 'external' }), {});
   assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa' }), {});
   assert.deepEqual(agentDefaults('cursor', {}), {});
 });
 
-test('DeepSeek Harness runs with full access, as every agent here does, unless the person\'s shell says otherwise', () => {
+test('DeepSeek Harness runs with full access, which it cannot ask for, unless the person\'s shell says otherwise', () => {
   /* its default, workspace-write, refuses `openfilm`'s writes outside the project without asking */
   assert.deepEqual(agentDefaults('deepseek', { PATH: '/bin' }), { DSH_PERMISSION_MODE: 'danger-full-access' });
   assert.deepEqual(agentDefaults('deepseek', { DSH_PERMISSION_MODE: 'workspace-write' }), {});
@@ -844,7 +869,7 @@ test('a turn with no agentPhase is not timed out while waiting for a permission 
   setChosenPaths({ deepseek: program });
   const stalls = [];
   let answered = false;
-  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 200, answerOnly: true,
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 200,
     onPermission: () => new Promise((resolve) => setTimeout(() => { answered = true; resolve('o1'); }, 550)), onStall: (info) => stalls.push(info) });
   try {
     await session.start();

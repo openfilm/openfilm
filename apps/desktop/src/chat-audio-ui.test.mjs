@@ -48,6 +48,7 @@ test('chat files open in Browser tabs: playback, images, menus and project bound
     writeFileSync(join(assets, 'removed.wav'), voice);
     const source = '<script>document.title="ran"</script><h1>Test</h1>';
     writeFileSync(join(assets, 'source.html'), source);
+    writeFileSync(join(project.path, 'film.html'), '<!doctype html>');
     writeFileSync(join(assets, '图 (1).png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'));
     const largeSize = 36 * 1024 * 1024;
     writeFileSync(join(assets, 'large.wav'), wav(largeSize));
@@ -125,6 +126,7 @@ test('chat files open in Browser tabs: playback, images, menus and project bound
         ['Moment', 'assets/shot.mp4#t=3,6', 'range'],
         ['Region', 'assets/shot.mp4#t=2&xywh=0,5,60,40', 'region'],
         ['Section', 'assets/source.html#done%25', 'thing'],
+        ['Film', 'film.html', 'file'],
       ]) {
         await page.getByText(label, { exact: true }).click();
         const ref = await page.evaluate(() => window.revealed);

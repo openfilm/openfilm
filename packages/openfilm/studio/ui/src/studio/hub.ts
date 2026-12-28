@@ -8,6 +8,7 @@
 import type { StudioCommand } from '@/lib/host';
 import { claimantOf, matchesPattern, parseLink } from '@/lib/links';
 import { plainReference, type Reference } from '@/lib/references';
+import type { OpeningTitle } from './opening-title';
 
 /** Several told of a change, each until it stops listening. */
 function listeners<T>() {
@@ -33,10 +34,16 @@ export const tellCommand = (command: StudioCommand): void => commands.tell(comma
  */
 export type WorkbenchCommand = StudioCommand | { type: 'take-example'; example: string };
 
+interface AddOptions {
+  show: boolean;
+  /** Cut can add an editable opening line in the same undo step as a single video. */
+  openingTitle?: OpeningTitle;
+}
+
 /** What a workbench lets others ask of it while it is in the page. Each is optional. */
 export interface Workbench {
   /** Files of the project put into it, by their paths in the project's folder. `show`: it is shown after. */
-  add?: (paths: readonly string[], options: { show: boolean }) => void;
+  add?: (paths: readonly string[], options: AddOptions) => void;
   /** A command meant for it alone. */
   command?: (command: WorkbenchCommand) => void;
   /**
@@ -93,13 +100,13 @@ export interface Workbench {
   restored?: () => void;
 }
 
-type Ask = { add: readonly string[]; show: boolean } | { command: WorkbenchCommand } | { link: string };
+type Ask = { add: readonly string[]; options: AddOptions } | { command: WorkbenchCommand } | { link: string };
 const provided = new Map<string, Workbench>();
 /** What was asked of a workbench not there yet, in order: given to it once it is. */
 const waiting = new Map<string, Ask[]>();
 
 function give(workbench: Workbench, ask: Ask): void {
-  if ('add' in ask) workbench.add?.(ask.add, { show: ask.show });
+  if ('add' in ask) workbench.add?.(ask.add, ask.options);
   else if ('link' in ask) workbench.show?.(ask.link);
   else workbench.command?.(ask.command);
 }
@@ -148,8 +155,9 @@ export const fileTakers = {
 };
 
 /** Put files of the project into the workbench `name` (its `add`); kept until it is there. */
-export function addTo(name: string, paths: readonly string[], options: { show?: boolean } = {}): void {
-  ask(name, { add: [...paths], show: Boolean(options.show) });
+export function addTo(name: string, paths: readonly string[], options: Partial<AddOptions> = {}): void {
+  const { show, openingTitle } = options;
+  ask(name, { add: [...paths], options: { show: Boolean(show), ...(openingTitle ? { openingTitle: { ...openingTitle } } : {}) } });
 }
 
 /** The shell's: a command meant for the workbench `name` alone; kept until it is there. */

@@ -28,11 +28,11 @@
         "es": "Tu biblioteca de Readwise para el agente: encuentra subrayados, citas y artículos guardados y arma un guion con lo que has leído."
       },
       "details": {
-        "en": "When to use it: you make films about what you read. It needs a Full, Highlights or Reader plan, or the 30-day trial; Highlights Lite does not have it.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a two-minute script from what I highlighted about habits\". The agent asks you before it changes anything in Readwise.",
-        "zh-CN": "什么时候用：你把读到的东西做成视频。要 Full、Highlights 或 Reader 套餐，或者 30 天试用，Highlights Lite 不行。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用我划过的关于习惯的句子，写一条两分钟的视频稿」。智能体改动 Readwise 里的东西前会先问你。",
-        "ja": "使うとき：読んだものを動画にしているとき。Full・Highlights・Reader のいずれかのプランか、30 日間のお試しが必要です。Highlights Lite では使えません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「習慣について私が線を引いたところから、2 分の台本を書いて」。Readwise の中を変える前には確認されます。",
-        "ko": "언제: 읽은 것을 영상으로 만들 때. Full, Highlights, Reader 요금제나 30일 체험이 필요하고, Highlights Lite에서는 쓸 수 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"습관에 대해 내가 밑줄 친 문장으로 2분짜리 대본을 써 줘\". Readwise의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: haces vídeos sobre lo que lees. Hace falta un plan Full, Highlights o Reader, o la prueba de 30 días; Highlights Lite no lo incluye.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un guion de dos minutos con lo que subrayé sobre los hábitos». El agente te pregunta antes de cambiar algo en Readwise."
+        "en": "When to use it: you make films about what you read. It needs a Full, Highlights or Reader plan, or the 30-day trial; Highlights Lite does not have it.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a two-minute script from what I highlighted about habits\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你把读到的东西做成视频。要 Full、Highlights 或 Reader 套餐，或者 30 天试用，Highlights Lite 不行。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用我划过的关于习惯的句子，写一条两分钟的视频稿」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：読んだものを動画にしているとき。Full・Highlights・Reader のいずれかのプランか、30 日間のお試しが必要です。Highlights Lite では使えません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「習慣について私が線を引いたところから、2 分の台本を書いて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 읽은 것을 영상으로 만들 때. Full, Highlights, Reader 요금제나 30일 체험이 필요하고, Highlights Lite에서는 쓸 수 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"습관에 대해 내가 밑줄 친 문장으로 2분짜리 대본을 써 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: haces vídeos sobre lo que lees. Hace falta un plan Full, Highlights o Reader, o la prueba de 30 días; Highlights Lite no lo incluye.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un guion de dos minutos con lo que subrayé sobre los hábitos». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

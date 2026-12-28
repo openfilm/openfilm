@@ -20,6 +20,9 @@
 .space > span:nth-child(2) { flex: 1; min-width: 0; }
 .space small { font-size: 11px; line-height: 16px; font-weight: 400; color: var(--text-muted); text-align: start; }
 .space > svg { color: var(--accent); }
+.naming { display: flex; flex-wrap: wrap; align-items: center; gap: 0 9px; min-height: 50px; padding: 0 9px; border-radius: 7px; background: var(--bg-hover); }
+.naming input { height: 26px; font-size: 13px; font-weight: 500; }
+.menu .naming [role=alert] { padding: 0 0 6px 31px; color: var(--warn); text-align: start; }
 .add { width: 100%; padding: 9px 12px; margin-top: 4px; gap: 12px; }
 .editor { padding: 10px; }
 .editor h2 { font-size: 15px; font-weight: 600; margin: 0 0 14px; }

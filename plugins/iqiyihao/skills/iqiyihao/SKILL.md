@@ -10,7 +10,7 @@ People call it `爱奇艺号`. `iqiyihao` is iQIYI's command line for it. It nev
 ## One time
 
 - `iqiyihao --version`. When it is not there, and the person agrees: `npm install --global https://creator-open.iqiyi.com/cli/iqiyihao.tgz --no-audit --no-fund`. iQIYI hands it out at that address, not on npm. Node 18 or later.
-- `iqiyihao check`: in its `checks`, find the one called `auth`. `ok` means a key is saved, `warn` that none is. Do not go by `healthy`, which is `true` either way.
+- Run `iqiyihao check` and find the entry with `id` equal to `auth` in `data.checks`. Its `status` is `ok` for a saved key or `warn` for a missing one. The command can exit successfully with `ok` and `data.healthy` both true even when the key is missing.
 - The person makes the key at https://creator-open.iqiyi.com/api-keys and types it in their own terminal, after `iqiyihao --interactive auth`. It is kept encrypted on this computer. A key does not belong in the chat or in your commands (`--token`). `AUTH_REJECTED` means it no longer works: a new one, the same way.
 
 ## Publishing a film

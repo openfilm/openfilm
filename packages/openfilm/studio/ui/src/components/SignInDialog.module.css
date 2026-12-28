@@ -5,7 +5,7 @@
 .close { position: absolute; top: 12px; right: 12px; display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; color: var(--text-muted); }
 .close:hover { background: var(--bg-hover); color: var(--text); }
 .mark { display: grid; width: 56px; height: 56px; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
-.mark[data-reason='like'] { background: color-mix(in srgb, #ff3b5c 16%, transparent); color: #ff5c76; }
+.mark[data-reason='like'] { background: color-mix(in srgb, var(--like) 16%, transparent); color: var(--like); }
 .box h2 { margin: 18px 0 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em; text-wrap: balance; }
 .note { margin: 8px 0 0; color: var(--text-muted); font-size: 14px; line-height: 1.65; text-wrap: pretty; }
 .actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; margin-top: 24px; }

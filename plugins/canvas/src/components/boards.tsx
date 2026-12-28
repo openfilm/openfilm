@@ -81,7 +81,7 @@ export function BoardSwitcher({ boards, current, onPick, onAdd, onRename, onCopy
               <input key={b.id} autoFocus value={draft ?? boardName(boards, b.id, t)} onFocus={(event) => event.currentTarget.select()}
                 onChange={(event) => setDraft(event.target.value)} onBlur={done}
                 onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Enter') done(); if (event.key === 'Escape') setRenaming(null); }}
-                className="h-[var(--menu-row-h)] w-full rounded-[var(--menu-row-radius)] bg-[var(--menu-hover)] px-[var(--menu-row-px)] text-[var(--menu-text)] outline-none ring-1 ring-[var(--cv-edge-lit)]" />
+                className="of-rename h-[var(--menu-row-h)] w-full rounded-[var(--menu-row-radius)] bg-[var(--menu-hover)] px-[var(--menu-row-px)] text-[var(--menu-text)]" />
             ) : (
               <div key={b.id} role="button" tabIndex={0} data-active={more === b.id ? '' : undefined} className={`${ROW} cursor-pointer`}
                 onClick={() => { onPick(b.id); setOpen(false); }} onDoubleClick={() => rename(b.id)}

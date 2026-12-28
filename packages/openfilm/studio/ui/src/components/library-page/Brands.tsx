@@ -38,7 +38,7 @@ import { useSubjectView } from './subject-view';
 import { useColumn } from './column-here';
 import { useSubjectChips } from './subject-chips';
 import { showSide, useSide, useSides } from './subject-list';
-import { Beginning, CardOrder, CardSize } from './Subjects';
+import { Beginning, CardView } from './Subjects';
 import sheet from './subjects.module.css';
 import { brandThing, type Thing } from './things';
 import { fillIn } from './words';
@@ -101,7 +101,7 @@ function Desk({ list, at, query, title }: { list: readonly Brand[]; at: string; 
   }
   const grid = (of: readonly Brand[]) => <div className={sheet.grid} data-of="brand" style={{ '--size': wide ? size : 0.62 } as React.CSSProperties}>{of.map((one) => <BrandCard key={one.id} thing={brandThing(one)} />)}</div>;
   return (
-    <Frame at={`brand::${side}`} title={title} order={things} {...(wide ? { listed: true, chips: query ? undefined : sides, chip: side, onChip: (id: string) => showSide('brand', id === 'mine' ? 'mine' : ''), tools: <><CardSize /><CardOrder /></> } : { chips: kinds.chips, chip: 'brand', onChip: kinds.onChip })}>
+    <Frame at={`brand::${side}`} title={title} order={things} {...(wide ? { listed: true, chips: query ? undefined : sides, chip: side, onChip: (id: string) => showSide('brand', id === 'mine' ? 'mine' : ''), tools: <CardView /> } : { chips: kinds.chips, chip: 'brand', onChip: kinds.onChip })}>
       {query && !things.length ? <p className={sheet.none}>{words('none', { q: query })}</p> : <div data-role-kind="brand">
         {!list.length && !query ? <Beginning art="brand" title={kindWord(lang, 'empty', 'brand')} says={words('say_brand')}>
           <button type="button" className={`${page.button} ${page.full}`} data-library-brand-add="" onClick={() => newBrand()}>{kindWord(lang, 'create', 'brand')}</button>
@@ -126,7 +126,7 @@ function Tools({ brand }: { brand: Brand }) {
     <button ref={trigger} type="button" className={page.icon} aria-label={t('libraryKinds.more')} title={t('libraryKinds.more')} aria-haspopup="menu" aria-expanded={Boolean(at)} data-library-brand-more=""
       onClick={() => { const box = trigger.current!.getBoundingClientRect(); setAt(at ? null : { x: box.right, y: box.bottom + 6 }); }}><MoreHorizontal size={16} strokeWidth={1.8} /></button>
     {at ? <ContextMenu x={at.x} y={at.y} align="end" trigger={trigger} onClose={() => setAt(null)} items={[
-      { id: 'rename', icon: <Pencil size={14} />, label: t('libraryPage.rename'), onSelect: () => renameBrand(brand) },
+      { id: 'rename', icon: <Pencil size={14} />, label: t('libraryPage.rename'), onSelect: () => renameBrand(brand, trigger.current?.closest('[data-film-library]') ?? null) },
       { id: 'line', separator: true },
       { id: 'drop', icon: <Trash2 size={14} />, danger: true, label: fillIn(t('libraryPage.brandDrop'), { name: brand.name }), onSelect: () => void dropBrand(desk, brand) },
     ]} /> : null}

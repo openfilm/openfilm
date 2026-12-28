@@ -28,7 +28,7 @@ function Scrubber({ time, duration, onSeek, label, marks }: { time: number; dura
       aria-valuemin={0}
       aria-valuemax={duration}
       aria-valuenow={time}
-      /* not focusable: the arrow keys stay the film's (its playhead is where `,` and `.` put the part marked) */
+      /* not focusable: the arrow keys step the file wherever the last press was (the film library's useStepKeys) */
       className="group relative mx-3 flex h-3 shrink-0 cursor-pointer items-center"
       onPointerDown={(e) => { if (!(duration > 0)) return; e.currentTarget.setPointerCapture(e.pointerId); setDragging(true); onSeek(at(e)); }}
       onPointerMove={(e) => { if (dragging) onSeek(at(e)); }}

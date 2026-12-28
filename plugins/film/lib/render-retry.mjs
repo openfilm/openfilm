@@ -3,10 +3,12 @@
 // stops answering, memory runs out or the process drawing it ends, the render goes on from there, with fewer browsers
 // where those may have been too many. It fails once a few tries in a row have finished nothing more, and at once where
 // another can't help: the film's own error, media that can't be read, a full disk.
+import { rmSync } from 'node:fs';
+import { basename } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BrowserMemoryError } from 'openfilm/kernel/browser-memory';
 import { browserFailed } from './browser-pool.mjs';
-import { FrameError, PageFrameError } from './host.mjs';
+import { FrameError, loadFailed, PageFrameError } from './host.mjs';
 
 /**
  * What ended a render: the `film` itself (its page's error, media missing or damaged), a full `disk`, `memory`, what may
@@ -29,9 +31,6 @@ export const ranOutOfMemory = (message) => OUT_OF_MEMORY.test(message) && !OWN_L
 /** A file another program holds, or a program the system would not start just now. */
 const REFUSED = /^(?:EPERM|EBUSY|EACCES|ENOTEMPTY|EAGAIN|UNKNOWN)$/;
 
-/** A page that did not load in time, in Playwright's words: the computer was too busy, for its files are on it (#899). */
-const loadTimedOut = (/** @type {Error} */ e) => e.name === 'TimeoutError' && /^page\.goto:/.test(e.message);
-
 /** What an error ended a render for (`failure`: as the process it was drawn in said it). @param {unknown} e @returns {Failure} */
 export function failureOf(e) {
   const error = /** @type {Error & { code?: string, failure?: Failure }} */ (e);
@@ -42,7 +41,7 @@ export function failureOf(e) {
   if (code === 'FOOTAGE_DECODE' || code === 'MOVIE_AUDIO') return 'film';
   if (code === 'ENCODER_OOM' || ranOutOfMemory(message)) return 'memory';
   /* a browser ended for its memory (BrowserMemoryError) drew many parts in it: a new one starts on the next part clean */
-  if (browserFailed(error) || error instanceof BrowserMemoryError || loadTimedOut(error) || REFUSED.test(code)
+  if (browserFailed(error) || error instanceof BrowserMemoryError || loadFailed(error) || REFUSED.test(code)
     || (/^browserType\.launch:/.test(message) && !/Executable doesn't exist/.test(message))) return 'passing';
   /* a video not ready in time may be, with fewer playing beside it; a loop in the page's code would loop again */
   if (error instanceof PageFrameError && !error.localVideoTimedOut) return 'film';
@@ -54,8 +53,10 @@ export function failureOf(e) {
 const TRIES = { film: 0, disk: 0, memory: 8, passing: 4, encoder: 2, other: 2 };
 
 /**
- * How a try of a render starts: with at most `startWith` browsers, and no more of them for `growAfterMs`.
- * @typedef {{ startWith?: number, growAfterMs?: number }} Start
+ * How a try of a render starts: with at most `startWith` browsers, and no more of them for `growAfterMs`. When another
+ * render of the same file is drawing, it draws in a folder of its own, named by `partsOf` (this process) and given to the
+ * next try (`partsIn`), which goes on from there (render-resume.mjs).
+ * @typedef {{ startWith?: number, growAfterMs?: number, partsOf?: number, partsIn?: string }} Start
  */
 
 /**
@@ -63,10 +64,11 @@ const TRIES = { film: 0, disk: 0, memory: 8, passing: 4, encoder: 2, other: 2 };
  * the next draws with at most half the browsers and takes more of them later; a first crash may be no doing of theirs
  * and takes none away. A failure of the encoder, or one not known, is tried again only once the render has finished
  * something: otherwise it never worked here, and the caller may have another way. The error of one given up says how
- * many frames are `kept`, and by its `code` (EXPORT_MEMORY_LOW) that memory was short.
+ * many frames are `kept`, and by its `code` (EXPORT_MEMORY_LOW) that memory was short. A folder of its own goes with the
+ * last try: a later render finds the parts in the one it shares with the others, or none.
  * @template T
- * @param {(start: Start, onKept: (frames: number) => void, onBrowsers: (n: number) => void) => Promise<T>} attempt
- *   one try; it says the frames kept for the next, and how many browsers draw, as they change
+ * @param {(start: Start, onKept: (frames: number, folder?: string) => void, onBrowsers: (n: number) => void) => Promise<T>} attempt
+ *   one try; it says the frames kept for the next and the folder they are in, and how many browsers draw, as they change
  * @param {{ signal?: AbortSignal, short?: () => boolean, room?: () => boolean, wait?: (ms: number) => Promise<unknown>,
  *   onRetry?: (why: { failure: Failure, memory: boolean, browsers: number, kept: number, error: Error }) => unknown }} [how]
  *   `short`: whether memory was short as it failed; `room`: whether there is enough again for a browser
@@ -75,28 +77,38 @@ const TRIES = { film: 0, disk: 0, memory: 8, passing: 4, encoder: 2, other: 2 };
 export async function keepRendering(attempt, { signal, short = () => false, room = () => true, onRetry, wait = (ms) => sleep(ms, undefined, { signal }) } = {}) {
   /** @type {Start} */
   let start = {};
-  for (let failures = 0, barren = 0, best = 0; ; failures++) {
-    let kept = 0;
-    let browsers = start.startWith ?? 0;
-    try {
-      return await attempt(start, (frames) => { kept = frames; }, (n) => { browsers = n; });
-    } catch (e) {
-      if (signal?.aborted) throw e;
-      const error = e instanceof Error ? e : new Error(String(e));
-      const failure = failureOf(error);
-      const memory = failure === 'memory' || (failure === 'passing' && short());
-      barren = kept > best ? 0 : barren + 1;
-      best = Math.max(best, kept);
-      const once = best > 0 || failure === 'memory' || failure === 'passing';
-      if (!once || barren >= TRIES[memory ? 'memory' : failure]) {
-        throw Object.assign(error, { kept: best }, memory ? { code: 'EXPORT_MEMORY_LOW' } : {});
+  /* the folder the tries draw in when it is their own */
+  let apart = '';
+  try {
+    for (let failures = 0, barren = 0, best = 0; ; failures++) {
+      let kept = 0;
+      let browsers = start.startWith ?? 0;
+      try {
+        return await attempt({ ...start, partsOf: process.pid, ...(apart ? { partsIn: apart } : {}) }, (frames, folder) => {
+          kept = frames;
+          if (folder) apart = basename(folder).startsWith('.parts-') ? folder : '';
+        }, (n) => { browsers = n; });
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        const error = e instanceof Error ? e : new Error(String(e));
+        const failure = failureOf(error);
+        const memory = failure === 'memory' || (failure === 'passing' && short());
+        barren = kept > best ? 0 : barren + 1;
+        best = Math.max(best, kept);
+        const once = best > 0 || failure === 'memory' || failure === 'passing';
+        if (!once || barren >= TRIES[memory ? 'memory' : failure]) {
+          throw Object.assign(error, { kept: apart ? 0 : best }, memory ? { code: 'EXPORT_MEMORY_LOW' } : {});
+        }
+        await onRetry?.({ failure, memory, browsers, kept: best, error });
+        /* memory that is back is not waited for longer */
+        const seconds = memory ? Math.min(60, 5 * 2 ** barren) : barren && 2 ** (barren - 1);
+        for (let s = 0; s < seconds && !(memory && s >= 2 && room()); s++) await wait(1000);
+        start = !memory && !failures ? {}
+          : { ...(browsers ? { startWith: Math.max(1, Math.floor(browsers / 2)) } : {}), growAfterMs: 60_000 * 2 ** Math.min(failures, 5) };
       }
-      await onRetry?.({ failure, memory, browsers, kept: best, error });
-      /* memory that is back is not waited for longer */
-      const seconds = memory ? Math.min(60, 5 * 2 ** barren) : barren && 2 ** (barren - 1);
-      for (let s = 0; s < seconds && !(memory && s >= 2 && room()); s++) await wait(1000);
-      start = !memory && !failures ? {}
-        : { ...(browsers ? { startWith: Math.max(1, Math.floor(browsers / 2)) } : {}), growAfterMs: 60_000 * 2 ** Math.min(failures, 5) };
     }
+  } finally {
+    /* one still held is swept away once this process is gone */
+    if (apart) try { rmSync(apart, { recursive: true, force: true, maxRetries: 5 }); } catch { /* swept later */ }
   }
 }

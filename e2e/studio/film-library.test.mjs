@@ -639,6 +639,41 @@ test('imported: the files of another project are reached from what brings someth
   });
 });
 
+test('beside a film too a file library is renamed in its own row, among the libraries to choose from', { skip, timeout: 120_000 }, async () => {
+  await withFilm({}, async ({ page, room, open, kind }) => {
+    const space = (edit) => page.evaluate((edit) => fetch('/api/saved/spaces', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(edit) }).then((r) => r.status), edit);
+    assert.equal(await space({ action: 'create', name: 'Pacific' }), 200);
+    await page.reload();
+    await open();
+    await kind('files');
+    await room.locator('[data-space-picker]').click();
+    const box = page.locator('[data-space-dialog]');
+    const rows = box.locator('[data-space-id]');
+    const name = box.locator('input[data-name-in-place]');
+    await rows.nth(1).waitFor();
+    const rename = async (said) => { await rows.filter({ hasText: said }).hover(); await rows.filter({ hasText: said }).locator('xpath=following-sibling::button').click(); await name.waitFor(); };
+    await rename('Pacific');
+    assert.equal(await name.inputValue(), 'Pacific');
+    /* Esc is the name's, and leaves the libraries open */
+    await name.fill('Not this');
+    await name.press('Escape');
+    await name.waitFor({ state: 'detached' });
+    assert.equal(await box.count(), 1);
+    assert.match(await rows.allInnerTexts().then((all) => all.join()), /Pacific/);
+    await rename('Pacific');
+    await name.fill('Atlantic');
+    await name.press('Enter');
+    await rows.filter({ hasText: 'Atlantic' }).waitFor();
+    assert.equal(await rows.count(), 2);
+    /* a press on the search beside it keeps what is typed */
+    await rename('Atlantic');
+    await name.fill('Baltic');
+    await box.locator('input').first().click();
+    await rows.filter({ hasText: 'Baltic' }).waitFor();
+    assert.equal(await name.count(), 0);
+  });
+});
+
 test('a Library search finds saved files and leaves out tools', { skip, timeout: 120_000 }, async () => {
   await withFilm({}, async ({ room, open, kind, thing }) => {
     await open();

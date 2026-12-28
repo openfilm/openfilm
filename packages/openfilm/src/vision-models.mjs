@@ -1,4 +1,5 @@
-/** Only this manifest and license notices ship. The host downloads each model on first use. */
+/** Only this manifest and license notices ship. The host downloads each model on first use, from OpenFilm's own host or
+    else from its publisher, `url` (vision-assets.mjs visionModelUrls). */
 const sam = 'https://huggingface.co/diffusionstudio/sam2.1-tiny-video-onnx-fp16/resolve/66673b5db39371b7dd7847f4d3bc0d4f4179b79e/';
 export const VISION_MODELS = Object.freeze({
   'lama.onnx': {
@@ -39,10 +40,10 @@ export const VISION_MODELS = Object.freeze({
     sha256: 'bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225',
     url: 'https://huggingface.co/Xenova/vitmatte-small-composition-1k/resolve/6bc1297f6140f055a227b6d2cfe8c093281f35d2/onnx/model.onnx',
   },
-  'face-parse.onnx': {
-    bytes: 53205364, bundled: false, license: 'MIT',
-    sha256: '0d9bd318e46987c3bdbfacae9e2c0f461cae1c6ac6ea6d43bbe541a91727e33f',
-    url: 'https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18.onnx',
+  'face-regions.tflite': {
+    bytes: 16371837, bundled: false, license: 'Apache-2.0',
+    sha256: 'c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0',
+    url: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite',
   },
   'sam2-constants.json': {
     bytes: 9781, bundled: false, license: 'Apache-2.0',

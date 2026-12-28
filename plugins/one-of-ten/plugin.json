@@ -28,11 +28,11 @@
         "es": "Ideas con 1of10: el agente encuentra los vídeos de YouTube que rindieron mucho más de lo normal en su canal y propone títulos, ideas y miniaturas."
       },
       "details": {
-        "en": "When to use it: you are choosing what to make next for YouTube. It needs a 1of10 Pro or Ultra plan. Research is free; titles, ideas and thumbnails spend your credits.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Which small channels in my niche had a video take off lately?\". The agent asks you before it spends credits or changes anything in 1of10.",
-        "zh-CN": "什么时候用：你在想 YouTube 下一条做什么。要有 1of10 的 Pro 或 Ultra 套餐。查资料不花点数，写标题、想选题、做封面才花。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「我这个领域最近有哪些小频道的视频突然爆了？」。花点数或改动 1of10 里的东西前，智能体会先问你。",
-        "ja": "使うとき：YouTube の次の企画を考えるとき。1of10 の Pro か Ultra プランが必要です。調べるだけなら無料で、タイトル・企画・サムネイルの作成にはクレジットを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「私の分野で最近急に伸びた小さなチャンネルの動画は？」。クレジットを使う前や 1of10 の中を変える前には確認されます。",
-        "ko": "언제: YouTube에 다음으로 뭘 만들지 고를 때. 1of10의 Pro나 Ultra 요금제가 필요합니다. 조사는 무료이고, 제목, 기획, 섬네일을 만들 때는 크레딧이 듭니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 분야에서 최근 갑자기 뜬 작은 채널의 영상은 뭐야?\". 크레딧을 쓰거나 1of10의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: estás decidiendo qué hacer después en YouTube. Hace falta un plan Pro o Ultra de 1of10. Investigar es gratis; los títulos, las ideas y las miniaturas gastan créditos.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué canales pequeños de mi tema han tenido un vídeo que despegó hace poco?». El agente te pregunta antes de gastar créditos o cambiar algo en 1of10."
+        "en": "When to use it: you are choosing what to make next for YouTube. It needs a 1of10 Pro or Ultra plan. Research is free; titles, ideas and thumbnails spend your credits.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Which small channels in my niche had a video take off lately?\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你在想 YouTube 下一条做什么。要有 1of10 的 Pro 或 Ultra 套餐。查资料不花点数，写标题、想选题、做封面才花。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「我这个领域最近有哪些小频道的视频突然爆了？」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：YouTube の次の企画を考えるとき。1of10 の Pro か Ultra プランが必要です。調べるだけなら無料で、タイトル・企画・サムネイルの作成にはクレジットを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「私の分野で最近急に伸びた小さなチャンネルの動画は？」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: YouTube에 다음으로 뭘 만들지 고를 때. 1of10의 Pro나 Ultra 요금제가 필요합니다. 조사는 무료이고, 제목, 기획, 섬네일을 만들 때는 크레딧이 듭니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 분야에서 최근 갑자기 뜬 작은 채널의 영상은 뭐야?\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: estás decidiendo qué hacer después en YouTube. Hace falta un plan Pro o Ultra de 1of10. Investigar es gratis; los títulos, las ideas y las miniaturas gastan créditos.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué canales pequeños de mi tema han tenido un vídeo que despegó hace poco?». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

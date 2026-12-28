@@ -1,153 +1,285 @@
-/**
- * Local services in Settings → Services: the service of the models that run on this computer (lib/local-models), its
- * chip last, before adding one. Unlike the others it is not connected: its card lists its models by what they are for,
- * each with where it stands, in its own color: not installed (Install; its last download failed, in red), coming (how
- * far), on, or off. A model opens its
- * own page in the card: who made it, what it does, its size, memory and license, where it is used, and managing it
- * (install, turn on or off, uninstall).
- */
+/** The whole Settings sheet becomes the store. Effect downloads share the editor's cache and need no switch. */
 import React from 'react';
-import { ArrowLeft, Captions, ChevronRight, Cpu, ExternalLink, Scissors } from 'lucide-react';
+import {
+  ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, Cpu, Download, ExternalLink,
+  HardDrive, MemoryStick, RefreshCw, Search, X,
+} from 'lucide-react';
+import { BrandIcon } from '@/components/library/BrandIcon';
 import { useT } from '@/i18n';
-import { LOCAL_KINDS, sizeText, type LocalKind, type LocalModel, type LocalModelsHook } from '@/lib/local-models';
-import { Card, type ServiceEntry } from './ProvidersSection';
+import { LOCAL_KINDS, sizeText, type LocalDevice, type LocalKind, type LocalModel, type LocalModelsHook } from '@/lib/local-models';
+import { markOfMaker } from '@/lib/model-boards';
+import type { ServiceEntry } from './ProvidersSection';
 import { ProviderMark } from './ProviderMark';
 import { SettingsButton, SettingsSwitch, settingsError } from './ui';
+import css from './local-models.module.css';
 
-const KIND_ICON: Record<LocalKind, React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>> = { asr: Captions, cutout: Scissors };
+export type StorePage = { model: string | null };
+type Filter = 'all' | LocalKind | 'installed';
+type ModelProps = { model: LocalModel; hook: LocalModelsHook };
 
+const SENSEVOICE = {
+  id: 'sensevoice-small',
+  credit: 'FunAudioLLM / FunASR, Alibaba Group',
+  license: 'https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md',
+  conversion: 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07',
+};
 
-/** Its chip among the services': a dot while a model is on. */
-/** This computer's models among the services: connected while one is on. */
+function purpose(t: ReturnType<typeof useT>, model: LocalModel) {
+  return t(model.id === SENSEVOICE.id ? 'settings.local.dictation' : `settings.local.kinds.${model.kind}`);
+}
+
 export function localEntry(t: ReturnType<typeof useT>, hook: LocalModelsHook): ServiceEntry {
   const on = hook.models?.some((m) => m.on) ?? false;
   return { id: 'local', mark: <ProviderMark id="local" size={18} />, name: t('settings.local.name'), on, about: t('settings.local.tagline') };
 }
 
-/** How far a model coming is, from 0 to 1. */
-const progressOf = (m: LocalModel) => (m.installing ? Math.min(1, m.installing.bytes / m.bytes) : 0);
+// Research projects without a maker logo use a short project name across all variants.
+const projectMarks: Record<string, string> = {
+  'birefnet-lite': 'BiRef', 'birefnet-video': 'BiRef', modnet: 'MOD', vitmatte: 'ViT', 'selfie-multiclass': 'MP', lama: 'LaMa',
+};
 
-/** Where a model stands, in its color: grey not installed, the accent while coming, green on, hollow grey off. */
-function Status({ model }: { model: LocalModel }) {
-  const t = useT();
-  if (model.installing) {
-    const p = progressOf(model);
+function ModelMark({ model, size = 42 }: { model: LocalModel; size?: number }) {
+  const project = projectMarks[model.id];
+  if (project) {
     return (
-      <span className="flex items-center gap-2 text-[13px] text-[var(--accent)]">
-        <span className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--bg-pressed)]"><span className="block h-full rounded-full bg-[var(--accent)] transition-[width]" style={{ width: `${Math.round(p * 100)}%` }} /></span>
-        {t('settings.local.installing').replace('{n}', String(Math.round(p * 100)))}
-      </span>
+      <span className={css.mark} data-project={project} aria-hidden
+        style={{ width: size, height: size, fontSize: Math.round(size * 0.3) }}>{project}</span>
     );
   }
-  if (!model.installed) return <span className={`text-[13px] ${model.failed ? 'text-[var(--err)]' : 'text-[var(--text-faint)]'}`}>{t(model.failed ? 'settings.local.failed' : 'settings.local.none')}</span>;
-  return model.on
-    ? <span className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--ok)]"><span className="h-2 w-2 rounded-full bg-[var(--ok)]" />{t('settings.local.on')}</span>
-    : <span className="flex items-center gap-1.5 text-[13px] text-[var(--text-muted)]"><span className="h-2 w-2 rounded-full border-[1.5px] border-[var(--text-faint)]" />{t('settings.local.off')}</span>;
+  const maker = model.by === 'Google MediaPipe' ? 'Google' : model.by;
+  return <BrandIcon id={markOfMaker(maker)} name={maker} size={size} />;
 }
 
-/** Its card: the models by what they are for, or one model's page. */
-export function LocalModelsDialog({ hook, onClose }: { hook: LocalModelsHook; onClose: () => void }) {
+function freeSpace(t: ReturnType<typeof useT>, free: number | null) {
+  return free === null ? t('settings.local.unknownDisk') : t('settings.local.free').replace('{size}', sizeText(free));
+}
+
+function Device({ device, vision }: { device: LocalDevice; vision?: boolean }) {
   const t = useT();
-  const [opened, setOpened] = React.useState<string | null>(null);
-  const models = hook.models ?? [];
-  const page = models.find((m) => m.id === opened);
-  if (page) return <Card label={page.name} onClose={onClose}><ModelPage model={page} hook={hook} onBack={() => setOpened(null)} /></Card>;
-  const installed = models.filter((m) => m.installed).length;
+  const os = ({ darwin: 'macOS', win32: 'Windows', linux: 'Linux' } as Record<string, string>)[device.platform] ?? device.platform;
+  const split = freeSpace(t, device.freeDiskBytes) !== freeSpace(t, device.visionFreeDiskBytes);
+  const disk = vision ? device.visionFreeDiskBytes : device.freeDiskBytes;
   return (
-    <Card label={t('settings.local.name')} onClose={onClose}>
-      <div className="flex items-start gap-4 pr-8">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-[var(--bg-field)] text-[var(--text)]"><Cpu size={24} strokeWidth={1.75} /></span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text)]">{t('settings.local.name')}</h2>
-          <div className="mt-1 text-[13.5px] text-[var(--text-faint)]">
-            {t('settings.local.tagline')}{installed ? ` · ${t('settings.local.count').replace('{n}', String(installed))}` : ''}
-          </div>
-        </div>
-      </div>
-      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{t('settings.local.intro')}</p>
-      {LOCAL_KINDS.filter((kind) => models.some((m) => m.kind === kind)).map((kind) => {
-        const Icon = KIND_ICON[kind];
-        return (
-          <section key={kind}>
-            <h3 className="mb-1 mt-7 flex items-center gap-2 text-[13px] font-medium text-[var(--text-faint)]"><Icon size={14} strokeWidth={1.75} />{t(`settings.local.kinds.${kind}`)}</h3>
-            <div className="flex flex-col divide-y divide-[var(--border)] border-y border-[var(--border)]">
-              {models.filter((m) => m.kind === kind).map((m) => (
-                <div key={m.id} role="button" tabIndex={0} onClick={() => setOpened(m.id)} onKeyDown={(e) => { if (e.key === 'Enter') setOpened(m.id); }}
-                  className="-mx-2 flex cursor-pointer items-center gap-3 rounded-[8px] px-2 py-3 outline-none transition hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]">
-                  <div className="min-w-0 flex-1">
-                    <div className={`truncate text-[14.5px] font-medium ${m.installed ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{m.name}</div>
-                    <div className="mt-0.5 truncate text-[12.5px] text-[var(--text-faint)]">{m.by} · {sizeText(m.bytes)}{m.failed ? <span className="text-[var(--err)]"> · {t('settings.local.failed')}</span> : null}</div>
-                  </div>
-                  {!m.installed && !m.installing
-                    ? <SettingsButton onClick={(e) => { e.stopPropagation(); void hook.install(m.id); }}>{t('settings.local.install')}</SettingsButton>
-                    : <Status model={m} />}
-                  {m.installing ? <SettingsButton onClick={(e) => { e.stopPropagation(); void hook.remove(m.id); }}>{t('settings.local.cancel')}</SettingsButton> : null}
-                  <ChevronRight size={16} className="shrink-0 text-[var(--text-faint)]" aria-hidden />
-                </div>
-              ))}
-            </div>
-          </section>
-        );
-      })}
-      {hook.problem ? <p className={settingsError}>{hook.problem}</p> : null}
-    </Card>
+    <div className={css.specs}>
+      <span><Cpu />{os} · {device.cpu || device.arch}</span>
+      {device.totalMemoryBytes > 0 && <span><MemoryStick />{t('settings.local.ram').replace('{size}', `${Number((device.totalMemoryBytes / 2 ** 30).toFixed(1))} GB`)}</span>}
+      {vision !== undefined || !split
+        ? <span><HardDrive />{freeSpace(t, disk)}</span>
+        : <>
+            <span><HardDrive />{t('settings.sections.models')} · {freeSpace(t, device.freeDiskBytes)}</span>
+            <span><HardDrive />{t('settings.local.effects')} · {freeSpace(t, device.visionFreeDiskBytes)}</span>
+          </>}
+    </div>
   );
 }
 
-/** One model's page: who made it and what it does, managing it, and its facts. */
-function ModelPage({ model, hook, onBack }: { model: LocalModel; hook: LocalModelsHook; onBack: () => void }) {
+function Status({ model }: { model: LocalModel }) {
   const t = useT();
-  const Icon = KIND_ICON[model.kind];
-  const facts: [string, React.ReactNode][] = [
-    [t('settings.local.facts.kind'), t(`settings.local.kinds.${model.kind}`)],
-    [t('settings.local.facts.size'), sizeText(model.bytes)],
-    [t('settings.local.facts.memory'), t('settings.local.facts.memoryValue').replace('{n}', String(model.memoryMb))],
-    [t('settings.local.facts.license'), model.license],
-    [t('settings.local.facts.where'), t(`settings.local.where.${model.kind}`)],
-  ];
+  if (model.installing) {
+    const n = Math.min(100, Math.round(100 * model.installing.bytes / model.bytes));
+    return (
+      <div className={css.progress} role="status">
+        {t('settings.local.installing').replace('{n}', String(n))}
+        <progress value={n} max={100} />
+      </div>
+    );
+  }
+  if (model.installed) {
+    const active = model.vision || model.on;
+    return (
+      <span className={css.status}>
+        {active ? <CircleCheck className="text-[var(--ok)]" /> : null}
+        {t(model.vision ? 'settings.local.ready' : model.on ? 'settings.local.on' : 'settings.local.off')}
+      </span>
+    );
+  }
+  const code = model.compatibility;
+  if (model.failed && (code === 'ok' || code === 'tight')) return <span className={css.status} style={{ color: 'var(--err)' }}><CircleAlert />{t('settings.local.failed')}</span>;
+  return code === 'ok'
+    ? <span className={css.status}><Check className="text-[var(--ok)]" />{t(model.memoryMb ? 'settings.local.checks.ok' : 'settings.local.checks.space')}</span>
+    : <span className={css.status} style={{ color: 'var(--warn)' }}><CircleAlert />{t(`settings.local.checks.${code}`)}</span>;
+}
+
+function Actions({ model, hook, manage }: ModelProps & { manage?: () => void }) {
+  const t = useT();
+  const remove = () => void hook.remove(model.id);
+  const blocked = !!hook.blockedReason(model);
+  if (model.installing) return model.vision ? null : <SettingsButton disabled={hook.busy} onClick={remove}>{t('settings.local.cancel')}</SettingsButton>;
+  if (!model.installed) return (
+    <>
+      {/* A tracking preview can leave just a subset of SAM's files. They can be cleared even on a full disk. */}
+      {!manage && model.vision && model.requiredDiskBytes < model.bytes && (
+        <SettingsButton disabled={hook.busy} onClick={remove}>{t('settings.local.clear')}</SettingsButton>
+      )}
+      <SettingsButton disabled={hook.busy || blocked} onClick={() => void hook.install(model.id)} variant={manage ? 'default' : 'primary'}>
+        <Download size={14} aria-hidden />{t(model.failed ? 'settings.local.retry' : model.vision ? 'settings.local.download' : 'settings.local.install')}
+      </SettingsButton>
+    </>
+  );
+  if (manage) return <SettingsButton onClick={manage}>{t('settings.local.manage')}<ChevronRight size={13} aria-hidden /></SettingsButton>;
   return (
     <>
-      <button type="button" onClick={onBack} className="-ml-1 mb-4 flex w-fit items-center gap-1 rounded-md px-1 py-0.5 text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)]">
-        <ArrowLeft size={14} />{t('settings.local.name')}
-      </button>
-      <div className="flex items-start gap-4 pr-8">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-[var(--bg-field)] text-[var(--text)]"><Icon size={22} strokeWidth={1.75} /></span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text)]">{model.name}</h2>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px]">
-            <a href={`https://${model.site}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[var(--text-faint)] transition hover:text-[var(--text)]">
-              {t('settings.local.by').replace('{who}', model.by)}<ExternalLink size={11} />
-            </a>
-            <Status model={model} />
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 pt-1">
-          {model.installed ? <>
-            {model.builtIn ? null : <SettingsButton onClick={() => void hook.remove(model.id)}>{t('settings.local.remove')}</SettingsButton>}
-            <SettingsSwitch checked={model.on} onChange={(on) => void hook.turn(model.id, on)} label={t('settings.local.enabled')} />
-          </>
-            : model.installing ? <SettingsButton onClick={() => void hook.remove(model.id)}>{t('settings.local.cancel')}</SettingsButton>
-              : <SettingsButton variant="primary" onClick={() => void hook.install(model.id)}>{t(model.failed ? 'settings.local.retry' : 'settings.local.installSize').replace('{size}', sizeText(model.bytes))}</SettingsButton>}
-        </div>
-      </div>
-      {model.installing ? (
-        <div className="mt-5">
-          <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-pressed)]"><div className="h-full rounded-full bg-[var(--accent)] transition-[width]" style={{ width: `${Math.round(progressOf(model) * 100)}%` }} /></div>
-          <p className="mt-1.5 text-[12.5px] text-[var(--text-faint)]">{t('settings.local.downloaded').replace('{done}', sizeText(model.installing.bytes)).replace('{size}', sizeText(model.bytes))}</p>
-        </div>
-      ) : null}
-      {model.failed && model.error ? <p role="alert" className={`${settingsError} break-words`}>{model.error}</p> : null}
-      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{t(`settings.local.about.${model.id}`)}</p>
-      <div className="mt-6 flex flex-col divide-y divide-[var(--border)] border-y border-[var(--border)]">
-        {facts.map(([label, value]) => (
-          <div key={label} className="flex items-start gap-3 py-3">
-            <span className="w-[132px] shrink-0 text-[14px] text-[var(--text-faint)]">{label}</span>
-            <span className="min-w-0 flex-1 text-[14px] leading-relaxed text-[var(--text)]">{value}</span>
-          </div>
-        ))}
-      </div>
-      {model.installed && model.builtIn ? <p className="mt-5 text-[13px] text-[var(--text-faint)]">{t('settings.local.builtIn')}</p> : null}
-      {hook.problem ? <p className={settingsError}>{hook.problem}</p> : null}
+      {model.builtIn ? null : <SettingsButton disabled={hook.busy} onClick={remove}>{t(model.vision ? 'settings.local.clear' : 'settings.local.remove')}</SettingsButton>}
+      {model.vision ? null : <SettingsSwitch disabled={hook.busy} checked={model.on} onChange={(on) => void hook.turn(model.id, on)} label={t('settings.local.enabled')} />}
     </>
+  );
+}
+
+function ModelCard({ model, hook, open }: ModelProps & { open: () => void }) {
+  const t = useT();
+  return (
+    <article className={css.card} data-local-model={model.id} aria-label={model.name}>
+      <div className={css.identity}>
+        <ModelMark model={model} />
+        <div>
+          <h3><button type="button" onClick={open} className={css.open}>{model.name}</button></h3>
+          <div>{model.by} · {purpose(t, model)}</div>
+        </div>
+      </div>
+      <p>{t(`settings.local.about.${model.id}`)}</p>
+      <div className={css.specs}>
+        <span><HardDrive />{sizeText(model.installed ? model.bytes : model.requiredDiskBytes)}</span>
+        {model.memoryMb
+          ? <span><MemoryStick />{t('settings.local.estimate').replace('{size}', sizeText(model.memoryMb * 1e6))}</span>
+          : <span><Cpu />{t('settings.local.runtime')}</span>}
+      </div>
+      <div className={css.actions}>
+        <Status model={model} />
+        <Actions model={model} hook={hook} manage={open} />
+      </div>
+    </article>
+  );
+}
+
+export function LocalModelStore({ hook, page, onOpen, onBack }: {
+  hook: LocalModelsHook; page: StorePage; onOpen: (page: StorePage) => void; onBack: () => void;
+}) {
+  const t = useT();
+  const [filter, setFilter] = React.useState<Filter>('all');
+  const [query, setQuery] = React.useState('');
+  const back = React.useRef<HTMLButtonElement>(null);
+  const grid = React.useRef<HTMLDivElement>(null);
+  const previous = React.useRef<string | null>(null);
+  const models = hook.models ?? [];
+  const detail = models.find((m) => m.id === page.model);
+  const installed = models.filter((m) => m.installed).length;
+  const needle = query.toLowerCase().trim();
+  const matches = models.filter((m) => {
+    if (filter === 'installed' ? !m.installed : filter !== 'all' && m.kind !== filter) return false;
+    return !needle || [m.name, m.id, m.by, m.id === SENSEVOICE.id ? SENSEVOICE.credit : '', purpose(t, m),
+      t(`settings.local.kinds.${m.kind}`), t(`settings.local.about.${m.id}`)]
+      .some((s) => s.toLowerCase().includes(needle));
+  });
+  const filters: Filter[] = ['all', ...LOCAL_KINDS.filter((kind) => models.some((m) => m.kind === kind)), 'installed'];
+
+  /* Preserve the list, search and scroll position under a detail page. Return focus to the model that opened it. */
+  React.useLayoutEffect(() => {
+    const card = !page.model && previous.current && grid.current?.querySelector<HTMLButtonElement>(`[data-local-model="${CSS.escape(previous.current)}"] h3 button`);
+    (card || back.current)?.focus({ preventScroll: true });
+    previous.current = page.model;
+  }, [page.model]);
+  React.useLayoutEffect(() => { if (grid.current) grid.current.scrollTop = 0; }, [filter, query]);
+
+  return (
+    <div className={css.store} data-local-store="">
+      <div className={css.header}>
+        <button ref={back} type="button" className={css.back} data-settings-back="" onClick={onBack}>
+          <ArrowLeft size={17} aria-hidden />{t(detail ? 'settings.local.store' : 'settings.sections.models')}
+        </button>
+        <h2 id="settings-title">{detail?.name ?? t('settings.local.store')}</h2>
+        {!detail && (
+          <label className={css.search}>
+            <Search size={16} aria-hidden />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('settings.local.search')} aria-label={t('settings.local.search')}
+              onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery(''); } }} />
+            {query && <button type="button" aria-label={t('settings.local.clearSearch')} onClick={() => setQuery('')}><X size={14} aria-hidden /></button>}
+          </label>
+        )}
+      </div>
+      <div className={css.device} data-local-device="">
+        <strong>{t('settings.local.system')}</strong>
+        {hook.device ? <Device device={hook.device} vision={detail && !!detail.vision} /> : !hook.problem && <span role="status">{t('settings.local.loading')}</span>}
+        <button type="button" onClick={() => void hook.refresh()} disabled={hook.busy}>
+          <RefreshCw size={14} className={hook.refreshing ? 'animate-spin' : ''} aria-hidden />{t('settings.local.refresh')}
+        </button>
+      </div>
+      {hook.problem && <p role="alert" className={settingsError}>{hook.problem}</p>}
+      <div hidden={!!detail} className={css.catalog}>
+        <div className={css.tabs} role="group" aria-label={t('settings.local.facts.kind')}>
+          {filters.map((id) => (
+            <button key={id} type="button" aria-pressed={id === filter} onClick={() => setFilter(id)} data-local-filter={id}>
+              {t(id === 'all' || id === 'installed' ? `settings.local.${id}` : `settings.local.kinds.${id}`)}
+              {(id === 'installed' || id === 'all') && <span>{id === 'installed' ? installed : models.length}</span>}
+            </button>
+          ))}
+        </div>
+        <div ref={grid} className={`${css.scroll} quiet-scroll`}>
+          <div className={css.grid}>
+            {matches.map((model) => <ModelCard key={model.id} model={model} hook={hook} open={() => onOpen({ model: model.id })} />)}
+          </div>
+          {hook.models && !matches.length && <p className={css.empty}>{t(filter === 'installed' && !installed ? 'settings.local.emptyInstalled' : 'settings.local.empty')}</p>}
+        </div>
+      </div>
+      {detail && <ModelPage model={detail} hook={hook} />}
+    </div>
+  );
+}
+
+function SourceLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}<ExternalLink size={12} aria-hidden />
+    </a>
+  );
+}
+
+function ModelPage({ model, hook }: ModelProps) {
+  const t = useT();
+  const senseVoice = model.id === SENSEVOICE.id;
+  const lama = model.id === 'lama';
+  const facts: Record<string, React.ReactNode> = {
+    kind: purpose(t, model),
+    size: sizeText(model.bytes),
+    ...(!model.installed && model.requiredDiskBytes !== model.bytes && { disk: sizeText(model.requiredDiskBytes) }),
+    memory: model.memoryMb ? t('settings.local.facts.memoryValue').replace('{size}', sizeText(model.memoryMb * 1e6)) : t('settings.local.facts.variable'),
+    processor: t(model.vision && !lama ? 'settings.local.facts.vision' : 'settings.local.facts.cpu'),
+    where: t(`settings.local.where.${senseVoice ? 'dictation' : model.vision && !lama ? 'vision' : model.kind}`),
+    license: senseVoice ? <SourceLink href={SENSEVOICE.license}>{model.license}</SourceLink> : model.license,
+    ...(senseVoice && { conversion: <SourceLink href={SENSEVOICE.conversion}>csukuangfj / sherpa-onnx · INT8 ONNX</SourceLink> }),
+    ...(lama && { conversion: <SourceLink href="https://huggingface.co/Carve/LaMa-ONNX">Carve / LaMa · FP32 ONNX</SourceLink> }),
+  };
+  const blocked = hook.blockedReason(model);
+  return (
+    <div className={`${css.scroll} quiet-scroll`}>
+      <div className={css.detail} data-model-detail={model.id}>
+        <div className={css.identity}>
+          <ModelMark model={model} size={56} />
+          <div>
+            <h3>{model.name}</h3>
+            <SourceLink href={`https://${model.site}`}>
+              {t('settings.local.by').replace('{who}', senseVoice ? SENSEVOICE.credit : model.by)}
+            </SourceLink>
+          </div>
+          <div className={css.actions}>
+            <Status model={model} />
+            <Actions model={model} hook={hook} />
+          </div>
+        </div>
+        <p>{t(`settings.local.about.${model.id}`)}</p>
+        {model.failed && model.error && <p role="alert" className={settingsError}>{model.error}</p>}
+        {blocked && <p role="alert" className="text-[var(--warn)]">{blocked}</p>}
+        <dl>
+          {Object.entries(facts).map(([key, value]) => (
+            <div key={key}>
+              <dt>{t(`settings.local.facts.${key}`)}</dt>
+              <dd>{value}
+                {key === 'where' && ['vitmatte', 'selfie-multiclass', 'lama'].includes(model.id) && <div>{t(`settings.local.dependencies.${model.id}`)}</div>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {model.builtIn && <p>{t('settings.local.builtIn')}</p>}
+      </div>
+    </div>
   );
 }

@@ -167,14 +167,19 @@ function startWindowsReader() {
 /** The pids of the process whose command line holds `marker` and of every process under it. */
 export async function processesOf(/** @type {string} */ marker) {
   if (process.platform === 'win32') return windowsBrowsers.get(marker)?.() ?? [];
+  return (await processesUnder(marker)).map((r) => r.pid);
+}
+
+/** @param {string} marker @returns {Promise<{ pid: number, ppid: number, command: string }[]>} */
+async function processesUnder(marker) {
   const { stdout } = await run('/bin/ps', ['-axo', 'pid=,ppid=,command='], { maxBuffer: 16 * 1024 * 1024 });
   const rows = stdout.split('\n').map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter((m) => m !== null)
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), command: m[3] }));
   const root = rows.find((r) => r.command.includes(marker));
   if (!root) return [];
-  const pids = [root.pid];
-  for (let i = 0; i < pids.length; i += 1) for (const r of rows) if (r.ppid === pids[i]) pids.push(r.pid);
-  return pids;
+  const found = [root];
+  for (let i = 0; i < found.length; i += 1) for (const r of rows) if (r.ppid === found[i].pid) found.push(r);
+  return found;
 }
 
 const UNIT = /** @type {Record<string, number>} */ ({ B: 1 / 1048576, KB: 1 / 1024, MB: 1, GB: 1024, TB: 1048576 });
@@ -223,6 +228,18 @@ const readMemory = async (marker, minimumMB) => {
   if (process.platform === 'win32' && !windowsBrowsers.has(marker)) return [];
   return [...(await footprints(pids, minimumMB)).values()];
 };
+
+/** The most the graphics process of a browser that takes the place of several may hold, in MB: half the machine's memory,
+ * and no more than theirs together. @param {number} windows how many it takes the place of */
+export const graphicsMax = (windows) => Math.max(MEMORY_MAX_MB, Math.min(MEMORY_MAX_MB * windows, totalmem() / 1048576 / 2));
+
+/** What the processes of such a browser hold, in MB: the one that draws every window's picture, and the others. One of less
+ * than `minimumMB` may be left out. @param {string} marker @param {number} [minimumMB] */
+export async function sharedMemory(marker, minimumMB = 0) {
+  const rows = await processesUnder(marker), sizes = await footprints(rows.map((r) => r.pid), minimumMB);
+  const graphics = rows.find((r) => r.command.includes('--type=gpu-process'))?.pid;
+  return { graphics: sizes.get(graphics ?? 0) ?? 0, others: [...sizes].filter(([pid]) => pid !== graphics).map(([, mb]) => mb) };
+}
 
 /**
  * Watch `browser` (started with `marker` among its arguments) until it disconnects: past `max` MB in one of its

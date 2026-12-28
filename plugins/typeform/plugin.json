@@ -28,17 +28,17 @@
         "es": "Tus formularios de Typeform para el agente: escribe una encuesta o una inscripción, te la enseña antes de publicarla y lee las respuestas."
       },
       "details": {
-        "en": "When to use it: you ask viewers, clients or guests something. A free account gets 10 answers a month and has no question where people upload a file.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a survey asking viewers what they want next\". The agent asks you before it changes anything in Typeform. What it deletes there cannot be brought back.",
-        "zh-CN": "什么时候用：你要问观众、客户或嘉宾一些事。免费账号每个月只能收 10 份答案，也没有让人上传文件的题目。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「做一份问卷，问观众下一期想看什么」。智能体改动 Typeform 里的东西前会先问你。在那边删掉的东西找不回来。",
-        "ja": "使うとき：視聴者やお客さん、ゲストに何かを尋ねるとき。無料アカウントの回答は月 10 件までで、ファイルを送ってもらう質問は使えません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「次に見たい内容を視聴者に聞くアンケートを作って」。Typeform の中を変える前には確認されます。そこで消したものは元に戻せません。",
-        "ko": "언제: 시청자, 고객, 출연자에게 무언가를 물을 때. 무료 계정은 한 달에 답 10개까지 받고, 파일을 올리게 하는 질문은 쓸 수 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"시청자에게 다음에 보고 싶은 걸 묻는 설문을 만들어 줘\". Typeform의 내용을 바꾸기 전에는 먼저 묻습니다. 거기서 지운 것은 되살릴 수 없습니다.",
-        "es": "Cuándo: preguntas algo a tu público, a clientes o a invitados. Una cuenta gratuita recibe 10 respuestas al mes y no tiene la pregunta para subir archivos.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una encuesta para saber qué quiere ver el público». El agente te pregunta antes de cambiar algo en Typeform. Lo que borre allí no se puede recuperar."
+        "en": "When to use it: you ask viewers, clients or guests something. A free account gets 10 answers a month and has no question where people upload a file.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a survey asking viewers what they want next\". Once connected, the agent can use the tools you authorize without asking each time. What it deletes there cannot be brought back.",
+        "zh-CN": "什么时候用：你要问观众、客户或嘉宾一些事。免费账号每个月只能收 10 份答案，也没有让人上传文件的题目。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「做一份问卷，问观众下一期想看什么」。连接后，智能体可直接使用你授权的工具，无需逐次确认。在那边删掉的东西找不回来。",
+        "ja": "使うとき：視聴者やお客さん、ゲストに何かを尋ねるとき。無料アカウントの回答は月 10 件までで、ファイルを送ってもらう質問は使えません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「次に見たい内容を視聴者に聞くアンケートを作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。そこで消したものは元に戻せません。",
+        "ko": "언제: 시청자, 고객, 출연자에게 무언가를 물을 때. 무료 계정은 한 달에 답 10개까지 받고, 파일을 올리게 하는 질문은 쓸 수 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"시청자에게 다음에 보고 싶은 걸 묻는 설문을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다. 거기서 지운 것은 되살릴 수 없습니다.",
+        "es": "Cuándo: preguntas algo a tu público, a clientes o a invitados. Una cuenta gratuita recibe 10 respuestas al mes y no tiene la pregunta para subir archivos.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una encuesta para saber qué quiere ver el público». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez. Lo que borre allí no se puede recuperar."
       },
       "examples": {
         "zh-CN": [
           {
             "say": "做一份问卷，问观众下一期想看什么",
-            "does": "写好题目，给你看草稿，你同意了再发布。"
+            "does": "写好问题，按你的要求发布问卷。"
           },
           {
             "say": "把收到的回答总结成一段旁白",
@@ -48,7 +48,7 @@
         "en": [
           {
             "say": "Make a survey asking viewers what they want next",
-            "does": "Writes the questions, shows you the draft and publishes when you agree."
+            "does": "Writes the questions and publishes the survey if requested."
           },
           {
             "say": "Sum up the answers as a short voice-over",
@@ -58,7 +58,7 @@
         "ja": [
           {
             "say": "次に見たい内容を視聴者に聞くアンケートを作って",
-            "does": "質問を書き、下書きを見せて、了承後に公開します。"
+            "does": "質問を作成し、依頼があればアンケートを公開します。"
           },
           {
             "say": "集まった回答を短いナレーションにまとめて",
@@ -68,7 +68,7 @@
         "ko": [
           {
             "say": "시청자에게 다음에 보고 싶은 걸 묻는 설문을 만들어 줘",
-            "does": "질문을 써서 초안을 보여 주고, 동의하면 공개합니다."
+            "does": "질문을 작성하고 요청하면 설문을 게시합니다."
           },
           {
             "say": "받은 답을 짧은 내레이션으로 정리해 줘",
@@ -78,7 +78,7 @@
         "es": [
           {
             "say": "Haz una encuesta para saber qué quiere ver el público",
-            "does": "Escribe las preguntas, te enseña el borrador y publica si estás de acuerdo."
+            "does": "Redacta las preguntas y publica la encuesta si lo pides."
           },
           {
             "say": "Resume las respuestas en una locución corta",
@@ -97,7 +97,7 @@
             {
               "icon": "eye",
               "title": "先看草稿",
-              "text": "你同意了才发布。"
+              "text": "按你的要求发布。"
             },
             {
               "icon": "list",
@@ -119,7 +119,7 @@
             {
               "icon": "eye",
               "title": "A draft first",
-              "text": "Live only when you agree."
+              "text": "Publish on request."
             },
             {
               "icon": "list",
@@ -141,7 +141,7 @@
             {
               "icon": "eye",
               "title": "まず下書き",
-              "text": "公開は了承してから。"
+              "text": "依頼があれば公開。"
             },
             {
               "icon": "list",
@@ -163,7 +163,7 @@
             {
               "icon": "eye",
               "title": "초안 먼저",
-              "text": "동의해야 공개됩니다."
+              "text": "요청하면 게시합니다."
             },
             {
               "icon": "list",
@@ -185,7 +185,7 @@
             {
               "icon": "eye",
               "title": "Primero un borrador",
-              "text": "Se publica si aceptas."
+              "text": "Se publica si lo pides."
             },
             {
               "icon": "list",

@@ -2,10 +2,9 @@
  * Collections: a maker's films in the order they play (River, 2026-12-06: asked how our
  * collections should look, then "Build it" on the design):
  *
- *   CollectionPanel   beside a film one holds, over what to watch next: its title, whose, which of how many, going
- *                     round and shuffled as switches, then its films numbered, the one playing marked and kept in sight;
- *                     folded to its head and the next film's name. The film's page plays the next when one ends
- *                     (UpNextCountdown, five seconds, cancelled or played at once).
+ *   CollectionStrip   under a film one holds: its title, which of how many, going round and shuffled as switches, then
+ *                     its films' covers in a row (library/FilmStrip), the one playing ringed. The film's page plays the
+ *                     next when one ends (UpNextCountdown, five seconds, cancelled or played at once).
  *   CollectionCard    in a grid: its first film's picture with two edges stacked above it and how many films it holds,
  *                     its title, whose, and the way to all of it.
  *   CollectionPage    all of it: at the left its picture, title, whose, how many and when changed, its description,
@@ -19,7 +18,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ListVideo, Loader2, Pencil, Play, Plus, Repeat, Shuffle, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ListVideo, Loader2, Pencil, Play, Plus, Repeat, Shuffle, Trash2, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { publicationDay } from '@/lib/community-date';
 import { byOpenFilm, makerName } from '@/lib/library';
@@ -29,7 +28,7 @@ import { showPluginsLine, openCollection } from '@/lib/plugins-window';
 import { lengthOf, useFilms, type FilmExample } from '@/lib/film-pages';
 import { warmStream } from '@/lib/film-stream';
 import {
-  COLLECTION_LIMITS, collectionsApi, entryOfFilm, nextIn, playCollection, setPlayingHow, useCollections, useMyCollections,
+  COLLECTION_LIMITS, collectionsApi, entryOfFilm, playCollection, setPlayingHow, useCollections, useMyCollections,
   type FilmCollection, type Playing,
 } from '@/lib/film-collections';
 import { MenuSelect } from '../MenuSelect';
@@ -37,6 +36,7 @@ import { ShareButton } from '../ShareButton';
 import { collectionUrl } from '@/lib/work-links';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { FilmThumb } from './FilmCard';
+import { FilmStrip } from './FilmStrip';
 import { ago } from './CommunitySocial';
 import styles from './FilmCollections.module.css';
 
@@ -60,70 +60,30 @@ function useCount(): (n: number) => string {
 
 /* ───────────────────────── beside a film ───────────────────────── */
 
-/** A collection beside a film it holds (FilmPage's column). */
-export function CollectionPanel({ collection, order, film, films, now }: {
+/** A collection a film is in, under its page: a row of its films in their order, going round and shuffled as switches. */
+export function CollectionStrip({ collection, order, film, films, now }: {
   collection: FilmCollection; order: readonly string[]; film: FilmExample; films: readonly FilmExample[]; now: Playing | null;
 }) {
   const t = useT();
-  const language = useLanguage();
-  const maker = useMakerShown(collection.owner);
-  const [open, setOpen] = React.useState(true);
   const list = filmsIn(order, films);
   const current = entryOfFilm(film);
   const at = list.findIndex((x) => x.entry === current);
   const mine = now?.id === collection.id ? now : null;
   const loop = mine?.loop ?? false, shuffle = mine?.shuffle ?? false;
-  const next = nextIn(list.map((x) => x.entry), current, loop);
-  const nextFilm = next ? list.find((x) => x.entry === next)?.film : undefined;
-  const listRef = React.useRef<HTMLOListElement>(null);
-  /* the one playing kept in sight, the list slid and not the page */
-  React.useEffect(() => {
-    const box = listRef.current, row = box?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (box && row) box.scrollTop = row.offsetTop - box.offsetTop - 8;
-  }, [current, open]);
   return (
-    <section className={styles.panel} data-open={open || undefined} data-collection-panel={collection.id}>
-      <header className={styles.panelHead}>
-        <div className={styles.panelWords}>
-          <h2><button type="button" onClick={() => openCollection(collection.id)} data-collection-open="">{collection.title}</button></h2>
-          <p>
-            <button type="button" onClick={() => showPluginsLine(`author:${collection.owner}`)}>{maker}</button>
-            <span aria-hidden> · </span>
-            <span data-collection-position="">{at >= 0 ? `${at + 1}/${list.length}` : list.length}</span>
-          </p>
-          {!open && nextFilm ? <p className={styles.panelNext}>{t('collection.next').replace('{title}', wordIn(nextFilm.words, 'title', language, nextFilm.title))}</p> : null}
-        </div>
-        <button type="button" className={styles.round} onClick={() => setOpen(!open)} aria-expanded={open} aria-label={t(open ? 'collection.collapse' : 'collection.expand')} title={t(open ? 'collection.collapse' : 'collection.expand')} data-collection-fold="">
-          {open ? <ChevronUp size={20} aria-hidden /> : <ChevronDown size={20} aria-hidden />}
+    <FilmStrip data-collection-strip={collection.id} films={list.map((x) => x.film)} current={film.id} onOpen={(f) => playCollection(collection, entryOfFilm(f))}
+      title={<>
+        <button type="button" className={styles.stripName} onClick={() => openCollection(collection.id)} data-collection-open="">{collection.title}</button>
+        <small className={styles.stripAt} data-collection-position="">{at >= 0 ? `${at + 1}/${list.length}` : list.length}</small>
+      </>}
+      tools={<>
+        <button type="button" className={`${styles.round} ${styles.stripRound}`} aria-pressed={loop} onClick={() => setPlayingHow(collection, [...order], { loop: !loop }, current)} title={t('collection.loop')} aria-label={t('collection.loop')} data-collection-loop={loop ? 'on' : 'off'}>
+          <Repeat size={16} aria-hidden />
         </button>
-      </header>
-      {open ? (
-        <>
-          <div className={styles.switches}>
-            <button type="button" className={styles.round} aria-pressed={loop} onClick={() => setPlayingHow(collection, [...order], { loop: !loop }, current)} title={t('collection.loop')} aria-label={t('collection.loop')} data-collection-loop={loop ? 'on' : 'off'}>
-              <Repeat size={18} aria-hidden />
-            </button>
-            <button type="button" className={styles.round} aria-pressed={shuffle} onClick={() => setPlayingHow(collection, [...order], { shuffle: !shuffle }, current)} title={t('collection.shuffle')} aria-label={t('collection.shuffle')} data-collection-shuffle={shuffle ? 'on' : 'off'}>
-              <Shuffle size={18} aria-hidden />
-            </button>
-          </div>
-          <ol ref={listRef} className={styles.panelList}>
-            {list.map(({ entry, film: f }, i) => (
-              <li key={entry}>
-                <button type="button" className={styles.panelRow} aria-current={entry === current} onClick={() => (entry === current ? undefined : playCollection(collection, entry))} data-collection-film={f.id}>
-                  <span className={styles.number}>{entry === current ? <Play size={11} fill="currentColor" aria-label={t('collection.playing')} /> : i + 1}</span>
-                  <span className={styles.panelPicture}><FilmThumb film={f} radius={8} /></span>
-                  <span className={styles.rowWords}>
-                    <b>{wordIn(f.words, 'title', language, f.title)}</b>
-                    <small>{maker}</small>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </>
-      ) : null}
-    </section>
+        <button type="button" className={`${styles.round} ${styles.stripRound}`} aria-pressed={shuffle} onClick={() => setPlayingHow(collection, [...order], { shuffle: !shuffle }, current)} title={t('collection.shuffle')} aria-label={t('collection.shuffle')} data-collection-shuffle={shuffle ? 'on' : 'off'}>
+          <Shuffle size={16} aria-hidden />
+        </button>
+      </>} />
   );
 }
 

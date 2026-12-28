@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { claudeEnvFile, commandScript, commandScriptWindows, installOpenfilmCommand, openfilmCommand } from './openfilm-command.mjs';
+import { claudeEnvFile, commandScript, commandScriptWindows, installOpenfilmCommand, installOutsideCommand, openfilmCommand } from './openfilm-command.mjs';
 
 test("the openfilm command alone has the app's ffmpeg first and its browser; the agent's PATH is left as it is", () => {
   const node = { command: '/app/node', env: {} };
@@ -36,6 +36,33 @@ test('the installed command prints itself as the agent types it (OPENFILM_RUN, s
     assert.equal(execFileSync(join(bin, 'openfilm'), { encoding: 'utf8', env: env('openfilm') }), 'openfilm', 'by its name, for an agent whose PATH has it first');
     assert.equal(execFileSync('/bin/sh', ['-c', `${openfilmCommand(bin)} --version`], { encoding: 'utf8', env: env(openfilmCommand(bin)) }), openfilmCommand(bin), 'runs as the agent types it');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("an agent outside the app runs the app's command by its path: with its ffmpeg and home, naming itself so, and told when the app is gone", { skip: process.platform === 'win32' }, () => {
+  const home = mkdtempSync(join(tmpdir(), "openfilm mia's home "));
+  try {
+    const node = join(home, 'node');
+    writeFileSync(node, '#!/bin/sh\nprintf "%s|%s|%s|%s" "$OPENFILM_RUN" "$OPENFILM_HOME" "${PATH%%:*}" "$2"\n');
+    chmodSync(node, 0o755);
+    const file = installOutsideCommand(home, { node: { command: node, env: {} }, ffmpeg: '/app/ffmpeg', env: { OPENFILM_HOME: '/a home' } });
+    assert.equal(file, join(home, 'bin', 'openfilm'));
+    const typed = `'${file.replace("'", "'\\''")}'`;
+    /* as a host starts it: next to nothing in its environment */
+    assert.equal(execFileSync(file, ['mcp'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } }), `${typed}|/a home|/app/ffmpeg|mcp`);
+    assert.equal(execFileSync('/bin/sh', ['-c', `${typed} mcp`], { encoding: 'utf8' }), `${typed}|/a home|/app/ffmpeg|mcp`, 'the name it gives itself runs it');
+    rmSync(node);
+    assert.throws(() => execFileSync(file, ['mcp'], { stdio: 'pipe' }), (e) => e.status === 1 && /open the app once/.test(String(e.stderr)));
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('on Windows the outside command is a .cmd for its hosts and a script for Git Bash', () => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-home-'));
+  try {
+    const file = installOutsideCommand(home, { platform: 'win32', node: { command: 'C:\\app\\node.exe', env: {} }, ffmpeg: 'C:\\app\\ffmpeg' });
+    assert.equal(file, `${join(home, 'bin', 'openfilm')}.cmd`);
+    assert.match(readFileSync(file, 'utf8'), /set "OPENFILM_RUN=[^"]*bin\/openfilm\.cmd"\r\nset "PATH=C:\\app\\ffmpeg;%PATH%"/);
+    assert.match(readFileSync(join(home, 'bin', 'openfilm'), 'utf8'), /^#!\/bin\/sh\n#.*\n\[ -x '\/c\/app\/node\.exe' \]/);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 const GIT_BASH = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe');

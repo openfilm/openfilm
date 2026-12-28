@@ -26,6 +26,8 @@ import { pivotCenter, resizedFrame, type FramePivot, type StageFrame } from './s
 export interface MaskSession {
   /** Whose mask: a whole clip (its film.html loc), or a layer inside one (its loc). */
   target: { kind: 'clip'; clipLoc: string } | { kind: 'layer'; loc: string; clipLoc?: string };
+  /** Set where the mask is of the clip's own picture (where a layer of its color works), not of its box: the clip's id. */
+  picture?: string;
   mask: Mask;
   /** Shows a mask on the picture, nothing written. */
   preview(mask: Mask): void;

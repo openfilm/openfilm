@@ -55,6 +55,7 @@ const AGENTS: { id: string; name: string }[] = [
   { id: 'meta', name: 'Muse Code' },
   { id: 'nousresearch', name: 'Hermes Agent' },
   { id: 'doubao', name: 'Doubao' },
+  { id: 'zcode', name: 'ZCode' },
 ];
 
 const SYSTEM_NAMES = { mac: 'macOS', win: 'Windows' } as const;

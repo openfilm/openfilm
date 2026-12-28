@@ -16,8 +16,8 @@ test('multi-drag carries every picked file while a single drag writes only the s
   setResourceDragData(data, b, [a, b]);
   assert.equal(readResourceDragData(data)!.path, b.path, 'single-item reader still sees the primary item');
   assert.equal(peekResourceDrag()!.path, b.path);
-  assert.deepEqual(readResourceDragItems(data).map((f) => f.path), [b.path, a.path]);
-  assert.deepEqual(peekResourceDragItems().map((f) => f.path), [b.path, a.path]);
+  assert.deepEqual(readResourceDragItems(data).map((f) => f.path), [a.path, b.path], 'in the order given, whichever is held');
+  assert.deepEqual(peekResourceDragItems().map((f) => f.path), [a.path, b.path]);
 
   // untrusted array entries are filtered like the single payload
   values.set(RESOURCE_DRAG_ITEMS_TYPE, JSON.stringify([{ path: 'assets/ok.png', kind: 'image' }, { path: '' }, null]));

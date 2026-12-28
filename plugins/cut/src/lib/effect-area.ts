@@ -11,6 +11,8 @@
  *   bodyZoom   middle x, y, radius   a circle (the radius a part of the height): moved from inside, sized at its side
  */
 import type { BodyKey } from '@openfilm/film/page';
+import type { StageFrame } from './stage-gesture.ts';
+import { fromLocal } from './stage-mask.ts';
 
 export type Area = readonly number[];
 /** What is taken hold of. */
@@ -44,6 +46,13 @@ export function pictureRect(box: { w: number; h: number }, turn: number, at: Pic
   /* mirrored about the box's middle, as the element is */
   const x = flipX ? box.w - at.x * box.w : at.x * box.w, y = flipY ? box.h - at.y * box.h : at.y * box.h;
   return { x, y, w: flipX ? -w : w, h: flipY ? -h : h };
+}
+
+/** The frame of the picture itself, its clip's box being `frame` on the stage: turned as that is, its left the left as it is seen. */
+export function pictureFrame(frame: StageFrame, at: PictureIn): StageFrame {
+  const pic = pictureRect(frame, frame.r, at), w = Math.abs(pic.w), h = Math.abs(pic.h);
+  const middle = fromLocal(frame, { x: pic.x + pic.w / 2, y: pic.y + pic.h / 2 });
+  return { cx: middle.x, cy: middle.y, w, h, r: frame.r };
 }
 
 /** The area's own box in px of the clip's box (its sides the right way round), and its middle. */

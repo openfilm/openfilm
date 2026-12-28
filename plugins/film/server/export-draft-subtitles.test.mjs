@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { filmHtml } from '../lib/film-doc.mjs';
+import { readVtt, subtitleLayoutNote, writeVtt } from '../lib/captions.mjs';
+import { typeBox } from 'openfilm/kernel/server/fonts';
 import { createExports } from './exports.mjs';
+import { subtitlesVtt } from './caption-tracks.mjs';
+import { FILM_SUBTITLE_DEFAULT } from './film-subtitle.mjs';
 import { JIANYING_DRAFT_PATH, draftFile } from './jianying.mjs';
 
 // Exercise the real VTT reader as well as the draft writer. Background, shadow,
@@ -186,7 +190,8 @@ ${'<00:00:01.462>서울 <00:00:02.129>어느 <00:00:02.449>골목'}
   assert.deepEqual(track.segments.map((s) => s.target_timerange), [
     { start: 700_000, duration: 766_667 }, { start: 1_466_667, duration: 1_633_333 },
   ]);
-  assert.ok(track.segments.every((s) => s.visible && s.clip.transform.y === -0.822));
+  /* the film's own picture has the words' middle here: a line's room above and below its words is not drawn around the block */
+  assert.ok(track.segments.every((s) => s.visible && s.clip.transform.y === -0.8297), JSON.stringify(track.segments.map((s) => s.clip.transform)));
   assert.deepEqual(info.materials.texts.map((m) => JSON.parse(m.content).text), ['자정', '서울 어느 골목']);
   assert.ok(info.materials.texts.every((m) => m.type === 'subtitle' && m.language === 'ko-KR'));
 });
@@ -220,6 +225,108 @@ test('simultaneous Korean and Chinese subtitles remain separate and visible on a
   const file = srt.files.find((f) => f.endsWith('.srt'));
   assert.equal(await readFile(join(srt.folder, file), 'utf8'),
     '1\n00:00:00,100 --> 00:00:00,401\n안녕하세요\n你好\n');
+});
+
+// A person's film (2026-12-28): the longer line was one line in the film and two in the editor, the second over the
+// translation under it. Each is where the film draws it, on as many lines, and stays so.
+const english = 'Today, I went with a patient to see a cardiologist.';
+const chinese = '今天，我陪一位患者去看了心内科医生';
+for (const [shape, stage, size, lines] of [
+  ['a wide picture', { w: 1920, h: 1080 }, '7.4cqh', [english]],
+  ['a tall picture', { w: 1080, h: 1920 }, '6.4cqw', ['Today, I went with a patient to', 'see a cardiologist.']],
+]) {
+  test(`two languages at once keep their lines, their places and their sizes: ${shape}`, options, async () => {
+    const path = join(scratch, `Two languages ${stage.w}`);
+    await mkdir(path);
+    const style = (font) => `STYLE\n::cue { font-family: Arial, sans-serif; font-size: ${font}; line-height: 1.25; background: none; color: #fff; -webkit-text-stroke: 0.06em #000; }\n`;
+    await writeFile(join(path, 'en.vtt'), `WEBVTT\n\n${style(size)}\n1\n00:00:00.000 --> 00:00:01.000 line:89%,end position:50%,center size:96%\n${english}\n`);
+    await writeFile(join(path, 'zh.vtt'), `WEBVTT\n\n${style('4cqmin')}\n1\n00:00:00.000 --> 00:00:01.000\n${chinese}\n`);
+    await writeFile(join(path, 'film.html'), filmHtml({ stage, tracks: [
+      { clips: [], captions: { src: 'en.vtt', srclang: 'en', label: 'English' } },
+      { clips: [], captions: { src: 'zh.vtt', srclang: 'zh', label: '中文' } },
+    ] }));
+    const { info } = await deliver(path, `Two languages ${stage.w}`, 'jianying', { fps: 25 });
+    const block = async (label) => {
+      const [segment] = info.tracks.find((t) => t.name === label).segments;
+      const material = info.materials.texts.find((m) => m.id === segment.material_id);
+      const { text, styles } = JSON.parse(material.content);
+      /* the editor: a size of 17.3 is a tenth of the width, the box of the font that is as tall (its own for Chinese);
+         lines are that and line_spacing of it apart, and the letters stand in it, not in the browser's line */
+      const type = label === 'English' && material.font_path ? await typeBox(material.font_path) : { box: 1, lift: 0 };
+      const tall = styles[0].size * stage.w / 173, px = tall / type.box;
+      const height = tall * (1 + material.line_spacing) * text.split('\n').length;
+      const middle = (1 - segment.clip.transform.y) / 2 * stage.h - type.lift * px;
+      return { material, text, styles, px, top: middle - height / 2, bottom: middle + height / 2, x: segment.clip.transform.x };
+    };
+    const en = await block('English'), zh = await block('中文');
+    assert.equal(info.config.subtitle_sync, false, 'moving one language leaves the other where it is');
+    assert.deepEqual(en.text.split('\n'), lines);
+    assert.deepEqual(en.styles[0].range, [0, en.text.length]);
+    assert.equal(en.material.recognize_text, english, 'its words stay one line for the editor to read');
+    assert.equal(zh.text, chinese);
+    assert.ok(en.bottom <= zh.top, `the English ends at ${en.bottom}, the Chinese begins at ${zh.top}`);
+    assert.ok(Math.abs(en.bottom - stage.h * 0.89) < 1.5, `its bottom edge where the film has it: ${en.bottom}`);
+    assert.ok(Math.abs(zh.bottom - stage.h * 0.96) < 1.5, `${zh.bottom}`);
+    assert.ok(Math.abs(en.px - (shape === 'a wide picture' ? 1080 * 0.074 : 1080 * 0.064)) < 0.1, `${en.px}`);
+    assert.ok(Math.abs(zh.px - 1080 * 0.04) < 0.1);
+    assert.deepEqual([en.x, zh.x], [0, 0]);
+    /* a line as wide as the picture is not broken again; the box the words are in is as large as they are */
+    const wide = en.material.line_max_width;
+    assert.ok(wide === -1 || wide > 0.9, `${wide}`);
+    for (const m of [en.material, zh.material]) assert.deepEqual([m.fixed_width, m.fixed_height], [-1, -1]);
+  });
+}
+
+test('captions at one side, or sized in the picture\'s own units, are where and as large as the film draws them', options, async () => {
+  const path = join(scratch, 'At a side');
+  await mkdir(path);
+  await writeFile(join(path, 'words.vtt'), `WEBVTT
+
+STYLE
+::cue { font-family: Arial, sans-serif; font-size: calc(2cqh + 2cqh); background: none; padding: 0; }
+
+left
+00:00:00.000 --> 00:00:01.000 line:20% position:10%,line-left size:80% align:left
+Left
+
+typed
+00:00:01.000 --> 00:00:02.000 line:50%,center align:center
+Typed on
+two lines
+`);
+  await writeFile(join(path, 'film.html'), filmHtml({ stage: { w: 1000, h: 1000 }, tracks: [{ clips: [], captions: { src: 'words.vtt' } }] }));
+  const { info } = await deliver(path, 'At a side', 'jianying', { fps: 25 });
+  const [left, typed] = info.tracks[0].segments;
+  const [first, second] = info.materials.texts.map((m) => JSON.parse(m.content));
+  const type = info.materials.texts[0].font_path ? await typeBox(info.materials.texts[0].font_path) : { box: 1, lift: 0 };
+  assert.ok(Math.abs(first.styles[0].size - 6.92 * type.box) < 0.001, `4% of the picture: ${first.styles[0].size}`);
+  assert.equal(info.config.subtitle_sync, true, 'one language: its subtitles go together');
+  /* 'Left' in 40 px Arial is about 70 px wide from 10% on: its middle near 13.5% of the picture, not of its cue's 80% */
+  assert.ok(left.clip.transform.x > -0.76 && left.clip.transform.x < -0.7, `x ${left.clip.transform.x}`);
+  const drop = 2 * 0.04 * type.lift;
+  assert.ok(Math.abs(left.clip.transform.y - (0.55 - drop)) < 0.001, 'one line of 50 px from 20% on');
+  assert.equal(second.text, 'Typed on\ntwo lines');
+  assert.equal(typed.clip.transform.x, 0);
+  assert.ok(Math.abs(typed.clip.transform.y + drop) < 0.001);
+});
+
+test('captions kept from an older project, drawn by their own renderer, come over as that draws them', options, async () => {
+  const path = join(scratch, 'Older');
+  await mkdir(path);
+  const style = { ...FILM_SUBTITLE_DEFAULT, pos: { x: 0.5, y: 0.5 }, maxWidthPct: 40 };
+  const said = [{ text: 'This sentence is too long for forty percent of a wide picture', startMs: 0, durMs: 1000 }];
+  const vtt = readVtt(subtitlesVtt(said, style));
+  vtt.notes.push(await subtitleLayoutNote(vtt, style, said));
+  await writeFile(join(path, 'words.vtt'), writeVtt(vtt));
+  await writeFile(join(path, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: [], captions: { src: 'words.vtt' } }] }));
+  const { info } = await deliver(path, 'Older', 'jianying', { fps: 25 });
+  const [segment] = info.tracks[0].segments;
+  const { text, styles } = JSON.parse(info.materials.texts[0].content);
+  assert.deepEqual(text.split('\n'), ['This sentence is too long for forty', 'percent of a wide picture']);
+  const face = info.materials.texts[0].font_path, type = face ? await typeBox(face) : { box: 1, lift: 0 };
+  assert.ok(Math.abs(styles[0].size - 43.2 * 173 / 1920 * type.box) < 0.03, `4% of the short side: ${styles[0].size}`);
+  assert.equal(segment.clip.transform.x, 0);
+  assert.ok(Math.abs(segment.clip.transform.y + 2 * 0.04 * type.lift) < 0.001, 'its lines have the middle its style asks for');
 });
 
 test('explicit Jianying local SRT keeps millisecond timing and adds no native or rendered subtitles', options, async () => {

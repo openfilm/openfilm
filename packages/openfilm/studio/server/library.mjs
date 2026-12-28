@@ -28,7 +28,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { catalogNow, comingCommunity, communityCatalog, communityHere, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
-import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
+import { ASSET_FOLDERS, assetsRoot, setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
+import { downloadModel, libraryHost } from '../../src/model-download.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
 import { ownVoiceKeys } from './voice-store.mjs';
 
@@ -50,12 +51,38 @@ const PUBLISHED = ['voices/', 'models/'];
 /** A place in the library: names of letters, digits, dots, dashes and underscores, between slashes. */
 const SAFE_PLACE = /^[\w.-]+(?:\/[\w.-]+)*$/;
 
-/** Where the published parts come from: openfilm.dev's library, which sends each person to the copy nearest them. */
-const libraryHost = () => (process.env.OPENFILM_LIBRARY_URL || 'https://openfilm.dev/library').replace(/\/+$/, '');
-
-/** Where the fetched ones are kept. */
+/** Where the fetched ones are kept, and the Community's catalog as it was read last. */
 export const libraryCache = () => process.env.OPENFILM_LIBRARY_CACHE || join(sharedHome(), 'library');
 useCommunityCache(libraryCache);
+
+/** Where the library's folder is, looked at once a second at most: this is asked for every file of a page of materials. @type {{ of: string, until: number, root: string | null } | null} */
+let rootKnown = null;
+/**
+ * The person's folder for the materials that come from the Community, in their Assets, each kind a folder of it; null
+ * where they stay with the rest of what is fetched (locations.mjs assetsRoot; a cache of its own set by the environment).
+ */
+export function materialsFolder() {
+  if (process.env.OPENFILM_LIBRARY_CACHE) return null;
+  const of = JSON.stringify([sharedHome(), process.env.OPENFILM_SAVED, process.env.OPENFILM_LIBRARY]);
+  if (rootKnown?.of !== of || Date.now() > rootKnown.until) rootKnown = { of, until: Date.now() + 1000, root: assetsRoot() };
+  return rootKnown.root && join(rootKnown.root, ASSET_FOLDERS.materials.name);
+}
+/** The library's folder is another one now. */
+export const forgetMaterialsFolder = () => { rootKnown = null; };
+/** Where those materials were kept until 0.6.0, and are while there is no folder for them in Assets. */
+export const communityCache = () => join(libraryCache(), 'community', 'v1');
+/**
+ * A place of the Community's (`community/v1/<kind>/<its name>/…`) on this computer: in the person's materials, but
+ * where it was before while it has not been brought over (assets-move.mjs). A thing is whole in one of the two.
+ * @param {string} rel @returns {{ root: string, rel: string }}
+ */
+function communityPlace(rel) {
+  const [, , kind, name, ...file] = rel.split('/');
+  const root = name ? materialsFolder() : null;
+  if (!root || (!existsSync(join(root, kind, name)) && existsSync(join(communityCache(), kind, name)))) return { root: libraryCache(), rel };
+  return { root, rel: [kind, name, ...file].join('/') };
+}
+const communityAt = (/** @type {string} */ rel) => { const place = communityPlace(rel); return join(place.root, place.rel); };
 
 /**
  * A place under one of the library's folders, as a path: never one that leaves it (`..`, an absolute path, a link out
@@ -73,12 +100,12 @@ function inside(root, rel) {
 
 /** A place of the library on this computer: in the package, else among the fetched ones; null for neither. */
 function located(/** @type {string} */ rel) {
-  for (const root of [builtInRoot(), libraryCache()]) {
+  for (const place of [{ root: builtInRoot(), rel }, isCommunity(rel) ? communityPlace(rel) : { root: libraryCache(), rel }]) {
     let at;
-    try { at = inside(root, rel); } catch { return null; }
+    try { at = inside(place.root, place.rel); } catch { return null; }
     if (existsSync(at)) {
       /* A failed bundle stays resumable, but is not offered as complete. Older complete caches need no marker. */
-      if (root === libraryCache() && statSync(at).isDirectory() && existsSync(join(at, '.partial'))) continue;
+      if (place.root === libraryCache() && statSync(at).isDirectory() && existsSync(join(at, '.partial'))) continue;
       return at;
     }
   }
@@ -100,21 +127,46 @@ function fetchFile(rel) {
   return job;
 }
 
+/** Why a file of the library did not come the last time it was asked for: said where a person waits for it (local-models.mjs). */
+const problems = new Map();
+export const libraryProblem = (/** @type {string} */ rel) => /** @type {string | undefined} */ (problems.get(rel));
+
+/** The size and sha256 of a model's file, as the package lists it. @returns {{ bytes?: number, sha256?: string }} */
+function listed(/** @type {string} */ rel) {
+  for (const name of ['local-models.json', 'models.json']) {
+    try {
+      const list = JSON.parse(readFileSync(join(builtInRoot(), name), 'utf8'));
+      const file = [list, ...(list.models ?? [])].flatMap((m) => m.files ?? []).find((f) => f.path === rel);
+      if (file) return { bytes: file.bytes, sha256: file.sha256 };
+    } catch { /* this package lists none */ }
+  }
+  return {};
+}
+
+/** SenseVoice's publisher, for its two files alone and never beside a library of another host's. */
+const SENSEVOICE = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07';
+const elsewhere = (/** @type {string} */ rel) => !process.env.OPENFILM_LIBRARY_URL && ['model.int8.onnx', 'tokens.txt'].some((f) => rel === `models/sensevoice-small/${f}`)
+  ? [`${SENSEVOICE}/${rel.split('/').at(-1)}`] : [];
+
 /** One file of the published library into the cache: whole or not at all. */
 async function downloadFile(/** @type {string} */ rel) {
+  const own = `${libraryHost()}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+  /* a model is hundreds of megabytes: gone on with where a line broke off */
+  if (rel.startsWith('models/')) {
+    problems.delete(rel);
+    try { await downloadModel({ urls: [own, ...elsewhere(rel)], to: inside(libraryCache(), rel), ...listed(rel) }); }
+    catch (e) { problems.set(rel, e instanceof Error ? e.message : String(e)); throw e; }
+    return;
+  }
   /* Doubao's official previews use the same local player/cache as the published library. Keep their verified
      public source in the catalog so a new release works before its previews have been mirrored to our host. */
   const source = await officialVoiceSample(rel);
-  /* a model is a hundred megabytes: time for a slow line */
-  const res = await fetch(source ?? `${libraryHost()}/${rel.split('/').map(encodeURIComponent).join('/')}`, {
-    signal: AbortSignal.timeout(rel.startsWith('models/') ? 30 * 60_000 : 60_000), ...(source ? { redirect: 'error' } : {}),
-  });
+  const res = await fetch(source ?? own, { signal: AbortSignal.timeout(60_000), ...(source ? { redirect: 'error' } : {}) });
   if (!res.ok) throw new Error(`the library's ${rel} came back ${res.status}`);
   if (source && (!/^audio\//i.test(res.headers.get('content-type') ?? '') || Number(res.headers.get('content-length') ?? 0) > (20 << 20))) throw new Error('The voice service returned no playable sample.');
   const at = inside(libraryCache(), rel);
   await mkdir(dirname(at), { recursive: true });
   const part = `${at}.part-${process.pid}`;
-  /* written as it comes: how far a model is can be read off its size (local-models.mjs) */
   try {
     const stream = Readable.fromWeb(/** @type {import('node:stream/web').ReadableStream} */ (res.body));
     if (source) {
@@ -140,7 +192,7 @@ async function downloadFile(/** @type {string} */ rel) {
  */
 export function fetchLibrary(/** @type {unknown} */ rel) {
   if (typeof rel !== 'string' || !rel || !SAFE_PLACE.test(rel) || rel.split('/').some((part) => part === '..' || part === '.')) return Promise.resolve(null);
-  if (isCommunity(rel)) return fetchCommunity(libraryCache(), rel);
+  if (isCommunity(rel)) return fetchCommunity(communityAt, rel);
   const was = fetching.get(rel);
   if (was) return was;
   const here = located(rel);
@@ -195,7 +247,7 @@ export function notHere(ids) {
   return ids.filter((id) => {
     if (typeof id !== 'string') return false;
     const item = byId.get(id);
-    if (item) return partsOf(item).some((rel) => isCommunity(rel) ? !communityReady(libraryCache(), rel) : !located(rel));
+    if (item) return partsOf(item).some((rel) => isCommunity(rel) ? !communityReady(communityAt, rel) : !located(rel));
     /* The voices' samples are played directly and are not items in the add-to-project index. */
     return /^voices\//.test(id) && SAFE_PLACE.test(id) && !id.split('/').some((part) => part === '..' || part === '.') && !located(id);
   });
@@ -395,11 +447,11 @@ export function libraryFile(/** @type {unknown} */ rel) {
  * @param {unknown} rel @param {import('node:http').ServerResponse} res
  */
 export function streamLibrary(rel, res) {
-  return safeCommunity(rel) ? streamCommunity(libraryCache(), rel, res) : Promise.resolve(false);
+  return safeCommunity(rel) ? streamCommunity(communityAt, rel, res) : Promise.resolve(false);
 }
 
 /** A Community sound or piece of music not here yet, as it is fetched; null when it is here, or not one. @param {unknown} rel */
-export const comingLibrary = (rel) => (safeCommunity(rel) ? comingCommunity(libraryCache(), rel) : Promise.resolve(null));
+export const comingLibrary = (rel) => (safeCommunity(rel) ? comingCommunity(communityAt, rel) : Promise.resolve(null));
 
 /** @param {unknown} rel @returns {rel is string} */
 const safeCommunity = (rel) => typeof rel === 'string' && isCommunity(rel) && SAFE_PLACE.test(rel) && !rel.split('/').some((part) => part === '..' || part === '.');

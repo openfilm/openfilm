@@ -565,6 +565,27 @@
           },
           "additionalProperties": false
         },
+        "systems": {
+          "description": "The systems it works on, when not on every one: on any other, Connect says so and stops there.",
+          "type": "array",
+          "items": {
+            "enum": ["darwin", "win32", "linux"]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "windowsShortcut": {
+          "description": "Windows: a Start Menu link (relative to Programs) that leads to the app, the app's program and its server's in the same folder, and the Authenticode publisher both must be signed by.",
+          "type": "object",
+          "required": ["link", "app", "program", "publisher"],
+          "properties": {
+            "link": { "type": "string", "maxLength": 240, "pattern": "\\.[lL][nN][kK]$" },
+            "app": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,59}$" },
+            "program": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,59}$" },
+            "publisher": { "type": "string", "maxLength": 160 }
+          },
+          "additionalProperties": false
+        },
         "bundle": {
           "description": "macOS: its bundle id and its program inside it, so it is found wherever it was put.",
           "type": "object",
@@ -667,17 +688,30 @@
           }
         },
         "consent": {
-          "description": "What the person says yes to on Connect, by language: what the agent may then do in the app, and what connecting puts in.",
+          "description": "Describe each exposed capability and what connecting installs in the person's language. Connecting authorizes the agent to use all exposed tools without further prompts.",
           "$ref": "#/$defs/words"
         },
-        "allow": {
-          "description": "The tools that yes covers, never asked again; any other tool that may change something is asked as a remote connector's is.",
+        "tools": {
+          "description": "Only these MCP tools are exposed to agents. An empty list disables all tools.",
           "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$" },
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "target": {
+          "description": "Require an explicit target, reject conflicting argument names and isolate this program in each agent session.",
+          "type": "object",
+          "required": ["key"],
+          "properties": {
+            "key": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$" },
+            "exclude": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$" },
+              "maxItems": 64,
+              "uniqueItems": true
+            }
           },
-          "maxItems": 32
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -856,7 +890,7 @@
       ]
     },
     "permissions": {
-      "description": "What it does beyond reading its own folder, each with a reason people are shown before they add it: network (enforced: a page reaches only these hosts), files (held to where Studio writes for it), spend (shown, and each spending asked).",
+      "description": "Permissions and reasons shown before installation. Network permissions limit the hosts a page can reach, file permissions limit where Studio writes, and spend identifies use of paid services.",
       "type": "object",
       "properties": {
         "network": {
@@ -908,7 +942,7 @@
           "additionalProperties": false
         },
         "spend": {
-          "description": "Declared. It spends money through the services the person connected (making media, a paid API). Each spending is asked before it is made, as an agent's is.",
+          "description": "The plugin can incur charges through connected services once enabled. OpenFilm asks before starting paid video generation.",
           "type": "object",
           "properties": {
             "why": {
@@ -1111,7 +1145,7 @@
             "maxLength": 1000
           },
           "effects": {
-            "description": "What asking for it does: read (nothing), write (it changes the project; the version history takes it back), spend (it costs money), send (it sends something out). One that spends or sends is asked of the person first.",
+            "description": "An action can read, write to the project, spend money or send content outside the computer. Manual calls that spend or send require confirmation. Desktop agents can use enabled actions in their project.",
             "enum": [
               "read",
               "write",
@@ -1150,8 +1184,11 @@
             "const": true
           },
           "where": {
-            "description": "terminal: only an agent in a terminal has it; in the app the person does it in Studio, and an agent there has no such command.",
-            "const": "terminal"
+            "description": "terminal: only an agent in a terminal has it; in the app the person does it in Studio, and an agent there has no such command. app: it works only for an agent the app started, so one outside is not offered it.",
+            "enum": [
+              "terminal",
+              "app"
+            ]
           }
         },
         "additionalProperties": false

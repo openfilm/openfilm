@@ -2158,6 +2158,7 @@ test('剪映: the same timeline as a draft in 剪映\'s drafts folder, its media
   const exports = createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) });
   const done = await ended(exports, exports.start(project('Cut', cut), { kind: 'nle', format: 'jianying', fps: 25 }));
   assert.equal(done.status, 'done', done.error);
+  assert.equal(done.inDrafts, true);
   const folder = join(drafts, 'Cut');
   assert.equal(done.out, join(folder, draftFile()));
   /* one draft file, the one the app here saves its edits over: a copy under the other name stays as exported, and
@@ -2209,6 +2210,7 @@ test('剪映: the same timeline as a draft in 剪映\'s drafts folder, its media
     const refused = await ended(exports, exports.start(project('Cut', cut), { kind: 'nle', format: 'jianying', fps: 25 }));
     assert.equal(refused.status, 'done', refused.error);
     assert.equal(refused.draftsRefused, drafts);
+    assert.equal(refused.inDrafts, undefined);
     assert.ok(refused.out.startsWith(exportsRoot()), refused.out);
   } finally {
     chmodSync(drafts, 0o755);
@@ -4109,8 +4111,8 @@ test('剪映: the library\'s lines of words are the app\'s own text (its look, i
   assert.equal(style.bold, false, 'drawn with a bold face: no bold of the app\'s own');
   assert.equal(style.font.path, join(folder, 'media', 'fonts', 'Own Face.ttf'));
   assert.equal(material.font_path, style.font.path);
-  /* 50vh of an 80 px box: 40 px words on a picture 360 px short; the app's 14.4 is a tenth of it (36 px) */
-  assert.ok(Math.abs(style.size - 16) < 0.05, `size ${style.size}`);
+  /* 50vh of an 80 px box: 40 px words on a picture 640 px wide, of which the app's 17.3 is a tenth */
+  assert.ok(Math.abs(style.size - (40 / 64) * 17.3) < 0.05, `size ${style.size}`);
   assert.deepEqual(style.fill.content.solid.color.map((v) => Math.round(v * 255)), [255, 136, 0]);
   assert.ok(Math.abs(style.strokes[0].width - 0.05) < 0.002, 'a 2 px edge on 40 px words');
   assert.deepEqual({ ...style.shadows[0], distance: Math.round(style.shadows[0].distance) }, { alpha: 0.5, content: { solid: { color: [0, 0, 0] } }, distance: 10, diffuse: 0, angle: -90 });

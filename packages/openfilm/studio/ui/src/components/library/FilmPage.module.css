@@ -1,19 +1,14 @@
-/* A film's page (library/FilmPage), laid out as a watch page (River, 2026-12-06):
-   the film and all about it in a column as wide as lets the film be seen whole with its name and buttons
-   under it ((100dvh - 212px) × 16/9, the window's bar in what is taken off), what to watch next in a
-   column of 402 at its right (under it in a page narrower than 1000), 24 between and round them. In the window's own
-   shades; the film and the pictures carry the colour. */
+/* A film's page (library/FilmPage), in two sides (River, 2026-12-27): the film and all about it at the left, as wide as
+   lets the film be seen whole with its name and buttons under it; whose it is and what people said at the right, as tall
+   as the page and staying as the left moves (the page itself is what moves). One side where it is narrower than 900
+   (FilmPage BESIDE_MIN). In the window's own shades; the film and the pictures carry the colour. */
 
-.page { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
-.layout { --film-max: max(640px, calc((100dvh - 212px) * 16 / 9)); display: grid; grid-template-columns: minmax(0, var(--film-max)) 402px; justify-content: center; align-items: start; gap: 24px; width: 100%; padding: 24px 24px 96px; }
+.page { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: size; }
+.layout { width: 100%; }
+.layout[data-beside] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 30cqw, 400px); align-items: start; min-height: 100cqh; }
 .main { min-width: 0; }
-.rail { min-width: 0; }
-@container (max-width: 999px) {
-  .layout { grid-template-columns: minmax(0, 1fr); gap: 40px; }
-}
-@container (max-width: 640px) {
-  .layout { padding-inline: 16px; }
-}
+.body { width: 100%; max-width: calc(max(640px, (100cqh - 168px) * 16 / 9) + 48px); margin-inline: auto; padding: 24px 24px 80px; }
+@container (max-width: 640px) { .body { padding-inline: 16px; } }
 
 .back { display: inline-flex; align-items: center; gap: 4px; height: 30px; margin: 0 0 14px -8px; padding: 0 10px 0 6px; border-radius: 8px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
 .back:hover { background: var(--bg-hover); color: var(--text); }
@@ -30,45 +25,57 @@
 .spin { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---- its name, whose, what one does with it */
-.title { margin: 12px 0 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 28px; text-wrap: pretty; overflow-wrap: anywhere; }
-.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+/* ---- its name, what one does with it at the row's right */
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; margin-top: 16px; }
+.title { flex: 1 1 240px; min-width: 0; margin: 0; padding: 4px 0; color: var(--text); font-size: 20px; font-weight: 600; line-height: 28px; text-wrap: pretty; overflow-wrap: anywhere; }
+
+/* ---- whose it is */
+.maker { flex: none; }
+.main .maker { margin-top: 20px; }
+.makerHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .who { display: inline-flex; align-items: center; gap: 12px; min-width: 0; text-align: left; }
-.whoWords { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
-.whoName { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 15px; font-weight: 600; }
+.whoName { overflow: hidden; color: var(--text); font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .who:hover .whoName { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent); }
-.whoMeta { color: var(--text-faint); font-size: 12.5px; }
-.follow, .following { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; transition: background .15s ease, color .15s ease; }
-.follow { border: 1px solid color-mix(in srgb, var(--text) 26%, transparent); color: var(--text); }
-.follow:hover { background: var(--bg-hover); }
+.whoWords { display: flex; flex-direction: column; min-width: 0; line-height: 20px; }
+.whoMeta { overflow: hidden; color: var(--text-faint); font-size: 12.5px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.follow, .following { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 32px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; transition: background .15s ease, color .15s ease; }
+.follow { padding-left: 11px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
+.follow:hover { opacity: .9; }
 .following { background: var(--bg-field); color: var(--text-muted); }
+.following:hover { background: var(--bg-hover); }
 .follow:disabled, .following:disabled { opacity: .6; }
-.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 16px; border-radius: 999px; background: var(--bg-field); color: var(--text); font-size: 14px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background .15s ease, color .15s ease, opacity .15s ease; }
 .pill:hover { background: var(--bg-hover); }
 .pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.primary { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 650; }
+.primary { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-weight: 600; }
 .primary:hover { background: var(--primary, var(--text)); opacity: .9; }
-.square { width: 36px; padding: 0; }
-.liked { color: #ff5c76; }
-.saved { color: var(--accent); }
+/* 做同款 with the arrow at its right: one pill of two buttons */
+.start { display: inline-flex; }
+.start > .pill:not(:last-child) { padding-right: 12px; border-start-end-radius: 0; border-end-end-radius: 0; }
+.start > .pill:not(:first-child) { width: 36px; padding: 0 4px 0 0; border-start-start-radius: 0; border-end-start-radius: 0; box-shadow: inset 1px 0 color-mix(in srgb, var(--on-primary, var(--bg-app)) 18%, transparent); }
+.liked { color: var(--like); }
 
-/* ---- its description, as it was before 6a095260f (River, 2026-12-06: "不如之前旧版本的"): its first line (played,
-   when, made their own, then what it is), its words whole, its tags, chapters, its description folded to its first lines and
-   faded, Show more under it */
-.about { margin-top: 14px; padding: 14px 16px 12px; border-radius: 12px; background: var(--bg-field); color: var(--text); }
-.about:empty { display: none; }
-/* folded with more under it: the whole box opens it */
+/* ---- what it is, in one card: when and its facts, its words, two lines of them until unfolded, its chips, its 说明 */
+.about { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--bg-field); color: var(--text); }
+/* its 说明 folded with more under it: the whole card opens it */
 .about[data-shut] { cursor: pointer; transition: background .15s ease; }
 .about[data-shut]:hover { background: var(--bg-hover); }
-.stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 13.5px; line-height: 20px; }
-.stats b { color: var(--text); font-weight: 600; }
-.stats span { color: var(--text-muted); }
-.description { margin: 6px 0 0; color: var(--text); font-size: 14.5px; line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
-.tags { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 0; color: var(--accent); font-size: 13.5px; }
-/* the models it was made with: its name, then each a chip with its maker's mark, the way to the films made with it */
-.models { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 0; }
-.modelsName { margin-right: 4px; color: var(--text-muted); font-size: 13px; }
+.words { display: flex; align-items: flex-end; gap: 16px; margin-top: 6px; }
+.description { flex: 1; min-width: 0; margin: 0; color: var(--text); font-size: 14.5px; line-height: 25px; white-space: pre-line; overflow-wrap: anywhere; }
+.description[data-folded] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.unfold { display: inline-flex; flex: none; align-items: center; gap: 2px; color: var(--text); font-size: 13px; font-weight: 500; line-height: 25px; }
+.unfold:hover { text-decoration: underline; text-underline-offset: 3px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--text-muted); font-size: 13.5px; line-height: 20px; }
+.facts b { color: var(--text); font-weight: 600; }
+/* a tag, in the description where it was written or under it: the way to the films with it */
+.tag { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; line-height: inherit; text-align: start; }
+button.tag { cursor: pointer; }
+button.tag:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* its models and where else it is, each a chip on one line while there is room */
+.group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 13.5px; }
+.groupName { margin-right: 4px; color: var(--text-muted); font-size: 13px; }
 .model { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-size: 12.5px; font-weight: 500; transition: background .15s ease; }
 button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
 /* what it loads from other sites as it plays: a plain line, said before anyone makes it their own */
@@ -96,25 +103,25 @@ button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent
 .readme [data-article-body] h2 { margin-top: 1.8em; font-size: 18px; }
 .readme [data-article-body] h3 { margin-top: 1.5em; font-size: 16px; }
 
-.comments { margin-top: 24px; }
+/* ---- one side: what people said, last */
+.comments { margin-top: 32px; }
 
-/* ---- beside it: its chapters when opened (as tall as the film), then chips and what to watch next */
-.next { display: flex; flex-direction: column; }
-.nextChoices { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
-.nextChoice { display: inline-flex; align-items: center; height: 32px; max-width: 100%; padding: 0 12px; overflow: hidden; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; transition: background .15s ease; }
-.nextChoice:hover { background: var(--bg-hover); }
-.nextChoice[aria-selected='true'] { background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); }
-.nextList { display: flex; flex-direction: column; gap: 8px; }
+/* ---- the right side: as tall as the page and staying, whose it is, then what people said (WorkComments `side`), or its
+   chapters while they are open */
+.side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100cqh; padding: 24px 24px 0; }
+.talk { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: 24px; }
+.talk[hidden], .talk:empty { display: none; }
 
-.panel { display: flex; flex-direction: column; min-height: 240px; margin-bottom: 24px; overflow: hidden; border: 1px solid var(--border-strong, var(--border)); border-radius: 12px; }
-.panel[data-under] { margin: 14px 0 0; }
-.panelHead { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); }
-.panelHead h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--text); font-size: 18px; font-weight: 700; line-height: 28px; }
+.panel { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 16px -24px 0; border-top: 1px solid var(--border); }
+.panel[data-under] { flex: none; margin: 14px 0 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; }
+.panelHead { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px 4px 24px; }
+.panel[data-under] .panelHead, .panel[data-under] .panelRow { padding-inline: 16px; }
+.panelHead h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--text); font-size: 16px; font-weight: 600; line-height: 24px; }
 .panelHead small { color: var(--text-faint); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.panelClose { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--text); }
+.panelClose { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--text-muted); }
 .panelClose:hover { background: var(--bg-hover); }
 .panelList { flex: 1; min-height: 0; margin: 0; padding: 8px 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; position: relative; }
-.panelRow { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: start; width: 100%; padding: 8px 16px; text-align: left; transition: background .12s ease; }
+.panelRow { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: start; width: 100%; padding: 8px 24px; text-align: left; transition: background .12s ease; }
 .panelRow:hover { background: var(--bg-hover); }
 .panelRow[aria-current] { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .panelPicture { display: grid; place-items: center; width: 88px; height: 49.5px; overflow: hidden; border-radius: 6px; background: #0c0c0c; }
@@ -124,9 +131,9 @@ button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent
 .panelWords b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-size: 14px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
 .panelWords time { padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-size: 12px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; }
 
-/* ---- the bar that comes down once its buttons are scrolled away */
+/* ---- the bar that comes down over the left once its buttons are scrolled away */
 .bar { position: sticky; top: 0; z-index: 20; height: 0; }
-.barInner { position: absolute; top: 0; right: 0; left: 0; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 28px; border-bottom: 1px solid var(--frame-line, var(--border)); background: color-mix(in srgb, var(--bg-panel, var(--bg-raised)) 95%, transparent); backdrop-filter: saturate(1.2) blur(20px); transform: translateY(-102%); transition: transform .24s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
+.barInner { position: absolute; top: 0; right: 0; left: 0; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; border-bottom: 1px solid var(--frame-line, var(--border)); background: color-mix(in srgb, var(--bg-panel, var(--bg-raised)) 95%, transparent); backdrop-filter: saturate(1.2) blur(20px); transform: translateY(-102%); transition: transform .24s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
 .bar[data-shown] .barInner { transform: none; pointer-events: auto; }
 .barPicture { flex: none; width: 64px; height: 36px; border-radius: 6px; object-fit: cover; box-shadow: 0 0 0 1px var(--border); }
 .barWords { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
@@ -136,15 +143,15 @@ button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent
 .barActs .pill { height: 34px; }
 
 /* ---- while the films are read */
-.skeletonStage, .skeletonLine, .skeletonBox, .skeletonRow { border-radius: 12px; background: var(--bg-field); animation: breathe 1.6s ease-in-out infinite; }
+.skeletonStage, .skeletonLine, .skeletonMaker > * { border-radius: 12px; background: var(--bg-field); animation: breathe 1.6s ease-in-out infinite; }
 .skeletonStage { aspect-ratio: 16 / 9; }
 .skeletonLine { height: 14px; border-radius: 7px; }
-.skeletonBox { height: 120px; margin-top: 22px; }
-.skeletonRow { height: 94px; margin-bottom: 12px; }
+.skeletonMaker { display: flex; align-items: center; gap: 12px; }
+.skeletonMaker i { width: 40px; height: 40px; border-radius: 50%; }
+.skeletonMaker span { width: 120px; height: 14px; border-radius: 7px; }
 @keyframes breathe { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) {
   .barInner { transition: none; }
-  .skeletonStage, .skeletonLine, .skeletonBox, .skeletonRow, .readmeReading i { animation: none; }
+  .skeletonStage, .skeletonLine, .skeletonMaker > *, .readmeReading i { animation: none; }
   .readmeReading { opacity: 1; animation: none; }
-  .about[data-shut] { transition: none; }
 }

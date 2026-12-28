@@ -19,7 +19,8 @@
  * (saturation against saturation) and an ASC_CDL `adjust-fade`. Whatever else those operations hold, written by an
  * agent or another program, is kept as it is: reading and writing back changes only what a slider says.
  *
- * And a color at a time (`hsl`, a GradingHueCurve): eight colors as the screen shows them, each its hue, saturation and
+ * And the saturation of the dark, the middle and the bright parts apart (`zone-saturation`, a GradingHueCurve: saturation
+ * against luma). And a color at a time (`hsl`, a GradingHueCurve): eight colors as the screen shows them, each its hue, saturation and
  * lightness. And the library's filters as files: a filter is a channel mix, a saturation and a tone curve per channel
  * on the picture as shown (a filter of the library's `grade`), so it is a color transform made for the screen
  * (`looks/filter-<name>-<strength>.ctf`) that goes after a clip's output, last (chain.mjs `after`). Its three
@@ -68,15 +69,16 @@ export const TONE_OP = 'adjust-tone';
 export const CURVES_OP = 'curves';
 export const HUE_OP = 'hue-curves';
 export const HSL_OP = 'hsl';
+export const ZONE_SATURATION_OP = 'zone-saturation';
 export const VIBRANCE_OP = 'adjust-vibrance';
 export const FADE_OP = 'adjust-fade';
 
 /**
  * The order a person's operations go in a layer, whichever was touched first: the primary and its wheels, the tone, the
- * curves, a color at a time, then vibrance and the fade over it all. One added goes before those that come after it here;
+ * curves, a color at a time, the saturation of each part, then vibrance and the fade over it all. One added goes before those that come after it here;
  * operations of other names (an agent's `balance`) stay where they are.
  */
-const ORDER = [ADJUST_OP, PRIMARY_OP, TONE_OP, CURVES_OP, HUE_OP, HSL_OP, VIBRANCE_OP, FADE_OP];
+const ORDER = [ADJUST_OP, PRIMARY_OP, TONE_OP, CURVES_OP, HUE_OP, HSL_OP, ZONE_SATURATION_OP, VIBRANCE_OP, FADE_OP];
 /** `text` with its operation `name` as `xml` (null: taken out), in its place. @param {string} text @param {string} name @param {string | null} xml */
 function put(text, name, xml) {
   if (!xml) return setOp(text, name, null);
@@ -475,6 +477,27 @@ export function withHsl(text, set, id = 'shot') {
   if (any('saturation')) curves.hueSat = pts((b) => 1 + within(b.saturation, -100, 100) / 100);
   if (any('lightness')) curves.hueLum = pts((b) => 1 + within(b.lightness, -100, 100) / 100 * HSL_LUM);
   return put(text ?? newCtf(id), HSL_OP, Object.keys(curves).length ? hueCurveXml(HSL_OP, curves) : null);
+}
+
+/* ───────────── the saturation of the dark, the middle and the bright ───────────── */
+
+/** Where each part is on the scale of the working space (ACEScct), as an ordinary picture shows them: a tenth, four tenths and seven tenths of its white; from one to the next the saturation goes over evenly, past the ends it stays. */
+const SATURATION_AT = /** @type {Record<Zone, number>} */ ({ shadows: 0.25, midtones: 0.42, highlights: 0.55 });
+/** A layer's saturation of each part (-100…100, 0 as it is; -100 is black and white). @param {string | null | undefined} text @returns {Record<Zone, number>} */
+export function zoneSaturationOf(text) {
+  const op = text ? opNamed(text, ZONE_SATURATION_OP) : null;
+  const points = op?.type === 'gradingHueCurve' ? /** @type {number[][]} */ (op.lumSat.points) : [];
+  return /** @type {Record<Zone, number>} */ (Object.fromEntries(ZONES.map((z) => {
+    const at = points.find(([x]) => Math.abs(x - SATURATION_AT[z]) < 1e-4);
+    return [z, at ? within(round((at[1] - 1) * 100, 10), -100, 100) : 0];
+  })));
+}
+/** A layer's text with the saturation of parts `set` (the others as they were); none changed: the operation taken out. @param {string | null | undefined} text @param {Partial<Record<Zone, number>>} set @param {string} [id] */
+export function withZoneSaturation(text, set, id = 'shot') {
+  const now = { ...zoneSaturationOf(text), ...set };
+  const y = (/** @type {Zone} */ z) => round(1 + within(now[z], -100, 100) / 100, 1e5);
+  const points = /** @type {[number, number][]} */ ([[0, y('shadows')], ...ZONES.map((z) => [SATURATION_AT[z], y(z)]), [1, y('highlights')]]);
+  return put(text ?? newCtf(id), ZONE_SATURATION_OP, ZONES.some((z) => now[z]) ? hueCurveXml(ZONE_SATURATION_OP, { lumSat: { points } }) : null);
 }
 
 /** Whether a layer changes nothing: no operation in it. @param {string | null | undefined} text */

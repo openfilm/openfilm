@@ -28,17 +28,17 @@
         "es": "Magnific, antes Freepik: el agente busca en su banco de imágenes, crea imágenes, clips y sonido, y amplía fotos con más detalle, con tus créditos."
       },
       "details": {
-        "en": "When to use it: you have a Magnific or Freepik plan and want its stock and its models for your film.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Upscale this old photo four times for the opening, and keep it sharp\". Generating uses your Magnific credits, and the agent can work out how many first; it asks you before it makes or changes anything.",
-        "zh-CN": "什么时候用：你有 Magnific 或 Freepik 的会员，想用它的素材和模型做片子。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这张老照片放大到 4 倍，要清晰，做片头用」。生成会用你的 Magnific 积分，智能体能先算出要多少；生成或改动东西前会先问你。",
-        "ja": "使うとき：Magnific か Freepik のプランがあり、その素材とモデルを作品に使いたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この古い写真を 4 倍に、くっきり拡大して冒頭に使って」。生成にはあなたの Magnific のクレジットを使い、必要な数を先に計算できます。生成や変更の前には確認されます。",
-        "ko": "언제: Magnific이나 Freepik 요금제가 있고 그 자료와 모델을 영상에 쓰고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 옛날 사진을 4배로 선명하게 키워 인트로에 써 줘\". 생성에는 내 Magnific 크레딧이 쓰이며, 얼마나 드는지 먼저 계산할 수 있습니다. 만들거나 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tienes un plan de Magnific o Freepik y quieres usar su banco y sus modelos en tu vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Amplía esta foto antigua cuatro veces, nítida, para la apertura». Generar gasta tus créditos de Magnific, y el agente puede calcular antes cuántos; te pregunta antes de crear o cambiar algo."
+        "en": "When to use it: you have a Magnific or Freepik plan and want its stock and its models for your film.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Upscale this old photo four times for the opening, and keep it sharp\". Generating uses your Magnific credits, and the agent can work out how many first. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你有 Magnific 或 Freepik 的会员，想用它的素材和模型做片子。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这张老照片放大到 4 倍，要清晰，做片头用」。生成会用你的 Magnific 积分，智能体能先算出要多少。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Magnific か Freepik のプランがあり、その素材とモデルを作品に使いたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この古い写真を 4 倍に、くっきり拡大して冒頭に使って」。生成にはあなたの Magnific のクレジットを使い、必要な数を先に計算できます。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Magnific이나 Freepik 요금제가 있고 그 자료와 모델을 영상에 쓰고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 옛날 사진을 4배로 선명하게 키워 인트로에 써 줘\". 생성에는 내 Magnific 크레딧이 쓰이며, 얼마나 드는지 먼저 계산할 수 있습니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tienes un plan de Magnific o Freepik y quieres usar su banco y sus modelos en tu vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Amplía esta foto antigua cuatro veces, nítida, para la apertura». Generar gasta tus créditos de Magnific, y el agente puede calcular antes cuántos. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [
           {
             "say": "把这张老照片放大到 4 倍，要清晰，做片头用",
-            "does": "先算出要花多少积分，你同意后再放大，放进片子。"
+            "does": "估算积分，放大照片后放进片子。"
           },
           {
             "say": "在 Magnific 里找一组扁平风的职场插画",
@@ -48,7 +48,7 @@
         "en": [
           {
             "say": "Upscale this old photo four times for the opening, and keep it sharp",
-            "does": "Works out the credits first, upscales once you agree, and puts it in the film."
+            "does": "Estimates the credits, upscales the photo and adds it to the film."
           },
           {
             "say": "Find a set of flat office illustrations in Magnific",
@@ -58,7 +58,7 @@
         "ja": [
           {
             "say": "この古い写真を 4 倍に、くっきり拡大して冒頭に使って",
-            "does": "必要なクレジットを先に計算し、了承後に拡大して作品に入れます。"
+            "does": "クレジット数を見積もり、写真を拡大して映像に入れます。"
           },
           {
             "say": "Magnific でフラットなオフィスのイラストを一式探して",
@@ -68,7 +68,7 @@
         "ko": [
           {
             "say": "이 옛날 사진을 4배로 선명하게 키워 인트로에 써 줘",
-            "does": "드는 크레딧을 먼저 계산하고, 동의하면 키워서 영상에 넣습니다."
+            "does": "크레딧을 계산하고 사진을 확대해 영상에 넣습니다."
           },
           {
             "say": "Magnific에서 플랫 스타일 사무실 일러스트를 한 세트 찾아 줘",
@@ -78,7 +78,7 @@
         "es": [
           {
             "say": "Amplía esta foto antigua cuatro veces, nítida, para la apertura",
-            "does": "Calcula antes los créditos, la amplía cuando aceptas y la pone en el vídeo."
+            "does": "Calcula los créditos, amplía la foto y la añade al vídeo."
           },
           {
             "say": "Busca en Magnific un conjunto de ilustraciones planas de oficina",

@@ -28,11 +28,11 @@
         "es": "Diseños de Canva: el agente busca o crea una miniatura, una portada o un post para la película."
       },
       "details": {
-        "en": "When to use it: your brand kit or templates are in Canva, or the film needs a thumbnail.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a cover for this video in Canva\". The agent asks you before it changes anything in Canva.",
-        "zh-CN": "什么时候用：品牌素材和模板在 Canva 里，或片子需要一张封面。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Canva 里给这条视频做一张封面」。智能体改动 Canva 里的东西前会先问你。",
-        "ja": "使うとき：ブランドキットやテンプレートが Canva にある、または映像にサムネイルが必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Canva でこの動画のカバーを作って」。Canva の中を変える前には確認されます。",
-        "ko": "언제: 브랜드 키트나 템플릿이 Canva에 있거나 영상에 썸네일이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Canva에서 이 영상의 커버를 만들어 줘\". Canva의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu kit de marca o tus plantillas están en Canva, o la película necesita una miniatura.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una portada para este vídeo en Canva». El agente te pregunta antes de cambiar algo en Canva."
+        "en": "When to use it: your brand kit or templates are in Canva, or the film needs a thumbnail.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a cover for this video in Canva\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：品牌素材和模板在 Canva 里，或片子需要一张封面。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Canva 里给这条视频做一张封面」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：ブランドキットやテンプレートが Canva にある、または映像にサムネイルが必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Canva でこの動画のカバーを作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 브랜드 키트나 템플릿이 Canva에 있거나 영상에 썸네일이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Canva에서 이 영상의 커버를 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu kit de marca o tus plantillas están en Canva, o la película necesita una miniatura.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una portada para este vídeo en Canva». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

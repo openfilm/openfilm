@@ -52,5 +52,9 @@ export function useComposerDrafts(projectId: string, book: DraftBook, sessionId:
     rows.delete(id);
     save(id, null, false);
   };
-  return { rows, remove, failed, dismiss: () => setFailed(false) };
+  const restore = (id: string, value: ComposerDraft, files: DesktopAttachment[]) => {
+    rows.set(id, value);
+    save(id, storeDraft(value, files), false);
+  };
+  return { rows, remove, restore, failed, dismiss: () => setFailed(false) };
 }

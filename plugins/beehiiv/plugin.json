@@ -28,11 +28,11 @@
         "es": "Boletines en beehiiv: el agente lee tus envíos y cómo funcionaron, para planear vídeos que funcionen."
       },
       "details": {
-        "en": "When to use it: you send a newsletter with beehiiv.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Which of my newsletter posts got the most clicks this month?\". The agent asks you before it changes anything in beehiiv.",
-        "zh-CN": "什么时候用：你用 beehiiv 发邮件通讯。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「这个月我哪几期通讯点击最多？」。智能体改动 beehiiv 里的东西前会先问你。",
-        "ja": "使うとき：beehiiv でニュースレターを配信しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今月いちばんクリックされたニュースレターはどれ？」。beehiiv の中を変える前には確認されます。",
-        "ko": "언제: beehiiv로 뉴스레터를 보낼 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 달 클릭이 가장 많은 뉴스레터는 뭐야?\". beehiiv의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: envías un boletín con beehiiv.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué envíos de mi boletín tuvieron más clics este mes?». El agente te pregunta antes de cambiar algo en beehiiv."
+        "en": "When to use it: you send a newsletter with beehiiv.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Which of my newsletter posts got the most clicks this month?\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 beehiiv 发邮件通讯。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「这个月我哪几期通讯点击最多？」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：beehiiv でニュースレターを配信しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今月いちばんクリックされたニュースレターはどれ？」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: beehiiv로 뉴스레터를 보낼 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 달 클릭이 가장 많은 뉴스레터는 뭐야?\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: envías un boletín con beehiiv.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué envíos de mi boletín tuvieron más clics este mes?». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -28,11 +28,11 @@
         "es": "Transcripciones de llamadas en Fireflies: el agente encuentra frases y comentarios en tus reuniones para guiones y montajes."
       },
       "details": {
-        "en": "When to use it: your interviews, podcasts or review calls are recorded by Fireflies.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find the three best quotes about pricing in this week's customer calls\". The agent asks you before it changes anything in Fireflies.",
-        "zh-CN": "什么时候用：采访、播客或审片会是用 Fireflies 录的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在这周的客户通话里找三句讲价格最好的话」。智能体改动 Fireflies 里的东西前会先问你。",
-        "ja": "使うとき：インタビューやポッドキャスト、レビュー会議を Fireflies で記録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今週の顧客との通話から、価格についての良い発言を 3 つ探して」。Fireflies の中を変える前には確認されます。",
-        "ko": "언제: 인터뷰, 팟캐스트, 검토 회의를 Fireflies로 녹음할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 주 고객 통화에서 가격에 관한 좋은 말 세 개를 찾아 줘\". Fireflies의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tus entrevistas, pódcasts o revisiones los graba Fireflies.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca las tres mejores frases sobre precios en las llamadas con clientes de esta semana». El agente te pregunta antes de cambiar algo en Fireflies."
+        "en": "When to use it: your interviews, podcasts or review calls are recorded by Fireflies.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find the three best quotes about pricing in this week's customer calls\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：采访、播客或审片会是用 Fireflies 录的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在这周的客户通话里找三句讲价格最好的话」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：インタビューやポッドキャスト、レビュー会議を Fireflies で記録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今週の顧客との通話から、価格についての良い発言を 3 つ探して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 인터뷰, 팟캐스트, 검토 회의를 Fireflies로 녹음할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 주 고객 통화에서 가격에 관한 좋은 말 세 개를 찾아 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tus entrevistas, pódcasts o revisiones los graba Fireflies.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca las tres mejores frases sobre precios en las llamadas con clientes de esta semana». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

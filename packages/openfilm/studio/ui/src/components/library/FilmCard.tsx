@@ -3,13 +3,12 @@
  * finds): its picture 16:9 with its length in the corner, playing its preview without sound while pointed at (one that
  * has none grows a little), then its name in at most two lines, whose it is (not on its maker's own page), its sort,
  * its likes (how often it was played is counted and never shown). River twice chose this card over another layout
- * (2026-12-05 and 2026-12-06: the new card was worse than the old; bring the old one back). Also its row in the column beside a
- * film (`FilmRow`): its name, whose and when.
+ * (2026-12-05 and 2026-12-06: the new card was worse than the old; bring the old one back). Also its cover alone, for
+ * the rows under a film's page (`FilmTile`).
  */
 import * as React from 'react';
 import { Clapperboard, CopyPlus, Heart, VolumeX } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { publicationDay } from '@/lib/community-date';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { commentsApi, useSocial } from '@/lib/community-social';
 import { usePublicMaker } from '@/lib/community-profiles';
@@ -55,13 +54,6 @@ function FilmCounts({ film }: { film: FilmExample }) {
 /** Its maker's name, as Community pages name them. */
 export function makerShown(owner: string, displayName: string | undefined): string {
   return displayName || (byOpenFilm(owner) ? 'OpenFilm' : makerName(owner));
-}
-
-/** The publication date in the narrow sidebar. Fall back to the film's category. */
-function useSeen(film: FilmExample): string | null {
-  const language = useLanguage();
-  const kind = useFilmKind()(film.category);
-  return publicationDay(film.at, language) || kind || null;
 }
 
 /**
@@ -131,7 +123,7 @@ const passedBy = () => window.clearTimeout(resting);
 export function FilmCard({ film, own = false, onRemix }: { film: FilmExample; own?: boolean; onRemix?: (film: FilmExample) => void }) {
   const t = useT();
   const language = useLanguage();
-  const kind = useFilmKind()(film.category);
+  const kind = useFilmKind()(film);
   const [pointed, setPointed] = React.useState(false);
   const owner = own ? '' : film.owner ?? '';
   const title = wordIn(film.words, 'title', language, film.title);
@@ -159,21 +151,19 @@ export function FilmCard({ film, own = false, onRemix }: { film: FilmExample; ow
   );
 }
 
-/** A film in the column beside another's page: its small picture at the left, its name, whose and when. */
-export function FilmRow({ film, onOpen }: { film: FilmExample; onOpen?: () => void }) {
+/**
+ * A film in a row under another's page (library/FilmStrip): its cover alone, its name said by the pointer; `current`, the
+ * one that page is of, ringed.
+ */
+export function FilmTile({ film, current = false, onOpen }: { film: FilmExample; current?: boolean; onOpen?: () => void }) {
   const language = useLanguage();
   const [pointed, setPointed] = React.useState(false);
-  const owner = film.owner ?? '';
-  const profile = usePublicMaker(owner);
-  const seen = useSeen(film);
+  const title = wordIn(film.words, 'title', language, film.title);
   return (
-    <button type="button" className={styles.row} onClick={() => { passedBy(); (onOpen ?? (() => openExample(film.id)))(); }} onPointerEnter={() => { setPointed(true); readAhead(film, language); }} onPointerLeave={() => { setPointed(false); passedBy(); }} data-film-row={film.id}>
-      <Cover film={film} pointed={pointed} radius={8} />
-      <span className={styles.rowWords}>
-        <span className={styles.rowTitle}>{wordIn(film.words, 'title', language, film.title)}</span>
-        {owner ? <span className={styles.rowBy}>{makerShown(owner, profile?.displayName)}</span> : null}
-        {seen ? <span className={styles.rowMeta}>{seen}</span> : null}
-      </span>
+    <button type="button" className={styles.tile} title={title} aria-label={title} aria-current={current || undefined} data-film-tile={film.id}
+      onClick={() => { if (current) return; passedBy(); (onOpen ?? (() => openExample(film.id)))(); }}
+      onPointerEnter={() => { if (current) return; setPointed(true); readAhead(film, language); }} onPointerLeave={() => { setPointed(false); passedBy(); }}>
+      <Cover film={film} pointed={pointed} />
     </button>
   );
 }

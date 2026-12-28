@@ -1,8 +1,8 @@
 /**
  * Settings, opened from the app menu at the top left: on the left a search, the person's account by its picture and
  * name, and the other sections; on the right the section, titled groups of rows on cards. Account (including usage and billing), General (the theme and the language), Agents (in an app with a chat: the agents
- * it can use), Services (which model makes each kind of media, and the services connected for it), the keyboard
- * shortcuts, Advanced and Developer; the search finds a section by any phrase on it. At the
+ * it can use), Services (which model makes each kind of media, and the services connected for it), MCP (how an agent outside OpenFilm works
+ * in it) and Developer; the search finds a section by any phrase on it. At the
  * foot of the nav, links to OpenFilm's code and website.
  */
 import React from 'react';
@@ -17,6 +17,9 @@ import { api, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { ModelsSection } from './ModelsSection';
+import { McpMark } from '../McpMark';
+import { OutsideSection } from './OutsideSection';
+import type { StorePage } from './LocalModels';
 import { SettingsSelect } from './SettingsSelect';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSwitch } from './ui';
 import { useThemeMode } from './theme';
@@ -30,19 +33,13 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, Large
  * A page of Settings: OpenFilm's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
  * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
  */
-export type SettingsSection = 'account' | 'general' | 'agents' | 'models' | 'developer';
-/** Where Settings opens: a section, or General's Storage page (the desktop sidebar's storage card). */
-export type SettingsPlace = SettingsSection | 'storage';
+export type SettingsSection = 'account' | 'general' | 'agents' | 'models' | 'outside' | 'developer';
+/** A section, General's Storage page, or the local model store under Services. */
+export type SettingsPlace = SettingsSection | 'storage' | 'local';
 type OwnSection = SettingsSection;
 
-/* the nav, in groups: OpenFilm's own (the account first), then help (Agents only inside an app with a chat: lib/host.ts `agents`;
-   Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
-   has run (a build split into several files) */
-const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
-  { group: 'settings', sections: ['account', 'general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
-  { group: 'help', sections: ['developer'] },
-];
-
+/* The host can give Studio its agents after this module loads. */
+const ownNav = (): OwnSection[] => ['account', 'general', ...(studioHost?.agents ? ['agents' as const] : []), 'models', 'outside', 'developer'];
 
 /** where OpenFilm lives, linked at the foot of the nav */
 const LINKS = [
@@ -51,11 +48,12 @@ const LINKS = [
 ];
 
 const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
-  account: <CircleUserRound size={16} strokeWidth={1.6} />,
-  general: <Settings2 size={16} strokeWidth={1.6} />,
-  agents: <Bot size={16} strokeWidth={1.6} />,
-  models: <Boxes size={16} strokeWidth={1.6} />,
-  developer: <SquareTerminal size={16} strokeWidth={1.6} />,
+  account: <CircleUserRound size={18} strokeWidth={1.65} />,
+  general: <Settings2 size={18} strokeWidth={1.65} />,
+  agents: <Bot size={18} strokeWidth={1.65} />,
+  models: <Boxes size={18} strokeWidth={1.65} />,
+  outside: <McpMark size={18} strokeWidth={1.65} />,
+  developer: <SquareTerminal size={18} strokeWidth={1.65} />,
 };
 
 /** Search only the groups offered by this host, which can be installed after this module loads. */
@@ -66,14 +64,15 @@ const SECTION_WORDS: Record<OwnSection, string | string[]> = {
       ...(studioHost?.notifications ? ['settings.notifications'] : [])];
   },
   agents: 'settings.agents',
-  models: ['settings.models', 'settings.providers'],
+  models: ['settings.models', 'settings.providers', 'settings.local'],
+  outside: 'settings.outside',
   developer: ['settings.developer', 'settings.report'],
 };
 
 export interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
-  /** Where it opens (Account when not given; `storage`: General's Storage page). */
+  /** Where it opens (Account when not given). */
   section?: SettingsPlace;
 }
 
@@ -85,7 +84,9 @@ export function SettingsModal({ open, onClose, section = 'account' }: SettingsMo
 function OpenSettings({ onClose, section: opening }: { onClose: () => void; section: SettingsPlace }) {
   const t = useT();
   const language = useLanguage();
-  const [section, setSectionNow] = React.useState<SettingsSection>(opening === 'storage' ? 'general' : opening);
+  const [section, setSectionNow] = React.useState<SettingsSection>(
+    opening === 'storage' ? 'general' : opening === 'local' ? 'models' : opening,
+  );
   /* a page under General (Storage), opened from its row; any other section shown leaves it */
   const [sub, setSubNow] = React.useState<'storage' | null>(opening === 'storage' ? 'storage' : null);
   /* under Storage, one of its areas' pages (its projects, the cache…) */
@@ -103,25 +104,27 @@ function OpenSettings({ onClose, section: opening }: { onClose: () => void; sect
     id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
   ])) as Record<SettingsSection, string>, [t, language, studioHost?.notifications]);
   const needle = query.trim().toLowerCase();
-  const nav = ownNav().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
-    .filter((group) => group.sections.length > 0);
-  const found = nav.flatMap((group) => group.sections);
+  const found = ownNav().filter((id) => !needle || words[id].includes(needle));
   const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
+  const [store, setStore] = React.useState<StorePage | null>(opening === 'local' ? { model: null } : null);
+  const back = () => {
+    if (!store) return false;
+    setStore(store.model ? { model: null } : null);
+    return true;
+  };
 
   return (
-    <LargeDialog labelledBy="settings-title" label={t('settings.title')} closeLabel={t('settings.done')} onClose={onClose} focusFirst={search} compact
-      side={(
+    <LargeDialog labelledBy="settings-title" label={t('settings.title')} closeLabel={t('settings.done')} onClose={onClose} onEscape={back} focusFirst={search} compact
+      side={store ? null : (
         <>
           <LargeDialogSearch ref={search} value={query} onChange={setQuery} placeholder={t('settings.search')} />
-          {nav.map((group) => (
-            <LargeDialogGroup key={group.group}>
-              {group.sections.map((id) => (
-                <LargeDialogPlace key={id} active={showing === id} onClick={() => setSection(id)} icon={SECTION_ICON[id]}>
-                  {nameOf(id)}
-                </LargeDialogPlace>
-              ))}
-            </LargeDialogGroup>
-          ))}
+          <LargeDialogGroup>
+            {found.map((id) => (
+              <LargeDialogPlace key={id} active={showing === id} onClick={() => setSection(id)} icon={SECTION_ICON[id]}>
+                {nameOf(id)}
+              </LargeDialogPlace>
+            ))}
+          </LargeDialogGroup>
           {found.length === 0 ? <p className="px-2.5 pt-4 text-[13px] text-[var(--text-faint)]">{t('settings.noResults')}</p> : null}
           <div className="mt-auto flex flex-wrap gap-x-4 gap-y-1 px-2.5 pt-6 text-[12px] text-[var(--text-faint)]">
             {LINKS.map((link) => (
@@ -130,27 +133,29 @@ function OpenSettings({ onClose, section: opening }: { onClose: () => void; sect
           </div>
         </>
       )}>
-      <LargeDialogPage pageKey={`${showing ?? 'none'}${showing === 'general' && sub ? `/${sub}${area ? `/${area}` : ''}` : ''}`} titleId="settings-title"
-        title={showing === 'general' && sub ? (
-          /* a page under General: the way back (to Storage from one of its areas, else to General), then the pages above it, then its own name */
-          <span className="flex min-w-0 items-center">
-            <button type="button" onClick={() => (area ? setArea(null) : setSub(null))} data-settings-back=""
-              className="-ml-2 flex items-center gap-0.5 rounded-[8px] py-1 pl-1 pr-1.5 font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-              <ChevronLeft size={18} aria-hidden />{t(area ? 'settings.storage.group' : 'settings.sections.general')}
-            </button>
-            <span className="mr-1.5 font-normal text-[var(--text-faint)]">/</span>
-            {area ? t(`settings.storage.area.${area}`) : t('settings.storage.group')}
-          </span>
-        ) : showing ? nameOf(showing) : undefined}
-        untitled={showing === 'account' && signedIn}>
-        {showing === 'account' && <AccountGroup onClose={onClose} />}
-        {showing === 'general' && (sub === 'storage'
-          ? (area ? <StorageAreaPage area={area} /> : <StorageGroup titled={false} onArea={setArea} />)
-          : <GeneralSection onStorage={() => setSub('storage')} />)}
-        {showing === 'agents' && <AgentsSection />}
-        {showing === 'models' && <ModelsSection />}
-        {showing === 'developer' && <DeveloperSection />}
-      </LargeDialogPage>
+      {showing === 'models' ? <ModelsSection store={store} onStore={setStore} onBack={back} /> : (
+        <LargeDialogPage pageKey={`${showing ?? 'none'}${showing === 'general' && sub ? `/${sub}${area ? `/${area}` : ''}` : ''}`} titleId="settings-title"
+          title={showing === 'general' && sub ? (
+            /* a page under General: the way back (to Storage from one of its areas, else to General), then the pages above it, then its own name */
+            <span className="flex min-w-0 items-center">
+              <button type="button" onClick={() => (area ? setArea(null) : setSub(null))} data-settings-back=""
+                className="-ml-2 flex items-center gap-0.5 rounded-[8px] py-1 pl-1 pr-1.5 font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+                <ChevronLeft size={18} aria-hidden />{t(area ? 'settings.storage.group' : 'settings.sections.general')}
+              </button>
+              <span className="mr-1.5 font-normal text-[var(--text-faint)]">/</span>
+              {area ? t(`settings.storage.area.${area}`) : t('settings.storage.group')}
+            </span>
+          ) : showing ? nameOf(showing) : undefined}
+          untitled={showing === 'account' && signedIn}>
+          {showing === 'account' && <AccountGroup onClose={onClose} />}
+          {showing === 'general' && (sub === 'storage'
+            ? (area ? <StorageAreaPage area={area} /> : <StorageGroup titled={false} onArea={setArea} />)
+            : <GeneralSection onStorage={() => setSub('storage')} />)}
+          {showing === 'agents' && <AgentsSection />}
+          {showing === 'outside' && <OutsideSection />}
+          {showing === 'developer' && <DeveloperSection />}
+        </LargeDialogPage>
+      )}
     </LargeDialog>
   );
 }

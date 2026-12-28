@@ -670,12 +670,14 @@ async function captionFileCues(root, src, track) {
     for (const [key, value] of declarations(block)) rule.set(key, value);
     if (id) overrides.set(id, rule);
   }
+  /* a cue's place among those with words, as the page that draws them counts them (timeline.mjs captionLayouts) */
+  let nth = 0;
   return vtt.cues.map((c) => {
     const own = overrides.get(c.id);
     const settings = cueSettings(c.settings);
     const region = regions.get(settings.region);
     return { startMs: Math.round(c.start * 1000), durMs: Math.round((c.end - c.start) * 1000), text: cuePlain(c.text).trim(),
       ...(withLook ? { draftLook: { css: Object.fromEntries([...base, ...(own ?? [])]), align: settings.align,
-        settings: c.settings, ...(region ? { region } : {}) } } : {}) };
+        settings: c.settings, ...(region ? { region } : {}), ...(cuePlain(c.text).trim() ? { nth: nth++ } : {}) } } : {}) };
   });
 }

@@ -28,11 +28,11 @@
         "es": "Vectores, fotos y vídeos de Vecteezy: el agente encuentra lo que encaja, descarga lo que elijas y lo guarda en tus colecciones."
       },
       "details": {
-        "en": "When to use it: your film needs vector drawings, photos or stock footage.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a flat city vector set on Vecteezy for the opening animation\". What you can download, and whether to credit the maker, depends on your Vecteezy plan. The agent asks you before it changes anything in Vecteezy.",
-        "zh-CN": "什么时候用：片子要用矢量插画、照片或视频素材。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Vecteezy 找一套扁平风的城市矢量图，做开场动画」。能下载什么、要不要注明作者，看你的 Vecteezy 套餐。智能体改动里面的东西前会先问你。",
-        "ja": "使うとき：作品にベクターイラストや写真、映像素材が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Vecteezy でフラットな街並みのベクターを探して、オープニングのアニメーションに」。ダウンロードできるものや作者のクレジットが要るかは、あなたの Vecteezy のプランによります。何かを変える前には確認されます。",
-        "ko": "언제: 영상에 벡터 그림, 사진, 스톡 영상이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Vecteezy에서 오프닝 애니메이션에 쓸 플랫 스타일 도시 벡터를 찾아 줘\". 내려받을 수 있는 것과 제작자 표기 여부는 내 Vecteezy 요금제에 따릅니다. 무언가를 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu vídeo necesita dibujos vectoriales, fotos o vídeos de stock.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Vecteezy vectores planos de una ciudad para la animación de apertura». Qué puedes descargar y si hay que citar al autor depende de tu plan de Vecteezy. El agente te pregunta antes de cambiar algo en Vecteezy."
+        "en": "When to use it: your film needs vector drawings, photos or stock footage.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a flat city vector set on Vecteezy for the opening animation\". What you can download, and whether to credit the maker, depends on your Vecteezy plan. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：片子要用矢量插画、照片或视频素材。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Vecteezy 找一套扁平风的城市矢量图，做开场动画」。能下载什么、要不要注明作者，看你的 Vecteezy 套餐。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：作品にベクターイラストや写真、映像素材が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Vecteezy でフラットな街並みのベクターを探して、オープニングのアニメーションに」。ダウンロードできるものや作者のクレジットが要るかは、あなたの Vecteezy のプランによります。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 영상에 벡터 그림, 사진, 스톡 영상이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Vecteezy에서 오프닝 애니메이션에 쓸 플랫 스타일 도시 벡터를 찾아 줘\". 내려받을 수 있는 것과 제작자 표기 여부는 내 Vecteezy 요금제에 따릅니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu vídeo necesita dibujos vectoriales, fotos o vídeos de stock.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Vecteezy vectores planos de una ciudad para la animación de apertura». Qué puedes descargar y si hay que citar al autor depende de tu plan de Vecteezy. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

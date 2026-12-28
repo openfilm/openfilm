@@ -232,7 +232,7 @@ const num = (n) => String(Number(n.toFixed(6)));
  * @type {Parameters<typeof ensurePreviews>[4] & {}}
  */
 function renderApart(root, a, b, fps, height, out, signal, progress) {
-  return keepRendering((start) => new Promise((done, fail) => {
+  return keepRendering((start, onKept) => new Promise((done, fail) => {
     if (signal.aborted) { fail(new Error('cancelled')); return; }
     const child = startRenderWorker([], ['ignore', 'ignore', 'ignore', 'ipc']);
     try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
@@ -246,6 +246,7 @@ function renderApart(root, a, b, fps, height, out, signal, progress) {
     const settle = (end) => { if (settled) return; settled = true; signal.removeEventListener('abort', cancel); end(); };
     child.on('message', (/** @type {any} */ m) => {
       if (m?.type === 'progress') progress(m.total > 0 ? Math.min(0.99, m.done / m.total) : 0);
+      else if (m?.type === 'kept') onKept(m.frames, m.folder);
       else if (m?.type === 'done') settle(() => done(undefined));
       else if (m?.type === 'failed') settle(() => fail(Object.assign(new Error(m.error), { failure: m.failure })));
     });

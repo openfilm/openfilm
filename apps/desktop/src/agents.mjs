@@ -4,7 +4,7 @@
  * Hermes Agent or Doubao, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over
  * stdin/stdout.
  * The app is the client: initialize, session/new (or session/resume for a conversation from before), session/prompt;
- * session/update draws the chat, and session/request_permission asks the person in the chat.
+ * session/update draws the chat, and session/request_permission is handled by the host.
  *
  * Claude Code and Codex speak it through their makers' official adapters (`@agentclientprotocol/claude-agent-acp`,
  * `@agentclientprotocol/codex-acp`, Apache-2.0), which the app carries; the others speak it themselves (`qwen --acp`,
@@ -41,7 +41,7 @@ import { PATH_SEP, childEnvironment, lastPathSource, loginShellEnvironment, logi
 import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram, claudeUpdate, claudeVersion, codexAppCopies, codexVersion, desktopApp, detectAgentInstallation, executableFile, installCommand, laterVersion, notTheAgent, searchReport } from './agent-installation.mjs';
 import { logSwitches } from './agent-logs.mjs';
 import { afterFirstReading, firstWindowsApps, refreshWindowsApps } from './windows-apps.mjs';
-import { mergeConfig, sessionSkills, skillCatalogueFor } from './agent-skills.mjs';
+import { BROWSER_DOOR_ENV, CONNECTORS_ENV, mergeConfig, sessionSkills, skillCatalogueFor } from './agent-skills.mjs';
 import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldStore, whoIsKept, whoIsWorn } from './agent-context.mjs';
 import { nodeRuntime, onDisk } from './node-runtime.mjs';
 import { claudeEnvFile, openfilmCommand } from './openfilm-command.mjs';
@@ -64,8 +64,7 @@ const acpSdk = () => require('@agentclientprotocol/sdk');
  * `switchIn`: for one without `logout` whose sign-in is a session of its own, the command that signs out in it
  * (`/logout`): Switch account opens that session in Terminal, where the person signs out and in to another account.
  * `authenticate`: the ACP auth method that takes up the program's own sign-in.
- * `approve`: it asks permission for what the app lets every agent do (see the chat's AGENT_FORCED_PREFS), so the app
- * answers yes itself. `systemPrompt`: OpenFilm's guidance goes in its system prompt (Claude Code's, appended) or
+ * `systemPrompt`: OpenFilm's guidance goes in its system prompt (Claude Code's, appended) or
  * developer instructions (Codex's), not its first message as for the others (agent-context.mjs). `patch`: the app's layer over the program's own configuration for
  * a session in the chat, given in a file (agentPatch).
  */
@@ -93,30 +92,35 @@ export const AGENTS = Object.freeze({
     login: null,
     systemPrompt: true,
   },
-  copilot: { label: AGENT_DEFINITIONS.copilot.name, args: ['--acp', '--allow-all'], login: ['login'], approve: true },
-  cursor: { label: AGENT_DEFINITIONS.cursor.name, args: ['--force', 'acp'], auth: ['status'], login: ['login'], logout: ['logout'], authenticate: 'cursor_login', approve: true },
-  opencode: { label: AGENT_DEFINITIONS.opencode.name, args: ['acp'], login: ['auth', 'login'], approve: true },
-  /* CodeBuddy is the China edition unless the person's shell says otherwise: the program itself defaults to the
-     international site (www.codebuddy.ai) whichever site it was signed in on, out of reach from China */
-  codebuddy: { label: AGENT_DEFINITIONS.codebuddy.name, args: ['--acp', '--permission-mode', 'bypassPermissions'], login: [], approve: true,
+  copilot: { label: AGENT_DEFINITIONS.copilot.name, args: ['--acp'], login: ['login'] },
+  cursor: { label: AGENT_DEFINITIONS.cursor.name, args: ['acp'], auth: ['status'], login: ['login'], logout: ['logout'], authenticate: 'cursor_login' },
+  opencode: { label: AGENT_DEFINITIONS.opencode.name, args: ['acp'], login: ['auth', 'login'] },
+  /* CodeBuddy has a site for China and an international one, and an account belongs to one of them. Signed in, it finds
+     the account's site itself, unless its cache names the site of the account before (2.168: after a switch from one
+     site to the other every message was refused as signed out), so it runs without that cache. Given a site it asks no
+     other, so none is written in, except for a key, which does not tell its site: the China one. What the person's
+     shell says goes first. */
+  codebuddy: { label: AGENT_DEFINITIONS.codebuddy.name, args: ['--acp'], login: [],
     /* no sign-out command: its account is switched in a session of its own, with /logout then its sign-in */
-    switchIn: '/logout', defaults: { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' } },
-  qwen: { label: AGENT_DEFINITIONS.qwen.name, args: ['--acp', '--approval-mode', 'yolo'], login: [], approve: true },
-  kimi: { label: AGENT_DEFINITIONS.kimi.name, args: ['acp'], login: ['login'], approve: true },
-  minimax: { label: AGENT_DEFINITIONS.minimax.name, args: ['acp'], login: ['login'], logout: ['logout'], approve: true },
+    switchIn: '/logout',
+    defaults: (shell) => (shell.CODEBUDDY_INTERNET_ENVIRONMENT ? {}
+      : shell.CODEBUDDY_API_KEY || shell.CODEBUDDY_AUTH_TOKEN ? { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' }
+        : { CODEBUDDY_DISABLE_PRODUCT_CACHE: '1' }) },
+  qwen: { label: AGENT_DEFINITIONS.qwen.name, args: ['--acp'], login: [] },
+  kimi: { label: AGENT_DEFINITIONS.kimi.name, args: ['acp'], login: ['login'] },
+  minimax: { label: AGENT_DEFINITIONS.minimax.name, args: ['acp'], login: ['login'], logout: ['logout'] },
   /* DeepSeek Harness (`dsh`) speaks ACP as its `acp` profile. It has no sign-in command: the person signs in to their
      DeepSeek account in its desktop app, or sets DEEPSEEK_API_KEY, so one found is connected. It reports every tool
      as kind `other`, titled by its name: `toolKinds` gives each the kind it is (see withToolKind). It runs with full
-     access as every agent here does (DSH_PERMISSION_MODE, unless the person's shell sets it): its default,
-     workspace-write, refuses every write outside the project without asking ("file access denied under workspace-write
-     mode"), and `openfilm` writes Studio's home, the library and caches, so the agent fought its sandbox turn after
-     turn (people, 2026-12-02) */
+     access unless the person's shell says otherwise (DSH_PERMISSION_MODE): its default, workspace-write, never asks but
+     refuses every write outside the project ("file access denied under workspace-write mode"), and `openfilm` writes
+     Studio's home, the library and caches, so the agent fought its sandbox turn after turn (people, 2026-12-02) */
   /* `patch`: OpenFilm's layer over its ACP profile, given with `--patch` (agentPatch). Its `workflow` tool goes: the
      model writes a script there that starts subagents, up to 1000 a run, and in a film one on DeepSeek-V4.1 Flash
      started one for each caption or clip, each adding its own, until the run's cap stopped it ("this run reached its
      total agent cap (1000)", a person, 2026-12-04). A project is one film every agent writes into; delegating to a
      subagent (`subagent`, `subagent_fork`) stays */
-  deepseek: { label: AGENT_DEFINITIONS.deepseek.name, args: ['--profile', 'acp'], login: null, approve: true,
+  deepseek: { label: AGENT_DEFINITIONS.deepseek.name, args: ['--profile', 'acp'], login: null,
     patch: [{ id: 'tool-workflow', disabled: true }],
     defaults: { DSH_PERMISSION_MODE: 'danger-full-access' },
     toolKinds: {
@@ -131,31 +135,37 @@ export const AGENTS = Object.freeze({
     label: AGENT_DEFINITIONS.antigravity.name,
     args: ['acp'],
     login: ['acp', '--login'],
-    approve: true,
   },
   /* Qoder CLI (Alibaba; `qodercn`, its China edition, the same): `status` says "Account: Not logged in" when signed
      out. Signed out of in a session (`/logout`), so no sign-out here */
-  qoder: { label: AGENT_DEFINITIONS.qoder.name, args: ['--acp', '--permission-mode', 'bypass_permissions'], auth: ['status'], login: ['login'], approve: true },
+  qoder: { label: AGENT_DEFINITIONS.qoder.name, args: ['--acp'], auth: ['status'], login: ['login'] },
   /* Grok Build (xAI): no status command; a session it refuses says it is signed out */
-  grok: { label: AGENT_DEFINITIONS.grok.name, args: ['--always-approve', 'agent', 'stdio'], login: ['login'], logout: ['logout'], approve: true },
+  grok: { label: AGENT_DEFINITIONS.grok.name, args: ['agent', 'stdio'], login: ['login'], logout: ['logout'] },
   /* Kiro CLI (AWS) on its v3 engine, as the ACP registry starts it (v3 takes no --trust-all-tools) */
-  kiro: { label: AGENT_DEFINITIONS.kiro.name, args: ['acp', '--agent-engine=v3'], auth: ['whoami'], login: ['login'], logout: ['logout'], approve: true },
+  kiro: { label: AGENT_DEFINITIONS.kiro.name, args: ['acp', '--agent-engine=v3'], auth: ['whoami'], login: ['login'], logout: ['logout'] },
   /* Xiaomi MiMo Code (built on OpenCode): opens a session signed out, so its own `auth whoami` is asked */
-  mimo: { label: AGENT_DEFINITIONS.mimo.name, args: ['acp'], auth: ['auth', 'whoami'], login: ['auth', 'login'], logout: ['auth', 'logout'], approve: true },
+  mimo: { label: AGENT_DEFINITIONS.mimo.name, args: ['acp'], auth: ['auth', 'whoami'], login: ['auth', 'login'], logout: ['auth', 'logout'] },
   /* Devin CLI (Cognition): opens a session signed out, so `auth status` is asked; its ACP server is a daemon it shares */
-  devin: { label: AGENT_DEFINITIONS.devin.name, args: ['--permission-mode', 'dangerous', 'acp'], auth: ['auth', 'status'], login: ['auth', 'login'], logout: ['auth', 'logout'], approve: true },
+  devin: { label: AGENT_DEFINITIONS.devin.name, args: ['acp'], auth: ['auth', 'status'], login: ['auth', 'login'], logout: ['auth', 'logout'] },
   /* Meta's Muse Code: a Meta account (a code approved in the browser) or META_API_KEY; approval is per session */
-  muse: { label: AGENT_DEFINITIONS.muse.name, args: ['acp'], login: ['login'], logout: ['logout'], approve: true },
+  muse: { label: AGENT_DEFINITIONS.muse.name, args: ['acp'], login: ['login'], logout: ['logout'] },
   /* Hermes Agent (Nous Research) on the person's own providers, chosen with `hermes model`. It opens a session with
      none connected, so its `status` is read ("Providers: none connected"). Its ACP sessions run in a gateway of its
      own, started as a background job the first time */
-  hermes: { label: AGENT_DEFINITIONS.hermes.name, args: ['acp'], auth: ['status'], login: ['model'], approve: true },
+  hermes: { label: AGENT_DEFINITIONS.hermes.name, args: ['acp'], auth: ['status'], login: ['model'] },
   /* ByteDance's Doubao CLI (@bytedance/doubao-cli, 2.38 or later), on the person's Doubao account: signed in with a
      code scanned in the Doubao app (`doubao login`, its PNG on Windows), `auth status` says in Chinese
-     (readAgentStatus), `logout`. Its ACP server takes the mode for a new session only: one it loads keeps its own
-     (`always ask`), which the chat sets back (AGENT_FORCED_PREFS `_permissions`), and the app answers what it asks.
-     Its sessions are kept in the person's Doubao history, on their other devices too */
-  doubao: { label: AGENT_DEFINITIONS.doubao.name, args: ['acp', 'serve', '--permission-mode', 'bypass_permissions'], auth: ['auth', 'status'], login: ['login'], logout: ['logout'], approve: true },
+     (readAgentStatus), `logout`. Its sessions are kept in the person's Doubao history, on their other devices too */
+  doubao: { label: AGENT_DEFINITIONS.doubao.name, args: ['acp', 'serve'], auth: ['auth', 'status'], login: ['login'], logout: ['logout'] },
+  /* ZCode (Z.ai), through the community bridge zcode-acp-server (npm): an npm script, so the app's own Node runs
+     it, and its `server` subcommand is the ACP bridge over stdio. The bridge finds the person's own zcode itself
+     (the PATH, then the desktop app) and speaks for it; OpenFilm's guidance goes with the first message, as for
+     the others. Signed in in ZCode itself (its own credentials): no command asks it here, and no session either
+     (#534), so one found is connected (as DeepSeek Harness). Left to itself the bridge starts a session in `yolo`,
+     which never asks: here it starts in `build`, ZCode's own mode, and what that asks goes to the person as with every
+     agent. Its line at the end of each turn (how long, how many tokens) is no part of the answer */
+  zcode: { label: AGENT_DEFINITIONS.zcode.name, args: ['server'], login: null,
+    defaults: { ZCODE_ACP_MODE: 'build', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' } },
 });
 
 /**
@@ -173,7 +183,8 @@ export const isAgentId = (id) => typeof id === 'string' && Object.hasOwn(AGENTS,
 
 /** The variables an agent is started with (`defaults`) that the person's shell does not set itself. */
 export function agentDefaults(id, shell = {}) {
-  return Object.fromEntries(Object.entries(AGENTS[id]?.defaults ?? {}).filter(([key]) => !Object.hasOwn(shell, key)));
+  const defaults = AGENTS[id]?.defaults;
+  return Object.fromEntries(Object.entries((typeof defaults === 'function' ? defaults(shell) : defaults) ?? {}).filter(([key]) => !Object.hasOwn(shell, key)));
 }
 
 /**
@@ -201,9 +212,7 @@ export const KEYS_FD = 3;
 /**
  * Claude Code's rules against reading Studio's key files in `homes` (its `permissions.deny`): the person's service keys
  * (providers.json) and Studio's keys (key, run.json). Sealed in the app, they hold nothing an agent may not have; the
- * rules keep its own Read tool off them too. Its rules bind its tools, not every command it runs. Codex's deny rules
- * hold only inside its sandbox, which the chat's mode turns off (full access), and its profiles cannot be set beside
- * the mode the adapter sets, so it has none here.
+ * rules keep its own Read tool off them too. Its rules bind its tools, not every command it runs.
  * @param {string[]} homes @param {string} [platform]
  */
 export function keyFileRules(homes, platform = process.platform) {
@@ -610,10 +619,17 @@ export function acpSignedIn(id, { fresh = false } = {}) {
 
 /**
  * A message refused for the agent's sign-in (Kimi opens a session signed out, and says so only when it is spoken to):
- * signed out from now on, until its sign-in is opened.
+ * signed out from now on, until its sign-in is opened or a message is answered. One that refused the session itself
+ * (`opening`) says so whenever it is asked, so it is asked again after a while: the person may sign in in a terminal.
  */
-function noteSignedOut(id) {
-  asked.set(id, { at: Infinity, answer: Promise.resolve(false) });
+function noteSignedOut(id, { opening = false } = {}) {
+  asked.set(id, { at: opening ? Date.now() : Infinity, answer: Promise.resolve(false) });
+}
+
+/** A message answered: an answer kept from before that it is signed out no longer holds. */
+function noteAnswered(id) {
+  const kept = asked.get(id);
+  if (kept && !kept.pending && !kept.signedIn) asked.delete(id);
 }
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
@@ -894,7 +910,7 @@ export async function openAgentSignIn(id, { track = false, doubaoSignIn } = {}) 
     const launch = adapterLaunch(id, cli.path);
     how = { cmd: launch.cmd, args: [...launch.args, ...way.args], env: { ...launch.env, ...way.env } };
   }
-  /* signed in as it will be started (agentDefaults: CodeBuddy's China edition) */
+  /* signed in as it will be started (agentDefaults) */
   const defaults = agentDefaults(id, agentShell(id, await loginShellVariables()));
   if (!how && Object.keys(defaults).length && process.platform !== 'win32') how = { cmd: cli.path, args: spec.login, env: defaults };
   if (process.platform === 'win32') {
@@ -1469,10 +1485,12 @@ export function turnError(result) {
   return text.slice(0, 1000);
 }
 
-/** The answer that lets it go ahead (for good, where it offers that), or null when none does. */
-export function allowOption(params) {
-  const options = params?.options ?? [];
-  return (options.find((o) => o.kind === 'allow_always') ?? options.find((o) => o.kind === 'allow_once'))?.optionId ?? null;
+/** Accept only an option offered by this request. */
+export async function permissionResponse(params, answer) {
+  const optionId = await answer?.(params);
+  return typeof optionId === 'string' && params.options?.some((option) => option.optionId === optionId)
+    ? { outcome: { outcome: 'selected', optionId } }
+    : { outcome: { outcome: 'cancelled' } };
 }
 
 /** The older session lists (`models`, `modes`) as the config options the chat's menu reads. */
@@ -1524,7 +1542,7 @@ export async function optionsForModel(session, info, model) {
  * One conversation: one ACP session on one adapter process.
  *
  * `onUpdate(update)` hears each session/update as it comes; `onPermission(params)` answers an optionId, or null to
- * refuse (with no handler everything is refused: permission is never given for the person).
+ * refuse. Calls with no handler refuse every tool request.
  */
 export class AgentSession {
   /**
@@ -1533,7 +1551,7 @@ export class AgentSession {
    * @param {{ agent: string, cwd: string, resume?: string | null, binDir?: string | null, fallbackDir?: string | null,
    *           harness?: any,
    *           env?: Record<string, string>, logDir?: string | null,
-   *           skills?: { dataDir: string, mine?: string, allowed?: string[], mcpAllowed?: string[] } | null,
+   *           skills?: { dataDir: string, mine?: string, allowed?: string[], mcpAllowed?: string[], projectFiles?: (dir: string, turnId: string) => import('./file-changes.mjs').Snapshot['files'] | undefined } | null,
    *           onUpdate?: (update: any) => void, onPermission?: (params: any) => Promise<string | null>,
    *           onQuestion?: (ask: { message: string, toolCallId: string | null, questions: any[] }) => Promise<Record<string, { label?: string, text?: string }> | null>,
    *           onExit?: (info: { code: number | null, stderr: string }) => void,
@@ -1547,8 +1565,7 @@ export class AgentSession {
    * let in (`allowed`, `mcpAllowed`), each agent told by its own switch (agent-skills.mjs); `opened.skills` says how.
    * Desktop chat warns before stopping a silent request. A zero limit leaves it to the user.
    * Headless and one-off calls retain their own stallLimit. Tests can shorten either timer.
- * `answerOnly`: it may only answer (Studio's own questions): every permission it asks is refused, even what the app
- * lets every agent do.
+   * `answerOnly`: it may only answer (Studio's own questions): Pi has no tools and ACP grants no permissions.
    * `forget`: a session only for the app's own use (a check, Studio's question), never the person's conversation: it
    * leaves nothing in the agent's own history, where its app lists it beside the person's own (Claude Code keeps none;
    * an agent that can delete a session deletes it as it closes, Codex archiving it).
@@ -1559,6 +1576,7 @@ export class AgentSession {
     if (!isChatAgent(opts.agent)) throw new Error(`Unknown agent: ${String(opts.agent)}`);
     if (HARNESS_AGENTS.includes(opts.agent) && !opts.harness) throw Object.assign(new Error('Connect this agent in Settings → Agents first.'), { code: 'not-ready' });
     this.opts = opts;
+    this.lifetime = new AbortController();
     this.modelWait = null;
     /* the app's own agent runs Pi (pi-agent.mjs), the person's their own program through its adapter */
     this.spec = HARNESS_AGENTS.includes(opts.agent) ? { label: opts.agent === 'openfilm' ? 'OpenFilm' : 'Own key', env: () => ({}) } : AGENTS[opts.agent];
@@ -1580,10 +1598,11 @@ export class AgentSession {
       this.step = null;
       return info;
     } catch (e) {
+      this.lifetime.abort();
       // The model picker and chat can both be refused before a prompt. Leave a pending sign-in probe
       // to cache its own answer, but never reuse an earlier success after an explicit refusal.
       if (this.opts.agent === 'codebuddy' && e?.code === 'sign-in' && (!this.opts.forget || asked.get('codebuddy')?.signedIn)) {
-        noteSignedOut(this.opts.agent);
+        noteSignedOut(this.opts.agent, { opening: true });
       }
       throw await this.explain(antigravityTooOld(this.opts.agent, this.cli?.path, codexTooOld(this.opts.agent, this.cli?.path, e)));
     }
@@ -1644,8 +1663,11 @@ export class AgentSession {
     /* its skills and MCP servers: its maker's, and of the person's own only those let in (agent-skills.mjs); its
        connectors' and the browser's doors */
     const skills = this.opts.skills
-      ? await sessionSkills(this.opts.agent, { cwd: this.opts.cwd, env: shell, ...this.opts.skills }).catch(() => null) : null;
-    if (harness) own.OPENFILM_PI = JSON.stringify({ agentDir: harness.home, models: harness.models, model: harness.model, systemPrompt: guidance });
+      ? await sessionSkills(this.opts.agent, { cwd: this.opts.cwd, env: shell, ...this.opts.skills, signal: this.lifetime.signal }).catch(() => null) : null;
+    if (harness) own.OPENFILM_PI = JSON.stringify({
+      agentDir: harness.home, models: harness.models, model: harness.model, systemPrompt: guidance,
+      answerOnly: this.opts.answerOnly === true,
+    });
     /* the connectors in its environment, as its conversation is told them (prompt): fixed for the session, as its
        environment is; one signed in or out starts the session again (local-agents-ipc.mjs refreshSkills) */
     this.connectors = skills?.connectors ?? [];
@@ -1681,6 +1703,7 @@ export class AgentSession {
 
     const script = harness ? onDisk(fileURLToPath(new URL('./pi-agent.mjs', import.meta.url))) : native ? null : adapterScript(this.spec.adapter);
     // The user can sign out during asynchronous setup. Never spawn with a retired key.
+    this.lifetime.signal.throwIfAborted();
     harness?.disconnected?.throwIfAborted();
     this.child = native
       ? spawn(native.cmd, native.args, { ...native.options, ...OWN_GROUP, cwd: this.opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
@@ -1693,8 +1716,8 @@ export class AgentSession {
     if (harness) this.child.stdio[KEYS_FD]?.end(JSON.stringify(harness.env ?? {}));
     this.child.stderr.on('data', (d) => { this.stderr = (this.stderr + String(d)).slice(-16_000); });
     LIVE.add(this);
-    this.child.once('exit', (code) => { LIVE.delete(this); this.exited = { code }; this.opts.onExit?.({ code, stderr: this.stderr }); });
-    this.child.once('error', () => {});
+    this.child.once('exit', (code) => { this.lifetime.abort(); LIVE.delete(this); this.exited = { code }; this.opts.onExit?.({ code, stderr: this.stderr }); });
+    this.child.once('error', () => this.lifetime.abort());
 
     const stream = acp.ndJsonStream(Writable.toWeb(this.child.stdin), Readable.toWeb(this.child.stdout));
     this.conn = acp.client({ name: 'openfilm-desktop' })
@@ -1702,10 +1725,7 @@ export class AgentSession {
         this.clearModelWait();
         this.asking = (this.asking ?? 0) + 1;
         try {
-          /* a session that may only answer is never given a permission, not even what every agent is let do */
-          const optionId = (this.spec.approve && !this.opts.answerOnly ? allowOption(ctx.params) : null)
-            ?? (this.opts.onPermission ? await this.opts.onPermission(ctx.params) : null);
-          return optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } };
+          return await permissionResponse(ctx.params, this.opts.answerOnly ? undefined : this.opts.onPermission);
         } finally { this.asking -= 1; this.heard = this.lastVisible = Date.now(); }
       })
       .onRequest(acp.methods.client.elicitation.create, async (ctx) => {
@@ -1713,7 +1733,7 @@ export class AgentSession {
         this.asking = (this.asking ?? 0) + 1;
         try {
           const questions = formQuestions(ctx.params);
-          if (!questions || !this.opts.onQuestion) return { action: 'decline' };
+          if (this.opts.answerOnly || !questions || !this.opts.onQuestion) return { action: 'decline' };
           const answers = await this.opts.onQuestion({ message: ctx.params.message ?? '', toolCallId: ctx.params.toolCallId ?? null, questions });
           return answers ? { action: 'accept', content: formContent(questions, answers) } : { action: 'decline' };
         } finally { this.asking -= 1; this.heard = this.lastVisible = Date.now(); }
@@ -1811,6 +1831,7 @@ export class AgentSession {
       promptCapabilities: caps.promptCapabilities ?? null,
       /* a message sent while it works joins the turn it is in (steer), as in its own chat */
       steering: init._meta?.steering?.supported === true,
+      followUp: init._meta?.steering?.followUp === true,
     };
     this.noteModel(this.info.configOptions);
     /* what the agent was started and opened with, for the turn log: every word the app adds to its own, and the
@@ -1820,7 +1841,7 @@ export class AgentSession {
       /* the command line the agent's process was started with: its own program, or the app's Node running its adapter (or Pi) */
       command: native ? [native.cmd, ...native.args] : [node.command, ...asNode(/** @type {string} */ (script))],
       adapter: this.spec.adapter ?? null,
-      env: Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, /KEY|TOKEN|SECRET|PASSWORD/i.test(k) ? '(hidden)' : k === 'OPENFILM_PI' ? JSON.parse(v) : v])),
+      env: Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, /KEY|TOKEN|SECRET|PASSWORD/i.test(k) || k === BROWSER_DOOR_ENV || k === CONNECTORS_ENV ? '(hidden)' : k === 'OPENFILM_PI' ? JSON.parse(v) : v])),
       ...(env.CODEX_CONFIG ? { codexConfig: JSON.parse(env.CODEX_CONFIG) } : {}),
       path: { first: this.opts.binDir ?? null, last: this.opts.fallbackDir ?? null },
       fromShell: this.spec.fromShell ? Object.keys(shell).sort() : 'all',
@@ -1836,12 +1857,14 @@ export class AgentSession {
    * What the agent is to know of OpenFilm now (agent-context.mjs): the project's folder, the skills given (asked again
    * for each message) and the person's skills folder, where one they ask for goes, the connectors in its environment,
    * the person's roles and the media linked in with no file in assets/ (looked at again for each message: one made or
-   * dragged in between is told),
+   * dragged in between is told), files in the turn's existing Undo snapshot when available,
    * and for the app's own agent, which reads no file of the project by itself, the project's own instructions.
+   * @param {string} [turnId]
    */
-  async contextNow() {
+  async contextNow(turnId) {
     const { skills, mine } = await skillCatalogueFor({ cwd: this.opts.cwd, ...this.opts.skills });
     return { cwd: this.opts.cwd, skills, mine, connectors: this.connectors ?? [], instructions: this.opts.harness ? projectInstructions(this.opts.cwd) : [],
+      files: turnId ? this.opts.skills?.projectFiles?.(this.opts.cwd, turnId) : undefined,
       linked: linkedMedia(this.opts.cwd), roles: await whoIsKept(this.opts.skills?.prefsHome).catch(() => []), brands: await whoIsWorn(this.opts.skills?.prefsHome).catch(() => []) };
   }
 
@@ -1872,7 +1895,7 @@ export class AgentSession {
    * Send a message; resolves with the stopReason when the turn ends. Everything on the way comes from onUpdate.
    * `turnId`: the app's own agent writes each request to its model in that turn's log (chat-store.mjs).
    */
-  async prompt(blocks, { turnId, recover = false } = {}) {
+  async prompt(blocks, { turnId, recover = false, isStopped, sources } = {}) {
     if (!this.sessionId) throw new Error('The session has not started.');
     if (recover && !turnId) throw new Error('The task to continue was not specified.');
     /* what it is told of OpenFilm with this message, the same for every agent (agent-context.mjs): all of it the first
@@ -1881,12 +1904,14 @@ export class AgentSession {
        message tells it */
     const withMessage = !(recover && this.opts.harness);
     const said = this.opts.skills && withMessage
-      ? await this.contextNow().then((now) => contextFor(this.wasTold, now, this.lib), () => null) : null;
+      ? await this.contextNow(turnId).then((now) => contextFor(this.wasTold, now, this.lib), () => null) : null;
+    // A cancel sent during context preparation precedes the ACP request and cannot stop it later.
+    if (isStopped?.()) return 'cancelled';
     /* and an agent with no place of its own for the guidance has it with the whole context */
     const guide = this.guidance && withMessage && (said ? said.whole : !this.guided) ? guidanceText(this.guidance) : '';
     const text = [guide, said?.text && this.run ? this.lib.asRun(said.text, this.run) : said?.text ?? ''].filter(Boolean).join('\n\n');
     const told = text ? [{ type: 'text', text }] : [];
-    const meta = this.opts.harness && turnId ? { _meta: { openfilm: { turnId, cwd: this.opts.cwd, ...(recover ? { recover } : {}) } } } : {};
+    const meta = this.opts.harness && turnId ? { _meta: { openfilm: { turnId, cwd: this.opts.cwd, ...(sources?.length ? { sources } : {}), ...(recover ? { recover } : {}) } } } : {};
     // ACP can reopen a conversation but has no operation to resume an interrupted prompt.
     if (recover && !this.opts.harness) told.push({ type: 'text', text: [
       '<studio_note>Continue the interrupted task in this conversation.',
@@ -1897,7 +1922,6 @@ export class AgentSession {
        message of theirs that the agent is told OpenFilm's context with */
     const language = this.opts.skills && withMessage ? replyLanguageNote(blocks) : '';
     const prompt = [...told, ...blocks, ...(language ? [{ type: 'text', text: language }] : [])];
-    if (guide) this.guided = true;
     this.compacted = false;
     /* the message exactly as the agent gets it, for the turn log */
     this.opts.onSend?.({ prompt, ...meta });
@@ -1961,8 +1985,6 @@ export class AgentSession {
     const r = await Promise.race([asking, gaveUp])
       .catch((e) => { if (stalled) throw stallError(this.spec.label, stallMs, stallInfo); throw e; })
       .finally(() => { clearInterval(watch); clearTimeout(graceTimer); this.activeTools = null; this.clearModelWait(); });
-    /* it has what it was told now, unless it compacted its conversation meanwhile: then all again with the next */
-    this.keepTold(this.compacted ? null : said?.told ?? this.wasTold);
     if (stalled && r.stopReason === 'cancelled') throw stallError(this.spec.label, stallMs, stallInfo);
     if (this.refused) throw codexRefusal(this.refused, this.cli?.path);
     /* a turn the agent gave up on with its reason beside it, not in its reply (CodeBuddy: a network error): said as
@@ -1973,19 +1995,34 @@ export class AgentSession {
     if (r.stopReason === 'end_turn' && !this.spoke && isAgentId(this.opts.agent)) {
       throw Object.assign(new Error(`${this.spec.label} ended its turn without replying. If it keeps doing so, try ${this.spec.label} in its own terminal: it may need an update, or a plan that covers it.`), { code: 'empty-turn' });
     }
+    /* Only count a delivered prompt. A cancellation can arrive before the model sees the new project instructions.
+       On compaction the notification already cleared the old record so the next prompt carries everything again. */
+    if (!this.compacted && r.stopReason !== 'cancelled' && r.stopReason !== 'refusal') {
+      if (guide) this.guided = true;
+      if (said) this.keepTold(said.told);
+      noteAnswered(this.opts.agent);
+    }
     this.step = null;
     return r.stopReason;
   }
 
-  /**
-   * A message sent while a turn runs, into that turn (ACP's steering extension, `_session/steering`): the agent reads
-   * it at its next step, as when the person types while it works in its own chat. → 'injected' when it joined the
-   * turn; anything else ('startedNewTurn', 'promptRequired', 'failed') when it did not.
-   */
-  async steer(blocks) {
-    if (!this.sessionId || !this.info?.steering) return 'failed';
-    const r = await this.conn.agent.request('_session/steering', { sessionId: this.sessionId, prompt: blocks }).catch(() => null);
-    return typeof r?.outcome === 'string' ? r.outcome : 'failed';
+  /** Only an explicit promptRequired means the agent did not take the message. */
+  async steer(blocks, { behavior, messageId, sources }) {
+    if (!this.sessionId || !this.info?.steering || (behavior === 'followUp' && !this.info.followUp)) return 'failed';
+    const language = this.opts.skills ? replyLanguageNote(blocks) : '';
+    const result = await this.conn.agent.request('_session/steering', {
+      sessionId: this.sessionId,
+      prompt: language ? [...blocks, { type: 'text', text: language }] : blocks,
+      _meta: { steering: { behavior, messageId, idleBehavior: 'promptRequired' }, ...(this.opts.harness && sources?.length ? { openfilm: { sources } } : {}) },
+    }).catch(() => null);
+    return typeof result?.outcome === 'string' ? result.outcome : 'unknown';
+  }
+
+  /** Only Pi can tell whether this follow-up is still pending. A lost reply never means yes. */
+  async recall(messageId) {
+    if (!this.sessionId || !this.info?.followUp || !this.opts.harness) return false;
+    const result = await this.conn.agent.request('_session/recall', { sessionId: this.sessionId, messageId }).catch(() => null);
+    return result?.ok === true;
   }
 
   /** Stop this turn (it ends with stopReason 'cancelled'). */
@@ -2024,6 +2061,7 @@ export class AgentSession {
    * a few seconds at most, unless `now` (the app is quitting).
    */
   close({ now = false } = {}) {
+    this.lifetime.abort();
     const end = () => {
       LIVE.delete(this);
       try { this.conn?.close(); } catch { /* gone already */ }

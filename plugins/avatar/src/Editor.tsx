@@ -1,8 +1,8 @@
 import * as React from 'react';
-import { AudioLines, Check, CircleAlert, Clapperboard, Clock3, FileText, Plug, RefreshCw, Settings2, Square, Trash2, Undo2, Upload } from 'lucide-react';
+import { AudioLines, Check, CircleAlert, Clapperboard, Clock3, FileText, Film, Plug, RefreshCw, Settings2, Square, Trash2, Undo2, Upload } from 'lucide-react';
 import {
   connectService, openSettings, project, quoteMedia, quoteWords, resourceKindOf,
-  type MediaQuote, type ModelPick, type ProjectState,
+  type MediaQuote, type ModelPick, type OpeningTitle, type ProjectState,
 } from 'openfilm/studio';
 import { useLanguage, useLibraryVoices, useMediaQuote, useProviders, useT } from 'openfilm/studio/react';
 import { MenuSelect, ModelTag } from 'openfilm/studio/ui';
@@ -13,11 +13,14 @@ import { current, preparePortrait, produce, type Asset, type Take } from './lib/
 import { Gallery } from './Picker';
 import { VoicePicker } from './VoicePicker';
 import { Stage, isPhoto } from './Stage';
+import { VideoLibrary } from './VideoLibrary';
+import { TitleEditor } from './Opening';
 import './avatar.css';
 
-type Job = 'import' | 'audio' | 'tts' | 'video';
+type Job = 'import' | 'audio' | 'clip' | 'tts' | 'video';
 const settings = () => openSettings('models');
 const stamp = (file?: Asset) => file && [file.path, file.mtimeMs];
+const blankTitle: OpeningTitle = { text: '', style: 'classic' };
 
 export function Editor({ state, active }: { state: ProjectState; active: boolean }) {
   const t = useT();
@@ -32,7 +35,14 @@ export function Editor({ state, active }: { state: ProjectState; active: boolean
   const [focused, setFocused] = React.useState(false);
   const [dragAudio, setDragAudio] = React.useState(false);
   const [speaker, setSpeaker] = React.useState('');
-  const [useAudio, setUseAudio] = React.useState(false);
+  const [mode, setMode] = React.useState<'script' | 'audio' | 'clip'>('script');
+  const useAudio = mode === 'audio';
+  const useVideo = mode === 'clip';
+  const [clip, setClip] = React.useState('');
+  const [opening, setOpening] = React.useState(blankTitle);
+  const [clipTitles, setClipTitles] = React.useState<Record<string, OpeningTitle>>({});
+  const title = useVideo ? clipTitles[clip] ?? blankTitle : opening;
+  const selected = useVideo ? state.files.find(f => f.kind === 'video' && f.path === clip) : undefined;
   const [source, setSource] = React.useState('');
   const [speechPick, setSpeechPick] = React.useState<ModelPick | null>(null);
   const [videoPick, setVideoPick] = React.useState<ModelPick | null>(null);
@@ -45,6 +55,7 @@ export function Editor({ state, active }: { state: ProjectState; active: boolean
   const region = React.useRef<HTMLDivElement>(null);
   const scriptInput = React.useRef<HTMLTextAreaElement>(null);
   const audioInput = React.useRef<HTMLInputElement>(null);
+  const videoInput = React.useRef<HTMLInputElement>(null);
   const previewPending = React.useRef<string | null>(null);
   const copies = React.useRef(new Map<string, Asset>());
   const pendingVideo = React.useRef<{ key: string; out: string } | undefined>(undefined);
@@ -78,14 +89,14 @@ export function Editor({ state, active }: { state: ProjectState; active: boolean
   const keyFor = (file?: Asset) => JSON.stringify([identity, stamp(file), movie.pick]);
   const consentKey = JSON.stringify([identity, useAudio ? stamp(track) : speechKey, movie.pick]);
   const consent = Boolean(person || (photo && approved === consentKey));
-  const result = take?.key === keyFor(track) ? current(state.files, take) : undefined;
+  const result = useVideo ? selected : take?.key === keyFor(track) ? current(state.files, take) : undefined;
   const say = React.useMemo(() => speechRequest({ text, voice: voiceId, workflowAudio: preset }),
     [text, voiceId, preset, speech.way?.via, speech.way?.model, recording?.path]);
-  const needSpeech = !useAudio && !track;
+  const needSpeech = mode === 'script' && !track;
   const ready = Boolean(movie.way?.ready && consent && fits && (track || (needSpeech && speech.way?.ready && say)));
   const seconds = duration ? duration / 1000 : needSpeech ? readingSeconds(text) : 0;
-  const speechQuote = useMediaQuote('tts', say?.args ?? {}, speech.pick ?? {}, Boolean(!useAudio && speech.way?.ready && say));
-  const videoQuote = useMediaQuote('video', { seconds }, movie.pick ?? {}, Boolean(movie.way?.ready && seconds && fits));
+  const speechQuote = useMediaQuote('tts', say?.args ?? {}, speech.pick ?? {}, Boolean(mode === 'script' && speech.way?.ready && say));
+  const videoQuote = useMediaQuote('video', { seconds }, movie.pick ?? {}, Boolean(!useVideo && movie.way?.ready && seconds && fits));
   const service = (choice: typeof movie) => providers?.providers.find(p => p.id === choice.way?.via)?.name;
   function cost(quote: MediaQuote | null, choice: typeof movie) {
     const by = quote?.pays === 'key' ? quote.by : choice.way?.pays === 'key' ? service(choice) : null;
@@ -144,18 +155,32 @@ export function Editor({ state, active }: { state: ProjectState; active: boolean
     }
   }
 
-  function importFile(file: File, kind: 'import' | 'audio') {
+  function selectClip(path: string) {
+    // An import can end long after it began: the title written before any video was chosen is read as it is now.
+    setClipTitles(prev => {
+      const { '': early, ...rest } = prev;
+      return early ? { ...rest, [path]: rest[path] ?? early } : prev;
+    });
+    setClip(path);
+    setError('');
+    previewPending.current = path;
+  }
+
+  function importFile(file: File, kind: 'import' | 'audio' | 'clip') {
     void run(kind, async signal => {
       if (kind === 'audio' && (!file.size || resourceKindOf(file.name) !== 'audio')) throw new Error(w('invalidAudio'));
+      if (kind === 'clip' && (!file.size || resourceKindOf(file.name) !== 'video')) throw new Error(w('invalidVideo'));
       const [path] = await project(state.id).importFiles([file], { into: 'assets' });
       signal.throwIfAborted();
-      if (!path) throw new Error(w(kind === 'audio' ? 'invalidAudio' : 'invalid'));
-      if (kind === 'audio') setSource(path);
+      if (!path) throw new Error(w(kind === 'clip' ? 'invalidVideo' : kind === 'audio' ? 'invalidAudio' : 'invalid'));
+      if (kind === 'clip') selectClip(path);
+      else if (kind === 'audio') setSource(path);
       else selectPhoto(path);
     });
   }
 
   function generate(speechOnly: boolean) {
+    if (useVideo) return;
     if (!speechOnly && !ready) return;
     const speak = speechOnly || needSpeech;
     void run(speak ? 'tts' : 'video', async signal => {
@@ -204,30 +229,49 @@ export function Editor({ state, active }: { state: ProjectState; active: boolean
   );
   const needsSetup = (!speech.way?.ready && needSpeech) || !movie.way?.ready;
   const setup = needSpeech && !speech.way?.ready ? speech : movie;
-  const message = job ? w({ import: 'importing', audio: 'importingAudio', tts: 'speaking', video: 'making' }[job]) : '';
+  const message = job ? w({ import: 'importing', audio: 'importingAudio', clip: 'importingVideo', tts: 'speaking', video: 'making' }[job]) : '';
+  const switchMode = (next: typeof mode) => {
+    pause();
+    setMode(next);
+    setError('');
+    setDragAudio(false);
+  };
+  const browseVideo = () => videoInput.current?.click();
 
   return (
     <div ref={region} data-studio-avatar="" className="av-editor" onPlayCapture={e => {
       region.current?.querySelectorAll('audio,video').forEach(el => { if (el !== e.target) (el as HTMLMediaElement).pause(); });
     }}>
       <div className="av-layout" data-focused={focused}>
+        <input type="file" hidden ref={videoInput} data-avatar-import-video="" disabled={busy} accept="video/*"
+          onChange={e => {
+            const file = e.target.files?.[0];
+            if (file) importFile(file, 'clip');
+            e.target.value = '';
+          }} />
+        {useVideo ? <VideoLibrary state={state} selected={selected} disabled={busy}
+          choose={file => selectClip(file.path)} browse={browseVideo} /> :
         <Gallery selected={person} disabled={busy} choose={next => {
           setPerson(next); setPortrait(''); setApproved(undefined); setError('');
-        }} />
+        }} />}
         <Stage state={state} presenter={person} photo={photo} video={result} disabled={busy} message={message}
+          title={title} existing={useVideo} onBrowseVideo={browseVideo} onVideo={selectClip}
           focused={focused} onFocusMode={() => setFocused(!focused)}
-          onPhoto={selectPhoto} onImport={file => importFile(file, 'import')} onInvalid={() => setError(w('invalid'))} />
+          onPhoto={selectPhoto} onImport={file => importFile(file, useVideo ? 'clip' : 'import')}
+          onInvalid={() => setError(w(useVideo ? 'invalidVideo' : 'invalid'))} />
         <aside className="av-controls" aria-label={w('speech')}>
           <div className="av-scroll">
             <section className="av-writing">
               <div className="av-source">
-                <button disabled={busy} aria-pressed={!useAudio} onClick={() => { setUseAudio(false); setError(''); }}>
+                <button disabled={busy} aria-pressed={mode === 'script'} onClick={() => switchMode('script')}>
                   <FileText />{w('scriptTab')}
                 </button>
                 <button disabled={busy} data-avatar-use-audio="" aria-pressed={useAudio}
-                  onClick={() => { setUseAudio(true); setError(''); }}><AudioLines />{w('audio')}</button>
+                  onClick={() => switchMode('audio')}><AudioLines />{w('audio')}</button>
+                <button disabled={busy} data-avatar-use-video="" aria-pressed={useVideo}
+                  onClick={() => switchMode('clip')}><Film />{w('existing')}</button>
               </div>
-              {useAudio ? <>
+              {useVideo ? <small>{w('existingHint')}</small> : useAudio ? <>
                 <input hidden ref={audioInput} data-avatar-import-audio="" type="file" accept="audio/*" disabled={busy} onChange={e => {
                   const file = e.target.files?.[0];
                   if (file) importFile(file, 'audio');
@@ -275,18 +319,26 @@ export function Editor({ state, active }: { state: ProjectState; active: boolean
                   <small>{cost(speechQuote, speech)}</small>
                 </div>}
               </>}
-              {track && <audio data-avatar-audio="" controls preload="metadata" src={state.sources.file(track)} />}
+              {!useVideo && track && <audio data-avatar-audio="" controls preload="metadata" src={state.sources.file(track)} />}
             </section>
-            <section className="av-models">
-              <details data-avatar-advanced="" open>
+            <TitleEditor value={title} onChange={next => {
+              if (useVideo) setClipTitles(prev => ({ ...prev, [clip]: next }));
+              else setOpening(next);
+            }} />
+            {!useVideo && <section className="av-models">
+              <details data-avatar-advanced="">
                 <summary><Settings2 />{w('advanced')}</summary>
                 {!useAudio && model('tts', speech)}
                 {model('video', movie)}
                 {range && fits && <small>{w('range').replace('{min}', String(range[0])).replace('{max}', String(range[1]))}</small>}
               </details>
-            </section>
+            </section>}
           </div>
+          {useVideo ? error && <footer className="av-actions"><div role="alert" className="av-notice av-error">
+            <CircleAlert size={16} />{error}</div></footer> :
           <footer className="av-actions">
+            {needSpeech && range && seconds > 0 && !fitsDuration(movie.way?.spec, seconds * 1000) &&
+              <small role="status" className="av-estimate-warning">{w('durationHint').replace('{min}', String(range[0])).replace('{max}', String(range[1]))}</small>}
             {photo && <label className="av-consent"><input type="checkbox" data-avatar-consent="" checked={consent}
               disabled={busy} onChange={e => setApproved(e.target.checked ? consentKey : undefined)} />{w('consent')}</label>}
             {range && !fits && <small className="av-error">{w('duration')
@@ -310,7 +362,7 @@ export function Editor({ state, active }: { state: ProjectState; active: boolean
                 </button> :
                 <button data-avatar-generate="" className={result ? 'av-button av-go' : 'av-button av-primary av-go'} disabled={busy || !ready}
                   onClick={() => generate(false)}>{result ? <RefreshCw /> : <Clapperboard />}{w(result ? 'remake' : 'make')}</button>}
-          </footer>
+          </footer>}
         </aside>
       </div>
     </div>

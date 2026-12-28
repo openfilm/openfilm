@@ -196,9 +196,50 @@ export function savedBeside(projects = chosenFolder('projectsFolder')) {
 /** The active library stays readable at its original location until the move finishes. */
 export const savedRoot = () => process.env.OPENFILM_SAVED || chosenFolder('savedFolder') || savedDefault();
 
-/** A folder the person chose, as kept in prefs.json: an absolute path, or null (none chosen, or not one). */
-export function chosenFolder(/** @type {'projectsFolder' | 'savedFolder'} */ key) {
-  const value = sharedPref(key);
+/**
+ * What of the person's Assets OpenFilm keeps in folders of its own, beside their files in the library's folder: their
+ * subjects, their brands, their mood boards, and the materials that came from the Community. `before`: where in the
+ * shared home each was kept until 0.6.0 (studio/server assets-move.mjs brings it over; the materials in the library's cache).
+ */
+export const ASSET_FOLDERS = Object.freeze({
+  subjects: { name: 'OpenFilm Subjects', before: 'canvas-characters' },
+  brands: { name: 'OpenFilm Brands', before: 'brands' },
+  boards: { name: 'OpenFilm Boards', before: 'library-boards' },
+  materials: { name: 'OpenFilm Materials', before: null },
+});
+const OWN_NAMES = new Set(Object.values(ASSET_FOLDERS).map(({ name }) => name.toLowerCase()));
+/** Whether a place in the library (from its top, `/` between folders) is one of those folders or in one: no file of the person's to list. @param {string} rel */
+export const inAssetFolder = (rel) => OWN_NAMES.has(rel.split('/', 1)[0].toLowerCase());
+
+/**
+ * The library's folder when those can be kept in it, or null: it is on a disk that is not there, or this is a Studio
+ * kept apart (a home of its own, nothing said of where its library is), which leaves nothing in the person's folders.
+ * @param {string} [home] the shared home
+ */
+export function assetsRoot(home = sharedHome()) {
+  if (process.env.OPENFILM_SAVED) return process.env.OPENFILM_SAVED;
+  const chosen = chosenFolder('savedFolder', home);
+  if (chosen) return existsSync(chosen) ? chosen : null;
+  return process.env.OPENFILM_LIBRARY || !relative(join(homedir(), '.openfilm'), home) ? savedDefault() : null;
+}
+
+/**
+ * Where a kind of the person's Assets is kept now: its folder in the library, but where it was before while it has not
+ * been brought over, and while the library's disk is not there.
+ * @param {'subjects' | 'brands' | 'boards'} kind @param {string} [home] the shared home
+ */
+export function assetFolder(kind, home = sharedHome()) {
+  const { name, before } = ASSET_FOLDERS[kind];
+  const was = join(home, before);
+  const root = assetsRoot(home);
+  if (!root) return was;
+  const at = join(root, name);
+  return !existsSync(at) && existsSync(was) ? was : at;
+}
+
+/** A folder the person chose, as kept in prefs.json (`home`: the home that holds it): an absolute path, or null (none chosen, or not one). */
+export function chosenFolder(/** @type {'projectsFolder' | 'savedFolder'} */ key, home = sharedHome()) {
+  const value = sharedPref(key, home);
   return typeof value === 'string' && isAbsolute(value) ? resolve(value) : null;
 }
 

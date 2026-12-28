@@ -8,7 +8,8 @@
  * of room (StorageNotice) and the app's update
  * above the account at its foot.
  *
- * The Chats heading folds the list. Its plus button opens the project creation choices.
+ * The list is the person's projects in both modes, and its heading says so: called Chats, every project begun in Studio
+ * looked in Chat like a conversation one never had. The heading folds it. Its plus button opens the project creation choices.
  * Chat shows one cover per project and resumes its conversation. History lives inside the project.
  * Studio also shows pinned conversations and a tree under each project. A folder is
  * open when selected or showing its conversations.
@@ -38,6 +39,7 @@ import { inOrder, keepChats, keptChats, moveInList, recentSession, sidebarProjec
 import { AppModeSwitch } from './AppModeSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { InlineName } from './InlineName';
 import { LibraryHub, LibraryList } from './LibraryNavigation';
 import { useHostTabs } from './ProjectCard';
 import { ProjectPoster } from './ProjectPoster';
@@ -109,25 +111,6 @@ const ProjectIcon = React.memo(function ProjectIcon({ id, poster, chat, open }: 
     </span>
   </span>;
 });
-
-/** A name edited where it is shown: Enter keeps it, Esc or leaving it empty does not. */
-function InlineName({ value, label, onDone, onCancel }: { value: string; label: string; onDone: (name: string) => void; onCancel: () => void }) {
-  const [draft, setDraft] = React.useState(value);
-  const done = React.useRef(false);
-  const finish = (keep: boolean) => {
-    if (done.current) return;
-    done.current = true;
-    const next = draft.trim();
-    if (keep && next && next !== value) onDone(next); else onCancel();
-  };
-  return <input autoFocus className={styles.rename} value={draft} aria-label={label} onFocus={event => event.currentTarget.select()}
-    onChange={event => setDraft(event.target.value)} onBlur={() => finish(true)} onClick={event => event.stopPropagation()}
-    onKeyDown={event => {
-      event.stopPropagation();
-      if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); finish(true); }
-      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
-    }} />;
-}
 
 /* under the …: 6 px below the button, a hair below its line, its right edge on the button's */
 const menuAt = (button: HTMLElement, items: ContextMenuEntry[], owner: string): Menu => {
@@ -276,7 +259,7 @@ function ConversationRow({ projectId, session, active, onOpen, onMenu, menuOwner
     data-menu-open={menuOwner === owner || undefined} aria-current={active ? 'page' : undefined}
     onContextMenu={canEdit ? event => { event.preventDefault(); onMenu({ x: event.clientX, y: event.clientY, items, owner }); } : undefined}>
     {renaming
-      ? <InlineName value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(false)}
+      ? <InlineName className={styles.rename} value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(false)}
           onDone={name => { setRenaming(false); change({ title: name }); }} />
       : <button type="button" className={styles.session} data-navigation-session={session.id} data-unread={session.unread || undefined}
           aria-current={active ? 'page' : undefined} onClick={() => onOpen(projectId, session.id)}
@@ -616,7 +599,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
         if (!projectsOpen && dragging.current?.kind === 'chat' && dragging.current.pinned) setSectionCollapsed('projects', false);
       }}>
         <div className={styles.heading} data-projects-heading="">
-          <h2><SectionDisclosure label={t('desktopNavigation.chatsTitle')} expanded={projectsOpen} controls={projectListId}
+          <h2><SectionDisclosure label={t('projects.sideProjects')} expanded={projectsOpen} controls={projectListId}
             onToggle={() => {
               if (projectsOpen && bringProjects()) return;
               setSectionCollapsed('projects', projectsOpen);
@@ -677,8 +660,11 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
               data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
               onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items, owner: `project:${id}` }); }}>
               {renaming === id
-                ? <InlineName value={name} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(null)}
-                    onDone={next => { setRenaming(null); void rename(id, next); }} />
+                ? <div className={styles.projectName}>
+                    <ProjectIcon id={id} poster={poster} chat={projectsOnly} open={selected || isExpanded} />
+                    <InlineName value={name} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(null)}
+                      onDone={next => { setRenaming(null); void rename(id, next); }} />
+                  </div>
                 : <button type="button" className={styles.projectName} data-navigation-project={id}
                     aria-current={selected ? 'page' : undefined} aria-expanded={opensDirectly ? undefined : isExpanded} aria-controls={isExpanded ? childrenId : undefined}
                     aria-label={location ? `${name} (${location})` : undefined} title={path || name} onClick={event => {

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentLine, appReport, gatherAppReport } from './app-report.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { recordProblem } from 'openfilm/problems';
+import { agentLine, appReport, gatherAppReport, shortReport } from './app-report.mjs';
 
 const HOME = '/Volumes/Home/someone';
 
@@ -45,4 +49,19 @@ test('gathering asks --version of the agents found, and only those', async () =>
   assert.deepEqual(asked.sort(), ['codex', 'qwen']);
   assert.match(text, /from source/);
   assert.match(text, /✗ Qwen Code +ready · --version failed: boom/);
+});
+
+test('the report made while Studio does not answer has the agents\' problems beside Studio\'s own', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-short-report-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const problems = join(dir, 'problems.jsonl');
+  const now = new Date('2026-12-27T11:12:42Z');
+  const facts = { version: '0.6.0', flavor: 'release', electron: '45.4.1', studio: true, problems, now };
+  assert.match(shortReport(facts), /Studio utility process: present\n\nNo problems recorded in the last 7 days\.$/);
+  recordProblem({ area: 'studio', step: 'GPU process', what: 'GPU process gone (crashed, 2)', t: '2026-12-25T07:37:00Z' }, { file: problems });
+  recordProblem({ area: 'agent', agent: 'DeepSeek Harness', step: 'session/prompt', what: 'turn failed', t: '2026-12-27T10:00:00Z' }, { file: problems });
+  const text = shortReport({ ...facts, studio: false });
+  assert.match(text, /^OpenFilm 0\.6\.0 \(release\)/);
+  assert.match(text, /Studio utility process: not running/);
+  assert.match(text, /Problems in the last 7 days \(2\):\n.*GPU process gone.*\n.*DeepSeek Harness · session\/prompt  turn failed$/);
 });

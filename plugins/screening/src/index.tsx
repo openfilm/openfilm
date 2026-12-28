@@ -5,8 +5,9 @@
  * on it. It has no tools of its own to edit the film with, and nothing is brought in here (the chat takes files); a thing
  * of the Library beside it is tried on the picture, put in and taken out again (`Wiring.hand`, the film library's
  * use-film-hand), each a step ⌘Z takes back. The film itself is followed and drawn by what Cut follows and draws it with
- * (use-live-film), and its cover is Cut's: the tile at the head of the strip opens Cut's cover design. It reaches Studio
- * only through its public interface (`openfilm/studio`), as any plugin's element does.
+ * (use-live-film), and its cover and its export are Cut's: the tile at the head of the strip opens Cut's cover design,
+ * the button on the top bar its export window. Of a project's timelines it shows one, and its row of controls goes to another. It reaches Studio only through its public interface
+ * (`openfilm/studio`), as any plugin's element does.
  */
 import * as React from 'react';
 import { StrictMode } from 'react';
@@ -14,19 +15,19 @@ import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   captionTrackNow, cueEditOf, CoverTile, FilmFullscreenBar, FullscreenButton, Icon, ofTrial, onCaptionTracksWritten, PATH_PAUSE, PATH_PLAY, Player,
-  useCaptionTracksOf, useFilmCover, useFilmHand, useReloadPicture, VolumeControl, writeCaptionTracksWith,
+  useCaptionTracksOf, useFilmCover, useFilmHand, useFilmTimelines, useReloadPicture, VolumeControl, writeCaptionTracksWith,
   cuePlain, filmClipKind, filmReference, filmRefOf, momentRef, regionRef,
   type ClipSpan, type Film as FilmValue, type FilmInfo, type FilmRef as StudioRef, type PreviewHandle,
 } from '@openfilm/film/page';
-import { addPluginWords, chat, help, links, MAC, savedSources, toast, type HandWhere, type StageBox } from 'openfilm/studio';
+import { addPluginWords, chat, help, links, MAC, savedSources, showProjectHere, toast, type HandWhere, type StageBox, type Workbench } from 'openfilm/studio';
 import { useBlock, usePageInFront, useProject, useProvide, usePublishWiring, useT } from 'openfilm/studio/react';
 import { Tooltip } from 'openfilm/studio/ui';
 import { clock, linkOf, marksOf, sameRef, timeLabel, timeOf, type Clock, type Cue, type Mark, type Moved, type View } from './screening-model';
 import { Scrubber, STRIP_H, useClock, type MarkState, type ScrubberHandle } from './Scrubber';
 import { VIEW_BAR_H } from './ViewBar';
-import { Btn, SpeedMenu } from './Controls';
+import { Btn, SpeedMenu, TimelineMenu } from './Controls';
 import { FileLook } from './FileLook';
-import { useExportButton } from './export';
+import { FilmExport, useExport } from './export';
 import { SheetBody } from './ShortcutSheet';
 import { Stage } from './Stage';
 import { momentOf, stripShotsAt, type Block } from './strip-shots';
@@ -59,6 +60,20 @@ const FLASH_MS = 1600;
 const MOVED_MS = 3000;
 
 const NO_SPANS: readonly ClipSpan[] = [];
+
+/**
+ * How loud and how fast the person has a project's film play, by the project: each of its timelines has a player of its
+ * own (a page of its own, kept behind the one in front), and going to another changes neither.
+ */
+const heardAs = new Map<string, { volume: number; muted: boolean; rate: number }>();
+/* whose help is told: as the export's button, a page leaving the front takes off its own alone */
+let helping: object | null = null;
+
+/** What the room takes from others, said while it is there. */
+function Provide({ plugin, workbench }: { plugin: string; workbench: Workbench }) {
+  useProvide(plugin, workbench);
+  return null;
+}
 
 /** The key held for the wheel to bring the strip closer, as it is written on the keyboard. */
 const MOD = MAC ? '⌘' : 'Ctrl';
@@ -136,10 +151,12 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
   const frameS = 1 / live.fps;
   const player = React.useRef<Player | null>(null);
   player.current ??= new Player();
-  /* Each timeline kept in the window owns its picture. Only the one in front takes keys and chat references. */
   const block = useBlock(plugin, 'screening', projectId);
-  const inFront = usePageInFront(projectId);
-  const shown = inFront && block.shown && state?.shown === plugin;
+  /* the project's timelines, each a page of its own with a room of its own: one kept behind the page in front plays
+     nothing, hears no keys and tells nothing */
+  const timelines = useFilmTimelines(projectId);
+  const front = usePageInFront(projectId);
+  const shown = front && block.shown && state?.shown === plugin;
   const shownRef = React.useRef(shown);
   shownRef.current = shown;
   const stage = value?.stage ?? STAGE;
@@ -209,13 +226,25 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
   }, []);
   const { prioritizePlayback } = live;
   React.useLayoutEffect(() => (playing ? prioritizePlayback() : undefined), [playing, prioritizePlayback]);
-  const rate = React.useCallback((next: number) => { player.current!.setRate(next); setSpeed(next); }, []);
-  const cycleSpeed = React.useCallback(() => {
-    setSpeed((s) => { const next = SPEEDS[(SPEEDS.indexOf(s as 1) + 1) % SPEEDS.length]!; player.current!.setRate(next); return next; });
-  }, []);
   /* the person's volume, as the player keeps it */
   const [sound, setSound] = React.useState({ volume: 1, muted: false });
-  const heard = () => setSound({ volume: player.current!.volume, muted: player.current!.muted });
+  const of = timelines.main?.id ?? projectId;
+  const heard = React.useCallback(() => {
+    const { volume, muted, rate } = player.current!;
+    setSound({ volume, muted });
+    setSpeed(rate);
+    heardAs.set(of, { volume, muted, rate });
+  }, [of]);
+  React.useEffect(() => {
+    const as = heardAs.get(of), p = player.current!;
+    if (!front || !as) return;
+    p.setVolume(as.volume);
+    p.setMuted(as.muted);
+    if (p.rate !== as.rate) p.setRate(as.rate);
+    heard();
+  }, [front, of, heard]);
+  const rate = React.useCallback((next: number) => { player.current!.setRate(next); heard(); }, [heard]);
+  const cycleSpeed = React.useCallback(() => rate(SPEEDS[(SPEEDS.indexOf(player.current!.rate as 1) + 1) % SPEEDS.length]!), [rate]);
   const setVolume = (v: number) => { player.current!.setVolume(v); heard(); };
   const toggleMute = () => { player.current!.setMuted(!player.current!.muted); heard(); };
   /* full screen: the film alone, as any video player's, with the bar Cut has there (FilmFullscreenBar) */
@@ -245,7 +274,12 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [playing, pause, time]);
-  React.useEffect(() => { if (!shown) pause(); }, [shown, pause]);
+  React.useEffect(() => {
+    if (shown) return;
+    pause();
+    /* another timeline brought to the front from elsewhere (a new one an agent made) */
+    if (room.current && document.fullscreenElement === room.current) void document.exitFullscreen();
+  }, [shown, pause]);
 
   /* ── captions: each caption track's lines ── */
   const captionSrcs = React.useMemo(() => (film?.tracks ?? []).flatMap((track) => (track.captions ? [track.captions.src] : [])), [film]);
@@ -297,6 +331,13 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
      shows now, so that is made ready first */
   const reloadPicture = useReloadPicture(preview, () => player.current!.playing || pending.current !== null, playing);
   const { srcs } = live;
+  /* a film with nothing in it yet (or none written yet): its place says what comes there, or that it is being made; the
+     bar and its controls there but out of use, as the edit's */
+  const empty = value ? !value.tracks.some((track) => track.clips.length) : live.missing != null;
+  const idle = !value || empty || !duration;
+  /* its export: the film as it is written, stopped where it is */
+  const exporting = useExport({ projectId, timelines, ready: !idle && film != null && info != null, label: w('export'), before: () => { here.trying.letGo(); pause(); } });
+  const topBar = React.useMemo(() => (shown ? { tools: exporting.tools } : undefined), [shown, exporting.tools]);
   usePublishWiring(plugin, React.useMemo(() => ({
     hand: paused ? undefined : here.hand, reloadPicture, pause,
     proxyWindows: (list: { path: string; from: number; to: number }[]) => preview.current?.proxyWindows?.(list),
@@ -310,7 +351,8 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
       const t = player.current!.time();
       return [...blocksRef.current.picture, ...blocksRef.current.sound].filter((b) => t >= b.at && t < b.end).map((b) => b.clip.src);
     },
-  }), [here.hand, paused, reloadPicture, pause, srcs]), projectId);
+    topBar,
+  }), [here.hand, paused, reloadPicture, pause, srcs, topBar]), projectId);
   const { tried, where, placed } = here.hand;
   React.useEffect(() => { if (!shown) here.trying.letGo(); }, [shown, here.trying]);
   /* something carried over from the Library, held over the strip: the film goes to that moment, where it would go is lit;
@@ -354,7 +396,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
   const goNow = React.useRef<(t: number) => void>(() => {});
   goNow.current = (t) => { pause(); seek(t); };
   /* a link to the film (a pill pressed in the chat, a link in a reply): its place shown, and the mark there rung */
-  useProvide(inFront ? plugin : null, {
+  const workbench: Workbench = {
     opens: ['film.html'],
     /* the chat's pill under the pointer, and the message's things, when they are the film's (numbered as the chat numbers them) */
     hover: (reference) => setLit(filmRefOf(reference)),
@@ -386,7 +428,9 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
       const clip = fragment ? [...blocksRef.current.picture, ...blocksRef.current.sound].find((b) => b.clip.id === fragment) : undefined;
       if (clip) goNow.current(clip.at);
     },
-  });
+  };
+  /* behind another page it is told no more of what the message points at: told anew as it comes back */
+  React.useEffect(() => { if (!front) { setDraft([]); setLit(null); setFlash(null); } }, [front]);
 
   /* ── pointing: a reference in the chat (opened if folded); with no chat, a link copied for the person's agent ── */
   const refer = React.useCallback((ref: StudioRef, instead?: StudioRef) => {
@@ -495,7 +539,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
 
   /* how the room is used and its keys, in the editor's help (the "?" on the top bar, the ? key) */
   React.useEffect(() => {
-    if (!inFront) return;
+    if (!front) return undefined;
     const steps = (['watch', 'time', 'picture', 'say'] as const).map((art) => ({ art, title: w(`${art}Title`), text: w(`${art}Text`, { mod: MOD }) }));
     const groups = [
       { title: w('gWatch'), items: [
@@ -504,13 +548,15 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
       ] },
       { title: w('gPoint'), items: [{ keys: ['M'], label: w('kMoment') }, { keys: ['Esc'], label: w('kCancel') }] },
     ];
+    const mine = {};
+    helping = mine;
     help.set(plugin, (into) => {
       const root = createRoot(into, { identifierPrefix: 'screening-help-' });
       root.render(<SheetBody steps={steps} keysTitle={w('keysTitle')} groups={groups} />);
       return () => queueMicrotask(() => root.unmount());
     });
-    return () => help.set(plugin, null);
-  }, [w, plugin, inFront]);
+    return () => { if (helping === mine) { helping = null; help.set(plugin, null); } };
+  }, [w, plugin, front]);
 
   /* ── keys, while the screening room is shown ── */
   const { canUndo, canRedo, undo, redo } = live;
@@ -551,7 +597,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
   /* a key pressed while the picture has the keyboard is told by the player: the page never hears it */
   const onPictureKey = React.useCallback((e: KeyboardEvent) => { if (pressRef.current(e)) e.preventDefault(); }, []);
   /* a file looked at has the keys for itself */
-  const covering = cover.open || Boolean(bare);
+  const covering = cover.open || exporting.open || Boolean(bare);
   React.useEffect(() => {
     if (!shown || covering) return undefined;
     const press = (e: KeyboardEvent) => {
@@ -569,11 +615,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     return () => { window.removeEventListener('keydown', first, true); window.removeEventListener('keydown', after); };
   }, [shown, covering]);
 
-  /* a film with nothing in it yet (or none written yet): its place says what comes there, or that it is being made; the
-     bar and its controls there but out of use, as the edit's */
   const { problemSaid, working, preparing } = live;
-  const empty = value ? !value.tracks.some((track) => track.clips.length) : live.missing != null;
-  const idle = !value || empty || !duration;
   /* film.html cannot be read: the picture there was stays, and that it is from before is said over it */
   const unread = problemSaid && !info;
   const preparingAt = React.useMemo(() => (preparing ? (t: number) => {
@@ -584,11 +626,11 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     }
     return null;
   } : null), [preparing, blocks, w]);
-  useExportButton({ projectId, owner: plugin, shown, film: idle ? null : film, w });
 
   /* drawn into its block, which Studio lays out among the page's panels (the chat, the library) as its arrangement has it */
-  if (!state || !folder) return createPortal(<div className="h-full bg-[var(--bg-viewer)]" />, block.slot);
-  return <>{createPortal(
+  const provided = front ? <Provide plugin={plugin} workbench={workbench} /> : null;
+  if (!state || !folder) return <>{provided}{createPortal(<div className="h-full bg-[var(--bg-viewer)]" />, block.slot)}</>;
+  return <>{provided}{createPortal(
     /* full screen: the picture edge to edge on black whatever the app's theme, a press anywhere plays or pauses it, two
        go back, and the bar comes and goes over it */
     <div ref={room} data-screening="" inert={cover.open} data-theme={full ? 'dark' : undefined}
@@ -627,6 +669,8 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
               <TimeNow source={time} decimals={decimals} duration={duration} />
             </Idle>
             <span className="flex-1" />
+            {/* there with nothing to play too: from an empty timeline one goes back by it */}
+            <TimelineMenu timelines={timelines} w={w} onShow={(id) => { if (id !== projectId) { pause(); void showProjectHere(id); } }} />
             <Idle idle={idle}>
               <SpeedMenu rate={speed} label={w('speed')} normal={w('speedNormal')} onRate={rate} />
               <FullscreenButton label={w('kFull')} shortcut="F" size={24} onClick={toggleFull} />
@@ -642,6 +686,13 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
       <React.Suspense fallback={null}>
         <CoverDesigner projectId={projectId} filmTitle={live.title} onClose={cover.close}
           film={{ ms: duration * 1000, atMs: 0, stage, frameAt: stillAt, shots: coverShots, instant: null, player: cover.player }} />
+      </React.Suspense>
+    ) : null}
+    {exporting.open && film && info ? (
+      <React.Suspense fallback={null}>
+        <FilmExport projectId={projectId} title={live.title} film={film} spans={info.spans} durationMs={Math.round(info.duration * 1000)} playheadMs={Math.round(now() * 1000)}
+          vttOf={vttOf} footageFps={live.fps} revision={live.rev} savedRevision={live.savedRevision} refresh={live.refresh} pagesRevision={live.pages}
+          covers={{ list: cover.list?.covers ?? [], main: cover.list?.main ?? null }} timelines={exporting.timelines} onClose={exporting.close} onQueued={exporting.queued} />
       </React.Suspense>
     ) : null}</>;
 }

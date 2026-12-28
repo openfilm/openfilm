@@ -2,9 +2,9 @@
  * A post as it is read, OpenFilm's own and everyone's on one page, in one of two forms, an article's and a post's.
  * A long one (an article's length) is read as an article: one column with a line each side under a top bar (back,
  * 文章, read it alone), who wrote it (Follow, translate, ⋯), its film or cover, its title (精选 when it is a pick), its
- * line, reply, like, views, save and share, its words and tags, when and how many saw it, the bar again, what people
+ * line, reply, like, views and share, its words and tags, when and how many saw it, the bar again, what people
  * said; beside it, held in view as it is read, its author and its sections. A short one is a post: one column with a
- * line each side, who, its title and words, its picture, when and where, reply, like, save and share, and the replies
+ * line each side, who, its title and words, its picture, when and where, reply, like and share, and the replies
  * under it; beside it its author and their other posts. Its author does there what anyone does (likes, saves and shares
  * their own), managing it from ⋯.
  *
@@ -15,7 +15,7 @@
  * A link to another article opens it here.
  */
 import * as React from 'react';
-import { ArrowLeft, Bookmark, ChartNoAxesColumn, Check, Copy, Ellipsis, Film, Flag, FolderOpen, Heart, Info, Languages, LayoutGrid, Lightbulb, Link2, Loader2, Maximize2, MessageSquareText, Minimize2, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChartNoAxesColumn, Check, Copy, Ellipsis, Film, Flag, FolderOpen, Heart, Info, Languages, LayoutGrid, Lightbulb, Link2, Loader2, Maximize2, MessageSquareText, Minimize2, TriangleAlert } from 'lucide-react';
 import { PostAct, PostShare } from './PostActs';
 import { ReplyIcon } from '../ReplyIcon';
 import { openSettings } from '@/studio';
@@ -26,7 +26,7 @@ import { languageName, sameLanguage, useTranslateTo } from '@/lib/translate-to';
 import { useAlwaysTranslate, usePageTranslated, usePostTranslation } from '@/lib/community-translate';
 import { studioHost } from '@/lib/host';
 import { byOpenFilm, makerName } from '@/lib/library';
-import { setLiked, setSaved, useSocial } from '@/lib/community-social';
+import { setLiked, useSocial } from '@/lib/community-social';
 import { useSeen } from '@/lib/community-views';
 import { useFollow, useIsMine, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
@@ -476,7 +476,6 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const [reporting, setReporting] = React.useState(false);
   const [getting, setGetting] = React.useState(false);
   const liked = social.liked.has(entry);
-  const saved = social.saved.includes(entry);
   const counts = social.counts[entry];
   const act = (run: () => Promise<void>) => { void run().catch((e: unknown) => toast.showError(said(e))); };
   const share = () => { void navigator.clipboard?.writeText(link).then(() => toast.show(t('articles.linkCopied')), () => {}); };
@@ -573,32 +572,27 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
     </article>
   );
   const tagsLine = tags.length ? <div className={styles.tags}>{tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : null;
-  /* reply, like, how many saw it, save and share, each a mark of a post's (PostActs) */
+  /* reply, like, how many saw it and share, each a mark of a post's (PostActs) */
   const reply = <PostAct tone="reply" size="lg" label={t('social.reply')} icon={<ReplyIcon size={19} />} count={counts?.comments ? compactCount(counts.comments, language) : null} onClick={toComments} />;
   const like = (
     <PostAct tone="like" size="lg" label={t(liked ? 'social.liked' : 'social.like')} pressed={liked} onClick={() => act(() => setLiked(entry, !liked))}
       icon={<Heart size={19} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} />} count={counts?.likes ? compactCount(counts.likes, language) : null}
       data={{ 'data-article-like': liked ? 'on' : 'off' }} />
   );
-  const save = (
-    <PostAct tone="save" size="lg" label={t(saved ? 'social.saved' : 'social.save')} pressed={saved} onClick={() => act(() => setSaved(entry, !saved))}
-      icon={<Bookmark size={19} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} />} data={{ 'data-article-save': saved ? 'on' : 'off' }} />
-  );
   const shareMark = <PostShare size="lg" url={link} title={title} data="article" />;
   const comments = <PostComments key={entry} entry={entry} op={owner} language={got?.language} />;
   const sections = doc?.contents ?? blockContents ?? [];
   /* a short one's, under its when (where how many saw it is said), spread along the row */
   const acts = (at: 'post') => (
-    <div className={styles.xActs} data-article-acts={at}>{reply}{like}{save}{shareMark}</div>
+    <div className={styles.xActs} data-article-acts={at}>{reply}{like}{shareMark}</div>
   );
-  /* an article's, under its title and at its end: reply, like and how many saw it, then save and share at the
-     right */
+  /* an article's, under its title and at its end: reply, like and how many saw it, then share at the right */
   const articleActs = (at: 'top' | 'end') => (
     <div className={`${styles.xActs} ${styles.articleActs}`} data-article-acts={at}>
       {reply}{like}
       <PostAct tone="views" size="lg" label={t('articles.viewCount').replace('{n}', (counts?.views ?? 0).toLocaleString(language))} icon={<ChartNoAxesColumn size={19} />}
         count={counts?.views ? compactCount(counts.views, language) : null} />
-      <span className={styles.actsEnd}>{save}{shareMark}</span>
+      <span className={styles.actsEnd}>{shareMark}</span>
     </div>
   );
   const authorCard = (
@@ -634,7 +628,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
       {long ? (
         /* a long one, read as an article (River, 2026-12-05): one column with a line each side, its top bar held over
            it (back, 文章, read it alone); who wrote it, its
-           cover, its title, reply, like, views, save and share, its words; at its end when and how many saw it, the same
+           cover, its title, reply, like, views and share, its words; at its end when and how many saw it, the same
            bar again, then what people said, written and read there. Beside it, held in view as it is read, who wrote it,
            then its sections (or their other posts) */
         <div className={`${styles.frame} ${styles.xFrame}`} data-focus={focus || undefined}>
@@ -698,7 +692,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
         </div>
       ) : (
         /* a short one, a post: one column with a line each side, who, its words and picture, when and where, reply,
-           like, save and share, then the replies under it; beside it its author and their other posts */
+           like and share, then the replies under it; beside it its author and their other posts */
         <div className={`${styles.frame} ${styles.xFrame}`}>
           <main className={styles.xColumn}>
             <div className={styles.xTop}>{back}<span>{t('articles.post')}</span></div>

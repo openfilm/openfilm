@@ -270,21 +270,41 @@ const CONNECTION_LOST_HINT = 'The connection to the model service was interrupte
 export function isModelConnectionError(said) {
   return CONNECTION_LOST.test(String(said ?? '').trim());
 }
+
+/* asked too often for now (HTTP 429), as Pi's clients say it */
+const RATE_LIMITED = /^(?:API Error:\s*)?429(?:[\s:]|$)|^\S+ API error \(429\):/i;
+/* OpenFilm's own limit, which says it in its framework's words */
+const OWN_RATE_LIMIT = /ThrottlerException/;
+const RATE_LIMIT_HINT = 'Too many requests to the model service just now. Wait a minute, then continue.';
+/* a refusal that lasts longer ends the turn at once: a day's allowance, not a busy minute */
+const RATE_LIMIT_MAX_WAIT_MS = 120_000;
+
+/**
+ * How Pi tries again after a service refused a request as one too many (429), as its retry settings, or null when `said`
+ * is anything else: after what the service asked for (`Retry-After`), else after 10, 20 and 40 s, and not at all when it
+ * asks for longer than is worth waiting. Such a refusal lasts up to a minute, so the one retry after 2 s that other
+ * failures get met it again, and a long turn ended there.
+ */
+export function rateLimitRetry(said, retryAfterMs) {
+  if (!RATE_LIMITED.test(String(said ?? '').trim())) return null;
+  if (retryAfterMs > RATE_LIMIT_MAX_WAIT_MS) return { maxRetries: 0 };
+  return retryAfterMs > 0 ? { maxRetries: 3, baseDelayMs: retryAfterMs, maxAgentDelayMs: retryAfterMs } : { maxRetries: 3, baseDelayMs: 10_000 };
+}
 /* a conversation longer than the model takes: as Pi says it, then as services commonly do */
 const PI_OVERFLOW = /^context overflow recovery failed/i;
 const OVERFLOW = /context (?:length|window|size)|prompt (?:is )?too long/i;
 const CONTEXT_HINT = "The model's context may be smaller than set in Settings: lower it there.";
 
-/* a refusal as Pi's client words it: `<its own name for the service> API error (400): {"message":"…"}` */
-const WRAPPED = /^\S+ API error \((\d{3})\):\s*(\{[\s\S]*\})$/;
+/* a refusal as Pi's clients word it: `<their own name for the service> API error (400): {"message":"…"}`, or `400: {…}` */
+const WRAPPED = /^(?:\S+ API error \((\d{3})\)|(\d{3})):\s*(\{[\s\S]*\})$/;
 /** What the service itself said in a refusal Pi's client wrapped, with its status; anything else as it is. */
 function serviceWords(text) {
-  const [, status, json] = WRAPPED.exec(text) ?? [];
+  const [, named, bare, json] = WRAPPED.exec(text) ?? [];
   if (!json || isBalanceError(text)) return text;
   try {
     const { message, error } = JSON.parse(json);
     const said = String(message ?? error?.message ?? '').trim();
-    return said ? `${said} (${status})` : text;
+    return said ? `${said} (${named ?? bare})` : text;
   } catch { return text; }
 }
 
@@ -294,6 +314,7 @@ export function failureText(said) {
   if (GATEWAY_TIMEOUT.test(text)) return GATEWAY_TIMEOUT_HINT;
   if (TIMED_OUT.test(text)) return 'The model request timed out. Check the connection to the service, then try again.';
   if (isModelConnectionError(text)) return CONNECTION_LOST_HINT;
+  if (OWN_RATE_LIMIT.test(text)) return RATE_LIMIT_HINT;
   if (PI_OVERFLOW.test(text)) return `${text} ${CONTEXT_HINT}`;
   if (OVERFLOW.test(text)) return `The conversation is too long for the model. ${CONTEXT_HINT}`;
   if (TOO_LARGE.test(text)) return 'The request is too large for the model service, even with older pictures left out. Send your message again to go on with fewer, or start a new conversation.';

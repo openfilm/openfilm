@@ -28,11 +28,11 @@
         "es": "Tu Dropbox para el agente: busca material, imágenes y documentos y los trae a la película."
       },
       "details": {
-        "en": "When to use it: your footage or brief lives in Dropbox.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Cut the footage in the \"Product shoot\" folder of my Dropbox into a 30-second teaser\". The agent asks you before it changes anything in Dropbox.",
-        "zh-CN": "什么时候用：素材或脚本存在 Dropbox 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我 Dropbox 里「产品拍摄」文件夹的视频按时间剪成 30 秒预告片」。智能体改动 Dropbox 里的东西前会先问你。",
-        "ja": "使うとき：素材や台本が Dropbox にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Dropbox の「製品撮影」フォルダの映像で 30 秒の予告編を作って」。Dropbox の中を変える前には確認されます。",
-        "ko": "언제: 영상이나 대본이 Dropbox에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Dropbox의 「제품 촬영」 폴더 영상으로 30초 티저를 만들어 줘\". Dropbox의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu material o guion está en Dropbox.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Monta un teaser de 30 segundos con los vídeos de la carpeta «Rodaje producto» de mi Dropbox». El agente te pregunta antes de cambiar algo en Dropbox."
+        "en": "When to use it: your footage or brief lives in Dropbox.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Cut the footage in the \"Product shoot\" folder of my Dropbox into a 30-second teaser\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：素材或脚本存在 Dropbox 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我 Dropbox 里「产品拍摄」文件夹的视频按时间剪成 30 秒预告片」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：素材や台本が Dropbox にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Dropbox の「製品撮影」フォルダの映像で 30 秒の予告編を作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 영상이나 대본이 Dropbox에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Dropbox의 「제품 촬영」 폴더 영상으로 30초 티저를 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu material o guion está en Dropbox.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Monta un teaser de 30 segundos con los vídeos de la carpeta «Rodaje producto» de mi Dropbox». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [
@@ -126,8 +126,8 @@
             },
             {
               "icon": "folder",
-              "title": "改动先问你",
-              "text": "智能体要改动你 Dropbox 里的文件时，会先问你。"
+              "title": "更新文件",
+              "text": "修改你有权编辑的文件。"
             }
           ],
           "en": [
@@ -148,8 +148,8 @@
             },
             {
               "icon": "folder",
-              "title": "Asks before changing",
-              "text": "Before your agent changes anything in your Dropbox, it asks you."
+              "title": "File updates",
+              "text": "Update files you can edit."
             }
           ],
           "ja": [
@@ -170,8 +170,8 @@
             },
             {
               "icon": "folder",
-              "title": "変更の前に確認",
-              "text": "Dropbox の中身を変える前に、エージェントがあなたに確認します。"
+              "title": "ファイルの更新",
+              "text": "編集権限のあるファイルを更新します。"
             }
           ],
           "ko": [
@@ -192,8 +192,8 @@
             },
             {
               "icon": "folder",
-              "title": "바꾸기 전에 확인",
-              "text": "Dropbox 안의 파일을 바꾸기 전에 에이전트가 먼저 묻습니다."
+              "title": "파일 업데이트",
+              "text": "편집 권한이 있는 파일을 수정합니다."
             }
           ],
           "es": [
@@ -214,8 +214,8 @@
             },
             {
               "icon": "folder",
-              "title": "Pregunta antes de cambiar",
-              "text": "Antes de cambiar algo en tu Dropbox, tu agente te lo pregunta."
+              "title": "Actualizar archivos",
+              "text": "Actualiza archivos que puedes editar."
             }
           ]
         }

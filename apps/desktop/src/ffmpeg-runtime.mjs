@@ -19,6 +19,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
 
 const SHAKA = 'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1';
@@ -77,6 +78,9 @@ export const ffmpegIn = (dir, platform = process.platform) => ['ffmpeg', 'ffprob
 
 /* A wrapper on the user's PATH can hang even when asked only for its version. */
 const PROBE_TIMEOUT_MS = 5000;
+/* Windows' virus scanner reads a new program through (100 MB each here) before its first start, right after an
+   installation or an update: slow is not missing, so nothing is said while a program is still starting. */
+const PATIENT_TIMEOUT_MS = 60_000;
 
 /** Whether both programs run from this PATH. */
 export function ffmpegOnPath(path) {
@@ -91,23 +95,61 @@ export function ffmpegOnPath(path) {
   });
 }
 
-/** At startup the two checks are independent. Keep Studio able to answer the
- * first HTTP request while both programs start. Repair checks stay synchronous. */
-export async function probeFfmpeg(path, { spawnImpl = spawn, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+/**
+ * @typedef {{ found: true } | { found: false, why: string }} FfmpegAnswer
+ * `why`: what each program that did not run said, for the log ("ffprobe: exit 1").
+ */
+
+/**
+ * Run both programs once, together, without holding this process up, and say why when one does not run. A program
+ * that has not answered by `timeoutMs` is stopped.
+ * @param {string} path @param {{ spawnImpl?: typeof spawn, timeoutMs?: number }} [options] @returns {Promise<FfmpegAnswer>}
+ */
+export async function checkFfmpeg(path, { spawnImpl = spawn, timeoutMs = PATIENT_TIMEOUT_MS } = {}) {
   const env = { ...process.env, PATH: path };
-  const results = await Promise.all(['ffmpeg', 'ffprobe'].map(bin => new Promise(resolve => {
+  const failures = await Promise.all(['ffmpeg', 'ffprobe'].map((bin) => new Promise((resolve) => {
     let child;
     try { child = spawnImpl(bin, ['-version'], { stdio: 'ignore', windowsHide: true, env }); }
-    catch { resolve(false); return; }
+    catch (error) { resolve(`${bin}: ${error?.code ?? error?.message ?? error}`); return; }
     const timer = setTimeout(() => {
-      resolve(false);
-      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+      /* this process may have been the slow one: an answer that came meanwhile is heard first */
+      setImmediate(() => {
+        if (answered) return;
+        done(`${bin}: no answer in ${timeoutMs / 1000} s`);
+        try { child.kill('SIGKILL'); } catch { /* already gone */ }
+      });
     }, timeoutMs);
-    const done = ok => { clearTimeout(timer); resolve(ok); };
-    child.once('error', () => done(false));
-    child.once('exit', code => done(code === 0));
+    let answered = false;
+    const done = (/** @type {string | null} */ failure) => { answered = true; clearTimeout(timer); resolve(failure); };
+    child.once('error', (error) => done(`${bin}: ${error?.code ?? error?.message ?? error}`));
+    child.once('exit', (code, signal) => done(code === 0 ? null : `${bin}: ${signal ?? `exit ${code}`}`));
   })));
-  return results.every(Boolean);
+  const why = failures.filter(Boolean).join(', ');
+  return why ? { found: false, why } : { found: true };
+}
+
+/** Whether both programs run from this PATH, asked before the window opens: no answer in PROBE_TIMEOUT_MS is a no. */
+export async function probeFfmpeg(path, { spawnImpl = spawn, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+  return (await checkFfmpeg(path, { spawnImpl, timeoutMs })).found;
+}
+
+/** After a check that failed, how long until each next one: what was in the way may be gone. */
+const RECHECK_WAITS_MS = [15_000, 60_000];
+
+/**
+ * Tell whether both programs run, and when they do not, look again: `tell` hears each answer, up to the first good one.
+ * @param {string} path @param {(answer: FfmpegAnswer) => void} tell
+ * @param {{ stopped?: () => boolean, waits?: number[], check?: (path: string) => Promise<FfmpegAnswer> }} [options]
+ */
+export async function followFfmpeg(path, tell, { stopped = () => false, waits = RECHECK_WAITS_MS, check = checkFfmpeg } = {}) {
+  for (const wait of [0, ...waits]) {
+    if (wait) await sleep(wait, undefined, { ref: false });
+    if (stopped()) return;
+    const answer = await check(path);
+    if (stopped()) return;
+    tell(answer);
+    if (answer.found) return;
+  }
 }
 
 /** The one installation the desktop started. An export can stop waiting without cancelling the download. */

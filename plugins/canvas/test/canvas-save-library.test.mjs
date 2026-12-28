@@ -68,7 +68,7 @@ test('canvas add menu searches project files and takes only the chosen image fro
     const menu = page.locator('[data-canvas-add-menu]');
     const search = menu.locator('input');
     await page.locator('.react-flow__pane').dblclick({ position: { x: 400, y: 240 } });
-    await menu.getByText('从素材库选择', { exact: true }).click();
+    await menu.getByText('从素材选择', { exact: true }).click();
     await menu.getByText('v1.png', { exact: true }).waitFor();
     assert.equal(await menu.getByText('F12.png', { exact: true }).count(), 0);
     await search.fill('F12');
@@ -123,7 +123,7 @@ test('canvas add menu keeps local and same-named library images distinct and nev
     page.on('request', req => { if (req.url().endsWith('/saved/take')) takes.push(req.postDataJSON().path); });
     const pick = async (x, y, folder) => {
       await page.locator('.react-flow__pane').dblclick({ position: { x, y } });
-      await menu.getByText('从素材库选择', { exact: true }).click();
+      await menu.getByText('从素材选择', { exact: true }).click();
       await menu.locator('input').fill('PIC.PNG');
       if (folder) {
         await menu.getByText('资产图片', { exact: true }).click();
@@ -180,9 +180,9 @@ test('a canvas file node saves into the library below reveal, while note, group,
     await save.waitFor();
     /* folders are read asynchronously: the open menu must follow once they arrive */
     await page.waitForFunction(() => { const b = document.querySelector('#ctxmenu-save'); return b && !b.disabled; });
-    assert.equal(await save.innerText(), '存入资源库');
+    assert.equal(await save.innerText(), '存入资产');
     assert.equal(await save.getAttribute('aria-haspopup'), null, 'one folder saves directly without a submenu');
-    assert.equal(await page.locator('#ctxmenu-reveal').innerText(), '在素材库中显示');
+    assert.equal(await page.locator('#ctxmenu-reveal').innerText(), '在素材中显示');
     const ids = await menuIds(page);
     assert.equal(ids[ids.indexOf('ctxmenu-reveal') + 1], 'ctxmenu-save', 'save sits right below reveal');
     assert.equal(ids[ids.indexOf('ctxmenu-save') + 1], 'ctxmenu-view', 'save sits above view');
@@ -204,7 +204,7 @@ test('a canvas file node saves into the library below reveal, while note, group,
     const firstRes = await firstReq;
     assert.equal(firstRes.request().postDataJSON().into, 'saved/我的文件');
     assert.deepEqual(await firstRes.json(), { paths: ['saved/我的文件/pic.png'] });
-    await page.getByText('已存入资源库（我的文件）', { exact: true }).waitFor();
+    await page.getByText('已存入资产（我的文件）', { exact: true }).waitFor();
     assert.ok((await readFile(join(savedRoot, '我的文件', 'pic.png'))).equals(PNG), 'library holds an independent copy');
     assert.ok((await readFile(join(root, 'assets', 'pic.png'))).equals(PNG), 'original project file is still there');
 
@@ -247,7 +247,7 @@ test('a canvas file node saves into the library below reveal, while note, group,
   });
 });
 
-test('several library folders offer a submenu under 存入资源库, and English UI says Save to Library', { timeout: 120_000 }, async () => {
+test('several library folders offer a submenu under 存入资产, and English UI says Save to Library', { timeout: 120_000 }, async () => {
   await openBoard(async ({ page, savedRoot, browser, project, studio }) => {
     await page.getByTestId('rf__node-pic').click({ button: 'right' });
     const save = page.locator('#ctxmenu-save');
@@ -256,7 +256,7 @@ test('several library folders offer a submenu under 存入资源库, and English
       const b = document.querySelector('#ctxmenu-save');
       return b && !b.disabled && b.getAttribute('aria-haspopup') === 'menu';
     });
-    assert.equal(await save.innerText(), '存入资源库', 'label stays 存入资源库 even with several folders');
+    assert.equal(await save.innerText(), '存入资产', 'label stays 存入资产 even with several folders');
     const ids = await menuIds(page);
     assert.equal(ids[ids.indexOf('ctxmenu-reveal') + 1], 'ctxmenu-save');
     await save.click();
@@ -294,7 +294,7 @@ test('several library folders offer a submenu under 存入资源库, and English
   });
 });
 
-test('empty or unreadable library folders keep 存入资源库 visible with a reason instead of disappearing', { timeout: 120_000 }, async () => {
+test('empty or unreadable library folders keep 存入资产 visible with a reason instead of disappearing', { timeout: 120_000 }, async () => {
   /* 1. the library really has no folders (shelf file already exists and names none) */
   await openBoard(async ({ page }) => {
     let saves = 0;
@@ -304,16 +304,16 @@ test('empty or unreadable library folders keep 存入资源库 visible with a re
     await save.waitFor();
     await page.waitForFunction(() => {
       const b = document.querySelector('#ctxmenu-save');
-      return b && !b.disabled && (b.textContent || '').includes('资源库里还没有可用目录');
+      return b && !b.disabled && (b.textContent || '').includes('资产里还没有可用目录');
     });
     assert.equal(await save.getAttribute('aria-disabled'), null, 'entry stays normally lit, not dimmed out');
-    assert.match(await save.innerText(), /存入资源库/);
-    assert.match(await save.innerText(), new RegExp('资源库里还没有可用目录'));
+    assert.match(await save.innerText(), /存入资产/);
+    assert.match(await save.innerText(), new RegExp('资产里还没有可用目录'));
     const ids = await menuIds(page);
     assert.equal(ids[ids.indexOf('ctxmenu-reveal') + 1], 'ctxmenu-save');
     await save.click();
     await save.waitFor({ state: 'detached' });
-    await page.getByText('资源库里还没有可用目录，请先在资源库新建目录', { exact: true }).waitFor();
+    await page.getByText('资产里还没有可用目录，请先在资产里新建目录', { exact: true }).waitFor();
     assert.equal(saves, 0, 'clicking the reason prompt never saves');
   }, {
     setup: async ({ savedRoot }) => {
@@ -331,26 +331,26 @@ test('empty or unreadable library folders keep 存入资源库 visible with a re
     await save.waitFor();
     await page.waitForFunction(() => {
       const b = document.querySelector('#ctxmenu-save');
-      return b && !b.disabled && (b.textContent || '').includes('资源库目录读取失败');
+      return b && !b.disabled && (b.textContent || '').includes('资产目录读取失败');
     });
     assert.equal(await save.getAttribute('aria-disabled'), null, 'entry stays normally lit, not dimmed out');
-    assert.match(await save.innerText(), /存入资源库/);
+    assert.match(await save.innerText(), /存入资产/);
     await save.click();
     await save.waitFor({ state: 'detached' });
-    await page.getByText('资源库目录读取失败，请稍后重试', { exact: true }).waitFor();
+    await page.getByText('资产目录读取失败，请稍后重试', { exact: true }).waitFor();
     assert.equal(saves, 0, 'clicking unreadable prompt never saves');
 
     /* right-click again and recover: focus refresh updates the already-open menu */
     await page.getByTestId('rf__node-pic').click({ button: 'right' });
     await page.waitForFunction(() => {
       const b = document.querySelector('#ctxmenu-save');
-      return b && (b.textContent || '').includes('资源库目录读取失败');
+      return b && (b.textContent || '').includes('资产目录读取失败');
     });
     await page.unroute('**/api/saved/places*');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await page.waitForFunction(() => {
       const b = document.querySelector('#ctxmenu-save');
-      return b && b.textContent.trim() === '存入资源库';
+      return b && b.textContent.trim() === '存入资产';
     });
     const saved = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/saved'));
     await save.click();

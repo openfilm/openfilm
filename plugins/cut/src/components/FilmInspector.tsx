@@ -1620,7 +1620,8 @@ function ClipPanel({
               {colorHost && block.kind === 'video' && block.clipId ? (
                 <>
                   <FilterSection look={look} t={t} />
-                  <ClipColorSection clips={[{ id: block.clipId, style: lookOf?.css }]} look={look} host={colorHost} t={t} keys={moves} />
+                  <ClipColorSection clips={[{ id: block.clipId, style: lookOf?.css }]} look={look} host={colorHost} t={t} keys={moves}
+                    place={{ target: { kind: 'clip', clipLoc: target!.loc }, pictures: [own ?? geo], ...(onEditMask ? { onEditMask } : {}) }} />
                   {cssColorTouched(look) ? <AdjustSection look={look} t={t} /> : null}
                 </>
               ) : (
@@ -2528,7 +2529,8 @@ function ShotPanel({
             {...(onMaskAsked ? { onAsked: onMaskAsked } : {})}
             keys={moves} footage={footage ? footageOf(one, pieces, look, own, box, onFollow) : null} />
           <FilterSection look={look} t={t} {...(words ? { id: 'tone-filter' as const } : {})} />
-          {color && video ? <ClipColorSection clips={pieces.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} look={look} host={color} t={t} keys={moves} /> : null}
+          {color && video ? <ClipColorSection clips={pieces.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} look={look} host={color} t={t} keys={moves}
+            place={{ target: { kind: 'clip', clipLoc: seen.loc! }, onStage: seen.clipId!, pictures: pieces.map(() => own ?? box), ...(onEditMask ? { onEditMask } : {}) }} /> : null}
           {!(colorHost && video) || cssColorTouched(look) ? <AdjustSection look={look} t={t} {...(words ? { id: 'tone' as const } : { finish: !(colorHost && video) })} /> : null}
         </>
       ) : null}
@@ -2799,7 +2801,7 @@ function MultiClipPanel({
           {colorHost && blocks.every((b) => b.kind === 'video' && b.clipId) ? (
             <>
               <FilterSection look={look} t={t} />
-              <ClipColorSection clips={blocks.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} look={look} host={colorHost} t={t} each={each} />
+              <ClipColorSection clips={blocks.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} look={look} host={colorHost} t={t} each={each} place={{ pictures: blocks.map((b, i) => b.size ?? placed[i]) }} />
               {cssColorTouched(look) ? <AdjustSection look={look} t={t} /> : null}
             </>
           ) : (

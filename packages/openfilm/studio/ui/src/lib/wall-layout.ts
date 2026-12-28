@@ -64,6 +64,18 @@ const HIGH = 138;
  */
 export const rowHeight = (width: number, size = 1, narrow = false, named = false): number => Math.round((narrow ? Math.min(120, Math.max(named ? 96 : 64, width / 4)) : HIGH) * size);
 
+/**
+ * From `size`, the next one in steps of `by` at which the things look another way (`looks`): rows fill the page, so a
+ * little larger may well draw the very same ones, and a press that changes nothing seems not to work. At the end of what
+ * there is (`of`), that end.
+ */
+export function nextSize(size: number, by: number, of: { min: number; max: number }, looks: (size: number) => string): number {
+  const now = looks(size);
+  let next = size;
+  do next = Math.min(of.max, Math.max(of.min, Math.round((next + by) * 100) / 100)); while (next > of.min && next < of.max && looks(next) === now);
+  return next;
+}
+
 /** A line of the wall: how far down it stands, how high it is, and its pictures (none: a part's name). */
 export interface WallLine { top: number; height: number; part: number; row: WallRow | null }
 export interface Box { left: number; top: number; right: number; bottom: number }

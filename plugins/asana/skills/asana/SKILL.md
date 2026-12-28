@@ -11,7 +11,9 @@ description: "Asana tasks for the film, through Asana's own command line (`asana
 
 `asana-cli --version` tells you if it is installed. If not, offer to install it: `npm install --global @asana-api/cli`, with Node 22 or later. (The npm package called just `asana-cli` is somebody else's.)
 
-`asana-cli auth status` names the account in use. `MISSING_CREDENTIAL` means there is no token yet. The person makes a personal access token at https://app.asana.com/0/my-apps, and it opens everything they can see in Asana. So it never goes into this chat, a command of yours or a file. They keep it on their own computer, in their own terminal:
+`asana-cli auth status` names the account in use. `MISSING_CREDENTIAL` means this process cannot see a token. On Windows, if the person just set their environment variable, have them fully quit and reopen OpenFilm and try again before making another token. Never print the environment to diagnose this.
+
+The person makes a personal access token at https://app.asana.com/0/my-apps, and it opens everything they can see in Asana. So it never goes into this chat, a command of yours or a file. They keep it on their own computer, in their own terminal:
 
 - **Mac**: `security add-generic-password -U -a "$USER" -s asana-cli -w`, which asks for the token twice and puts it in the Keychain. From then on you write every command as
 

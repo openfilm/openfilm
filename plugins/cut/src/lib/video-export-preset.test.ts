@@ -5,6 +5,7 @@ import {
   legacySocialVideo,
   patchVideoExport,
   readVideoExport,
+  videoExportElsewhere,
   videoExportFps,
   videoExportPreset,
 } from './video-export-preset.ts';
@@ -70,7 +71,7 @@ test('a target is a setting of its own: off by default, kept from an older save 
   assert.equal(videoExportPreset('douyin', 30).target, null);
 });
 
-test('named platform rates follow the current project, and an explicit custom choice survives a project switch', () => {
+test('named platform rates follow the current project, and so does an edited one unless its rate is not the project\'s', () => {
   const saved = videoExportPreset('douyin', 25);
   assert.equal(videoExportFps(saved, 24), 24);
   assert.equal(videoExportFps(saved, 29.97), 29.97);
@@ -78,7 +79,19 @@ test('named platform rates follow the current project, and an explicit custom ch
   assert.equal(videoExportFps(DEFAULT_VIDEO_EXPORT, 23.976), 23.976);
   const changeSound = patchVideoExport(saved, { audio: false }, 24);
   assert.equal(changeSound.preset, 'custom');
-  assert.equal(videoExportFps(changeSound, 60), 24);
+  assert.equal(changeSound.fps, 'source');
+  assert.equal(videoExportFps(changeSound, 25), 25);
+  assert.equal(patchVideoExport(saved, { audio: false }, 60).fps, 30, 'the platform takes no more');
   assert.equal(videoExportFps(patchVideoExport(saved, { fps: 60 }, 24), 25), 60);
   assert.equal(patchVideoExport(saved, { fps: 25 }, 24).preset, 'custom');
+});
+
+test('a rate picked in one project is not the next one\'s', () => {
+  const thirty = patchVideoExport(DEFAULT_VIDEO_EXPORT, { fps: 30 }, 25);
+  assert.equal(videoExportFps(thirty, 25), 30);
+  assert.deepEqual(videoExportElsewhere(thirty), DEFAULT_VIDEO_EXPORT);
+  const hevc = videoExportElsewhere(patchVideoExport(thirty, { codec: 'hevc' }, 25));
+  assert.deepEqual([hevc.preset, hevc.codec, hevc.fps], ['custom', 'hevc', 'source'], 'the rest is kept');
+  const platform = videoExportPreset('douyin', 60);
+  assert.equal(videoExportElsewhere(platform), platform);
 });

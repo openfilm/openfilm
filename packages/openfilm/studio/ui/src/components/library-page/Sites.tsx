@@ -17,6 +17,7 @@ import { Tooltip } from '../Tooltip';
 import { askCell } from './ask';
 import { useDesk } from './desk';
 import { Blank, Frame } from './Frame';
+import { nameHere, NameField, useNaming } from './naming';
 import page from './page.module.css';
 import { addSite, hostOf, MOST_TABS, openSite, putSite, removeSite, renameSite, useMarksOf, useOffers, useSiteNews, useSiteOf, useSites, useSiteTabs } from './site-list';
 import { isDrawn, SiteMark } from './SiteMark';
@@ -40,6 +41,15 @@ export function SitesPage({ asked }: { asked: Asked }) {
   return studioHost?.sites && place === 'page' ? <Tabs /> : <Frame at={SITES} title={words('sites')} order={NONE}><Websites typed={asked.words.join(' ')} /></Frame>;
 }
 
+const tileOf = (site: Website) => `site:${site.url}`;
+/** One of them: its mark, with its name under it. */
+function Tile({ site, ...rest }: { site: Website } & React.ButtonHTMLAttributes<HTMLButtonElement> & { [data: `data-${string}`]: string | boolean | undefined }) {
+  const { naming, name } = useNaming(tileOf(site), site.name);
+  const its = { className: css.site, 'data-names': tileOf(site), 'data-site': site.url };
+  if (naming) return <div {...its}><SiteMark site={site} size={52} /><NameField naming={naming} /></div>;
+  return <button type="button" title={hostOf(site.url)} {...its} {...rest}><SiteMark site={site} size={52} /><span>{name}</span></button>;
+}
+
 /** The websites there are; `typed`: only those called so. */
 function Websites({ typed: said }: { typed: string }) {
   const t = useT();
@@ -61,13 +71,11 @@ function Websites({ typed: said }: { typed: string }) {
   const open = (site: Website, behind = false) => openSite(site, fillIn(words('tabsFull'), { n: MOST_TABS }), behind);
   const letGo = () => { setHeld(null); setOver(null); };
   const tile = (site: Website, mine: boolean) => (
-    <button key={site.url} type="button" className={css.site} title={hostOf(site.url)} data-site={site.url} data-own-site={mine || undefined} data-held={held?.url === site.url || undefined} data-over={(mine && over === site.url && held?.url !== site.url) || undefined} data-asked={menu?.site === site || undefined}
+    <Tile key={site.url} site={site} data-own-site={mine || undefined} data-held={held?.url === site.url || undefined} data-over={(mine && over === site.url && held?.url !== site.url) || undefined} data-asked={menu?.site === site || undefined}
       draggable={!typed} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/x-openfilm-site', site.url); setHeld(site); }} onDragEnd={letGo}
       onDragOver={(event) => { if (held && mine) { event.preventDefault(); event.stopPropagation(); setOver(site.url); } }} onDrop={(event) => { if (!held || !mine) return; event.preventDefault(); event.stopPropagation(); putSite(held, site.url, list); letGo(); }}
       onClick={(event) => open(site, event.metaKey || event.ctrlKey)} onAuxClick={(event) => { if (event.button === 1) open(site, true); }}
-      onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY, site, own: mine }); }}>
-      <SiteMark site={site} size={52} /><span>{site.name}</span>
-    </button>
+      onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY, site, own: mine }); }} />
   );
   const actions = ({ site, own: mine }: { site: Website; own: boolean }): ContextMenuEntry[] => [
     ...(studioHost?.sites ? [{ id: 'behind', icon: <SquarePlus size={14} />, label: words('siteNewTab'), onSelect: () => open(site, true) }] : []),
@@ -75,7 +83,7 @@ function Websites({ typed: said }: { typed: string }) {
     { id: 'copy', icon: <Copy size={14} />, label: words('copyAddress'), onSelect: () => { void navigator.clipboard.writeText(site.url); } },
     { id: 'line', separator: true },
     ...(mine ? [
-      { id: 'name', icon: <Pencil size={14} />, label: words('rename'), onSelect: () => askCell.set({ title: words('rename'), value: site.name, action: words('save'), run: (name) => renameSite(site, name.slice(0, 60), list) }) },
+      { id: 'name', icon: <Pencil size={14} />, label: words('rename'), onSelect: () => nameHere({ of: tileOf(site), value: site.name, run: (name) => renameSite(site, name, list) }) },
       { id: 'remove', icon: <Trash2 size={14} />, label: words('siteUnpin'), onSelect: () => removeSite(site, list, fillIn(words('siteGone'), { name: site.name })) },
     ] : [{ id: 'pin', icon: <Pin size={14} />, label: words('sitePin'), onSelect: () => putSite(site, null, list) }]),
   ];

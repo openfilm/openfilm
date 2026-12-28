@@ -6,7 +6,8 @@
  *
  * While it is up the keys are its own, as a source monitor's: I and O mark the part of the file to use (X lets the
  * marks go), and `,` inserts it at the film's playhead, `.` overwrites there (lib/media-place); ⌘L (Ctrl+L) puts it in
- * the message being written in the app's chat, the part marked as a stretch of the file (`#t=`).
+ * the message being written in the app's chat, the part marked as a stretch of the file (`#t=`). The arrows step the file
+ * a frame (⇧ ten), as they step the film when it is shown; ↑ / ↓ still take the film's playhead from cut to cut.
  */
 import React from 'react';
 import { useT, useVideoPlayback } from 'openfilm/studio/react';
@@ -14,7 +15,8 @@ import { cuePlain, readVtt, voiceTranscriptText } from '../../lib/captions.mjs';
 import { STILL_DROP_MS } from '../lib/asset-timeline.ts';
 import type { FileInHand } from '../lib/film-trying.ts';
 import type { SourceRange } from '../lib/media-place.ts';
-import { exactRate, snapToFrame, useTimecodeFps } from '../lib/timecode.ts';
+import { exactRate, snapToFrame, stepFrames, useTimecodeFps } from '../lib/timecode.ts';
+import { JUMP_FRAMES } from '../lib/transport-keys.ts';
 import { anchorTime, type Anchor } from '../player/player.ts';
 import {
   clearResourceDrag, dragPicture, keyAction, setResourceDragData, type MediaSources,
@@ -79,6 +81,43 @@ function useSourceKeys(path: string, time: number, duration: number, { onPlace, 
   }, [act, marking]);
   return { marks, act };
 }
+
+const STEPS: Readonly<Record<string, number>> = { 'frame-back': -1, 'frame-forward': 1, 'jump-back': -JUMP_FRAMES, 'jump-forward': JUMP_FRAMES };
+
+/**
+ * ← / → step what is shown a frame (⇧ ten), Home and End go to its ends, on the frames its timecode counts. Heard after
+ * the page's own controls: a list that goes from file to file with the arrows, a slider or a menu in hand keeps them.
+ * `now`: where it is (s); `go`: there, still.
+ */
+function useStepKeys(on: boolean, now: () => number, duration: number, go: (sec: number) => void, { withinDialog, marking = true }: SourcePreviewProps) {
+  const latest = React.useRef({ now, duration, go });
+  latest.current = { now, duration, go };
+  React.useEffect(() => {
+    if (!on || !marking) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isTypingTarget(e.target)) return;
+      const el = e.target as Element | null;
+      if (el?.closest?.('[role="slider"], input[type="range"], [role="menu"], [role="listbox"]') || (!withinDialog && el?.closest?.('[role="dialog"]'))) return;
+      const action = keyAction(e) ?? '', frames = STEPS[action];
+      if (!frames && action !== 'start' && action !== 'end') return;
+      const { now: at, duration: end, go: to } = latest.current;
+      if (!(end > 0)) return;
+      e.preventDefault();
+      to(action === 'start' ? 0 : action === 'end' ? end : Math.min(end, stepFrames(at() * 1000, frames!) / 1000));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [on, marking, withinDialog]);
+}
+
+/** A press on the viewer: the keys are its own from then on, no longer the list's the file was picked in. */
+function takeKeys() {
+  const at = document.activeElement;
+  if (at instanceof HTMLElement && at.closest('[data-media-dropzone], [data-film-library]') && !isTypingTarget(at)) at.blur();
+}
+
+/** So far past a frame's start is a video sought to it: on the start itself some show the frame before. */
+const INTO_FRAME_S = 1e-4;
 
 /** The preview full screen, or back (the same button). */
 function toggleFullscreen(el: HTMLElement | null) {
@@ -214,9 +253,32 @@ function MediaPreviewPane(props: SourcePreviewProps) {
   /* a still has no part to mark: `,` and `.` put it whole, ⌘L names it whole */
   const { marks, act } = useSourceKeys(file.path, timed ? time : 0, timed ? duration : 0, props);
 
+  /**
+   * Where the keys have stepped to, until the file is there: held down, they come faster than it can seek, so it goes to
+   * one place at a time, each the one the keys are at by then. `sought`: the one asked of it last.
+   */
+  const stepping = React.useRef<{ to: number; sought: number | null } | null>(null);
+  const seekStep = (media: HTMLMediaElement) => {
+    const step = stepping.current;
+    if (!step || media.seeking) return;
+    if (step.sought === step.to) { stepping.current = null; return; }
+    step.sought = step.to;
+    media.currentTime = step.to + INTO_FRAME_S;
+  };
+  const stepTo = (sec: number) => {
+    const media = mediaRef.current;
+    if (!media) return;
+    media.pause();
+    if (stepping.current) stepping.current.to = sec; else stepping.current = { to: sec, sought: null };
+    setTime(sec);
+    if (stepping.current.sought !== sec) seekStep(media);
+  };
+  useStepKeys(timed && !failed, () => stepping.current?.to ?? mediaRef.current?.currentTime ?? 0, duration, stepTo, props);
+
   const toggle = React.useCallback(() => {
     const media = mediaRef.current;
     if (!media) return;
+    stepping.current = null;
     if (media.paused) { if (media.ended || media.currentTime >= media.duration - 0.05) media.currentTime = 0; void media.play().catch(() => {}); }
     else media.pause();
   }, []);
@@ -242,7 +304,7 @@ function MediaPreviewPane(props: SourcePreviewProps) {
   React.useEffect(() => {
     if (!playing) return;
     let raf = 0;
-    const step = () => { const m = mediaRef.current; if (m) setTime(m.currentTime); raf = requestAnimationFrame(step); };
+    const step = () => { const m = mediaRef.current; if (m) setTime(stepping.current?.to ?? m.currentTime); raf = requestAnimationFrame(step); };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [playing]);
@@ -256,7 +318,8 @@ function MediaPreviewPane(props: SourcePreviewProps) {
     onPause: () => setPlaying(false),
     onEnded: () => setPlaying(false),
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => { if (Number.isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration); },
-    onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => setTime(e.currentTarget.currentTime),
+    onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => setTime(stepping.current?.to ?? e.currentTarget.currentTime),
+    onSeeked: (e: React.SyntheticEvent<HTMLMediaElement>) => seekStep(e.currentTarget),
     onError: () => setFailed(true),
   };
 
@@ -269,7 +332,7 @@ function MediaPreviewPane(props: SourcePreviewProps) {
     </div>
   );
   return (
-    <div ref={rootRef} data-source-preview={file.kind} className={`absolute inset-0 z-20 flex flex-col ${ground}`}>
+    <div ref={rootRef} data-source-preview={file.kind} onPointerDownCapture={takeKeys} className={`absolute inset-0 z-20 flex flex-col ${ground}`}>
       <div className={`relative flex min-h-0 flex-1 items-center justify-center ${room} [container-type:size]`}
         onClick={(e) => { if (onAside && e.target === e.currentTarget) onAside(); else if (timed) toggle(); }}
         draggable={Boolean(onPlace) && !failed} data-source-drag="" data-drag-home=""
@@ -327,7 +390,7 @@ function MediaPreviewPane(props: SourcePreviewProps) {
       </div>
       {bar({
         file, timed, ready: !(file.kind === 'video' && video.preparing), failed, parted: timed && !failed, time, duration, playing, marks, act, toggle,
-        seek: (sec) => { const media = mediaRef.current; if (media) media.currentTime = sec; setTime(sec); },
+        seek: (sec) => { const media = mediaRef.current; stepping.current = null; if (media) media.currentTime = sec; setTime(sec); },
         fullscreen: () => toggleFullscreen(rootRef.current),
       })}
     </div>
@@ -461,6 +524,7 @@ function PagePreview(props: SourcePreviewProps) {
     play();
   }, [size, play]);
   const toggle = React.useCallback(() => (playing ? pause() : play()), [playing, play, pause]);
+  useStepKeys(Boolean(size) && !failed, () => (line.current ? anchorTime(line.current, performance.now()) : time), duration, still, props);
 
   /* the page draws itself while it plays; the timecode and the scrub line follow its line here, to its end */
   React.useEffect(() => {
@@ -491,7 +555,7 @@ function PagePreview(props: SourcePreviewProps) {
   }, [onClose, toggle, withinDialog]);
 
   return (
-    <div ref={rootRef} data-source-preview={file.kind} className={`absolute inset-0 z-20 flex flex-col ${ground}`}>
+    <div ref={rootRef} data-source-preview={file.kind} onPointerDownCapture={takeKeys} className={`absolute inset-0 z-20 flex flex-col ${ground}`}>
       <div ref={boxRef} className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden ${room}`}
         onClick={(e) => { if (onAside && e.target === e.currentTarget) onAside(); else toggle(); }}
         draggable={Boolean(onPlace) && Boolean(size) && !failed} data-source-drag="" data-drag-home=""

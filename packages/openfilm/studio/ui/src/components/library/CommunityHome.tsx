@@ -1,6 +1,6 @@
 /** Community articles and creator profiles. */
 import * as React from 'react';
-import { ArrowUpDown, BadgeCheck, Bookmark, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Plus, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowUpDown, BadgeCheck, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Plus, UserRound, X, type LucideIcon } from 'lucide-react';
 import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from '../feature-kinds';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
@@ -290,11 +290,11 @@ const compact = (n: number, language: string) => new Intl.NumberFormat(language,
  * sort's tab, that sort alone. A pack is one work. One who has none: one's own page says what to publish first, another's
  * that there is nothing yet.
  */
-export function CreatorPage({ name, resources: given, saved = [], liked = [], profile, account = profile ? true : null, own, signedIn, following, onEdit, onFollow, onPictured, onFollowsChanged }: {
+export function CreatorPage({ name, resources: given, liked = [], profile, account = profile ? true : null, own, signedIn, following, onEdit, onFollow, onPictured, onFollowsChanged }: {
   name: string; resources: CreatorResource[];
-  /** one's own page: what they bookmarked and what they liked (the newest first), each a view of the page beside their
-     works; they are the person's alone, so another's page has neither */
-  saved?: CreatorResource[]; liked?: CreatorResource[];
+  /** one's own page: what they liked (the newest first), a view of the page beside their works; it is the person's
+     alone, so another's page has none */
+  liked?: CreatorResource[];
   profile: MakerProfile | null;
   /** whether the name has an account in the Community (null: not known yet, its page being read or not reached, Follow
      shown): one with none is no one, its page saying the account does not exist */
@@ -314,10 +314,10 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
   const t = useT();
   const language = useLanguage();
   const social = useSocial();
-  /* the page's view: their works, or (one's own page) what they bookmarked, or what they liked */
-  const [view, setView] = React.useState<'home' | 'saved' | 'liked'>('home');
+  /* the page's view: their works, or (one's own page) what they liked */
+  const [view, setView] = React.useState<'home' | 'liked'>('home');
   const viewing = own ? view : 'home';
-  const resources = viewing === 'saved' ? saved : viewing === 'liked' ? liked : given;
+  const resources = viewing === 'liked' ? liked : given;
   const kinds = CREATOR_KINDS.filter((k) => resources.some((r) => r.kind === k));
   /* their collections of their films (library/FilmCollections): a tab after their films, in their works' view */
   const everyones = useCollections();
@@ -477,7 +477,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
             ) : null}
             {own && profile ? (
               <div className={styles.profileSort} role="radiogroup" aria-label={t('communityHome.profileViews')}>
-                {(['home', 'saved', 'liked'] as const).map((v) => (
+                {(['home', 'liked'] as const).map((v) => (
                   <button key={v} type="button" role="radio" aria-checked={viewing === v} onClick={() => { setView(v); setTab('all'); }} data-creator-view={v}>{t(`communityHome.profileView_${v}`)}</button>
                 ))}
               </div>
@@ -487,8 +487,8 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
         <div className={styles.profileBody}>
           {!resources.length && viewing !== 'home' ? (
             <div className={styles.profileEmpty} data-creator-empty={viewing}>
-              <span className={styles.profileEmptyMark} aria-hidden>{viewing === 'saved' ? <Bookmark size={22} strokeWidth={1.6} /> : <Heart size={22} strokeWidth={1.6} />}</span>
-              <p>{t(viewing === 'saved' ? 'communityHome.profileSavedNone' : 'communityHome.profileLikedNone')}</p>
+              <span className={styles.profileEmptyMark} aria-hidden><Heart size={22} strokeWidth={1.6} /></span>
+              <p>{t('communityHome.profileLikedNone')}</p>
             </div>
           ) : !resources.length ? (
             own ? (

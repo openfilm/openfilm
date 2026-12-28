@@ -427,6 +427,31 @@ test('footage slow to scrub: H.264 whose key frames are far apart on a large pic
   assert.equal(await slowToScrub(root, 'assets/far.webm', facts(1080, 1920, 'vp9')), false, 'not H.264: it may have an alpha a proxy would lose');
 });
 
+test('Windows MJPEG AVI proxy converts the actual color bars and declares limited BT.709',
+  { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 30000 }, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'of-mjpeg-proxy-'));
+    t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 4 }));
+    const rel = 'color bars.avi', input = join(root, rel);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'smptebars=s=960x540:r=24:d=0.5',
+      '-c:v', 'mjpeg', '-pix_fmt', 'yuvj420p', '-q:v', '2', input]);
+    for (const end = Date.now() + 20000; Date.now() < end;) {
+      const state = await ensurePlayback(root, rel, 540);
+      if (state.state === 'ready' || state.state === 'failed') break;
+      await new Promise(r => setTimeout(r, 80));
+    }
+    const output = readyProxy(root, rel, 540);
+    assert.ok(output);
+    const tags = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=color_space,color_range,color_primaries,color_transfer,nb_frames', '-of', 'json', output], { encoding: 'utf8' })).streams[0];
+    assert.deepEqual(tags, { color_space: 'bt709', color_range: 'tv', color_primaries: 'bt709', color_transfer: 'bt709', nb_frames: '12' });
+    const rgb = file => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', 'scale=240:135:flags=area',
+      '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    const before = rgb(input), after = rgb(output);
+    assert.equal(after.length, before.length);
+    const error = before.reduce((total, v, i) => total + Math.abs(v - after[i]), 0) / before.length;
+    assert.ok(error < 5, 'Mean color error: ' + error);
+  });
+
 test('a required ProRes 4444 copy still runs during export and keeps transparency', { skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
   t.after(deferOptionalProxies());
   const root = mkdtempSync(join(tmpdir(), 'of-alpha-proxy-'));

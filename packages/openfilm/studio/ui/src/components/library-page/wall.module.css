@@ -28,6 +28,9 @@
 .format { position: absolute; z-index: 1; top: 6px; left: 6px; height: 17px; padding: 0 5px; border-radius: 4px; background: rgba(28, 29, 31, .66); color: rgba(255, 255, 255, .92); font-size: 10.5px; font-weight: 500; line-height: 17px; text-transform: uppercase; pointer-events: none; }
 .cell[data-picked] .under b { color: var(--text); }
 .cell:is(:hover, :focus-visible) .name { opacity: 1; }
+/* where no name stands under it, it is written over its foot, darkened for it in either theme: over a photo as over a page */
+.nameOver { --name-lit: #3f638b; position: absolute; z-index: 3; inset: auto 0 0; padding: 24px 10px 10px; border-radius: 0 0 8px 8px; background: linear-gradient(transparent, rgba(0, 0, 0, .62)); color: #fff; font-size: 12px; font-weight: 500; line-height: 18px; }
+.cell:has(> .nameOver) :is(.acts, .length) { visibility: hidden; }
 .length { position: absolute; z-index: 1; right: 8px; bottom: 8px; color: #fff; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 18px; text-shadow: 0 0 3px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .5); transition: opacity .1s; pointer-events: none; }
 .length svg { display: inline; margin: 0 3px 1px 0; vertical-align: baseline; }
 .cell:is(:hover, :focus-visible, :focus-within) .length { opacity: 0; }
@@ -91,13 +94,15 @@
 .listHead button { display: flex; gap: 4px; align-items: center; justify-self: start; margin: 0 -6px; padding: 0 6px; border-radius: 6px; color: inherit; }
 .listHead button[data-sorted] { color: var(--text); }
 .listHead button:hover { background: var(--bg-hover); color: var(--text); }
-.listRow { height: 44px; border-radius: 8px; outline: none; }
+/* a hair between two that are lit: the edge of each is left clear */
+.listRow { height: 44px; border-block: 1px solid transparent; border-radius: 8px / 9px; background-clip: padding-box; outline: none; }
 .listRow > span:nth-child(n+3):empty::after { content: '—'; color: var(--text-faint); }
-.listRow:hover { background: var(--row-hover); }
-.listRow[data-picked] { background: var(--bg-pressed); }
+.listRow:is(:hover, :has(.naming)) { background-color: var(--row-hover); }
+.listRow[data-picked] { background-color: var(--bg-pressed); }
 .listRow:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
 .listRow > span { overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .listRow > span:nth-child(n + 3) { color: var(--text-muted); }
+.listRow > .naming { line-height: 22px; }
 .listRow > .listPicture { position: relative; width: 56px; height: 32px; border-radius: 4px; background: var(--cell); }
 .listPicture > img { width: 100%; height: 100%; object-fit: cover; }
 .listPicture > svg { position: absolute; inset: 0; margin: auto; color: var(--text-muted); }

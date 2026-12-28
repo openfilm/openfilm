@@ -1,0 +1,119 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "computer",
+  "description": "Read and operate a desktop app you name.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://github.com/opensymph/open-computer-use",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/computer",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 200,
+      "icon": "plug",
+      "title": {
+        "en": "Computer Use",
+        "zh-CN": "电脑操作",
+        "ja": "コンピューター操作",
+        "ko": "컴퓨터 조작",
+        "es": "Control del ordenador"
+      },
+      "summary": {
+        "en": "Read and operate a desktop app you name.",
+        "zh-CN": "查看和操作你指定的桌面应用。",
+        "ja": "指定したデスクトップアプリの画面を読み取り、操作します。",
+        "ko": "지정한 데스크톱 앱의 화면을 읽고 조작합니다.",
+        "es": "Consulta y controla la aplicación de escritorio que indiques."
+      },
+      "details": {
+        "en": "When to use it: Read and operate a desktop app you name.\nHow: Connect on macOS 14 or later, Windows or Linux with AT-SPI2. Name the app and task. The agent can read controls, click, scroll, drag and type without asking each time. Disconnect to revoke access.",
+        "zh-CN": "什么时候用：查看和操作你指定的桌面应用。\n怎么用：在 macOS 14 及以上、Windows 或带 AT-SPI2 的 Linux 桌面上连接。说出应用名和任务，智能体就能查看控件、点击、滚动、拖动和输入，无需逐次确认。断开连接即可撤销访问。",
+        "ja": "使うとき：指定したデスクトップアプリの画面を読み取り、操作します。\n使い方：macOS 14 以降、Windows、AT-SPI2 対応の Linux で接続し、アプリ名と作業を伝えます。毎回の確認なしで、画面の読み取り、クリック、スクロール、ドラッグ、入力ができます。接続を解除するとアクセスを取り消せます。",
+        "ko": "언제: 지정한 데스크톱 앱의 화면을 읽고 조작합니다.\n사용법: macOS 14 이상, Windows 또는 AT-SPI2가 있는 Linux에서 연결하고 앱 이름과 작업을 알려 주세요. 에이전트는 매번 묻지 않고 컨트롤을 확인하거나 클릭, 스크롤, 드래그 및 입력할 수 있습니다. 연결을 해제하면 접근 권한이 취소됩니다.",
+        "es": "Cuándo: Consulta y controla la aplicación de escritorio que indiques.\nCómo: Conecta en macOS 14 o posterior, Windows o Linux con AT-SPI2. Indica la aplicación y la tarea. El agente puede leer controles, hacer clic, desplazarse, arrastrar y escribir sin pedirte permiso cada vez. Desconecta para revocar el acceso."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Check the current result in Calculator.",
+            "does": "Reads the result in the Calculator window."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "看看计算器现在显示多少。",
+            "does": "读取计算器窗口里的结果。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "電卓の表示を確認して。",
+            "does": "電卓の表示を読み取ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "계산기의 현재 값을 확인해 줘.",
+            "does": "계산기 창에 표시된 값을 읽습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Comprueba el resultado en la Calculadora.",
+            "does": "Lee el resultado en la ventana de la Calculadora."
+          }
+        ]
+      },
+      "about": "Read and operate a desktop app you name.",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People using desktop apps",
+        "zh-CN": "使用桌面应用的人",
+        "ja": "デスクトップアプリの利用者",
+        "ko": "데스크톱 앱 사용자",
+        "es": "Usuarios de aplicaciones de escritorio"
+      },
+      "on": false,
+      "beta": true,
+      "local": {
+        "app": "Open Computer Use",
+        "systems": [
+          "darwin",
+          "win32",
+          "linux"
+        ],
+        "integrity": "sha512-Akq+qnAUZIC/jg9AhHyxin6Gf9FAqzEVKHBssj8wjeUPXx8Jma64XQ1HwmrXx9qoS71k+drZX0IFmHptQL9Qwg==",
+        "consent": {
+          "en": "OpenFilm downloads and runs Open Computer Use 1.3.0 locally. Connecting lets the agent read and control the app you name without asking each time. Screenshots and visible text can be shared with your model. Actions affect your real desktop. On macOS, grant Accessibility and Screen Recording only if you trust this tool.",
+          "zh-CN": "OpenFilm 将下载并在本机运行 Open Computer Use 1.3.0。连接即允许智能体查看和操作你指定的应用，无需逐次确认。截图和可见文字可能发送给你使用的模型。操作会影响真实桌面。macOS 需要辅助功能和屏幕录制权限，请仅在信任此工具时授予。",
+          "ja": "Open Computer Use 1.3.0 をダウンロードし、この端末で実行します。接続すると、指定したアプリの読み取りと操作を毎回の確認なしで許可します。スクリーンショットや文字がモデルに送られる場合があります。実際のデスクトップが操作されます。macOS では信頼できる場合のみアクセシビリティと画面収録を許可してください。",
+          "ko": "Open Computer Use 1.3.0을 내려받아 로컬에서 실행합니다. 연결하면 에이전트가 매번 묻지 않고 지정한 앱을 읽고 조작할 수 있습니다. 화면과 텍스트가 모델에 전송될 수 있습니다. 실제 데스크톱에 영향을 미칩니다. macOS에서는 도구를 신뢰하는 경우에만 손쉬운 사용과 화면 기록을 허용하세요.",
+          "es": "OpenFilm descarga y ejecuta Open Computer Use 1.3.0 localmente. Al conectar, autorizas al agente a leer y controlar la aplicación que indiques sin pedirte permiso cada vez. Las capturas y el texto pueden enviarse a tu modelo. Las acciones afectan al escritorio real. En macOS, concede acceso a Accesibilidad y Grabación de pantalla solo si confías en la herramienta."
+        },
+        "target": {
+          "key": "app",
+          "exclude": [
+            "window",
+            "window_id",
+            "click_method"
+          ]
+        },
+        "tools": [
+          "get_app_state",
+          "click",
+          "perform_secondary_action",
+          "scroll",
+          "drag",
+          "type_text",
+          "press_key",
+          "set_value"
+        ]
+      }
+    }
+  }
+}

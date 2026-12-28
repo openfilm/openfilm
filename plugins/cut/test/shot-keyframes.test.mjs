@@ -209,10 +209,10 @@ test('a shot a dissolve brings in is taken in hand whole on the picture, and wha
   assert.deepEqual((await clips()).head.overrides, [{ fade: [0.6, 0] }], 'its dissolve as it was');
   await oneStep(before);
 
-  /* moved with the arrow keys on the picture */
+  /* moved with ⌘ and the arrow keys on the picture */
   before = await text();
   await page.mouse.click(mid.x, mid.y);
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ControlOrMeta+Shift+ArrowRight');
   await until(async () => { const c = await clips(); return c.rest.box?.x === 50 && c.head.box?.x === 50; }, 'both moved');
 
   /* and home again from the picture's menu */

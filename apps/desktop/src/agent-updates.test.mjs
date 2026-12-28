@@ -315,6 +315,17 @@ test("Doubao updates with its own doubao update (npm's shim on Windows), and npm
   assert.equal(latest, '2.40.2');
 });
 
+test("ZCode's bridge updates through the npm it was installed with, and npm's registry says its latest version", async () => {
+  const dir = '/opt/node/lib/node_modules/zcode-acp-server';
+  const read = (file) => { if (file === `${dir}/package.json`) return JSON.stringify({ name: 'zcode-acp-server' }); throw new Error('none'); };
+  assert.deepEqual(agentUpdatePlan({ id: 'zcode', path: '/opt/node/bin/zcode-acp-server' }, { win: false, realpath: () => `${dir}/dist/cli.js`, read }),
+    { kind: 'command', command: "npm install -g --prefix '/opt/node' zcode-acp-server@latest" });
+  let asked;
+  const get = async (url) => { asked = url; return { ok: true, text: async () => JSON.stringify({ latest: '0.120.1' }) }; };
+  assert.equal(await latestAgentVersion('zcode', { fetch: get }), '0.120.1');
+  assert.equal(asked, 'https://registry.npmjs.org/-/package/zcode-acp-server/dist-tags');
+});
+
 test('terminal completion records an exit code when the wrapper is terminated', async t => {
   if (process.platform === 'win32') return;
   const dir = mkdtempSync(join(tmpdir(), 'of-update-signal-')); t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { familiesOf, hasCodepoint, readFaces } from './fonts.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { familiesOf, hasCodepoint, readFaces, typeBox } from './fonts.mjs';
 
 /** A font file of the tables given (tag → bytes), as an OpenType table directory lays them out. */
 function sfnt(tables) {
@@ -134,4 +137,23 @@ test('a CJK font\'s sample only when its character map has it', async () => {
   const [misfiled] = await readFaces(reader(zh(cmap4(0x41, 0x7a))));
   assert.equal(misfiled.sample, undefined, 'filed as Chinese by its code pages, no 永 in it');
   assert.equal(familiesOf([has])[0].sample, '永');
+});
+
+test('how a font stands on a line: its typographic box, how much lower the browser has it, and whether it has Chinese', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-type-box-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const font = (/** @type {{ em?: number, line: number[], typo?: number[], flags?: number, cmap?: Buffer }} */ { em = 2048, line, typo, flags = 0, cmap }) => {
+    const head = Buffer.alloc(54), hhea = Buffer.alloc(36), o = os2(400);
+    head.writeUInt16BE(em, 18);
+    hhea.writeInt16BE(line[0], 4); hhea.writeInt16BE(line[1], 6);
+    if (typo) { o.writeUInt16BE(flags, 62); o.writeInt16BE(typo[0], 68); o.writeInt16BE(typo[1], 70); o.writeUInt16BE(line[0], 74); o.writeUInt16BE(-line[1], 76); }
+    const file = join(root, 'font.ttf');
+    writeFileSync(file, sfnt({ head, hhea, ...(typo ? { 'OS/2': o } : {}), ...(cmap ? { cmap } : {}) }));
+    return typeBox(file);
+  };
+  /* Arial's own numbers */
+  assert.deepEqual(await font({ line: [1854, -434], typo: [1491, -431], cmap: cmap4(65, 90) }), { box: 1922 / 2048, lift: 360 / 2 / 2048, cjk: false });
+  assert.deepEqual(await font({ line: [1854, -434], typo: [1491, -431], flags: 0x80 }), { box: 1922 / 2048, lift: 0, cjk: false }, 'one that asks for its typographic lines');
+  assert.deepEqual(await font({ em: 1000, line: [880, -120], cmap: cmap4(0x4e00, 0x9fff) }), { box: 1, lift: 0, cjk: true }, 'without OS/2');
+  assert.equal(await font({ line: [0, 0] }), null);
 });

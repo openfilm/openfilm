@@ -753,6 +753,147 @@ test('each person says what stands on the home: a part put away takes no room, i
   assert.deepEqual(errors, []);
 });
 
+test('Local services takes over Settings, keeps the filters across details, and returns to Services', async (t) => {
+  const { page, errors } = await home(t);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:open-settings', { detail: 'models' })));
+  const dialog = page.locator('[aria-labelledby="settings-title"]');
+  const entry = dialog.locator('[data-service="local"]');
+  const nav = dialog.locator('nav');
+  await entry.waitFor();
+  const rows = await nav.locator('button').evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().top));
+  assert.ok(rows.length >= 4);
+  assert.equal(rows.at(-1) - rows.at(-2), rows.at(-2) - rows.at(-3), 'Developer follows Services at the same spacing');
+  await dialog.getByRole('button', { name: 'Add a custom service' }).click();
+  const draft = dialog.getByPlaceholder('e.g. My voice');
+  await draft.fill('My draft service');
+  await entry.click();
+  const store = dialog.locator('[data-local-store]');
+  await store.locator('[data-local-model="whisper-small"]').waitFor();
+  assert.equal(await nav.count(), 0);
+  assert.equal(await page.locator('[role="dialog"]:visible').count(), 1);
+  assert.ok((await store.boundingBox()).width >= (await dialog.boundingBox()).width - 3);
+  assert.match(await store.locator('[data-local-device]').innerText(), /RAM/);
+  assert.ok(await store.locator('[data-local-model]').count() >= 10);
+  for (const [id, maker] of [['whisper-small', 'openai'], ['face-landmarker', 'google'], ['sam2-tiny', 'meta']]) {
+    const logo = store.locator(`[data-local-model="${id}"] [data-brand-icon="${maker}"] svg`);
+    assert.ok((await logo.boundingBox()).width >= 20, id);
+  }
+  assert.equal(await store.locator('[data-project="BiRef"]').count(), 2);
+  await store.locator('[data-local-filter="cutout"]').click();
+  const search = store.getByRole('textbox');
+  await search.fill('matte');
+  assert.deepEqual(await store.locator('[data-local-model]').evaluateAll(list => list.map(el => el.dataset.localModel)), ['vitmatte']);
+  await store.getByRole('button', { name: 'ViTMatte Small' }).click();
+  const detail = store.locator('[data-model-detail]');
+  await detail.waitFor();
+  assert.equal(await detail.locator('[data-project="ViT"]').count(), 1);
+  assert.match(await detail.innerText(), /MODNet and Face Landmarker/);
+  assert.equal(await detail.getByRole('switch').count(), 0);
+  await page.keyboard.press('Escape');
+  await detail.waitFor({ state: 'detached' });
+  assert.equal(await search.inputValue(), 'matte');
+  assert.equal(await store.locator('[data-local-filter="cutout"]').getAttribute('aria-pressed'), 'true');
+  await search.press('Escape');
+  assert.equal(await search.inputValue(), '');
+  assert.ok(await store.locator('[data-local-model]').count() > 1);
+  await store.locator('[data-settings-back]').click();
+  await entry.waitFor();
+  assert.ok(await nav.isVisible());
+  assert.equal(await focused(page, 'data-service'), 'local');
+  assert.equal(await draft.inputValue(), 'My draft service');
+  assert.deepEqual(errors, []);
+});
+
+test('Local services opens over a project and credits SenseVoiceSmall separately from subtitle models', async (t) => {
+  const { page, errors } = await home(t);
+  const { project } = await (await fetch(`${studio.origin}/api/projects`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': studio.key },
+    body: JSON.stringify({ name: 'Local models' }),
+  })).json();
+  await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
+  await page.locator('[data-project-shown]').waitFor();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:open-settings', { detail: 'local' })));
+  const store = page.locator('[data-local-store]');
+  await store.locator('[data-local-filter="asr"]').click();
+  await store.locator('[data-local-model="whisper-small"]').getByText(/subtitles/).waitFor();
+  await store.getByRole('textbox').fill('FunASR');
+  const card = store.locator('[data-local-model="sensevoice-small"]');
+  await card.locator('[data-brand-icon="dashscope"] svg').waitFor();
+  assert.match(await card.innerText(), /Voice input only/);
+  await card.getByRole('button', { name: 'SenseVoiceSmall' }).click();
+  const detail = store.locator('[data-model-detail="sensevoice-small"]');
+  assert.match(await detail.innerText(), /Services → Voice input/);
+  assert.equal(await detail.getByRole('link', { name: /FunAudioLLM \/ FunASR, Alibaba Group/ }).getAttribute('href'),
+    'https://huggingface.co/FunAudioLLM/SenseVoiceSmall');
+  assert.equal(await detail.getByRole('link', { name: /FunASR Model License/ }).getAttribute('href'),
+    'https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md');
+  assert.match(await detail.getByRole('link', { name: /sherpa-onnx/ }).getAttribute('href'),
+    /^https:\/\/huggingface\.co\/csukuangfj\/sherpa-onnx-sense-voice-.+\/tree\/[0-9a-f]{40}$/);
+  await page.keyboard.press('Escape');
+  await card.waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-service="local"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('Local model install checks the device again and updates blocked, enabled and cached states', async (t) => {
+  const { page, errors } = await home(t);
+  let stage = 'ready';
+  const calls = [];
+  await page.route('**/api/local-models**', async (route) => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (!path.startsWith('/api/local-models')) return route.continue();
+    const changed = request.method() !== 'GET';
+    if (changed) calls.push([request.method(), path]);
+    const rejected = changed && stage === 'ready';
+    if (rejected) stage = 'full';
+    const device = { platform: 'win32', arch: 'x64', cpu: 'Test CPU', totalMemoryBytes: 8 * 2 ** 30, freeDiskBytes: stage === 'full' ? 0 : 9e9, visionFreeDiskBytes: 4e9 };
+    const base = { kind: 'asr', name: 'Whisper Small', id: 'whisper-small', by: 'OpenAI', site: 'github.com/openai/whisper', license: 'MIT',
+      bytes: 267e6, requiredDiskBytes: 267e6, memoryMb: 1800, builtIn: false, installed: false, on: false };
+    const models = [
+      { ...base, compatibility: stage === 'full' ? 'disk' : 'ok', installed: stage === 'installed', on: stage === 'installed' },
+      { ...base, id: 'whisper-large-v3-turbo', name: 'Whisper Large v3 Turbo', compatibility: 'memory' },
+      { ...base, id: 'modnet', name: 'MODNet', kind: 'cutout', installed: true, vision: true, memoryMb: null, compatibility: 'ok' },
+      { ...base, id: 'sam2-tiny', name: 'SAM 2.1 Tiny', kind: 'tracking', vision: true, memoryMb: null, compatibility: 'disk', requiredDiskBytes: 3000000 },
+    ];
+    await route.fulfill({ status: rejected ? 409 : 200, json: { models, device, ...(rejected && { code: 'disk', error: 'Not enough disk space' }) } });
+  });
+  // Asked for by name, the store opens at once.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:open-settings', { detail: 'local' })));
+  const store = page.locator('[data-local-store]');
+  const small = store.locator('[data-local-model="whisper-small"]');
+  await store.getByText('Not enough RAM').waitFor();
+  assert.ok(await store.locator('[data-local-model="whisper-large-v3-turbo"]').getByRole('button', { name: 'Install' }).isDisabled());
+  await small.getByRole('button', { name: 'Install' }).click();
+  await small.getByText('Low disk space').waitFor();
+  assert.ok(await small.getByRole('button', { name: 'Install' }).isDisabled());
+  await small.getByRole('button', { name: 'Whisper Small' }).click();
+  const detail = store.locator('[data-model-detail]');
+  await detail.getByText(/Free up space/).waitFor();
+  assert.ok((await detail.locator('[data-brand-icon="openai"] svg').boundingBox()).width >= 28);
+  assert.ok(await detail.getByRole('button', { name: 'Install' }).isDisabled());
+  stage = 'installed';
+  await store.getByRole('button', { name: 'Check again' }).click();
+  await detail.getByRole('switch', { checked: true }).waitFor();
+  await store.locator('[data-settings-back]').click();
+  await store.locator('[data-local-filter="installed"]').click();
+  assert.equal(await store.locator('[data-local-model]').count(), 2);
+  await store.locator('[data-local-model="modnet"]').getByRole('button', { name: 'Manage' }).click();
+  await detail.getByRole('button', { name: 'Remove download' }).waitFor();
+  assert.equal(await detail.getByRole('switch').count(), 0);
+  await store.locator('[data-settings-back]').click();
+  await store.locator('[data-local-filter="tracking"]').click();
+  await store.getByRole('button', { name: 'SAM 2.1 Tiny' }).click();
+  await detail.getByRole('button', { name: 'Remove download' }).waitFor();
+  assert.ok(await detail.getByRole('button', { name: 'Download', exact: true }).isDisabled());
+  await store.locator('[data-settings-back]').click();
+  await store.locator('[data-settings-back]').click();
+  await page.locator('[data-service="local"]').waitFor();
+  assert.equal(await focused(page, 'data-service'), 'local');
+  assert.deepEqual(calls, [['POST', '/api/local-models/whisper-small/install']]);
+  assert.deepEqual(errors, []);
+});
+
 test('General settings lets a desktop user change or disable the idle deadline (#888)', async (t) => {
   const { page, errors } = await home(t, undefined, () => {
     const listeners = new Set();
@@ -783,7 +924,7 @@ test('a temporary picture error leaves the activity readable and its cover comes
   await page.reload();
   const card = page.locator('[data-home-activity="city-walk"]');
   await card.getByText('City walk', { exact: true }).waitFor();
-  await card.locator('[style*="retry=1"]').waitFor();
+  await card.locator('img[src*="retry=1"]').waitFor();
   assert.ok(requests.includes('') && requests.includes('?retry=1'));
   await card.click();
   await page.locator('[data-activity-page="city-walk"]').waitFor();
@@ -831,11 +972,6 @@ test('the activity deck stays put beside two rows of scrolling tools, and no car
   const activity = starters.locator('[data-home-activity]');
   const previous = starters.locator('[data-activity-turn="prev"]');
   const next = starters.locator('[data-activity-turn="next"]');
-  // Opacity can be on the buttons or their parent. Wait for the fade without a fixed delay.
-  const controlsVisible = visible => page.waitForFunction(want => {
-    const buttons = document.querySelectorAll('[data-home-starters] [data-activity-turn]');
-    return buttons.length === 2 && [...buttons].every(button => button.checkVisibility({ checkOpacity: true }) === want);
-  }, visible);
   const cards = tools(page), below = rowCards(page, 'models').first();
   assert.equal(await page.locator('[data-home-more]').count(), 0);
   assert.equal(await page.locator('[data-home-pad]').count(), 0);
@@ -855,9 +991,7 @@ test('the activity deck stays put beside two rows of scrolling tools, and no car
   assert.deepEqual(await activity.boundingBox(), pinned);
   assert.equal(await activity.getAttribute('data-home-activity'), first);
   assert.equal(await activity.locator('i[data-active], [role="progressbar"]').count(), 0, 'no progress dots on the poster');
-  await controlsVisible(false);
-  await activity.hover();
-  await controlsVisible(true);
+  for (const button of [previous, next]) assert.ok(await button.evaluate((el) => el.checkVisibility({ checkOpacity: true })), 'the ways on and back are always there');
   const left = await previous.boundingBox(), right = await next.boundingBox();
   assert.ok(left.x + left.width <= right.x && Math.abs(left.y - right.y) < 2, 'the two controls sit side by side');
   for (const button of [left, right]) {
@@ -870,8 +1004,6 @@ test('the activity deck stays put beside two rows of scrolling tools, and no car
   assert.notEqual(second, first);
   await previous.click();
   assert.equal(await activity.getAttribute('data-home-activity'), first);
-  await rail.hover();
-  await controlsVisible(false);
   await activity.hover();
   // Synthetic events check cancellation without invoking browser zoom or navigating the window.
   for (const modifier of ['ctrlKey', 'shiftKey']) {
@@ -893,14 +1025,12 @@ test('the activity deck stays put beside two rows of scrolling tools, and no car
   await showing(first);
 
   await rail.hover();
-  await controlsVisible(false);
   await activity.press('ArrowRight');
   await showing(second);
   await page.keyboard.press('ArrowLeft');
   await showing(first);
   await page.keyboard.press('Tab');
   assert.equal(await focused(page, 'data-activity-turn'), 'prev');
-  await controlsVisible(true);
   await page.keyboard.press('Tab');
   assert.equal(await focused(page, 'data-activity-turn'), 'next');
   await page.keyboard.press('Enter');
@@ -929,9 +1059,22 @@ test('an activity opens its page, never a card to use; all of them are under Eve
   assert.equal(tabs.indexOf('activities'), tabs.indexOf('articles') - 1);
   await ideas.locator('[data-inspiration-filter="activities"]').click();
   assert.deepEqual(await ideas.locator('[data-inspiration-item]').evaluateAll((all) => all.map((one) => one.dataset.inspirationItem)), ACTIVITIES.map(({ id }) => `activity:${id}`));
+  assert.match((await ideas.locator('[data-inspiration-item]').first().innerText()).replace(/\s+/g, ' '), /^5 days left City walk 500 credits$/);
   assert.match(await ideas.locator('[data-inspiration-item]').last().innerText(), /Ended\s+First light/);
+  assert.equal(await ideas.locator('[data-inspiration-item]').evaluateAll((all) => new Set(all.map((one) => Math.round(one.getBoundingClientRect().width))).size), 1, 'those that are on are no larger than the rest');
   assert.equal(await ideas.locator('[data-inspiration-footer]').count(), 0);
-  await ideas.locator('[data-inspiration-open]').last().click();
+  /* More is the page of all of them, which each one's own page leads up to as well */
+  const every = page.locator('[data-activities-page]'), way = page.locator('[data-community-bar] nav:visible');
+  await ideas.locator('[data-inspiration-browse]').click();
+  await every.waitFor();
+  assert.deepEqual(await every.locator('[data-activities]').evaluateAll((all) => all.map((one) => [one.dataset.activities, ...[...one.querySelectorAll('[data-activity-open]')].map((card) => card.dataset.activityOpen)])), [['on', 'city-walk', 'beat-week'], ['over', 'first-light']]);
+  await every.locator('[data-activity-open="beat-week"]').click();
+  await page.locator('[data-activity-page="beat-week"]').waitFor();
+  await way.getByRole('button', { name: 'Events', exact: true }).click();
+  await every.waitFor();
+  await way.locator('button').first().click();
+  await every.waitFor({ state: 'detached' });
+  await ideas.locator('[data-activity-open]').last().click();
   await page.locator('[data-activity-page="first-light"]').waitFor();
   assert.equal(await page.locator('[data-activity-join]').count(), 0, 'one that ended is not taken part in');
   assert.deepEqual(errors, []);
@@ -1355,6 +1498,52 @@ test('Home opens More for the current tab and keeps each search and focus on ret
     assert.equal(await search.inputValue(), words);
     assert.equal(await filter.getAttribute('aria-pressed'), 'true');
   }
+  assert.deepEqual(errors, []);
+});
+
+test('films are sorted in two levels: a group, its kinds and a style, on Home and on the Films page, not on a film\'s own page', async (t) => {
+  const { page, errors } = await home(t);
+  const examples = [
+    { id: 'test.paper', title: 'Paper town', category: 'music', categories: ['animated-mv', 'essay'], styles: ['papercraft', 'illustration'] },
+    { id: 'test.words', title: 'Words of a song', category: 'music', categories: ['lyric'], styles: ['anime'] },
+    { id: 'test.sum', title: 'A sum', category: 'explainer', categories: ['explainer'], styles: ['3d'] },
+    { id: 'test.older', title: 'Sorted before', category: 'music' },
+    { id: 'test.plain', title: 'Not sorted', category: null },
+  ].map(film => ({ ...film, owner: 'test', shared: true, description: 'A film.', poster: null, video: null, url: '', videoOnly: true, duration: 30, segments: [] }));
+  await page.route('**/api/examples', route => route.fulfill({ json: { examples } }));
+  await page.reload();
+  const inspiration = page.locator('[data-home-inspiration]');
+  const shown = () => inspiration.locator('[data-inspiration-open]').evaluateAll(all => all.map(one => one.getAttribute('aria-label')));
+  const kinds = place => place.locator('[data-film-kinds] [data-film-kind]').evaluateAll(all => all.map(one => one.dataset.filmKind));
+  await inspiration.locator('[data-inspiration-filter="category:styles"]').waitFor();
+  assert.deepEqual(await inspiration.locator('[data-inspiration-filter]').evaluateAll(all => all.map(one => one.dataset.inspirationFilter)),
+    ['recommended', 'category:styles', 'category:music', 'category:learning', 'activities', 'articles', 'creators', 'benchmark'], 'only the groups some film is of');
+  assert.equal(await inspiration.locator('[data-film-kinds]').count(), 0, 'no second level while nothing is chosen');
+  await inspiration.locator('[data-inspiration-filter="category:music"]').click();
+  assert.deepEqual([await shown(), await kinds(inspiration)], [['Paper town', 'Words of a song', 'Sorted before'], ['', 'animated-mv', 'lyric']]);
+  /* a style of the group's films, then a kind that has none of it lets the style go */
+  await inspiration.locator('[data-film-style]').click();
+  await page.getByRole('menuitem', { name: 'Anime' }).click();
+  assert.deepEqual([await shown(), await inspiration.locator('[data-film-style]').innerText()], [['Words of a song'], 'Anime']);
+  await inspiration.locator('[data-film-kind="animated-mv"]').click();
+  assert.deepEqual([await shown(), await inspiration.locator('[data-film-style]').innerText()], [['Paper town'], 'Styles']);
+  assert.equal(await inspiration.locator('[data-inspiration-filter="category:music"]').getAttribute('aria-pressed'), 'true');
+  await inspiration.locator('[data-inspiration-filter="category:styles"]').click();
+  assert.deepEqual([await shown(), await kinds(inspiration)], [['Paper town', 'Words of a song', 'A sum'], ['', '3d', 'anime', 'illustration', 'papercraft']]);
+  /* the Films page opens on the same choice */
+  await inspiration.locator('[data-film-kind="papercraft"]').click();
+  await inspiration.locator('[data-inspiration-browse]').click();
+  const films = page.locator('[data-community-films]');
+  const cards = () => films.locator('[data-film-card]').evaluateAll(all => all.map(one => one.dataset.filmCard));
+  await films.locator('[data-film-sort="styles"][aria-selected="true"]').waitFor();
+  assert.deepEqual([await films.locator('[data-film-kind="papercraft"]').getAttribute('aria-pressed'), await cards()], ['true', ['test.paper']]);
+  await films.locator('[data-film-sort="learning"]').click();
+  assert.deepEqual([(await cards()).sort(), await kinds(films)], [['test.paper', 'test.sum'], ['', 'explainer', 'essay']]);
+  /* they sort the films outside: a film's page does not say them */
+  await films.locator('[data-film-card="test.paper"]').click();
+  const own = page.locator('[data-film-page="test.paper"]');
+  await own.locator('[data-film-actions]').waitFor();
+  assert.equal(await own.getByText('Papercraft and pop-up').count(), 0);
   assert.deepEqual(errors, []);
 });
 

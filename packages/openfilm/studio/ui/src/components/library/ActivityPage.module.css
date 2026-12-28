@@ -1,10 +1,11 @@
 /* an activity (ActivityPage): its picture and what is said of it beside each other, what to read in a column, the films across */
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: inline-size; }
 .column { box-sizing: border-box; width: 100%; max-width: 1240px; margin-inline: auto; padding: 12px 32px 96px; }
-.head { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 40px; }
+/* both from the top: what is beside the picture grows as it is read and written in, and the picture stays where it is */
+.head { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; gap: 40px; }
 .head[data-plain] { grid-template-columns: minmax(0, 720px); }
 .head > img { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; background: var(--bg-field); object-fit: cover; }
-.head h1 { margin: 10px 0 0; font-size: 30px; line-height: 40px; font-weight: 600; text-wrap: balance; }
+.head h1 { margin: 10px 0 0; font-size: 32px; line-height: 42px; }
 .when { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--text-muted); font-size: 13px; line-height: 20px; }
 .when > b { padding: 2px 10px; border-radius: 12px; background: color-mix(in srgb, var(--text) 8%, transparent); font-size: 12px; font-weight: 500; }
 .when > b[data-running] { background: var(--primary); color: var(--on-primary); }

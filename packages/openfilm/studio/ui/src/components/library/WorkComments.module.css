@@ -23,7 +23,7 @@ span.translateAll { padding: 0; background: none; color: var(--accent); }
 .add { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 16px; width: 100%; margin-bottom: 32px; text-align: left; }
 .me { width: 40px; height: 40px; overflow: hidden; border-radius: 50%; }
 .me img { width: 100%; height: 100%; object-fit: cover; }
-.addLine { display: block; padding: 8px 0 4px; border-bottom: 1px solid color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-faint); font-size: 14px; line-height: 20px; transition: border-color .15s ease; }
+.addLine { display: block; overflow: hidden; padding: 8px 0 4px; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-faint); font-size: 14px; line-height: 20px; transition: border-color .15s ease; }
 .add:hover .addLine { border-bottom-color: color-mix(in srgb, var(--text) 40%, transparent); }
 .section > [data-comment-composer] { margin-bottom: 32px; }
 .error { margin: -20px 0 24px 56px; color: var(--warn); font-size: 13px; }
@@ -53,11 +53,12 @@ span.translateAll { padding: 0; background: none; color: var(--accent); }
 .readMore { display: block; margin-top: 4px; color: var(--text-muted); font-size: 14px; font-weight: 500; line-height: 20px; }
 .readMore:hover { color: var(--text); }
 
-/* like, how many, Reply */
+/* like (red once it is on, as everywhere), how many, Reply */
 .acts { display: flex; align-items: center; margin: 4px 0 0 -8px; }
 .like { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--text); transition: background .12s ease; }
 .like:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .likes { margin: 0 8px 0 -2px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.like[aria-pressed='true'], .likes[data-on] { color: var(--like); }
 .reply { height: 32px; margin-left: 4px; padding: 0 12px; border-radius: 16px; color: var(--text); font-size: 12px; font-weight: 500; transition: background .12s ease; }
 .reply:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 
@@ -93,3 +94,28 @@ span.translateAll { padding: 0; background: none; color: var(--accent); }
 @keyframes work-comments-wait { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .waiting i, .waiting span { animation: none; } }
 .none { margin: 0; color: var(--text-faint); font-size: 13px; }
+
+/* ---- at the side of a film (`side`): as tall as its room, how many over them, they alone moving, the box at the foot */
+.section[data-side] { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.section[data-side] .top { flex: none; gap: 8px; min-height: 32px; margin-bottom: 8px; }
+.section[data-side] .count { display: flex; flex: 1; align-items: baseline; gap: 8px; font-size: 16px; font-weight: 600; line-height: 24px; }
+.section[data-side] .count small { color: var(--text-faint); font-size: 13px; font-weight: 400; }
+.section[data-side] .sort { justify-content: center; width: 32px; height: 32px; margin: 0 -6px 0 0; padding: 0; color: var(--text-muted); }
+.section[data-side] .translateAll { margin-left: 0; }
+.moving { position: relative; flex: 1; min-height: 0; margin-inline: -24px; padding: 8px 24px 16px; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; }
+.foot { flex: none; padding: 12px 0 16px; }
+.foot .error { margin: 0 0 8px; }
+.foot > [data-comment-composer] { margin-top: 0; }
+.ask { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; text-align: left; }
+.ask .me { width: 32px; height: 32px; }
+.askLine { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 40px; padding: 0 6px 0 16px; overflow: hidden; border-radius: 20px; background: var(--bg-field); color: var(--text-faint); font-size: 14px; white-space: nowrap; transition: background .15s ease; }
+.askLine > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.askLine[data-unsent] > span, .addLine[data-unsent] { color: var(--text); }
+.ask:hover .askLine { background: var(--bg-hover); }
+.askLine i { display: grid; flex: none; width: 28px; height: 28px; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-muted); }
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; min-height: 160px; margin: 0; color: var(--text-faint); font-size: 13px; text-align: center; }
+.section[data-side] .item { grid-template-columns: var(--pic) minmax(0, 1fr) 28px; column-gap: 10px; }
+.section[data-side] .more { width: 28px; height: 28px; margin: -5px -6px 0 0; }
+.section[data-side] .under { margin-left: 42px; }
+.section[data-side] .waiting > div { grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; }
+.section[data-side] .waiting i { width: 32px; height: 32px; }

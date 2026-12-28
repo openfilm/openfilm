@@ -24,6 +24,15 @@ test('a brand and a service: what they are for, and the command each is had with
   assert.match(connectorReference({ id: 'x/y', title: 'Mine', server: 'mine' }, 'Connector').facts!, /`openfilm mine` alone lists/);
 });
 
+test('a connector named like another server is referred to by its own command', () => {
+  const server = 'linear';
+  for (const id of ['linear', 'local--linear', 'owner--issues']) {
+    const ref = connectorReference({ id, title: 'Linear', server }, 'Connector');
+    assert.equal(ref.id, `library:connector:${id}`);
+    assert.ok(ref.facts.includes(`\`openfilm ${id}\``), ref.facts);
+  }
+});
+
 test('something ready-made: what it is like, how long, the words typed for it, and that it is not in the project yet', () => {
   const ref = itemReference({ id: 'effects/snow', name: { en: 'Snow' }, tags: ['winter', 'soft'], durationMs: 4000 }, 'effect', { name: '下雪', kind: '特效', picture: '/snow.jpg' });
   assert.deepEqual([ref.id, ref.kind, ref.label, ref.detail, ref.icon], ['library:item:effects/snow', 'effect', '下雪', '特效', 'sparkles']);

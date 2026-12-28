@@ -11,7 +11,7 @@ test('both Mac releases build the Swift sources for the requested architecture',
     const expected = {
       'openfilm-camera': ['macos-camera.swift'],
       ...(arch === 'arm64' ? { 'openfilm-grade': ['metal-grade.swift', 'metal-grade-shader.swift'] } : {}),
-      'openfilm-metal': ['metal-render.swift', 'metal-reader.swift'],
+      'openfilm-metal': ['metal-render.swift', 'metal-reader.swift', 'metal-colors.swift', 'metal-looks.swift'],
       'openfilm-see': ['macos-see.swift'],
     };
     assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(expected));

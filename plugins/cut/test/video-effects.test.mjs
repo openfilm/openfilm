@@ -170,9 +170,9 @@ test(
       assert.equal(await page.getByRole('slider', { name: 'Reduce shine', exact: true }).count(), 1);
       assert.equal(await page.getByRole('slider', { name: 'Keep texture', exact: true }).count(), 1);
       let heldParse;
-      const blockedParse = '**/__film/vision/face-parse.onnx';
+      const blockedParse = '**/__film/vision/face-regions.tflite';
       await page.context().route(blockedParse, (route) => { heldParse = route; });
-      await page.getByRole('radio', { name: 'Finer · 54 MB', exact: true }).click();
+      await page.getByRole('radio', { name: 'Finer · 16 MB', exact: true }).click();
       if (realFace) {
         await until(async () => Boolean(heldParse), 'semantic face model starts only when chosen and a face is present');
         await page.getByRole('radio', { name: 'Standard', exact: true }).click();

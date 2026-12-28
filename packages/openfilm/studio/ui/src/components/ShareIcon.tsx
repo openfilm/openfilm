@@ -1,17 +1,7 @@
 /**
- * The Community's mark for sharing: an arrow going up out of an open tray, the
- * tray's corners round (River, 2026-12-05). Drawn as lucide draws its icons (a 24 grid, a
- * stroke of `strokeWidth`, round ends and joins), so it sits beside them at any size, as ReplyIcon does.
+ * Sharing's mark, the same wherever something is shared: three dots joined by two lines (River, 2026-12-27). An arrow
+ * out of a tray is a file going out (an export, an upload), and never stands for sharing.
  */
-import * as React from 'react';
+import { Share2, type LucideProps } from 'lucide-react';
 
-export function ShareIcon({ size = 24, strokeWidth = 2, ...rest }: React.SVGProps<SVGSVGElement> & { size?: number | string; strokeWidth?: number | string }) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth}
-      strokeLinecap="round" strokeLinejoin="round" data-share-icon="" {...rest}>
-      <path d="M12 3.5v11.75" />
-      <path d="M7.25 8.25 12 3.5l4.75 4.75" />
-      <path d="M3.75 14.75v3.5a2.5 2.5 0 0 0 2.5 2.5h11.5a2.5 2.5 0 0 0 2.5-2.5v-3.5" />
-    </svg>
-  );
-}
+export const ShareIcon = (props: LucideProps) => <Share2 {...props} data-share-icon="" />;

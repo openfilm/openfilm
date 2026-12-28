@@ -41,7 +41,8 @@ export const SEEK_INSIDE_FRAME = `(()=>{const d=Object.getOwnPropertyDescriptor(
 // `filmHost.progress()` is a page saying it got further in a long `ready` or frame: the host waits for it as long as
 // it keeps saying so (whileMoving). The count starts again at each `filmHost.time`, and is said to the page this one
 // is in as well (a page clip's, for the film that holds it; a parent of another origin is not reached).
-export const FILM_CLOCK = `(()=>{const H=window.filmHost;if(!H||H.time)return;const P=performance,now=P.now.bind(P),D=Date,raf=window.requestAnimationFrame.bind(window),EPOCH=D.UTC(2026,0,1);let v=null,seed=0x2545f491,said=0;H.now=now;P.now=()=>v==null?now():v;
+// It asks for the page around it once, here: whoever watches for a page that asks (metal-pages.mjs) sees the page's own asking.
+export const FILM_CLOCK = `(()=>{const H=window.filmHost;if(!H||H.time)return;const around=window.parent,P=performance,now=P.now.bind(P),D=Date,raf=window.requestAnimationFrame.bind(window),EPOCH=D.UTC(2026,0,1);let v=null,seed=0x2545f491,said=0;H.now=now;P.now=()=>v==null?now():v;
 let firstCalendarRead;
 function calendarTime(){
   if(v!=null)return EPOCH+v;
@@ -49,7 +50,7 @@ function calendarTime(){
   firstCalendarRead??=elapsed;
   return EPOCH+Math.floor(elapsed-firstCalendarRead);
 }
-function FilmDate(...a){const d=a.length?new D(...a):new D(calendarTime());return new.target?d:d.toString()}FilmDate.prototype=D.prototype;FilmDate.now=calendarTime;FilmDate.parse=D.parse;FilmDate.UTC=D.UTC;window.Date=FilmDate;window.requestAnimationFrame=(cb)=>{if(parent!==window)H.frameRequested=true;return raf((ts)=>cb(v==null?ts:v))};Math.random=()=>{seed=seed+0x6d2b79f5|0;let x=Math.imul(seed^seed>>>15,1|seed);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};const mine=new WeakSet();H.time=(t,sample=0)=>{v=t*1000;seed=(Math.round(t*1e6)^0x2545f491^Math.imul(sample|0,0x9e3779b9))|0;said=0};H.progress=()=>{said++;try{if(parent!==window)parent.filmHost?.progress?.()}catch{}};H.progressed=()=>said;H.settle=(t)=>{for(const a of document.getAnimations?.()??[]){if(typeof CSSTransition!=='undefined'&&a instanceof CSSTransition){a.finish();continue}if(!mine.has(a)){if(a.playState==='paused'||a.playState==='idle')continue;mine.add(a)}a.pause();a.currentTime=t*1000}}})();`;
+function FilmDate(...a){const d=a.length?new D(...a):new D(calendarTime());return new.target?d:d.toString()}FilmDate.prototype=D.prototype;FilmDate.now=calendarTime;FilmDate.parse=D.parse;FilmDate.UTC=D.UTC;window.Date=FilmDate;window.requestAnimationFrame=(cb)=>{if(around!==window)H.frameRequested=true;return raf((ts)=>cb(v==null?ts:v))};Math.random=()=>{seed=seed+0x6d2b79f5|0;let x=Math.imul(seed^seed>>>15,1|seed);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};const mine=new WeakSet();H.time=(t,sample=0)=>{v=t*1000;seed=(Math.round(t*1e6)^0x2545f491^Math.imul(sample|0,0x9e3779b9))|0;said=0};H.progress=()=>{said++;try{if(around!==window)around.filmHost?.progress?.()}catch{}};H.progressed=()=>said;H.settle=(t)=>{for(const a of document.getAnimations?.()??[]){if(typeof CSSTransition!=='undefined'&&a instanceof CSSTransition){a.finish();continue}if(!mine.has(a)){if(a.playState==='paused'||a.playState==='idle')continue;mine.add(a)}a.pause();a.currentTime=t*1000}}})();`;
 // Canvas text at sizes that never share a font. Chromium sets text at the font size floored to 0.01 px and finds the
 // font for it by `unsigned(size * 100)`, which is the same for some neighbouring steps (9.72 and 9.73 px: 9.73f * 100
 // is 972.99994). The size used first then decides how both are laid out and measured, until the cached font is let
@@ -90,8 +91,12 @@ const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfi
 /* the film's own modules a page loads beside the timeline: how a clip's sound is changed (film-doc.mjs imports it), its
    video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'layer-place.mjs', 'layer-mask.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs']);
+/* read as the host starts, as the timeline and film-doc.mjs above are: they are one set, each asking the others for what
+   it needs by name, and one read later, after an update put new files in their place, asks the old ones for a name they
+   do not have, and no film is drawn until the app starts again */
+const PAGE_FILES = new Map([...PAGE_MODULES].map((module) => [module, readFileSync(new URL(module, import.meta.url))]));
 /** A question about speech is held no longer than this before it is said that it is still being found (ms); a file is looked at up to this far (s). */
 const SPEECH_ANSWER_MS = 1500;
 const SPEECH_WITHIN_S = 48 * 3600;
@@ -240,9 +245,10 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
   });
   return (req, res, path, query) => {
     const module = /\/__film\/([\w-]+\.mjs)$/.exec(path)?.[1];
-    if (module && PAGE_MODULES.has(module)) {
+    const file = module && PAGE_FILES.get(module);
+    if (file) {
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' })
-        .end(req.method === 'HEAD' ? undefined : readFileSync(new URL(module, import.meta.url)));
+        .end(req.method === 'HEAD' ? undefined : file);
       return true;
     }
     if (serveVision(req, res, path, extraHeaders)) return true;
@@ -606,6 +612,14 @@ const READY_MS = 60_000;
 
 /** How many times a page is loaded when the system has no network buffer for it (FilmPage.open). */
 const OPEN_TRIES = 3;
+/** What stops a page from loading for a moment, in Playwright's words: its address is on this computer, where nothing
+ *  but the computer itself (short of buffers or sockets, asleep, its network changing) cuts it off (#899). */
+const LOAD_CUT_OFF = /^page\.goto: net::ERR_(?:ABORTED|CONNECTION_(?:ABORTED|CLOSED|RESET|TIMED_OUT)|EMPTY_RESPONSE|INSUFFICIENT_RESOURCES|NETWORK_CHANGED|NETWORK_IO_SUSPENDED|TIMED_OUT)\b/;
+
+/** Whether a page did not load in time, or was cut off as it did, in Playwright's words: the computer was too busy, for its
+ *  files are on it (#899). One that waited for an address elsewhere says so in the host's own words (FilmPage.open), and another
+ *  try would wait the same. @param {unknown} e */
+export const loadFailed = (e) => e instanceof Error && ((e.name === 'TimeoutError' && /^page\.goto:/.test(e.message)) || LOAD_CUT_OFF.test(e.message));
 
 /**
  * A drawing that asked for something it did not wait for is drawn again once, after it has loaded: how long the host
@@ -829,9 +843,12 @@ export function observeCanvas() {
   };
 }
 
+/** What a page's `load` waits for: not the requests its scripts make. */
+const HOLDS_LOAD = new Set(['document', 'stylesheet', 'script', 'image', 'font', 'media']);
+
 /** One web page in one browser tab. */
 export class FilmPage {
-  static async open(browser, origin, entry, { scale = 1, size = null, transparent = false, black = false, pictureOnly = false, offline = false, network = {}, waitMs = 10_000, readyMs = READY_MS, onVideoNotShown = videoNotShown, overlayFrom = null, pageFacts = undefined, pageObserver = undefined } = {}) {
+  static async open(browser, origin, entry, { scale = 1, size = null, transparent = false, black = false, pictureOnly = false, offline = false, network = {}, loadMs = 60_000, waitMs = 10_000, readyMs = READY_MS, onVideoNotShown = videoNotShown, overlayFrom = null, pageFacts = undefined, pageObserver = undefined } = {}) {
     const film = new FilmPage();
     film.problems = [];
     film.onVideoNotShown = onVideoNotShown;
@@ -854,7 +871,10 @@ export class FilmPage {
         return [...new Map(clips.filter(c => c.kind === 'video' && !c.missing && c.row?.src)
           .map(c => [c.row.src, { src: c.row.src, w: c.nw, h: c.nh, duration: c.native }])).values()];
       })) : null;
-    film.context = await browser.newContext({ viewport: laid, deviceScaleFactor: scale });
+    // The app's own browser hands its pictures over another way (openfilm/kernel/macos-pages), as each has been drawn.
+    const { unseen } = browser;
+    if (unseen && pageObserver === observeCanvas) pageObserver = undefined;
+    film.context = await browser.newContext({ viewport: laid, deviceScaleFactor: scale, ...(unseen ? { transparent } : {}) });
     // Persistent media caching can hash local requests; changing external resources have no such identity.
     film.externalRequests = new Set();
     const networkActivity = () => { if (networkUse) networkUse.external = true; };
@@ -950,6 +970,15 @@ export class FilmPage {
     const loaded = (r) => { film.loading.delete(r); };
     film.page.on('requestfinished', loaded);
     film.page.on('requestfailed', loaded);
+    /* sound and video asked for elsewhere, until they answer: a page loads no further without them either */
+    const unanswered = new Set();
+    film.page.on('request', (r) => { if (r.resourceType() === 'media' && /^https?:/.test(r.url()) && !r.url().startsWith(origin + '/')) unanswered.add(r); });
+    for (const event of ['response', 'requestfailed']) film.page.on(event, (r) => { unanswered.delete(event === 'response' ? r.request() : r); });
+    /* the addresses outside the project a page is still loading from, once nothing of its own is left to load */
+    const waitsFor = () => {
+      const left = [...film.loading.keys(), ...unanswered].filter((r) => HOLDS_LOAD.has(r.resourceType())).map((r) => r.url());
+      return left.some((url) => url.startsWith(origin + '/')) ? [] : [...new Set(left.map(resourceName).filter(Boolean))];
+    };
     if (offline) {
       // A host that plays pages in an isolated surface with only some origins open (`network.allow`): probe them the
       // same way, so a page that reaches elsewhere fails here, with a reason, instead of later as a blank clip.
@@ -983,11 +1012,18 @@ export class FilmPage {
     };
     /* Windows can briefly run out of network buffers while loading either the page or a module it needs to
        initialize window.film. goto() still succeeds when only the module failed, so both steps belong to the retry.
+       A load cut off (LOAD_CUT_OFF) is tried again the same way.
        Keep only the last attempt's problems; permanent errors are never retried. */
     for (let tries = 1; ; tries++) {
       problems.length = 0;
       try {
-        await film.page.goto(new URL(entry, origin + '/').href, { waitUntil: 'load', timeout: 60_000 });
+        await film.page.goto(new URL(entry, origin + '/').href, { waitUntil: 'load', timeout: loadMs }).catch((e) => {
+          /* its own files are on this computer, and come when it is less busy (render-retry.mjs tries again); an address
+             elsewhere that does not answer is named, and not waited for all over again */
+          const elsewhere = e instanceof Error && e.name === 'TimeoutError' ? waitsFor() : [];
+          if (!elsewhere.length) throw e;
+          throw new FrameError(`${entry.startsWith('__film/') ? 'the film' : entry} did not load within ${loadMs / 1000} s: no answer from ${elsewhere.join(', ')}. Keep a copy of it in the project, or take it out of the page`);
+        });
         try {
           await film.page.waitForFunction(() => window.film && typeof window.film.frame === 'function', null, { timeout: waitMs, polling: 50 });
         } catch (e) {
@@ -998,7 +1034,7 @@ export class FilmPage {
         }
         break;
       } catch (e) {
-        if (tries === OPEN_TRIES || !/net::ERR_NO_BUFFER_SPACE/.test(String(e?.message))) {
+        if (tries === OPEN_TRIES || !(/net::ERR_NO_BUFFER_SPACE/.test(String(e?.message)) || LOAD_CUT_OFF.test(String(e?.message)))) {
           /* a browser gone already has nothing to close */
           await film.context.close().catch(() => {});
           throw e;
@@ -1081,12 +1117,14 @@ export class FilmPage {
       const said = /^clip "/.test(why) ? why : `${frame} threw: ${why}`;
       return `${said}${failed.length ? ` (failed to load: ${failed.join(', ')})` : ''}`;
     };
-    const drawn = this.page.evaluate(async ([t, sampling, captureNext, stillPictures, surface]) => {
+    const drawn = this.page.evaluate(async ([t, sampling, captureNext, stillPictures, surface, unseen]) => {
       if (!window.film || typeof window.film.frame !== 'function') throw new Error('window.film.frame is gone (the page reloaded or replaced it)');
       if (window.filmHost?.pictureClock) {
         window.filmHost.pendingPageReveals = new Set();
         window.filmHost.unobservedPageReveals = new Set();
       }
+      // what is drawn from here on is another picture, to the window that hands them over (apps/desktop/src/pages-mark.cjs)
+      if (unseen) window.dispatchEvent(new Event('openfilm:frame'));
       window.filmHost?.time?.(t, sampling.sample);
       // the real clock (the page's own is the film's, see FILM_CLOCK)
       const realNow = () => (window.filmHost?.now ?? performance.now.bind(performance))();
@@ -1208,13 +1246,14 @@ export class FilmPage {
       }
       /* a file the drawing began and that came in after frame(t) returned: asked for, and not waited for. One the
          drawing waited for (SPEC §2 allows loading inside frame) ended before it returned, and is not this. A font's
-         file comes in as `css`; any other is a file of its own. */
+         file comes in as `css`; any other is a file of its own, but the part of a recording its element reads for
+         this moment, which is waited for above and which no page can have loaded before. */
       const lateEntries = performance.getEntriesByType('resource').filter((entry) => entry.startTime >= startedAt && entry.responseEnd > endedAt);
       const late = lateEntries.length > 0;
-      const lateFile = lateEntries.some((entry) => entry.initiatorType !== 'css');
+      const lateFile = lateEntries.some((entry) => !['css', 'video', 'audio'].includes(entry.initiatorType));
       return { videos: window.__filmVideos?.() ?? null, pageReveals: !!window.filmHost?.pendingPageReveals?.size, asked, late, lateFile };
     }, [t, { sample, samples, preview }, captureNext && !preview && samples === 1 && (this.captureCanvas ? 'canvas' : 'video'),
-      captureNext && !this.captureCanvas ? this.stillPictures?.() : null, surface]).catch((e) => {
+      captureNext && !this.captureCanvas ? this.stillPictures?.() : null, surface, !!this.context.unseen]).catch((e) => {
       throw new FrameError(describe(e.message));
     });
     const why = `${frame} did not finish within ${timeoutMs / 1000} s`;
@@ -1264,7 +1303,8 @@ export class FilmPage {
          SPEC §2 allows, is drawn once. */
       const onItsWay = [...this.loading.entries()].filter(([, ordinal]) => ordinal > before);
       if (round >= 1 || !(asked || late || onItsWay.length > 0)) return;
-      if (round === 0) this.redrawn?.push({ t, font: asked, file: lateFile || onItsWay.some(([r]) => r.resourceType() !== 'font') });
+      const file = lateFile || onItsWay.some(([r]) => !['font', 'media'].includes(r.resourceType()));
+      if (round === 0 && (asked || file)) this.redrawn?.push({ t, font: asked, file });
       /* still loading when the time is up: a page that keeps asking for things while it draws is not waited for */
       if (!(await this.settle(before))) return;
     }
@@ -1304,19 +1344,29 @@ export class FilmPage {
   }
 
   async capture({ format = 'png', quality, width } = {}) {
+    const unseen = this.context?.unseen;
+    if (unseen) return this.picture(() => unseen.picture({ quality: format === 'jpeg' ? quality ?? 80 : undefined, width }));
     // Without a clip, headless Chromium returns CSS pixels; a clip returns the page's real pixels (its pixel ratio is
     // `scale`, held by this session: see open), times the clip's scale.
     const clip = { x: 0, y: 0, width: this.meta.width, height: this.meta.height, scale: width > 0 ? width / (this.meta.width * this.scale) : 1 };
-    const nextPicture = () => inTime(this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined))))),
-      CAPTURE_MS, `the picture did not come within ${CAPTURE_MS / 1000} s`);
     // Fast compression, for a PNG too: the same pixels in a larger file, two to four times sooner (a 4K frame of
     // footage: 240 ms instead of a second).
+    return this.picture(async () => {
+      const { data } = await inTime(this.cdp.send('Page.captureScreenshot', { format, quality, clip, fromSurface: true, optimizeForSpeed: true }),
+        CAPTURE_MS, `the picture did not come within ${CAPTURE_MS / 1000} s`);
+      // An empty CDP reply contains no image. Keep the rendered frame in place while retrying its readback.
+      if ((process.platform === 'darwin' || process.platform === 'win32') && data === '') throw new Error('Unable to capture screenshot: Chromium returned an empty picture');
+      return Buffer.from(data, 'base64');
+    });
+  }
+
+  /** The picture of the page as it was last set, by `take`: taken again for what the page showed late. @template T @param {() => Promise<T>} take */
+  async picture(take) {
+    const nextPicture = () => inTime(this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined))))),
+      CAPTURE_MS, `the picture did not come within ${CAPTURE_MS / 1000} s`);
     for (let tries = 1; ; tries++) {
       try {
-        const { data } = await inTime(this.cdp.send('Page.captureScreenshot', { format, quality, clip, fromSurface: true, optimizeForSpeed: true }),
-          CAPTURE_MS, `the picture did not come within ${CAPTURE_MS / 1000} s`);
-        // An empty CDP reply contains no image. Keep the rendered frame in place while retrying its readback.
-        if ((process.platform === 'darwin' || process.platform === 'win32') && data === '') throw new Error('Unable to capture screenshot: Chromium returned an empty picture');
+        const taken = await take();
         if (this.pageReveals) {
           this.pageReveals = false;
           const eligible = await this.unobservedReveals();
@@ -1330,7 +1380,7 @@ export class FilmPage {
             CAPTURE_MS, 'the revealed page video did not return to its authored time');
           if (refreshed) { tries--; continue; }
         }
-        return Buffer.from(data, 'base64');
+        return taken;
       } catch (e) {
         /* Chromium had no picture to give (its compositor had none ready, or the GPU's readback failed: a busy machine
            drawing heavy footage): asked again after two more frames. Still none, the render is drawn again in new
