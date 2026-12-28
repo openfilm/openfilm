@@ -1997,7 +1997,8 @@ export function ExportCenter(props: ExportCenterProps) {
                       {!s.advanced && summary.length ? (
                         <span className="ml-auto min-w-0 truncate pl-3 text-[12px] tabular-nums text-[var(--text-faint)]">{summary.join(' · ')}</span>
                       ) : null}
-                    </button>                    {s.advanced ? (
+                    </button>
+                    {s.advanced ? (
                       <div className="flex flex-col gap-2.5 pb-3 pt-1" style={{ animation: 'openfilm-rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>{advanced}</div>
                     ) : null}
                   </section>
