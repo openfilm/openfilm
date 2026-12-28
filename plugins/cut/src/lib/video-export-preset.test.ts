@@ -70,7 +70,7 @@ test('a target is a setting of its own: off by default, kept from an older save 
   assert.equal(videoExportPreset('douyin', 30).target, null);
 });
 
-test('named platform rates follow the current project, and an explicit custom choice survives a project switch', () => {
+test('named platform rates follow the current project, and explicit numeric choices stay editable', () => {
   const saved = videoExportPreset('douyin', 25);
   assert.equal(videoExportFps(saved, 24), 24);
   assert.equal(videoExportFps(saved, 29.97), 29.97);
@@ -81,4 +81,31 @@ test('named platform rates follow the current project, and an explicit custom ch
   assert.equal(videoExportFps(changeSound, 60), 24);
   assert.equal(videoExportFps(patchVideoExport(saved, { fps: 60 }, 24), 25), 60);
   assert.equal(patchVideoExport(saved, { fps: 25 }, 24).preset, 'custom');
+});
+
+test('an unmarked saved FPS follows each project, while a manual choice belongs to its own project', () => {
+  for (const raw of [{ preset: 'default', fps: 30 }, { preset: 'custom', fps: 30 }]) {
+    const saved = readVideoExport(raw);
+    assert.equal(videoExportFps(saved, 25, 'project-a'), 25, 'an old unmarked 30 is not a choice in this project');
+    assert.equal(videoExportFps(saved, 50, 'project-b'), 50, 'another project does not inherit it either');
+  }
+  const manual = patchVideoExport(DEFAULT_VIDEO_EXPORT, { fps: 30 }, 25, 'project-a');
+  assert.equal(videoExportFps(manual, 25, 'project-a'), 30, 'the explicit choice is used in its project');
+  assert.equal(videoExportFps(manual, 50, 'project-b'), 50, 'the next project starts at its own rate');
+  assert.equal(videoExportFps(manual, 25, 'project-a'), 30, 'returning to the project keeps its choice');
+  const otherEdit = patchVideoExport(manual, { codec: 'hevc' }, 50, 'project-b');
+  assert.equal(videoExportFps(otherEdit, 50, 'project-b'), 50, 'an unrelated edit does not make the old rate current');
+  assert.equal(videoExportFps(otherEdit, 25, 'project-a'), 30);
+  const chosenHere = patchVideoExport(manual, { fps: 30 }, 25, 'project-b');
+  assert.equal(videoExportFps(chosenHere, 25, 'project-b'), 30, 'choosing the same number here makes it this project’s choice');
+});
+
+test('derived preset rates are project-scoped too, and invalid project rates keep the 30 fps fallback', () => {
+  const saved = videoExportPreset('douyin', 60, 'project-a');
+  const custom = patchVideoExport(saved, { audio: false }, 60, 'project-a');
+  assert.equal(videoExportFps(custom, 60, 'project-a'), 30);
+  assert.equal(videoExportFps(custom, 25, 'project-b'), 25);
+  assert.equal(videoExportFps(DEFAULT_VIDEO_EXPORT, 0, 'project-a'), 30);
+  assert.equal(videoExportFps(DEFAULT_VIDEO_EXPORT, Number.NaN, 'project-a'), 30);
+  assert.equal(videoExportPreset('douyin', Number.NaN, 'project-a').fps, 30);
 });

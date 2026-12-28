@@ -1,5 +1,5 @@
 /** Platform choices fill the same editable settings as the default video preset. */
-import { exportPreset, presetFps, type ExportQuality, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId } from '@openfilm/film/page';
+import { DISPLAY_FPS, exportPreset, presetFps, type ExportQuality, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId } from '@openfilm/film/page';
 import { DELIVERY_LOUDNESS, keptLoudness } from './delivery-loudness.ts';
 
 export interface VideoExportSettings {
@@ -8,6 +8,8 @@ export interface VideoExportSettings {
   codec: ExportVideoCodec;
   shortEdge: number;
   fps: number | 'source';
+  /** The project a numeric FPS belongs to. Older unmarked numbers follow the current project instead. */
+  fpsProject?: string;
   quality: ExportQuality;
   /** A delivery's target in place of the quality (export-spec TARGET_CODECS): the picture's bitrate, or the whole
       file's size; null: the quality. */
@@ -46,25 +48,36 @@ export const DEFAULT_VIDEO_EXPORT: VideoExportSettings = {
   loudness: DELIVERY_LOUDNESS,
 };
 
-export function videoExportPreset(id: string, projectFps: number): VideoExportSettings {
+const LOCAL_PROJECT = '';
+
+/** Keep the editor's existing fallback when a project has no usable rate. */
+function validProjectFps(fps: number): number {
+  return Number.isFinite(fps) && fps > 0 ? fps : DISPLAY_FPS;
+}
+
+export function videoExportPreset(id: string, projectFps: number, projectId = LOCAL_PROJECT): VideoExportSettings {
   const platform = exportPreset(id);
+  const fps = validProjectFps(projectFps);
   return platform
     ? {
         ...DEFAULT_VIDEO_EXPORT,
         preset: platform.id,
         frame: platform.frame,
         shortEdge: platform.shortEdge,
-        fps: presetFps(platform, projectFps),
+        fps: presetFps(platform, fps),
+        fpsProject: projectId,
         burn: platform.burnSubtitles,
       }
     : { ...DEFAULT_VIDEO_EXPORT };
 }
 
-/** A named preset belongs to the current film. Only a custom FPS is kept across projects. */
-export function videoExportFps(settings: VideoExportSettings, projectFps: number): number {
+/** A numeric FPS is used only in the project it was chosen for; platform presets still follow that project. */
+export function videoExportFps(settings: VideoExportSettings, projectFps: number, projectId = LOCAL_PROJECT): number {
+  const fps = validProjectFps(projectFps);
   const platform = exportPreset(settings.preset);
-  if (platform) return presetFps(platform, projectFps);
-  return settings.fps === 'source' ? projectFps : settings.fps;
+  if (platform) return presetFps(platform, fps);
+  if (settings.fps === 'source') return fps;
+  return settings.fpsProject === projectId ? settings.fps : fps;
 }
 
 /** Editing a preset makes a custom configuration; picking a preset explicitly replaces that label as well. */
@@ -72,11 +85,15 @@ export function patchVideoExport(
   current: VideoExportSettings,
   patch: Partial<VideoExportSettings>,
   projectFps?: number,
+  projectId = LOCAL_PROJECT,
 ): VideoExportSettings {
-  const fps = projectFps !== undefined && exportPreset(current.preset) ? videoExportFps(current, projectFps) : current.fps;
-  if (Object.entries(patch).every(([key, value]) => (key === 'fps' ? fps : current[key as keyof VideoExportSettings]) === value))
-    return current;
-  return { ...current, fps, ...patch, preset: patch.preset ?? 'custom' };
+  const fps = projectFps !== undefined && exportPreset(current.preset) ? videoExportFps(current, projectFps, projectId) : current.fps;
+  const same = Object.entries(patch).every(([key, value]) => (key === 'fps' ? fps : current[key as keyof VideoExportSettings]) === value);
+  if (same && (typeof patch.fps !== 'number' || current.fpsProject === projectId)) return current;
+  const next = { ...current, fps, ...patch, preset: patch.preset ?? 'custom' };
+  if (next.fps === 'source') delete next.fpsProject;
+  else if (typeof patch.fps === 'number' || (projectFps !== undefined && exportPreset(current.preset))) next.fpsProject = projectId;
+  return next;
 }
 
 /** Keep older video settings. As before, opening Export starts with sound enabled. */
@@ -95,11 +112,12 @@ export function legacySocialVideo(
   id: string,
   quality: ExportQuality | undefined,
   subtitles: 'auto' | 'on' | 'off' | undefined,
-  projectFps: number
+  projectFps: number,
+  projectId = LOCAL_PROJECT
 ): VideoExportSettings {
-  const video = videoExportPreset(id, projectFps);
+  const video = videoExportPreset(id, projectFps, projectId);
   return patchVideoExport(video, {
     quality: quality ?? video.quality,
     burn: subtitles === 'on' ? true : subtitles === 'off' ? false : video.burn,
-  });
+  }, projectFps, projectId);
 }

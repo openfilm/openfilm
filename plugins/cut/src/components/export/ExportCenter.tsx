@@ -25,7 +25,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, sizeTargetBitrate, snapToFrame, sizeTargetLeast, stageRatioName, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes, listExports } from '@openfilm/film/page';
+import { CODEC_LABEL, DISPLAY_FPS, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, sizeTargetBitrate, snapToFrame, sizeTargetLeast, stageRatioName, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes, listExports } from '@openfilm/film/page';
 import { type FilmRange } from '@openfilm/film/page';
 import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/studio';
 import { LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SURFACE, MenuSelect, Popover, type MenuChoice, type MenuGroup } from 'openfilm/studio/ui';
@@ -164,7 +164,7 @@ const DEFAULTS: Settings = {
 const STORE_KEY = 'openfilm.exportCenter.v1';
 
 /** Retain previous settings, including projects last exported from the former social-platform page. */
-function loadSettings(language: string, projectFps: number): Settings {
+function loadSettings(language: string, projectFps: number, projectId: string): Settings {
   const first = DEFAULTS;
   try {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as (Omit<Partial<Settings>, 'dest' | 'nle'> & {
@@ -188,7 +188,7 @@ function loadSettings(language: string, projectFps: number): Settings {
       ? raw.presets.find((id) => offered.some((p) => p.id === id))
       : language === 'zh-CN' ? 'bilibili' : 'youtube';
     const video = raw.dest === 'social'
-      ? legacySocialVideo(previousPlatform ?? 'default', raw.socialQuality, raw.socialSubs, projectFps)
+      ? legacySocialVideo(previousPlatform ?? 'default', raw.socialQuality, raw.socialSubs, projectFps, projectId)
       : readVideoExport(raw.video);
     if (exportPreset(video.preset) && !offered.some((p) => p.id === video.preset)) video.preset = 'custom';
     return {
@@ -324,6 +324,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const t = useT();
   const communityFilm = usePart('community.film');
   const language = useLanguage();
+  const projectFps = typeof props.projectFps === 'number' && Number.isFinite(props.projectFps) && props.projectFps > 0 ? props.projectFps : DISPLAY_FPS;
   /** the platforms offered in this language (a platform picked in another and not offered here is not exported) */
   const presets = React.useMemo(() => exportPresetsFor(language), [language]);
   const [can, setCan] = React.useState<ExportCapabilities | null>(null);
@@ -429,7 +430,7 @@ export function ExportCenter(props: ExportCenterProps) {
 
   React.useEffect(() => {
     if (!open) { setHydrated(false); return; }
-    const loaded = loadSettings(language, props.projectFps ?? 30);
+    const loaded = loadSettings(language, projectFps, props.projectId);
     const loadedAlphaClip = props.mgBlocks?.some((b) => b.clipId === loaded.alpha.source) ?? false;
     setMediaPicked(new Set(props.focusMediaIds));
     setS(props.focusMediaIds ? { ...loaded, dest: 'media' } : props.focusClipId
@@ -516,20 +517,19 @@ export function ExportCenter(props: ExportCenterProps) {
   /* the clip edges, which pull a range's end on the strip */
   const boundaryMs = React.useMemo(() => [...boundaries.starts, ...boundaries.ends].map((b) => b.ms), [boundaries]);
 
-  const projectFps = props.projectFps ?? 30;
   const activeParts = scope === 'timeline' ? (timelineDraft ? [timelineDraft] : []) : rangeParts;
   const parsedRanges = range ? readExportRanges(activeParts, totalMs, projectFps) : null;
   const rangeMs = range && parsedRanges ? parsedRanges.reduce((n, [from, to]) => n + (to - from) * 1000, 0) : totalMs;
 
   const resolveFrame = (f: FrameChoice): FilmFrameId => (f === 'current' ? props.frame : f);
   /* 'source' is the project's own rate */
-  const videoFps = videoExportFps(s.video, projectFps);
+  const videoFps = videoExportFps(s.video, projectFps, props.projectId);
 
   /* All four deliveries share the same picks. Read the old separate lists on first use, without losing a selection. */
   const [moments, setMoments] = React.useState<number[]>([]);
   React.useEffect(() => {
     if (!open || !(totalMs > 0)) return;
-    const output = loadSettings(language, projectFps).images.as;
+    const output = loadSettings(language, projectFps, props.projectId).images.as;
     const previous = output === 'pdf' || output === 'pptx' ? 'slides' : 'images';
     const list = cleanMoments(loadSharedMoments(props.projectId, previous) ?? [], totalMs, projectFps, MOMENTS_MAX.frames);
     setMoments(list);
@@ -542,7 +542,7 @@ export function ExportCenter(props: ExportCenterProps) {
   };
 
   const patch = <K extends keyof Settings>(key: K, value: Partial<Settings[K]> | Settings[K]) => {
-    setS((prev) => key === 'video' ? { ...prev, video: patchVideoExport(prev.video, value as Partial<VideoExportSettings>, projectFps) } : ({
+    setS((prev) => key === 'video' ? { ...prev, video: patchVideoExport(prev.video, value as Partial<VideoExportSettings>, projectFps, props.projectId) } : ({
       ...prev,
       [key]: typeof value === 'object' && !Array.isArray(value) && value !== null
         ? { ...(prev[key] as object), ...(value as object) }
@@ -1163,7 +1163,7 @@ export function ExportCenter(props: ExportCenterProps) {
               { label: x('platformPresets'), choices: presets.map((p) => ({ value: p.id, label: p.name, sub: p.frame })) },
               ...(v.preset === 'custom' ? [{ choices: [{ value: 'custom', label: x('presetCustom') }] }] : []),
             ]}
-            onPick={(id) => { if (id !== 'custom') patch('video', videoExportPreset(id, projectFps)); }}
+            onPick={(id) => { if (id !== 'custom') patch('video', videoExportPreset(id, projectFps, props.projectId)); }}
           />
         </Field>
       </Section>,
@@ -1997,8 +1997,7 @@ export function ExportCenter(props: ExportCenterProps) {
                       {!s.advanced && summary.length ? (
                         <span className="ml-auto min-w-0 truncate pl-3 text-[12px] tabular-nums text-[var(--text-faint)]">{summary.join(' · ')}</span>
                       ) : null}
-                    </button>
-                    {s.advanced ? (
+                    </button>                    {s.advanced ? (
                       <div className="flex flex-col gap-2.5 pb-3 pt-1" style={{ animation: 'openfilm-rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>{advanced}</div>
                     ) : null}
                   </section>
