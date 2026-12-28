@@ -10,8 +10,8 @@ import { FrameError, PageFrameError } from './host.mjs';
 
 /**
  * What ended a render: the `film` itself (its page's error, media missing or damaged), a full `disk`, `memory`, what may
- * go well the next time (`passing`: a browser that crashed or stopped answering, its process ended, a file another
- * program holds), the `encoder`, or something `other`.
+ * go well the next time (`passing`: a browser that crashed or stopped answering, a page not loaded in time, its process
+ * ended, a file another program holds), the `encoder`, or something `other`.
  * @typedef {'film' | 'disk' | 'memory' | 'passing' | 'encoder' | 'other'} Failure
  */
 
@@ -29,6 +29,9 @@ export const ranOutOfMemory = (message) => OUT_OF_MEMORY.test(message) && !OWN_L
 /** A file another program holds, or a program the system would not start just now. */
 const REFUSED = /^(?:EPERM|EBUSY|EACCES|ENOTEMPTY|EAGAIN|UNKNOWN)$/;
 
+/** A page that did not load in time, in Playwright's words: the computer was too busy, for its files are on it (#899). */
+const loadTimedOut = (/** @type {Error} */ e) => e.name === 'TimeoutError' && /^page\.goto:/.test(e.message);
+
 /** What an error ended a render for (`failure`: as the process it was drawn in said it). @param {unknown} e @returns {Failure} */
 export function failureOf(e) {
   const error = /** @type {Error & { code?: string, failure?: Failure }} */ (e);
@@ -39,7 +42,7 @@ export function failureOf(e) {
   if (code === 'FOOTAGE_DECODE' || code === 'MOVIE_AUDIO') return 'film';
   if (code === 'ENCODER_OOM' || ranOutOfMemory(message)) return 'memory';
   /* a browser ended for its memory (BrowserMemoryError) drew many parts in it: a new one starts on the next part clean */
-  if (browserFailed(error) || error instanceof BrowserMemoryError || REFUSED.test(code)
+  if (browserFailed(error) || error instanceof BrowserMemoryError || loadTimedOut(error) || REFUSED.test(code)
     || (/^browserType\.launch:/.test(message) && !/Executable doesn't exist/.test(message))) return 'passing';
   /* a video not ready in time may be, with fewer playing beside it; a loop in the page's code would loop again */
   if (error instanceof PageFrameError && !error.localVideoTimedOut) return 'film';
