@@ -30,10 +30,10 @@
 | 4 | Houdini | Windows Apprentice 编辑器与 hython 创作、动画、带水印渲染和回剪通过 | 程序化特效依赖节点、缓存与帧范围，漏帧会影响合成。 |
 | 5 | Godot | Windows 编辑器和命令行创作、动画播放、GPU 渲染和回剪通过 | 独立游戏过场和实时动画需要核对相机、动画轨道及缺失资源。 |
 | 6 | DaVinci Resolve | Windows Studio 21.2.1 的 MCP、桌面编辑器和无窗口命令行均通过剪辑、调色、渲染与回剪检查 | 精剪、调色与交付共用一条时间线，需要保留剪点和帧率。 |
-| 7 | 剪映 | Windows 桌面、MCP、CLI 和回剪实测，导出存在漏帧，待复测 | 中文短视频从粗剪到字幕和交付，需要复用已有草稿。 |
-| 8 | CapCut | Windows 本地编辑与回剪、云端 MCP 授权、重连和素材检索通过 | 跨语言短视频需要能修改的本地草稿和可继续剪辑的成片。 |
-| 9 | After Effects | 公开 .aepx 工程离线读取通过，原生编辑器待测 | 片头、动效和合成经常返修，需找回原合成与素材依赖。 |
-| 10 | Premiere Pro | OpenFilm 导出的 xmeml 剪点比对通过，原生编辑器待测 | 已有时间线导出，读回剪辑师修改的序列才能核对剪点。 |
+| 7 | 剪映 | Windows 原生 24 fps 导出 7/8 次通过，30 fps 两次漏帧。已验证从合格的 24 fps 成片回剪并由 OpenFilm 导出 30 fps | 中文短视频从粗剪到字幕和交付，需要复用已有草稿。 |
+| 8 | CapCut | Windows 本地草稿编辑、24 fps 导出与回剪通过。云端 MCP 已验证授权、重连和四类素材检索 | 跨语言短视频需要能修改的本地草稿和可继续剪辑的成片。 |
+| 9 | After Effects | Windows 27.0 的窗口和后台均通过动效创建、修改、渲染与带声回剪 | 片头、动效和合成经常返修，需找回原合成与素材依赖。 |
+| 10 | Premiere Pro | 离线 XML 写入、读回和剪点比对通过。测试安装的签名校验失败，原生往返受阻 | 已有时间线导出，读回剪辑师修改的序列才能核对剪点。 |
 | 11 | Adobe | 云端 MCP，账号待验 | 修图、生成和图库可直接给镜头补素材，独立桌面应用另列。 |
 | 12 | Figma | 桌面 MCP 服务待启动 | 品牌、字幕条和界面演示要沿用设计稿中的画框与样式。 |
 | 13 | 即梦 | 已发现授权入口，账号待验 | 中文图像和视频生成可补足分镜与缺失画面。 |
@@ -233,7 +233,7 @@ node scripts/check-resolve.mjs A.mp4 B.mp4 C.mp4 --stress
 
 ## 第 7 至 8 项 · 剪映与 CapCut
 
-2026-12-28，Windows 11 x64。两个本地草稿库都设在 E 盘，路径中有空格。OpenFilm 按各自的设置找到目录，新建两个草稿并复制带原声的素材。两款编辑器均显示 1920×1080、24 fps，三个镜头按 C、A、B 排列，各 18 帧。分别在编辑器内给第一段第 9 帧加剪点，保存、关闭、重开后均保留 9、9、18、18 帧四段。CapCut 启动器在剪映运行时记录已有客户端并退出，剪映关闭后才正常启动。遇到相同现象先保存工作，分开启动。
+2026-12-28，Windows 11 x64。两个本地草稿库都使用含空格的自定义目录。OpenFilm 按各自的设置找到目录，新建两个草稿并复制带原声的素材。两款编辑器均显示 1920×1080、24 fps，三个镜头按 C、A、B 排列，各 18 帧。分别在编辑器内给第一段第 9 帧加剪点，保存、关闭、重开后均保留 9、9、18、18 帧四段。CapCut 启动器在剪映运行时记录已有客户端并退出，剪映关闭后才正常启动。遇到相同现象先保存工作，分开启动。
 
 | 入口 | 结果 |
 | --- | --- |
@@ -241,10 +241,10 @@ node scripts/check-resolve.mjs A.mp4 B.mp4 C.mp4 --stress
 | 剪映查询稳定性 | 已打开测试草稿后，串行 40 次、4 路 240 次、8 路 720 次，共 1,000 次查询全部符合预期。各组第 95 百分位耗时分别为 13、37、72 毫秒。只查询项目和时间线状态，无积分任务。 |
 | 剪映 24 fps | 8 次原生导出中 7 次通过逐帧和音画检查，最后 6 次连续通过。新增剪点后的首个 24 fps 样本中，输出第 18 和 19 帧均对应源第 4 帧，漏掉源第 3 帧。完整分辨率复核确认。原生导出返回成功不足以证明画面完整。 |
 | 剪映 30 fps | 新增剪点后直接转 30 fps，两次都漏掉源第 60 帧。保留失败样本并标为待复测。采用已核对的 24 fps 文件回剪，在 OpenFilm 以 30 fps 交付，两次独立输出哈希相同，68 帧包含 54 个不同的源画面，切点为第 23 和 45 帧。2.25 秒对应 67.5 帧，向上取整后视频比声音长约 16.7 毫秒。 |
-| CapCut Desktop 10.1.0.4336 | 未登录云端，使用本机编辑器导出 24 fps H.264，双声道 AAC 44.1 kHz。回到 OpenFilm 后将 C、A、B 恢复为 A、B、C，重开并导出，54/54 帧与音频标记均通过。桌面导出使用编辑器操作，未验证独立无界面渲染命令。 |
+| CapCut Desktop 10.1.0.4336 | 本地测试无需云端登录。在编辑器内导出 24 fps H.264、双声道 AAC 44.1 kHz。回到 OpenFilm 后将 C、A、B 恢复为 A、B、C，重开并导出，54/54 帧与音频标记均通过。再由 OpenFilm 输出 30 fps，68 帧保留全部 54 个源画面，切点为第 23 和 45 帧。未验证 CapCut 独立无界面渲染命令。 |
 | [CapCut 云端连接器](../plugins/capcut/skills/capcut/SKILL.md) | 与本地草稿导出相互独立。官方远程 MCP 发现 51 个工具，OpenFilm 向智能体提供 45 个。匿名搜索字体返回授权挑战，HTTP 200、MCP 错误、CLI 退出码 1。用户通过浏览器完成 OAuth 后，三个独立连接进程复用同一份授权，使用 0.6.0 安装版的插件加载器和 CLI，字体、转场、滤镜和视频特效查询合计 12/12 次通过，每次返回 3 条素材。每轮先传一次无效 JSON，CLI 均返回 2，随后的正常调用成功。 |
 
-所有帧号从 0 起算。短片包含三个频率不同的双声道定位音，检测精度为 5 毫秒。样片来自上一节独立工程的 `assets/Sync.mp4`。未测试付费 AI、云端上传或编辑、令牌到期刷新、多小时负载和 macOS。
+**需要 30 fps 交付时，先检查原生 24 fps 成片，再由 OpenFilm 回剪并转帧率。** 这条路线在两款软件的样片上均通过。对剪映的两类漏帧样本重跑检查仍会报错。所有帧号从 0 起算。短片包含三个频率不同的双声道定位音，检测精度为 5 毫秒。样片来自上一节独立工程的 `assets/Sync.mp4`。未测试付费 AI、云端上传或编辑、令牌到期刷新、多小时负载和 macOS。
 
 CapCut 云端复测应在已连接 CapCut 的 OpenFilm 会话中运行 `node scripts/check-capcut-cloud.mjs`。可用 `--report 新文件.json` 保存只含分类、数量、耗时和退出码的摘要。[脚本](../scripts/check-capcut-cloud.mjs)实测四类搜索均返回有效的标题、素材 ID 和草稿 URI。只使用当前会话的本机代理，无需导出授权信息。
 
@@ -260,19 +260,44 @@ node scripts/fixtures/check-cut-return.mjs <Sync.mp4> <原生24fps成片> <新�
 
 第二条命令只用于剪映。连接权限包含运行诊断和设备编号上报。先在编辑器内打开第一条命令生成的剪映测试草稿。仅当名称唯一、项目 ID、尺寸与时长吻合时才会渲染，`--stress` 可省略。第三条命令可用于两款软件，先检查原生文件的每个源画面与音频标记，再执行回剪。去掉 `--deliver30` 可仅核对原帧率。不要用测试工具代替用户工程的备份。
 
-## 第 9 至 10 项 · Adobe 后期软件的原生验收
+## 第 9 至 10 项 · After Effects 与 Premiere Pro
 
-这两项尚未完成 Windows 原生验收。[Adobe 云端连接器](../plugins/adobe/plugin.json)和[时间线导出](../plugins/cut/src/lib/nle-settings.ts)可以用于部分交接。原生验收仍需打开可信工程副本，逐项核对编辑器内的结果。
+2026-12-28，Windows 11 x64。两个本地连接器均通过 OpenFilm 桌面连接服务、CLI 和 MCP 验证。写入工具要求单独确认，拒绝后不执行。本轮未测试 [Adobe 云端连接器](../plugins/adobe/plugin.json)。
 
-| 顺位 | 工具 | 首个只读验收场景 |
-| ---: | --- | --- |
-| 9 | After Effects | 读取测试合成的图层、帧率和素材引用，准确标出一个离线文件。 |
-| 10 | Premiere Pro | 读取测试序列，比较导出前后的剪点、时间码、轨道与素材路径。 |
+### After Effects 27.0 窗口与后台通过
 
-### 已完成的 Windows 检查
+[After Effects 连接器](../plugins/after-effects/skills/after-effects/SKILL.md)在空白编辑器窗口和独立后台进程中分别完成两版片头。后台还验证了源文件名和输出目录同时含中文与空格的情况。
 
-- [After Effects](../plugins/after-effects/skills/after-effects/SKILL.md) 用[公开 XML 工程样本](https://github.com/actumn/aepx.js/tree/edced043358b022ce23554ca6b9419a114c542da/examples/input)验证只读解析。其中 2layers1image.aepx 经 OpenFilm CLI 读出 1 个合成、3 个图层和 2 条显式文件引用。JSX 在模拟对象上导出报告，0.5 秒读回 Wide，1 秒按图层区间估算为 Close。尚未在 After Effects 内执行脚本。不能直接读二进制 .aep。
-- [Premiere Pro](../plugins/premiere-pro/skills/premiere-pro/SKILL.md) 读取 OpenFilm 用两份本地 MP4 导出的两版 Final Cut Pro 7 XML。核对 30000/1001 fps、90 帧序列、源时码 01:00:00;00。V1、A1、A2 三轨的剪点均由第 30 帧移至第 45 帧。另测两份素材从齐全到一份缺失、一份为空，再恢复齐全。尚未用 Premiere 实机做往返。只比较剪辑边界，不能据此判断特效和内容是否相同。暂不支持 .prproj 和 .fcpxml。
+- `create_shot` 创建含标题、底板、色条、两台相机和原始素材的六层合成，保存可编辑的 `.aep` 工程和报告，用原生队列渲染首版。`edit_shot` 另存新版，修改标题和色条，将入场从 8 帧延长到 12 帧，切换机位从第 36 帧移至第 24 帧。`render_shot` 用独立的 `aerender` 渲染新版。源素材和两版保存后的工程哈希均保持不变。
+- JSX 在合成中检查开场机位与切换后的相机。读回报告时，`inspect_scene` 的第 0 帧为编辑器快照，其余时点按图层区间估算。验证了切点前一帧、切点和末帧。首次窗口测试在首版渲染后未能继续修改。调整渲染队列和保存顺序后，两次窗口测试通过，另测拒绝覆盖和拒绝修改当前窗口以外的工程。
+- 两版均输出 1920×1080、24 fps、3 秒 H.264 和双声道 48 kHz AAC。新版导入 OpenFilm 后每秒拆一段，按 C、A、B 重排并重开。窗口和后台两条路径各自通过 72/72 帧核对。880、440、660 Hz 定位音分别从 0.2、1.2、2.2 秒开始。另查导出的 XML，视频和两条音频轨道共 9 个片段，源素材、区间和链接一致。
+
+修改和单独渲染仅支持连接器生成且未经改动的工程，须保留配套报告及原素材。尚未覆盖任意已有工程、第三方特效或在真实合成中故意断开素材链接的情况。
+
+### Premiere Pro 离线 XML 通过，原生往返受阻
+
+[Premiere Pro 连接器](../plugins/premiere-pro/skills/premiere-pro/SKILL.md)的 `export_timeline` 获准后写出可编辑的 Final Cut Pro 7 XML（`xmeml`）。拒绝授权、素材区间越界和重名覆盖均未改写文件。以 72 帧原版和剪短换序的 54 帧版本对照，视频轨 V1 和音轨 A1、A2 的剪点均从 24、48 移至 18、36。素材检查、空闲重启后读回和剪点比对通过。用读回的区间在 OpenFilm 重建时间线，H.264 输出 54/54 帧和双声道标记均通过。
+
+两份 Windows 测试安装的主程序（文件版本 26.5.2.5、27.0.0.88）均返回 Authenticode `HashMismatch`。本轮未启动 Premiere，也未验证其许可证。需在签名有效的安装上另行验证原生导入、编辑和再导出。此连接器不读取 `.prproj` 或 `.fcpxml`。剪点相同也无法证明特效或内容相同。
+
+### Windows 全范围 MJPEG AVI 回归
+
+额外使用 FFmpeg 生成的全范围 BT.601 MJPEG AVI 测试 OpenFilm 回剪。修复前，浏览器绘制路径导出的 H.264 有 24 帧超过 RGB 平均绝对误差上限 10。对匹配的 Windows 播放副本转换像素并同步标记为限幅 BT.709 后，用同一份原始 AVI 和相同阈值复测，最差帧误差从 12.73 降至 4.74，72/72 帧和音频检查通过。原素材不变。
+
+### 复测命令
+
+在仓库根目录运行，将 `Sync.mp4` 换成 Resolve 测试样片的实际路径，每次使用全新的输出目录。第一条需要已激活且签名有效的 After Effects、脚本文件写入权限和内置 H.264 模板。默认独立后台运行。另测窗口模式时，先准备无未保存改动的空白工程，给第一条加 `--desktop` 并更换目录。第二、三条需要 FFmpeg、ffprobe 和测试浏览器，不启动 Adobe 软件。
+
+```powershell
+node scripts/fixtures/check-ae-studio.mjs Sync.mp4 .dev/AE-Test
+node scripts/fixtures/check-adobe-return.mjs .dev/AE-Test/Render/Video.mp4 .dev/AE-Return --before .dev/AE-Test/Original/Video.mp4 --require-audio
+node scripts/fixtures/check-premiere-xml.mjs Sync.mp4 .dev/Premiere-XML
+```
+
+### 早期只读检查记录
+
+- [公开 XML 工程样本](https://github.com/actumn/aepx.js/tree/edced043358b022ce23554ca6b9419a114c542da/examples/input)中的 `2layers1image.aepx` 经 OpenFilm CLI 读出 1 个合成、3 个图层和 2 条显式文件引用。首轮 JSX 在模拟对象上导出报告，0.5 秒读回 Wide，1 秒按图层区间估算为 Close。离线解析器不能直接读二进制 `.aep`。
+- 首轮 Premiere XML 检查读取 OpenFilm 用两份本地 MP4 导出的两版 Final Cut Pro 7 XML。核对 30000/1001 fps、90 帧序列、源时码 01:00:00;00。V1、A1、A2 三轨的剪点均由第 30 帧移至第 45 帧。另测两份素材从齐全到一份缺失、一份为空，再恢复齐全。
 - Godot、After Effects 和 Premiere Pro 各完成 1,000 次文件读取或安装状态查询，按 1、4、8 路并发逐次核对。共 3,000 次结果一致。另测拒绝连接、空闲退出、断开旧会话和重连。测试不包含 3,000 次原生启动。独立最小 Electron 测试包在系统 PATH 无 Node 时也能启动三个服务器，读回实际 Godot 场景、公开 .aepx 以及 XML 引用的两份本地素材。未测试完整发行安装器。
 
 ## 待接入工具的首个验收场景
