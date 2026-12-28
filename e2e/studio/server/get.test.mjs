@@ -440,6 +440,15 @@ test('asr: a recording outside assets/ gets its transcript beside it too; the to
   await assert.rejects(runGet(root, 'asr', { src: '.git/talk.wav' }), (e) => e.code === 2 && /belongs to the tools/.test(e.message));
   assert.ok(!existsSync(join(root, '.git/talk.vtt')));
   assert.equal(calls.filter((c) => c.path === '/v1/speech-to-text').length, 2);
+
+  /* a timeline of the project names the project's recordings from its own folder: `..` is not a tool's */
+  const timeline = join(root, 'timelines', 'Two');
+  mkdirSync(timeline, { recursive: true });
+  writeFileSync(join(timeline, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] }));
+  rmSync(join(root, 'talk.vtt'));
+  assert.deepEqual(JSON.parse(await runGet(timeline, 'asr', { src: '../../talk.wav' })), { src: '../../talk.wav', text: 'One two.', transcript: '../../talk.vtt' });
+  assert.ok(existsSync(join(root, 'talk.vtt')), 'beside the recording, for every timeline');
+  await assert.rejects(runGet(timeline, 'asr', { src: '../../.git/talk.wav' }), (e) => e.code === 2 && /belongs to the tools/.test(e.message));
 });
 
 test('asr: a MiMo transcript lands beside the recording, its words carrying the time each stretch was said', async () => {

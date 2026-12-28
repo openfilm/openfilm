@@ -375,8 +375,9 @@ async function projectFile(root, rel, name, want) {
   if (want === 'speech' ? kind !== 'sound' && kind !== 'video' : want === 'clip' ? kind !== 'video' : kind !== 'still') {
     throw usage(`--${name} wants ${want === 'speech' ? 'a sound or video file' : want === 'clip' ? 'a video file' : 'a picture'}; ${basename(rel)} is not one`);
   }
-  /* a recording's transcript is written beside it, and files and folders starting with a dot are the tools' (.git) */
-  if (want === 'speech' && relative(root, abs).split(sep).some((part) => part.startsWith('.'))) {
+  /* a recording's transcript is written beside it, and files and folders starting with a dot are the tools' (.git);
+     `..` is not one: a timeline names the recordings of the project around it so (`../../assets/a.wav`) */
+  if (want === 'speech' && relative(root, abs).split(sep).some((part) => part !== '..' && part.startsWith('.'))) {
     throw usage(`--${name} ${rel} belongs to the tools (a name starting with a dot), and its transcript would go beside it: copy it elsewhere in the project first`);
   }
 }
