@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '@openfilm/film';
-import { deleteTimeline } from '../../film/server/timelines.mjs';
 import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
 
@@ -54,6 +53,6 @@ test('a timeline nested in another timeline, and what it keeps, are not marked m
   assert.equal((await marked(2)).length, 2);
   assert.deepEqual((await missing.evaluateAll((els) => els.map((el) => el.getAttribute('data-block-title')))).sort(), ['gone', 'gone-title']);
 
-  await deleteTimeline(root, 'timelines/One');
+  rmSync(join(root, 'timelines/One'), { recursive: true });
   assert.equal((await marked(3)).length, 3, 'the timeline that was deleted is marked too');
 });
