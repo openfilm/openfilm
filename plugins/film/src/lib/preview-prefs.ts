@@ -6,14 +6,16 @@
  *   · `renders` (on by default): a stretch that plays late is rendered in the background once the film stops, and
  *     played from that render from then on (plugins/film/server/preview-cache.mjs, editor/use-preview-renders).
  *   · `stats` (off by default, Settings → Developer): the viewer's corner says how playing goes.
+ *   · `safeArea` (off by default): action-safe and title-safe guides over the picture, never in the film or an export.
  */
 import { useSyncExternalStore } from 'react';
 
 export type EffectPreviewMode = 'auto' | 'smooth' | 'quality';
-export type PreviewPrefs = { fitPages: boolean; renders: boolean; stats: boolean; effects: EffectPreviewMode };
-type Pref = Exclude<keyof PreviewPrefs, 'effects'>;
+export type SafeAreaMode = 'off' | 'both' | 'action' | 'title';
+export type PreviewPrefs = { fitPages: boolean; renders: boolean; stats: boolean; effects: EffectPreviewMode; safeArea: SafeAreaMode };
+type Pref = Exclude<keyof PreviewPrefs, 'effects' | 'safeArea'>;
 
-const DEFAULTS: PreviewPrefs = { fitPages: true, renders: true, stats: false, effects: 'auto' };
+const DEFAULTS: PreviewPrefs = { fitPages: true, renders: true, stats: false, effects: 'auto', safeArea: 'off' };
 const KEY: Record<Pref, string> = { fitPages: 'openfilm.preview.fitPages', renders: 'openfilm.preview.renders', stats: 'openfilm.preview.stats' };
 
 /** Without localStorage (private window), the choices last this session. */
@@ -33,6 +35,15 @@ function readEffectMode(): EffectPreviewMode {
   try { const value = localStorage.getItem('openfilm.preview.effects'); if (value === 'auto' || value === 'smooth' || value === 'quality') return value; } catch {}
   return memory.effects ?? 'auto';
 }
+
+function readSafeAreaMode(): SafeAreaMode {
+  try {
+    const value = localStorage.getItem('openfilm.preview.safeArea');
+    if (value === 'off' || value === 'both' || value === 'action' || value === 'title') return value;
+  } catch {}
+  return memory.safeArea ?? 'off';
+}
+
 export function writeEffectPreviewMode(mode: EffectPreviewMode): void {
   memory.effects = mode;
   try { localStorage.setItem('openfilm.preview.effects', mode); } catch {}
@@ -40,8 +51,15 @@ export function writeEffectPreviewMode(mode: EffectPreviewMode): void {
   for (const fn of listeners) fn();
 }
 
+export function writeSafeAreaMode(mode: SafeAreaMode): void {
+  memory.safeArea = mode;
+  try { localStorage.setItem('openfilm.preview.safeArea', mode); } catch {}
+  current = { ...readPreviewPrefs(), safeArea: mode };
+  for (const fn of listeners) fn();
+}
+
 export function readPreviewPrefs(): PreviewPrefs {
-  current ??= { fitPages: read('fitPages'), renders: read('renders'), stats: read('stats'), effects: readEffectMode() };
+  current ??= { fitPages: read('fitPages'), renders: read('renders'), stats: read('stats'), effects: readEffectMode(), safeArea: readSafeAreaMode() };
   return current;
 }
 

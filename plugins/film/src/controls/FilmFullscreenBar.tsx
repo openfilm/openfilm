@@ -25,6 +25,7 @@ export function FilmFullscreenBar({
   muted,
   rate,
   captionsOn,
+  safeArea = false,
   onToggle,
   onScrubPreview,
   onScrubCommit,
@@ -43,6 +44,8 @@ export function FilmFullscreenBar({
   rate: number;
   /** Absent when the film has no subtitles: then no button (and `c` does nothing). */
   captionsOn?: boolean;
+  /** Cut shows safe-area guides; other players leave this off. */
+  safeArea?: boolean;
   onToggle: () => void;
   onScrubPreview: (ms: number) => void;
   onScrubCommit: (ms: number) => void;
@@ -104,6 +107,7 @@ export function FilmFullscreenBar({
       onVolumeChange={onVolume}
       onToggleMute={onToggleMute}
       captions={captions}
+      safeArea={safeArea}
       rate={rate}
       onRateChange={onRate}
       onExitFullscreen={onExit}

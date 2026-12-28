@@ -18,6 +18,7 @@ import { useCutHand, type CutHand } from '../editor/use-cut-hand';
 import { cut, laneHeight, publishCut, showSection, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutState } from '../extend';
 import { audioClips, audioDraftOf } from '../extend/audio';
 import { audioRepairOf, FilmFullscreenBar, useFullscreenKeys } from '@openfilm/film/page';
+import { SafeAreaButton, SafeAreaGuides } from '@openfilm/film/page';
 import { PluginBoundary } from '../extend/boundary';
 import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, createViewerZoom, cueRule, cutForClick, cutMovesOn, declarations, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, isLibraryText, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRippleTrim, planRoom, planSpeed, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useFilmProblem, withIds, withMotion, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmTransition, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, reverseTrimSource, canvasOfFilm, ofTrial, Tried, type EditModel, localMsOf, planEdges, sourceMsAt, type SpeedCurve, inLook, withVars, withDeclarations, clipboardTracksOf, pasteLane, trackByLane, type PasteTarget } from '@openfilm/film/page';
 import { clipAudio, clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, trackRef, withLibraryLook as withLook, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef, isLibraryTitle } from '@openfilm/film/page';
@@ -6207,6 +6208,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                               />
                             ) : null}
                             {!fullscreen ? <CaptionStage previewRef={preview} projectId={projectId} stage={shownStage} timeMs={timeMs} askRef={captionFrames} onPick={showCaptionLook} onPause={pause} /> : null}
+                            <SafeAreaGuides />
                             {ungraded ? (
                               <button type="button" onClick={() => setUngraded(false)}
                                 className="absolute left-2 top-2 z-20 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm transition hover:bg-black/80">
@@ -6242,6 +6244,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                           onVolume={(v) => { player.current.setVolume(v); setVolumeState(player.current.volume); setMutedState(player.current.muted); }}
                           onToggleMute={() => { player.current.setMuted(!player.current.muted); setMutedState(player.current.muted); }}
                           onRate={setSpeed}
+                          safeArea
                           onExit={toggleFullscreen}
                         />
                       ) : null}
@@ -6307,6 +6310,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     }}
                     onFullscreen={toggleFullscreen}
                     extra={<>
+                      <SafeAreaButton />
                       <ViewerZoomButton store={viewerZoom} />
                     </>}
                   />

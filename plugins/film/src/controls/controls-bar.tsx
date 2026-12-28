@@ -15,6 +15,7 @@ import {
   transportTimeText,
 } from './transport';
 import { PLAYBACK_SPEEDS } from '../lib/playback-speed';
+import { SafeAreaButton } from '../player/SafeArea';
 
 /* the bar's icons, 24×24, currentColor (Screening's bar uses them too) */
 export function Icon({ d, size = 24 }: { d: string; size?: number }) {
@@ -62,6 +63,9 @@ export interface PlayerControlsBarProps {
   /** Absent: no subtitles button (nothing to show). */
   captions?: { on: boolean; onToggle(): void };
 
+  /** Cut's safe-area guides; other film players keep their own controls. */
+  safeArea?: boolean;
+
   rate: number;
   onRateChange(rate: number): void;
 
@@ -85,6 +89,7 @@ export function PlayerControlsBar({
   onVolumeChange,
   onToggleMute,
   captions,
+  safeArea = false,
   rate,
   onRateChange,
   onExitFullscreen,
@@ -93,7 +98,8 @@ export function PlayerControlsBar({
 }: PlayerControlsBarProps) {
   const t = useT();
   const [settingsOpen, setSettingsOpen] = React.useState(false);
-  const shown = visible || settingsOpen;
+  const [safeAreaOpen, setSafeAreaOpen] = React.useState(false);
+  const shown = visible || settingsOpen || safeAreaOpen;
 
   return (
     <div
@@ -147,6 +153,7 @@ export function PlayerControlsBar({
             </span>
           </TransportIconBtn>
         ) : null}
+        {safeArea ? <SafeAreaButton size={24} onOpenChange={setSafeAreaOpen} /> : null}
         <SettingsMenu
           open={settingsOpen}
           onOpenChange={setSettingsOpen}

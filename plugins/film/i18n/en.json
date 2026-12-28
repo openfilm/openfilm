@@ -63,6 +63,14 @@
     "multiTrackHint": "Add more tracks for captions that appear together. Drag captions between tracks, and move them on the picture to arrange the lines.",
     "stepNew": "New caption track"
   },
+  "safeArea": {
+    "toggle": "Toggle safe areas",
+    "options": "Safe area options",
+    "off": "Hide safe areas",
+    "both": "Action + title safe",
+    "action": "Action safe only",
+    "title": "Title safe only"
+  },
   "covers": {
     "aiMade": "Made before (click to use)",
     "aiOpen": "Open AI pictures",

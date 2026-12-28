@@ -17,6 +17,7 @@ import { answerPartTabs, partTabs, setPartAim, setRunningTurns, showPart, type P
 import { typedAddress } from '../src/browser-policy.mjs';
 import { macInset, windowsInset } from '../src/titlebar.mjs';
 import { windowRect } from '../src/page-zoom.mjs';
+import { withCaptureHidden } from 'openfilm/studio-ui/lib/capture.ts';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
 import type { CommunityItem, FirstMessage, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWatching, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
@@ -500,17 +501,11 @@ native.onFullScreen((full) => fullScreen.set(full));
  * goes without a picture.
  */
 let pictured: Promise<void> = Promise.resolve();
-const captureStyle = document.createElement('style');
-captureStyle.textContent = '[data-capturing] [data-capture-hide] { visibility: hidden !important; }';
-document.head.append(captureStyle);
-const nextFrame = () => new Promise<void>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done())); });
 async function withPicture(reference: Reference): Promise<Reference> {
   const image = reference.image;
   if (!image?.viewer) return reference;
   const { image: _viewer, ...bare } = reference;
-  document.documentElement.toggleAttribute('data-capturing', true);
-  try {
-    await nextFrame();
+  return withCaptureHidden(document.documentElement, async () => {
     const frame = studio?.frame(reference) ?? null;
     if (!frame) return bare;
     const r = frame.element.getBoundingClientRect();
@@ -528,9 +523,7 @@ async function withPicture(reference: Reference): Promise<Reference> {
     }
     const jpeg = await native.capture(box).catch(() => null);
     return jpeg ? { ...bare, image: { src: `data:image/jpeg;base64,${jpeg}` } } : bare;
-  } finally {
-    document.documentElement.toggleAttribute('data-capturing', false);
-  }
+  });
 }
 
 /* ── what an agent's command asks before it spends (Studio words it): the chat shows it above its composer ── */
@@ -656,9 +649,7 @@ export const host: StudioHost = {
   unrefer: (reference) => { pictured = pictured.then(() => unrefer.set(toChat(reference))); },
   /* a part of the window as it is on screen, the overlays that ask to step aside hidden meanwhile (withPicture's way) */
   capture: async (rect, how) => {
-    document.documentElement.toggleAttribute('data-capturing', true);
-    try {
-      await nextFrame();
+    return withCaptureHidden(document.documentElement, async () => {
       const lossless = how?.lossless === true;
       const data = await native.capture(rect, lossless ? { lossless } : undefined).catch(() => null);
       if (!data) return null;
@@ -667,9 +658,7 @@ export const host: StudioHost = {
       const w = windowRect(rect, z);
       how?.taken?.({ x: w.x / z, y: w.y / z, width: w.width / z, height: w.height / z });
       return `data:image/${lossless ? 'png' : 'jpeg'};base64,${data}`;
-    } finally {
-      document.documentElement.toggleAttribute('data-capturing', false);
-    }
+    });
   },
   appFocused: () => native.appFocused(),
   onSelection: (next) => selection.set(selectionToChat(next)),
