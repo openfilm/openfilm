@@ -471,9 +471,7 @@ export const en = {
   },
   update: {
     cardTitle: "New version {version}",
-    cardNote: "Restart to update, or it installs when you quit.",
     cardNoteDownload: "Download the new package from openfilm.dev.",
-    later: "Later",
     download: 'Download',
     restart: 'Restart to update',
     available: 'OpenFilm {version} is available. Download the new package from openfilm.dev to update.',

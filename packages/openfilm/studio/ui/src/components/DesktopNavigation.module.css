@@ -174,5 +174,3 @@
 @media (hover: none) {
   .rowActions { display: flex; }
 }
-/* the update's card above the account: a line between them then */
-:global([data-update-notice]) + .footer { border-top: 1px solid var(--frame-line); }

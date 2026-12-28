@@ -1615,7 +1615,7 @@ async function start() {
   });
   ipcMain.handle('desktop:hello', (event) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
-    return { previewPaused: pausedPreviews.has(previewOwner(event.sender)), flavor: FLAVOR, version: app.getVersion(), ffmpeg: ffmpegFound, update: updates?.snapshot() ?? null, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean((benchOf(event.sender)?.window ?? win)?.isFullScreen()) };
+    return { previewPaused: pausedPreviews.has(previewOwner(event.sender)), flavor: FLAVOR, version: app.getVersion(), ffmpeg: ffmpegFound, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean((benchOf(event.sender)?.window ?? win)?.isFullScreen()) };
   });
   /* the chat's column as the person left it (the page sizes it; the window keeps it for next time) */
   ipcMain.on('desktop:layout', (event, next) => {

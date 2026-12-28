@@ -1,0 +1,14 @@
+{
+  "name": "@openfilm/after-effects",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
+  "peerDependencies": {
+    "openfilm": "workspace:*"
+  },
+  "devDependencies": {
+    "openfilm": "workspace:*"
+  }
+}

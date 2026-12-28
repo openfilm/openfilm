@@ -17,6 +17,9 @@ export const mediaFacts = async (file) => (await import('./lib/host.mjs')).media
 /** What draws a film (lib/drawing.mjs: open, serve, render, a plugin's look), loaded when asked, with the browser. */
 export const drawing = () => import('./lib/drawing.mjs');
 
+/** The editing-project planner and writers for plugins that exchange timelines with other editors. */
+export const nle = () => import('./server/nle.mjs');
+
 /** @typedef {import('./lib/drawing.mjs').LookArgs} LookArgs   what a plugin's look was asked */
 /** The film's markers (`.openfilm/markers.json`), read and written. */
 export { readMarkers, writeMarkers } from './markers.mjs';

@@ -1,4 +1,4 @@
-import { legacyMpegColor } from './encoders.mjs';
+import { legacyMpegColor, playbackColor, playbackColorKey, playbackColorTarget } from './encoders.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync } from 'node:child_process';
@@ -766,6 +766,21 @@ test('Mac legacy MPEG-2 proxy preparation converts only complete standard-defini
     assert.equal(legacyMpegColor('camera.mpg', { ...input, [key]: value }), null);
   }
   assert.equal(legacyMpegColor('unrelated.mkv', input), null);
+});
+
+test('Windows full-range MJPEG conversion is restricted to AVI with a known matrix and no HDR or gamut change', () => {
+  const jpeg = { codec_name: 'mjpeg', color_range: 'pc', color_space: 'bt470bg' };
+  const win = process.platform === 'win32';
+  assert.equal(playbackColorTarget('clip.AVI'), win);
+  assert.equal(Boolean(playbackColorKey('clip.avi')), win);
+  assert.equal(playbackColorKey('clip.mov'), '');
+  assert.equal(playbackColorKey('clip.mpg'), process.platform === 'darwin' ? ' 601 gamut 1' : '');
+  assert.equal(playbackColor('clip.avi', jpeg)?.tags.color_range, win ? 'tv' : undefined);
+  assert.equal(playbackColor('clip.mov', jpeg), null);
+  for (const other of [{ codec_name: 'h264' }, { color_space: 'bt709' }, { color_range: 'tv' },
+    { color_primaries: 'bt2020' }, { color_transfer: 'smpte2084' }, { color_transfer: 'arib-std-b67' }]) {
+    assert.equal(playbackColor('clip.avi', { ...jpeg, ...other }), null);
+  }
 });
 
 test('Windows target bitrate preserves peak, buffer and GOP for each supported hardware encoder', () => {

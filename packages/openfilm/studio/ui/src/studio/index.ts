@@ -51,6 +51,7 @@ export const links = { parse: parseLink, time: timeOf, box: boxOf };
 export { parseLink };
 
 export type { ImportProgress, MediaSources, PluginApi, SettingsSection, TopBarTool, Workbench, WorkbenchCommand };
+export { openingTitleBox, openingTitleVars, type OpeningTitle } from './opening-title';
 /** A file of the project, as Studio lists it: its path in the project's folder, its kind, and what is known of it. */
 export type ProjectFile = WorkspaceResource;
 /** How a file of the project was made by a service (`openfilm media get`): the words it was asked with, who made it. */

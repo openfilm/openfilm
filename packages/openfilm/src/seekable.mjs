@@ -48,7 +48,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { eachLimited } from '../studio/server/clone.mjs';
-import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
+import { colorCodes, colorTagsOf, legacyMpegTarget, playbackColor, playbackColorKey, playbackColorTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
 import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
@@ -396,7 +396,7 @@ export const cameraCarryFilter = (/** @type {number | undefined} */ before) =>
  * copy an earlier OpenFilm had made on a Mac was made again after the update.
  */
 const copyBase = (/** @type {string} */ file, /** @type {string} */ root, /** @type {{ size: number, mtimeMs: number }} */ stat, identity = '') =>
-  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}${identity ? ' source ' + identity : ''}${legacyCamera(file) ? ' camera clock 2' : ''}${legacyMpegTarget(file) ? ' 601 gamut 1' : ''}`)));
+  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}${identity ? ' source ' + identity : ''}${legacyCamera(file) ? ' camera clock 2' : ''}${playbackColorKey(file)}`)));
 
 /** What a copy of `file` says it is a copy of (cache-sweep.mjs): the file as its name was made from it (copyBase). */
 const sourceNote = (/** @type {string} */ file, /** @type {{ size: number, mtimeMs: number }} */ stat) => ({ v: VERSION, file, size: stat.size, mtimeMs: stat.mtimeMs });
@@ -696,10 +696,11 @@ export async function waitSharedCopy(job, signal) {
  * lookup uses the normal empty-tag fallback, but cancellation stops the copy.
  * @param {string} file @param {AbortSignal} [signal] */
 export async function playbackColorTags(file, signal) {
-  if (process.platform !== 'win32') return colorTagsOf(file, legacyMpegTarget(file));
+  if (process.platform !== 'win32') return colorTagsOf(file, playbackColorTarget(file));
   try {
+    const codec = playbackColorTarget(file) ? ',codec_name' : '';
     const text = await probe(file, ['-select_streams', 'v:0', '-show_entries',
-      'stream=color_primaries,color_transfer,color_space,color_range', '-of', 'json'], signal ?? AbortSignal.timeout(20_000));
+      'stream=color_primaries,color_transfer,color_space,color_range' + codec, '-of', 'json'], signal ?? AbortSignal.timeout(20_000));
     signal?.throwIfAborted();
     return parseFfprobeJson(text).streams?.[0] ?? {};
   } catch { signal?.throwIfAborted(); return {}; }
@@ -778,8 +779,8 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
       : need.scaled ? `scale=${need.w}:${need.h}` : null);
     const carry = cameraCarryFilter(need.before);
     const named = need.colorsOf ?? file;
-    const tags = !need.alpha && !graded && (encoder || legacyMpegTarget(named)) ? await playbackColorTags(named, signal) : {};
-    const conversion = !graded && !need.alpha ? legacyMpegColor(named, tags) : null;
+    const tags = !need.alpha && !graded && (encoder || playbackColorTarget(named)) ? await playbackColorTags(named, signal) : {};
+    const conversion = !graded && !need.alpha ? playbackColor(named, tags) : null;
     const outputTags = graded ? GRADED_TAGS : conversion?.tags ?? tags;
     /* treated at its own size, then graded or made smaller */
     const filter = [download, carry, conversion?.filter, need.treated, pictureFilter].filter(Boolean).join(',');
@@ -1469,6 +1470,7 @@ function makeGraded(grade, root, { key, revision, tables, previewRatio, sourceKe
           });
           along(1, 1);
           const long = range ? range.to - range.from : (/** @type {number} */ (times.at(-1)) + 1 / need.fps);
+          // treatFrames already writes limited-range samples. Do not reapply a full-range AVI conversion here.
           return await makeCopy(middle, output, { ...copying, reader: undefined, ...(need.rgb ? { matrix: 'bt709' } : {}), fps: Math.max(need.fps, times.length / long), treated: timesFilter(times, ticks), ticks,
             ...(legacyMpegTarget(grade.file) ? { colorsOf: grade.file } : {}) }, signal, fine && !need.alpha, written(times.length, frames));
         } catch (error) {

@@ -434,9 +434,7 @@ export const zhCN: Words = {
   },
   update: {
     cardTitle: "新版本 {version}",
-    cardNote: "重启即可更新，也会在退出时自动安装。",
     cardNoteDownload: "前往 openfilm.dev 下载新安装包。",
-    later: "稍后",
     download: '下载',
     restart: '重启以更新',
     available: 'OpenFilm {version} 已发布。前往 openfilm.dev 下载新安装包以更新。',

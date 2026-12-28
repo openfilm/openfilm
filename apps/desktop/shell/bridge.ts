@@ -28,7 +28,7 @@ interface Native {
   platform: string;
   onPausePreview(listener: () => void): Stop;
   previewResumed(): void;
-  hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; ffmpeg: unknown; update: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
+  hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; ffmpeg: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
   pathForFile(file: File): string;
   chatFile(path: string, action: 'check'): Promise<boolean | 'outside'>;
   chatFile(path: string, action: 'open'): Promise<boolean | 'browser-off'>;
@@ -98,10 +98,10 @@ interface Native {
     onToStudio(listener: Listener<{ kind: string; value: unknown }>): Stop;
   };
   onFfmpeg(listener: Listener<unknown>): Stop;
-  onUpdate(listener: Listener<unknown>): Stop;
+  onUpdate(listener: Listener<HostUpdateState | null>): Stop;
   restartToUpdate(): Promise<{ ok: boolean; error?: string }>;
-  updateState(): Promise<unknown>;
-  checkForUpdate(): Promise<unknown>;
+  updateState(): Promise<HostUpdateState | null>;
+  checkForUpdate(): Promise<HostUpdateState | null>;
 }
 
 const native = (window as unknown as { openfilmNative: Native }).openfilmNative;
@@ -566,31 +566,30 @@ const tray = {
   onChange: (listener: Listener<boolean>) => native.prefs.onChange((prefs) => listener(prefs.tray !== false)),
 };
 
-/* ── the app's update, for Studio's top bar: a version downloaded and ready (src/updates.mjs), Restart to install it ── */
+/* ── the app's update, for the sidebar, the bell and Settings → About ── */
 const WAITING = ['agent-busy', 'exporting', 'install-failed'] as const;
-function shownUpdate(state: unknown): HostUpdate | null {
-  const s = state as { status?: string; availableVersion?: string | null; error?: string | null; manual?: boolean } | null;
+function shownUpdate(s: HostUpdateState | null): HostUpdate | null {
   if (!s) return null;
   if (s.manual && s.status === 'available') return { status: 'available', version: s.availableVersion ?? '', manual: true, waiting: null };
   if (s.status !== 'ready' && s.status !== 'installing') return null;
   const waiting = WAITING.find((w) => w === s.error) ?? null;
   return { status: s.status, version: s.availableVersion ?? '', waiting };
 }
+
+/* A download can finish while the sidebar is closed. Read the current state on each subscription,
+   ignoring the reply if a newer event arrives first or the sidebar closes again. */
+function watchUpdates(listener: Listener<HostUpdateState | null>): Stop {
+  let pending = true;
+  const stop = native.onUpdate(state => { pending = false; listener(state); });
+  void native.updateState().then(state => { if (pending) listener(state); }, () => { /* keep listening */ });
+  return () => { pending = false; stop(); };
+}
+
 const update: NonNullable<StudioHost['update']> = {
-  onChange(listener) {
-    /* the state the app started with, unless a newer one came first */
-    let told = false;
-    void hello.then((h) => { if (!told) listener(shownUpdate(h.update)); });
-    return native.onUpdate((state) => { told = true; listener(shownUpdate(state)); });
-  },
+  onChange: listener => watchUpdates(state => listener(shownUpdate(state))),
   restart: native.restartToUpdate,
-  /* the whole state, for Settings → About: now, then every change */
-  onState(listener) {
-    let told = false;
-    void native.updateState().then((s) => { if (!told && s) listener(s as HostUpdateState); });
-    return native.onUpdate((s) => { told = true; if (s) listener(s as HostUpdateState); });
-  },
-  check: async () => (await native.checkForUpdate()) as HostUpdateState | null,
+  onState: listener => watchUpdates(state => { if (state) listener(state); }),
+  check: native.checkForUpdate,
 };
 
 /** The page shows a project (its chat is its conversations); else it is the window's home, or a page that left one. */

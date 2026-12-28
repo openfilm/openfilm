@@ -150,6 +150,51 @@ test('the chat places its own column from its menu, and Studio and the chat are 
   assert.equal(h.column.style.top, `${DESKTOP_TITLEBAR_HEIGHT}px`);
 });
 
+test('reopening the sidebar after a download shows the same ready update as the bell', async () => {
+  const { native, host } = harness('/');
+  const listeners = new Set();
+  let state = { status: 'downloading', availableVersion: '1.1.0' };
+  native.updateState = async () => state;
+  native.onUpdate = listener => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const bell = [], card = [];
+  const stopBell = host.update.onChange(value => bell.push(value));
+  const open = () => host.update.onChange(value => card.push(value));
+  const close = open();
+  await tick();
+  assert.deepEqual(card, [null]);
+  close();
+  state = { ...state, status: 'ready' };
+  for (const listener of listeners) listener(state);
+  assert.equal(bell.at(-1).version, '1.1.0');
+  assert.deepEqual(card, [null]);
+  const closeAgain = open();
+  await tick();
+  assert.deepEqual(card.at(-1), bell.at(-1));
+  closeAgain();
+  stopBell();
+  assert.equal(listeners.size, 0);
+});
+
+test('a pending update snapshot cannot undo a newer event or reach a closed sidebar', async () => {
+  const { native, host } = harness('/');
+  const pending = Promise.withResolvers();
+  native.updateState = () => pending.promise;
+  let publish;
+  native.onUpdate = listener => { publish = listener; return () => {}; };
+  const seen = [];
+  const stop = host.update.onChange(value => seen.push(value?.status));
+  stop();
+  const close = host.update.onChange(value => seen.push(value?.status));
+  publish({ status: 'ready', availableVersion: '1.1.0' });
+  pending.resolve({ status: 'downloading' });
+  await tick();
+  assert.deepEqual(seen, ['ready']);
+  close();
+});
+
 test('the notification bridge defaults missing preferences to off and keeps explicit choices', async () => {
   const h = harness();
   let prefs = {}, changed;

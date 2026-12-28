@@ -438,9 +438,7 @@ export const ja: Words = {
   },
   update: {
     cardTitle: "新しいバージョン {version}",
-    cardNote: "再起動で更新されます。終了時にも自動でインストールされます。",
     cardNoteDownload: "openfilm.dev から新しいパッケージをダウンロードしてください。",
-    later: "後で",
     download: 'ダウンロード',
     restart: '再起動してアップデート',
     available: 'OpenFilm {version} が利用可能です。openfilm.dev から新しいパッケージをダウンロードして更新してください。',

@@ -25,7 +25,8 @@ const TABLE: Readonly<Record<Purpose, string>> = {
     zapier many · make many · composio many
     feishu doc chat* · tencent-docs doc sheet* · tencent-meeting meeting* · wecom file chat* · flomo note* · flowus doc*`,
   make: `
-    figma design · canva cover · adobe retouch cover · blender three · davinci-resolve grade · descript cut
+    figma design · canva cover · adobe retouch cover · blender three · unreal-engine three motion · unity three motion
+    houdini three motion · godot three motion · davinci-resolve grade · after-effects motion · premiere-pro cut · capcut cut · descript cut
     lottiefiles motion · spline three · miro whiteboard board · boords board · heygen presenter · opusclip short
     submagic caption short · kapwing cut caption · veed presenter · kling video-ai · dreamina video-ai picture-ai
     magnific picture-ai · loudly music-ai · sync-so lips · cleanvoice voice · happyscribe transcript

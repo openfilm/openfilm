@@ -27,10 +27,10 @@ import { CAPTION_DEFAULTS, captionPresetOf, JUMP_FRAMES, loopBack, playStart, sh
 import {
   ApiError, appHost as studioHost, attachedBlocks, blockKey, blockScope, BUILT_IN, builtInItem, comboOf, currentKeymap,
   defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
-  libraryUrl, makeMedia, mediaFetch, nameOf, pageUrl, parseCombo, parseLink, presetsPack, project, projectEvents, resourceKindOf,
+  libraryUrl, makeMedia, mediaFetch, nameOf, openingTitleBox, openingTitleVars, pageUrl, parseCombo, parseLink, presetsPack, project, projectEvents, resourceKindOf,
   revealInLibrary, savedSources, saveToEntry, speakWords, useSavedLooks, srcHitsAsset, TEXT_COMPONENT, titleInFilm, type BlockPlace, type BlockRoom, type BlockSizer,
   type Command as StudioCommand, type DockRect, type FileMade as MediaMade, type LibraryActions, type LibraryItem,
-  type LibraryVoice, type MediaSources, type ProjectFile as WorkspaceResource, type ProjectListing as Listing,
+  type LibraryVoice, type MediaSources, type OpeningTitle, type ProjectFile as WorkspaceResource, type ProjectListing as Listing,
   type Ref as StudioRef, type Reference, type ResourceDragItem, type SavedTaken, type StageBox, type VoiceAccess,
   type VoiceSpeech,
 } from 'openfilm/studio';
@@ -2285,17 +2285,58 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const dropAssetRef = React.useRef(dropAsset);
   dropAssetRef.current = dropAsset;
   /**
+   * A file just imported, as the media pane would hand it to a drop: its kind from its name, its length and size probed
+   * (a video file that is a sound alone, a song kept as an .mp4, is a sound).
+   */
+  const resourceOf = React.useCallback(async (path: string): Promise<ResourceDragItem> => {
+    const kind = resourceKindOf(path);
+    const base: ResourceDragItem = { path, name: path.slice(path.lastIndexOf('/') + 1), kind, dir: '', size: 0, mtimeMs: 0 };
+    if (kind !== 'video' && kind !== 'image' && kind !== 'audio') return base;
+    const probe = await fetch(`${projectApi}/media?what=probe&path=${encodeURIComponent(path)}`).then((r) => (r.ok ? r.json() : null), () => null);
+    const facts = factsOfProbe(probe);
+    return { ...base, ...facts, kind: resourceKindOf(path, facts) };
+  }, [projectApi]);
+  /**
    * A media file put on the timeline without a drag (lib/media-place): the media pane's "+" and Enter and the library's
    * (at the playhead, which stays where it is), the source viewer's `,` and `.` (insert or overwrite the part marked, at
    * the playhead; the playhead then goes to its end: `follow`); a cut of the canvas, at the end of the film.
    */
-  const addMedia = React.useCallback(async (file: WorkspaceResource, how: { mode?: EditMode; range?: SourceRange | null; atPlayhead?: boolean; follow?: boolean } = {}) => {
+  const addMedia = React.useCallback(async (file: WorkspaceResource, how: { mode?: EditMode; range?: SourceRange | null; atPlayhead?: boolean; follow?: boolean; openingTitle?: OpeningTitle } = {}) => {
+    // Prepare the editable library clip before planning either insertion. A failed title leaves the timeline alone.
+    let title: (Partial<Clip> & { src: string }) | undefined;
+    const opening = how.openingTitle;
+    if (opening && file.kind === 'video') {
+      try {
+        const words = opening.text.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+        if (!words) throw new Error(t('plugin.cut.timeline.dropNotClip'));
+        // New videos can be listed before Cut knows their dimensions or duration.
+        if (!file.durationMs || !file.w || !file.h) {
+          const { durationMs, w, h } = await resourceOf(file.path);
+          if (!durationMs || !w || !h) throw new Error(t('plugin.cut.timeline.dropNotClip'));
+          file = { ...file, durationMs, w, h };
+        }
+        const taken = await project(projectId).takeSaved(`${BUILT_IN}/${TEXT_COMPONENT}`);
+        if (!('clip' in taken)) throw new Error(t('plugin.cut.timeline.dropNotClip'));
+        const own = taken.clip as Partial<Clip> & { src: string };
+        title = { ...own, overrides: withWords(withVars(own.overrides, openingTitleVars(opening.style)), words) };
+      } catch (e) {
+        toast.show(e instanceof Error ? e.message : String(e));
+        return false;
+      }
+    }
     const target = timelineCommands.current?.target() ?? null;
     const at = how.atPlayhead || target != null ? snapToFrame(timeRef.current) : 'end';
     const canvas = canvasFrom([file]);
     const plan = placeMedia(editModel(), { file, range: how.range ?? null, target, at, ...(how.mode ? { mode: how.mode } : {}), ...switchesOf(readTimelinePrefs()), stage: canvas ?? stageRef.current });
     if ('error' in plan) { toast.show(plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip')); return false; }
-    const failed = await edit([...(canvas ? [{ op: 'stage' as const, ...canvas }] : []), ...plan.ops], 'plugin.cut.history.stepDrop');
+    const ops: Op[] = [...(canvas ? [{ op: 'stage' as const, ...canvas }] : []), ...plan.ops];
+    if (title) {
+      // A new top track goes in last so the video's planned track indices stay valid.
+      const box = openingTitleBox(canvas ?? stageRef.current);
+      ops.push({ op: 'insert', at: plan.startMs / 1000, track: { insert: 0 },
+        clip: { ...title, box, size: { w: box.w, h: box.h }, time: [0, Math.min(3, plan.durMs / 1000)] } });
+    }
+    const failed = await edit(ops, 'plugin.cut.history.stepDrop');
     if (failed) { toast.show(failed); return false; }
     sayOtherSounds([file]);
     if (how.follow) {
@@ -2305,7 +2346,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       else seekWhenLonger.current = end;
     }
     return true;
-  }, [editModel, edit, canvasFrom, pause, seek, t, toast, sayOtherSounds]);
+  }, [projectId, resourceOf, editModel, edit, canvasFrom, pause, seek, t, toast, sayOtherSounds]);
   /*
    * A part of a file of the project's put after what is on the timeline, asked by a page over the film (the Library's):
    * nothing is said here, who asked says it. Answers how it is taken off again: the step undone while it is the last
@@ -2336,16 +2377,19 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       await film.settled();
     };
   }, [editModel, edit, canvasFrom, film.undo, film.settled, showUndrawn]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* a cut on the canvas: its files at the timeline's end, one after the other, then the edit shown */
-  const sendFromCanvas = React.useCallback(async (list: WorkspaceResource[]) => {
-    for (const file of list) if (!(await addMedia(file))) return;
-    toast.show(t('plugin.cut.canvas.cut.sent').replace('{n}', String(list.length)));
-    showWorkbench('cut');
+  /* Files handed over by another workbench. Only a single video can bring an opening title. */
+  const receiveMedia = React.useCallback(async (list: WorkspaceResource[], show: boolean, openingTitle?: OpeningTitle) => {
+    if (!list.length) { toast.show(t('plugin.cut.timeline.dropNotClip')); return; }
+    for (const file of list) {
+      const added = await addMedia(file, { openingTitle });
+      if (!show && added) toast.show(t('plugin.cut.canvas.added'));
+      if (show && !added) return;
+    }
+    if (show) {
+      toast.show(t('plugin.cut.canvas.cut.sent').replace('{n}', String(list.length)));
+      showWorkbench('cut');
+    }
   }, [addMedia, t, toast]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* a file on the canvas put on the timeline: at its end, as the Assets' "+" does when nothing is picked */
-  const addFromCanvas = React.useCallback(async (file: WorkspaceResource) => {
-    if (await addMedia(file)) toast.show(t('plugin.cut.canvas.added'));
-  }, [addMedia, t, toast]);
   /*
    * A thing of Saved put on the timeline without a drag (its "+", Enter, the source viewer's `,` and `.`): brought into
    * the project first, then as a file of the project goes (`how`), or a clip as it was saved, at the playhead on the
@@ -4973,18 +5017,6 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
 
   /* ── files dropped from the computer: imported into assets/ (the media pane's own import), then put on the film ── */
   /**
-   * A file just imported, as the media pane would hand it to a drop: its kind from its name, its length and size probed
-   * (a video file that is a sound alone, a song kept as an .mp4, is a sound).
-   */
-  const resourceOf = React.useCallback(async (path: string): Promise<ResourceDragItem> => {
-    const kind = resourceKindOf(path);
-    const base: ResourceDragItem = { path, name: path.slice(path.lastIndexOf('/') + 1), kind, dir: '', size: 0, mtimeMs: 0 };
-    if (kind !== 'video' && kind !== 'image' && kind !== 'audio') return base;
-    const probe = await fetch(`${projectApi}/media?what=probe&path=${encodeURIComponent(path)}`).then((r) => (r.ok ? r.json() : null), () => null);
-    const facts = factsOfProbe(probe);
-    return { ...base, ...facts, kind: resourceKindOf(path, facts) };
-  }, [projectApi]);
-  /**
    * Import `files`, then insert them as `where` says (worked out from their real lengths), making room for them where
    * they land on a track with an edit mode: one step to undo.
    */
@@ -5780,8 +5812,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      plays; what changing the workbench shown asks of the edit (playing stopped); what the
      layout reads of the edit's panes; what the library does here; and what the edit has on the top bar (below). The
      edit's own functions are called as the latest render made them */
-  const forShell = React.useRef({ addFromCanvas, sendFromCanvas, listing });
-  forShell.current = { addFromCanvas, sendFromCanvas, listing };
+  const forShell = React.useRef({ receiveMedia, listing });
+  forShell.current = { receiveMedia, listing };
   /* what others put in the film (openfilm/studio addTo: the canvas's file, or its cut, then the film shown), by path;
      the links to the film it shows (lib/links: a clip, a moment, a stretch, as the app's commands they stand for); and
      the app's commands that are the edit's (openfilm/studio onCommand) */
@@ -5807,12 +5839,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       hover: (reference) => setChatFilmRef(filmRefOf(reference)),
       draft: (references, numbers) => setDraftMarks(draftMarksOf(references.map(filmRefOf), numbers)),
       frame: (reference) => { const ref = filmRefOf(reference); return ref ? filmFrame(ref) : null; },
-      add: (paths, { show }) => {
+      add: (paths, { show, openingTitle }) => {
         const { listing: listed } = forShell.current;
         const all = listed ? [...listed.files, ...listed.pages] : [];
         const files = paths.flatMap((path) => all.find((f) => f.path === path) ?? []);
-        if (show) { void forShell.current.sendFromCanvas(files); return; }
-        void (async () => { for (const file of files) await forShell.current.addFromCanvas(file); })();
+        void forShell.current.receiveMedia(files, show, paths.length === 1 ? openingTitle : undefined);
       },
       settle: () => forHistory.current.settle(),
       restored: () => forHistory.current.restored(),

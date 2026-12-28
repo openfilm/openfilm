@@ -19,7 +19,7 @@ import { CLIENT_DOCUMENT, DOCUMENT_PORTS, createConnectors, describing, document
  * authorization server is not at its origin's root; `terse`: its authorization server says no `response_types_supported`;
  * `stay`: it lists the permission to stay signed in, and refreshes no sign-in that did not ask for it (`unregistered`:
  * but registers no client that asks for it; `ungiven`: but its page turns back one that does).
- * @param {{ document?: 'only' | 'also', refuse?: number, open?: boolean, port?: number, elsewhere?: boolean, terse?: boolean, stay?: boolean | 'unregistered' | 'ungiven' }} [o]
+ * @param {{ document?: 'only' | 'also', ports?: number[], refuse?: number, open?: boolean, port?: number, elsewhere?: boolean, terse?: boolean, stay?: boolean | 'unregistered' | 'ungiven' }} [o]
  */
 async function service(o = {}) {
   const clients = new Map();
@@ -58,7 +58,7 @@ async function service(o = {}) {
       /* the person signs in and allows OpenFilm: back to its redirect with a code. A client by its document is the
          document's (openfilm.dev's, read here as its redirects), with a redirect it names, port and all */
       const id = url.searchParams.get('client_id') ?? '';
-      const client = id.startsWith('https://') ? (id === CLIENT_DOCUMENT ? { redirect_uris: documentRedirects() } : null) : clients.get(id);
+      const client = id.startsWith('https://') ? (id === CLIENT_DOCUMENT ? { redirect_uris: documentRedirects(o.ports) } : null) : clients.get(id);
       const redirect = client?.redirect_uris.find((uri) => uri === url.searchParams.get('redirect_uri'));
       seen.authorized.push({ client: id, redirect, scope: url.searchParams.get('scope') });
       assert.ok(redirect, 'one it registered');
@@ -83,7 +83,11 @@ async function service(o = {}) {
         if (!challenge || challenge !== verifier) return json(400, { error: 'invalid_grant' });
         return give();
       }
-      if (form.get('grant_type') === 'refresh_token') { seen.refreshed += 1; return give(); }
+      if (form.get('grant_type') === 'refresh_token') {
+        seen.refreshed += 1;
+        if (state.refreshError) return json(state.refreshError === 'invalid_grant' ? 400 : 503, { error: state.refreshError });
+        return give();
+      }
       return json(400, { error: 'unsupported_grant_type' });
     }
     if (url.pathname === '/mcp') {
@@ -96,6 +100,13 @@ async function service(o = {}) {
       const message = JSON.parse(text);
       if (!('id' in message)) { res.writeHead(202).end(); return undefined; }
       seen.calls.push({ method: message.method, bearer });
+      if (message.method === 'tools/list' && state.listError) return json(503, { error: 'unavailable' });
+      if (message.method === 'tools/call' && state.streamClosed) {
+        res.once('close', state.streamClosed);
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write('data: {"jsonrpc":"2.0","id":1,"result":{}}\n\n');
+        return undefined;
+      }
       const result = message.method === 'initialize'
         ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'files', title: 'Files', version: '1' } }
         : message.method === 'tools/list'
@@ -415,28 +426,255 @@ test('a connector that takes a key: asked for, checked with its service, kept se
 });
 
 /** The door's options for a test: a sealed store in a folder of its own, the browser given, the person's answer `no`. */
-function doorFor(t, defs, browse, confirm = async () => 'no') {
+function doorFor(t, defs, browse, confirm = async () => 'no', { request = fetch, ports } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'of-connectors-'));
-  const connectors = createConnectors({ dataDir, seal: (s) => Buffer.from(s), unseal: (b) => b.toString(), openExternal: browse, defs: () => defs, confirm });
+  const connectors = createConnectors({ dataDir, seal: (s) => Buffer.from(s), unseal: (b) => b.toString(), openExternal: browse, defs: () => defs, confirm, fetch: request, documentPorts: ports });
   t.after(async () => { await connectors.close(); rmSync(dataDir, { recursive: true, force: true }); });
   return connectors;
+}
+
+const files = [{ name: 'files', plugin: 'files', type: 'http' }];
+const listAt = async (url) => {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });
+  await res.text();
+  return res.status;
+};
+
+test('disconnect during the connector lookup cancels the pending connection before sending anything', async (t) => {
+  let sent = 0;
+  const app = doorFor(t, [{ id: 'files', url: 'https://files.example/mcp' }], () => assert.fail('no login'), undefined,
+    { request: async () => { sent++; return new Response('', { status: 503 }); } });
+  const connecting = app.connect('files');
+  app.disconnect('files');
+  assert.equal((await connecting).cancelled, true);
+  assert.equal(sent, 0);
+  assert.deepEqual(await app.forSession(files), []);
+});
+
+test('an unavailable MCP endpoint does not lead to a spurious registration attempt', async (t) => {
+  for (const status of [404, 429, 503]) {
+    const posted = [];
+    const app = doorFor(t, [{ id: 'files', url: 'https://files.example/mcp' }], () => assert.fail('no login'), undefined, {
+      request: async (url, init) => {
+        if (init.method === 'POST') posted.push(new URL(url).pathname);
+        return new Response('', { status });
+      },
+    });
+    const result = await app.connect('files');
+    assert.equal(result.ok, false);
+    assert.match(result.error, new RegExp(`HTTP ${status}`));
+    assert.deepEqual(posted, ['/mcp']);
+    assert.equal((await app.states())[0].turnedAway, undefined);
+  }
+});
+
+test('a grant is only published after reading the tools, and a failed replacement keeps the previous one', async (t) => {
+  const svc = await service();
+  t.after(svc.close);
+  const app = doorFor(t, [{ id: 'files', url: svc.url }], (url) => { void browser(url); });
+  svc.state.listError = true;
+  assert.equal((await app.connect('files')).ok, false);
+  assert.equal((await app.states())[0].connected, false);
+  assert.deepEqual(await app.forSession(files), []);
+  svc.state.listError = false;
+  assert.equal((await app.connect('files')).ok, true);
+  const [door] = await app.forSession(files);
+  const previous = svc.seen.calls.at(-1).bearer;
+  svc.state.listError = true;
+  assert.equal((await app.connect('files')).ok, false);
+  svc.state.listError = false;
+  assert.equal(await listAt(door.url), 200);
+  assert.equal(svc.seen.calls.at(-1).bearer, previous);
+});
+
+test('a replaced login cannot clear the next login or persist a cancelled grant', { timeout: 8000 }, async (t) => {
+  const svc = await service();
+  t.after(svc.close);
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  let count = 0;
+  const app = doorFor(t, [{ id: 'files', url: svc.url }], (url) => { void browser(url); }, undefined, { request: async (url, init) => {
+    if (typeof init?.body === 'string' && init.body.includes('"tools/list"')) {
+      (++count === 1 ? first : second).resolve();
+      return new Promise((_, fail) => init.signal.addEventListener('abort', () => fail(init.signal.reason), { once: true }));
+    }
+    return fetch(url, init);
+  } });
+  const old = app.connect('files');
+  await first.promise;
+  assert.deepEqual(await app.forSession(files), []);
+  const next = app.connect('files');
+  await second.promise;
+  assert.equal((await old).cancelled, true);
+  assert.equal((await app.states())[0].signingIn, true);
+  app.cancel('files');
+  assert.equal((await next).cancelled, true);
+  assert.deepEqual((await app.states()).map((s) => [s.connected, s.signingIn, s.error]), [[false, false, undefined]]);
+});
+
+test('a temporary refresh failure recovers without a browser, but a revoked grant stays disconnected', async (t) => {
+  const svc = await service();
+  t.after(svc.close);
+  const app = doorFor(t, [{ id: 'files', url: svc.url }], (url) => { void browser(url); });
+  assert.equal((await app.connect('files')).ok, true);
+  const [door] = await app.forSession(files);
+  svc.tokens.clear();
+  svc.state.refreshError = 'server_error';
+  assert.equal(await listAt(door.url), 502);
+  assert.equal((await app.states())[0].connected, true);
+  svc.state.refreshError = undefined;
+  assert.equal(await listAt(door.url), 200);
+  svc.tokens.clear();
+  svc.state.refreshError = 'invalid_grant';
+  assert.equal(await listAt(door.url), 401);
+  assert.equal((await app.states())[0].expired, true);
+  assert.equal(await listAt(door.url), 401);
+  assert.deepEqual([svc.seen.refreshed, svc.seen.registered, svc.seen.authorized.length], [3, 1, 1]);
+});
+
+test('delayed refusals share a single refresh and disconnect wins over a late refresh', { timeout: 8000 }, async (t) => {
+  const svc = await service();
+  t.after(svc.close);
+  const late = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const refreshing = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let delay = true;
+  const app = doorFor(t, [{ id: 'files', url: svc.url }], (url) => { void browser(url); }, undefined, { request: async (url, init) => {
+    const response = await fetch(url, init);
+    if (delay && response.status === 401 && new Headers(init.headers).has('authorization')) {
+      delay = false;
+      late.resolve();
+      await release.promise;
+    }
+    if (svc.seen.refreshed === 2 && new URL(url).pathname === '/token') {
+      refreshing.resolve();
+      await resume.promise;
+    }
+    return response;
+  } });
+  assert.equal((await app.connect('files')).ok, true);
+  const [door] = await app.forSession(files);
+  svc.tokens.clear();
+  const delayed = listAt(door.url);
+  await late.promise;
+  const requests = await Promise.all(Array.from({ length: 12 }, () => listAt(door.url)));
+  release.resolve();
+  assert.equal(await delayed, 200);
+  assert.ok(requests.every((status) => status === 200));
+  assert.equal(svc.seen.refreshed, 1);
+  svc.tokens.clear();
+  const last = listAt(door.url);
+  await refreshing.promise;
+  app.disconnect('files');
+  resume.resolve();
+  assert.equal(await last, 401);
+  assert.deepEqual(await app.forSession(files), []);
+  assert.equal((await app.states())[0].connectedAt, undefined);
+});
+
+test('a client leaving a long event stream closes the upstream response', { timeout: 5000 }, async (t) => {
+  const svc = await service({ open: true });
+  t.after(svc.close);
+  const closed = Promise.withResolvers();
+  svc.state.streamClosed = closed.resolve;
+  const app = doorFor(t, [{ id: 'files', url: svc.url, open: true }], () => assert.fail('no login'));
+  assert.equal((await app.connect('files')).ok, true);
+  const [door] = await app.forSession(files);
+  const res = await fetch(door.url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search' } }) });
+  assert.equal(res.status, 200);
+  await res.body.cancel();
+  await closed.promise;
+});
+
+test('an approval given after disconnect cannot run a write or carry over to another account', { timeout: 8000 }, async (t) => {
+  const svc = await service({ open: true });
+  t.after(svc.close);
+  const asked = Promise.withResolvers(), answer = Promise.withResolvers();
+  let prompts = 0;
+  const app = doorFor(t, [{ id: 'files', url: svc.url, open: true }], () => assert.fail('no login'), async () => {
+    if (++prompts > 1) return 'no';
+    asked.resolve();
+    return answer.promise;
+  });
+  assert.equal((await app.connect('files')).ok, true);
+  const [door] = await app.forSession(files);
+  const write = () => fetch(door.url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'upload' } }) });
+  const pending = write();
+  await asked.promise;
+  app.disconnect('files');
+  assert.equal((await app.connect('files')).ok, true);
+  answer.resolve('always');
+  assert.equal((await pending).ok, false);
+  assert.equal((await (await write()).json()).result.isError, true);
+  assert.equal(prompts, 2);
+  assert.ok(svc.seen.calls.every((call) => call.method !== 'tools/call'));
+});
+
+test('when all document ports are busy, only services offering registration may use a dynamic redirect', async (t) => {
+  for (const port of DOCUMENT_PORTS) {
+    const holder = createServer();
+    const bound = await new Promise((done, fail) => {
+      holder.once('error', (e) => ['EADDRINUSE', 'EACCES'].includes(e.code) ? done(false) : fail(e));
+      holder.listen(port, '127.0.0.1', () => done(true));
+    });
+    if (bound) t.after(() => holder.close());
+  }
+  for (const document of ['only', 'also']) {
+    const svc = await service({ document });
+    t.after(svc.close);
+    const app = doorFor(t, [{ id: 'files', url: svc.url, document: true }], (url) => { void browser(url); });
+    const result = await app.connect('files');
+    if (document === 'only') {
+      assert.equal(result.ok, false);
+      assert.match(result.error, /47474, 47475, 47476.*busy or unavailable/);
+      assert.equal(svc.seen.registered, 0);
+    } else {
+      assert.deepEqual(result, { ok: true });
+      assert.equal(svc.seen.registered, 1);
+      assert.ok(!documentRedirects().includes(svc.seen.authorized[0].redirect));
+    }
+  }
+});
+
+// These tests run a local issuer. Use the published redirects wherever available.
+// Windows with mirrored WSL may reserve the entire range. In that case give the
+// test issuer a real, OS-assigned callback of its own. The busy-port test above
+// still exercises the production ports, and check-connectors reports the blocker.
+async function issuerPorts(t) {
+  for (const port of [...DOCUMENT_PORTS, 0]) {
+    const server = createServer();
+    const bound = await new Promise((done, fail) => {
+      server.once('error', (e) => port && ['EADDRINUSE', 'EACCES'].includes(e.code) ? done(false) : fail(e));
+      server.listen(port, '127.0.0.1', () => done(true));
+    });
+    if (!bound) continue;
+    const free = server.address().port;
+    await new Promise((done) => server.close(done));
+    if (port) return DOCUMENT_PORTS;
+    t.diagnostic('Published callbacks unavailable on this host. Using a test-only redirect for the simulated issuer.');
+    return [free];
+  }
 }
 
 test('a server that lets no client register itself but reads a client\'s document signs OpenFilm in by openfilm.dev\'s, answered on a port the document names', async (t) => {
   /* the document openfilm.dev serves: its own address, loopback redirects on the ports the door listens on */
   assert.equal(CLIENT_DOCUMENT, 'https://openfilm.dev/oauth/client-metadata.json');
+  assert.deepEqual(DOCUMENT_PORTS, [47474, 47475, 47476]);
   assert.deepEqual(documentRedirects(), DOCUMENT_PORTS.map((p) => `http://127.0.0.1:${p}/callback`));
-  const svc = await service({ document: 'only' });
+  const ports = await issuerPorts(t);
+  const svc = await service({ ports, document: 'only' });
   t.after(() => svc.close());
   const opened = [];
-  const connectors = doorFor(t, [{ id: 'photos', title: 'Photos', url: svc.url }], (url) => { opened.push(url); void browser(url); });
+  const connectors = doorFor(t, [{ id: 'photos', title: 'Photos', url: svc.url }], (url) => { opened.push(url); void browser(url); }, undefined, { ports });
 
   assert.deepEqual(await connectors.connect('photos'), { ok: true });
   assert.equal(svc.seen.registered, 0, 'no client registered');
   assert.equal(opened.length, 1);
   const [asked] = svc.seen.authorized;
   assert.equal(asked.client, CLIENT_DOCUMENT);
-  assert.ok(documentRedirects().includes(asked.redirect), `a redirect the document names, not ${asked.redirect}`);
+  assert.ok(documentRedirects(ports).includes(asked.redirect), `a redirect the document names, not ${asked.redirect}`);
   assert.deepEqual(svc.seen.clientIds, [CLIENT_DOCUMENT], 'the code exchanged by the document\'s client id');
   assert.equal((await connectors.states())[0].connected, true);
 
@@ -453,7 +691,7 @@ test('a server that lets no client register itself but reads a client\'s documen
 
   /* every port the document names taken (other sign-ins waiting): said, and nothing opened */
   const taken = [];
-  for (const port of DOCUMENT_PORTS) {
+  for (const port of ports) {
     const holder = createServer();
     const bound = await new Promise((done) => { holder.once('error', () => done(false)); holder.listen(port, '127.0.0.1', () => done(true)); });
     if (bound) taken.push(holder);
@@ -461,7 +699,8 @@ test('a server that lets no client register itself but reads a client\'s documen
   t.after(() => Promise.all(taken.map((h) => new Promise((done) => h.close(done)))));
   const busy = await connectors.connect('photos');
   assert.equal(busy.ok, false);
-  assert.match(busy.error, /Other sign-ins are waiting on this computer/);
+  assert.match(busy.error, /busy or unavailable/);
+  assert.equal((await connectors.states())[0].connected, true, 'an unsuccessful replacement preserves the last working sign-in');
   assert.equal(opened.length, 1);
 });
 
@@ -476,14 +715,15 @@ test('a server that both registers clients and reads their documents is register
 });
 
 test('a connector whose plugin says it is signed in to by OpenFilm\'s document is, though its service registers clients too', async (t) => {
-  const svc = await service({ document: 'also' });
+  const ports = await issuerPorts(t);
+  const svc = await service({ ports, document: 'also' });
   t.after(() => svc.close());
-  const connectors = doorFor(t, [{ id: 'forms', title: 'Forms', url: svc.url, document: true, scopes: ['forms:read'] }], (url) => { void browser(url); });
+  const connectors = doorFor(t, [{ id: 'forms', title: 'Forms', url: svc.url, document: true, scopes: ['forms:read'] }], (url) => { void browser(url); }, undefined, { ports });
   assert.deepEqual(await connectors.connect('forms'), { ok: true });
   assert.equal(svc.seen.registered, 0, 'never asked to register it');
   const [asked] = svc.seen.authorized;
   assert.deepEqual([asked.client, asked.scope], [CLIENT_DOCUMENT, 'forms:read']);
-  assert.ok(documentRedirects().includes(asked.redirect), `a redirect the document names, not ${asked.redirect}`);
+  assert.ok(documentRedirects(ports).includes(asked.redirect), `a redirect the document names, not ${asked.redirect}`);
 
   /* refreshed by the document's client id too, with no browser */
   const [given] = await connectors.forSession([{ name: 'forms', plugin: 'forms', type: 'http' }]);
@@ -543,16 +783,17 @@ test('a service that lists staying signed in but will not have it asked for is a
 });
 
 test('a service that will not register OpenFilm but reads clients\' documents signs it in by openfilm.dev\'s, and refreshes by it', async (t) => {
-  const svc = await service({ document: 'also', refuse: 403 });
+  const ports = await issuerPorts(t);
+  const svc = await service({ ports, document: 'also', refuse: 403 });
   t.after(() => svc.close());
   const opened = [];
-  const connectors = doorFor(t, [{ id: 'boards', title: 'Boards', url: svc.url }], (url) => { opened.push(url); void browser(url); });
+  const connectors = doorFor(t, [{ id: 'boards', title: 'Boards', url: svc.url }], (url) => { opened.push(url); void browser(url); }, undefined, { ports });
   assert.deepEqual(await connectors.connect('boards'), { ok: true });
   assert.equal(svc.seen.turnedAway, 1, 'asked to register it once');
   assert.equal(opened.length, 1, 'one page opened');
   const [asked] = svc.seen.authorized;
   assert.equal(asked.client, CLIENT_DOCUMENT);
-  assert.ok(documentRedirects().includes(asked.redirect), `a redirect the document names, not ${asked.redirect}`);
+  assert.ok(documentRedirects(ports).includes(asked.redirect), `a redirect the document names, not ${asked.redirect}`);
   assert.deepEqual((await connectors.states()).map((s) => [s.connected, s.error]), [[true, undefined]]);
 
   /* refreshed by the document's client id too: not registered again, no browser */

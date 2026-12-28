@@ -201,7 +201,7 @@ if (!ownWindow) globalThis.addEventListener?.('click', event => {
 
 if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNative', {
   platform: process.platform,
-  /* the app: its flavour and version, the layout it kept, ffmpeg and updates as they are */
+  /* the app: its flavour and version, the layout it kept and ffmpeg */
   hello: () => ipcRenderer.invoke('desktop:hello'),
   onPausePreview: on('desktop:pause-preview'),
   previewResumed: () => ipcRenderer.send('desktop:preview-resumed'),

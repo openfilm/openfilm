@@ -10,6 +10,8 @@
  *              and the like the system's folders, one `*` in a path's segment any (the highest version wins); a bare
  *              name a program on the PATH. Found, it is `${APP}` in its mcp.json and its setup
  *   `bundle`   macOS: `{ id, program }`, its bundle id and its program inside it, so it is found wherever it was put
+ *   windowsShortcut    Windows: a Start Menu link relative to Programs, its target app, the companion program in
+ *                      the same directory and the expected Authenticode publisher of both files
  *   `version`  `{ args, min }`: the words that make it print its version, and the least that serves; with no words, what
  *              its bundle says (macOS), for an app that would open if it were run
  *   `download` where people get it (https)
@@ -34,6 +36,7 @@
  * @typedef {{ darwin?: string[], win32?: string[], linux?: string[] }} Places
  * @typedef {{ command: string, name: string, download?: string, install?: { darwin?: string[], win32?: string[], linux?: string[] } }} Need
  * @typedef {{ app: string, find: Places, bundle?: { id: string, program: string }, version?: { args: string[], min: string },
+ *   windowsShortcut?: { link: string, app: string, program: string, publisher: string },
  *   download?: string, needs?: Need[], integrity?: string, setup?: string[][], consent?: Record<string, string>, allow?: string[] }} LocalDecl
  * @typedef {{ name: string, version: string, integrity: string, args: string[] }} NpmPackage   an app's server as an npm
  *   package: its name, its exact version, that version's checksum, and the words it is run with
@@ -70,6 +73,15 @@ export function localOf(raw, folder) {
   for (const system of SYSTEMS) { const places = strings(r.find?.[system]); if (places.length) find[system] = places; }
   /** @type {LocalDecl} */
   const out = { app, find };
+  const shortcut = r.windowsShortcut;
+  const executable = (/** @type {unknown} */ value) => typeof value === 'string' && PROGRAM.test(value) && /\.exe$/i.test(value);
+  if (shortcut && executable(shortcut.app) && executable(shortcut.program) &&
+      typeof shortcut.link === 'string' && shortcut.link.length <= 240 && /\.lnk$/i.test(shortcut.link) &&
+      shortcut.link.split('/').every((/** @type {string} */ segment) => /^[\p{L}\p{N}][\p{L}\p{N} ._()+-]*$/u.test(segment) && !/[ .]$/.test(segment)) &&
+      typeof shortcut.publisher === 'string' && shortcut.publisher.trim() && shortcut.publisher.length <= 160 &&
+      !/[\0\r\n]/.test(shortcut.publisher)) {
+    out.windowsShortcut = { link: shortcut.link, app: shortcut.app, program: shortcut.program, publisher: shortcut.publisher.trim() };
+  }
   if (r.bundle && typeof r.bundle.id === 'string' && BUNDLE.test(r.bundle.id) && typeof r.bundle.program === 'string'
     && /^[^/][^\0]{0,200}$/.test(r.bundle.program) && !r.bundle.program.split('/').includes('..')) out.bundle = { id: r.bundle.id, program: r.bundle.program };
   if (r.version && typeof r.version.min === 'string' && MIN.test(r.version.min)) out.version = { args: strings(r.version.args, 4, 40), min: r.version.min };

@@ -9,10 +9,11 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { unpacked } from './node-program.mjs';
 
 const PACKAGE = join(dirname(fileURLToPath(import.meta.url)), '..');
-/** a package built for people: the copy it carries */
-const BUNDLED = join(PACKAGE, 'plugins');
+/** External programs such as Blender need the installed package's files on disk, outside Electron's app.asar. */
+const BUNDLED = unpacked(join(PACKAGE, 'plugins'));
 /** a checkout of the repository: the plugins beside the package */
 const SOURCE = join(PACKAGE, '..', '..', 'plugins');
 

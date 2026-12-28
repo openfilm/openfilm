@@ -290,7 +290,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
           {!picking && guideButton}
           {fullscreenButton}
           {!picking && layoutButton}
-          {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
+          {/* The desktop update button is above the account in the sidebar (UpdateNotice). */}
           {historyButton}
           {!picking && <>{tools}{pluginSettingsButton}<PluginTools /></>}
         </div>

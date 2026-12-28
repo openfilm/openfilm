@@ -163,8 +163,10 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
       if (voice.status === 'failed') return { words: t('homeTools.recordAgain'), what: 'record', run: () => onMake({ what: 'clone' }) };
       return { words: t('homeTools.refresh'), what: 'refresh', run: () => refresh(voice) };
     }
-    if (thing.kind === 'connector' && tools.stateOf(thing)?.signingIn) return { words: t('homeTools.signingIn'), what: 'wait' };
-    if (thing.kind !== 'voice' && !tools.mine(thing)) return { words: t('homeTools.install'), what: 'install', run: () => install(thing) };
+    const state = tools.stateOf(thing);
+    const local = state?.local || state?.here;
+    if (state?.signingIn) return { words: t(local || state.key || state.open ? 'homeTools.connecting' : 'homeTools.signingIn'), what: 'wait' };
+    if (thing.kind !== 'voice' && !tools.mine(thing)) return { words: t(local ? 'assetDrawer.connectorConnect' : 'homeTools.install'), what: 'install', run: () => install(thing) };
     return { words: t('homePage.use'), what: 'use', run: () => use(thing) };
   };
   const newer = (thing: Thing) => { const skill = skillOf(thing); return skill && skill.installed !== false && skill.update ? skill.update : null; };

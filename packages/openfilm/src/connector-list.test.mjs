@@ -67,7 +67,7 @@ writeFileSync(join(clips, 'plugin.json'), JSON.stringify({ $schema: 'https://age
 writeFileSync(join(clips, 'mcp.json'), JSON.stringify({ mcpServers: { clips: { type: 'stdio', command: 'npx', args: ['-y', '@clips/mcp@0.8.120', '--quiet'] } } }));
 
 const { addConnector, connectorId, connectorServers, listConnectors } = await import('./connector-list.mjs');
-const { packageOf } = await import('./local-connector.mjs');
+const { localOf, packageOf } = await import('./local-connector.mjs');
 const { setSkillOn } = await import('./skills.mjs');
 const { setPluginOn } = await import('./plugins.mjs');
 
@@ -106,7 +106,14 @@ test('every connector: shipped first, the Community\'s and the person\'s own, ea
   assert.equal(byId.get('blender')?.local?.server.command, 'uvx');
   assert.equal(byId.get('davinci-resolve')?.local?.server.command, '${APP}');
   assert.deepEqual(byId.get('davinci-resolve')?.local?.allow, ['run_script']);
+  assert.deepEqual(byId.get('davinci-resolve')?.local?.windowsShortcut, {
+    link: 'Blackmagic Design/DaVinci Resolve/DaVinci Resolve.lnk',
+    app: 'Resolve.exe', program: 'ResolveMCP.exe', publisher: 'Blackmagic Design Pty Ltd',
+  });
   assert.equal(byId.get('jianying')?.local?.package?.name, '@capcut/jianying-mcp');
+  assert.equal(byId.get('capcut')?.url, 'https://www.capcut.com/api/external_mcp');
+  assert.deepEqual(byId.get('capcut')?.scopes, ['capcut:mcp']);
+  assert.equal(byId.get('capcut')?.local, undefined);
   assert.deepEqual(byId.get('jianying')?.local?.version, { args: [], min: '11.9.1' });
   /* those connected by a key in place of a sign-in: their headers, and what of them the person gives */
   assert.deepEqual(byId.get('github')?.headers, { Authorization: 'Bearer ${user_config.token}' });
@@ -121,6 +128,18 @@ test('every connector: shipped first, the Community\'s and the person\'s own, ea
   assert.deepEqual(byId.get('river--poster'), { id: 'river--poster', uid: 'river/poster', title: 'Poster', url: 'https://mcp.poster.example/mcp', scopes: ['posts:write'], document: true, on: true });
   assert.deepEqual([byId.get('notion')?.scopes, byId.get('notion')?.document], [undefined, undefined]);
   assert.equal(new Set(all.map((c) => c.id)).size, all.length);
+});
+
+test('a Windows shortcut names only a relative Start Menu link and signed companion executables', () => {
+  const shortcut = { link: '应用 软件/Editor.lnk', app: 'Editor.exe', program: 'EditorMCP.exe', publisher: 'Publisher' };
+  const parse = change => localOf({ app: 'Editor', windowsShortcut: { ...shortcut, ...change } }, scratch)?.windowsShortcut;
+  assert.deepEqual(parse({ args: ['--ignored'] }), shortcut);
+  for (const link of ['/root.lnk', '../untrusted.lnk', 'C:/App.lnk', '//network/App.lnk', 'App/../other.lnk',
+    'App\\Other.lnk', 'App/./Other.lnk', 'App/.lnk', 'App/Other.lnk --args', 'App*.lnk', 'App.exe']) {
+    assert.equal(parse({ link }), undefined, link);
+  }
+  for (const fields of [{ app: 'App.cmd' }, { app: 'Folder/App.exe' }, { program: '../Other.exe' },
+    { program: 'MCP.exe --args' }, { publisher: '' }, { publisher: 'Bad\nname' }]) assert.equal(parse(fields), undefined);
 });
 
 test('a session is given the connectors on: one turned off is not', () => {
