@@ -236,10 +236,9 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   const srcFor = React.useCallback((timeline: FilmTimeline) => (shown?.folder ? srcInto(filmOf(timeline.folder), shown.folder) : filmOf(timeline.folder)), [shown?.folder]);
   const nestedOf = React.useCallback((src: string | undefined) => {
     if (!list || !shown || !src) return null;
-    let path = src.replace(/[#?].*$/, '');
-    try { path = decodeURI(path); } catch { /* as written */ }
-    if (!/(^|\/)film\.html$/.test(path) || !path.includes('/') && shown.folder === '') return null;
-    const at = srcOutOf(path, shown.folder);
+    /* (as the film's reader gives it: the file's own name, a # or % in it that name's) */
+    if (!/(^|\/)film\.html$/.test(src) || !src.includes('/') && shown.folder === '') return null;
+    const at = srcOutOf(src, shown.folder);
     return list.find((x) => filmOf(x.folder) === at && x.folder !== shown.folder) ?? null;
   }, [list, shown]);
   /* the project's timelines kept in the window, each behind the one shown once laid out (openfilm/studio keepPages):

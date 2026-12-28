@@ -406,7 +406,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const inFrontRef = React.useRef(inFront);
   inFrontRef.current = inFront;
   const timelines = loaded?.outer && loaded.outer.kind !== 'timeline' ? { ...timelinesHere, plus: null, tabs: null } : timelinesHere;
-  const nestedTimelineOf = timelines.nestedOf;
+  const nestedTimelineOf = timelines.nestedOf, allTimelines = timelines.all;
 
   /* for the pictures' thumbnails in a menu built after the render that made it */
   const mediaSourcesRef = React.useRef(mediaSources);
@@ -4823,9 +4823,16 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (!rawListing) return [out, false] as const;
     const paths = new Set([...rawListing.files.map((f) => f.path), ...rawListing.pages.map((p) => p.path)]);
     let awaiting = false;
+    const outer = loaded?.outer;
+    const here = !outer ? '' : `${outer.kind === 'timeline' ? TIMELINES : outer.kind === 'cover' ? 'covers' : PARTS}/${outer.folder}`;
     for (const b of blocksRef.current) {
-      /* a file of the project around a timeline (`../../…`) is not in this folder's listing, there or not */
-      if (!b.src || b.src.startsWith('../') || !(b.src.startsWith('assets/') || /\.html?$/i.test(b.src))) continue;
+      if (!b.src || !(b.src.startsWith('assets/') || /\.html?$/i.test(b.src))) continue;
+      /* a timeline's listing has the project's own files (`../../title.html`), but neither the films beside it nor what
+         those keep: of these only a timeline is known to be gone, once the timelines are read */
+      if (b.src.startsWith('../')) {
+        const at = srcOutOf(b.src, here), film = new RegExp(`^${TIMELINES}/[^/]+/film\\.html$`).test(at);
+        if ((at === 'film.html' || /^(parts|covers|timelines)\//.test(at)) && !(film && allTimelines.length && !nestedTimelineOf(b.src))) continue;
+      }
       /* a link is listed though it leads nowhere: its file is as gone as one that is not listed */
       if (paths.has(b.src) && !rawListing.links?.[b.src]?.missing) { firstMissedIn.current.delete(b.src); continue; }
       const since = firstMissedIn.current.get(b.src);
@@ -4835,7 +4842,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     }
     return [out, awaiting] as const;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawListing, timelineTracks]);
+  }, [rawListing, timelineTracks, nestedTimelineOf, allTimelines, loaded?.outer]);
   /* the files read again for what is awaited */
   React.useEffect(() => { if (awaitingFiles) void listFiles(); }, [awaitingFiles, rawListing, listFiles]);
   /* while an agent changes the film, a file gone is on its way: its clips wait, and the viewer says nothing of it */
