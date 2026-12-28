@@ -35,6 +35,20 @@ test('only discovery and one anonymous initialization can leave a sign-in check'
   assert.deepEqual(sent, [['POST', url], ['GET', meta]]);
 });
 
+test('a reset permits one more initialize, while the raw probe never retries on its own', async () => {
+  const state = {}, init = post({ jsonrpc: '2.0', method: 'initialize', params: { clientInfo: { name: 'OpenFilm' } } });
+  let sent = 0;
+  const probe = preLogin({ url }, state, async () => {
+    sent++;
+    throw Object.assign(new Error('reset'), { code: 'ECONNRESET' });
+  });
+  await assert.rejects(probe(url, init), /reset/);
+  assert.equal(sent, 1);
+  await assert.rejects(probe(url, init), /reset/);
+  await assert.rejects(probe(url, init), /Outside public discovery/);
+  assert.deepEqual([state.resets, sent], [2, 2]);
+});
+
 test('handoff requires a matching callback, state and S256, and never opens a browser', () => {
   const handoff = fields => validateHandoff('https://auth.invalid/authorize?' + new URLSearchParams({
     response_type: 'code', redirect_uri: callback, client_id: 'openfilm-signin-fixture', state: 'value',

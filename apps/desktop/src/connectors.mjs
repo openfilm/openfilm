@@ -55,6 +55,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
 import { McpOAuthProvider, OAuthCallbackServer, OAuthError, OAuthRegistrationError, adaptOAuthProvider, authorizeMcp, discoverOAuthServerInfo, parseWwwAuthenticate, refreshAuthorization, selectResource } from '@earendil-works/pi-mcp/oauth';
 import { headersWith, valuesFor } from 'openfilm/user-config';
@@ -191,6 +192,9 @@ export async function inspectSignIn(def, signal, doFetch = fetch) {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: VERSIONS[0], capabilities: {}, clientInfo: { name: 'OpenFilm', version: '1' } } }) }).catch(() => null);
   void refusal?.body?.cancel().catch(() => {});
   const status = refusal?.status;
+  // A well-known document can survive a moved or unavailable MCP endpoint.
+  // It is not a reason to register a client against a broken address.
+  if (!status || status === 404 || status === 429 || status >= 500) return { status, info: null };
   if ((def.asks && Object.keys(def.asks).length) || (def.open && refusal?.ok)) return { status, info: null };
   const { resourceMetadataUrl } = parseWwwAuthenticate(refusal?.headers.get('www-authenticate') ?? null);
   const look = (/** @type {URL} */ at) => discoverOAuthServerInfo(String(def.url), { ...(at ? { resourceMetadataUrl: at } : {}), fetch: describing(doFetch), signal }).catch(() => null);
@@ -852,9 +856,23 @@ export function createConnectors(o) {
         if (def.here) return await connectHere(def, abort);
         title = def.title ?? id;
         abort.signal.addEventListener('abort', () => { void callback?.close().catch(() => {}); }, { once: true });
-        const { status, info } = await inspectSignIn(def, AbortSignal.any([abort.signal, AbortSignal.timeout(45_000)]), doFetch);
+        // Only the anonymous handshake and public metadata may retry a reset.
+        // Do not apply this to registration, token exchange or a tool request.
+        const discoverySignal = AbortSignal.any([abort.signal, AbortSignal.timeout(45_000)]);
+        const { status, info } = await inspectSignIn(def, discoverySignal, async (input, init) => {
+          try { return await doFetch(input, init); }
+          catch (error) {
+            const code = error?.cause?.code ?? error?.code;
+            if (code !== 'ECONNRESET' && code !== 'UND_ERR_SOCKET') throw error;
+            const signal = init?.signal ?? discoverySignal;
+            await delay(300, undefined, { signal });
+            signal.throwIfAborted();
+            return doFetch(input, init);
+          }
+        });
         abort.signal.throwIfAborted();
         if (!info?.authorizationServerMetadata && !info?.resourceMetadata) {
+          if (!status) throw new Error(`Could not reach ${def.title ?? id} at its MCP address. Check your connection and try again.`);
           if (status === 404 || status === 429 || status >= 500) throw new Error(`${def.title ?? id} answered HTTP ${status} at its MCP address. Try again later or check the address.`);
           /* none named: a server that answers without a sign-in is connected as it is */
           const offered = await toolsOf(def, null, abort.signal).catch(() => null);

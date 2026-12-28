@@ -1,5 +1,5 @@
 // Shared limit for the opt-in live probes. An issuer can have its own origin.
-// Permit a single anonymous initialize and the public metadata it points at.
+// Permit one anonymous initialize (one retry after a reset) and its public metadata.
 function publicURL(value) {
   const url = URL.parse(value);
   if (!url || url.protocol !== 'https:' || url.username || url.password ||
@@ -24,7 +24,19 @@ export async function discoveryRequest(def, state, req, send) {
     const issuer = url.origin === base.origin || state.issuers?.has(url.origin);
     if (req.method !== 'GET' || !(url.href === state.resource || (issuer && url.pathname.includes('/.well-known/')))) block();
   }
-  const res = await send(req, { redirect: 'manual', credentials: 'omit' });
+  let res;
+  try { res = await send(req, { redirect: 'manual', credentials: 'omit' }); }
+  catch (error) {
+    const code = error?.cause?.code ?? error?.code;
+    if (['ECONNRESET', 'UND_ERR_SOCKET'].includes(code)) {
+      state.resets = (state.resets ?? 0) + 1;
+      if (req.method === 'POST' && !state.retry) {
+        state.retry = true;
+        state.attempted = false;
+      }
+    }
+    throw error;
+  }
   if (req.method === 'POST') {
     state.http = res.status;
     const auth = res.headers.get('www-authenticate') ?? '';

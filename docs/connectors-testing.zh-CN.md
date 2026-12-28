@@ -481,6 +481,31 @@ node scripts/fixtures/check-premiere-xml.mjs Sync.mp4 .dev/Premiere-XML
 
 </details>
 
+## Windows 补测记录 · 2026 年 12 月 28 日
+
+按仓库中的 158 个连接器核对，前 10 项保留上文验收边界。余下 148 项含 P0 的 4 项、P1 的 63 项和 P2 的 81 项。顺位 15 至 20 是尚未接入的需求，未计入本次实测。
+
+| 本轮结论 | 数量 | 验证边界 |
+| --- | ---: | --- |
+| 公开检索通过 | 1 | Shutterstock 在桌面代理与实际 CLI 间核对公开搜索结果。未访问素材链接或购买许可 |
+| 仅验接口 | 128 | 已完成登录前检查。其中 Hugging Face 另实查了匿名公开模型信息。均未完成账号业务验收 |
+| 受阻 | 19 | 2 个地址异常，4 个固定回调受阻，6 个缺测试密钥，Figma 桌面服务未启动，5 个命令行缺登录或配置，百度网盘无原生 Windows 命令行 |
+
+### 真实服务与本机软件
+
+- **公开检索**。Shutterstock 图片复验首次在重启宿主时中断。之后两轮各 6 次检索，共 180 条结果，逐条核对标识、描述、尺寸和预览链接。另有 2 次短片查询，共 30 个不同标识，均有描述和正时长。视频结果含分辨率标签字段，未返回图片格式的数值宽高，不能据此确认具体像素。之后两次复查工具定义遇到连接重置。
+- **公开模型信息**。Hugging Face 直连 MCP 和 OpenFilm CLI 各查询 3 次，核对两款公开模型及其任务类型。3 次无效 JSON 均在本机被拦截，随后查询均成功。桌面账号授权、私有仓库、推理和下载未测试。
+- **P0**。Adobe 初始化返回 403，即梦和可灵返回 401。均取得公开授权配置，在本地模拟注册后验证登录链接并取消。未提交生成任务。已核对 Figma 桌面版 126.13.7 安装包与签名，两次实际连接均被拒绝。需按[官方步骤](https://developers.figma.com/docs/figma-mcp-server/local-server-installation/)启用桌面服务，之后验证真实画框。
+- **独立命令行**。六项均在 OpenFilm 中做了启用、关闭和重新启用。Box 4.11.1、Asana 1.0.1、Shopify 5.2.9、爱奇艺号 0.0.37 和企业微信 1.3.6 在隔离用户目录共 71 次调用，三轮输出和退出码一致。Box、Asana 缺配置时退出码为 2，后三者在无会话或未授权时也会退出 0。企业微信仅测本地授权相关命令和版本。未测试账户数据或上传。[百度网盘命令行](https://github.com/baidu-netdisk/bdpan-storage)在 Windows 上需要 WSL，此处仅核对技能启停。
+
+### 入口、授权与恢复
+
+远程检查覆盖 142 个入口，含前一批的 CapCut。5 轮中出现连接重置的入口数依次为 0、4、59、0、21，共涉及 71 个入口。保留各轮结果，单独重测第五轮异常后，Unsplash 返回 503，Filestage 返回 404，其余恢复到能读取授权配置、提示需要密钥或列出公开工具的阶段。不能据此断定断线原因或线上长期稳定性。
+
+最终用桌面宿主逐一检查 135 个 OAuth 入口。129 个读取真实配置后生成符合预期的登录链接并成功取消，其中 12 个因固定端口不可用尝试了备用注册。注册响应来自本地模拟，未向服务注册客户端，未打开浏览器。4 个仅支持文档登录的服务受固定端口限制，另 2 个入口异常。真实服务是否接受注册、实际登录、账号权限及写操作仍待独立测试。
+
+143 个 HTTP 定义在独立回环服务中全部通过，含 Figma 和 CapCut。共记录 21,777 次模拟请求、3,106 次工具调用，143 次限时请求均确认了上游取消。覆盖 429、连接中断、503 后恢复、写操作拒绝、断开重连和授权撤销。OAuth 还验证并发刷新。测试签发方和临时回调只验证客户端协议，不计入真实业务通过数。
+
 ## 独立跟踪的故障与回归
 
 “已列入清单”仅代表仓库有对应插件。实际验收要查证目标工具能否返回正确业务数据。登录成功或能列出工具只代表检查完成了其中一步。
@@ -502,6 +527,11 @@ node scripts/fixtures/check-premiere-xml.mjs Sync.mp4 .dev/Premiere-XML
 node scripts/check-connectors.mjs
 node scripts/check-connectors.mjs --live notion github shutterstock
 node scripts/check-connectors.mjs --live --json
+node scripts/fixtures/check-connector-contracts.mjs --json
+node scripts/fixtures/check-connector-signin.mjs --live --json
+node scripts/fixtures/check-shutterstock.mjs --live
+node scripts/fixtures/check-hugging-face.mjs --live
+node --test scripts/check-figma.test.mjs scripts/fixtures/check-connector-*.test.mjs scripts/fixtures/check-shutterstock.test.mjs scripts/fixtures/check-hugging-face.test.mjs
 node --test apps/desktop/src/*connector*.test.mjs apps/desktop/src/agent-skills.test.mjs apps/desktop/src/npm-package.test.mjs packages/openfilm/src/*connector*.test.mjs packages/openfilm/src/user-config.test.mjs packages/openfilm/src/plugin-manifest.test.mjs packages/openfilm/src/plugins.test.mjs packages/openfilm/studio/ui/src/lib/connector*.test.ts scripts/check-connectors.test.mjs packages/openfilm/studio/ui/src/lib/library-references.test.ts packages/openfilm/studio/ui/src/lib/references.test.ts packages/openfilm/studio/server/core-skills.test.mjs
 pnpm typecheck
 ```
@@ -515,7 +545,9 @@ pnpm typecheck
 | `public-tools` | 公开服务成功返回非空工具列表，尚未验证内容 |
 | `review` | 查看 HTTP 状态和网络错误，单独复测 |
 
-出现 `review` 或选中的文档登录服务找不到可绑定的正式端口时，检查命令以非零状态退出。保留两轮 JSON，按 ID 对比阶段和状态码。耗时含授权信息查询，不能用作业务调用耗时。
+清单检查遇到 `review` 或 `callback: blocked` 以非零状态退出。`registration-fallback` 表示有备用注册入口，能否注册仍待验证。保留每轮 JSON，按 ID 对比阶段和状态码。耗时含授权信息查询，不能用作业务调用耗时。
+
+`check-connector-contracts` 使用合成数据。带 `--live` 的登录前检查只访问匿名初始化和公开元数据。Shutterstock 与 Hugging Face 两个脚本会查询固定的公开样本。Windows 命令行检查需准备独立的 npm 安装目录，依赖版本见脚本开头。使用 `node scripts/check-command-lines.mjs <prefix> <results.json>` 并指定新的报告文件。
 
 ## 回调端口
 

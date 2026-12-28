@@ -452,12 +452,75 @@ test('disconnect during the connector lookup cancels the pending connection befo
   assert.deepEqual(await app.forSession(files), []);
 });
 
+test('anonymous initialization and public discovery recover from one reset each, registration is never replayed', async t => {
+  const svc = await service();
+  t.after(svc.close);
+  let initialize = 0, metadata = 0;
+  const reset = () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }); };
+  const app = doorFor(t, [{ id: 'files', url: svc.url }], url => { void browser(url); }, undefined, {
+    request: async (input, init) => {
+      if (String(input) === svc.url && init?.method === 'POST' && !new Headers(init.headers).has('authorization')) {
+        if (++initialize === 1) reset();
+      }
+      if (String(input).includes('/.well-known/') && ++metadata === 1) reset();
+      return fetch(input, init);
+    },
+  });
+  assert.deepEqual(await app.connect('files'), { ok: true });
+  assert.equal(initialize, 2);
+  assert.ok(metadata >= 2);
+  assert.equal(svc.seen.registered, 1);
+});
+
+test('a socket reset during registration or token exchange is not a discovery retry', async t => {
+  for (const path of ['/register', '/token']) {
+    const svc = await service();
+    t.after(svc.close);
+    let count = 0;
+    const app = doorFor(t, [{ id: 'files', url: svc.url }], url => { void browser(url); }, undefined, {
+      request: async (input, init) => {
+        if (new URL(input).pathname === path) {
+          count++;
+          throw Object.assign(new Error('connection closed'), { code: 'ECONNRESET' });
+        }
+        return fetch(input, init);
+      },
+    });
+    assert.equal((await app.connect('files')).ok, false);
+    assert.equal(count, 1);
+    assert.deepEqual(await app.forSession(files), []);
+  }
+});
+
+test('a persistent reset stops before registration, and cancellation interrupts the retry', async t => {
+  for (const cancel of [true, false]) {
+    let sent = 0;
+    const first = Promise.withResolvers();
+    const app = doorFor(t, [{ id: 'files', url: 'https://files.example/mcp' }], () => assert.fail('no browser'), undefined, {
+      request: async () => {
+        sent++;
+        first.resolve();
+        throw Object.assign(new Error('connection closed'), { code: 'UND_ERR_SOCKET' });
+      },
+    });
+    const connecting = app.connect('files');
+    await first.promise;
+    if (cancel) app.cancel('files');
+    const result = await connecting;
+    assert.equal(result.ok, false);
+    if (cancel) assert.equal(result.cancelled, true);
+    else assert.match(result.error, /Could not reach/);
+    assert.equal(sent, cancel ? 1 : 2);
+    assert.equal((await app.states())[0].signingIn, false);
+  }
+});
+
 test('an unavailable MCP endpoint does not lead to a spurious registration attempt', async (t) => {
   for (const status of [404, 429, 503]) {
     const posted = [];
     const app = doorFor(t, [{ id: 'files', url: 'https://files.example/mcp' }], () => assert.fail('no login'), undefined, {
       request: async (url, init) => {
-        if (init.method === 'POST') posted.push(new URL(url).pathname);
+        posted.push(new URL(url).pathname);
         return new Response('', { status });
       },
     });

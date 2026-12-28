@@ -72,7 +72,7 @@ async function probe(def, home) {
       else stage = 'review';
     }
     return { id: def.id, http: state.http, stage, cancelled: result.cancelled === true,
-      ...(state.blocked ? { blocked: true } : {}), ms: Date.now() - start };
+      ...(state.blocked ? { blocked: true } : {}), resets: state.resets ?? 0, ms: Date.now() - start };
   } finally {
     clearTimeout(timer);
     await host.close();
