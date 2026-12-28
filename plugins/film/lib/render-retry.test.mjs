@@ -7,6 +7,8 @@ import { FrameError, GraphicsStuck, PageFrameError } from './host.mjs';
 import { failureOf, keepRendering } from './render-retry.mjs';
 
 const CRASHED = new Error('the browser drawing the page closed (it crashed, or the system ended it)');
+/* as Playwright throws it */
+const NOT_LOADED = Object.assign(new Error('page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "http://127.0.0.1:4000/film.html", waiting until "load"'), { name: 'TimeoutError' });
 const coded = (/** @type {string} */ message, /** @type {string} */ code) => Object.assign(new Error(message), { code });
 
 /**
@@ -35,7 +37,7 @@ async function drawn(steps, { browsers = 4, again = false, ...how } = {}) {
 }
 
 test('what a render failed for: what another try can mend, and what it cannot', () => {
-  for (const error of [CRASHED, new Error('frame(1.2) did not finish within 60 s'), new BrowserMemoryError(9000),
+  for (const error of [CRASHED, NOT_LOADED, new Error('frame(1.2) did not finish within 60 s'), new BrowserMemoryError(9000),
     new Error('browserType.launch: Target page, context or browser has been closed'), new Error('browserType.launch: spawn UNKNOWN'),
     coded("EBUSY: resource busy or locked, unlink 'drawing-0-30.mp4'", 'EBUSY'), coded('spawn UNKNOWN', 'UNKNOWN'),
     /* graphics that stopped answering (#705): new browsers, another way where there is one */
@@ -73,6 +75,14 @@ test('a render goes on from what it finished, from the second crash with half th
   assert.deepEqual(retries[0], { failure: 'passing', memory: false, browsers: 5, kept: 60 });
   assert.equal(retries.at(-1)?.kept, 720);
   assert.equal(waited, 0, 'it got further: nothing to wait for');
+});
+
+test('a page that did not load in time is loaded again, even before anything is kept (#899)', async () => {
+  const { result, retries } = await drawn([[0, NOT_LOADED]]);
+  assert.equal(result, 'movie');
+  assert.deepEqual(retries.map(({ failure, kept }) => ({ failure, kept })), [{ failure: 'passing', kept: 0 }]);
+  /* one that never loads is given up */
+  assert.equal((await drawn([[0, NOT_LOADED]], { again: true })).result, NOT_LOADED);
 });
 
 test('a render that gets no further is given up, with what is kept', async () => {
