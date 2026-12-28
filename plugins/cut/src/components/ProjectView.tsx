@@ -4824,7 +4824,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const paths = new Set([...rawListing.files.map((f) => f.path), ...rawListing.pages.map((p) => p.path)]);
     let awaiting = false;
     for (const b of blocksRef.current) {
-      if (!b.src || !(b.src.startsWith('assets/') || /\.html?$/i.test(b.src))) continue;
+      /* a file of the project around a timeline (`../../…`) is not in this folder's listing, there or not */
+      if (!b.src || b.src.startsWith('../') || !(b.src.startsWith('assets/') || /\.html?$/i.test(b.src))) continue;
       /* a link is listed though it leads nowhere: its file is as gone as one that is not listed */
       if (paths.has(b.src) && !rawListing.links?.[b.src]?.missing) { firstMissedIn.current.delete(b.src); continue; }
       const since = firstMissedIn.current.get(b.src);
