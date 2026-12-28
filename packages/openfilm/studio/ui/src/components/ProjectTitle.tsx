@@ -38,7 +38,7 @@ export function ProjectTitle({ name, editing, draft, onDraft, onRename, onCommit
       }
     }}
     style={tab ? undefined : { width: 'calc(100% - 20px)' }}
-    className={tab ? tabStyles.rename : `${TITLE} absolute left-0 top-0 rounded bg-transparent py-[3px] outline-none selection:bg-[var(--text-selection)]`} /> : null;
+    className={tab ? tabStyles.rename : `${TITLE} of-rename absolute left-0 top-0 bg-transparent py-[3px]`} /> : null;
 
   if (tab) return <div data-project-title className="relative flex min-w-0 flex-1 self-stretch">
     <button data-project-title-name type="button" role="tab" aria-selected="true" aria-label={label} aria-hidden={editing || undefined} tabIndex={editing ? -1 : 0}

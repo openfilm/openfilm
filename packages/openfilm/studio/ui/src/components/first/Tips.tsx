@@ -8,7 +8,6 @@ import { createPortal } from 'react-dom';
 import { useT } from '@/i18n';
 import { firstTime, type FirstTime, type Hint, type Point } from '@/lib/first-time';
 import { libraryWall } from '@/lib/library-wall';
-import { shortcutHint } from '@/lib/shortcut-hint';
 import { placeTip, type Placed, type Side } from '@/lib/tip-place';
 import css from './first.module.css';
 
@@ -21,7 +20,7 @@ const POINTED: Readonly<Record<Point, () => readonly About[]>> = {
     return !ready ? [] : files.length ? [{ at: '[data-library-page] [data-library-column] [data-library-add]', side: 'over', words: 'put' }, { at: '[data-library-page] [data-library-add]', side: 'under', words: 'put' }] : [{ at: '[data-library-hello] [data-first-from]', side: 'under', words: 'hello' }];
   },
   send: () => [{ at: '[data-home-send]:not(:disabled), [data-composer-action]:not(:disabled)', side: 'over', words: 'send' }],
-  ring: () => [{ at: '[data-film-picture]', side: 'in', words: 'ring' }, { at: '[data-film-select]', side: 'in', words: 'ringStudio' }],
+  ring: () => [{ at: '[data-film-picture]', side: 'in', words: 'ring' }, { at: '[data-mark-picture]', side: 'over', words: 'ringStudio' }],
   save: () => [{ at: '[data-plugin-tool$=":export"], [data-film-export]', side: 'under', words: 'save' }],
   before: () => [{ at: '[data-first-do="make"]', side: 'right', words: 'before' }],
 };
@@ -130,7 +129,7 @@ function Tip({ el, side, words, onClose }: Shown & { onClose: () => void }) {
   return createPortal(
     <div ref={tip} role="status" className={css.tip} data-first-tip={words} data-side={at?.side ?? side}
       style={at ? { left: at.left, top: at.top, '--at': `${at.at}px` } as React.CSSProperties : { left: 0, top: 0, visibility: 'hidden' }}>
-      <span>{t(`firstTime.tip_${words}`).replace('{key}', shortcutHint('', { mod: true }).replace(/\+$/, ''))}</span>
+      <span>{t(`firstTime.tip_${words}`)}</span>
       <button type="button" data-first-got="" onClick={onClose}>{t('firstTime.gotIt')}</button>
     </div>,
     document.body,

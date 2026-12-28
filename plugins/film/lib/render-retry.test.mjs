@@ -1,6 +1,9 @@
 // @ts-check
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { BrowserMemoryError } from 'openfilm/kernel/browser-memory';
 import { FootageDecodeError } from './encoder-wait.mjs';
 import { FrameError, GraphicsStuck, PageFrameError } from './host.mjs';
@@ -22,7 +25,8 @@ async function drawn(steps, { browsers = 4, again = false, ...how } = {}) {
   const starts = [];
   /** @type {{ failure: string, memory: boolean, browsers: number, kept: number }[]} */
   const retries = [];
-  const result = await keepRendering(async (start, onKept, onBrowsers) => {
+  const result = await keepRendering(async ({ partsOf, ...start }, onKept, onBrowsers) => {
+    assert.equal(partsOf, process.pid);
     starts.push(start);
     onBrowsers(Math.min(browsers, start.startWith ?? Infinity));
     onKept(kept);
@@ -37,7 +41,7 @@ async function drawn(steps, { browsers = 4, again = false, ...how } = {}) {
 }
 
 test('what a render failed for: what another try can mend, and what it cannot', () => {
-  for (const error of [CRASHED, NOT_LOADED, new Error('frame(1.2) did not finish within 60 s'), new BrowserMemoryError(9000),
+  for (const error of [CRASHED, NOT_LOADED, new Error('page.goto: net::ERR_ABORTED; maybe frame was detached?'), new Error('frame(1.2) did not finish within 60 s'), new BrowserMemoryError(9000),
     new Error('browserType.launch: Target page, context or browser has been closed'), new Error('browserType.launch: spawn UNKNOWN'),
     coded("EBUSY: resource busy or locked, unlink 'drawing-0-30.mp4'", 'EBUSY'), coded('spawn UNKNOWN', 'UNKNOWN'),
     /* graphics that stopped answering (#705): new browsers, another way where there is one */
@@ -83,6 +87,36 @@ test('a page that did not load in time is loaded again, even before anything is 
   assert.deepEqual(retries.map(({ failure, kept }) => ({ failure, kept })), [{ failure: 'passing', kept: 0 }]);
   /* one that never loads is given up */
   assert.equal((await drawn([[0, NOT_LOADED]], { again: true })).result, NOT_LOADED);
+});
+
+test('a render drawn in a folder of its own goes on from it, and takes it away in the end (#899)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-apart-'));
+  try {
+    for (const drawnToItsEnd of [true, false]) {
+      const own = join(dir, `.parts-${process.pid}-ab`);
+      /** @type {(string | undefined)[]} */
+      const given = [];
+      const result = await keepRendering(async ({ partsIn }, onKept) => {
+        given.push(partsIn);
+        mkdirSync(own, { recursive: true });
+        onKept(partsIn ? 300 : 0, own);
+        if (!partsIn) onKept(300, own);
+        /* an error not known: tried again only because something was finished */
+        if (given.length < 3 || !drawnToItsEnd) throw new Error('something else');
+        return 'movie';
+      }, { wait: async () => {} }).catch((error) => error);
+      assert.deepEqual(given, [undefined, own, own]);
+      assert.equal(existsSync(own), false);
+      if (drawnToItsEnd) assert.equal(result, 'movie');
+      else assert.equal(result.kept, 0, 'nothing is left for a later render');
+    }
+    /* the folder it shares with later renders stays */
+    const shared = join(dir, '.chunks-ab');
+    mkdirSync(shared);
+    const stopped = await keepRendering(async (_, onKept) => { onKept(300, shared); throw new PageFrameError('frame(9) threw: x'); }).catch((error) => error);
+    assert.equal(stopped.kept, 300);
+    assert.ok(existsSync(shared));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a render that gets no further is given up, with what is kept', async () => {

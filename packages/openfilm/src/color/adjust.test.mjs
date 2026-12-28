@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseColorTransform, parseCtf } from './ctf.mjs';
 import { compile } from './ops.mjs';
 import { cdlXml, elementsOf, primaryXml, setOp, newCtf } from './edit.mjs';
-import { ADJUST_KEYS, ADJUST_RANGE, HSL_COLORS, adjustOf, curvesOf, hslOf, withHsl, filterAt, filterCtf, filterOfUrl, filterUrl, hueCurvesOf, isEmptyLayer, isNeutral, PLAIN_CURVE, wheelAt, wheelColor, wheelsOf, withAdjust, withCurves, withHueCurves, withWheels, PRIMARY_ZONES, primaryWheelsOf, withPrimaryWheels, measuredOf, withMeasured, withoutMeasured, BALANCE_OP, MATCH_OP } from './adjust.mjs';
+import { ADJUST_KEYS, ADJUST_RANGE, HSL_COLORS, adjustOf, curvesOf, hslOf, withHsl, filterAt, filterCtf, filterOfUrl, filterUrl, hueCurvesOf, isEmptyLayer, isNeutral, PLAIN_CURVE, wheelAt, wheelColor, wheelsOf, withAdjust, withCurves, withHueCurves, withWheels, PRIMARY_ZONES, primaryWheelsOf, withPrimaryWheels, measuredOf, withMeasured, withoutMeasured, BALANCE_OP, MATCH_OP, withZoneSaturation, zoneSaturationOf } from './adjust.mjs';
 
 const T = new URL('./transforms/', import.meta.url);
 const chain = (/** @type {string} */ layer) => compile([
@@ -241,4 +241,22 @@ test('what is measured of a picture: worn at a strength with the whole of it kep
   assert.deepEqual(elementsOf(withoutMeasured(t)).map((e) => e.name), ['adjust']);
   assert.equal(measuredOf(null, BALANCE_OP), null);
   assert.equal(elementsOf(withMeasured(t, MATCH_OP, null)).length, 2);
+});
+
+test('the saturation of the dark, the middle and the bright parts, each by itself', () => {
+  const far = (/** @type {readonly number[]} */ v) => Math.max(...v) - Math.min(...v);
+  const patches = { shadows: [0.13, 0.09, 0.07], midtones: [0.44, 0.39, 0.37], highlights: [0.8, 0.74, 0.72] };
+  for (const [zone, patch] of Object.entries(patches)) {
+    const gray = withZoneSaturation(null, { [zone]: -100 }), more = withZoneSaturation(null, { [zone]: 100 });
+    assert.deepEqual(zoneSaturationOf(gray), { shadows: 0, midtones: 0, highlights: 0, [zone]: -100 });
+    for (const [other, color] of Object.entries(patches)) {
+      const plain = far(shown(newCtf('x'), color)), less = far(shown(gray, color)), up = far(shown(more, color));
+      if (other === zone) assert.ok(less < plain * 0.35 && up > plain * 1.5, `${zone}: ${less} ${plain} ${up}`);
+      else if (![zone, other].includes('midtones')) assert.ok(Math.abs(less - plain) < plain * 0.1, `${zone} leaves the ${other}: ${less} ${plain}`);
+    }
+  }
+  const t = withAdjust(withZoneSaturation(withAdjust(null, { vibrance: 20 }), { shadows: 30 }), { saturation: 10 });
+  assert.deepEqual(elementsOf(t).map((e) => e.name), ['adjust', 'zone-saturation', 'adjust-vibrance']);
+  assert.deepEqual([zoneSaturationOf(t).shadows, adjustOf(t).saturation, adjustOf(t).vibrance], [30, 10, 20]);
+  assert.ok(isEmptyLayer(withZoneSaturation(withZoneSaturation(null, { shadows: 30 }), { shadows: 0 })));
 });

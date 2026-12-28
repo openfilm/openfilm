@@ -54,7 +54,7 @@ test('an address is opened as it was meant', () => {
 
 test('its words are in weights that look as they are named in Chinese too', () => {
   /* a Mac draws Chinese at any weight between 500 and 600 heavier than at 600: small words would stand over their heading */
-  for (const name of ['Home', 'ChatHome', 'Tray', 'ToolsPanel', 'Looks']) {
+  for (const name of ['Home', 'ChatHome', 'Tray', 'ToolsPanel', 'Looks', 'OpenSource']) {
     const css = readFileSync(new URL(`../components/chat-home/${name}.module.css`, import.meta.url), 'utf8'), weights = [...css.matchAll(/font-weight: (\d+)/g)].map(([, weight]) => Number(weight));
     assert.ok(weights.length > 0 && weights.every((weight) => weight % 100 === 0), `${name}: ${weights.filter((weight) => weight % 100)}`);
   }

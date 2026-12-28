@@ -12,15 +12,8 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { isAbsolute, resolve } from 'node:path';
-
-/** A path as a tool names it, in the folder it runs in: `@` before it dropped, `~` the home folder. */
-export function toolPath(/** @type {string} */ path, /** @type {string} */ cwd) {
-  let p = String(path ?? '').trim().replace(/^@/, '');
-  if (p === '~' || p.startsWith('~/')) p = homedir() + p.slice(1);
-  return isAbsolute(p) ? resolve(p) : resolve(cwd, p);
-}
+import { toolPath } from './pi-paths.mjs';
+export { toolPath };
 
 const hashOf = (/** @type {Buffer} */ bytes) => createHash('sha256').update(bytes).digest('hex');
 

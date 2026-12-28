@@ -10,6 +10,7 @@ import { encoders, hardwareEncoder } from 'openfilm/kernel/encoders';
 import { filmHtml } from './film-doc.mjs';
 import { randomUUID } from 'node:crypto';
 import { BrowserMemoryError, guard, MEMORY_MAX_MB } from 'openfilm/kernel/browser-memory';
+import { framesIn } from './direct.mjs';
 import { FilmPage, launch } from './host.mjs';
 import { AS_DRAWN, decoderMemory, encodeHighAac, defaultWorkers, machine, moreWorkers, outOfMemory, peakDecoderMemory, peakWorkerMemory, render, workerMemory } from './render.mjs';
 import { chunkFolder } from './render-resume.mjs';
@@ -285,6 +286,37 @@ test('an encoder that fails to start fails the render with ffmpeg\'s error, inst
       + 'for (let i = 0; i < img.data.length; i++) { s = (s * 1103515245 + 12345) % 2147483648; img.data[i] = i % 4 === 3 ? 255 : s & 255; }'
       + 'c.putImageData(img, 0, 0); } };</script>');
     await assert.rejects(render([dir], { out: join(dir, 'out.mp4'), workers: 1, format: { video: ['-c:v', 'no_such_encoder'] } }), /^Error: ffmpeg: .*no_such_encoder/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a page that loaded once and then does not in time costs no render: it is loaded again, and a browser more is done without (#899)', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-late-page-'));
+  const out = join(dir, 'out.mp4');
+  const late = () => Object.assign(new Error('page.goto: Timeout 60000ms exceeded.'), { name: 'TimeoutError' });
+  const original = FilmPage.open;
+  try {
+    writeFileSync(join(dir, 'page.html'), '<!doctype html><body style="margin:0;background:#246"><script>window.film = { duration: 2, frame() {} };</script>');
+    const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'page', src: 'page.html', time: [0, 2] }] }] });
+    writeFileSync(join(dir, 'film.html'), timeline);
+    /* `scale`: one tab, not the one the film was read in; else two, that one drawing at once (a film known to be pages alone, as Studio gives it) */
+    for (const { opts, fails, opens } of [{ opts: { workers: 1, scale: 0.5, timeline }, fails: [2], opens: 3 }, { opts: { workers: 2, timeline }, fails: [2], opens: 2 }]) {
+      let count = 0;
+      const open = t.mock.method(FilmPage, 'open', (...args) => (fails.includes(++count) ? Promise.reject(late()) : original.apply(FilmPage, args)));
+      try {
+        const made = await render([dir], { ...opts, out, fps: 10, silent: true, hardware: false, onProgress() {} });
+        assert.equal(await framesIn(made.out), 20);
+        assert.equal(count, opens);
+      } finally { open.mock.restore(); }
+    }
+    /* one that never loads again ends the render, for its next try */
+    let count = 0;
+    const open = t.mock.method(FilmPage, 'open', (...args) => (++count > 1 ? Promise.reject(late()) : original.apply(FilmPage, args)));
+    try {
+      await assert.rejects(render([dir], { workers: 1, scale: 0.5, timeline, out, fps: 10, silent: true, hardware: false, onProgress() {} }), /page\.goto: Timeout/);
+      assert.equal(count, 3);
+    } finally { open.mock.restore(); }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

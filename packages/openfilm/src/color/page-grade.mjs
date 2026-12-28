@@ -83,6 +83,7 @@ function onEachChannel(op) {
  * @param {ColorOp} op @returns {Atom[] | null}
  */
 function atomsOf(op) {
+  if (op.type === 'keyed') return null;
   if (op.type === 'matrix') {
     const m = /** @type {number[]} */ (op.matrix), o = /** @type {number[]} */ (op.offset);
     return [{ kind: 'mix', m: [m[0], m[1], m[2], o[0], m[3], m[4], m[5], o[1], m[6], m[7], m[8], o[2]] }];

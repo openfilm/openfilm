@@ -28,11 +28,11 @@
         "es": "Edita con Cardboard: el agente corta los clips de tu proyecto de Cardboard, añade subtítulos, efectos de sonido y títulos, y exporta el vídeo."
       },
       "details": {
-        "en": "When to use it: your clips are in Cardboard and you want a quick edit.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Cut my latest Cardboard project into a one-minute intro with captions\". Clips on your computer go into Cardboard through its app or site first; the agent can also bring one in from a link. The agent asks you before it changes anything in Cardboard.",
-        "zh-CN": "什么时候用：你的素材在 Cardboard 里，想快速剪出一条。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我最新的 Cardboard 项目剪成一分钟的介绍，加上字幕」。电脑上的素材要先在 Cardboard 的应用或网站里上传；也可以让智能体从链接导入。智能体改动 Cardboard 里的东西前会先问你。",
-        "ja": "使うとき：素材が Cardboard にあり、手早く編集したいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「最新の Cardboard プロジェクトを字幕付きの 1 分の紹介動画にして」。パソコンの素材は先に Cardboard のアプリかサイトでアップロードします。リンクから取り込むこともできます。Cardboard の中を変える前には確認されます。",
-        "ko": "언제: 클립이 Cardboard에 있고 빠르게 편집하고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최신 Cardboard 프로젝트를 자막 넣은 1분짜리 소개 영상으로 잘라 줘\". 컴퓨터에 있는 클립은 먼저 Cardboard 앱이나 사이트에서 올려야 하며, 링크로 가져올 수도 있습니다. Cardboard의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tus clips están en Cardboard y quieres un montaje rápido.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Corta mi último proyecto de Cardboard en una intro de un minuto con subtítulos». Los clips de tu ordenador se suben antes a Cardboard desde su app o su web; el agente también puede traer uno desde un enlace. El agente te pregunta antes de cambiar algo en Cardboard."
+        "en": "When to use it: your clips are in Cardboard and you want a quick edit.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Cut my latest Cardboard project into a one-minute intro with captions\". Clips on your computer go into Cardboard through its app or site first; the agent can also bring one in from a link. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的素材在 Cardboard 里，想快速剪出一条。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我最新的 Cardboard 项目剪成一分钟的介绍，加上字幕」。电脑上的素材要先在 Cardboard 的应用或网站里上传；也可以让智能体从链接导入。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：素材が Cardboard にあり、手早く編集したいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「最新の Cardboard プロジェクトを字幕付きの 1 分の紹介動画にして」。パソコンの素材は先に Cardboard のアプリかサイトでアップロードします。リンクから取り込むこともできます。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 클립이 Cardboard에 있고 빠르게 편집하고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최신 Cardboard 프로젝트를 자막 넣은 1분짜리 소개 영상으로 잘라 줘\". 컴퓨터에 있는 클립은 먼저 Cardboard 앱이나 사이트에서 올려야 하며, 링크로 가져올 수도 있습니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tus clips están en Cardboard y quieres un montaje rápido.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Corta mi último proyecto de Cardboard en una intro de un minuto con subtítulos». Los clips de tu ordenador se suben antes a Cardboard desde su app o su web; el agente también puede traer uno desde un enlace. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

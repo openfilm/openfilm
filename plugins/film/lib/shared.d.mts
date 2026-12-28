@@ -34,7 +34,7 @@ export declare function open(target: string, opts?: {
   freezeTimeline?: boolean;
   /** Called with the already validated edit before the browser launches. */
   onTimeline?: (text: string, snapshot?: { root: string, entry: string }, stage?: { w: number, h: number }) => { pageObserver?: () => void } | void;
-  launch?: import('./host.mjs').LaunchOptions;
+  launch?: import('./host.mjs').LaunchOptions | ((edit?: string) => Promise<import('playwright-core').Browser>);
   pageObserver?: () => void; prepare?: import('./host.mjs').PrepareMedia; browser?: OpenFilm['browser']; root?: string; timeline?: string; renderRanges?: [number, number][]; skipMissingAudio?: boolean; pictureOnly?: boolean; playable?: boolean | string[]; signal?: AbortSignal
 }): Promise<OpenFilm>;
 /** The film's sound from `from` seconds on, as clips to mix: its sound clips and its videos' own sound. */

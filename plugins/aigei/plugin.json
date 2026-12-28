@@ -28,11 +28,11 @@
         "es": "Efectos y música de Aigei: el agente busca efectos, pistas, clips e imágenes, te deja previsualizarlos y trae los que elijas."
       },
       "details": {
-        "en": "When to use it: you have an Aigei account and need a sound effect or a track.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find three short whooshes for the transitions on Aigei\". What you can download follows your Aigei account, and each item has its own licence: check it before commercial use. The agent asks you before it changes anything in Aigei.",
-        "zh-CN": "什么时候用：片子缺一个音效或一段配乐，你平时就在爱给网上找。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在爱给网找三个转场用的嗖声，要短的」。能下载什么看你爱给网的账号，每件素材的授权也不一样，商用前先看清楚。智能体改动里面的东西前会先问你。",
-        "ja": "使うとき：Aigei のアカウントがあり、効果音や曲が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Aigei でトランジション用の短いシュッという音を 3 つ探して」。ダウンロードできる範囲はあなたの Aigei のアカウントによります。素材ごとにライセンスが違うので、商用利用の前に確かめてください。何かを変える前には確認されます。",
-        "ko": "언제: Aigei 계정이 있고 효과음이나 곡이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Aigei에서 전환에 쓸 짧은 휙 소리 세 개를 찾아 줘\". 내려받을 수 있는 범위는 내 Aigei 계정에 따르고, 자료마다 라이선스가 다르니 상업적으로 쓰기 전에 확인하세요. 무언가를 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tienes una cuenta de Aigei y necesitas un efecto de sonido o una pista.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Aigei tres sonidos cortos de barrido para las transiciones». Lo que puedes descargar depende de tu cuenta de Aigei, y cada recurso tiene su licencia: compruébala antes de un uso comercial. El agente te pregunta antes de cambiar algo en Aigei."
+        "en": "When to use it: you have an Aigei account and need a sound effect or a track.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find three short whooshes for the transitions on Aigei\". What you can download follows your Aigei account, and each item has its own licence: check it before commercial use. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：片子缺一个音效或一段配乐，你平时就在爱给网上找。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在爱给网找三个转场用的嗖声，要短的」。能下载什么看你爱给网的账号，每件素材的授权也不一样，商用前先看清楚。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Aigei のアカウントがあり、効果音や曲が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Aigei でトランジション用の短いシュッという音を 3 つ探して」。ダウンロードできる範囲はあなたの Aigei のアカウントによります。素材ごとにライセンスが違うので、商用利用の前に確かめてください。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Aigei 계정이 있고 효과음이나 곡이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Aigei에서 전환에 쓸 짧은 휙 소리 세 개를 찾아 줘\". 내려받을 수 있는 범위는 내 Aigei 계정에 따르고, 자료마다 라이선스가 다르니 상업적으로 쓰기 전에 확인하세요. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tienes una cuenta de Aigei y necesitas un efecto de sonido o una pista.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Aigei tres sonidos cortos de barrido para las transiciones». Lo que puedes descargar depende de tu cuenta de Aigei, y cada recurso tiene su licencia: compruébala antes de un uso comercial. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -496,7 +496,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     const sidebar = page.locator('[data-project-sidebar][data-docked]');
     const pinned = sidebar.getByRole('region', { name: 'Pinned' });
     const pinnedToggle = pinned.getByRole('button', { name: 'Pinned', exact: true });
-    const projectsToggle = sidebar.locator('h2').getByRole('button', { name: 'Chats', exact: true });
+    const projectsToggle = sidebar.locator('h2').getByRole('button', { name: 'Projects', exact: true });
     const group = name => sidebar.locator('[data-navigation-project-group]').filter({
       has: page.locator('[data-navigation-project]').filter({ hasText: name }),
     });
@@ -676,8 +676,8 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     await newChat();
     await checkStart(start);
     assert.equal(await composer.innerText(), 'An unsent draft');
-    const starterAssets = page.locator('[data-project-starters]').getByRole('button', { name: '资源库', exact: true });
-    const composerAssets = page.locator('#of-chat').getByRole('button', { name: '资源库', exact: true }).and(page.locator('.openfilm-composer-tool'));
+    const starterAssets = page.locator('[data-project-starters]').getByRole('button', { name: '资产', exact: true });
+    const composerAssets = page.locator('#of-chat').getByRole('button', { name: '资产', exact: true }).and(page.locator('.openfilm-composer-tool'));
     await starterAssets.locator('[data-library-icon]').waitFor();
     await composerAssets.locator('[data-library-icon]').waitFor();
     await starterAssets.click();

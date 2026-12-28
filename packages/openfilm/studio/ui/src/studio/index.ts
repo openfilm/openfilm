@@ -51,6 +51,7 @@ export const links = { parse: parseLink, time: timeOf, box: boxOf };
 export { parseLink };
 
 export type { ImportProgress, MediaSources, PluginApi, SettingsSection, TopBarTool, Workbench, WorkbenchCommand };
+export { openingTitleBox, openingTitleVars, type OpeningTitle } from './opening-title';
 /** A file of the project, as Studio lists it: its path in the project's folder, its kind, and what is known of it. */
 export type ProjectFile = WorkspaceResource;
 /** How a file of the project was made by a service (`openfilm media get`): the words it was asked with, who made it. */
@@ -375,6 +376,7 @@ export { loadWavePeaks, resourceKindOf } from '@/lib/workspace-resources';
 export { normalizeWavePeaks } from '@/lib/waveform-columns';
 /** A file dragged between Studio's panes (the library, a workbench) or from the computer, and what is said of it. */
 export * from '@/lib/resource-drag';
+export { inNameOrder } from '@/lib/media-drop';
 /** The voices to speak with, as the library lists them: who each is, a sample of it, its language and its look. */
 export { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices, type VoiceAccess, type VoiceSpeech } from '@/lib/library-voices';
 export type { PrivateVoice } from '@/lib/private-voices';

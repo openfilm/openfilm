@@ -42,6 +42,7 @@ import { createHomeMode } from './home-mode';
 import { ModeSwitch, Stage } from './HomeStage';
 import { FilmTrain } from './FilmTrain';
 import { NewYear } from './NewYear';
+import { OpenSource } from './OpenSource';
 import { Inspiration } from './Inspiration';
 import { isKeptThing, isTemplate, pageOf, triesOf, useThings, type Thing } from './things';
 import { Starters } from './Starters';
@@ -348,6 +349,7 @@ export function ChatHome({ onOpenProject }: {
       <div className={home.page} style={measuresOf(now)} data-tinted={now.tint ? '' : undefined}>
         <HomeWall look={now} photo={look.photo} veil={ground?.veil ?? 'transparent'} />
         <div className="side-page-drag" />
+        <OpenSource dressed={look} />
         <HomeStyle dressed={look} there={there} season={newYear !== null} />
         <div className={`${styles.body} ${home.over}`} data-scroller="" data-over={over || undefined}
           data-tone={look.tone} data-theme={ground ? look.tone : undefined} data-walled={ground ? '' : undefined}

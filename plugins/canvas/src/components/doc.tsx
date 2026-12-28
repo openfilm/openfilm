@@ -268,7 +268,7 @@ export function DocSheet({ name, text, onChange, onRename, onClose }: {
               if (event.key === 'Enter') event.currentTarget.blur();
             }}
             size={Math.max(2, draft.length)}
-            className="h-6 min-w-[3ch] max-w-[320px] rounded-[6px] bg-[var(--cv-chip)] px-1.5 text-[13px] font-medium text-[var(--cv-ink)] outline outline-1 outline-[var(--cv-ring)] [field-sizing:content]" />
+            className="of-rename h-6 min-w-[3ch] max-w-[320px] px-0.5 text-[13px] font-medium text-[var(--cv-ink)] [field-sizing:content]" />
         ) : (
           <span role={onRename ? 'button' : undefined} tabIndex={onRename ? 0 : undefined} title={onRename ? t('plugin.canvas.canvas.video.renameHint') : undefined}
             onDoubleClick={() => { if (onRename) { cancel.current = false; setDraft(name); } }}

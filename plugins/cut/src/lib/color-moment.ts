@@ -7,11 +7,11 @@
  * Pure, as lib/clip-color is.
  */
 import { chainOf, filterCtf, filterOfUrl, filterUrl, isImportedLut, withChain } from 'openfilm/color';
-import { FINISH_KEYS, withDeclarations, declared, type Motion } from '@openfilm/film/page';
+import { FINISH_KEYS, LAYERS, declared, inLayer, placeAt, placeCss, placeOf, placeProp, withDeclarations, type Motion } from '@openfilm/film/page';
 import { clipFilter, clipLut, layerWrite, lutAt, lutParts, ownPath, wornPath, type ColorClip, type ColorFilter, type ColorText, type ColorWrite } from './clip-color.ts';
-import { colorPropsOf, layerAt, numbersAt, stillColor, type ColorProp } from './color-keys.ts';
+import { colorPropsOf, isLayerProp, layerAt, layerOf, numbersAt, stillColor, type ColorProp } from './color-keys.ts';
 
-export const layerId = (clip: ColorClip): string => ownPath(clip).split('/').pop()!.replace(/\.ctf$/, '');
+export const layerId = (clip: ColorClip, number = 1): string => ownPath(clip, number).split('/').pop()!.replace(/\.ctf$/, '');
 
 /** Several writes, each of clips of its own, as one. Null when one of them cannot be made. */
 export function together(writes: readonly (ColorWrite | null)[]): ColorWrite | null {
@@ -47,11 +47,15 @@ export function momentOf(clip: ColorClip, motion: Motion, at: number, text: Colo
   const files: { path: string; text: string }[] = [];
   let style = clip.style;
   const now = (prop: ColorProp) => numbersAt(motion, prop, at)?.[0];
-  if (moving.some((p) => p.startsWith('color-') && p !== 'color-filter' && p !== 'color-lut')) {
-    const layer = layerAt(text(wornPath(clip)) ?? null, motion, at, layerId(clip));
+  const its = moving.filter(isLayerProp);
+  for (const n of new Set(its.filter((p) => !p.startsWith('color-place-')).map((p) => layerOf(p)!))) {
+    const path = wornPath({ ...clip, style }, n);
+    /* one put over the first that is not there any more has nothing to move */
+    if (n > 1 && !chainOf(style).includes(path)) continue;
+    const layer = layerAt(text(path) ?? null, motion, at, layerId(clip, n), n);
     if (layer != null) {
-      const w = layerWrite([{ ...clip, style }], text, 'own', () => layer, standard);
-      files.push(...w.files);
+      const w = layerWrite([{ ...clip, style }], text, 'own', () => layer, standard, n);
+      files.push(...w.files.filter((f) => !files.some((x) => x.path === f.path)));
       style = w.styles[0]!.style ?? undefined;
     }
   }
@@ -73,7 +77,11 @@ export function momentOf(clip: ColorClip, motion: Motion, at: number, text: Colo
       style = withChain(style, chainOf(style).map((p) => (isImportedLut(p) ? made.path : p))) ?? undefined;
     }
   }
-  const finish = Object.fromEntries(FINISH_KEYS.flatMap((k) => { const v = now(`of-${k}` as ColorProp); return v == null ? [] : [[`--of-${k}`, String(Math.round(v * 100) / 100)]]; }));
+  const numbers = Array.from({ length: LAYERS }, (_, i) => i + 1);
+  const finish = Object.fromEntries(numbers.flatMap((n) => FINISH_KEYS.flatMap((k) => { const v = now(`of-${inLayer(k, n)}` as ColorProp); return v == null ? [] : [[`--of-${inLayer(k, n)}`, String(Math.round(v * 100) / 100)]]; })));
+  /* where a layer works, as it is there */
+  const numbersNow = Object.fromEntries(its.filter((p) => p.startsWith('color-place-')).map((p) => [p.slice(6), numbersAt(motion, p, at)!]));
+  for (const n of numbers) { const place = placeOf(declared(style ?? '', placeProp(n))); if (place) { const then = placeAt(place, numbersNow, n); if (then !== place) finish[placeProp(n)] = placeCss(then)!; } }
   const animation = moving.reduce<string | null>((said, prop) => stillColor(said ?? undefined, prop), declared(style ?? '', 'animation') ?? null);
   style = withDeclarations(style ?? '', { ...finish, animation }) || undefined;
   return { clip: { ...clip, style }, files };

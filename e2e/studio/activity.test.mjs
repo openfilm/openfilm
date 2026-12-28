@@ -18,7 +18,8 @@ async function onTheHome(written, run) {
     await mkdir(process.env.OPENFILM_HOME, { recursive: true });
     // Live campaigns would otherwise displace these fixtures or keep the ended cards off the home page.
     await writeFile(process.env.OPENFILM_EXAMPLES_INDEX, JSON.stringify({ version: 1, news: [], examples: [] }));
-    await writeFile(join(process.env.OPENFILM_HOME, 'activities.json'), JSON.stringify(await written(join(process.env.OPENFILM_LIBRARY, 'Walk'))));
+    const own = await written(join(process.env.OPENFILM_LIBRARY, 'Walk')), ids = new Set(own.map((/** @type {any} */ one) => one.id));
+    await writeFile(join(process.env.OPENFILM_HOME, 'activities.json'), JSON.stringify(own));
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' }), errors = [];
@@ -34,6 +35,11 @@ async function onTheHome(written, run) {
     await page.route('**/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile: { name: 'mika' } } }));
     await page.route('**/api/community/mine', (route) => route.fulfill({ json: { signedIn: true, works: [] } }));
     await page.route('**/api/examples', (route) => route.fulfill({ json: { examples: [] } }));
+    /* these alone: the Community's own, running as this is tried, would take their place on the home by turns */
+    await page.route('**/api/activities', async (route) => {
+      const res = await route.fetch();
+      return route.fulfill({ json: { activities: (await res.json()).activities.filter((/** @type {any} */ one) => ids.has(one.id)) } });
+    });
     await page.goto(`${studio.origin}/?key=${studio.key}`);
     await run(page, studio);
     assert.deepEqual(errors, []);
@@ -45,7 +51,7 @@ async function onTheHome(written, run) {
   }
 }
 
-test('a film published for an activity has its tag already', { timeout: 120_000 }, async () => {
+test('a film published for an activity has its tag in its description already', { timeout: 120_000 }, async () => {
   let project;
   await onTheHome(async (root) => {
     await mkdir(root, { recursive: true });
@@ -60,7 +66,8 @@ test('a film published for an activity has its tag already', { timeout: 120_000 
     await page.locator('[data-activity-join]').click();
     await page.locator(`[data-publish-project="${project.id}"]`).click();
     await page.locator('[data-film-publish]').waitFor();
-    assert.match(await page.locator('[data-film-tags]').innerText(), /citywalk/);
+    assert.equal(await page.locator('[data-film-field="about"] textarea').inputValue(), '#citywalk ');
+    assert.deepEqual(await page.locator('[data-film-about-tag]').allInnerTexts(), ['#citywalk']);
   });
 });
 
@@ -90,7 +97,10 @@ test('a film shared here is handed in with its post elsewhere, others in their p
   const day = (ms) => new Date(ms).toISOString().slice(0, 10), closes = Date.now() + 40_000, prizes = [{ credits: 5000, places: 1 }, { credits: 2000, places: 5 }];
   const tell = (more) => ({ id: 'tell-2', title: { en: 'Tell 2' }, from: day(closes - 86_400_000), activity: { join: { by: 'post' }, tag: 'tell2', prizes, closes: new Date(closes).toISOString(), judging: 3, ...more } });
   const over = { ...tell(), id: 'tell-1', title: { en: 'Tell 1' }, activity: { ...tell().activity, closes: '2026-01-08T00:00:00Z', winners: [{ prize: 1, link: 'https://v.test/2', name: 'Noor' }, { prize: 0, link: 'https://v.test/1', name: 'Mika' }] }, from: '2026-01-01' };
-  await onTheHome(async () => [tell(), over], async (page, studio) => {
+  await onTheHome(async () => {
+    await writeFile(join(/** @type {string} */ (process.env.OPENFILM_HOME), 'tell.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    return [{ ...tell(), image: 'tell.png' }, over];
+  }, async (page, studio) => {
     let handed = null; const sent = [], works = [];
     const work = (name, title, state, at) => ({ key: `films/mika/${name}`, entry: state === 'listed' ? `example:mika/${name}` : null, kind: 'film', title, state, pending: null, note: null, version: 1, at, likes: 0, comments: 0, items: 0, latest: name, versions: [{ id: name, version: 1, state: 'approved', at }] });
     await page.unroute('**/api/community/mine');
@@ -115,11 +125,16 @@ test('a film shared here is handed in with its post elsewhere, others in their p
     await page.locator('[data-home-activity="tell-2"]').click();
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:account', { detail: 'viewer@example.com' })));
     await films.getByText('Rain').waitFor();
+    /* how many handed one in is not said, and the picture stays at the top as the side beside it grows */
+    const level = () => page.locator('[data-activity-page] header').evaluate((head) => Math.round(head.querySelector('img').getBoundingClientRect().top - head.getBoundingClientRect().top));
+    assert.equal(await level(), 0);
     await field.fill('no address'); await field.press('Enter');
     await page.getByText('No link found').waitFor();
+    assert.equal(await level(), 0);
     /* a site's share button copies words around the address */
     await field.fill('7.43 Look at this https://v.test/abc/ 12/26 copied'); await field.press('Enter');
     await stands.filter({ hasText: 'Rain' }).waitFor();
+    assert.doesNotMatch(await page.locator('[data-activity-page]').innerText(), /\d+ submitted/);
     await page.locator('[data-activity-again]').click();
     assert.equal(await field.inputValue(), 'https://v.test/abc/');
     await films.locator('[aria-haspopup="listbox"]').click();

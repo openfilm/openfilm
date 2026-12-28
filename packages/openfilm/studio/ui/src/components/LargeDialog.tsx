@@ -146,11 +146,11 @@ export const LargeDialogSearch = React.forwardRef<HTMLInputElement, { value: str
     const compact = useCompactDialog();
     return (
       <label className={`flex shrink-0 items-center text-[var(--text-muted)] transition ${compact
-        ? 'mb-1 h-8 gap-2.5 rounded-[8px] bg-[var(--bg-field)] px-2.5 focus-within:bg-[var(--bg-pressed)]'
+        ? 'mb-1 h-[34px] gap-2.5 rounded-[8px] bg-[var(--bg-field)] px-2.5 focus-within:bg-[var(--bg-pressed)]'
         : 'mb-3 h-10 gap-2.5 rounded-[9px] border border-[var(--border)] px-3 focus-within:border-[var(--text-muted)]'}`}>
-        <Search size={compact ? 15 : 17} strokeWidth={1.75} className="shrink-0" aria-hidden />
+        <Search size={17} strokeWidth={1.75} className="shrink-0" aria-hidden />
         <input ref={ref} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder}
-          className={`min-w-0 flex-1 bg-transparent ${compact ? 'text-[13px]' : 'text-[15px]'} text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]`} />
+          className={`min-w-0 flex-1 bg-transparent ${compact ? 'text-[14px]' : 'text-[15px]'} text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]`} />
       </label>
     );
   },
@@ -173,7 +173,7 @@ export function LargeDialogPlace({ icon, active, onClick, children, end, inset }
   const compact = useCompactDialog();
   return (
     <button type="button" aria-current={active ? 'page' : undefined} onClick={onClick}
-      className={`flex min-w-0 items-center gap-3 ${compact ? 'rounded-[7px]' : 'rounded-[8px]'} pr-2.5 text-left transition ${compact ? 'h-[30px] !gap-2.5 pl-2.5 text-[13px]' : inset ? 'h-9 pl-9 text-[14.5px]' : 'h-10 pl-2.5 text-[15px]'} ${
+      className={`flex min-w-0 items-center gap-3 ${compact ? 'rounded-[7px]' : 'rounded-[8px]'} pr-2.5 text-left transition ${compact ? 'h-[34px] !gap-2.5 pl-2.5 text-[14px]' : inset ? 'h-9 pl-9 text-[14.5px]' : 'h-10 pl-2.5 text-[15px]'} ${
         active ? `${compact ? 'bg-[var(--bg-field)]' : 'bg-[var(--bg-pressed)]'} text-[var(--text)]` : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
       }`}>
       <span className={`shrink-0 ${active ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>{icon}</span>

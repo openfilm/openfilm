@@ -6,7 +6,7 @@
  * pointer is on is seen beside it before it is used. At the foot, all the tools there are (ToolsPanel).
  */
 import * as React from 'react';
-import { ChevronRight, Loader2, Mic, Pause, Play, Plus, SquareSlash } from 'lucide-react';
+import { AudioLines, ChevronRight, Loader2, Mic, Pause, Play, Plus, SquareSlash } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { COMMON_SCENES, FIRST } from '@/lib/home-page';
 import { TOOL_KINDS, found, type ToolKind } from '@/lib/home-tools';
@@ -31,7 +31,7 @@ import css from './ToolMenu.module.css';
 export type { ToolKind };
 type Tab = 'often' | ToolKind;
 /* the rest is a search, or the window of all of them, away */
-const MOST = 60, FOUND = 8, LATELY = 5, BEGIN = 5, MORE = 12, RECORD = 'record';
+const MOST = 60, FOUND = 8, LATELY = 5, BEGIN = 5, MORE = 12, RECORD = 'record', CLONE = 'clone';
 /* where it was left */
 let last: Tab = 'often';
 
@@ -56,6 +56,7 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
   const asked = asking.asked.trim();
   const community = <CommunitySkillsButton className={bits.words} onLeave={() => { asking.onClose('away'); hearing.stop(); }} />;
   const by = new Map<string, Thing | OwnSkill>();
+  const onClone = () => doing.make({ what: 'clone' });
 
   const row = (thing: Thing, where = ''): CardRow => {
     by.set(thing.id, thing);
@@ -121,7 +122,10 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
     /* one's own are there whatever language is listed */
     const spoken = (tools.voices ?? []).filter((thing) => speaks(tools, thing, tongue) && fits(thing) && !mine(thing));
     return [
-      ...(sift ? [] : [{ rows: [{ key: RECORD, name: t('homeTools.record'), icon: <span className={card.lead}><Mic strokeWidth={1.8} aria-hidden /></span>, word: t('homeTools.recordWord'), use: onRecord }] }]),
+      ...(sift ? [] : [{ rows: [
+        { key: RECORD, name: t('homeTools.record'), icon: <span className={card.lead}><Mic strokeWidth={1.8} aria-hidden /></span>, word: t('homeTools.recordWord'), use: onRecord },
+        { key: CLONE, name: t('homeTools.cloneVoice'), icon: <span className={card.lead}><AudioLines strokeWidth={1.8} aria-hidden /></span>, word: t('homeTools.cloneWord'), use: onClone },
+      ] }]),
       ...group(t('homeTools.mine'), [...tools.own, ...(tools.voices ?? []).filter(mine)].filter(fits)),
       ...group(tools.languages.find(({ code }) => code === tongue)?.name ?? tongue, spoken.slice(0, MOST), '', {
         ...(tools.voices ? { none: t('homeTools.noneSpoken') } : {}),
@@ -140,7 +144,7 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
       sift={SIFTS.length ? { value: sift, onChange: setSift, options: SIFTS.map((id) => ({ id, name: t(`homeTools.sift_${id || 'all'}`) })) } : undefined}
       groups={listed} waiting={!listed.length && (tools.waiting || !tools.voices)}
       none={asked ? { title: t('homeTools.notFound').replace('{q}', asked), text: t('homeTools.notFoundNote') } : { title: t('homeTools.empty'), text: t('homeTools.emptyNote') }}
-      left={tab === 'often' ? community : <button type="button" className={bits.words} data-tools-add={tab} aria-haspopup="menu" onClick={(event) => more.open(event, doing.adds(tab))}><Plus strokeWidth={1.7} aria-hidden />{t('homeTools.add')}</button>}
+      left={tab === 'often' ? community : tab === 'voices' ? undefined : <button type="button" className={bits.words} data-tools-add={tab} aria-haspopup="menu" onClick={(event) => more.open(event, doing.adds(tab))}><Plus strokeWidth={1.7} aria-hidden />{t('homeTools.add')}</button>}
       right={<button type="button" className={bits.words} data-home-all-tools="" onClick={() => onAll(tab === 'often' ? true : tab)}>{t('homePage.allTools')}<ChevronRight strokeWidth={1.7} aria-hidden /></button>}
       stays={more.on || Boolean(hearing.now)}
       onShown={(key) => { const one = key ? by.get(key) : undefined; if (one && 'kind' in one) hearing.warm(one); if (hearing.now && at.current === hearing.now.id && key !== at.current) hearing.stop(); at.current = key; }}
@@ -149,6 +153,9 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
         if (!one) return key === RECORD ? <>
           <div className={card.about}><div className={card.name}><h3>{t('homeTools.record')}</h3></div><p>{t('homeTools.recordNote')}</p></div>
           <footer><button type="button" className={bits.main} data-small="" data-record="" onClick={onRecord}>{t('homeTools.recordStart')}</button><kbd>{t('homeTools.enter')}</kbd></footer>
+        </> : key === CLONE ? <>
+          <div className={card.about}><div className={card.name}><h3>{t('homeTools.cloneVoice')}</h3></div><p>{t('homeTools.cloneNote')}</p></div>
+          <footer><button type="button" className={bits.main} data-small="" data-clone="" onClick={onClone}>{t('homeTools.cloneStart')}</button><kbd>{t('homeTools.enter')}</kbd></footer>
         </> : null;
         if ('kind' in one) return <ToolSide key={key} thing={one} tools={tools} doing={doing} hearing={hearing} onMore={(event, thing) => more.open(event, doing.more(thing))} />;
         return <>

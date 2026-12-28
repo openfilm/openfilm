@@ -28,11 +28,11 @@
         "es": "Jira y Confluence: el agente lee páginas e incidencias con guiones y encargos, y las actualiza al hacer los vídeos."
       },
       "details": {
-        "en": "When to use it: your briefs, scripts or video requests are in Confluence pages or Jira issues.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a training video from the Confluence page \"Onboarding: week one\"\". The agent asks you before it changes anything in Atlassian.",
-        "zh-CN": "什么时候用：需求、脚本或视频请求写在 Confluence 页面或 Jira 工单里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Confluence 页面「入职：第一周」做一条培训视频」。智能体改动 Atlassian 里的东西前会先问你。",
-        "ja": "使うとき：要件・台本・映像の依頼が Confluence のページや Jira の課題にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Confluence のページ「入社 1 週目」から研修映像を作って」。Atlassian の中を変える前には確認されます。",
-        "ko": "언제: 요청, 대본, 영상 의뢰가 Confluence 페이지나 Jira 이슈에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Confluence 페이지 「온보딩: 첫 주」로 교육 영상을 만들어 줘\". Atlassian의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tus encargos, guiones o peticiones de vídeo están en páginas de Confluence o incidencias de Jira.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de formación con la página de Confluence «Incorporación: primera semana»». El agente te pregunta antes de cambiar algo en Atlassian."
+        "en": "When to use it: your briefs, scripts or video requests are in Confluence pages or Jira issues.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a training video from the Confluence page \"Onboarding: week one\"\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：需求、脚本或视频请求写在 Confluence 页面或 Jira 工单里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Confluence 页面「入职：第一周」做一条培训视频」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：要件・台本・映像の依頼が Confluence のページや Jira の課題にあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Confluence のページ「入社 1 週目」から研修映像を作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 요청, 대본, 영상 의뢰가 Confluence 페이지나 Jira 이슈에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Confluence 페이지 「온보딩: 첫 주」로 교육 영상을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tus encargos, guiones o peticiones de vídeo están en páginas de Confluence o incidencias de Jira.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de formación con la página de Confluence «Incorporación: primera semana»». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

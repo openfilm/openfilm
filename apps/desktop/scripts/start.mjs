@@ -22,6 +22,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 import { devIdentity, LANE } from '../src/flavor.mjs';
+import { pagesOfCheckout } from '../native/pages.mjs';
 
 process.env.OPENFILM_DESKTOP_FLAVOR = 'dev';
 let args = process.argv.slice(2).filter((a) => a !== '--no-build');
@@ -117,6 +118,9 @@ if (process.env.OPENFILM_DEV_LANE) {
 const { PATH } = await loginShellEnvironment();
 const env = launcherEnvironment(process.env, PATH);
 if (process.platform === 'darwin') {
+  /* an export's unseen windows, which the installed app has in itself; without them the headless browser draws it */
+  const pages = await pagesOfCheckout().catch((error) => { console.warn(`OpenFilm Pages could not be made: ${error.message}`); return null; });
+  if (pages) env.OPENFILM_PAGES = pages;
   /* opened by LaunchServices, not as a child of this process: macOS holds a child to what its parent (the terminal,
      Claude Code, Codex) may do, so where that one was refused the microphone, recording was refused too without the
      question ever being asked. Opened, OpenFilm Dev asks macOS for itself, as an installed OpenFilm does. Its output

@@ -28,11 +28,11 @@
         "es": "Aloja vídeos en Mux: el agente sube tu película, obtiene su enlace de reproducción y lee cómo se ve."
       },
       "details": {
-        "en": "When to use it: your site or app plays video through Mux.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Upload this film to Mux and give me the playback link\". The agent asks you before it changes anything in Mux.",
-        "zh-CN": "什么时候用：你的网站或应用用 Mux 播视频。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子传到 Mux，给我播放链接」。智能体改动 Mux 里的东西前会先问你。",
-        "ja": "使うとき：サイトやアプリで Mux を使って動画を再生しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を Mux に上げて再生リンクをちょうだい」。Mux の中を変える前には確認されます。",
-        "ko": "언제: 사이트나 앱에서 Mux로 영상을 재생할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 Mux에 올리고 재생 링크를 줘\". Mux의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu web o tu app reproduce vídeo con Mux.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Sube esta película a Mux y dame el enlace de reproducción». El agente te pregunta antes de cambiar algo en Mux."
+        "en": "When to use it: your site or app plays video through Mux.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Upload this film to Mux and give me the playback link\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的网站或应用用 Mux 播视频。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子传到 Mux，给我播放链接」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：サイトやアプリで Mux を使って動画を再生しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を Mux に上げて再生リンクをちょうだい」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 사이트나 앱에서 Mux로 영상을 재생할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 Mux에 올리고 재생 링크를 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu web o tu app reproduce vídeo con Mux.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Sube esta película a Mux y dame el enlace de reproducción». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

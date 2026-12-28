@@ -3,7 +3,7 @@
  * color's) the page. A tab or a page shows only when what is in hand has a section on it.
  */
 export type InspectorTab = 'text' | 'wordart' | 'picture' | 'sound' | 'speed' | 'motion' | 'color' | 'more' | 'transition';
-export type InspectorPage = 'basic' | 'cutout' | 'mask' | 'beauty' | 'color' | 'voice' | 'scene' | 'filter' | 'hsl' | 'curves' | 'wheels';
+export type InspectorPage = 'basic' | 'cutout' | 'mask' | 'beauty' | 'color' | 'voice' | 'scene' | 'filter' | 'hsl' | 'curves' | 'wheels' | 'board';
 export type InspectorKind = 'video' | 'image' | 'audio' | 'page' | 'text' | 'caption' | 'layer' | 'multiple' | 'transition';
 export interface InspectorPlace { tab: InspectorTab; page?: InspectorPage }
 
@@ -15,7 +15,7 @@ const WORDS_TABS: readonly InspectorTab[] = ['text', 'wordart', 'motion', 'pictu
 const PAGES: Partial<Record<InspectorTab, readonly InspectorPage[]>> = {
   picture: ['basic', 'cutout', 'mask', 'beauty', 'color'],
   sound: ['basic', 'voice', 'scene'],
-  color: ['filter', 'basic', 'hsl', 'curves', 'wheels'],
+  color: ['filter', 'basic', 'hsl', 'curves', 'wheels', 'board'],
 };
 
 const PLACES: Readonly<Record<string, InspectorPlace>> = {
@@ -61,7 +61,9 @@ const PLACES: Readonly<Record<string, InspectorPlace>> = {
   hsl: { tab: 'color', page: 'hsl' },
   curves: { tab: 'color', page: 'curves' },
   wheels: { tab: 'color', page: 'wheels' },
-  /* on every page of the color */
+  board: { tab: 'color', page: 'board' },
+  /* on every page of the color (the layers: but the filter's, which is over all of them) */
+  'color-layers': { tab: 'color' },
   'color-all': { tab: 'color' },
   /* when a picture is on, and for how long: it has no speed */
   time: { tab: 'more' },

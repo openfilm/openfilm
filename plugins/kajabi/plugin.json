@@ -28,11 +28,11 @@
         "es": "Cursos en Kajabi: el agente redacta cursos, páginas de destino, entradas y correos en torno a tus vídeos."
       },
       "details": {
-        "en": "When to use it: you sell courses, coaching or memberships on Kajabi.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draft a course in Kajabi from this outline, with modules and lessons\". The agent asks you before it changes anything in Kajabi.",
-        "zh-CN": "什么时候用：你在 Kajabi 上卖课程、辅导或会员。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按这份大纲在 Kajabi 起草一门课，分好模块和课时」。智能体改动 Kajabi 里的东西前会先问你。",
-        "ja": "使うとき：Kajabi で講座やコーチング、メンバーシップを販売しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このアウトラインから Kajabi に講座を下書きして。モジュールとレッスンも」。Kajabi の中を変える前には確認されます。",
-        "ko": "언제: Kajabi에서 강좌, 코칭, 멤버십을 팔 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 개요로 Kajabi에 강좌 초안을 만들어 줘. 모듈과 레슨까지\". Kajabi의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: vendes cursos, mentorías o membresías en Kajabi.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Crea en Kajabi el borrador de un curso con este esquema, con módulos y lecciones». El agente te pregunta antes de cambiar algo en Kajabi."
+        "en": "When to use it: you sell courses, coaching or memberships on Kajabi.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draft a course in Kajabi from this outline, with modules and lessons\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你在 Kajabi 上卖课程、辅导或会员。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按这份大纲在 Kajabi 起草一门课，分好模块和课时」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Kajabi で講座やコーチング、メンバーシップを販売しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このアウトラインから Kajabi に講座を下書きして。モジュールとレッスンも」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Kajabi에서 강좌, 코칭, 멤버십을 팔 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 개요로 Kajabi에 강좌 초안을 만들어 줘. 모듈과 레슨까지\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: vendes cursos, mentorías o membresías en Kajabi.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Crea en Kajabi el borrador de un curso con este esquema, con módulos y lecciones». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/unreal-engine/skills/unreal-engine",
+  "order": 193,
+  "icon": "plug",
+  "title": {
+    "en": "Unreal Engine",
+    "zh-CN": "Unreal Engine",
+    "ja": "Unreal Engine",
+    "ko": "Unreal Engine",
+    "es": "Unreal Engine"
+  },
+  "summary": {
+    "en": "Create Unreal scenes, animate actors and cameras, and render shots for editing in OpenFilm.",
+    "zh-CN": "在虚幻引擎中布景、制作物体和相机动画，渲染后送回 OpenFilm 剪辑。",
+    "ja": "Unreal Engine でシーンとカメラアニメーションを作り、OpenFilm 用にレンダリングします。",
+    "ko": "Unreal Engine에서 장면과 카메라 애니메이션을 만들고 OpenFilm 편집용 영상을 렌더링합니다.",
+    "es": "Crea escenas y anima objetos y cámaras en Unreal Engine. Renderiza los planos para editarlos en OpenFilm."
+  },
+  "requires": []
+}

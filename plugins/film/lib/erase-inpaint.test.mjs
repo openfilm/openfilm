@@ -50,7 +50,7 @@ test('cancelling a fill leaves the shared download running and invalid bytes nev
   await assert.rejects(fill, { name: 'AbortError' });
   const status = visionModelStatus()['lama.onnx'];
   transfer.resolve();
-  await assert.rejects(shared, /invalid/);
+  await assert.rejects(shared, /a file of another size/);
   assert.equal(status.downloading, true);
   assert.deepEqual(progress[0], { bytes: status.bytes, received: 0 });
   assert.equal(visionModelStatus()['lama.onnx'].ready, false);

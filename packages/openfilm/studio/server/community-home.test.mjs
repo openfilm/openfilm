@@ -28,12 +28,12 @@ test('an empty or malformed banner leaves homepage selection to the client', () 
   }
 });
 
-test('the entire feed head is available, with the first ten valid placements in the published order', () => {
+test('the entire feed head is available, with every film placed, in the published order', () => {
   const examples = Array.from({ length: 101 }, (_, i) => ({
     owner: 'mira', name: `film-${i}`, title: `Film ${i}`, via: 'openfilm', hosted: { manifest: 'a'.repeat(64) },
   }));
   const films = examples.slice(-11).reverse().map(f => `example:mira/${f.name}`);
   const index = { examples, featured: { homeItems: { films } }, more: { head: 100, examples: 120 } };
   assert.deepEqual(readExamples(index).map(f => f.id), examples.map(f => 'mira.' + f.name));
-  assert.deepEqual(readFeatured(index).homeItems?.films, films.slice(0, 10));
+  assert.deepEqual(readFeatured(index).homeItems?.films, films);
 });

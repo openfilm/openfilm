@@ -19,9 +19,13 @@ export function withLocalReferences(text: string, sources = ''): string {
 }
 
 /** Only sources actually attached to this message. A path in typed or quoted text is not an attachment. */
+export function localReferences(files: readonly { path?: string; folder?: boolean }[]) {
+  return files.flatMap(({ path, folder }) => path && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(path)
+    ? [{ kind: folder ? 'folder' as const : 'file' as const, path }] : []);
+}
+
 export function localReferencesText(files: readonly { path?: string; folder?: boolean }[]): string {
-  const sources = files.flatMap(({ path, folder }) => path && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(path)
-    ? [{ kind: folder ? 'folder' : 'file', path }] : []);
+  const sources = localReferences(files);
   if (!sources.length) return '';
   const data = JSON.stringify(sources).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
   return `\n\n<local_references>\n${data}\n</local_references>`;

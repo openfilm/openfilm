@@ -50,7 +50,7 @@ test('OpenFilm lists the actions of enabled plugins and their shared libraries',
   const { root, home, film } = places();
   try {
     const ids = async () => (await actionTable({ home, project: film })).map((a) => a.id);
-    const filmActions = ['film.look', 'film.render', 'film.track', 'film.captions'];
+    const filmActions = ['film.look', 'film.render', 'film.export', 'film.history', 'film.track', 'film.captions'];
     const canvasActions = ['media.get', 'canvas.read', 'canvas.apply', 'canvas.add', 'canvas.save-library'];
     const soundActions = ['sound.mix', 'sound.analyze', 'sound.repair', 'sound.restore'];
     assert.deepEqual(await ids(), [...filmActions, 'cut.add', ...canvasActions, ...soundActions]);
@@ -197,9 +197,12 @@ test('as an agent\'s tools (openfilm mcp): each action a tool by its schema, cal
     const where = { cwd: film, run: 'openfilm', say: () => {} };
     const init = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, where));
     assert.deepEqual([init.result.protocolVersion, init.result.serverInfo.name, init.result.capabilities], ['2025-03-26', 'openfilm', { tools: { listChanged: false } }]);
+    assert.match(init.result.instructions, /is the tool `<plugin>_<action>`/);
+    assert.ok(init.result.instructions.includes(`The project open now: ${film}`) && init.result.instructions.includes('`openfilm/film`'), 'how to work here, and the skills');
     assert.equal(await answerMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, where), null);
     const listed = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, where)).result.tools;
-    assert.deepEqual(listed.map((t) => t.name), ['film_look', 'film_render', 'film_track', 'film_captions', 'cut_add', 'media_get',
+    assert.deepEqual(listed.map((t) => t.name), ['open', 'skill', 'list_files', 'read_file', 'write_file', 'edit_file', 'delete_file', 'bring_in', 'wait',
+      'film_look', 'film_render', 'film_export', 'film_history', 'film_track', 'film_captions', 'cut_add', 'media_get',
       'canvas_read', 'canvas_apply', 'canvas_add', 'canvas_save-library', 'sound_mix', 'sound_analyze', 'sound_repair', 'sound_restore']);
     assert.deepEqual(listed.filter((t) => t.name.startsWith('sound_')).map((t) => t.annotations.readOnlyHint), [false, true, false, false]);
     const cutAdd = listed.find((t) => t.name === 'cut_add');
@@ -211,6 +214,11 @@ test('as an agent\'s tools (openfilm mcp): each action a tool by its schema, cal
     assert.deepEqual([wrong.isError, wrong.content[0].text], [true, 'cut.add: it: must have files']);
     assert.equal(/** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'nope' } }, where)).error.code, -32602);
     assert.equal(/** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 6, method: 'resources/list' }, where)).error.code, -32601);
+    /* a field it does not take is said, and what it does not do is said by its tool */
+    const own = async (name, args) => /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }, where)).result;
+    assert.deepEqual([(await own('read_file', { path: 'film.html' })).isError, (await own('read_file', {})).content[0].text], [false, 'read_file: it: must have path']);
+    assert.equal((await own('read_file', { path: '../x' })).isError, true);
+    assert.match((await own('skill', { names: ['openfilm/film'] })).content[0].text, /^<skill name="openfilm\/film"/);
     /* one that spends asks the agent to ask the person first */
     const [spends] = actionsOf({ buy: { title: 'Buy', description: 'Buys a thing.', effects: 'spend', run: 'x.mjs' } }, 'shop', '/p');
     assert.match(toolOf(spends).description, /costs money: ask the person first, then call it with _confirmed: true/);

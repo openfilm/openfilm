@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installedFontFile, installedFonts } from 'openfilm/kernel/server/fonts';
 import { regionBox } from '../lib/captions.mjs';
-import { captionBlockHeight, captionPosition, casedAs, jianyingCaptionFonts, jianyingCaptionStyle } from './jianying-captions.mjs';
+import { captionBlockHeight, captionPosition, captionsAsDrawn, casedAs, jianyingCaptionFonts, jianyingCaptionStyle } from './jianying-captions.mjs';
 
 const square = { width: 1080, height: 1080 };
 const style = (css) => jianyingCaptionStyle({ css }, square, undefined, 'Caption');
@@ -18,7 +18,7 @@ test('a Korean region cue keeps its font metrics, edge, spacing and shadow on th
   assert.deepEqual(captionPosition(look, square, '안녕'), { x: 0, y: -0.822 });
   assert.deepEqual(captionPosition(look, square, '안녕\nHello'), { x: 0, y: -0.764 });
   const { glyph, material } = jianyingCaptionStyle(look, square, undefined, '안녕');
-  assert.equal(glyph.size, 5.76);
+  assert.equal(glyph.size, 6.92);
   assert.equal(glyph.strokes[0].width, 0.055);
   assert.equal(glyph.strokes[0].content.solid.alpha, 0.84);
   assert.deepEqual(glyph.shadows, [{ alpha: 0.72, distance: 5, angle: -90, diffuse: 0.0367, content: { solid: { color: [0, 0, 0] } } }]);
@@ -48,7 +48,7 @@ test('subtitle lengths in pixels, em and container units become the same relativ
       'font-size': size, '-webkit-text-stroke': '2px rgba(0, 0, 0, .4)', 'letter-spacing': '-1px',
       'text-shadow': 'rgba(255, 0, 0, .5) 0 4px 6px, 0 5px 12px #000',
     } }, stage, undefined, 'Line');
-    assert.equal(glyph.size, 11.52);
+    assert.equal(glyph.size, 6.92);
     assert.equal(glyph.strokes[0].width, 0.05);
     assert.equal(glyph.strokes[0].content.solid.alpha, 0.4);
     assert.equal(material.letter_spacing, -0.025);
@@ -98,4 +98,49 @@ test('an underline is the editor\'s own, and words in capitals are written so', 
   assert.equal(casedAs("it's one two-three (four) élan", 'capitalize'), "It's One Two-Three (Four) Élan");
   assert.equal(casedAs('as typed', 'none'), 'as typed');
   assert.equal(casedAs('straße', 'uppercase'), 'straße', 'a letter that would become two');
+});
+
+test('a caption as the film draws it: its lines, its middle, its size, and room for its widest line', () => {
+  const wide = { width: 1920, height: 1080 };
+  const drawn = { lines: ['A line as wide as', 'the picture'], x: 0.3, y: 0.8, w: 0.88, size: 0.05, pitch: 0.07 };
+  const look = { css: { 'font-size': 'calc(2cqh + 3cqh)' }, settings: 'line:10%', drawn };
+  assert.deepEqual(captionPosition(look, wide, 'one'), { x: -0.4, y: -0.6 });
+  assert.equal(captionBlockHeight(look, wide, 'one'), 0.07 * 1080 * 2);
+  const material = (/** @type {number} */ w) => jianyingCaptionStyle({ ...look, drawn: { ...drawn, w } }, wide, undefined, 'one').material;
+  assert.equal(jianyingCaptionStyle(look, wide, undefined, 'one').glyph.size, 4.8656, 'a size only the browser works out');
+  assert.equal(material(0.88).line_spacing, 0.4);
+  assert.deepEqual([material(0.2), material(0.88), material(0.97)].map((m) => m.line_max_width), [0.82, 0.9504, -1]);
+  assert.equal(jianyingCaptionStyle({ css: {} }, wide, undefined, 'one').material.line_max_width, undefined, 'not drawn: the draft\'s own');
+});
+
+test('words are as large in the editor as in the film: of the picture\'s width, and by the font\'s own box', () => {
+  const look = (/** @type {number} */ px, /** @type {number} */ height) => ({ css: { 'font-family': 'Face' },
+    drawn: { lines: ['x'], x: 0.5, y: 0.5, w: 0.5, size: px / height, pitch: (px * 1.25) / height } });
+  /* as 剪映 11.9 drew size 8 (measured on its screen, 2026-12-28): Arial\'s letters 94.7 px on a picture 1920 wide */
+  const arial = new Map([['Face', { name: 'Arial', path: '/Arial.ttf', box: 0.9385, lift: 0.0876, cjk: false }]]);
+  const of = (/** @type {number} */ px, /** @type {number} */ width, /** @type {number} */ height, /** @type {string} */ text, fonts = arial) =>
+    jianyingCaptionStyle(look(px, height), { width, height }, fonts, text);
+  assert.ok(Math.abs(of(94.7, 1920, 1080, 'HHHH').glyph.size - 8) < 0.05, `${of(94.7, 1920, 1080, 'HHHH').glyph.size}`);
+  /* Chinese in any font 88.7 px there, 50 px on one 1080 wide, tall or square */
+  for (const [px, width, height] of [[88.7, 1920, 1080], [50, 1080, 1920], [50, 1080, 1080]]) {
+    const { glyph, material, drop } = of(px, width, height, '今天，我');
+    assert.ok(Math.abs(glyph.size - 8) < 0.05, `${width} × ${height}: ${glyph.size}`);
+    assert.equal(material.line_spacing, 0.25, 'lines their size apart, and a quarter');
+    assert.equal(drop, 0, 'not in the font: the editor\'s own');
+  }
+  /* the letters\' box is less than their size: lines as far apart as the film\'s; and down to where the film has them */
+  const { material, drop } = of(80, 1920, 1080, 'Hi');
+  assert.equal(material.line_spacing, 0.3319);
+  assert.equal(drop, 0.013, '7 px of 540');
+  assert.equal(of(80, 1920, 1080, '今天', new Map([['Face', { name: 'Tall', path: '/T.ttf', box: 1.2, lift: 0.1, cjk: true }]])).drop, 0.0148, 'a font with them');
+});
+
+test('what is drawn goes on its own cue only: by its track and its place in the file, and with the same words', () => {
+  const drawn = (/** @type {string[]} */ ...lines) => ({ lines, x: 0.5, y: 0.9, w: 0.5, size: 0.05, pitch: 0.06 });
+  const cue = (/** @type {string} */ text, /** @type {number} */ index, /** @type {number} */ nth) => ({ text, captionTrack: { index }, draftLook: { css: {}, nth } });
+  const cues = [cue('One long line', 1, 0), cue('changed since', 1, 1), cue('not drawn', 1, 2), cue('另一种语言', 3, 0), cue('no such track', 7, 0),
+    { text: 'no style', captionTrack: { index: 1 } }];
+  const out = captionsAsDrawn(cues, [1, 3], [[drawn('One long', 'line'), drawn('as it was'), null], [drawn('另一种', '语言')]]);
+  assert.deepEqual(out.map((c) => c.draftLook?.drawn?.lines), [['One long', 'line'], undefined, undefined, ['另一种', '语言'], undefined, undefined]);
+  assert.equal(out[1], cues[1]);
 });

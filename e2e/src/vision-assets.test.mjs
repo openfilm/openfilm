@@ -7,7 +7,9 @@ import { request } from 'node:http';
 import { serve } from '../../plugins/film/lib/host.mjs';
 import { createHash } from 'node:crypto';
 import { VISION_MODELS } from '../../packages/openfilm/src/vision-models.mjs';
-import { visionModel, visionModelStatus, stopVisionDownloads } from '../../packages/openfilm/src/vision-assets.mjs';
+import { visionModel, visionModelStatus, visionModelUrls, stopVisionDownloads } from '../../packages/openfilm/src/vision-assets.mjs';
+import { patience } from '../../packages/openfilm/src/model-download.mjs';
+patience.waitsMs = [];
 
 test('closing local vision aborts optional downloads and removes partial files without removing verified models', async (t) => {
   const root = mkdtempSync(join(tmpdir(),'of-model-stop-')), before = process.env.OPENFILM_HOME;
@@ -46,9 +48,9 @@ test('vision assets are allowlisted, versioned and never keep a failed model dow
     assert.equal((await call('/__film/vision/1.2.2/vision_bundle.mjs', 'POST')).status, 405);
     for (let n = 0; n < 2; n++) {
       const bad = await call('/__film/vision/subject.onnx');
-      assert.equal(bad.status, 503); assert.match(bad.body.toString(), /invalid/);
+      assert.equal(bad.status, 503); assert.match(bad.body.toString(), /openfilm\.dev: a file of another size; huggingface\.co: a file of another size/);
     }
-    assert.equal(remote.mock.callCount(), 2, 'a failed download can be retried');
+    assert.equal(remote.mock.callCount(), 4, 'a failed download can be retried, at our host and at the publisher');
     assert.deepEqual(readdirSync(join(process.env.OPENFILM_HOME, 'cache/vision/1')), [], 'unverified bytes are never cached');
     const models = JSON.parse((await call('/__film/vision/models.json')).body);
     for (const [name, model] of Object.entries(VISION_MODELS)) {
@@ -58,11 +60,13 @@ test('vision assets are allowlisted, versioned and never keep a failed model dow
       assert.equal(head.status, 200);
       assert.equal(Number(head.headers['content-length']), model.bytes);
     }
-    assert.equal(remote.mock.callCount(), 2, 'listing and probing models never starts a download');
+    assert.equal(remote.mock.callCount(), 4, 'listing and probing models never starts a download');
     for (const name of ['person.tflite', 'face.task', 'portrait.onnx']) {
       const failed = await call('/__film/vision/' + name);
       assert.equal(failed.status, 503);
-      assert.equal(remote.mock.calls.at(-1).arguments[0], VISION_MODELS[name].url);
+      assert.deepEqual(remote.mock.calls.slice(-2).map((c) => c.arguments[0]), visionModelUrls(name));
+      assert.equal(visionModelUrls(name)[0], `https://openfilm.dev/library/models/vision/${VISION_MODELS[name].sha256}/${name}`);
+      assert.equal(visionModelUrls(name)[1], VISION_MODELS[name].url);
     }
     assert.deepEqual(readdirSync(join(process.env.OPENFILM_HOME, 'cache/vision/1')), []);
     assert.equal((await call('/__film/vision/ort-1.31.1/ort.webgpu.bundle.min.mjs', 'HEAD')).status, 200);
@@ -102,7 +106,7 @@ test('a model downloads once, works offline and is checked again after replaceme
   writeFileSync(file, Buffer.alloc(data.length));
   await assert.rejects(visionModel(name), /offline/);
   assert.equal(visionModelStatus()[name].ready, false);
-  assert.equal(visionModelStatus()[name].error, 'offline');
+  assert.equal(visionModelStatus()[name].error, 'openfilm.dev: offline; huggingface.co: offline');
   remote.mock.mockImplementation(async () => new Response(data));
   assert.equal(await visionModel(name), file);
   assert.equal(visionModelStatus()[name].ready, true);

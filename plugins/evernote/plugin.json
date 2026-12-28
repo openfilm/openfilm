@@ -28,11 +28,11 @@
         "es": "Notas en Evernote: el agente encuentra tus ideas e investigación para un vídeo, y escribe notas y tareas."
       },
       "details": {
-        "en": "When to use it: you keep ideas, research or scripts in Evernote.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find my notes about the Lisbon trip and turn them into a video outline\". The agent asks you before it changes anything in Evernote.",
-        "zh-CN": "什么时候用：你把点子、资料或脚本记在 Evernote 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找我关于里斯本旅行的笔记，整理成视频提纲」。智能体改动 Evernote 里的东西前会先问你。",
-        "ja": "使うとき：アイデアや資料、台本を Evernote に書きためているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「リスボン旅行のノートを探して、動画の構成にして」。Evernote の中を変える前には確認されます。",
-        "ko": "언제: 아이디어, 자료, 대본을 Evernote에 모아 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"리스본 여행 노트를 찾아 영상 개요로 만들어 줘\". Evernote의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: guardas ideas, investigación o guiones en Evernote.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca mis notas del viaje a Lisboa y conviértelas en un esquema de vídeo». El agente te pregunta antes de cambiar algo en Evernote."
+        "en": "When to use it: you keep ideas, research or scripts in Evernote.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find my notes about the Lisbon trip and turn them into a video outline\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你把点子、资料或脚本记在 Evernote 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找我关于里斯本旅行的笔记，整理成视频提纲」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：アイデアや資料、台本を Evernote に書きためているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「リスボン旅行のノートを探して、動画の構成にして」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 아이디어, 자료, 대본을 Evernote에 모아 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"리스본 여행 노트를 찾아 영상 개요로 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: guardas ideas, investigación o guiones en Evernote.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca mis notas del viaje a Lisboa y conviértelas en un esquema de vídeo». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -148,6 +148,26 @@ test('each painted page carries its own frame number through AVC seams and an un
   check(retry.out);
 });
 
+test('an export of its own accord does not try on a Mac what the encoder there never passes', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64' || !media, timeout: 90000,
+}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-surface-mac-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const timeline = '<meta name="viewport" content="width=640,height=360"><section><iframe src="card.html#t=0,1.5"></iframe></section>';
+  writeFileSync(join(root, 'film.html'), timeline);
+  writeFileSync(join(root, 'card.html'), '<!doctype html><body><script>window.film = { width:640,height:360,duration:1.5,frame(t){ document.body.style.background = `rgb(${Math.round(t*100)},0,0)`; } };</script>');
+  const tried = async (options = {}) => {
+    const reasons = [];
+    const { encoder } = await render([root], { out: join(root, 'film.mp4'), fps: 30, workers: 1, timeline, silent: true, onProgress() {},
+      onChunkRoute(e) { if (e?.state === 'started') reasons.push(e.reason); }, ...options });
+    return { encoder, surface: reasons.includes('webcodecs') };
+  };
+  const own = await tried();
+  if (own.encoder !== 'h264_videotoolbox') return t.skip('no hardware encoder here');
+  assert.equal(own.surface, false);
+  assert.equal((await tried({ gpuFrames: true })).surface, true);
+});
+
 test('automatic surface decoding retains every B-frame, repeats and cuts and recovers a refused background locally', {
   skip: !media, timeout: 90000,
 }, async t => {

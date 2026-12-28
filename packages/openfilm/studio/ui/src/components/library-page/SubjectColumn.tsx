@@ -47,7 +47,7 @@ function useRows(label: string, lit: string | null) {
   React.useLayoutEffect(() => { box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [lit]);
   const menu = menuCell.use();
   const asked = menu?.things.length === 1 ? menu.things[0]!.key : '';
-  const ask = (thing: Thing) => (event: { clientX: number; clientY: number }) => menuCell.set({ x: event.clientX, y: event.clientY, things: [thing] });
+  const ask = (thing: Thing) => (event: { clientX: number; clientY: number }, of: Element) => menuCell.set({ x: event.clientX, y: event.clientY, things: [thing], of });
   const row = (at: string, rest: Omit<React.ComponentProps<typeof Row>, 'at' | 'lit' | 'stop' | 'asked'>, key = '') => <Row key={at} at={at} lit={at === lit} stop={at === (lit ?? MINE)} asked={Boolean(key) && key === asked} {...rest} />;
   return { box, row, ask, label };
 }

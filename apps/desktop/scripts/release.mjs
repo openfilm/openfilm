@@ -52,6 +52,7 @@ import { PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, addShaderCo
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
 import { USAGE, strictTransport } from './mac-info.mjs';
+import { PAGES, pagesCompiler } from '../native/pages.mjs';
 
 const require = createRequire(import.meta.url);
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -212,6 +213,9 @@ await builder.build({
       requireListedProgramFiles(context);
     } : mac ? (context) => {
       strictTransport(join(context.appOutDir, `${NAME}.app`, 'Contents/Info.plist'));
+      /* an export's unseen windows: beside the app's own program, whose framework it runs. It is signed as that one is,
+         with the rest of the app */
+      if (arch === 'arm64') run('/usr/bin/xcrun', pagesCompiler(join(context.appOutDir, `${NAME}.app`, 'Contents/MacOS', PAGES)));
       // The standalone Swift helpers need none of Electron's inherited entitlements.
       for (const { name } of helpers) {
         const program = join(context.appOutDir, `${NAME}.app`, 'Contents/Resources/runtime', name);
@@ -352,6 +356,17 @@ if (mac) {
     const program = join(app, 'Contents/Resources/runtime', name);
     run('/usr/bin/lipo', [program, '-verify_arch', arch === 'arm64' ? 'arm64' : 'x86_64']);
     run('/usr/bin/codesign', ['--verify', '--strict', program]);
+  }
+  /* an export's unseen windows start, out of this very package: without them it is drawn in the headless browser, at a
+     quarter of the speed, and nothing says so */
+  if (arch === 'arm64') {
+    const program = join(app, 'Contents/MacOS', PAGES);
+    run('/usr/bin/lipo', [program, '-verify_arch', 'arm64']);
+    run('/usr/bin/codesign', ['--verify', '--strict', program]);
+    if (process.arch === 'arm64') {
+      const { launchPages } = await import(pathToFileURL(join(stage, 'node_modules/openfilm/src/macos-pages.mjs')).href);
+      await (await launchPages(program)).close();
+    }
   }
   /* the Node that ships, as electron-builder left it (mac.signIgnore): still signed for its chip, and it starts */
   if (!unsigned) checkedNode(join(app, 'Contents/Resources/runtime/node/node'));

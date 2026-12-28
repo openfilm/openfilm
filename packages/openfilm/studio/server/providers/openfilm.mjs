@@ -91,6 +91,13 @@ let asking = null;
 /** A missing catalog says nothing about whether the account is connected. */
 export const modelsStatus = () => VERBS.length ? undefined : asking ? 'loading' : 'unavailable';
 
+/**
+ * What hears a person speak at OpenFilm's service (`/api/speech`): its name, and whether it is free, only while the
+ * service says so.
+ */
+let hearing = { name: 'Qwen Audio 3.1 ASR Flash', free: false };
+export const voiceService = () => hearing;
+
 /** What the service offers, taken in: the kinds it knows, each model an id and a name. */
 function take(/** @type {unknown} */ offer) {
   const models = /** @type {Record<string, unknown>} */ (offer && typeof offer === 'object' ? offer : {});
@@ -251,7 +258,9 @@ const definition = {
       try {
         const res = await serviceFetch(`${service()}/v1/media/models`, { signal: AbortSignal.timeout(15_000) });
         if (!res.ok) throw new Error(String(res.status));
-        take((/** @type {{ models?: unknown }} */ (await res.json())).models);
+        const { models, voiceInput } = /** @type {{ models?: unknown, voiceInput?: { name?: unknown, free?: unknown } }} */ (await res.json());
+        take(models);
+        hearing = { name: typeof voiceInput?.name === 'string' && voiceInput.name.trim() ? voiceInput.name : hearing.name, free: voiceInput?.free === true };
         askAfter = Date.now() + FRESH_MS;
       } catch {
         /* unreachable: what it offered last stays, and it is asked again soon */

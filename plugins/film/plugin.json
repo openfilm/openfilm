@@ -189,6 +189,331 @@
           },
           "run": "actions.mjs#render"
         },
+        "export": {
+          "title": {
+            "en": "Export for elsewhere",
+            "zh-CN": "导出到别处",
+            "ja": "ほかのアプリ用に書き出す",
+            "ko": "다른 곳용으로 내보내기",
+            "es": "Exportar para otros programas"
+          },
+          "description": "Studio's Export, for whatever leaves OpenFilm: a video in another codec, shape or size (video), a GIF, the sound mixed or in stems (audio), frames (stills, poster), the subtitles as a file, slides, the timeline as an editing project for another editor (nle: Premiere Pro, DaVinci Resolve, Final Cut Pro, OpenTimelineIO, Jianying, CapCut), or the project itself. In an editing project clips and sounds stay cut and movable, and caption tracks editable where the format has them; a page written as code arrives as a video of it, its words no longer typed there (in Jianying and CapCut a line of words from OpenFilm's text library stays text). Goes to the person's exports folder, never over an earlier file, unless a folder is named; a Jianying or CapCut draft goes into that app's own drafts when it is on this computer. The person sees it in Export's list, and can stop it. Says where each file is.",
+          "effects": "write",
+          "args": [
+            "kind",
+            "format"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "description": "What: video, gif, audio, stills, poster (one frame), subtitles, slides, nle (an editing project), project (OpenFilm's own, to hand on).",
+                "type": "string",
+                "enum": [
+                  "video",
+                  "gif",
+                  "audio",
+                  "stills",
+                  "poster",
+                  "subtitles",
+                  "slides",
+                  "nle",
+                  "project"
+                ]
+              },
+              "format": {
+                "description": "Of nle: xml (Premiere Pro, DaVinci Resolve), fcpxml, otio, jianying, capcut. Of audio: wav, m4a, mp3. Of subtitles: srt, vtt, txt. Of stills and poster: png, jpg. Of slides: pptx, pdf. The first of each without it.",
+                "type": "string",
+                "maxLength": 20
+              },
+              "folder": {
+                "description": "Where to, a full path or one from here; the person's exports folder without it.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "name": {
+                "description": "What the file is called; the project's name without it.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "range": {
+                "description": "Only this stretch, [from, to] in seconds (video, gif, audio, subtitles).",
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "ranges": {
+                "description": "Several stretches joined in this order, [[from, to], …].",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
+              "at": {
+                "description": "The seconds to take frames at, [3, 7.5] (stills, slides; the first one for a poster); without it, the middle of each picture clip.",
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "codec": {
+                "description": "Of a video; h264 without it. vp9, prores4444, hevc_alpha and png (a zipped sequence) keep transparency.",
+                "type": "string",
+                "enum": [
+                  "h264",
+                  "hevc",
+                  "vp9",
+                  "prores422hq",
+                  "prores4444",
+                  "hevc_alpha",
+                  "png"
+                ]
+              },
+              "frame": {
+                "description": "The shape it is delivered in, W:H (9:16, 4:5, 2.39:1); native without it.",
+                "type": "string",
+                "maxLength": 20
+              },
+              "fill": {
+                "description": "How the film sits in another shape: contain (whole, with bars) or cover (cropped to fill).",
+                "type": "string",
+                "enum": [
+                  "contain",
+                  "cover"
+                ]
+              },
+              "shortEdge": {
+                "description": "The picture's short side in pixels (1080, 2160).",
+                "type": "number",
+                "minimum": 64,
+                "maximum": 8192
+              },
+              "width": {
+                "description": "A GIF's long side in pixels; 640 without it.",
+                "type": "number",
+                "minimum": 64,
+                "maximum": 1920
+              },
+              "scale": {
+                "description": "A video's size as a factor of the film's own.",
+                "type": "number",
+                "minimum": 0.25,
+                "maximum": 4
+              },
+              "fps": {
+                "description": "Frames a second.",
+                "type": "number",
+                "minimum": 1,
+                "maximum": 120
+              },
+              "quality": {
+                "description": "Of a video, instead of a bitrate.",
+                "type": "string",
+                "enum": [
+                  "standard",
+                  "high",
+                  "master"
+                ]
+              },
+              "bitrate": {
+                "description": "A video's average bits a second (12000000), instead of a quality.",
+                "type": "number",
+                "minimum": 1
+              },
+              "maxrate": {
+                "description": "With a bitrate, its peaks: up to twice it.",
+                "type": "number",
+                "minimum": 1
+              },
+              "hdr": {
+                "description": "HLG delivery, with hevc, where this computer can.",
+                "type": "string",
+                "enum": [
+                  "hlg"
+                ]
+              },
+              "samples": {
+                "description": "Motion blur: pictures drawn for each frame.",
+                "type": "number",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "shutter": {
+                "description": "Motion blur: how long the shutter is open, 0 to 1.",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "clip": {
+                "description": "Only this clip of the film, by its id, as a video.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "cover": {
+                "description": "A cover of the film as a video's first frame, covers/<name>.",
+                "type": "string",
+                "maxLength": 300
+              },
+              "captions": {
+                "description": "false leaves the film's caption tracks out of a video's picture.",
+                "type": "boolean"
+              },
+              "burnSubtitles": {
+                "description": "Draw a project's subtitles from before caption tracks into the picture.",
+                "type": "boolean"
+              },
+              "sidecar": {
+                "description": "The subtitles beside a video too, as a file.",
+                "type": "string",
+                "enum": [
+                  "srt",
+                  "vtt",
+                  "txt"
+                ]
+              },
+              "timecodes": {
+                "description": "Each line of a txt transcript after its time.",
+                "type": "boolean"
+              },
+              "loudness": {
+                "description": "The sound brought to this many LUFS (-14 for online video); as mixed without it.",
+                "type": "number",
+                "minimum": -70,
+                "maximum": -5
+              },
+              "audio": {
+                "description": "Of nle: clips (each sound its own clip) or stems (mixed by kind). Of a video: false leaves the sound out.",
+                "type": [
+                  "string",
+                  "boolean"
+                ]
+              },
+              "mix": {
+                "description": "Of audio: false leaves the whole mix out, for stems alone.",
+                "type": "boolean"
+              },
+              "stems": {
+                "description": "Of audio: voice, music, sound effects and the footage's own sound, each a file.",
+                "type": "boolean"
+              },
+              "media": {
+                "description": "Of nle: copy the media into it (without this), or link to where it is.",
+                "type": "string",
+                "enum": [
+                  "copy",
+                  "link"
+                ]
+              },
+              "footage": {
+                "description": "Of nle: source keeps every original, render bakes the effects in; without it, only what the other editor cannot show is baked.",
+                "type": "string",
+                "enum": [
+                  "source",
+                  "render"
+                ]
+              },
+              "alpha": {
+                "description": "Of nle: how web pages are drawn with transparency.",
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "png",
+                  "prores",
+                  "prores4444"
+                ]
+              },
+              "as": {
+                "description": "Of stills: files or zip. Of project: zip or folder.",
+                "type": "string",
+                "enum": [
+                  "files",
+                  "zip",
+                  "folder"
+                ]
+              },
+              "parts": {
+                "description": "Of project: what goes with its work.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "history",
+                    "chat",
+                    "logs"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#exportFilm"
+        },
+        "history": {
+          "title": {
+            "en": "Version history",
+            "zh-CN": "版本历史",
+            "ja": "バージョン履歴",
+            "ko": "버전 기록",
+            "es": "Historial de versiones"
+          },
+          "description": "The project's versions, as Studio's Version history has them. Alone, lists them, the newest first, each with its id. save keeps the project as it is now: before a change that may not be liked, or when the person is happy with it. restore puts the whole project, or only the files named, back as a version has it; what was there is kept as a version first, so nothing is lost.",
+          "effects": "write",
+          "args": [
+            "do",
+            "version"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "do": {
+                "description": "list (without it), save or restore.",
+                "type": "string",
+                "enum": [
+                  "list",
+                  "save",
+                  "restore"
+                ]
+              },
+              "version": {
+                "description": "Of save: a name for it. Of restore: its id, or the start of it.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "files": {
+                "description": "Of restore: only these files of the project.",
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#history"
+        },
         "track": {
           "title": {
             "en": "Track a cutout",

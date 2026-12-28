@@ -10,7 +10,7 @@ export function SpendAskCard({ ask }: { ask: HostAsk }) {
   const changes = feedback.trim();
   return (
     <ComposerCard role="alertdialog" icon={<Coins size={14} />} title={ask.title}
-      body={ask.body ? <span className="whitespace-pre-line break-words">{ask.body}</span> : undefined}>
+      body={ask.body ? <span className="whitespace-pre-wrap break-words">{ask.body}</span> : undefined}>
       {ask.feedback ? <SpendFeedbackInput wording={ask.feedback} value={feedback} onChange={setFeedback} /> : null}
       <CardActions className="flex-wrap">
         <CardButton weight="quiet" onClick={() => app.asks.answer(ask.id, false)}>{ask.denyLabel}</CardButton>

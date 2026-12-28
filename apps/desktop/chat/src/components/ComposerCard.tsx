@@ -6,8 +6,7 @@
  *
  * Background and border follow the composer (they sit together), radius 12, the same shadow as the model menu.
  * Buttons have one height (28) and three weights: primary (filled), secondary (outlined), quiet (text only).
- * Choice rows are shared by question and permission cards: one choice per row, a number key cap on the left,
- * pressing the number picks it.
+ * Questions have one choice per row. Press its number to choose it.
  */
 import React from 'react';
 import { ChevronDown, X } from 'lucide-react';

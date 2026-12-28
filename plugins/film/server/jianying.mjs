@@ -34,7 +34,7 @@
  *     use it.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
 import { allocateLanes, ownLook } from './nle.mjs';
@@ -87,7 +87,7 @@ function customDraftPath(settings) {
     (_match, hex, char) => hex ? String.fromCharCode(parseInt(hex, 16)) : escapes[char] ?? char) || null;
 }
 
-/** A disconnected folder, or a regular file now at its old path, cannot hold a macOS draft.
+/** A disconnected folder, or a regular file now at its old path, cannot hold a draft.
  * @param {string} path */
 function draftFolderExists(path) {
   try { return statSync(path).isDirectory(); } catch { return false; }
@@ -100,7 +100,7 @@ function draftFolderExists(path) {
  * @param {DraftApp} app
  * @param {{ platform?: NodeJS.Platform, home: string, localAppData?: string, exists?: (path: string) => boolean, read?: (path: string) => string }} where
  */
-export function draftsRoot(app, { platform = process.platform, home, localAppData, exists = platform === 'darwin' ? draftFolderExists : existsSync, read = (path) => readFileSync(path, 'utf8') }) {
+export function draftsRoot(app, { platform = process.platform, home, localAppData, exists = draftFolderExists, read = (path) => readFileSync(path, 'utf8') }) {
   const base = platform === 'darwin' ? join(home, 'Movies') : platform === 'win32' ? localAppData ?? join(home, 'AppData', 'Local') : null;
   if (!base) return null;
   const user = join(base, APP_FOLDER[app], 'User Data');
@@ -193,6 +193,12 @@ function appLanguage(code) {
   const lower = base.toLowerCase();
   return `${lower}-${usual[lower] ?? lower.toUpperCase()}`;
 }
+
+/**
+ * What the editor writes in a text's material where it has none of these: no box of a set size around the words (they
+ * take the room they need), its usual padding, no template. Left out, the editor reads each as 0: a box 0 wide and 0 high.
+ */
+const PLAIN_TEXT = { fixed_width: -1, fixed_height: -1, inner_padding: -1, sub_template_id: -1 };
 
 const round6 = (/** @type {number} */ n) => { const r = Math.round(n * 1e6) / 1e6; return Object.is(r, -0) ? 0 : r; };
 
@@ -447,7 +453,7 @@ export function jianyingDraft(timeline, opts) {
         segments: own.map((t) => {
           const id = hex();
           const glyphOf = (/** @type {{ look: { css: Record<string, string> }, font?: import('./jianying-captions.mjs').DraftFont }} */ l) =>
-            jianyingCaptionStyle(l.look, timeline, l.font ? new Map([[l.look.css['font-family'], l.font]]) : undefined);
+            jianyingCaptionStyle(l.look, timeline, l.font ? new Map([[l.look.css['font-family'], l.font]]) : undefined, undefined, t.words);
           const { glyph, material: style } = glyphOf(t);
           /* the text's styles by ranges of its characters: its own look, and each stretch in a look of its own */
           const length = [...t.words].length;
@@ -463,7 +469,7 @@ export function jianyingDraft(timeline, opts) {
           if (at < length || !styles.length) styles.push({ range: [at, length], ...glyph, ...(t.shadow ? { shadows: [t.shadow] } : {}) });
           materials.texts.push({
             id, type: 'text', typesetting: 0, line_spacing: 0.02, line_feed: 1, line_max_width: 0.82, force_apply_line_max_width: false,
-            global_alpha: 1, ...style, check_flag: style.check_flag | (t.shadow ? 32 : 0),
+            ...PLAIN_TEXT, global_alpha: 1, ...style, check_flag: style.check_flag | (t.shadow ? 32 : 0),
             content: JSON.stringify({ styles, text: t.words }),
           });
           return segment({
@@ -492,13 +498,16 @@ export function jianyingDraft(timeline, opts) {
       name: lane ? `${label} (${lane + 1})` : label, type: 'text',
       segments: items.map(({ cue, start: from, end: to, position }) => {
         const id = hex();
-        const text = casedAs(cue.text.trim(), cue.draftLook?.css['text-transform']);
-        const { glyph, material: style } = jianyingCaptionStyle(cue.draftLook, timeline, opts.fonts, text);
+        const cased = (/** @type {string} */ words) => casedAs(words, cue.draftLook?.css['text-transform']);
+        const said = cased(cue.text.trim());
+        /* the lines it has in the film */
+        const text = cased(cue.draftLook?.drawn?.lines.join('\n') ?? cue.text.trim());
+        const { glyph, material: style, drop } = jianyingCaptionStyle(cue.draftLook, timeline, opts.fonts, text);
         materials.texts.push({
-          id, type: 'subtitle', add_type: 1, recognize_task_id: task, recognize_text: text, language, group_id: group,
+          id, type: 'subtitle', add_type: 1, recognize_task_id: task, recognize_text: said, language, group_id: group,
           words: { start_time: [], end_time: [], text: [] }, current_words: { start_time: [], end_time: [], text: [] },
           subtitle_keywords: { range: [] }, typesetting: 0, line_spacing: 0.02, line_feed: 1,
-          line_max_width: 0.82, force_apply_line_max_width: false, global_alpha: 1, ...style,
+          line_max_width: 0.82, force_apply_line_max_width: false, ...PLAIN_TEXT, global_alpha: 1, ...style,
           content: JSON.stringify({
             styles: [{ range: [0, [...text].length], ...glyph }],
             text,
@@ -506,7 +515,7 @@ export function jianyingDraft(timeline, opts) {
         });
         return segment({
           material_id: id, target_timerange: span(from, to), source_timerange: null, extra_material_refs: [],
-          clip: clipSettings(1, position.x, position.y), visible: true,
+          clip: clipSettings(1, position.x, round6(position.y - drop)), visible: true,
           uniform_scale: { on: true, value: 1 }, render_index: index,
         });
       }),
@@ -551,7 +560,9 @@ export function jianyingDraft(timeline, opts) {
       lyrics_recognition_id: '', lyrics_sync: true, lyrics_taskinfo: [], maintrack_adsorb: false, material_save_mode: 0,
       multi_language_current: 'none', multi_language_list: [], multi_language_main: 'none', multi_language_mode: 'none',
       original_sound_last_index: 1, record_audio_last_index: 1, sticker_max_index: 1, subtitle_keywords_config: null,
-      subtitle_recognition_id: '', subtitle_sync: true, subtitle_taskinfo: subtitleTasks, system_font_list: [], video_mute: false,
+      subtitle_recognition_id: '',
+      /* one subtitle's look and place for all of them: with two languages at once, moving one put the other on top of it */
+      subtitle_sync: subtitleTasks.length < 2, subtitle_taskinfo: subtitleTasks, system_font_list: [], video_mute: false,
       zoom_info_params: null,
     },
     cover: null, create_time: 0, duration, extra_info: null, fps, free_render_index_mode_on: false, group_container: null,

@@ -384,13 +384,13 @@ test('real face retouching preserves the background and combines with person cut
 
 test('optional edge refinement and semantic beauty survive backward seeking and encoded export offline', {
   timeout: 180000,
-  skip: !portrait || !existsSync(portrait) || !hasFfmpeg || ![...portraitModels, 'refine.onnx', 'face-parse.onnx'].every(cached)
+  skip: !portrait || !existsSync(portrait) || !hasFfmpeg || ![...portraitModels, 'refine.onnx', 'face-regions.tflite'].every(cached)
     ? 'local portrait and optional model cache required' : false,
 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-refined-export-'));
   let site, browser, film;
   try {
-    useModels([...portraitModels, 'refine.onnx', 'face-parse.onnx']);
+    useModels([...portraitModels, 'refine.onnx', 'face-regions.tflite']);
     execFileSync('ffmpeg', ['-v', 'error', '-loop', '1', '-i', portrait, '-vf', 'scale=410:512', '-t', '1', '-r', '5', '-pix_fmt', 'yuv420p', join(root, 'v.mp4')]);
     const style = '--of-cutout: 1; --of-cutout-mode: 4; --of-beauty-quality: 1; --of-beauty-smooth: .4; --of-beauty-blemish: .3; --of-beauty-highlights: .4; --of-beauty-lip: .2';
     writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 410, h: 512 }, tracks: [{ clips: [{ id: 'v', src: 'v.mp4', time: [0, 1], style }] }] }));

@@ -144,8 +144,6 @@ test('a voice sounds at a press and stops at another, one at a time, and opens n
   await voices.nth(1).press('Enter');
   assert.deepEqual(await on(), []);
   assert.equal(await panel.locator('[data-tool-page], [data-tools-back]').count(), 0);
-  assert.deepEqual(await adds(page), ['Clone a voice', 'Record'], 'one\'s own voice is recorded or cloned from here');
-  await page.keyboard.press('Escape');
   /* a voice of the library has nothing more to do with it, so no three dots that open nothing */
   assert.equal(await panel.locator('[data-voice^="voice:"] [data-more]').count(), 0);
   /* kept, it is among one's own */
@@ -158,6 +156,45 @@ test('a voice sounds at a press and stops at another, one at a time, and opens n
   await panel.locator('[data-tools-mine]').click();
   await voices.nth(1).waitFor();
   assert.equal(await panel.locator(`[data-voice="${first}"]`).count(), 1);
+  /* and taken out again */
+  await panel.locator(`[data-voice="${first}"]`).hover();
+  await Promise.all([page.waitForResponse((response) => response.url().includes('/api/library/favorites') && response.request().method() !== 'GET'), panel.locator(`[data-keep="${first}"]`).click()]);
+  assert.equal(await panel.locator(`[data-keep="${first}"]`).getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(errors, []);
+});
+
+test('at the head of the voices is the cloning of one\'s own, with no button to add by, and Yours is where it is for the other kinds', async (t) => {
+  const { page, errors, panel } = await home(t, (page) => page.route('**/api/voices', (route) => route.fulfill({ json: { services: [{ id: 'openfilm', name: 'OpenFilm', connected: true, models: [] }], voices: [] } })));
+  await openAll(page, 'skills');
+  const search = panel.locator('header label'), before = await search.boundingBox(), own = panel.locator('[data-tools-mine]'), clone = panel.locator('[data-tools-body] [data-clone]');
+  assert.equal(await panel.locator('[data-tools-add]').count(), 1);
+  assert.equal(await clone.count(), 0);
+  await panel.locator('[data-kind="voices"]').click();
+  await panel.locator('[data-voice^="voice:"]').first().waitFor();
+  assert.equal(await panel.locator('[data-tools-add]').count(), 0, 'nothing is added from the top');
+  assert.equal(await own.innerText(), 'Yours');
+  assert.ok(Math.abs((await search.boundingBox()).x - before.x) < 12, 'the search begins where it did');
+  /* cloning under the tabs and over the list; one's own beside what the list is sifted by */
+  const [at, tabs, mine, who, first] = await Promise.all([clone, panel.locator('nav'), own, panel.locator('[data-sift-by="who"]'), panel.locator('[data-voice^="voice:"]').first()].map((one) => one.boundingBox()));
+  assert.ok(tabs.y + tabs.height < at.y && at.y + at.height < first.y && mine.x + mine.width <= who.x && mine.y + mine.height < at.y, JSON.stringify([at, tabs, mine, who, first]));
+  /* cloning is a page of the window, left for the voices */
+  await clone.click();
+  await panel.locator('[data-clone-voice-page]').waitFor();
+  await alone(page);
+  await panel.locator('[data-tools-back]').click();
+  await clone.waitFor();
+  /* none yet: said so, and cloning still over it */
+  await own.click();
+  assert.equal(await own.getAttribute('aria-pressed'), 'true');
+  assert.equal(await panel.locator('[data-voice]').count(), 0);
+  assert.match(await panel.locator('[data-tools-body]').innerText(), /Nothing here yet/);
+  assert.equal(await clone.count(), 1);
+  await own.click();
+  await panel.locator('[data-voice^="voice:"]').first().waitFor();
+  assert.equal(await own.getAttribute('aria-pressed'), 'false');
+  /* what is looked for is found in all the kinds, so it is not there then */
+  await search.locator('input').fill('voice');
+  await clone.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
 });
 
@@ -416,13 +453,11 @@ test('the one button at the top offers what can be added where one is, in the wi
   await page.keyboard.press('Escape');
   await page.locator('.of-menu').waitFor({ state: 'detached' });
   assert.equal(await panel.count(), 1);
-  for (const [kind, words] of Object.entries({ connectors: ['Import a connector', 'Create with OpenFilm', 'Publish to the Community'], voices: ['Clone a voice', 'Record'] })) {
-    await panel.locator(`[data-kind="${kind}"]`).click();
-    assert.deepEqual(await adds(page), words, kind);
-    await page.keyboard.press('Escape');
-  }
+  await panel.locator('[data-kind="connectors"]').click();
+  assert.deepEqual(await adds(page), ['Import a connector', 'Create with OpenFilm', 'Publish to the Community']);
+  await page.keyboard.press('Escape');
   /* each is a page of the window, left as it was come to */
-  for (const [kind, name, at] of [['skills', 'Import a skill', '[data-bring="skills"]'], ['skills', 'Create with OpenFilm', '[data-create="skills"]'], ['skills', 'Publish to the Community', '[data-publish-pick="skills"]'], ['connectors', 'Import a connector', '[data-bring="connectors"]'], ['connectors', 'Create with OpenFilm', '[data-create="connectors"]'], ['voices', 'Clone a voice', '[data-clone-voice-page]'], ['voices', 'Record', '[data-record-page]']]) {
+  for (const [kind, name, at] of [['skills', 'Import a skill', '[data-bring="skills"]'], ['skills', 'Create with OpenFilm', '[data-create="skills"]'], ['skills', 'Publish to the Community', '[data-publish-pick="skills"]'], ['connectors', 'Import a connector', '[data-bring="connectors"]'], ['connectors', 'Create with OpenFilm', '[data-create="connectors"]']]) {
     await panel.locator(`[data-kind="${kind}"]`).click();
     await add(page, name);
     await panel.locator(at).waitFor();
@@ -541,21 +576,29 @@ test('one is made by saying what it is to do, in a conversation of its own, and 
   assert.deepEqual(errors, []);
 });
 
-test('one\'s own voice is recorded in the window, heard, and put into what is written', async (t) => {
+test('the voices of the small card begin with recording and cloning, with no button to add by', async (t) => {
   const { page, errors, panel } = await home(t, undefined, () => {
     if (window.top !== window) return;
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => { const context = new AudioContext(), to = context.createMediaStreamDestination(); context.createOscillator().connect(to); return to.stream; } } });
   });
-  await openAll(page, 'voices');
-  await add(page, 'Record');
-  await panel.locator('[data-record-go]').click();
-  await panel.locator('[data-record-page="recording"]').waitFor();
-  await page.waitForTimeout(600);
-  await panel.locator('[data-record-go]').click();
-  await panel.locator('[data-record-page="made"] audio').waitFor();
+  const card = page.locator('[data-home-tool-list]'), voices = async () => { await page.locator('[data-home-tool-menu]').click(); await card.locator('[data-tool-kind="voices"]').click(); };
+  await voices();
+  assert.deepEqual((await card.locator('[data-pick-tool]').evaluateAll((all) => all.map((one) => one.dataset.pickTool))).slice(0, 2), ['record', 'clone']);
+  assert.equal(await page.locator('[data-tools-add]').count(), 0);
+  /* cloning is the page of the window */
+  await card.locator('[data-pick-tool="clone"]').click();
+  await panel.locator('[data-clone-voice-page]').waitFor();
   await alone(page);
-  await panel.locator('[data-record-give]').click();
-  await panel.waitFor({ state: 'detached' });
+  assert.equal(await card.count(), 0, 'the card is put away');
+  await panel.locator('[data-tools-back]').click();
+  await panel.locator('[data-tools-body] [data-clone]').waitFor();
+  await panel.locator('[data-tools-close]').click();
+  /* a recording is made where one writes, and goes into it */
+  await voices();
+  await card.locator('[data-pick-tool="record"]').click();
+  await page.getByRole('button', { name: 'Stop recording' }).waitFor();
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
   await page.waitForFunction(() => /\.(?:wav|weba|m4a|ogg)/.test(document.querySelector('[data-chat-home-composer]').innerHTML));
   assert.deepEqual(errors, []);
 });

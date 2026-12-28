@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { shareKinds, addComment, countedBody, put, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, setSave, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { shareKinds, addComment, countedBody, put, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -196,15 +196,14 @@ test('likes, saves and comments: counts for anyone, the rest with the person\'s 
   const comment = { id: '0b3f4c3e-2a4b-4c55-9a0e-0123456789ab', body: 'Lovely.', createdAt: '2026-11-23T12:00:00.000Z', editedAt: null, removed: false, author: { name: 'mika', displayName: 'Mika', avatar: null } };
   const cloud = service({
     'GET /v1/community/social': { items: { [id]: { likes: 2, comments: 1 } } },
-    'GET /v1/community/social/mine': { liked: [id], saved: [id] },
+    'GET /v1/community/social/mine': { liked: [id] },
     [`PUT /v1/community/likes?id=${encodeURIComponent(id)}`]: { liked: true, likes: 3 },
-    [`PUT /v1/community/saves?id=${encodeURIComponent(id)}`]: { saved: true },
     [`GET /v1/community/comments?id=${encodeURIComponent(id)}`]: { comments: [comment], count: 1 },
     'POST /v1/community/comments': { comment },
     [`DELETE /v1/community/comments/${comment.id}`]: { removed: true },
   });
   assert.deepEqual(await socialCounts({ fetch: cloud.get, now: 1e12 }), { [id]: { likes: 2, comments: 1 } });
-  assert.deepEqual(await socialMine({ fetch: cloud.get }), { signedIn: true, liked: [id], saved: [id] });
+  assert.deepEqual(await socialMine({ fetch: cloud.get }), { signedIn: true, liked: [id] });
   assert.deepEqual(await setLike(id, true, { fetch: cloud.get }), { liked: true, likes: 3 });
   assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 1000 }))[id], { likes: 3, comments: 1 }, 'the kept count says what was just said');
   /* the Community told the counts now: put in what is kept, nothing asked; one nought, gone as the service lists them */
@@ -225,7 +224,6 @@ test('likes, saves and comments: counts for anyone, the rest with the person\'s 
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(cloud.calls.length, before + 1);
   assert.deepEqual((await socialCounts({ fetch: cloud.get, now: 1e12 + 3000 + 32_000 }))[id], { likes: 2, comments: 1 }, 'what was read behind, the next time');
-  assert.deepEqual(await setSave(id, true, { fetch: cloud.get }), { saved: true });
   assert.deepEqual(await entryComments(id, { fetch: cloud.get }), { comments: [comment], count: 1 });
   assert.deepEqual(await addComment({ id, body: 'Lovely.', extra: 1 }, { fetch: cloud.get }), { comment });
   assert.deepEqual(cloud.calls.find((c) => c.what === 'POST /v1/community/comments')?.body, { id, body: 'Lovely.' });

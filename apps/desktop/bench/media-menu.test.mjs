@@ -66,18 +66,19 @@ try {
   });
   const menu = page.getByRole('menu').first();
   const prompt = page.locator('[data-prompt-shell]');
-  await prompt.getByText('描述你的影片，/ 选工具，@ 引用', { exact: true }).waitFor();
+  await prompt.getByText('描述你的影片，@ 引用资产，/ 选工具', { exact: true }).waitFor();
   await prompt.getByRole('button', { name: '添加', exact: true }).click();
-  await menu.getByText('添加文件', { exact: true }).waitFor();
+  await menu.getByText('添加文件或图片', { exact: true }).waitFor();
   await menu.getByText('添加文件夹', { exact: true }).waitFor();
-  await menu.getByText('搜索', { exact: true }).waitFor();
-  assert.equal(await menu.getByRole('menuitem').count(), 3);
+  assert.equal(await menu.getByRole('menuitem').count(), 2);
   await menu.screenshot({ path: join(dir, 'chat-references.png'), animations: 'disabled' });
-  await menu.getByText('搜索', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  await prompt.locator('[data-prompt-editor]').click();
+  await page.keyboard.type('@');
   await page.locator('[data-prompt-menu]').waitFor();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Backspace');
-  await page.locator('.openfilm-composer-tool[aria-label="资源库"]').waitFor();
+  await page.locator('.openfilm-composer-tool[aria-label="资产"]').waitFor();
   const blankItems = ['ctxmenu-new-folder', 'ctxmenu-import-copy', 'ctxmenu-import-link'];
   const expectBlank = async (target, options = {}) => {
     await target.click({ button: 'right', ...options });
@@ -90,13 +91,14 @@ try {
   };
   const empty = page.getByText('还没有媒体', { exact: true });
   await page.evaluate(() => {
-    window.openfilmDesktop.setPlacement({ side: 'left', libraryDock: 'left' });
+    window.openfilmDesktop.setPlacement({ side: 'left', libraryDock: 'top' });
     window.openfilmDesktop.setAssetsOpen(true);
   });
   await empty.waitFor();
   const placeholder = empty.locator('..');
   // Both the full-size placeholder and its nested text/icon must behave like blank space.
-  for (const target of [placeholder, empty, placeholder.locator('p'), placeholder.locator('svg').first()]) {
+  const icon = placeholder.locator('svg').first();
+  for (const target of [placeholder, empty, placeholder.locator('p'), ...await icon.isVisible() ? [icon] : []]) {
     await expectBlank(target, target === placeholder ? { position: { x: 10, y: 10 } } : {});
     await closeMenu();
   }
@@ -186,46 +188,58 @@ try {
       }
     }
   }
-  const drawer = page.locator('[data-studio-library]');
-  await drawer.getByRole('button', { name: '文件', exact: true }).click();
-  const navigation = drawer.locator('[data-files-command="navigation"]');
-  await navigation.click();
-  await drawer.locator('[data-new="collection"]').waitFor();
-  for (const spot of ['recent', 'starred', 'projects', 'cat:media']) {
-    assert.equal(await drawer.locator(`[data-library-spot="${spot}"]`).count(), 0, `Files excludes ${spot}`);
+  // The film drawer browses existing assets. Its expand button opens the import controls.
+  const drawer = page.locator('[data-film-library][data-shown]');
+  const files = drawer.locator('[data-film-kind="files"]');
+  assert.equal(await files.innerText(), '文件库');
+  await files.click();
+  await drawer.locator('[data-film-kind="files"][aria-current="page"]').waitFor();
+  assert.equal(await drawer.locator('[data-library-add]').count(), 0);
+  await page.locator('[data-film-whole]').click();
+  const library = page.locator('[data-library-desk][data-library-kind-shown="files"]');
+  await library.locator('[data-library-part="folders"]').waitFor();
+  await library.locator('[data-library-part="boards"]').waitFor();
+  for (const spot of ['recent', 'starred']) await library.locator(`[data-place="${spot}"]`).waitFor();
+  for (const spot of ['projects', 'cat:media']) {
+    assert.equal(await library.locator(`[data-place="${spot}"]`).count(), 0, `Files excludes ${spot}`);
   }
-  await navigation.click();
-  const emptyGrid = drawer.locator('[data-browser-scroll]:has(> [data-library-empty])');
+  const emptyGrid = library.locator('[data-library-hello]');
   await emptyGrid.waitFor();
-  assert.ok(await emptyGrid.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'the short drawer shows all import choices without scrolling');
+  assert.ok(await emptyGrid.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'all import choices fit without scrolling');
   assert.equal(await emptyGrid.locator('[data-import-mode]').count(), 0);
-  await drawer.locator('[data-library-import-settings]').click();
-  const settings = drawer.locator('[data-file-options="settings"]');
-  await settings.locator('[data-import-mode="copy"][aria-checked="true"]').waitFor();
-  assert.equal(await settings.getByRole('menuitemradio').count(), 3);
-  await page.keyboard.press('Escape');
-  await settings.waitFor({ state: 'hidden' });
-  const source = join(dir, 'library-only.txt');
-  writeFileSync(source, 'Library menu fixture');
+  assert.equal(await emptyGrid.getByRole('button').count(), 3);
+  await emptyGrid.locator('[data-library-samples]').waitFor();
+  const source = join(dir, 'library-only.svg');
+  writeFileSync(source, '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"><rect width="32" height="18" fill="#678"/></svg>');
   await app.evaluate((_, path) => { globalThis.mediaMenuPath = path; }, source);
   const [imported] = await Promise.all([
     page.waitForResponse('**/api/saved/files/bring'),
-    drawer.locator('[data-library-empty] [data-import-source="files"]').click(),
+    emptyGrid.locator('[data-first-from="files"]').click(),
   ]);
   assert.ok(imported.ok(), await imported.text());
-  const saved = drawer.locator('[data-media-path$="/library-only.txt"]');
+  assert.equal(imported.request().postDataJSON().mode, 'own');
+  const saved = library.locator('[data-library-body] [data-thing$="/library-only.svg"]');
   await saved.waitFor();
-  assert.equal(imported.request().postDataJSON().mode, 'copy');
-  await drawer.locator('[data-library-import]').click();
-  await drawer.locator('[data-file-options="import"] [data-import-source="folder"]').waitFor();
-  await page.keyboard.press('Escape');
-  await drawer.locator('[data-file-options="import"]').waitFor({ state: 'hidden' });
-  assert.equal(await saved.locator('.file-tile-star').count(), 0);
+  await library.locator('[data-library-add]').first().click();
+  for (const action of ['files', 'folder', 'new', 'board']) await menu.locator(`#ctxmenu-${action}`).waitFor();
+  const linkedFolder = join(dir, 'library-folder');
+  mkdirSync(linkedFolder);
+  writeFileSync(join(linkedFolder, 'child.svg'), readFileSync(source));
+  await app.evaluate((_, path) => { globalThis.mediaMenuPath = path; }, linkedFolder);
+  const [added] = await Promise.all([
+    page.waitForResponse('**/api/saved/files/bring'),
+    menu.locator('#ctxmenu-folder').click(),
+  ]);
+  assert.ok(added.ok(), await added.text());
+  assert.equal(added.request().postDataJSON().mode, 'link');
+  await menu.waitFor({ state: 'hidden' });
   await saved.click({ button: 'right' });
-  await menu.locator('#ctxmenu-rename').waitFor();
-  assert.equal(await menu.locator('#ctxmenu-star, #ctxmenu-asset').count(), 0);
-  await menu.locator('#ctxmenu-film').waitFor();
-  await closeMenu();
+  for (const action of ['name', 'star', 'move', 'put']) await menu.locator(`#ctxmenu-${action}`).waitFor();
+  assert.equal(await menu.locator('#ctxmenu-asset').count(), 0);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Control+BracketLeft');
+  await drawer.waitFor();
   await page.evaluate(() => window.openfilmDesktop.setAssetsOpen(false));
   const local = join(dir, '外拍素材');
   mkdirSync(local);
@@ -239,9 +253,9 @@ try {
   assert.ok(linked.ok(), await linked.text());
   assert.equal(linked.request().postDataJSON().mode, 'link');
   assert.deepEqual((await linked.json()).landed, ['assets/外拍素材']);
-  const folderPill = prompt.locator('[data-pill-kind="file"]');
-  await folderPill.locator('.lucide-folder-open').waitFor();
-  assert.equal(await folderPill.textContent(), '外拍素材');
+  const heldFolder = prompt.locator('[data-held-file="外拍素材"][data-state="ready"]');
+  await heldFolder.locator('.lucide-folder-open').waitFor();
+  assert.equal((await heldFolder.textContent()).trim(), '外拍素材');
   await prompt.locator('[data-composer-add]').click();
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),

@@ -149,8 +149,8 @@ export interface Wiring {
    */
   topBar?: {
     tools: React.ReactNode;
-    menu: React.ReactNode;
-    about: import('@/components/ProjectCard').ProjectAbout;
+    menu?: React.ReactNode;
+    about?: import('@/components/ProjectCard').ProjectAbout;
   };
   /**
    * How the workbench's own blocks are drawn where the panels are docked (lib/workspace-preview BlockSizer): the

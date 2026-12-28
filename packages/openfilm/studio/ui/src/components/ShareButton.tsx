@@ -1,6 +1,6 @@
 /**
  * Sharing anything of the Community, the same everywhere (a post, a film, a plugin or a skill, a profile): a pill with
- * the share mark (ShareIcon) and the word (in a post's row of marks, the mark alone: library/PostActs), opening a menu:
+ * the share mark (ShareIcon) and the word (`bare`, a film's page, and in a post's row of marks, library/PostActs, the mark alone), opening a menu:
  * copy its link, or post it where people are (X, Facebook, Threads, LinkedIn). The link copied is said in a toast of its own.
  */
 import React from 'react';
@@ -51,12 +51,14 @@ export function useShareMenu(url: string, title: string) {
   return { open: Boolean(menu), toggle, held };
 }
 
-export function ShareButton({ url, title, label, size = 'md', className = '', data }: {
+export function ShareButton({ url, title, label, size = 'md', bare = false, className = '', data }: {
   url: string; title: string;
   /** the word on it (Share, unless a place says what is shared: Share profile) */
   label?: string;
   /** 30, 32 or 36 high, beside pills of that height */
   size?: 'sm' | 'md' | 'lg';
+  /** the mark alone, round, its word said by the pointer */
+  bare?: boolean;
   className?: string;
   /** a data attribute's value to find it by (`data-share`) */
   data?: string;
@@ -65,9 +67,9 @@ export function ShareButton({ url, title, label, size = 'md', className = '', da
   const share = useShareMenu(url, title);
   return (
     <>
-      <button type="button" className={`${styles.share} ${className}`} data-size={size} data-share={data ?? ''} aria-haspopup="menu" aria-expanded={share.open}
-        onClick={(e) => share.toggle(e.currentTarget)}>
-        <ShareIcon size={size === 'lg' ? 17 : 16} aria-hidden />{label ?? t('work.share')}
+      <button type="button" className={`${styles.share} ${className}`} data-size={size} data-bare={bare || undefined} data-share={data ?? ''} aria-haspopup="menu" aria-expanded={share.open}
+        {...(bare ? { title: label ?? t('work.share'), 'aria-label': label ?? t('work.share') } : {})} onClick={(e) => share.toggle(e.currentTarget)}>
+        <ShareIcon size={size === 'lg' ? 17 : 16} aria-hidden />{bare ? null : label ?? t('work.share')}
       </button>
       {share.held}
     </>

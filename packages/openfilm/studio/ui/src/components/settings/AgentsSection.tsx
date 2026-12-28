@@ -65,7 +65,7 @@ export function useHostAgents(): HostAgent[] | null {
 
 /** The person's own agents (the app's AGENTS), in the roster's order. */
 const OWN: readonly HostAgentId[] = ['codex', 'claude', 'copilot', 'cursor', 'opencode', 'codebuddy', 'qwen', 'kimi', 'minimax', 'deepseek', 'antigravity',
-  'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes', 'doubao'];
+  'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes', 'doubao', 'zcode'];
 const MORE_ORDER: Partial<Record<HostAgentId, number>> = { antigravity: 0, deepseek: 1 };
 /** whose maker's mark is its company's */
 export function AgentMark({ id, size = 20 }: { id: HostAgentId; size?: number }) {

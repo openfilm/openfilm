@@ -25,7 +25,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { BookmarkPlus, Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Replace, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
 import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
-import { agentWriteStream, ApiError, inApp, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, useLibraryPlaces, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { agentWriteStream, ApiError, inApp, inNameOrder, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, useLibraryPlaces, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import type { NodeRef } from '../lib/node-reference';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
@@ -753,7 +753,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     input.accept = accept;
     input.multiple = multiple;
     input.value = '';
-    input.onchange = () => done([...(input.files ?? [])]);
+    input.onchange = () => done(inNameOrder(input.files ?? []));
     input.oncancel = () => done([]);
     input.click();
   });
@@ -1859,7 +1859,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     if (isComputerFileDrag(event.dataTransfer) && event.dataTransfer.files.length) {
       event.preventDefault();
       event.stopPropagation();
-      uploadFiles([...event.dataTransfer.files], { at });
+      uploadFiles(inNameOrder(event.dataTransfer.files), { at });
     }
   };
 

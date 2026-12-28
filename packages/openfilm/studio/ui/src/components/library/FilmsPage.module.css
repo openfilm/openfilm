@@ -7,6 +7,11 @@
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* its bar: the stores' (library/StoreBar) */
+/* the latest or the most liked, on one line whatever the bar holds */
+.order { display: inline-flex; flex: none; }
+
+/* the second level of what they are sorted by, under the bar */
+.kinds { margin: 4px 0 20px; color: var(--text); }
 
 /* as many across as the first page's film shelves: 1 to 4, then 5 from 1400 and never more, the cards growing past
    it (River 2026-12-06: full screen, too many cards across is too much to take in) */

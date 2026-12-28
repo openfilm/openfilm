@@ -28,11 +28,11 @@
         "es": "Emite en directo con Restream: el agente prepara emisiones a YouTube, Twitch y más de 30 destinos, y saca clips de ellas."
       },
       "details": {
-        "en": "When to use it: you go live on several platforms at once with Restream.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Set up a live stream on YouTube and LinkedIn for Thursday at 7 pm with this title\". The agent asks you before it changes anything in Restream.",
-        "zh-CN": "什么时候用：你用 Restream 同时在几个平台直播。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「周四晚 7 点在 YouTube 和 LinkedIn 开一场直播，用这个标题」。智能体改动 Restream 里的东西前会先问你。",
-        "ja": "使うとき：Restream で複数のプラットフォームに同時配信しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「木曜 19 時に YouTube と LinkedIn でライブ配信を設定して。タイトルはこれで」。Restream の中を変える前には確認されます。",
-        "ko": "언제: Restream으로 여러 플랫폼에 동시에 방송할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"목요일 오후 7시에 YouTube와 LinkedIn 라이브를 이 제목으로 설정해 줘\". Restream의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: emites en directo en varias plataformas a la vez con Restream.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Prepara un directo en YouTube y LinkedIn para el jueves a las 19:00 con este título». El agente te pregunta antes de cambiar algo en Restream."
+        "en": "When to use it: you go live on several platforms at once with Restream.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Set up a live stream on YouTube and LinkedIn for Thursday at 7 pm with this title\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 Restream 同时在几个平台直播。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「周四晚 7 点在 YouTube 和 LinkedIn 开一场直播，用这个标题」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Restream で複数のプラットフォームに同時配信しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「木曜 19 時に YouTube と LinkedIn でライブ配信を設定して。タイトルはこれで」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Restream으로 여러 플랫폼에 동시에 방송할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"목요일 오후 7시에 YouTube와 LinkedIn 라이브를 이 제목으로 설정해 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: emites en directo en varias plataformas a la vez con Restream.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Prepara un directo en YouTube y LinkedIn para el jueves a las 19:00 con este título». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -66,7 +66,7 @@ function paxOf(data) {
 
 /**
  * The files in a tar in memory, each its path and its bytes; its folders and links are passed over.
- * @param {Buffer} tar @returns {Generator<{ path: string, data: Buffer }>}
+ * @param {Buffer} tar @returns {Generator<{ path: string, data: Buffer, executable?: true }>}
  */
 export function* filesIn(tar) {
   /** @type {{ path?: string, size?: number }} */
@@ -87,7 +87,8 @@ export function* filesIn(tar) {
     const before = header.toString('latin1', 257, 263) === 'ustar\0' ? field(345, 155) : '';
     const path = said.path ?? (before ? `${before}/${field(0, 100)}` : field(0, 100));
     said = {};
-    if (type === '0') yield { path, data };
+    // Preserve only executability, needed by packages that bundle a native runtime.
+    if (type === '0') yield { path, data, ...(parseInt(field(100, 8), 8) & 0o100 ? { executable: /** @type {const} */ (true) } : {}) };
   }
 }
 
@@ -143,10 +144,10 @@ async function putIn(dir, its, { fetch: doFetch = fetch, signal, stallMs = STALL
   rmSync(next, gone);
   try {
     mkdirSync(next, { recursive: true });
-    for (const { path, data } of filesIn(gunzipSync(archive, { maxOutputLength: UNPACKED_MAX }))) {
+    for (const { path, data, executable } of filesIn(gunzipSync(archive, { maxOutputLength: UNPACKED_MAX }))) {
       const file = join(next, ...placeOf(path));
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, data);
+      writeFileSync(file, data, { mode: executable ? 0o700 : 0o600 });
     }
     const lacks = Object.keys(saidBy(next).dependencies ?? {});
     if (lacks.length) throw new Error(`it needs other packages (${lacks.slice(0, 3).join(', ')}), which OpenFilm does not fetch`);

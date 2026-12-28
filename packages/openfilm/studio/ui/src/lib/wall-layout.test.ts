@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inBox, rowHeight, shapeOf, wallRows } from './wall-layout.ts';
+import { inBox, nextSize, rowHeight, shapeOf, wallRows } from './wall-layout.ts';
 
 const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
 
@@ -78,4 +78,24 @@ test('a box touches what it goes over, on every line of the wall, and not the ro
   assert.deepEqual(inBox(lines, { left: 190, top: 60, right: 230, bottom: 160 }).map(({ part, at }) => [part, at]), [[0, 0], [0, 1], [0, 3]]);
   assert.deepEqual(inBox(lines, { left: 320, top: 200, right: 700, bottom: 420 }).map(({ part, at }) => [part, at]), [[0, 4]]);
   assert.deepEqual(inBox(lines, { left: -20, top: 100, right: 40, bottom: 900 }).map(({ part, at }) => [part, at]), [[0, 0], [0, 3], [1, 0]]);
+});
+
+test('a press for larger or smaller goes on until the pictures stand another way, and ends at the end', () => {
+  const of = { min: 0.6, max: 2 };
+  const shapes = [16 / 9, 4 / 3, 1, 3 / 2, 16 / 9, 2 / 3];
+  const looks = (size: number) => wallRows(shapes, 1160, rowHeight(1160, size)).map((row) => `${row.from}:${Math.round(row.height)}`).join();
+  for (const by of [0.2, -0.2]) {
+    let size = by > 0 ? of.min : of.max;
+    const end = by > 0 ? of.max : of.min;
+    for (let i = 0; size !== end; i += 1) {
+      assert.ok(i < 8);
+      const next = nextSize(size, by, of, looks);
+      assert.ok(next === end || looks(next) !== looks(size), `${size} → ${next}`);
+      assert.ok(Math.abs(next - size) >= 0.2 - 1e-9 || next === end);
+      size = next;
+    }
+    assert.equal(nextSize(end, by, of, looks), end);
+  }
+  assert.equal(nextSize(1, 0.2, of, String), 1.2);
+  assert.equal(nextSize(1, 0.2, of, () => 'the same'), 2);
 });

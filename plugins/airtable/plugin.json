@@ -28,11 +28,11 @@
         "es": "Calendarios de contenido y seguimientos en Airtable: el agente lee tus registros y los actualiza al hacer los vídeos."
       },
       "details": {
-        "en": "When to use it: your content calendar, shot list or asset tracker is an Airtable base.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make this week's videos from the \"Content calendar\" base in Airtable\". The agent asks you before it changes anything in Airtable.",
-        "zh-CN": "什么时候用：内容日历、分镜表或素材进度表是一个 Airtable 表格。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Airtable「内容日历」表里本周的选题做视频」。智能体改动 Airtable 里的东西前会先问你。",
-        "ja": "使うとき：コンテンツカレンダーやカット表、素材の進行表が Airtable のベースにあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Airtable の「コンテンツカレンダー」から今週の映像を作って」。Airtable の中を変える前には確認されます。",
-        "ko": "언제: 콘텐츠 캘린더, 샷 리스트, 소재 진행표가 Airtable 베이스에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Airtable 「콘텐츠 캘린더」의 이번 주 영상을 만들어 줘\". Airtable의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu calendario de contenido, lista de planos o seguimiento de material es una base de Airtable.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz los vídeos de esta semana de la base «Calendario de contenido» de Airtable». El agente te pregunta antes de cambiar algo en Airtable."
+        "en": "When to use it: your content calendar, shot list or asset tracker is an Airtable base.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make this week's videos from the \"Content calendar\" base in Airtable\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：内容日历、分镜表或素材进度表是一个 Airtable 表格。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Airtable「内容日历」表里本周的选题做视频」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：コンテンツカレンダーやカット表、素材の進行表が Airtable のベースにあるとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Airtable の「コンテンツカレンダー」から今週の映像を作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 콘텐츠 캘린더, 샷 리스트, 소재 진행표가 Airtable 베이스에 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Airtable 「콘텐츠 캘린더」의 이번 주 영상을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu calendario de contenido, lista de planos o seguimiento de material es una base de Airtable.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz los vídeos de esta semana de la base «Calendario de contenido» de Airtable». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

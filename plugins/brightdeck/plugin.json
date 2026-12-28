@@ -28,17 +28,17 @@
         "es": "Haz presentaciones con Brightdeck: el agente planifica contigo, crea las diapositivas y exporta a PowerPoint o PDF."
       },
       "details": {
-        "en": "When to use it: you need a PowerPoint deck that your team can keep editing.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a ten-slide report on this quarter's video numbers\". The agent asks you before it changes anything in Brightdeck.",
-        "zh-CN": "什么时候用：你要一份团队能接着改的 PowerPoint。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这季度的视频数据做成十页左右的汇报」。智能体改动 Brightdeck 里的东西前会先问你。",
-        "ja": "使うとき：チームで編集を続けられる PowerPoint 資料が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今四半期の動画の数字を 10 枚くらいの報告資料にして」。Brightdeck の中を変える前には確認されます。",
-        "ko": "언제: 팀이 계속 고칠 수 있는 PowerPoint 자료가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 분기 영상 수치를 10장 정도의 보고 자료로 만들어 줘\". Brightdeck의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: necesitas un PowerPoint que tu equipo pueda seguir editando.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un informe de diez diapositivas con las cifras de vídeo de este trimestre». El agente te pregunta antes de cambiar algo en Brightdeck."
+        "en": "When to use it: you need a PowerPoint deck that your team can keep editing.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a ten-slide report on this quarter's video numbers\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你要一份团队能接着改的 PowerPoint。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这季度的视频数据做成十页左右的汇报」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：チームで編集を続けられる PowerPoint 資料が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今四半期の動画の数字を 10 枚くらいの報告資料にして」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 팀이 계속 고칠 수 있는 PowerPoint 자료가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 분기 영상 수치를 10장 정도의 보고 자료로 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: necesitas un PowerPoint que tu equipo pueda seguir editando.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un informe de diez diapositivas con las cifras de vídeo de este trimestre». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [
           {
             "say": "把这季度的视频数据做成十页左右的汇报",
-            "does": "先给你看大纲，你点头后做出幻灯片。"
+            "does": "拟好报告大纲，再制作幻灯片。"
           },
           {
             "say": "导出成 PowerPoint",
@@ -48,7 +48,7 @@
         "en": [
           {
             "say": "Make a ten-slide report on this quarter's video numbers",
-            "does": "Shows you a plan first, then builds the slides once you agree."
+            "does": "Outlines the report and builds the slides."
           },
           {
             "say": "Export it to PowerPoint",
@@ -58,7 +58,7 @@
         "ja": [
           {
             "say": "今四半期の動画の数字を 10 枚くらいの報告資料にして",
-            "does": "まず構成を見せ、了承を得てからスライドを作ります。"
+            "does": "レポートの構成を決めてスライドを作ります。"
           },
           {
             "say": "PowerPoint で書き出して",
@@ -68,7 +68,7 @@
         "ko": [
           {
             "say": "이번 분기 영상 수치를 10장 정도의 보고 자료로 만들어 줘",
-            "does": "먼저 구성을 보여 주고, 동의하면 슬라이드를 만듭니다."
+            "does": "보고서 개요를 정리하고 슬라이드를 만듭니다."
           },
           {
             "say": "PowerPoint로 내보내 줘",
@@ -78,7 +78,7 @@
         "es": [
           {
             "say": "Haz un informe de diez diapositivas con las cifras de vídeo de este trimestre",
-            "does": "Primero te muestra un plan y crea las diapositivas cuando lo apruebas."
+            "does": "Prepara el esquema del informe y crea las diapositivas."
           },
           {
             "say": "Expórtalo a PowerPoint",
@@ -92,7 +92,7 @@
             {
               "icon": "list",
               "title": "先定大纲",
-              "text": "你点头再做。"
+              "text": "按大纲制作幻灯片。"
             },
             {
               "icon": "layers",
@@ -114,7 +114,7 @@
             {
               "icon": "list",
               "title": "Plan first",
-              "text": "Built once you agree."
+              "text": "Build slides from an outline."
             },
             {
               "icon": "layers",
@@ -136,7 +136,7 @@
             {
               "icon": "list",
               "title": "まず構成",
-              "text": "了承してから作成。"
+              "text": "構成に沿ってスライドを作成。"
             },
             {
               "icon": "layers",
@@ -158,7 +158,7 @@
             {
               "icon": "list",
               "title": "구성 먼저",
-              "text": "동의 후 제작."
+              "text": "개요에 따라 슬라이드를 만듭니다."
             },
             {
               "icon": "layers",
@@ -180,7 +180,7 @@
             {
               "icon": "list",
               "title": "Primero el plan",
-              "text": "Se crea cuando aceptas."
+              "text": "Crea diapositivas a partir de un esquema."
             },
             {
               "icon": "layers",

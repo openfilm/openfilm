@@ -191,5 +191,12 @@
   "source": {
     "cannotPreview": "Este archivo no se puede previsualizar aquí.",
     "transcriptEmpty": "No tiene líneas."
+  },
+  "timelines": {
+    "defaultName": "Línea de tiempo {n}",
+    "tabs": "Líneas de tiempo",
+    "all": "Todas las líneas de tiempo",
+    "madeNew": "Esta es la nueva «{name}». «{from}» no ha cambiado",
+    "back": "Volver a «{from}»"
   }
 }

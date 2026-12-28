@@ -36,14 +36,7 @@
   "speedNormal": "正常",
   "nothing": "片子做好了会在这里播放",
   "making": "正在做，好了会自动在这里播放",
-  "exportVideo": "导出视频",
-  "exporting": "正在导出 {n}%",
-  "exportStart": "正在准备导出…",
-  "exportWaiting": "排队导出中…",
-  "exportCancel": "取消导出",
-  "exported": "已导出：{name}",
-  "exportFailed": "没能导出。可以在对话里说一声，让它看看哪里出了问题。",
-  "exportFull": "电脑空间不够了，腾出一些再导出。",
+  "export": "导出",
   "changedMeanwhile": "这部分片子刚被改过，这次没放进去。现在看到的就是最新的，请再试一次。",
   "notReadKept": "片子正在改，画面先停在改之前的样子",
   "footageMaking": "正在把这段素材转成能播放的… {n}%",
@@ -57,5 +50,7 @@
   "wheel": "滚轮",
   "hintBar": "拖两端放大，拖中间左右移动",
   "position": "位置",
-  "backToFilm": "回到影片"
+  "backToFilm": "回到影片",
+  "timelineWriting": "AI 正在改",
+  "timelineChanged": "AI 改过，还没看"
 }

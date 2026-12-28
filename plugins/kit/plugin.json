@@ -28,11 +28,11 @@
         "es": "Boletines con Kit: el agente escribe el correo de tu nuevo vídeo, lo programa y lee cómo van tus correos."
       },
       "details": {
-        "en": "When to use it: you send a newsletter with Kit (formerly ConvertKit).\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write an email announcing this video and schedule it for Sunday\". The agent asks you before it changes anything in Kit.",
-        "zh-CN": "什么时候用：你用 Kit（原 ConvertKit）发邮件通讯。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「写一封邮件介绍这条新视频，排到周日发」。智能体改动 Kit 里的东西前会先问你。",
-        "ja": "使うとき：Kit（旧 ConvertKit）でニュースレターを送っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を知らせるメールを書いて、日曜に予約して」。Kit の中を変える前には確認されます。",
-        "ko": "언제: Kit(옛 ConvertKit)으로 뉴스레터를 보낼 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 알리는 메일을 써서 일요일로 예약해 줘\". Kit의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: envías un boletín con Kit (antes ConvertKit).\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un correo anunciando este vídeo y prográmalo para el domingo». El agente te pregunta antes de cambiar algo en Kit."
+        "en": "When to use it: you send a newsletter with Kit (formerly ConvertKit).\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write an email announcing this video and schedule it for Sunday\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 Kit（原 ConvertKit）发邮件通讯。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「写一封邮件介绍这条新视频，排到周日发」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Kit（旧 ConvertKit）でニュースレターを送っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を知らせるメールを書いて、日曜に予約して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Kit(옛 ConvertKit)으로 뉴스레터를 보낼 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 알리는 메일을 써서 일요일로 예약해 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: envías un boletín con Kit (antes ConvertKit).\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un correo anunciando este vídeo y prográmalo para el domingo». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

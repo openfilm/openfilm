@@ -2,12 +2,12 @@
  * Publishing a film (Publish ▾ Film, after its project is picked): a page in two columns, as video sites lay out their
  * upload's details (River, 2026-12-06, picking design A of two: "用A"). At the left, what is written of it, in cards:
  *   - its details: its title and its 简介 (each with how much is written; the 简介 no longer than a card holds, the
- *     rest said in the 说明), as a video site's title and description;
+ *     rest said in the 说明), as a video site's title and description, its tags written in it (lib/film-tags);
  *   - its cover: the project's, which its card shows, or a frame of the film or a picture put in its place
  *     (library/FilmCoverPicker);
  *   - More, folded until opened, holding all that need not be filled (River, 2026-12-06: to make publishing simpler,
  *     what is optional goes in More, folded at first): first its description (its README.md: library/FilmReadmeEditor; first in More),
- *     its chapters (library/FilmChapters, set with or without its render), the article it goes with, its tags, its
+ *     its chapters (library/FilmChapters, set with or without its render), the article it goes with, its
  *     collection, its languages (its kind is the reviewers' to give, so River dropped the field), what goes
  *     with it for those who remix it, with its licence (opened by itself when that is more than may go), and,
  *     published again, what changed.
@@ -18,7 +18,7 @@
  * in the background. Preview shows its page as it will
  * read; published, the page is its own page, under review.
  *
- * The draft (its words, tags, languages, chapters, the collection it goes in) is kept on this computer, by project,
+ * The draft (its words, languages, chapters, the collection it goes in) is kept on this computer, by project,
  * until it is published, once the person has written in it.
  *
  * A film shared before is edited here too (作品管理's 编辑, FilmEditPage), with no project to begin with: what is written
@@ -33,7 +33,7 @@
  * changed and reviewed again (River, 2026-12-10: "a film has no versions").
  */
 import * as React from 'react';
-import { BookOpen, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Eye, FolderOpen, Loader2, Maximize2, PenLine, Undo2, X } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Eye, FolderOpen, Loader2, Maximize2, PenLine, Undo2 } from 'lucide-react';
 import { api, projectEvents } from '@/api';
 import { openActivity, useActivities } from '@/lib/activities';
 import { onProjectCoverChange } from '@/lib/projects-page';
@@ -48,6 +48,10 @@ import { usePlugins } from '@/lib/plugins';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { makerName } from '@/lib/library';
 import { sizeOf, useFilms, type FilmChapter, type FilmExample } from '@/lib/film-pages';
+import { elsewhereShown } from '@/lib/film-elsewhere';
+import { tagParts, tagsIn, withoutTags, withTags } from '@/lib/film-tags';
+import { workUrl } from '@/lib/work-links';
+import { exampleEntry } from '@/lib/community-social';
 import { WORDS_LANGUAGES, filmWordsLanguage } from '@/lib/film-language';
 import { librariesSaid } from '@/lib/web-libraries';
 import { useMyWorks } from './MyWorks';
@@ -62,6 +66,7 @@ import { FilmSourceRepair } from './FilmSourceRepair';
 import { FilmReview } from './FilmReview';
 import { FilmCoverPicker, useFilmCover, type CoverFrames } from './FilmCoverPicker';
 import { FilmModelField } from './FilmModelField';
+import { FilmElsewhereField } from './FilmElsewhereField';
 import { ChaptersDialog, ChaptersLine } from './FilmChapters';
 import { ArticleLink, ReadmeText, ReadmeWindow, useFilmReadme } from './FilmReadmeEditor';
 import { MenuSelect } from '../MenuSelect';
@@ -73,7 +78,11 @@ import styles from './FilmPublishPage.module.css';
 /** A film being published, as this computer keeps it until it is. */
 interface FilmDraft {
   videoOnly?: boolean;
-  title: string; about: string; tags: string;
+  title: string;
+  /** its description, its tags written in it (lib/film-tags) */
+  about: string;
+  /** a draft kept before 2026-12-27, whose tags were a field of their own, with none in it: its film's still to be put in its description */
+  tags?: string;
   /** the language its words are in; what is spoken in it: `same` (that language), `none`, or another */
   words: string; spoken: string;
   /** its chapters as the person left them; null: as its timeline gives them */
@@ -83,6 +92,8 @@ interface FilmDraft {
   chosen: Record<string, boolean>;
   /** the models it was made with, as chosen or written (lib/film-models) */
   models: string[];
+  /** where else it can be watched: its address on each platform it was posted on (lib/film-elsewhere) */
+  elsewhere: string[];
   /** its kind, as a reviewer gave it when it was listed: kept as it is edited */
   category?: string;
   /** a film edited: a picture put in place of its poster (a JPEG, base64), the project's cover left as it is */
@@ -93,18 +104,22 @@ interface FilmDraft {
    *  `new:<title>` a new one; none: none. Kept with the rest, so a draft opened again has it (#712) */
   collection?: string;
 }
-const BLANK: FilmDraft = { title: '', about: '', tags: '', words: '', spoken: 'same', chapters: null, notes: '', chosen: {}, models: [] };
+const BLANK: FilmDraft = { title: '', about: '', words: '', spoken: 'same', chapters: null, notes: '', chosen: {}, models: [], elsewhere: [] };
 /* kept by project for a film published, by the film for one edited (`@<owner>/<name>`: a project's id never begins with @) */
 const draftAt = (key: string) => `openfilm.film-draft:${key}`;
 const editKey = (owner: string, name: string) => `@${owner}/${name}`;
-function readDraft(key: string): Partial<FilmDraft> | null {
-  try { const raw = JSON.parse(localStorage.getItem(draftAt(key)) ?? 'null') as unknown; return raw && typeof raw === 'object' ? raw as Partial<FilmDraft> : null; } catch { return null; }
-}
+/** What was kept with its tags in a field of their own, as until 2026-12-27: those in its description. */
+const joined = (kept: Partial<FilmDraft>): Partial<FilmDraft> => (kept.tags?.trim()
+  ? { ...kept, about: withTags(kept.about ?? '', kept.tags.split(/[,，、#\s]+/).filter(Boolean)), tags: undefined } : kept);
+const readKept = (key: string): Partial<FilmDraft> | null => {
+  try { const raw = JSON.parse(localStorage.getItem(key) ?? 'null') as unknown; return raw && typeof raw === 'object' ? joined(raw as Partial<FilmDraft>) : null; } catch { return null; }
+};
+const readDraft = (key: string) => readKept(draftAt(key));
 function keepDraft(key: string, draft: FilmDraft) { try { localStorage.setItem(draftAt(key), JSON.stringify(draft)); } catch { /* storage full or off: not kept */ } }
 function clearDraft(key: string) { try { localStorage.removeItem(draftAt(key)); } catch { /* off */ } }
 
-/** With the tag of the activity it is published for, first of its tags. */
-const taggedFor = (draft: FilmDraft, entry: string | null): FilmDraft => (!entry || draft.tags.split(/[,，、#\s]+/).includes(entry) ? draft : { ...draft, tags: `${entry} ${draft.tags}`.trim() });
+/** With the tag of the activity it is published for in its description, where its author sees it. */
+const taggedFor = (draft: FilmDraft, entry: string | null): FilmDraft => (entry ? { ...draft, about: withTags(draft.about, [entry]) } : draft);
 
 /** How wide the project's cover is drawn to be seen large (FilmCoverPicker): as a film 1920 wide is drawn at that
  * width, its own size (the card's is drawn as at 480). */
@@ -134,16 +149,14 @@ async function posterOf(file: Blob): Promise<string> {
 /* what went out last of a film, by the film: its next edit starts from it while the Community does not list that yet
    (its first version, or a change, in review or sent back) */
 const sentAt = (owner: string, name: string) => `openfilm.film-sent:${owner}/${name}`;
-function readSent(owner: string, name: string): Partial<FilmDraft> | null {
-  try { const raw = JSON.parse(localStorage.getItem(sentAt(owner, name)) ?? 'null') as unknown; return raw && typeof raw === 'object' ? raw as Partial<FilmDraft> : null; } catch { return null; }
-}
+const readSent = (owner: string, name: string) => readKept(sentAt(owner, name));
 function keepSent(owner: string, name: string, draft: FilmDraft) { try { localStorage.setItem(sentAt(owner, name), JSON.stringify({ ...draft, notes: '', poster: undefined, project: undefined, collection: undefined })); } catch { /* not kept */ } }
 /** A film's words as the Community lists it, as a draft: its chapters only when they are not its timeline's as it is now. */
 function listedDraft(f: FilmExample, timeline: readonly FilmChapter[]): Partial<FilmDraft> {
   const words = f.language ?? '';
   const chapters = f.segments ?? [];
   return {
-    title: f.title.slice(0, 80), about: f.description ?? '', tags: (f.tags ?? []).join(' '), models: f.models ?? [], words,
+    title: f.title.slice(0, 80), about: withTags(f.description ?? '', f.tags ?? []), models: f.models ?? [], elsewhere: f.elsewhere ?? [], words,
     spoken: !f.spoken || f.spoken === words ? 'same' : f.spoken,
     chapters: chapters.length && JSON.stringify(chapters) !== JSON.stringify(timeline) ? chapters : null,
     ...(f.category ? { category: f.category } : {}),
@@ -151,26 +164,38 @@ function listedDraft(f: FilmExample, timeline: readonly FilmChapter[]): Partial<
 }
 /**
  * A draft with what it leaves blank taken from the film as it went out: what was written in it stays, and a draft kept
- * with nothing written (as one opened before, saved as it opened, was) starts from the film again, not empty.
+ * with nothing written (as one opened before, saved as it opened, was) starts from the film again, not empty. A
+ * description of tags alone (an activity's) is one with nothing written: the film's, those tags in it.
  */
 function blanksFilled(draft: FilmDraft, from: Partial<FilmDraft>): FilmDraft {
   const blank = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
   const next = { ...draft } as Record<string, unknown>;
-  for (const [k, v] of Object.entries(from)) if (k !== 'notes' && k !== 'poster' && k !== 'project' && blank(next[k]) && !blank(v)) next[k] = v;
-  return next as unknown as FilmDraft;
+  for (const [k, v] of Object.entries(from)) if (k !== 'notes' && k !== 'poster' && k !== 'project' && k !== 'about' && blank(next[k]) && !blank(v)) next[k] = v;
+  if (from.about && !withoutTags(draft.about)) next.about = withTags(from.about, tagsIn(draft.about));
+  else if (from.about && draft.tags === '') next.about = withTags(draft.about, tagsIn(from.about));
+  return { ...(next as unknown as FilmDraft), tags: undefined };
 }
 
 /**
  * Autosizing words, as the article page's head: a title or a line. With no `max` it takes all that is written or pasted,
  * so that nothing is cut without the person seeing it. With `lines`, Return starts a new line and a pasted text keeps
- * its lines (the film's 简介, as a video's description takes them); without, it is one line.
+ * its lines (the film's 简介, as a video's description takes them), and each tag in it is in the accent's colour as it is
+ * written: the words are drawn behind the field, whose own are clear. Without, it is one line.
  */
 function Words({ value, onChange, placeholder, className, max, lines }: { value: string; onChange: (v: string) => void; placeholder: string; className: string; max?: number; lines?: boolean }) {
   const ref = React.useRef<HTMLTextAreaElement>(null);
   React.useLayoutEffect(() => { const el = ref.current; if (el) { el.style.height = '0px'; el.style.height = `${el.scrollHeight}px`; } }, [value]);
-  return (
+  const field = (
     <textarea ref={ref} rows={1} className={className} value={value} placeholder={placeholder} maxLength={max} spellCheck
       onChange={(e) => onChange(lines ? e.target.value : e.target.value.replace(/\n/g, ' '))} onKeyDown={(e) => { if (e.key === 'Enter' && !lines) e.preventDefault(); }} />
+  );
+  return !lines ? field : (
+    <span className={styles.tagged}>
+      <span className={`${className} ${styles.drawn}`} aria-hidden data-film-about-drawn="">
+        {tagParts(value).map((part, i) => (part.tag ? <b key={i} data-film-about-tag={part.tag}>{part.text}</b> : part.text))}{'\u200b'}
+      </span>
+      {field}
+    </span>
   );
 }
 
@@ -184,47 +209,6 @@ const aboutAsSent = (text: string) => text.replace(/\r\n?/g, '\n').split('\n').m
 
 /** A project's file by its path, as Studio serves its pictures (`what: poster`) and frames. */
 const projectMedia = (projectId: string, path: string, more = '') => `/api/projects/${encodeURIComponent(projectId)}/media?path=${encodeURIComponent(path)}${more}`;
-
-/** The most tags a film has, and the most one runs to. */
-const TAGS_MOST = 8;
-/**
- * Its tags, each a word as a hashtag is (a space, a comma or Enter ends one), each taken out by its ×, the last by
- * Backspace; nothing is split while an input method is still composing.
- */
-function TagField({ tags, onChange, placeholder, hint }: { tags: string[]; onChange: (tags: string[]) => void; placeholder: string; hint: string }) {
-  const t = useT();
-  const [text, setText] = React.useState('');
-  const composing = React.useRef(false);
-  const input = React.useRef<HTMLInputElement>(null);
-  const add = (raw: string) => {
-    const more = raw.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean);
-    setText('');
-    if (!more.length) return;
-    const next = [...tags];
-    for (const m of more) if (next.length < TAGS_MOST && !next.some((x) => x.toLowerCase() === m.toLowerCase())) next.push(m.slice(0, 30));
-    onChange(next);
-  };
-  const typed = (value: string) => { if (!composing.current && /[,，、\s]/.test(value)) add(value); else setText(value); };
-  return (
-    <div className={styles.tags} onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); input.current?.focus(); } }} data-film-tags="">
-      {tags.map((tag) => (
-        <span key={tag} className={styles.tag}>{tag}
-          <button type="button" onClick={() => onChange(tags.filter((x) => x !== tag))} aria-label={t('filmPublish.tagRemove').replace('{tag}', tag)}><X size={12} aria-hidden /></button>
-        </span>
-      ))}
-      {tags.length < TAGS_MOST ? (
-        <input ref={input} value={text} placeholder={tags.length ? hint : placeholder} aria-label={t('articleEditor.tags')}
-          onChange={(e) => typed(e.target.value)}
-          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => { composing.current = false; typed(e.currentTarget.value); }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(text); }
-            else if (e.key === 'Backspace' && !text && tags.length) onChange(tags.slice(0, -1));
-          }}
-          onBlur={() => { if (text.trim()) add(text); }} />
-      ) : null}
-    </div>
-  );
-}
 
 export function FilmPublishPage({ projectId, editing = null, suggested = null, entry = null, onPick, onProject }: {
   /** the project it is made from; null: a film edited whose video stays as the Community plays it */
@@ -332,7 +316,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
     const sent = readSent(of.owner, of.name);
     const pending = Boolean(work && (['reviewing', 'changes', 'uploading', 'interrupted'].includes(work.state) || work.pending === 'reviewing' || work.pending === 'changes' || work.pending === 'interrupted'));
     const from = (pending && sent) || (listing ? listedDraft(listing, film?.chapters ?? (projectId ? [] : listing.segments ?? [])) : null) || sent;
-    if (from) setD((now) => taggedFor(blanksFilled(entry ? { ...now, tags: start?.tags ?? '' } : now, from), entry));
+    if (from) setD((now) => taggedFor(blanksFilled(now, from), entry));
     setSeeded(true);
   }, [seeded, film, filmError, ofKey, films, mine.read, work, you.who]); // eslint-disable-line react-hooks/exhaustive-deps
   /* a film of its own: titled as its project until the person writes one */
@@ -374,8 +358,14 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
   const [readme, setReadme] = React.useState('');
   /* its description as it is sent: its lines as written, tidied (aboutAsSent) */
   const about = aboutAsSent(d.about);
+  /* what is said in it, its tags at its ends aside: the Community takes no film described by tags alone */
+  const written = withoutTags(about).length;
   /* the models it was made with, as a draft kept before there were any may lack them */
   const models = Array.isArray(d.models) ? d.models : [];
+  /* its addresses elsewhere, those that are a film's on a platform known here; and its own here, once it is listed */
+  const elsewhere = React.useMemo(() => elsewhereShown(d.elsewhere).map((one) => one.href), [d.elsewhere]);
+  const listedHere = of ? films?.find((f) => f.id === `${of.owner}.${of.name}`) : undefined;
+  const ownLink = of && listedHere ? workUrl(exampleEntry({ id: listedHere.id, owner: of.owner, shared: true })) : null;
   const readmeId = React.useId();
   const player = React.useRef<FilmPlayerHandle>(null);
 
@@ -482,7 +472,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
   /* its chapters: as the person left them, else as its timeline gives them (its video kept, as the Community has them) */
   const timeline = playbackOnly ? [] : film?.chapters ?? (keeps ? listing?.segments ?? [] : []);
   const chapters = d.chapters ?? timeline;
-  const tags = d.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
+  const tags = tagsIn(about);
   const spoken = d.spoken === 'same' ? words : d.spoken;
 
   /* the parts chosen, and how much goes besides its render (which has a gigabyte of its own, and one larger is sent made
@@ -537,8 +527,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
     ...(inReview ? [{ id: 'review', state: 'problem' as const, text: t('filmPublish.inReview'), go: () => form.current?.querySelector('[data-film-in-review]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }] : []),
     d.title.trim() ? { id: 'title', state: 'ok', text: t('filmPublish.checkTitleOk') } : { id: 'title', state: 'todo', text: t('filmPublish.checkTitleNeed'), go: goTo('title') },
     about.length > ABOUT_MAX ? { id: 'about', state: 'problem', text: t('filmPublish.checkAboutOver').replace('{n}', String(about.length - ABOUT_MAX)), go: goTo('about') }
-      : about.length >= 10 ? { id: 'about', state: 'ok', text: t('filmPublish.checkAboutOk') }
-        : { id: 'about', state: 'todo', text: about.length ? t('filmPublish.checkAboutShort').replace('{n}', String(10 - about.length)) : t('filmPublish.checkAboutNeed'), go: goTo('about') },
+      : written >= 10 ? { id: 'about', state: 'ok', text: t('filmPublish.checkAboutOk') }
+        : { id: 'about', state: 'todo', text: written ? t('filmPublish.checkAboutShort').replace('{n}', String(10 - written)) : t('filmPublish.checkAboutNeed'), go: goTo('about') },
     /* a film edited with no project: its video as the Community plays it, or (not listed) a project to send it from */
     editing && !projectId ? (listing === undefined ? { id: 'film', state: 'wait', text: t('filmPublish.checkFilmReading') }
       : listing ? { id: 'film', state: 'ok', text: t('filmPublish.checkFilmListed') }
@@ -581,7 +571,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
     const written = {
       language: words, agreed: true as const, name, title: d.title.trim(), about, ...(d.category ? { category: d.category } : {}),
       ...(d.notes.trim() && of ? { notes: d.notes.trim() } : {}), chapters, ...(tags.length ? { tags } : {}), spoken,
-      ...(models.length ? { models } : {}),
+      /* its addresses elsewhere, said to be none too of a film listed before: not said, they stay as they were */
+      ...(models.length ? { models } : {}), ...(of || elsewhere.length ? { elsewhere } : {}),
       /* a film edited: a picture put in place of its poster */
       ...(editing && d.poster ? { poster: d.poster } : {}),
     };
@@ -602,9 +593,9 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
     id: `${me ?? 'you'}.${name}`, title: d.title.trim() || t('publish.untitled'), description: about, poster, video: keeps ? listing?.video ?? null : renderUrl, duration,
     ...(keeps && listing?.playback ? { playback: listing.playback } : {}),
     url: '', category: null, segments: chapters, owner: me ?? undefined, shared: true, tags, language: words, spoken,
-    ...(models.length ? { models } : {}),
+    ...(models.length ? { models } : {}), ...(elsewhere.length ? { elsewhere } : {}),
     ...(videoOnly ? { videoOnly: true as const } : { contents: keeps && listing?.contents ? listing.contents : { parts, files: chosenTotal.files, bytes: chosenTotal.bytes } }),
-  }), [me, name, d.title, about, poster, renderUrl, duration, chapters, tags, words, spoken, models, parts, chosenTotal.files, chosenTotal.bytes, t, keeps, listing, videoOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [me, name, d.title, about, poster, renderUrl, duration, chapters, tags, words, spoken, models, elsewhere, parts, chosenTotal.files, chosenTotal.bytes, t, keeps, listing, videoOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   /* its 说明 as it will read: the project's README.md; its video kept, the Community's (undefined: read there) */
   const shownReadme = React.useMemo(() => (!projectId ? undefined : readme.trim() ? { body: readme, picture: (path: string) => (/^[a-z][\w+.-]*:/i.test(path) ? null : projectMedia(projectId, path.replace(/^\.\//, ''), '&what=poster')) } : null), [readme, projectId]);
   /* the 说明 read or saved: the film is checked again once README.md comes or goes, as it goes with the film (an empty
@@ -719,7 +710,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
             <label className={styles.field} data-over={tooLong || undefined} data-film-field="about">
               <span className={styles.label}>{t('filmPublish.aboutLabel')}<em>{t('filmPublish.required')}</em></span>
               <Words className={styles.aboutInput} value={d.about} onChange={(next) => edit({ about: next })} placeholder={t('filmPublish.aboutPlaceholder')} max={tooLong ? undefined : ABOUT_MAX} lines />
-              <small className={styles.count} data-short={about.length < 10 || aboutFull || undefined}>{about.length} / {ABOUT_MAX}</small>
+              <small className={styles.count} data-short={written < 10 || aboutFull || undefined}>{about.length} / {ABOUT_MAX}</small>
             </label>
             {/* at the most a card holds: the rest goes in the description (River, 2026-12-06: the summary has a limit; past it, say more goes in the description) */}
             <p className={styles.fieldFoot} data-film-about={tooLong ? 'over' : aboutFull ? 'full' : ''}>
@@ -737,6 +728,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
               <FilmModelField models={models} onChange={(next) => edit({ models: next })} placeholder={t('filmPublish.modelsPlaceholder')} />
             </div>
             <p className={styles.fieldFoot}>{t('filmPublish.modelsHint')}</p>
+            <FilmElsewhereField links={elsewhere} onChange={(next) => edit({ elsewhere: next })} link={ownLink} />
           </section>
 
           {/* its cover: what its card shows */}
@@ -786,10 +778,6 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
                     <ArticleLink readme={readmeFile} />
                   </div>
                 ) : null}
-                <div className={styles.row}>
-                  <span className={styles.rowName}>{t('articleEditor.tags')}<em>{t('filmPublish.tagsHint')}</em></span>
-                  <TagField tags={tags} onChange={(next) => edit({ tags: next.join(' ') })} placeholder={t('articleEditor.tagsPlaceholder')} hint={t('filmPublish.tagsMore')} />
-                </div>
                 {me ? (
                   <div className={styles.row}>
                     <span className={styles.rowName}>{t('collection.addTo')}<em>{t('filmPublish.collectionHint')}</em></span>

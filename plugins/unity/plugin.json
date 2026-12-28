@@ -1,0 +1,94 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "unity",
+  "description": "Build Unity scenes, animate objects and cameras, and render shots for editing in OpenFilm.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/unity",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 194,
+      "icon": "plug",
+      "title": {
+        "en": "Unity",
+        "zh-CN": "Unity",
+        "ja": "Unity",
+        "ko": "Unity",
+        "es": "Unity"
+      },
+      "summary": {
+        "en": "Build Unity scenes, animate objects and cameras, and render shots for editing in OpenFilm.",
+        "zh-CN": "在 Unity 中搭建场景，制作物体和相机动画，渲染后回到 OpenFilm 剪辑。",
+        "ja": "Unity でシーンを作り、物体とカメラを動かして OpenFilm で編集する映像をレンダリングします。",
+        "ko": "Unity에서 씬을 만들고 오브젝트와 카메라에 애니메이션을 적용한 뒤 OpenFilm 편집용 영상을 렌더링합니다.",
+        "es": "Crea escenas y anima objetos y cámaras en Unity. Renderiza los planos para editarlos en OpenFilm."
+      },
+      "details": {
+        "en": "When to use it: Stage a shot, adjust keyframes and camera cuts, or check saved scenes and Timeline clips offline.\nHow: On Windows use an activated Unity Editor. Create a project or work with a trusted copy. Render silent H.264 video in a visible editor session or run a batch job with the project closed.",
+        "zh-CN": "什么时候用：搭建镜头、调整动画关键帧和切镜时间，或离线查看已保存的场景和 Timeline 片段。\n怎么用：在 Windows 上使用已激活的 Unity 编辑器。新建工程或选用可信副本。在可见编辑器窗口中操作，或关闭工程后运行批处理，输出无声 H.264 视频。",
+        "ja": "使うとき：シーンを作成し、キーフレームやカメラの切り替えを調整します。保存済みのシーンや Timeline クリップはオフラインでも確認できます。\n使い方：Windows でライセンス認証済みの Unity エディターを使います。新規プロジェクトか信頼できるコピーを用意します。エディターの画面上で、またはプロジェクトを閉じてバッチ処理で、無音の H.264 動画を書き出します。",
+        "ko": "언제: 장면을 구성하고 키프레임과 카메라 전환 시점을 조정합니다. 저장한 씬과 Timeline 클립은 오프라인에서도 확인할 수 있습니다.\n사용법: Windows에서 라이선스가 활성화된 Unity 에디터를 사용하세요. 새 프로젝트나 신뢰할 수 있는 복사본을 준비하세요. 에디터 창에서 작업하거나 프로젝트를 닫고 일괄 처리하여 무음 H.264 영상을 렌더링합니다.",
+        "es": "Cuándo: Monta un plano, ajusta los fotogramas clave y los cortes de cámara o revisa sin conexión las escenas guardadas y los clips de Timeline.\nCómo: En Windows usa el editor de Unity activado. Crea un proyecto o elige una copia de confianza. Renderiza vídeo H.264 sin audio desde el editor o cierra el proyecto para procesarlo por lotes."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Animate a bouncing gold sphere in Unity. Switch cameras at frame 24 and render a clip for OpenFilm."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "在 Unity 里做一个弹跳的金球，第 24 帧切到近景，渲染后送回 OpenFilm 剪辑。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "Unity で金色の球を弾ませ、フレーム 24 で寄りのカメラに切り替えて OpenFilm 用にレンダリングして。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Unity에서 금빛 공이 튀도록 만들고 24번 프레임에서 근접 카메라로 전환한 뒤 OpenFilm용으로 렌더링해 주세요."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz que una esfera dorada rebote en Unity. Pasa a un primer plano en el fotograma 24 y renderiza el vídeo para OpenFilm."
+          }
+        ]
+      },
+      "about": "Build Unity scenes, animate objects and cameras, and render shots for editing in OpenFilm.",
+      "category": "material",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Unity artists",
+        "zh-CN": "使用 Unity 的创作者",
+        "ja": "Unity を使う制作者",
+        "ko": "Unity 크리에이터",
+        "es": "Creadores que usan Unity"
+      },
+      "on": false,
+      "beta": true,
+      "local": {
+        "app": "Unity",
+        "systems": [
+          "win32"
+        ],
+        "download": "https://unity.com/download",
+        "consent": {
+          "en": "Connecting does not start Unity. It lets agents read local files, create projects, open and close the editor, inspect, edit and save scenes and assets, make backups and render shots without asking again. Opening a project can run its scripts. Use a copy of a trusted project.",
+          "zh-CN": "连接时不会启动 Unity。连接后，智能体可读取本地文件、新建工程、开启或关闭编辑器、检查和编辑场景及资源、保存修改、备份和渲染镜头，无需逐次确认。打开工程可能执行其中的脚本。请使用可信工程的副本。",
+          "ja": "接続時に Unity は起動しません。接続すると、エージェントは毎回の確認なしでローカルファイルの読み取り、プロジェクトの作成、エディターの起動と終了、シーンやアセットの確認、編集、保存、バックアップ、レンダリングができます。プロジェクトを開くとスクリプトが実行される場合があります。信頼できるプロジェクトのコピーを使ってください。",
+          "ko": "연결할 때 Unity가 실행되지는 않습니다. 연결하면 에이전트가 매번 확인을 받지 않고 로컬 파일을 읽고 프로젝트를 만들며 에디터를 열고 닫을 수 있습니다. 씬과 에셋을 검사하고 편집하거나 저장하고 백업과 렌더링을 할 수 있습니다. 프로젝트를 열면 스크립트가 실행될 수 있으므로 신뢰하는 프로젝트의 복사본을 사용하세요.",
+          "es": "La conexión no inicia Unity. Al conectar, autorizas a los agentes a leer archivos locales, crear proyectos, abrir y cerrar el editor, revisar, editar y guardar escenas y recursos, hacer copias de seguridad y renderizar planos sin pedirte permiso cada vez. Al abrir un proyecto pueden ejecutarse sus scripts. Usa una copia de un proyecto de confianza."
+        }
+      }
+    }
+  }
+}

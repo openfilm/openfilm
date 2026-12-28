@@ -34,6 +34,8 @@
 .filters button::before { content: attr(data-label); display: block; height: 0; visibility: hidden; font-weight: 600; }
 .filters button[aria-pressed="true"] { font-weight: 600; }
 .filters button[aria-pressed="true"]::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; background: currentColor; border-radius: 2px; }
+/* the kinds of the group chosen, between the tabs and the films */
+.kinds { margin: -4px 0 20px; }
 /* a number, as the page reads it (Inspiration) */
 @property --columns { syntax: '<integer>'; inherits: true; initial-value: 4; }
 .grid { --columns: var(--across, 4); display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 32px 16px; }
@@ -58,8 +60,6 @@
 .cover video { opacity: 0; pointer-events: none; }
 .cover video[data-playing] { opacity: 1; }
 .missing { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff8; }
-.stands { position: absolute; left: 10px; top: 10px; padding: 2px 10px; border-radius: 12px; background: #fff; color: #16181a; font-size: 12px; font-weight: 500; line-height: 20px; }
-.stands[data-over] { background: rgb(20 20 20 / .64); color: #fff; }
 .caption { display: flex; align-items: center; gap: 9px; padding: 14px 9px 0; min-height: 56px; }
 .byline { display: grid; min-width: 0; gap: 4px; color: var(--muted); font-size: 13px; line-height: 18px; }
 .byline > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -71,7 +71,7 @@
 }
 .like { top: 8px; background: rgb(20 20 20 / .64); backdrop-filter: blur(14px); color: white; font-variant-numeric: tabular-nums; }
 .like:hover { background: rgb(20 20 20 / .85); }
-.like[aria-pressed="true"] svg { color: #ff647e; }
+.like[aria-pressed="true"] svg { color: var(--like); }
 .remix { bottom: 5px; color: var(--on); background: color-mix(in srgb, var(--on) 9%, transparent); }
 .remix:hover { background: var(--on); color: var(--bg-panel); }
 .tile:is(:hover, :has(:focus-visible)) :is(.like, .remix) { opacity: 1; pointer-events: auto; }

@@ -28,11 +28,11 @@
         "es": "Transcripciones de HappyScribe: el agente transcribe tus grabaciones, busca y corrige frases y trae el texto o los subtítulos."
       },
       "details": {
-        "en": "When to use it: your transcripts are in HappyScribe, or you want its transcription for a long recording. Transcribing uses your plan's minutes.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Transcribe this interview and mark who says what\". The agent asks you before it uses minutes or changes anything in HappyScribe.",
-        "zh-CN": "什么时候用：你的文字稿放在 HappyScribe，或者有一段长录音想交给它转写。转写用你套餐里的分钟数。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段采访转成文字，标出每个人说的话」。用掉分钟数或改动 HappyScribe 里的东西前，智能体会先问你。",
-        "ja": "使うとき：文字起こしを HappyScribe に置いている、または長い録音を任せたいとき。文字起こしにはプランの分数を使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このインタビューを文字に起こして、誰の発言か分かるようにして」。分数を使う前や HappyScribe の中を変える前には確認されます。",
-        "ko": "언제: 대본을 HappyScribe에 두고 있거나 긴 녹음을 맡기고 싶을 때. 받아쓰기에는 요금제의 시간이 듭니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 인터뷰를 받아쓰고 누가 말했는지 표시해 줘\". 시간을 쓰거나 HappyScribe의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tienes tus transcripciones en HappyScribe o quieres que transcriba una grabación larga. Transcribir gasta los minutos de tu plan.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Transcribe esta entrevista e indica quién dice cada cosa». El agente te pregunta antes de gastar minutos o cambiar algo en HappyScribe."
+        "en": "When to use it: your transcripts are in HappyScribe, or you want its transcription for a long recording. Transcribing uses your plan's minutes.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Transcribe this interview and mark who says what\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的文字稿放在 HappyScribe，或者有一段长录音想交给它转写。转写用你套餐里的分钟数。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段采访转成文字，标出每个人说的话」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：文字起こしを HappyScribe に置いている、または長い録音を任せたいとき。文字起こしにはプランの分数を使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このインタビューを文字に起こして、誰の発言か分かるようにして」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 대본을 HappyScribe에 두고 있거나 긴 녹음을 맡기고 싶을 때. 받아쓰기에는 요금제의 시간이 듭니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 인터뷰를 받아쓰고 누가 말했는지 표시해 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tienes tus transcripciones en HappyScribe o quieres que transcriba una grabación larga. Transcribir gasta los minutos de tu plan.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Transcribe esta entrevista e indica quién dice cada cosa». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

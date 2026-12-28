@@ -45,16 +45,18 @@ import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { lstat, open, rename, rm, statfs, unlink } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { Worker } from 'node:worker_threads';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { eachLimited } from '../studio/server/clone.mjs';
-import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
+import { colorCodes, colorTagsOf, legacyMpegTarget, playbackColor, playbackColorKey, playbackColorTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
 import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
 import { ffmpeg, hash, kill, outDir, renameWithRetry } from './media-tools.mjs';
 import { gradeDevice, nativeGrade } from './native-grade.mjs';
 export { gradeDevice, runNativeComposite } from './native-grade.mjs';
+import { orientation } from './native-grade-check.mjs';
 export { table as packDisplayCube } from './native-grade-check.mjs';
 import { gradeDecoder, gradeSource } from './seekable-grade.mjs';
 import { STEADY_VERSION, motionOf, steadyFilter, steadyName, steadyPlan } from './stabilize.mjs';
@@ -142,7 +144,7 @@ const ALPHA_READERS = { vp9: 'libvpx-vp9', vp8: 'libvpx' };
 
 /** FFmpeg facts used to preserve extra picture layers when preparing render inputs. */
 const ALPHA_ENTRIES = 'pix_fmt,view_ids_available,view_pos_available:stream_tags=alpha_mode';
-const CROP_ENTRIES = 'stream_side_data=side_data_type,crop_top,crop_bottom,crop_left,crop_right,dv_profile,bl_present_flag,rpu_present_flag,dv_bl_signal_compatibility_id';
+const CROP_ENTRIES = 'stream_side_data=side_data_type,crop_top,crop_bottom,crop_left,crop_right,dv_profile,bl_present_flag,el_present_flag,rpu_present_flag,dv_bl_signal_compatibility_id';
 
 /** True for FFmpeg stream facts carrying an explicit alpha channel or tag.
  * @param {{ pix_fmt?: string, tags?: Record<string, string | undefined> }} stream */
@@ -396,7 +398,7 @@ export const cameraCarryFilter = (/** @type {number | undefined} */ before) =>
  * copy an earlier OpenFilm had made on a Mac was made again after the update.
  */
 const copyBase = (/** @type {string} */ file, /** @type {string} */ root, /** @type {{ size: number, mtimeMs: number }} */ stat, identity = '') =>
-  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}${identity ? ' source ' + identity : ''}${legacyCamera(file) ? ' camera clock 2' : ''}${legacyMpegTarget(file) ? ' 601 gamut 1' : ''}`)));
+  join(root, '.openfilm', 'cache', 'seek', hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}${identity ? ' source ' + identity : ''}${legacyCamera(file) ? ' camera clock 2' : ''}${playbackColorKey(file)}`)));
 
 /** What a copy of `file` says it is a copy of (cache-sweep.mjs): the file as its name was made from it (copyBase). */
 const sourceNote = (/** @type {string} */ file, /** @type {{ size: number, mtimeMs: number }} */ stat) => ({ v: VERSION, file, size: stat.size, mtimeMs: stat.mtimeMs });
@@ -696,10 +698,11 @@ export async function waitSharedCopy(job, signal) {
  * lookup uses the normal empty-tag fallback, but cancellation stops the copy.
  * @param {string} file @param {AbortSignal} [signal] */
 export async function playbackColorTags(file, signal) {
-  if (process.platform !== 'win32') return colorTagsOf(file, legacyMpegTarget(file));
+  if (process.platform !== 'win32') return colorTagsOf(file, playbackColorTarget(file));
   try {
+    const codec = playbackColorTarget(file) ? ',codec_name' : '';
     const text = await probe(file, ['-select_streams', 'v:0', '-show_entries',
-      'stream=color_primaries,color_transfer,color_space,color_range', '-of', 'json'], signal ?? AbortSignal.timeout(20_000));
+      'stream=color_primaries,color_transfer,color_space,color_range' + codec, '-of', 'json'], signal ?? AbortSignal.timeout(20_000));
     signal?.throwIfAborted();
     return parseFfprobeJson(text).streams?.[0] ?? {};
   } catch { signal?.throwIfAborted(); return {}; }
@@ -778,8 +781,8 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
       : need.scaled ? `scale=${need.w}:${need.h}` : null);
     const carry = cameraCarryFilter(need.before);
     const named = need.colorsOf ?? file;
-    const tags = !need.alpha && !graded && (encoder || legacyMpegTarget(named)) ? await playbackColorTags(named, signal) : {};
-    const conversion = !graded && !need.alpha ? legacyMpegColor(named, tags) : null;
+    const tags = !need.alpha && !graded && (encoder || playbackColorTarget(named)) ? await playbackColorTags(named, signal) : {};
+    const conversion = !graded && !need.alpha ? playbackColor(named, tags) : null;
     const outputTags = graded ? GRADED_TAGS : conversion?.tags ?? tags;
     /* treated at its own size, then graded or made smaller */
     const filter = [download, carry, conversion?.filter, need.treated, pictureFilter].filter(Boolean).join(',');
@@ -1185,6 +1188,29 @@ const TRANSFORM = /\.(ctf|clf)$/i;
     gamut can land a few codes off at its edge, as with any LUT) */
 const BAKED_SIZE = 65;
 
+/** The tables being baked, by their files, each once. @type {Map<string, Promise<boolean>>} */
+const baking = new Map();
+/** `transforms` baked into the `.cube` `output`, on a thread of its own (grade-worker.mjs). @param {{ file: string, text: string }[]} transforms @param {string} output @returns {Promise<boolean>} */
+function bakeAside(transforms, output) {
+  let made = baking.get(output);
+  if (!made) {
+    made = new Promise((done) => {
+      const part = `${output}.part-${process.pid}-${randomBytes(4).toString('hex')}`;
+      const worker = new Worker(new URL('./grade-worker.mjs', import.meta.url), { workerData: { transforms, size: BAKED_SIZE, output: part } });
+      let written = false;
+      worker.on('message', () => { written = true; });
+      worker.on('error', () => { /* told by its exit */ });
+      worker.on('exit', () => {
+        try { if (written) renameSync(part, output); else rmSync(part, { force: true }); } catch { written = false; }
+        done(written);
+      });
+    });
+    baking.set(output, made);
+    void made.finally(() => baking.delete(output));
+  }
+  return made;
+}
+
 /**
  * `luts` (files, in order) evaluated as one transform and baked into a `.cube` in `dir`, named by the files' contents:
  * its name, or null when one can't be read or evaluated.
@@ -1195,16 +1221,12 @@ async function bakedGrade(luts, dir) {
   const name = `grade-${createHash('sha1').update(`${BAKED_SIZE}\0${contents.join('\0')}`).digest('hex').slice(0, 16)}.cube`;
   if (existsSync(join(dir, name))) { markUsed(join(dir, name)); return name; }
   try {
-    const { parseColorTransform } = await import('./color/ctf.mjs');
-    const { bake, cubeText } = await import('./color/ops.mjs');
-    const ops = luts.flatMap(({ file, content }) => {
+    const transforms = luts.map(({ file, content }) => {
       const body = readFileSync(file);
       if (lutHash(body) !== content) throw new Error('changed color transform');
-      return parseColorTransform(body.toString('utf8'), file);
+      return { file, text: body.toString('utf8') };
     });
-    const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
-    writeFileSync(part, cubeText(bake(ops, { size: BAKED_SIZE })));
-    renameSync(part, join(dir, name));
+    if (!await bakeAside(transforms, join(dir, name))) return null;
     markUsed(join(dir, name));
     return name;
   } catch {
@@ -1469,6 +1491,7 @@ function makeGraded(grade, root, { key, revision, tables, previewRatio, sourceKe
           });
           along(1, 1);
           const long = range ? range.to - range.from : (/** @type {number} */ (times.at(-1)) + 1 / need.fps);
+          // treatFrames already writes limited-range samples. Do not reapply a full-range AVI conversion here.
           return await makeCopy(middle, output, { ...copying, reader: undefined, ...(need.rgb ? { matrix: 'bt709' } : {}), fps: Math.max(need.fps, times.length / long), treated: timesFilter(times, ticks), ticks,
             ...(legacyMpegTarget(grade.file) ? { colorsOf: grade.file } : {}) }, signal, fine && !need.alpha, written(times.length, frames));
         } catch (error) {
@@ -1593,6 +1616,8 @@ const gradeFailed = new Set();
 const previewJobs = new Map();
 /** @type {Set<string>} */
 const activePreviews = new Set();
+/** How often it is looked at whether the color a preview's copy is made of is still the clip's, ms. */
+const SUPERSEDED_MS = 500;
 function drainGrades() {
   const limit = availableParallelism() >= 12 && freemem() >= 8 * 2 ** 30 ? 2 : 1;
   while (activePreviews.size < limit) {
@@ -1668,11 +1693,16 @@ export function gradeSoon(file, luts, root, time = null, treat = null, height = 
       const target = root + '\0' + identity.key;
       if (gradedFile(root, identity.key) || gradeFailed.has(target)) return;
       const finish = startMediaCopy('grade', !!range);
-      const result = await makeGraded(grade, root, identity, false, key !== source.key ? previewProbes : new Map());
+      /* a color changed again while its copy is made: the copy is of no use any more, and the next one waits for it */
+      const stop = new AbortController();
+      const looking = setInterval(() => { if (gradeIdentity(grade, false)?.key !== source.key) stop.abort(); }, SUPERSEDED_MS);
+      looking.unref();
+      const result = await makeGraded(grade, root, identity, false, key !== source.key ? previewProbes : new Map(), stop.signal, undefined, 20_000).finally(() => clearInterval(looking));
       const copy = result === 'made' ? gradedFile(root, identity.key) : null;
       finish?.(result, copy);
       if (copy) markUsed(copy, () => gradeNote(grade));
-      else if (result !== 'cancelled') gradeFailed.add(target);
+      /* not one given up as its color changed: that one can come back (an undo) */
+      else if (result !== 'cancelled' && gradeIdentity(grade, false)?.key === source.key) gradeFailed.add(target);
     });
     drainGrades();
   }
@@ -1961,7 +1991,7 @@ function streamOf(file, signal) {
   if (cached && (cached.ready || !signal)) return cached.promise;
   const camera = cameraTransport(file);
   const facts = { ready: false, promise: probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries',
-    `stream=codec_name,profile,codec_tag_string,is_avc,has_b_frames,nb_frames,width,height,start_time,duration,field_order,sample_aspect_ratio,color_range,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES},rotate:${CROP_ENTRIES}:format=duration,start_time${camera ? ':frame=best_effort_timestamp_time' : ''}`, '-of', 'json'], signal)
+    `stream=codec_name,profile,codec_tag_string,is_avc,has_b_frames,nb_frames,width,height,start_time,duration,field_order,sample_aspect_ratio,color_range,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES},rotate:${CROP_ENTRIES},displaymatrix,rotation:format=duration,start_time${camera ? ':frame=best_effort_timestamp_time' : ''}`, '-of', 'json'], signal)
     .then((out) => {
       try {
         const info = parseFfprobeJson(out);
@@ -2075,23 +2105,86 @@ export async function canPrepareAhead(file, signal) {
     && s.containerStart === 0 && s.seconds > 0 && s.seconds <= 30 && Math.max(s.width, s.height) <= MAX_SIDE;
 }
 
+/** Whether a stream's display matrix is an exact quarter turn, or none. A mirrored, scaled or skewed picture is not.
+ * @param {Record<string, any>} stream */
+function quarterTurned(stream) {
+  try { orientation({ ...stream, side_data_list: stream.side_data_list?.filter((/** @type {any} */ side) => side.side_data_type === 'Display Matrix') }); return true; }
+  catch { return false; }
+}
+
 /** Reuse the stream facts already read for the Dolby check. Reject a special
  * source at its edit boundaries, before it can disqualify neighboring shots.
+ * A phone held upright records its sensor's lying picture and a quarter turn: the
+ * Mac's reader turns it, the Windows one does not.
  * The native reader also checks the actual track, aperture and sample clock.
  * @param {string} file @param {AbortSignal} [signal] */
 export async function metalSource(file, signal) {
-  const windows = process.platform === 'win32';
-  if (windows ? !/\.mp4$/i.test(file) : process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return false;
+  if (process.platform !== 'win32') return (await metalFootage(file, signal))?.own === true;
+  if (!/\.mp4$/i.test(file)) return false;
   const s = await streamOf(file, signal);
-  if (windows && (s?.codec_name !== 'h264' || Math.max(s.width, s.height) > 4096)) return false;
-  return !!s && (s.codec_name === 'h264' || (s.codec_name === 'hevc' && s.codec_tag_string === 'hvc1' && s.profile === 'Main'))
-    && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt) && !needsApertureCopy(s) && !alphaOrLayers(s)
-    && ['bt709', 'smpte170m'].includes(s.color_space) && s.color_space === s.color_primaries
-    && ['bt709', 'smpte170m', 'iec61966-2-4', 'iec61966-2-1'].includes(s.color_transfer)
-    && (!s.sample_aspect_ratio || ['1:1', '0:1', 'N/A'].includes(s.sample_aspect_ratio))
-    && s.field_order === 'progressive' && Number(s.start_time) === 0 && s.containerStart === 0
-    && !s.side_data_list?.some((/** @type {Record<string, unknown>} */ side) =>
-      /DOVI|Display Matrix|Mastering display|Content light/i.test(String(side.side_data_type)));
+  return !!s && s.codec_name === 'h264' && Math.max(s.width, s.height) <= 4096
+    && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt) && !needsApertureCopy(s) && !alphaOrLayers(s) && stageColors(s) && s.field_order === 'progressive' && readStraight(s)
+    && !s.side_data_list?.some((/** @type {Record<string, unknown>} */ side) => /DOVI|Display Matrix|Mastering display|Content light/i.test(String(side.side_data_type)));
+}
+
+/** Whether a stream says colors a compositor knows as the stage's. @param {Record<string, any>} s */
+const stageColors = (s) => ['bt709', 'smpte170m'].includes(s.color_space) && s.color_space === s.color_primaries
+  && ['bt709', 'smpte170m', 'iec61966-2-4', 'iec61966-2-1'].includes(s.color_transfer);
+
+/** Square pixels, a clock from nought and no turn but quarter ones. The pictures may begin up to `late` seconds after it.
+ * @param {Record<string, any>} s @param {number} [late] */
+const readStraight = (s, late = 0) => (!s.sample_aspect_ratio || ['1:1', '0:1', 'N/A'].includes(s.sample_aspect_ratio))
+  && Number(s.start_time) >= 0 && Number(s.start_time) <= late && s.containerStart === 0 && quarterTurned(s);
+
+/** What the Mac's compositor (metal-reader.swift) reads of `file` itself, null when it does not: how it is coded; whether
+ * it says itself that its numbers are the stage's own colors (`own`); and the colors its as-is copy says to an export's
+ * browser (asIsColors), for footage that is given one. A phone's Dolby Vision lies over an HLG picture, which is what the
+ * browser shows.
+ * @param {string} file @param {AbortSignal} [signal]
+ * @returns {Promise<{ stream: Record<string, any>, own: boolean, copy: { primaries: string, matrix: string } | null } | null>} */
+export async function metalFootage(file, signal) {
+  if (process.platform !== 'darwin' || !/\.(?:mp4|mov|m4v)$/i.test(file)) return null;
+  const s = await streamOf(file, signal);
+  // A phone's HEVC says nothing of its fields; the reader looks at the track's own count of them.
+  if (!s || alphaOrLayers(s) || !readStraight(s, 1) || !(s.field_order === 'progressive' || (s.codec_name === 'hevc' && !said(s.field_order)))) return null;
+  const deep = s.pix_fmt === 'yuv420p10le';
+  const side = (/** @type {RegExp} */ kind) => s.side_data_list?.find((/** @type {Record<string, any>} */ one) => kind.test(String(one.side_data_type)));
+  const crop = side(/Frame Cropping/i), dolby = side(/DOVI/i), light = side(/Mastering display|Content light/i);
+  if (!(deep ? s.codec_name === 'hevc' && s.profile === 'Main 10' : ['yuv420p', 'yuvj420p'].includes(s.pix_fmt) && (s.codec_name === 'h264' || (s.codec_name === 'hevc' && s.profile === 'Main')))
+    || (s.codec_name === 'hevc' && s.codec_tag_string !== 'hvc1')
+    || (crop && ['crop_left', 'crop_right', 'crop_top', 'crop_bottom'].some((edge) => crop[edge]))
+    || (!deep && (dolby || light)) || (dolby && !(dolby.dv_profile === 8 && dolby.el_present_flag === 0 && dolby.bl_present_flag === 1 && [1, 2, 4].includes(dolby.dv_bl_signal_compatibility_id)))
+    || (said(s.color_space) && !['bt709', 'smpte170m', 'bt470bg', 'bt2020nc'].includes(s.color_space))) return null;
+  return { stream: s, own: stageColors(s) && !light, copy: shownAsIs(s) ? asIsColors(s) : null };
+}
+
+/** The tables a graded copy of `file` is made through (makeGraded), as .cube files in `root`'s cache, in order: what a
+ * compositor of its own takes the file's picture through instead of the copy's. Null when one can't be had, or is not a
+ * table of its kind.
+ * @param {string} file @param {string[]} luts @param {string} root @param {AbortSignal} [signal] @returns {Promise<string[] | null>} */
+export async function gradeTables(file, luts, root, signal) {
+  const need = await gradeNeed(file, signal);
+  const tables = luts.map(lutOf);
+  if (!need || need.alpha || !tables.every((facts) => facts != null)) return null;
+  const dir = outDir(root, 'seek');
+  const staged = await stageGrade({ file, luts }, need, tables, dir);
+  if (!staged || !staged.length || staged.length > 4) return null;
+  const files = staged.map(({ name }) => join(dir, name));
+  for (const [i, path] of files.entries()) if (staged[i].oneD || !await wholeCube(path)) return null;
+  return files;
+}
+
+/** Whether a .cube holds one table over all of what a picture may be, 0 to 1 each way: its first lines say so.
+ * @param {string} path */
+async function wholeCube(path) {
+  const handle = await open(path, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(8192), 0, 8192, 0);
+    const words = [...buffer.toString('latin1', 0, bytesRead).matchAll(/^[ \t]*([A-Z][A-Z0-9_]*)[ \t]*([^\r\n]*)/gm)].map(([, word, rest]) => ({ word, rest: rest.trim() }));
+    const size = words.filter(({ word }) => word === 'LUT_3D_SIZE');
+    return size.length === 1 && Number(size[0].rest) >= 2 && Number(size[0].rest) <= 129 && words.every(({ word, rest }) => word === 'TITLE' || word === 'LUT_3D_SIZE'
+      || (word === 'DOMAIN_MIN' && rest.split(/\s+/).every((v) => Number(v) === 0)) || (word === 'DOMAIN_MAX' && rest.split(/\s+/).every((v) => Number(v) === 1)));
+  } finally { await handle.close(); }
 }
 
 /** A confirmed, non-backwards-compatible Dolby Vision Profile 5 base layer. Other profiles and missing metadata

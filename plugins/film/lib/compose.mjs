@@ -1382,18 +1382,21 @@ function fullStageCuts(plan, size, scale, nv12) {
  * on, then each picture of the pages over the frames it is on at (`pictures`: its file, a PNG with alpha, by its
  * state). `[film]` is 8-bit RGB. Run in looksDir(), where the looks are read by name.
  * @param {Plan} plan @param {Film} film
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, decoding?: string[], pictures?: Map<number, string>, joinCuts?: boolean, surfaces?: boolean, cudaFit?: WindowsFilterMode }} how
+ * `roomy`: the memory free now holds what the graph's own threads take (a Mac's render tells: render.mjs).
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, decoding?: string[], pictures?: Map<number, string>, joinCuts?: boolean, surfaces?: boolean, cudaFit?: WindowsFilterMode, roomy?: boolean }} how
  * @returns {{ inputs: string[], graph: string, count: number, surfaceFrames?: number, cudaTurns?: number, cudaScales?: number }}
  */
-export function composeGraph(plan, film, { size, scale, rate, decoding = [], pictures = new Map(), joinCuts = false, surfaces = false, cudaFit = null }) {
+export function composeGraph(plan, film, { size, scale, rate, decoding = [], pictures = new Map(), joinCuts = false, surfaces = false, cudaFit = null, roomy = false }) {
   const R = ffmpegRate(rate);
-  // Dense graphs multiply decoder and scale-filter thread pools. Keep the ordinary one-clip path automatic.
+  // Dense graphs multiply decoder and scale-filter thread pools. Keep the ordinary one-clip path automatic, and every
+  // graph with room for its pools: ten seconds cut from nine clips took a Mac 11.0 s held to these threads and 5.8 s
+  // without (7.6 s with the decoders held, 12.1 s with the filters), the same pictures in 750 MB instead of 400.
   const count = composeInputs(plan);
   if (count > COMPOSE_INPUTS) throw new Error(`composition needs ${count} inputs, the limit is ${COMPOSE_INPUTS}`);
   const phone = decoding.length > 0 && plan.pieces.some(p => p.layer.p010Turn);
   const device = decoding[1] === 'cuda' ? 'cuda' : decoding[1] === 'd3d11va' ? 'd3d11' : null;
   const nv12 = surfaces && device && plan.pieces.some(p => p.layer.nv12);
-  const dense = count >= COMPOSE_INPUTS / 2 || phone;
+  const dense = !roomy && (count >= COMPOSE_INPUTS / 2 || phone);
   // Fitting a UHD picture and interpolating its LUT still need CPU threads.
   // Leave room for audio, Chromium and other graphs.
   const threads = phone ? Math.min(6, Math.max(2, Math.floor(availableParallelism() / 2)))
@@ -1599,9 +1602,9 @@ export function residentGraph(plan, size, scale, rate, decoding, compare = false
  * @param {Plan} plan @param {Film} film @param {string} file
  * `onFrames`: told how many of the plan's frames are written, as they are (a try on the processor after the chip's
  * failed counts from 0 again).
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, repeat?: import('./repeat-media.mjs').RepeatMedia | null, signal?: AbortSignal, encoderTimeoutMs?: number, onFrames?: (n: number) => void, onSurfaces?: (n: number, device: string, turns: number, scales: number, resident: number) => void, alternate?: string[], onAlternateFailure?: () => void }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, repeat?: import('./repeat-media.mjs').RepeatMedia | null, signal?: AbortSignal, encoderTimeoutMs?: number, onFrames?: (n: number) => void, onSurfaces?: (n: number, device: string, turns: number, scales: number, resident: number) => void, alternate?: string[], onAlternateFailure?: () => void, roomy?: boolean }} how
  */
-export async function compose(plan, film, file, { size, scale, rate, format, pictures, repeat, signal, onFrames, onSurfaces, encoderTimeoutMs, alternate, onAlternateFailure }) {
+export async function compose(plan, film, file, { size, scale, rate, format, pictures, repeat, signal, onFrames, onSurfaces, encoderTimeoutMs, alternate, onAlternateFailure, roomy }) {
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
@@ -1633,7 +1636,7 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
   for (const { decoding, surfaces, surfacePlan, cudaFit, resident } of attempts) {
     if (stalledFit && surfaces && !cudaFit) continue;
     const { inputs, graph, surfaceFrames, cudaTurns, cudaScales } = resident ??
-      composeGraph(surfacePlan ?? plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
+      composeGraph(surfacePlan ?? plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit, roomy });
     const pix = resident ? 'setsar=1,' + FRAMES_709 : format.pix;
     if (cudaFit && !cudaTurns && !cudaScales) continue; // The ordinary surface graph follows.
     let cached = null;
@@ -2081,7 +2084,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
  * One bounded graph's raw GBRP frames, in order. Iteration applies pipe backpressure, including inside a frame.
  * On early return its decoder and any graph script are gone before the next graph or a browser starts.
  * @param {Plan} plan @param {Film} film
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string>, decoding: string[], signal?: AbortSignal, joinCuts?: boolean }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string>, decoding: string[], signal?: AbortSignal, joinCuts?: boolean, roomy?: boolean }} how
  * @returns {AsyncGenerator<Buffer>}
  */
 async function* rawComposed(plan, film, how) {
@@ -2127,7 +2130,7 @@ async function* rawComposed(plan, film, how) {
  * Only whole validated parts enter the resume store. A decoder or encoder failure returns the entire window to
  * render's browser fallback. No raw intermediate is written or held between graphs.
  * @param {{ plan: Plan }[]} parts @param {Film} film @param {string} file
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, signal: AbortSignal, onFrames?: (n: number) => void, encoderTimeoutMs?: number }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, signal: AbortSignal, onFrames?: (n: number) => void, encoderTimeoutMs?: number, roomy?: boolean }} how
  */
 export async function composeWindow(parts, film, file, how) {
   const { size, rate, format, signal, onFrames } = how;

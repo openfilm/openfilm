@@ -1,7 +1,7 @@
 /**
  * Screening (plugins/screening) is one of OpenFilm's own editors: what Chat shows of a project (studio/ui lib/app-mode),
  * and in Studio a tab among the others. Its top bar is the same in both, full screen and export and nothing else, each
- * where Cut has it and drawn as Cut's. The copy of it the Community had, installed before, is nowhere any more.
+ * where Cut has it and drawn as Cut's; its export opens the window Cut's opens. The copy of it the Community had, installed before, is nowhere any more.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -78,9 +78,9 @@ test('Screening is Chat\'s page of a project and a tab of Studio\'s, with its he
     const ALL = [
       { what: 'help', icon: 'lucide-circle-help', says: '', size: '26x26' },
       { what: 'fullscreen', icon: 'lucide-maximize2', says: '', size: '26x26' },
-      { what: 'screening:export', icon: 'lucide-upload', says: '', size: '26x26' },
+      { what: 'export', icon: 'lucide-upload', says: '', size: '26x26' },
     ];
-    const settled = () => page.waitForFunction(() => document.querySelector('[data-workbench-actions] [data-plugin-tool="screening:export"]')?.disabled === false);
+    const settled = () => page.waitForFunction(() => document.querySelector('[data-workbench-actions] [data-film-export]')?.disabled === false);
 
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await screening.waitFor();
@@ -97,6 +97,37 @@ test('Screening is Chat\'s page of a project and a tab of Studio\'s, with its he
     assert.equal(held, 'col-resize');
     await page.mouse.move(430, 300);
     assert.equal(await page.evaluate(() => document.body.style.cursor), '', 'the pointer is itself again');
+
+    /* its export: the edit's window, on this film; nothing is exported until it is asked for there, and the keys are the
+       window's while it is open */
+    const started = [];
+    page.on('request', (request) => { if (request.method() === 'POST' && /\/exports?(\b|$)/.test(new URL(request.url()).pathname)) started.push(request.url()); });
+    const windowOf = page.getByRole('dialog', { name: 'Export' });
+    await page.locator('[data-film-export]').click();
+    await windowOf.waitFor();
+    assert.equal(await page.locator('[data-film-export]').getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(started, [], 'nothing is exported by opening it');
+    await page.keyboard.press('Escape');
+    await windowOf.waitFor({ state: 'detached' });
+    assert.deepEqual(await bar(), ALL, 'closed, the bar as it was');
+    /* asked for there, it goes out as chosen, and is followed beside the button; put away, the bar is as it was */
+    let asked = null;
+    await page.route(/\/exports$/, (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      asked = route.request().postDataJSON();
+      return route.fulfill({ json: { exports: [{ id: 'job-1', project: project.id, kind: 'video', status: 'done', phase: null, progress: 1, etaMs: null, outputs: [join(scratch, 'Film.mp4')], bytes: 1, at: Date.now(), finishedAt: Date.now(), ask: asked.jobs[0] }] } });
+    });
+    await page.locator('[data-film-export]').click();
+    await windowOf.getByRole('button', { name: 'Export', exact: true }).last().click();
+    await windowOf.waitFor({ state: 'detached' });
+    assert.deepEqual(asked.jobs.map((job) => job.kind), ['video']);
+    assert.equal(typeof asked.filmRev, 'string', 'the film as it is seen here');
+    const tray = page.locator('[data-export-queue]');
+    await tray.locator('[data-export-job="job-1"]').waitFor();
+    await page.locator('[data-workbench-actions] [data-export-queue-trigger]').waitFor();
+    await tray.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('[data-export-queue-trigger]').waitFor({ state: 'detached' });
+    assert.deepEqual(await bar(), ALL, 'put away, the bar as it was');
 
     /* its help: how it is used, step by step, and its keys; in Chat nothing of going between editors */
     const guide = page.locator('[data-workbench-guide="screening"]');
@@ -139,9 +170,8 @@ test('Screening is Chat\'s page of a project and a tab of Studio\'s, with its he
     await page.locator('[data-film-export]').waitFor();
     const cut = await bar();
     assert.deepEqual(cut.find((one) => one.what === 'fullscreen'), ALL[1]);
-    assert.deepEqual(cut.find((one) => one.what === 'export'), { ...ALL[2], what: 'export' });
+    assert.deepEqual(cut.filter((one) => one.what === 'export'), [ALL[2]]);
     assert.equal(cut.some((one) => one.what === 'Version history'), true);
-    assert.equal(cut.some((one) => one.what === 'screening:export'), false);
 
     /* turned off, Studio offers it no more, and Chat shows the film as before */
     assert.equal(await page.evaluate(async () => (await fetch('/api/plugins/screening', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) })).ok), true);

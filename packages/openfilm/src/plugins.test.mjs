@@ -101,7 +101,7 @@ test('an agent is given the skills the plugins on bring and require, each after 
   /* the skills each in a line by its full name, and no more */
   const [head, ...given] = promptSkills(where(h)).trim().split('\n');
   assert.match(head, /^Skills \(`openfilm skill <name>…` prints them/);
-  assert.deepEqual(given.map((line) => /^- `(openfilm\/[a-z]+)`( \(after [^)]+\))?: \S/.exec(line)?.[1]), ['openfilm/film', 'openfilm/media', 'openfilm/cut', 'openfilm/canvas', 'openfilm/sound', 'openfilm/browser'], 'each in a line, and no more');
+  assert.deepEqual(given.map((line) => /^- `(openfilm\/[a-z]+)`( \(after [^)]+\))?: \S/.exec(line)?.[1]), ['openfilm/film', 'openfilm/media', 'openfilm/cut', 'openfilm/canvas', 'openfilm/sound'], 'each in a line, and no more: the browser is the app\'s own agents\' alone');
   setPluginOn('cut', false, h);
   assert.deepEqual(names(), ['film', 'media', 'canvas', 'sound', 'browser'], 'Sound still edits the film without Cut');
   setPluginOn('sound', false, h);
@@ -149,9 +149,10 @@ test('OpenFilm comes with Cut, Canvas, Avatar, Sound, Browser, the connectors, t
     'kapwing', 'invideo', 'submagic', 'sync-so', 'veed', 'spline', 'wistia', 'happyscribe', 'cleanvoice', 'loudly', 'one-of-ten', 'deepl', 'fathom',
     'circleback', 'krisp', 'plaud', 'otter', 'tactiq', 'fellow', 'readwise', 'lucid', 'whimsical', 'eraser', 'excalidraw', 'tldraw', 'mermaid',
     'flourish', 'pixso', 'mastergo', 'flowus', 'flomo', 'weibo', 'typeform', 'tally', 'jotform', 'bitly', 'klaviyo', 'brevo', 'mailerlite',
-    'wrike', 'smartsheet', 'composio'];
+    'wrike', 'smartsheet', 'composio', 'unreal-engine', 'unity', 'houdini', 'godot', 'after-effects', 'premiere-pro', 'capcut', 'computer'];
   /* those on this computer (an app's own MCP server, run by the app: src/local-connector.mjs), each with its skill */
   const LOCAL = ['blender', 'davinci-resolve', 'jianying'];
+  const PROJECTS = ['unreal-engine', 'unity', 'houdini', 'godot', 'after-effects', 'premiere-pro'];
   /* those to a service with no server the app can sign in to: each a skill, on the company's own command line, the program named */
   const COMMAND_LINES = { box: 'box', asana: 'asana-cli', shopify: 'shopify', 'baidu-netdisk': 'bdpan', iqiyihao: 'iqiyihao', wecom: 'wecom-cli' };
   const BY_COMMAND_LINE = Object.keys(COMMAND_LINES);
@@ -170,12 +171,15 @@ test('OpenFilm comes with Cut, Canvas, Avatar, Sound, Browser, the connectors, t
   assert.deepEqual(PLUGINS.filter((p) => p.skills.length && !p.workbench && !p.extends?.length && !p.tab && !p.library && !p.mcpServers && !p.commandLine).map((p) => p.id), [], 'none is a skill alone, which the Community would list nowhere');
   assert.equal(PLUGINS.some((p) => p.soon), false, 'nothing listed that is not made: the Community lists what can be got');
   /* the film's and the media's skills are their libraries': each there while a plugin on needs it */
-  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['cut', 'cut'], ['media', 'media'], ['canvas', 'canvas'], ['sound', 'sound'], ['browser', 'browser'], ...[...LOCAL, ...BY_COMMAND_LINE].map((id) => [id, id])]);
+  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['cut', 'cut'], ['media', 'media'], ['canvas', 'canvas'], ['sound', 'sound'], ['browser', 'browser'], ...[...LOCAL, ...BY_COMMAND_LINE, ...PROJECTS, 'capcut', 'computer'].map((id) => [id, id])]);
   assert.deepEqual(PLUGINS.filter((p) => !reached(p)).map((p) => [p.id, p.skills, p.requires]),
     [['film', ['film'], []], ['cut', ['cut'], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['avatar', [], ['media']], ['screening', [], ['film', 'media']], ['sound', ['sound'], ['film']], ['browser', ['browser'], []]]);
-  assert.deepEqual(PLUGINS.filter(reached).filter((p) => p.requires.length || p.skills.length).map((p) => [p.id, p.skills, p.requires]), [...LOCAL, ...BY_COMMAND_LINE].map((id) => [id, [id], []]));
+  assert.deepEqual(PLUGINS.filter(reached).filter((p) => p.requires.length || p.skills.length).map((p) => [p.id, p.skills, p.requires]),
+    [...LOCAL, ...BY_COMMAND_LINE, ...PROJECTS, 'capcut', 'computer'].map((id) => [id, [id], id === 'premiere-pro' ? ['film'] : []]));
   assert.deepEqual(PLUGINS.filter((p) => p.local).map((p) => [p.id, p.local?.app, Object.values(p.mcpServers ?? {}).map((s) => s.type)]),
-    [['blender', 'Blender', ['stdio']], ['davinci-resolve', 'DaVinci Resolve Studio', ['stdio']], ['jianying', '剪映', ['stdio']]]);
+    [['blender', 'Blender', ['stdio']], ['davinci-resolve', 'DaVinci Resolve Studio', ['stdio']], ['jianying', '剪映', ['stdio']],
+      ['unreal-engine', 'Unreal Engine', ['stdio']], ['unity', 'Unity', ['stdio']], ['houdini', 'Houdini', ['stdio']],
+      ['godot', 'Godot', ['stdio']], ['after-effects', 'After Effects', ['stdio']], ['premiere-pro', 'Premiere Pro', ['stdio']], ['computer', 'Open Computer Use', ['stdio']]]);
   /* those whose server asks for no sign-in say so (`signIn: false`), so their page says so before they are connected */
   assert.deepEqual(PLUGINS.filter((p) => p.signIn === false).map((p) => p.id), ['shutterstock']);
   /* one that asks for less than its server offers says for what: Zernio's posts, accounts, numbers and comments, never
@@ -188,7 +192,7 @@ test('OpenFilm comes with Cut, Canvas, Avatar, Sound, Browser, the connectors, t
       ['krisp', { scopes: ['user::me::read', 'user::meetings:metadata::read', 'user::meetings:notes::read', 'user::meetings:transcripts::read', 'user::meetings::list', 'user::activities::list'] }],
       ['fellow', { scopes: ['read_calendar', 'read_meeting_content', 'read_action_items', 'read_channels', 'read_meeting_policies'], document: true }],
       ['lucid', { scopes: ['offline_access'], document: true }], ['whimsical', { document: true }], ['eraser', { document: true }],
-      ['typeform', { document: true }], ['klaviyo', { document: true }]]);
+      ['typeform', { document: true }], ['klaviyo', { document: true }], ['capcut', { scopes: ['capcut:mcp'] }]]);
   /* those connected by a key their service gives the person, in place of a sign-in (src/user-config.mjs): each asks for
      it by its words, says where to get it, and puts it in its server's headers alone */
   const keyed = PLUGINS.filter((p) => p.userConfig);
@@ -255,6 +259,7 @@ test('an official plugin is one folder: each skill it names is in its skills/<na
     ['blender', 'openfilm/blender', pluginSkillDir('blender', 'blender')], ['davinci-resolve', 'openfilm/davinci-resolve', pluginSkillDir('davinci-resolve', 'davinci-resolve')],
     ['jianying', 'openfilm/jianying', pluginSkillDir('jianying', 'jianying')],
     ...['box', 'asana', 'shopify', 'baidu-netdisk', 'iqiyihao', 'wecom'].map((id) => [id, `openfilm/${id}`, pluginSkillDir(id, id)]),
+    ...['unreal-engine', 'unity', 'houdini', 'godot', 'after-effects', 'premiere-pro', 'capcut', 'computer'].map((id) => [id, `openfilm/${id}`, pluginSkillDir(id, id)]),
   ]);
   /* a skill is no plugin of its own: the plugin's element and commands are the plugin's, not its skill's */
   for (const s of coreSkills()) assert.deepEqual([s.element, s.commands, s.scripts], [undefined, undefined, []], s.name);
@@ -311,7 +316,8 @@ test('each plugin of OpenFilm\'s own is in one category, and one made is rated, 
     otter: 'tool', tactiq: 'tool', fellow: 'tool', readwise: 'tool', lucid: 'picture', whimsical: 'picture', eraser: 'picture', excalidraw: 'picture',
     tldraw: 'picture', mermaid: 'picture', flourish: 'picture', pixso: 'picture', mastergo: 'picture', flowus: 'tool', flomo: 'tool', weibo: 'tool',
     typeform: 'tool', tally: 'tool', jotform: 'tool', bitly: 'tool', klaviyo: 'tool', brevo: 'tool', mailerlite: 'tool', wrike: 'tool',
-    smartsheet: 'tool', composio: 'tool',
+    smartsheet: 'tool', composio: 'tool', 'unreal-engine': 'material', unity: 'material', houdini: 'material', godot: 'material',
+    'after-effects': 'picture', 'premiere-pro': 'edit', capcut: 'edit', computer: 'tool',
     box: 'material', asana: 'tool', shopify: 'tool', 'baidu-netdisk': 'material', iqiyihao: 'tool', wecom: 'tool' });
 });
 

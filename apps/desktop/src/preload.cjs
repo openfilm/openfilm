@@ -201,7 +201,7 @@ if (!ownWindow) globalThis.addEventListener?.('click', event => {
 
 if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNative', {
   platform: process.platform,
-  /* the app: its flavour and version, the layout it kept, ffmpeg and updates as they are */
+  /* the app: its flavour and version, the layout it kept and ffmpeg */
   hello: () => ipcRenderer.invoke('desktop:hello'),
   onPausePreview: on('desktop:pause-preview'),
   previewResumed: () => ipcRenderer.send('desktop:preview-resumed'),
@@ -273,6 +273,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   windows: {
     list: () => ipcRenderer.invoke('desktop:windows:list'),
     onChange: on('desktop:windows'),
+    tabMenu: (request) => ipcRenderer.invoke('desktop:windows:tab-menu', request),
     open: (request) => ipcRenderer.invoke('desktop:windows:open', request ?? {}),
     show: (projectId, workbench) => ipcRenderer.invoke('desktop:windows:show', { projectId, workbench }),
     dock: () => ipcRenderer.invoke('desktop:windows:dock'),
@@ -345,11 +346,11 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     running: () => ipcRenderer.invoke('desktop:local-agents:running'),
     ack: (key, turnId) => invoke('desktop:local-agents:ack')({ key, turnId }),
     keepWaiting: (key, waitId) => invoke('desktop:local-agents:wait')({ key, waitId }),
-    steer: (key, text, images, turnId) => invoke('desktop:local-agents:steer')({ key, text, images, turnId }),
+    steer: (key, input) => invoke('desktop:local-agents:steer')({ ...input, key }),
+    recall: (key, turnId, messageId) => invoke('desktop:local-agents:recall')({ key, turnId, messageId }),
     adopt: (key, turnId, meta) => invoke('desktop:local-agents:adopt')({ key, turnId, meta }),
     cancel: (key, turnId) => invoke('desktop:local-agents:cancel')({ key, turnId }),
     setOption: (key, configId, value) => invoke('desktop:local-agents:set-option')({ key, configId, value }),
-    answerPermission: (key, requestId, optionId) => invoke('desktop:local-agents:permission')({ key, requestId, optionId }),
     answerQuestion: (key, requestId, answers) => invoke('desktop:local-agents:answer')({ key, requestId, answers }),
     close: (key) => invoke('desktop:local-agents:close')({ key }),
     onEvent: on('desktop:local-agents:event'),

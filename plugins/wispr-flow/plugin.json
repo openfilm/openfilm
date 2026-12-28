@@ -28,11 +28,11 @@
         "es": "Tus notas de Wispr Flow para el agente: lee resúmenes de reuniones, transcripciones y notas rápidas, y lleva tus tareas."
       },
       "details": {
-        "en": "When to use it: you take meeting notes with Wispr Flow's Notetaker.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"What did we decide about the music in this morning's meeting?\". The agent asks you before it changes anything in Wispr Flow.",
-        "zh-CN": "什么时候用：你用 Wispr Flow 的 Notetaker 记会议。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「今天上午的会上，配乐最后怎么定的」。智能体改动 Wispr Flow 里的东西前会先问你。",
-        "ja": "使うとき：Wispr Flow の Notetaker で会議メモを取っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今朝の会議で音楽についてどう決めた？」。Wispr Flow の中を変える前には確認されます。",
-        "ko": "언제: Wispr Flow의 Notetaker로 회의를 기록할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"오늘 아침 회의에서 음악은 어떻게 정했어?\". Wispr Flow의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tomas notas de reuniones con el Notetaker de Wispr Flow.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué decidimos sobre la música en la reunión de esta mañana?». El agente te pregunta antes de cambiar algo en Wispr Flow."
+        "en": "When to use it: you take meeting notes with Wispr Flow's Notetaker.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"What did we decide about the music in this morning's meeting?\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 Wispr Flow 的 Notetaker 记会议。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「今天上午的会上，配乐最后怎么定的」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Wispr Flow の Notetaker で会議メモを取っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今朝の会議で音楽についてどう決めた？」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Wispr Flow의 Notetaker로 회의를 기록할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"오늘 아침 회의에서 음악은 어떻게 정했어?\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tomas notas de reuniones con el Notetaker de Wispr Flow.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué decidimos sobre la música en la reunión de esta mañana?». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

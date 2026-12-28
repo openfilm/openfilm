@@ -148,9 +148,9 @@ try {
   assert.equal(await composer.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(43, 43, 43)');
   const editorBounds = await composer.locator('[data-prompt-editor]').boundingBox();
   const modelBounds = await model.boundingBox();
-  const actionBounds = await composer.locator('[data-composer-action]').boundingBox();
+  const actionBounds = await composer.locator('[data-voice-action="main"]').boundingBox();
   assert.ok(actionBounds.x >= editorBounds.x + editorBounds.width && modelBounds.y >= editorBounds.y + editorBounds.height,
-    'send sits beside the editor, with the model picker underneath');
+    'the microphone, where Send comes, sits beside the editor, with the model picker underneath');
   const viewport = page.locator('[data-conversation-viewport]');
   assert.deepEqual(await viewport.evaluate(node => {
     const { paddingLeft, paddingRight } = getComputedStyle(node);
@@ -247,7 +247,7 @@ try {
   await app.evaluate(() => globalThis.finishConversationAgent({ ok: false, error: 'Fixture connection lost' }));
   assert.equal((await waitForSent(7)).at(-1), '');
   assert.equal(await app.evaluate(() => globalThis.conversationAgentTurnIds[5] === globalThis.conversationAgentTurnIds[6]), true);
-  await sendButton.waitFor();
+  await page.locator('[data-voice-action="main"]').waitFor();
 
   const title = page.locator('[data-conversation-title] button');
   const sidebar = page.locator('[data-project-sidebar]');
@@ -272,6 +272,11 @@ try {
   await send('Hold this task before switching conversations.');
   await waitForSent(8);
   await editor.fill('Draft belongs to the first conversation.');
+  // Only the frontmost app checks its compositor surface.
+  await app.evaluate(({ app, BrowserWindow }) => {
+    app.focus({ steal: true });
+    BrowserWindow.getAllWindows().find(w => w.isVisible())?.focus();
+  });
   // A same-project switch never goes through tab presentation. Lose its first frame and observe a real redraw.
   await app.evaluate(({ ipcMain, nativeImage }) => {
     globalThis.conversationFrames = 0;
@@ -359,8 +364,8 @@ try {
   const afterCodex = await waitForSent(beforeCodex + 2);
   assert.deepEqual(JSON.parse(afterCodex.at(-1)), { originalRequest: interrupted, partialReply: 'Codex sent part of the answer.' });
   await page.getByText('Codex continued the answer.', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Send edit instruction', exact: true }).waitFor();
-  assert.equal(await resume.count(), 0, 'normal completion goes back to Send');
+  await page.locator('[data-voice-action="main"]').waitFor();
+  assert.equal(await resume.count(), 0, 'normal completion goes back to the microphone');
   assert.equal(await page.getByText('Late reply after stop.', { exact: false }).count(), 0);
   assert.equal(await page.getByText(interrupted, { exact: true }).count(), 1);
   assert.equal(await app.evaluate(() => globalThis.conversationAgentTurnIds.at(-1) === globalThis.conversationAgentTurnIds.at(-2)), true);
@@ -391,7 +396,7 @@ try {
   assert.match((await waitForSent(beforePreparing + 1)).at(-1), /^Stop before sending this message\./);
   assert.equal(await page.getByText(preparing, { exact: true }).count(), 1);
 
-  await sendButton.waitFor();
+  await page.locator('[data-voice-action="main"]').waitFor();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const stablePrompt = 'Keep this prompt in place.';
   const beforeStreaming = (await sent()).length;
@@ -429,7 +434,7 @@ try {
   await page.getByText('The clip is ready.', { exact: true }).waitFor();
   await followsReply('as the reply streams');
   await app.evaluate(() => globalThis.finishConversationAgent({ ok: true, stopReason: 'end_turn' }));
-  await sendButton.waitFor();
+  await page.locator('[data-voice-action="main"]').waitFor();
   await followsReply('when the reply finishes', true);
 
   const beforeDiagnosis = (await sent()).length;
@@ -457,7 +462,7 @@ try {
   assert.equal((await waitForSent(beforeDiagnosis + 2)).at(-1), '', 'native recovery keeps the original request in the same session');
   assert.equal(await app.evaluate(() => globalThis.conversationAgentSent.model), 'model-y');
   await page.getByText(/^Continued with .*Model X.*→.*Model Y/).waitFor();
-  await sendButton.waitFor();
+  await page.locator('[data-voice-action="main"]').waitFor();
 
   const beforeHandoff = (await sent()).length;
   const handoffPrompt = 'Hand off the unfinished task.';
@@ -471,7 +476,8 @@ try {
   const handoffRequest = (await waitForSent(beforeHandoff + 2)).at(-1);
   assert.match(handoffRequest, /"originalRequest":"Hand off the unfinished task\."/);
   assert.match(handoffRequest, /The original agent saved its work/);
-  assert.match(handoffRequest, /echo existing/);
+  assert.match(handoffRequest, /completed command\.run echo/);
+  assert.doesNotMatch(handoffRequest, /echo existing/, 'a handoff includes the outcome but never the command arguments');
   assert.deepEqual(await app.evaluate(() => globalThis.conversationAgentMeta.at(-1)), { agent: 'codex', recovery: true, handoff: true });
   assert.equal(await app.evaluate(() => globalThis.conversationAgentTurnIds.at(-1) === globalThis.conversationAgentTurnIds.at(-2)), true);
   await page.getByText('The new agent finished the task.', { exact: true }).waitFor();

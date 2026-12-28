@@ -28,11 +28,11 @@
         "es": "Diagramas en Lucid: el agente dibuja diagramas de flujo, mapas mentales y organigramas, encuentra los tuyos y lleva una página al vídeo como imagen."
       },
       "details": {
-        "en": "When to use it: you explain things with Lucidchart or Lucidspark. Every plan can connect; in a Team or Enterprise account an admin has to allow connecting first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw our order process as a flowchart and put it in the film\". The agent asks you before it changes anything in Lucid.",
-        "zh-CN": "什么时候用：你用 Lucidchart 或 Lucidspark 讲清楚一件事。每种套餐都能连；团队版和企业版的账号，要管理员先允许连接。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的下单流程画成流程图，放进片子里」。智能体改动 Lucid 里的东西前会先问你。",
-        "ja": "使うとき：Lucidchart や Lucidspark で物事を説明しているとき。どのプランでもつながりますが、Team と Enterprise では先に管理者の許可が必要です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「注文の流れをフローチャートにして動画に入れて」。Lucid の中を変える前には確認されます。",
-        "ko": "언제: Lucidchart나 Lucidspark로 무언가를 설명할 때. 모든 요금제에서 연결되지만, Team과 Enterprise 계정에서는 관리자가 먼저 허용해야 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"주문 과정을 순서도로 그려서 영상에 넣어 줘\". Lucid의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: explicas cosas con Lucidchart o Lucidspark. Todos los planes pueden conectarse; en una cuenta Team o Enterprise un administrador tiene que permitirlo antes.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja nuestro proceso de pedidos como diagrama de flujo y ponlo en el vídeo». El agente te pregunta antes de cambiar algo en Lucid."
+        "en": "When to use it: you explain things with Lucidchart or Lucidspark. Every plan can connect; in a Team or Enterprise account an admin has to allow connecting first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw our order process as a flowchart and put it in the film\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 Lucidchart 或 Lucidspark 讲清楚一件事。每种套餐都能连；团队版和企业版的账号，要管理员先允许连接。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的下单流程画成流程图，放进片子里」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Lucidchart や Lucidspark で物事を説明しているとき。どのプランでもつながりますが、Team と Enterprise では先に管理者の許可が必要です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「注文の流れをフローチャートにして動画に入れて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Lucidchart나 Lucidspark로 무언가를 설명할 때. 모든 요금제에서 연결되지만, Team과 Enterprise 계정에서는 관리자가 먼저 허용해야 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"주문 과정을 순서도로 그려서 영상에 넣어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: explicas cosas con Lucidchart o Lucidspark. Todos los planes pueden conectarse; en una cuenta Team o Enterprise un administrador tiene que permitirlo antes.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja nuestro proceso de pedidos como diagrama de flujo y ponlo en el vídeo». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -16,8 +16,9 @@
  * With nothing in hand, pressing and dragging draws a marquee; a click and a marquee part only when the pointer is let
  * go (further than the threshold: a marquee). Esc drops the selection.
  *
- * With ⌘ held (Ctrl on Windows), when the app around Studio has a chat (`onRegion`), a box drawn on the picture points
- * at that part of it in the chat instead: nothing is selected, the box flashes and is handed on with what is in it.
+ * When the app around Studio has a chat (`onRegion`), a box drawn on the picture can point at that part of it in the
+ * chat instead: nothing is selected, the box flashes and is handed on with what is in it. So does every box while the
+ * viewer's Mark is on (`marking`), one after another, and one drawn with ⌘ held (Ctrl on Windows) while it is off.
  *
  * A whole clip's frame, its handles and its snapping go by the part of it that shows (what its crop leaves). A video or
  * still in hand is cropped in place (C, a double-click on it, or the inspector's Crop): the whole picture shows with
@@ -64,7 +65,7 @@ import {
   type LayerGeometry, type StageFrame,
 } from '../lib/stage-gesture';
 import { measureGaps, type MeasureLine } from '../lib/stage-measure';
-import type { AreaSession, PictureIn } from '../lib/effect-area';
+import { pictureFrame, type AreaSession, type PictureIn } from '../lib/effect-area';
 import type { MaskSession } from '../lib/stage-mask';
 import { MASK_SHAPES, maskOf, type MaskShape } from '@openfilm/film/page';
 import { MaskGlyph } from './inspector-look';
@@ -100,6 +101,12 @@ type PressEvent = Pick<PointerEvent, 'button' | 'timeStamp' | 'pointerId' | 'tar
 /** Controls in the viewer's picture area: a press on one is theirs. */
 const CONTROLS = 'button, a, input, textarea, select, [role="button"], [role="slider"], [role="menu"], [contenteditable="true"]';
 const regionKeyHeld = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
+/**
+ * ⌘ (Ctrl elsewhere) and an arrow: what is in hand on the picture goes a pixel, ten with ⇧. The arrows alone are the
+ * playhead's wherever the last press was: after a press on the picture they moved the clip a pixel, seen by nobody, and
+ * the film did not step (people, 2026-12-28).
+ */
+const nudgeKey = (e: KeyboardEvent) => e.key.startsWith('Arrow') && regionKeyHeld(e) && !e.altKey && !(MAC ? e.ctrlKey : e.metaKey);
 /** ⌘A (Ctrl+A elsewhere; lib/keymap): every layer on the picture selected. */
 const isSelectAll = (e: KeyPress) => keyAction(e) === 'select-all';
 /** Arrow keys write what they moved this long after the last one (held down they come thirty a second). */
@@ -449,8 +456,10 @@ interface FilmStageSelectProps {
    * Without it ⌘ does nothing of its own here.
    */
   onRegion?: (region: { box: StageBox; clipIds: string[]; texts: string[] }) => void;
-  /** Said beside the pointer while ⌘ is held over the picture (with `onRegion`). */
+  /** Said beside the pointer while ⌘ is held over the picture, or Mark is on and no box was drawn yet (with `onRegion`). */
   regionHint?: string;
+  /** Mark is on: a press on the picture draws a box for the chat (`onRegion`), no key held; nothing is selected or moved. */
+  marking?: boolean;
   /** A box to flash on the picture (the app showing a region it was pointed at); `seq` goes up each time. */
   flashBox?: { box: StageBox; seq: number } | null;
   /**
@@ -468,8 +477,8 @@ interface FilmStageSelectProps {
   /** A picture of the project dropped on a picture inside a page (an <img>, a box painted with one): put in its place. */
   onDropPicture?: (element: StageElement, path: string) => void;
   /**
-   * The picture has the keyboard: the arrow keys move what is in hand (1 px, ⇧ 10). Without it they are the
-   * playhead's, whatever is in hand.
+   * The picture has the keyboard: ⌘ and the arrow keys move what is in hand (1 px, ⇧ 10; nudgeKey). Without it they do
+   * not; the arrows alone are always the playhead's.
    */
   arrowsMove?: boolean;
 }
@@ -477,7 +486,7 @@ interface FilmStageSelectProps {
 function FilmStageSelectImpl({
   previewRef, stage, doc, spans, timeMs, poseOf, poseKey, playing, onPause, onSelectElement, onEditClip, linkedLocs, linkedCaptions, onSelectClips, selectRequest,
   clipPreviewRef, lookPreviewRef, controlRef, onTransformLayer, onTransformLayers, onEditTextInline, onGeometry, menuFor, recoveryMenu,
-  onRegion, regionHint, flashBox, chat, onHoverLayer, onStartMask, pointLayer, arrowsMove = true, onDropPicture,
+  onRegion, regionHint, marking = false, flashBox, chat, onHoverLayer, onStartMask, pointLayer, arrowsMove = true, onDropPicture,
 }: FilmStageSelectProps) {
   const arrowsMoveRef = React.useRef(arrowsMove);
   arrowsMoveRef.current = arrowsMove;
@@ -550,12 +559,21 @@ function FilmStageSelectImpl({
   /** ⌘ held with the pointer over the picture: where the pointer is, for the hint (the cursor is a crosshair then). */
   const [modAt, setModAt] = React.useState<{ x: number; y: number } | null>(null);
   const pointerAt = React.useRef<{ x: number; y: number } | null>(null);
+  /** A box was drawn since Mark was put on: how to is not said again. */
+  const [marked, setMarked] = React.useState(false);
+  React.useEffect(() => {
+    if (!marking) return undefined;
+    setHover(null);
+    return () => { regionDraftRef.current = null; setRegionDraft(null); setModAt(null); setMarked(false); };
+  }, [marking]);
   /* ⌘ pressed or let go with the pointer resting on the picture sends no pointer move */
   React.useEffect(() => {
     if (!onRegion) return undefined;
     const onKey = (e: KeyboardEvent) => {
       if (previewRef.current?.frame?.()?.closest('[inert]')) return;
       if (e.key === REGION_KEY) setModAt(e.type === 'keydown' ? pointerAt.current : null);
+      /* held to move what is in hand, not to draw a region */
+      else if (e.type === 'keydown' && nudgeKey(e)) setModAt(null);
     };
     const off = () => setModAt(null);
     window.addEventListener('keydown', onKey);
@@ -1151,7 +1169,7 @@ function FilmStageSelectImpl({
   };
 
   /**
-   * Arrow keys nudge the layer in hand 1 stage px (Shift 10), shown at once and written 350ms after the last key: held
+   * ⌘ and the arrow keys (nudgeKey) nudge the layer in hand 1 stage px (Shift 10), shown at once and written 350ms after the last key: held
    * down they come thirty a second, and a write per key would leave the picture behind the hand. Not while typing.
    */
   const nudge = React.useRef<{ element: StageElement; layer: StageLayer; base: LayerGeometry; now: LayerGeometry; timer: ReturnType<typeof setTimeout> | null } | null>(null);
@@ -1341,7 +1359,7 @@ function FilmStageSelectImpl({
   const keyHandler = React.useRef<((e: KeyboardEvent) => void) | null>(null);
   /* a mask or a body control's area being dragged on the picture: gives that drag up (StageMaskOverlay, StageAreaOverlay) */
   const giveUpRef = React.useRef<(() => boolean) | null>(null);
-  /* and the arrow keys move that mask while its handles are on the picture, not the thing it is on */
+  /* and ⌘ and the arrow keys move that mask while its handles are on the picture, not the thing it is on */
   const nudgeMaskRef = React.useRef<((dx: number, dy: number) => void) | null>(null);
   /* and a key of its own (a shape being drawn, a point of it in hand) is the mask's before anything else's */
   const maskKeysRef = React.useRef<((e: KeyboardEvent) => boolean) | null>(null);
@@ -1382,10 +1400,10 @@ function FilmStageSelectImpl({
         } else if (e.key.startsWith('Arrow')) e.preventDefault();
         return;
       }
-      /* the arrows are the playhead's unless the picture has the keyboard (arrowsMove) */
-      if (e.key.startsWith('Arrow') && !arrowsMoveRef.current) return;
-      if (e.key.startsWith('Arrow') && inspectorKey(e.target)) return;
-      if (e.key.startsWith('Arrow') && multiRef.current && onTransformLayers && !multiRef.current.some((it) => lockedClip(it.element.clipLoc)) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      /* the arrows alone are the playhead's (nudgeKey); what was just moved is written first, where the playhead is still */
+      if (e.key.startsWith('Arrow') && !nudgeKey(e)) { flushPendingRef.current(); return; }
+      if (e.key.startsWith('Arrow') && (!arrowsMoveRef.current || inspectorKey(e.target))) return;
+      if (e.key.startsWith('Arrow') && multiRef.current && onTransformLayers && !multiRef.current.some((it) => lockedClip(it.element.clipLoc))) {
         if (!typingNow()) {
           e.preventDefault();
           const step = (e.shiftKey ? 10 : 1) * viewScaleNow();
@@ -1400,8 +1418,7 @@ function FilmStageSelectImpl({
         }
       }
       if (e.key.startsWith('Arrow')) {
-        /* with a modifier, or from the timeline: not a nudge */
-        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+        /* from the timeline: not a nudge */
         if ((e.target as Element | null)?.closest?.('[data-timeline]')) return;
         if (typingNow()) return;
         if (nudgeMaskRef.current) {
@@ -1559,8 +1576,8 @@ function FilmStageSelectImpl({
       else if (e.event === 'key') {
         const k = e.key;
         if (isSelectAll(k)) { if (!textEdit.current && !cropRef.current) void selectAllRef.current(); }
-        /* several clips selected: the picture's arrow keys move them all */
-        else if (k.key.startsWith('Arrow') && arrowsMoveRef.current && !k.metaKey && !k.ctrlKey && !k.altKey && nudgeGroupRef.current(k)) return;
+        /* several clips selected: ⌘ and the picture's arrow keys move them all */
+        else if (nudgeKey(k) && arrowsMoveRef.current && nudgeGroupRef.current(k)) return;
         else keyHandler.current?.(k);
       }
       else {
@@ -2170,7 +2187,7 @@ function FilmStageSelectImpl({
     if (g && t) commitClipBox(g, t);
   };
 
-  /** The arrow keys move the clip in hand as they do a layer (see nudge): shown at once, written after the last key. */
+  /** ⌘ and the arrow keys move the clip in hand as they do a layer (see nudge): shown at once, written after the last key. */
   const clipNudge = React.useRef<{
     clipLoc: string; clipId: string; box: MgBox; crop: Crop; origin: MgTransform; now: MgTransform; timer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
@@ -2204,7 +2221,7 @@ function FilmStageSelectImpl({
     return true;
   };
 
-  /* several clips selected: the arrow keys move them all (Shift: 10 px), shown at once and written once they stop */
+  /* several clips selected: ⌘ and the arrow keys move them all (Shift: 10 px), shown at once and written once they stop */
   const groupNudge = React.useRef<{ items: ClipsDragItem[]; dx: number; dy: number; timer: ReturnType<typeof setTimeout> | null } | null>(null);
   const flushGroupNudge = () => {
     const n = groupNudge.current;
@@ -2240,7 +2257,7 @@ function FilmStageSelectImpl({
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (previewRef.current?.frame?.()?.closest('[inert]')) return;
-      if (!e.key.startsWith('Arrow') || !arrowsMoveRef.current || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!nudgeKey(e) || !arrowsMoveRef.current || e.defaultPrevented) return;
       const el = e.target as HTMLElement | null;
       if (inHostPanel(el) || inspectorKey(el) || el?.closest('input, textarea, select, [contenteditable="true"], [data-timeline]')) return;
       nudgeGroupRef.current(e);
@@ -2279,10 +2296,10 @@ function FilmStageSelectImpl({
   const [cropping, setCroppingState] = React.useState<CropSession | null>(null);
   /* ── the inspector's mask, edited on the picture (StageMaskOverlay): drawn over the thing in hand it is for ── */
   const [maskSession, setMaskSession] = React.useState<MaskSession | null>(null);
-  /* ── the part of the picture a body control works on (StageAreaOverlay), and where the clip's picture is in its box ── */
+  /* ── the part of the picture a body control works on (StageAreaOverlay), and where the clip's picture is in its box (a mask of the picture is drawn there) ── */
   const [areaSession, setAreaSession] = React.useState<AreaSession | null>(null);
   const [areaPicture, setAreaPicture] = React.useState<{ id: string; at: PictureIn } | null>(null);
-  const areaClip = areaSession?.clipId;
+  const areaClip = areaSession?.clipId ?? maskSession?.picture;
   React.useEffect(() => {
     if (!areaClip) return;
     let gone = false;
@@ -2631,6 +2648,8 @@ function FilmStageSelectImpl({
     const vs = viewScaleNow();
     const held = pickedRef.current;
     e.stopPropagation();
+    /* marking, two presses in a row are no more than that: nothing is typed into or cropped */
+    if (marking && !cropRef.current) return;
     /* two Shift-clicks in a row: each one added or took away (the second is not cut short), and nothing is typed into */
     if (e.shiftKey && !cropRef.current) return;
     const token = ++pressSeq.current;
@@ -2722,11 +2741,14 @@ function FilmStageSelectImpl({
     : null;
   /* the mask is drawn in the whole box (a crop does not move it); its handles stand in for the frame's meanwhile */
   const maskTarget = maskSession?.target;
-  const maskBox: FrameGeometry | null = !maskTarget || cropping || editingText != null || !picked?.element ? null
+  const maskWhole: FrameGeometry | null = !maskTarget || cropping || editingText != null || !picked?.element ? null
     : maskTarget.kind === 'clip'
       ? (mgFrame && heldT && picked.element.mgBox && picked.element.clipLoc === maskTarget.clipLoc
         ? scaleFrame(visibleFrame(heldT, picked.element.mgBox, NO_CROP), vsNow) : null)
       : (heldLayer && !heldLayer.group && !multi && picked.element.loc === maskTarget.loc ? scaleFrame(heldLayer.frame, vsNow) : null);
+  /* a mask of the clip's own picture: where that is in the box, once the preview has said */
+  const maskPicture = maskSession?.picture;
+  const maskBox = !maskPicture || !maskWhole ? maskWhole : areaPicture?.id === maskPicture ? pictureFrame(maskWhole, areaPicture.at) : null;
   const areaBox: FrameGeometry | null = !maskBox && areaSession && !cropping && editingText == null && mgFrame && heldT && picked?.element?.mgBox && picked.element.clipLoc === areaSession.clipLoc
     ? scaleFrame(visibleFrame(heldT, picked.element.mgBox, NO_CROP), vsNow) : null;
   const outline = (f: FrameGeometry) => (
@@ -2827,7 +2849,7 @@ function FilmStageSelectImpl({
       /* only a release draws it: a cancelled gesture (the system took the pointer) points at nothing */
       const p = local(e);
       const box = e.type === 'pointerup' ? regionBox({ ...region, x2: p.x, y2: p.y }, vs, stage) : null;
-      if (box) void pointAt(box);
+      if (box) { setMarked(true); void pointAt(box); }
       return;
     }
     const cd = clipsDrag.current;
@@ -3068,8 +3090,9 @@ function FilmStageSelectImpl({
       const p = local(e);
       /* the first press of a double-click is kept: the second one lands where the picture has moved to */
       pressesRef.current = keepPress(pressesRef.current, { x: p.x / viewScaleNow(), y: p.y / viewScaleNow(), at: e.timeStamp });
-      /* ⌘ held: a box to point at in the chat, whatever is under the press (nothing is selected or moved) */
-      if (onRegion && regionKeyHeld(e)) {
+      /* Mark on (a crop open is still cropped), or ⌘ held: a box to point at in the chat, whatever is under the press
+         (nothing is selected or moved) */
+      if (onRegion && (regionKeyHeld(e) || (marking && !cropRef.current))) {
         /* a box for the chat is meant at once, wherever it starts */
         if (outside) { pauseWhenOpen.current = false; onPause?.(); }
         host.current?.setPointerCapture(e.pointerId);
@@ -3367,9 +3390,9 @@ function FilmStageSelectImpl({
       data-stage-busy={editingText != null || cropping ? '' : undefined}
       /* below the subtitles (z-5): they must get the pointer in their own box to be dragged */
       /* the cursor stays an arrow: text cursors over the size label would read as "this can be typed in" */
-      className="absolute inset-0 z-[4] cursor-default overflow-visible"
+      className={`absolute inset-0 z-[4] cursor-default overflow-visible ${marking && !cropping ? '[&_*]:!cursor-crosshair' : ''}`}
       /* while typing in place the overlay steps aside: the pointer goes to the line (move the caret, select words) */
-      style={{ touchAction: 'none', pointerEvents: editingText != null ? 'none' : undefined, ...(modAt || regionDraft ? { cursor: 'crosshair' } : {}) }}
+      style={{ touchAction: 'none', pointerEvents: editingText != null ? 'none' : undefined, ...(modAt || regionDraft || (marking && !cropping) ? { cursor: 'crosshair' } : {}) }}
       onDoubleClick={onStageDoubleClick}
       onContextMenu={onStageContextMenu}
       {...pictureDrag}
@@ -3389,9 +3412,9 @@ function FilmStageSelectImpl({
             setRegionDraft(regionDraftRef.current);
             return;
           }
-          const held = regionKeyHeld(e) && !gestureRef.current && !layerDrag.current && !multiDrag.current && !layersPull.current && !draftRef.current;
+          const held = (regionKeyHeld(e) || (marking && !cropRef.current)) && !gestureRef.current && !layerDrag.current && !multiDrag.current && !layersPull.current && !draftRef.current;
           setModAt(held ? p : null);
-          /* nothing is hovered while ⌘ is held: what a box takes in is not one layer */
+          /* nothing is hovered while a box is to be drawn: what it takes in is not one layer */
           if (held) { setHover(null); return; }
         }
         /* Alt held with something in hand: measuring, not hovering */
@@ -3550,7 +3573,7 @@ function FilmStageSelectImpl({
               style={{ left: box.x * vsNow, top: box.y * vsNow, background: CHAT_TONE }}>{n}</span>
           </React.Fragment>
         ))}
-        {modAt && !regionDraft && regionHint ? <GestureHint x={modAt.x} y={modAt.y} text={regionHint} /> : null}
+        {modAt && !regionDraft && regionHint && !(marking && marked) ? <GestureHint x={modAt.x} y={modAt.y} text={regionHint} /> : null}
         {liveGuides.map((g) => <Guide key={`${g.axis}:${g.at}`} guide={g} viewScale={vsNow} />)}
         {cropping ? (
           <CropOverlay
@@ -3615,8 +3638,8 @@ function FilmStageSelectImpl({
               />
             )}
             {maskBox && maskSession?.draw ? <StageMaskDraw key="draw" frame={maskBox} session={maskSession} keys={maskKeysRef} />
-              : maskBox && maskSession ? <StageMaskOverlay key="edit" frame={maskBox} session={maskSession} giveUp={giveUpRef} nudge={nudgeMaskRef} keys={maskKeysRef} px={vsNow} /> : null}
-            {areaBox && areaSession ? <StageAreaOverlay frame={areaBox} picture={areaPicture?.id === areaSession.clipId ? areaPicture.at : null} session={areaSession} giveUp={giveUpRef} /> : null}
+              : maskBox && maskSession ? <div key="edit" className="contents" inert={marking}><StageMaskOverlay frame={maskBox} session={maskSession} giveUp={giveUpRef} nudge={nudgeMaskRef} keys={maskKeysRef} px={vsNow} /></div> : null}
+            {areaBox && areaSession ? <div className="contents" inert={marking}><StageAreaOverlay frame={areaBox} picture={areaPicture?.id === areaSession.clipId ? areaPicture.at : null} session={areaSession} giveUp={giveUpRef} /></div> : null}
             {/* several together: each one outlined (turned as drawn); the outer box is their union */}
             {multi ? drawnItems(multi).map((it) => (
               <Box key={it.layer.handle} rect={scaleBox(it.layer.rect, vsNow)} frame={scaleFrame(it.layer.frame, vsNow)} tone="hover" />
@@ -3659,6 +3682,7 @@ export const FilmStageSelect = React.memo(FilmStageSelectImpl, (a, b) => (
   && a.recoveryMenu === b.recoveryMenu
   && a.onRegion === b.onRegion
   && a.regionHint === b.regionHint
+  && a.marking === b.marking
   && a.flashBox?.seq === b.flashBox?.seq
   && samePictureMarks(a.chat, b.chat)
   && a.onHoverLayer === b.onHoverLayer

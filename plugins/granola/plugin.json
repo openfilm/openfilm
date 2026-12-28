@@ -28,11 +28,11 @@
         "es": "Notas de reuniones en Granola: el agente lee lo que se dijo en tus llamadas para escribir guiones, encargos y listas de cambios."
       },
       "details": {
-        "en": "When to use it: the brief, an interview or feedback on a video came up in a call Granola took notes on.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a script from what the client asked for in yesterday's call\". The agent asks you before it changes anything in Granola.",
-        "zh-CN": "什么时候用：需求、采访或对片子的反馈是在 Granola 记过笔记的会上说的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按昨天会上客户提的要求写个脚本」。智能体改动 Granola 里的东西前会先问你。",
-        "ja": "使うとき：要件やインタビュー、映像へのフィードバックが Granola でメモした会議で出たとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「昨日の通話でクライアントが言った要望から台本を書いて」。Granola の中を変える前には確認されます。",
-        "ko": "언제: 요청, 인터뷰, 영상 피드백이 Granola로 기록한 회의에서 나왔을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"어제 통화에서 고객이 요청한 대로 대본을 써 줘\". Granola의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: el encargo, una entrevista o comentarios sobre un vídeo salieron en una llamada de la que Granola tomó notas.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un guion con lo que pidió el cliente en la llamada de ayer». El agente te pregunta antes de cambiar algo en Granola."
+        "en": "When to use it: the brief, an interview or feedback on a video came up in a call Granola took notes on.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a script from what the client asked for in yesterday's call\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：需求、采访或对片子的反馈是在 Granola 记过笔记的会上说的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按昨天会上客户提的要求写个脚本」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：要件やインタビュー、映像へのフィードバックが Granola でメモした会議で出たとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「昨日の通話でクライアントが言った要望から台本を書いて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 요청, 인터뷰, 영상 피드백이 Granola로 기록한 회의에서 나왔을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"어제 통화에서 고객이 요청한 대로 대본을 써 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: el encargo, una entrevista o comentarios sobre un vídeo salieron en una llamada de la que Granola tomó notas.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un guion con lo que pidió el cliente en la llamada de ayer». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

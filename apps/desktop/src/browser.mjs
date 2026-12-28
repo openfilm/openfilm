@@ -21,10 +21,9 @@
  *     marked as come from the web, so the system checks it before it is first opened.
  *
  * Tabs belong to a project: each project's page shows its own, and an agent working in a project drives only those
- * (browser-door.mjs). A tab an agent drives says so (`drivenBy`), the person can take it over (`takeOver`), and a form
- * an agent's action sends by POST waits for the person's word (`askToSend`; the page's own way of sending one is held
- * here on the network, `holdPosts`). What a tab shows of itself (its address, its title, whether it loads) is read here
- * from the tab, never taken from its page.
+ * (browser-door.mjs). A tab an agent drives says so (`drivenBy`), and the person can take it over (`takeOver`).
+ * What a tab shows of itself (its address, its title, whether it loads) is read here from the tab, never taken
+ * from its page.
  *
  * Something of a page is kept in the Library from the page itself (`keep`, browser-keep.mjs): by the workbench's button,
  * the page's right click, or the button on a picture, which is there only while no agent drives the tab.
@@ -252,7 +251,7 @@ async function siteIcon(ses, address, named = []) {
  * @typedef {{ id: string, view: WebContentsView, host: Win | null, title: string, icon: string | null, named: string[], loading: boolean, typed: string | null,
  *   failed: { code: number | 'refused', text: string, address: string } | null, crashed: boolean, shown: boolean,
  *   refusedHere: Set<string>, driver: { name: string, timer: ReturnType<typeof setTimeout> } | null, held: boolean,
- *   posts: { heldUntil: number, by: string, allowed: number, allowedUntil: number },
+ *   control: AbortController, input: { until: number, signal: AbortSignal } | null,
  *   keep: ReturnType<typeof keepingOf>, keeping: 'reading' | 'asking' | 'taking' | null, asked: number, ready: boolean }} Tab
  * @typedef {{ tabs: Tab[], active: string | null, may: (tabsNow: number) => boolean,
  *   downloads: Array<{ id: string, name: string, state: string, received: number, total: number, path: string | null }> }} Project
@@ -367,7 +366,7 @@ export function createBrowser(o) {
     });
     ses.setPermissionCheckHandler((contents, name, origin, details) => {
       const entry = contents ? byContents.get(contents.id) : null;
-      if (!entry || contents?.isDestroyed()) return false;
+      if (!entry || !contents || contents.isDestroyed()) return false;
       const page = pageOf(contents, origin || details.requestingUrl || '', details.isMainFrame);
       const verdict = permission(name, page);
       if (verdict !== 'ask') return verdict === 'allow';
@@ -387,17 +386,14 @@ export function createBrowser(o) {
       const page = details.webContents && !details.webContents.isDestroyed() ? details.webContents.getURL() : '';
       const verdict = request({ url: details.url, type: details.resourceType, top: page || details.referrer || null, own: o.ownOrigins() });
       if (verdict === 'block') { callback({ cancel: true }); return; }
-      /* a form sent by POST while an agent acts on the tab, some other way than the page's form (which the door holds
-         in the page): it waits here for the person */
-      const entry = typeof details.webContentsId === 'number' ? byContents.get(details.webContentsId) : null;
-      const posts = entry?.tab.posts;
-      const now = Date.now();
-      if (entry && posts && details.method === 'POST' && (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') && posts.heldUntil > now) {
-        /* the one the person just allowed (the door sends it as it was held) */
-        if (posts.allowed > 0 && posts.allowedUntil > now) { posts.allowed -= 1; callback({ cancel: false }); return; }
-        api.askToSend({ projectId: entry.projectId, tabId: entry.tab.id, agent: posts.by, address: page, form: { action: details.url, button: null, fields: [] } })
-          .then((yes) => callback({ cancel: !yes }), () => callback({ cancel: true }));
-        return;
+      /* form.submit() bypasses the submit event. Stop delayed navigations from a cancelled action too. */
+      if (details.method === 'POST' && (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame')) {
+        const entry = typeof details.webContentsId === 'number' ? byContents.get(details.webContentsId) : null;
+        const input = entry?.tab.input;
+        if (entry && input && input.until > Date.now() && (input.signal.aborted || projects.get(entry.projectId)?.active !== entry.tab.id)) {
+          callback({ cancel: true });
+          return;
+        }
       }
       callback({ cancel: false });
     });
@@ -408,7 +404,7 @@ export function createBrowser(o) {
   /** Who asks: the site, whether it is the tab's own page (not a frame of another site inside it), and how it came. */
   function pageOf(/** @type {import('electron').WebContents} */ contents, /** @type {string} */ asker, /** @type {boolean | undefined} */ isMainFrame) {
     const top = contents.getURL();
-    const site = siteOf(asker) ?? siteOf(top);
+    const site = siteOf(asker || top);
     const state = shownAddress(top).state;
     return { site, mainFrame: isMainFrame !== false && site === siteOf(top), secure: state === 'secure' || state === 'local' };
   }
@@ -423,17 +419,19 @@ export function createBrowser(o) {
     const verdict = permission(name, page);
     if (verdict !== 'ask' || !page.site) return verdict === 'allow';
     const site = page.site;
+    const current = () => !contents.isDestroyed() && byContents.get(contents.id) === entry && siteOf(contents.getURL()) === site;
     const keys = permissionKeys(name, details ?? {});
     if (keys.some((key) => answers[site]?.[key] === 'deny' || entry.tab.refusedHere.has(key))) return false;
     const open = keys.filter((key) => answers[site]?.[key] !== 'allow');
     if (open.length) {
       const answer = await ask(site, open, windowOf(entry.projectId));
+      if (!current()) return false;
       if (answer.remember) { for (const key of open) (answers[site] ??= {})[key] = answer.allow ? 'allow' : 'deny'; keepAnswers(); }
       /* refused without "remember": this page is not asked again until it goes somewhere else */
       else if (!answer.allow) for (const key of open) entry.tab.refusedHere.add(key);
       if (!answer.allow) return false;
     }
-    return systemAccess(keys);
+    return await systemAccess(keys) && current();
   }
 
   /** The person asked, in the system's own dialog on the window that shows the tab; closing it is a no. */
@@ -532,7 +530,7 @@ export function createBrowser(o) {
 
   /* no certificate of the person's is ever offered to a site (Electron would send the first one it finds) */
   app.on('select-client-certificate', (event, contents, _url, _list, callback) => {
-    if (!byContents.has(contents.id) && !aside.has(contents.id)) return;
+    if (contents && !byContents.has(contents.id) && !aside.has(contents.id)) return;
     event.preventDefault();
     /** @type {(certificate?: import('electron').Certificate) => void} */ (callback)();
   });
@@ -701,7 +699,8 @@ export function createBrowser(o) {
     const page = view.webContents;
     /** @type {Tab} */
     const tab = {
-      id: randomUUID(), view, host: null, title: '', icon: null, named: [], loading: false, typed: null, failed: null, crashed: false, shown: false, refusedHere: new Set(), driver: null, held: false, posts: { heldUntil: 0, by: '', allowed: 0, allowedUntil: 0 },
+      id: randomUUID(), view, host: null, title: '', icon: null, named: [], loading: false, typed: null, failed: null, crashed: false, shown: false, refusedHere: new Set(), driver: null, held: false,
+      control: new AbortController(), input: null,
       keep: keepingOf({
         page, images: nativeImage, settings: kept, language: o.language, dark: () => nativeTheme.shouldUseDarkColors,
         library: o.library ?? { ask: () => Promise.reject(new Error('there is no Library here')), changed() {} },
@@ -786,7 +785,12 @@ export function createBrowser(o) {
       show();
       changed();
     });
+    /* Once the person interacts, their own submission must not inherit a stopped agent action. */
+    page.on('before-mouse-event', (_event, input) => {
+      if (input.type === 'mouseDown' && tab.input?.signal.aborted) tab.input = null;
+    });
     page.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && tab.input?.signal.aborted) tab.input = null;
       if (input.type !== 'keyDown' || !(mac ? input.meta : input.control) || input.alt) return;
       const act = /** @type {Record<string, (() => void) | undefined>} */ ({
         l: () => o.focusAddress?.(projectId, windowOf(projectId)),
@@ -802,7 +806,7 @@ export function createBrowser(o) {
     });
     page.on('context-menu', async (_event, params) => {
       /* an agent's right click is the page's to answer, not a menu of the app's popping up under the person */
-      if (tab.posts.heldUntil > Date.now()) return;
+      if (tab.input && !tab.input.signal.aborted && tab.input.until > Date.now()) return;
       const w = words().menu;
       /** @type {import('electron').MenuItemConstructorOptions[]} */
       const items = [];
@@ -841,7 +845,8 @@ export function createBrowser(o) {
       );
     }
     if (!page.isDestroyed() && videoAddress(page.getURL())) items.push({ label: w.video, click: () => { void tab.keep.keep('video'); } }, { label: w.follow, click: () => { void tab.keep.keep('follow'); } });
-    return items.length ? [...items, { type: 'separator' }] : items;
+    if (items.length) items.push({ type: 'separator' });
+    return items;
   }
 
   /**
@@ -872,6 +877,7 @@ export function createBrowser(o) {
   }
 
   function destroy(/** @type {Tab} */ tab) {
+    tab.control.abort();
     tab.shown = false;
     try { if (tab.host && !tab.host.isDestroyed()) tab.host.contentView.removeChildView(tab.view); } catch { /* the window is gone */ }
     tab.host = null;
@@ -1015,7 +1021,7 @@ export function createBrowser(o) {
          new tab page is replaced by the first page gone to from it */
       const address = text ? typedAddress(text) : null;
       const fresh = front && address ? tabOf(projectId, null) : null;
-      if (fresh && blank(fresh)) { load(projectId, fresh, address); show(); tell(projectId); return fresh.id; }
+      if (address && fresh && blank(fresh)) { load(projectId, fresh, address); show(); tell(projectId); return fresh.id; }
       if (p.tabs.length >= MOST_TABS || !o.window()) return null;
       const tab = makeTab(projectId);
       p.tabs.splice(p.active ? p.tabs.findIndex((t) => t.id === p.active) + 1 : p.tabs.length, 0, tab);
@@ -1136,8 +1142,11 @@ export function createBrowser(o) {
     owns: (/** @type {import('electron').WebContents} */ contents) => byContents.has(contents.id),
     /** A tab's page, for what drives it (the agents' door). */
     pageOf: (/** @type {string} */ projectId, /** @type {string | null} */ tabId = null) => tabOf(projectId, tabId)?.view.webContents ?? null,
-    /** Whether a tab is shown in the window now. */
-    isShown: (/** @type {string} */ projectId, /** @type {string} */ tabId) => Boolean(tabOf(projectId, tabId)?.shown),
+    /** Whether a tab (by default the active one) is on screen, optionally in a particular window. */
+    isShown(/** @type {string} */ projectId, /** @type {string | null} */ tabId = null, /** @type {Win | null} */ window = null) {
+      const tab = tabOf(projectId, tabId);
+      return Boolean(tab?.shown && (!window || tab.host === window));
+    },
     /** An agent acted on a tab: it says so for a while (its workbench shows who). */
     drivenBy(/** @type {string} */ projectId, /** @type {string} */ tabId, /** @type {string} */ name) {
       const tab = tabOf(projectId, tabId);
@@ -1149,11 +1158,16 @@ export function createBrowser(o) {
       if (was === undefined) watch(tab);
       if (was !== tab.driver.name) tell(projectId);
     },
+    /** The current grant ends on takeover or close, even if handed back before an action resumes. */
+    controlSignal: (/** @type {string} */ projectId, /** @type {string} */ tabId) => tabOf(projectId, tabId)?.control.signal,
     /** The person takes a tab over from the agent (`held`: the agent's actions on it refused), or hands it back. */
     takeOver(/** @type {string} */ projectId, /** @type {string} */ tabId, held = true) {
       const tab = tabOf(projectId, tabId);
       if (!tab) return;
       tab.held = held;
+      if (held) {
+        tab.control.abort();
+      } else if (tab.control.signal.aborted) tab.control = new AbortController();
       if (held && tab.driver) { clearTimeout(tab.driver.timer); tab.driver = null; watch(tab); }
       tell(projectId);
     },
@@ -1170,42 +1184,10 @@ export function createBrowser(o) {
       tab.view.webContents.focus();
       void tab.keep.ask();
     },
-    /**
-     * An agent is about to act on a tab: a form the page sends by POST in the next `ms` waits for the person, said to
-     * come from `agent`.
-     */
-    holdPosts(/** @type {string} */ projectId, /** @type {string} */ tabId, /** @type {number} */ ms, /** @type {string} */ agent) {
+    /** Correlate a page's native POST and context menu with the recent agent input that triggered them. */
+    agentInput(/** @type {string} */ projectId, /** @type {string} */ tabId, /** @type {AbortSignal} */ signal) {
       const tab = tabOf(projectId, tabId);
-      /* each action starts afresh: a yes given to an earlier one lets nothing of this one through */
-      if (tab) tab.posts = { heldUntil: Date.now() + ms, by: String(agent).slice(0, 60), allowed: 0, allowedUntil: 0 };
-    },
-    /** The person said yes to a form: that one is let through (within `ms`), and no other. */
-    allowPosts(/** @type {string} */ projectId, /** @type {string} */ tabId, /** @type {number} */ ms) {
-      const tab = tabOf(projectId, tabId);
-      if (tab) tab.posts = { ...tab.posts, heldUntil: Math.max(tab.posts.heldUntil, Date.now() + ms), allowed: 1, allowedUntil: Date.now() + ms };
-    },
-    /**
-     * The person asked, in the system's dialog, whether a form an agent's action sends goes (what it sends shown, a
-     * password never). No is the default, and closing it is a no.
-     * @param {{ projectId: string, tabId: string, agent: string, address: string, form: { action: string, button: string | null, fields: Array<{ name: string, value: string }> } }} ask
-     * @returns {Promise<boolean>}
-     */
-    askToSend({ projectId, tabId, agent, address, form }) {
-      const id = `send ${tabId}`;
-      const open = asking.get(id);
-      if (open) return open.then((a) => a.allow);
-      const w = words();
-      const win = windowOf(projectId);
-      const host = shownAddress(address).host || shownAddress(form.action).host || '';
-      const to = shownAddress(form.action).text || String(form.action).slice(0, 300);
-      const fields = form.fields.filter((f) => f.value).slice(0, 12).map((f) => `${f.name}: ${f.value}`);
-      const detail = [w.sendTo.replace('{address}', to), ...(form.button ? [w.sendButton.replace('{button}', form.button)] : []), ...(fields.length ? ['', w.sendFields, ...fields] : [])].join('\n');
-      const options = { type: /** @type {const} */ ('question'), title: o.productName, message: w.send.replaceAll('{agent}', agent || w.agent).replaceAll('{host}', host), detail, buttons: [w.sendYes, w.sendNo], defaultId: 1, cancelId: 1, noLink: true };
-      const answered = (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options))
-        .then(({ response }) => ({ allow: response === 0, remember: false }), () => ({ allow: false, remember: false }))
-        .finally(() => asking.delete(id));
-      asking.set(id, answered);
-      return answered.then((a) => a.allow);
+      if (tab) tab.input = { until: Date.now() + 3000, signal };
     },
     /**
      * What a site calls itself and its own mark, as its page says them, for one the person adds to the Library.

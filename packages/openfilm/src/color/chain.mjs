@@ -5,7 +5,8 @@
  *
  *   input     `looks/in-<footage>.ctf`: the footage into the working space, ACEScct (a camera's log, HDR, or the
  *             exact inverse of the output for ordinary video), one for each kind of footage
- *   layers    any other files: what the grade does, a layer each, in ACEScct; a layer clips share grades them together
+ *   layers    any other files: what the grade does, a layer each, in ACEScct; a layer clips share grades them together.
+ *             A clip's own are `looks/shot-<id>.ctf` and, put over it one after another, `shot-<id>~2.ctf`, `~3`…
  *   output    `looks/out-<display>.ctf`: ACEScct to the screen, the same for the whole film
  *
  *   after     anything after the output: a LUT made for what the screen shows (most `.cube` looks are), kept last;
@@ -72,13 +73,18 @@ export function partsOf(chain) {
 
 /**
  * A chain with `layer` in it, the parts it needs around it: an input (`input`, or the chain's own, else SDR_INPUT)
- * and an output (the chain's own, else OUTPUT). A layer it has already stays where it is.
+ * and an output (the chain's own, else OUTPUT). A layer it has already stays where it is; a clip's own go in order.
  * @param {readonly string[]} chain @param {string} layer @param {{ input?: string }} [how]
  */
 export function withLayer(chain, layer, { input } = {}) {
   const p = partsOf(chain);
-  const layers = p.layers.includes(layer) ? [...p.layers] : [...p.layers, layer];
-  return [input ?? p.input ?? SDR_INPUT, ...layers, p.output ?? OUTPUT, ...p.after];
+  return [input ?? p.input ?? SDR_INPUT, ...withIn(p.layers, layer), p.output ?? OUTPUT, ...p.after];
+}
+/** `layers` with `layer` among them: last, but one of a clip's own goes under those put over it. @param {readonly string[]} layers @param {string} layer */
+function withIn(layers, layer) {
+  if (layers.includes(layer)) return [...layers];
+  const over = isOwnLayer(layer) ? layers.findIndex((l) => isOwnLayer(l) && layerNumber(l) > layerNumber(layer)) : -1;
+  return over < 0 ? [...layers, layer] : [...layers.slice(0, over), layer, ...layers.slice(over)];
 }
 
 /** A chain with its input changed to `input`: the rest as it was (OUTPUT when it has none). @param {readonly string[]} chain @param {string} input */
@@ -111,42 +117,53 @@ export function withScreen(chain, screen, mine) {
 }
 
 /** The layer a clip's own changes go in: `looks/shot-<clip id>.ctf` (a file name from its id, as any system allows; never
-    taken for an input or an output). @param {string} id */
-export const ownLayer = (id) => `${LOOKS}/shot-${id.replace(/[\\/:*?"<>|#%\s]+/g, '-')}.ctf`;
+    taken for an input or an output); `number` 2 and on, one put over it: `shot-<clip id>~2.ctf`. @param {string} id @param {number} [number] */
+export const ownLayer = (id, number = 1) => `${LOOKS}/shot-${id.replace(/[\\/:*?"<>|#%\s]+/g, '-')}${number > 1 ? `~${number}` : ''}.ctf`;
 
 /** Whether a file is a clip's own layer (ownLayer), whichever clip's. */
 export const isOwnLayer = (/** @type {string} */ url) => /(?:^|\/)shot-[^/]*\.ctf(?:[?#]|$)/i.test(url);
+/** Which of a clip's own layers a file is, by its name: 1, or the number of one put over it. @param {string} url */
+export const layerNumber = (url) => Number(/~(\d+)\.ctf(?:[?#]|$)/i.exec(url)?.[1] ?? 1);
+/** The numbers of a clip's own layers in its grade, in the order they are applied (which need not be that of the numbers: a layer moved under another keeps its own). @param {readonly string[]} chain @returns {number[]} */
+export const ownNumbers = (chain) => [...new Set(partsOf(chain).layers.filter(isOwnLayer).map(layerNumber))];
 const nameOf = (/** @type {string} */ url) => url.split(/[?#]/)[0].split('/').pop() ?? '';
 
 /**
- * The layer of a grade a clip's own changes are in: the one named after it (ownLayer), else the last one named after
- * another clip (one it was split off from, or copied of); null: none yet.
- * @param {readonly string[]} chain @param {string} id
+ * The layer of a grade a clip's own changes are in (`number`: which of them): the one named after it (ownLayer), else the
+ * last one named after another clip (one it was split off from, or copied of); null: none yet.
+ * @param {readonly string[]} chain @param {string} id @param {number} [number]
  */
-export function ownIn(chain, id) {
-  const { layers } = partsOf(chain), own = nameOf(ownLayer(id));
-  return layers.findLast((l) => nameOf(l) === own) ?? layers.findLast(isOwnLayer) ?? null;
+export function ownIn(chain, id, number = 1) {
+  const { layers } = partsOf(chain), own = nameOf(ownLayer(id, number));
+  return layers.findLast((l) => nameOf(l) === own) ?? layers.findLast((l) => isOwnLayer(l) && layerNumber(l) === number) ?? null;
 }
 
-/** A file of a grade some numbers of which move (moving.mjs): the project's own (`url`, as the chain names it) or one
-    that comes with OpenFilm (`standard`, its name); `own`, the layer the numbers go in. */
-/** @typedef {{ url?: string, standard?: string, own?: boolean, name: string }} MovedFile */
+/** A file of a grade that is drawn for each moment (moving.mjs): the project's own (`url`, as the chain names it) or one
+    that comes with OpenFilm (`standard`, its name); `own`, a layer some numbers go in: which of the clip's it is;
+    `placed`, one that works in a part of the picture alone: which. */
+/** @typedef {{ url?: string, standard?: string, own?: number, placed?: number, name: string }} MovedFile */
 
 /**
- * The files a clip whose color moves goes through, in two parts: `first`, those its picture goes through before
- * anything that moves, as files a copy of its video can be made by (a camera's footage or HDR into the picture a screen
- * shows, at the file's own depth), and `then`, those it is drawn through from there. `names`: what moves (moving.mjs
- * COLOR_PARTS). A layer for the numbers is put in where the grade has none.
- * @param {readonly string[]} chain @param {string} id @param {readonly string[]} names
+ * The files a clip whose color moves, or works in a part of its picture alone, goes through, in two parts: `first`, those
+ * its picture goes through before anything of the kind, as files a copy of its video can be made by (a camera's footage or
+ * HDR into the picture a screen shows, at the file's own depth), and `then`, those it is drawn through from there.
+ * `names`: what moves (moving.mjs COLOR_PARTS, those of a layer over the first with its number); `placed`: the numbers of
+ * its layers that have a place in the picture. A first layer for the numbers is put in where the grade has none.
+ * @param {readonly string[]} chain @param {string} id @param {readonly string[]} names @param {readonly number[]} [placed]
  * @returns {{ first: string[], then: MovedFile[] }}
  */
-export function movingChain(chain, id, names) {
-  const p = partsOf(chain), own = ownIn(chain, id);
-  /* everything but how strong a filter or a LUT at the end of the grade is, is said in the clip's own layer */
-  const layer = names.some((n) => n !== 'filter' && n !== 'lut');
-  const file = (/** @type {string} */ url) => ({ url, name: nameOf(url), ...(url === own ? { own: true } : {}) });
+export function movingChain(chain, id, names, placed = []) {
+  const p = partsOf(chain);
+  /* everything but how strong a filter or a LUT at the end of the grade is, is said in one of the clip's own layers */
+  const moved = new Set(names.filter((n) => n !== 'filter' && n !== 'lut').map((n) => Number(/-(\d+)$/.exec(n)?.[1] ?? 1)));
+  const layer = moved.size > 0 || placed.length > 0;
+  const of = (/** @type {Iterable<number>} */ numbers) => new Map([...numbers].map((n) => [ownIn(chain, id, n), n]));
+  const its = of(moved), parts = of(placed), own = ownIn(chain, id);
+  const file = (/** @type {string} */ url) => ({ url, name: nameOf(url), ...(its.has(url) ? { own: its.get(url) } : {}), ...(parts.has(url) ? { placed: parts.get(url) } : {}) });
   if (!layer && !p.layers.length) return { first: [], then: [...(p.input ? [file(p.input)] : []), ...(p.output ? [file(p.output)] : []), ...p.after.map(file)] };
-  const layers = [...p.layers.map(file), ...(own || !layer ? [] : [{ name: nameOf(ownLayer(id)), own: true }])];
+  /** @type {MovedFile[]} */
+  const layers = own || !(moved.has(1) || placed.includes(1)) ? p.layers.map(file)
+    : withIn(p.layers, ownLayer(id)).map((url) => (p.layers.includes(url) ? file(url) : { name: nameOf(url), own: 1, ...(placed.includes(1) ? { placed: 1 } : {}) }));
   const output = p.output ? file(p.output) : { standard: nameOf(OUTPUT), name: nameOf(OUTPUT) };
   /* footage that is not ordinary video, into the picture its own output makes of it: from there on it is ordinary video */
   const developed = p.input && nameOf(p.input) !== nameOf(SDR_INPUT) && p.output && nameOf(p.output) === nameOf(OUTPUT);

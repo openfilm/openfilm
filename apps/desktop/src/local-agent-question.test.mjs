@@ -110,3 +110,120 @@ test('answering a question normally still sends answers and marks the row answer
   assert.equal(row?.ask?.answer, questions[0].options[0].label);
   assert.equal(turn.state.question, null);
 });
+
+const { toTraceLogItems } = await import('../chat/src/lib/agent-transcript.ts');
+const { answerStart, buildRuns, plainRows } = await import('../chat/src/lib/agent-activity-runs.ts');
+
+test('assistant messages close on id, explicit phase or the closing chunk, not on a repeated token', () => {
+  const turn = run.createLocalAgentTurn('local:paragraphs', 'openfilm', 1);
+  const chunk = (messageId, text, _meta) => turn.apply({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text }, _meta });
+  chunk('a', 'Checking');
+  chunk('a', ' ');
+  chunk('a', ' ');
+  chunk('a', 'it.');
+  chunk('a', '', { openfilm: { phase: 'commentary' } });
+  assert.equal(turn.items[0].pending, false);
+  chunk('b', 'One', { codex: { phase: 'commentary' } });
+  chunk('c', 'Two', { jetbrains: { air: { phase: 'commentary' } } });
+  chunk('c', 'Done', { jetbrains: { air: { phase: 'final_answer' } } });
+  assert.deepEqual(turn.items.map(i => [i.text, i.phase, i.pending]), [
+    ['Checking  it.', 'commentary', false], ['One', 'commentary', false], ['Two', 'commentary', false], ['Done', 'final_answer', true],
+  ]);
+  assert.equal(answerStart(plainRows(toTraceLogItems(turn.items))), 3);
+  turn.seal();
+});
+
+test('pending inputs move on delivery, ignore duplicate acknowledgements and never become part of an answer', () => {
+  const turn = run.createLocalAgentTurn('local:delivery', 'openfilm', 1);
+  const say = text => turn.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+  say('First');
+  let delivered = 0;
+  turn.onDelivery.set('a', () => delivered++);
+  turn.input('a', 'Next', 'followUp');
+  assert.equal(delivered, 0);
+  say(' answer');
+  turn.apply({ sessionUpdate: 'tool_call', toolCallId: 'check', title: 'Read', kind: 'read' });
+  turn.input('a', 'Next');
+  turn.input('a', 'Next', 'followUp');
+  turn.input('a', 'Next');
+  say('Second');
+  turn.input('b', 'Adjust', 'steer');
+  turn.input('b', 'Adjust');
+  say('Third');
+  turn.input('c', 'Pending', 'steer');
+  turn.input('d', 'Check', 'unknown');
+  assert.equal(delivered, 1);
+  const crash = run.restingItems(turn.items);
+  assert.equal(crash.find(item => item.text === 'Pending').inputState, 'unknown');
+  assert.equal(crash.find(item => item.kind === 'act').outcome, 'interrupted');
+  assert.equal(turn.items.find(item => item.text === 'Pending').inputState, 'steer');
+  turn.interrupt();
+  assert.deepEqual(turn.items.map(i => i.text ?? i.outcome), ['First answer', 'interrupted', 'Next', 'Second', 'Adjust', 'Third', 'Pending', 'Check']);
+  assert.deepEqual(turn.items.filter(i => i.kind === 'input').map(i => i.inputState), [undefined, undefined, 'unsent', 'unknown']);
+  assert.equal(answerStart(turn.items), 5);
+  assert.ok(turn.items.every(item => !item.pending));
+});
+
+test('parallel calls settle independently, failed operations and their status survive in Chat without tool data', () => {
+  const turn = run.createLocalAgentTurn('local:parallel', 'openfilm', 1);
+  const start = (id, title, rawInput) => turn.apply({ sessionUpdate: 'tool_call', toolCallId: id, kind: 'execute', title, rawInput });
+  const end = (id, status) => turn.apply({ sessionUpdate: 'tool_call_update', toolCallId: id, status, rawOutput: 'private-output' });
+  start('browser', 'Shell', { command: 'openfilm browser type private-value' });
+  start('external', 'mcp__private__test', { server: 'private-server', tool: 'private-tool', arguments: { token: 'private-key' } });
+  end('external', 'failed');
+  end('external', 'completed');
+  assert.equal(turn.items[0].pending, true);
+  end('browser', 'failed');
+  turn.apply({ sessionUpdate: 'tool_call', toolCallId: 'ask', title: 'Ask', kind: 'other' });
+  turn.ask('ask', 'ask', questions);
+  end('ask', 'failed');
+  turn.apply({ sessionUpdate: 'tool_call_update', toolCallId: 'late', status: 'failed' });
+  turn.seal();
+  const rows = plainRows(toTraceLogItems(turn.items));
+  assert.deepEqual(rows.map(row => row.outcome), ['failed', 'failed', 'failed', 'failed']);
+  assert.equal(buildRuns(rows).length, 4);
+  assert.doesNotMatch(JSON.stringify(turn.items), /private/);
+  assert.ok(rows.every(row => !row.detail && !row.pending));
+});
+
+test('only explicit determinate progress is shown, and completion settles the same tool row', () => {
+  const turn = run.createLocalAgentTurn('local:progress', 'openfilm', 1);
+  const update = (progress, status) => turn.apply({ sessionUpdate: 'tool_call_update', toolCallId: 'c', _meta: { openfilm: { progress } }, status });
+  const rows = () => plainRows(toTraceLogItems(turn.items));
+  turn.apply({ sessionUpdate: 'tool_call', toolCallId: 'c', title: 'echo 80%', kind: 'execute' });
+  update({ progress: 12 });
+  update({ progress: 9, total: 0 });
+  assert.equal(rows().length, 0);
+  update({ progress: 2, total: 5 });
+  assert.equal(rows()[0].progress, 0.4);
+  update(undefined, 'completed');
+  turn.seal();
+  assert.deepEqual(rows().map(row => [row.id, row.outcome, row.pending]), [['act:c', 'completed', false]]);
+});
+
+test('a reloaded session keeps confirmed answers and clears resolved requests only', async () => {
+  const bridge = window.openfilmDesktop.localAgents;
+  const turnId = 'local:replay-answers';
+  bridge.onEvent = () => () => {};
+  bridge.running = async () => [{
+    key: 'k', agent: 'byok', cwd: '/demo', meta: { turnId, projectId: 'demo', sessionId: 's', turnNo: 1 },
+    events: [
+      { kind: 'question', requestId: 'q', questions },
+      { kind: 'question-answer', requestId: 'wrong', answers: null },
+      { kind: 'question-answer', requestId: 'q', answers: { [questions[0].id]: { text: 'Preview only' } } },
+    ],
+    done: null,
+  }];
+  const [recovered] = await run.recoverLocalAgentTurns('demo');
+  assert.equal(recovered.turn.state.question, null);
+  assert.equal(recovered.turn.items[0].ask.answer, 'Preview only');
+});
+
+test('chat preferences do not elevate an external agent or overwrite a configured permission choice', async () => {
+  const { effectivePrefs } = await import('../chat/src/state/local-agent-store.ts');
+  for (const agent of ['codex', 'claude', 'kimi', 'minimax', 'devin', 'doubao', 'openfilm', 'byok']) {
+    assert.deepEqual(effectivePrefs({}, agent), {});
+  }
+  assert.deepEqual(effectivePrefs({ codex: { mode: 'read-only', model: 'test' } }, 'codex'), { mode: 'read-only', model: 'test' });
+  assert.deepEqual(effectivePrefs({ claude: { mode: 'acceptEdits' } }, 'claude'), { mode: 'acceptEdits' });
+});

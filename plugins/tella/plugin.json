@@ -28,11 +28,11 @@
         "es": "Grabaciones de pantalla en Tella: el agente edita tus grabaciones, añade texto, diseños y desenfoque, y las comparte."
       },
       "details": {
-        "en": "When to use it: you record demos, tutorials or updates in Tella.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Blur the email address in my latest Tella recording and add a title at the start\". The agent asks you before it changes anything in Tella.",
-        "zh-CN": "什么时候用：你用 Tella 录产品演示、教程或进展汇报。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我最新那条 Tella 录屏里的邮箱打码，开头加个标题」。智能体改动 Tella 里的东西前会先问你。",
-        "ja": "使うとき：デモやチュートリアル、近況報告を Tella で収録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Tella の最新の収録でメールアドレスをぼかして、冒頭にタイトルを入れて」。Tella の中を変える前には確認されます。",
-        "ko": "언제: Tella로 데모, 튜토리얼, 업데이트 영상을 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최신 Tella 녹화에서 이메일 주소를 블러 처리하고 처음에 제목을 넣어 줘\". Tella의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: grabas demos, tutoriales o novedades en Tella.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Desenfoca el correo en mi última grabación de Tella y pon un título al principio». El agente te pregunta antes de cambiar algo en Tella."
+        "en": "When to use it: you record demos, tutorials or updates in Tella.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Blur the email address in my latest Tella recording and add a title at the start\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 Tella 录产品演示、教程或进展汇报。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我最新那条 Tella 录屏里的邮箱打码，开头加个标题」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：デモやチュートリアル、近況報告を Tella で収録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Tella の最新の収録でメールアドレスをぼかして、冒頭にタイトルを入れて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Tella로 데모, 튜토리얼, 업데이트 영상을 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최신 Tella 녹화에서 이메일 주소를 블러 처리하고 처음에 제목을 넣어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: grabas demos, tutoriales o novedades en Tella.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Desenfoca el correo en mi última grabación de Tella y pon un título al principio». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

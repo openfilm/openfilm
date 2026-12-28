@@ -283,7 +283,7 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
       {main}
       {updating}
       {toMine}
-      {entry ? <WorkSocial entry={entry} kept={false} /> : null}
+      {entry ? <WorkSocial entry={entry} /> : null}
       <WorkMore items={moreItems} />
     </>
   );
@@ -385,7 +385,7 @@ export function SkillPage({ skill, copy, setSkills, projectId, onBack, onTry, on
         maker, actions, status, notice: hasNotice ? notice : undefined,
       }}
       media={media}
-      bar={<>{main}{entry ? <WorkSocial entry={entry} compact /> : null}</>}
+      bar={<>{main}{entry ? <WorkSocial entry={entry} /> : null}</>}
       tabs={<WorkTabs tabs={[
         { id: 'about' as const, label: t('work.aboutTab') },
         ...(bare ? [] : [{ id: 'instructions' as const, label: t('work.instructions') }]),

@@ -39,7 +39,7 @@ test('the turn log has what the agent was started with and each message as it go
     agent: 'qwen',
     cwd: mkdtempSync(join(tmpdir(), 'of-project-')),
     binDir: '/app/bin',
-    env: { OPENFILM_HOME: '/data', SOME_API_KEY: 'sk-secret', OPENFILM_AGENT: 'app:c1' },
+    env: { OPENFILM_HOME: '/data', SOME_API_KEY: 'sk-secret', OPENFILM_CONNECTORS: '[{"url":"http://localhost/access"}]', OPENFILM_BROWSER_DOOR: 'http://localhost/secret', OPENFILM_AGENT: 'app:c1' },
     onSend: (message) => sent.push(message),
   });
   /* OpenFilm's guidance, its commands by the app's `openfilm` (agent-context.mjs): this agent has no place of its own for it */
@@ -47,7 +47,7 @@ test('the turn log has what the agent was started with and each message as it go
   try {
     await session.start();
     const opened = session.opened;
-    assert.deepEqual(opened.command.slice(-3), ['--acp', '--approval-mode', 'yolo'], 'started as the registry starts it');
+    assert.deepEqual(opened.command.slice(-1), ['--acp'], 'started as the registry starts it');
     if (process.platform !== 'win32') {
       assert.ok(told.includes("`'/app/bin/openfilm' skill <name>…`"), "the app's openfilm by its whole path");
       assert.equal(opened.env.OPENFILM_RUN, "'/app/bin/openfilm'", 'which the CLI prints it as');
@@ -55,6 +55,8 @@ test('the turn log has what the agent was started with and each message as it go
     assert.equal(opened.env.OPENFILM_AGENT, 'app:c1', 'in the app, as the chat said: `openfilm` prints the system prompt for the app');
     assert.equal(opened.env.OPENFILM_AGENT_NAME, 'Qwen Code', 'its name, for what it puts on the canvas');
     assert.equal(opened.env.OPENFILM_HOME, '/data');
+    assert.equal(opened.env.OPENFILM_CONNECTORS, '(hidden)');
+    assert.equal(opened.env.OPENFILM_BROWSER_DOOR, '(hidden)');
     assert.equal(opened.env.SOME_API_KEY, '(hidden)', 'a key is named, never its value');
     assert.ok(!JSON.stringify(opened).includes('sk-secret'));
     assert.equal(opened.path.first, '/app/bin');
@@ -84,7 +86,7 @@ test('in Developer mode an agent is started with its own logging switch, and the
     const { log, command } = session.opened;
     assert.equal(log.agent, 'qwen');
     assert.ok(log.dir.startsWith(join(logDir, 'qwen')));
-    assert.deepEqual(command.slice(-6), ['--acp', '--approval-mode', 'yolo', '--openai-logging', '--openai-logging-dir', log.dir], 'its own flags, then the switch');
+    assert.deepEqual(command.slice(-4), ['--acp', '--openai-logging', '--openai-logging-dir', log.dir], 'its own flags, then the switch');
     await session.prompt([{ type: 'text', text: 'hi' }]);
     const [got] = readFileSync(out, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(got.argv.slice(-3), ['--openai-logging', '--openai-logging-dir', log.dir]);

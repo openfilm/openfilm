@@ -18,6 +18,10 @@
  * draws a few pages' pictures at once (pageframes.mjs PICTURE_LANES), so two are asked for at a time: with the two
  * of the files and the one of the facts, one connection of the six is still the editor's own.
  *
+ * While the film plays, no picture is made: that would take the computer from the preview. One that is made already
+ * costs next to nothing and is shown all the same, one at a time (`showKept`): Studio is asked whether it has it. Held
+ * with the others, a media pane opened over a playing film had an icon on every card until it was paused (2026-12-27).
+ *
  * The library's own pictures (a sticker, a look's poster, a song's cover) are made already: the first time on a
  * computer Studio fetches each from the web, ever after it only reads the file. In the desktop app, which takes as many
  * connections to its own Studio as it asks for and says so (lib/host `manyConnections`), they have a line of their own
@@ -33,7 +37,11 @@ export const LIBRARY_PICTURES_IN_FLIGHT = 24;
 
 /** A thumbnail's index goes with visible pictures, including when those pictures wait for playback to stop. */
 type Priority = 'visible' | 'thumbnail' | 'normal' | 'background';
-type Job = { start: () => void; defer: boolean };
+type Job = {
+  start: () => Promise<unknown>; defer: boolean;
+  /** A picture: its address, whether it is still wanted, and the hold Studio was last asked in whether it has it. */
+  picture?: { url: string; wanted: () => boolean; asked: number };
+};
 type Line = {
   running: number; most: number;
   visible: Job[]; facts: Job[]; pictures: Job[]; background: Job[];
@@ -56,10 +64,14 @@ function lineOf(url: string, picture = false): Line {
 }
 
 let holds = 0;
+/** Which hold it is: a picture not made in one is asked about again in the next. */
+let held = 0;
 
-/** During playback, finish work in flight and leave pictures and background scans queued. Only the last release resumes them. */
+/** During playback, finish work in flight and leave pictures still to be made and background scans queued. Only the last release resumes them. */
 export function holdMediaQueue(): () => void {
   holds += 1;
+  if (holds === 1) held += 1;
+  void showKept();
   let released = false;
   return () => {
     if (released) return;
@@ -81,19 +93,54 @@ function drain(line: Line) {
     const next = nextJob(line);
     if (!next) return;
     line.running += 1;
-    next.start();
+    void next.start();
   }
 }
 
+/** Whether a picture is made already: a file of the library is one; of a project's media and the person's own, Studio says. */
+async function madeAlready(url: string): Promise<boolean> {
+  const { pathname, searchParams } = new URL(url, 'http://studio');
+  if (pathname === '/api/library/file') return true;
+  if (!/^\/api\/(?:projects\/[^/]+|saved)\/media$/.test(pathname) || !/^(?:poster|frame)$/.test(searchParams.get('what') ?? '')) return false;
+  const said = await fetch(`${url}&kept=1`).then((res) => (res.ok ? res.json() : null)).catch(() => null) as { kept?: unknown } | null;
+  return said?.kept === true;
+}
+
+let showing = false;
+/** While the queue is held: the pictures waiting that are made already have their turn, one after another. */
+async function showKept(): Promise<void> {
+  if (showing) return;
+  showing = true;
+  try {
+    while (holds) {
+      const waiting = [pagePictures, files, libraryPictures, pages].flatMap((line) => [line.visible, line.pictures].map((jobs) => ({ line, jobs })));
+      const found = waiting.flatMap(({ line, jobs }) => jobs.filter((job) => job.picture && job.picture.asked !== held).slice(0, 1).map((job) => ({ line, jobs, job })))[0];
+      if (!found) return;
+      const { line, jobs, job } = found;
+      job.picture!.asked = held;
+      /* one not wanted any more only leaves the line */
+      if (job.picture!.wanted() && !(await madeAlready(job.picture!.url))) continue;
+      const at = jobs.indexOf(job);
+      if (at < 0) continue; // the film was paused meanwhile: it had its turn
+      jobs.splice(at, 1);
+      line.running += 1;
+      await job.start().catch(() => {});
+    }
+  } finally { showing = false; }
+}
+
 /** Wait for a turn, run, give the turn on. `still`: asked when the turn comes; false skips it (not wanted any more). */
-function inTurn<T>(run: () => Promise<T>, line: Line, picture: boolean, priority: Priority, still?: () => boolean): Promise<T | undefined> {
+function inTurn<T>(run: () => Promise<T>, line: Line, picture: string | null, priority: Priority, still?: () => boolean): Promise<T | undefined> {
   const waiting = priority === 'visible' || priority === 'thumbnail' ? line.visible : priority === 'background' ? line.background
     : picture ? line.pictures : line.facts;
-  const defer = picture || priority === 'background' || priority === 'thumbnail';
+  const defer = picture !== null || priority === 'background' || priority === 'thumbnail';
   const execute = async () => (still && !still() ? undefined : run());
   return new Promise<T | undefined>((resolve) => {
-    waiting.push({ start: () => resolve(execute()), defer });
-    if (!holds || !defer) drain(line);
+    waiting.push({
+      start: () => { const done = execute(); resolve(done); return done; }, defer,
+      ...(picture !== null ? { picture: { url: picture, wanted: still ?? (() => true), asked: 0 } } : {}),
+    });
+    if (!holds || !defer) drain(line); else void showKept();
   }).finally(() => {
     line.running -= 1;
     drain(line);
@@ -102,7 +149,7 @@ function inTurn<T>(run: () => Promise<T>, line: Line, picture: boolean, priority
 
 /** `fetch`, waiting its turn among the media requests. */
 export async function mediaFetch(url: string, init?: RequestInit, priority: Priority = 'normal'): Promise<Response> {
-  return (await inTurn(() => fetch(url, init), lineOf(url), false, priority))!;
+  return (await inTurn(() => fetch(url, init), lineOf(url), null, priority))!;
 }
 
 /** Pictures loaded once: the browser has them, so they are shown again without waiting a turn. */
@@ -127,7 +174,7 @@ export async function mediaImage(url: string, still?: () => boolean, priority: P
     img.onload = () => loaded(true);
     img.onerror = () => loaded(false);
     img.src = url;
-  }), lineOf(url, true), true, priority, () => stills.some((s) => s())).then((ok) => {
+  }), lineOf(url, true), url, priority, () => stills.some((s) => s())).then((ok) => {
     WAITING.delete(url);
     if (ok) {
       LOADED.add(url);

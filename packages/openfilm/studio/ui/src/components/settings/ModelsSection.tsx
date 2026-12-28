@@ -17,7 +17,7 @@
  * Under them, the person's custom services, which their agent calls itself (CustomServices).
  */
 import React from 'react';
-import { Check, ChevronLeft, ChevronRight, ChevronsUpDown, FolderSearch, Globe, KeyRound, Languages, Search } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ChevronsUpDown, FolderSearch, Globe, KeyRound, Languages, Mic, Search } from 'lucide-react';
 import { studioHost, type HostWritingMenu, type HostWritingModel } from '@/lib/host';
 import { agentMark } from '@/lib/provider-marks';
 import { openSettings } from '@/studio';
@@ -32,19 +32,23 @@ import { ProviderMark } from './ProviderMark';
 import { KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
 import { SettingsGroup, SettingsItem, SettingsPage, settingsPick } from './ui';
 import { CustomServices } from './CustomServices';
-import { localEntry, LocalModelsDialog } from './LocalModels';
+import { localEntry, LocalModelStore, type StorePage } from './LocalModels';
+import { LargeDialogPage } from '../LargeDialog';
 import { comfyEntry, ComfyUIDialog } from './ComfyUI';
-import { useLocalModels } from '@/lib/local-models';
+import { useLocalModels, type LocalModelsHook } from '@/lib/local-models';
 
-/** One thing a kind of media can be made with: a provider and its model (the library's search line). */
+/** One thing a kind can be made with: a provider and its model (the library's search and voice input lines); `hint`: a word on it. */
 interface Choice {
   value: string;
   provider: string;
   name: string;
   model: string;
+  hint?: string;
 }
 
-export function ModelsSection() {
+export function ModelsSection({ store, onStore, onBack }: {
+  store: StorePage | null; onStore: (page: StorePage | null) => void; onBack: () => void;
+}) {
   const t = useT();
   const got = useProviders();
   /* Local services' name said in the person's language (the server's is English) */
@@ -54,32 +58,49 @@ export function ModelsSection() {
   const usable = (local.models ?? []).filter((m) => m.on).map((m) => m.id).join();
   React.useEffect(() => { if (local.models) void got.reload(); }, [usable]); // eslint-disable-line react-hooks/exhaustive-deps
   const state = hook.state;
-  /* the card open over the page: a provider's id, 'local' (this computer's models) or 'comfyui' (the person's ComfyUI),
-     the last two cards of their own */
+  /* All entry points, including unavailable models in a picker, use the same full Settings page for local models. */
   const [card, setCard] = React.useState<string | null>(null);
-  /* a model menu elsewhere asked for a service to be connected (a part of one, as Doubao Speech is Volcengine's: its card) */
-  useConnectAsk((id) => setCard(groupLead(id)));
-  const shown = card === 'local' || card === 'comfyui' ? null : state?.providers.find((p) => p.id === card) ?? null;
-  /* a service not connected chosen in a menu: its card, to connect it (a part of one: the whole's card) */
-  const connect = (provider: string) => setCard(groupLead(provider));
+  const open = (id: string) => {
+    setCard(id === 'local' ? null : id);
+    onStore(id === 'local' ? { model: null } : null);
+  };
+  const connect = (provider: string) => open(groupLead(provider));
+  useConnectAsk(connect);
+  const shown = card === 'comfyui' ? null : state?.providers.find((p) => p.id === card) ?? null;
+  const services = React.useRef<HTMLDivElement>(null);
+  // A direct opening from chat already gets the first catalog request from useLocalModels.
+  const wasInStore = React.useRef(!!store);
+  React.useLayoutEffect(() => {
+    if (store && !wasInStore.current) void local.refresh();
+    if (!store && wasInStore.current) services.current?.querySelector<HTMLButtonElement>('[data-service="local"]')?.focus();
+    wasInStore.current = !!store;
+  }, [store, local.refresh]);
 
   return (
-    <SettingsPage>
-      {state ? (
-        <>
-          <ServicesBar hook={hook} onOpen={setCard} local={[localEntry(t, local), comfyEntry(t, state.providers.find((p) => p.id === 'comfyui'))]} />
-          <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.desc')}>
-            {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
-            <LibraryRow hook={hook} />
-            <TranslateRow hook={hook} />
-          </SettingsGroup>
-        </>
-      ) : null}
-      <CustomServices hook={hook} adding={0} />
-      {shown ? <ProviderDialog provider={shown} hook={hook} onClose={() => setCard(null)} /> : null}
-      {card === 'local' ? <LocalModelsDialog hook={local} onClose={() => setCard(null)} /> : null}
-      {card === 'comfyui' ? <ComfyUIDialog onChanged={() => void got.reload()} onClose={() => setCard(null)} /> : null}
-    </SettingsPage>
+    <>
+      {/* Keep unfinished custom-service forms and the expanded provider list when returning from the store. */}
+      <div ref={services} className={store ? 'hidden' : 'contents'}>
+        <LargeDialogPage titleId={store ? undefined : 'settings-title'} title={t('settings.sections.models')}>
+          <SettingsPage>
+            {state ? (
+              <>
+                <ServicesBar hook={hook} onOpen={open} local={[localEntry(t, local), comfyEntry(t, state.providers.find((p) => p.id === 'comfyui'))]} />
+                <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.desc')}>
+                  {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
+                  <VoiceInputRow hook={hook} local={local} onConnect={connect} />
+                  <LibraryRow hook={hook} />
+                  <TranslateRow hook={hook} />
+                </SettingsGroup>
+              </>
+            ) : null}
+            <CustomServices hook={hook} adding={0} />
+            {shown ? <ProviderDialog provider={shown} hook={hook} onClose={() => setCard(null)} /> : null}
+            {card === 'comfyui' ? <ComfyUIDialog onChanged={() => void got.reload()} onClose={() => setCard(null)} /> : null}
+          </SettingsPage>
+        </LargeDialogPage>
+      </div>
+      {store && <LocalModelStore hook={local} page={store} onOpen={onStore} onBack={onBack} />}
+    </>
   );
 }
 
@@ -311,7 +332,7 @@ function LibraryRow({ hook }: { hook: ProvidersHook }) {
   const openfilm = hook.state?.providers.find((p) => p.id === 'openfilm');
   if (!openfilm) return null;
   const label = t('settings.models.library.title');
-  const only: Choice = { value: 'openfilm:library', provider: 'openfilm', name: t('settings.models.library.engine'), model: '' };
+  const only: Choice = { value: 'openfilm:library', provider: 'openfilm', name: t('settings.models.library.engine'), model: '', hint: t('settings.models.free') };
   return (
     <SettingsItem
       mark={<FolderSearch size={17} strokeWidth={1.75} />}
@@ -335,11 +356,51 @@ function LibraryRow({ hook }: { hook: ProvidersHook }) {
 }
 
 /**
+ * Speaking instead of typing (the composer's microphone): heard by OpenFilm's own model, the first and the one in use
+ * until another is chosen, or by a model on this computer that transcribes (Local services). There is no None: nothing
+ * is heard until one presses the microphone. The model chosen gone since: nothing stands chosen, and the microphone
+ * says so, rather than what is said going to the service unasked.
+ */
+function VoiceInputRow({ hook, local, onConnect }: { hook: ProvidersHook; local: LocalModelsHook; onConnect: (provider: string) => void }) {
+  const t = useT();
+  const { providers, voiceInput, voiceService, voiceModels = [] } = hook.state!;
+  const own = ['openfilm', 'local'].map((id) => providers.find((p) => p.id === id)).filter((p): p is OwnProvider => Boolean(p));
+  if (!voiceService || !own.length) return null;
+  const heard = (p: OwnProvider): Choice[] => (p.id === 'openfilm'
+    ? [{ value: 'openfilm', provider: 'openfilm', name: voiceService.name, model: '', ...(voiceService.free ? { hint: t('settings.models.free') } : {}) }]
+    /* not installed yet: what there is to install */
+    : (voiceModels.length ? voiceModels : (local.models ?? []).filter((m) => m.kind === 'asr')).map((m) => ({ value: `local|${m.id}`, provider: 'local', name: m.name, model: m.id })));
+  const ready = (p: OwnProvider) => (p.id === 'openfilm' ? Boolean(p.source) : voiceModels.length > 0);
+  const label = t('settings.models.voiceInput.title');
+  const chosen = voiceInput ? own.filter((p) => p.id === 'local' && ready(p)).flatMap(heard).find((c) => c.model === voiceInput) : own.filter((p) => p.id === 'openfilm').flatMap(heard)[0];
+  return (
+    <SettingsItem
+      mark={<Mic size={17} strokeWidth={1.75} />}
+      title={label}
+      description={t('settings.models.voiceInput.about')}
+      control={(
+        <ModelPicker
+          label={label}
+          connected={own.filter(ready)}
+          waiting={own.filter((p) => !ready(p))}
+          choicesOf={heard}
+          current={chosen ?? null}
+          busy={hook.busy === 'voice-input'}
+          none={false}
+          onPick={(choice) => void hook.setVoiceInput(choice?.model || null)}
+          onConnect={onConnect}
+        />
+      )}
+    />
+  );
+}
+
+/**
  * The button showing what makes a kind of media, and its menu: every service that makes it, each with its models.
  * The connected ones first, to choose from (and None); then the others, their models shown as what connecting brings,
- * each opening its card to connect it.
+ * each opening its card to connect it. `none` false: something is always chosen.
  */
-function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empty, onPick, onConnect }: {
+function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empty, none = true, onPick, onConnect }: {
   label: string;
   connected: OwnProvider[];
   waiting: OwnProvider[];
@@ -348,6 +409,7 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
   busy: boolean;
   /** what the button says when nothing is chosen (else "Choose a model") */
   empty?: string;
+  none?: boolean;
   onPick: (choice: Choice | null) => void;
   onConnect: (provider: string) => void;
 }) {
@@ -380,6 +442,7 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
       <button key={choice?.value ?? ''} type="button" role="option" aria-selected={selected} onClick={() => pick(choice)}
         className={`of-menu-item ${indent} ${choice ? '' : 'text-[var(--menu-muted)]'}`}>
         <span className="min-w-0 flex-1 truncate">{text}</span>
+        {choice?.hint ? <span className="of-menu-hint">{choice.hint}</span> : null}
         {selected ? <Check aria-hidden /> : null}
       </button>
     );
@@ -405,6 +468,7 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
       {current ? <ProviderMark id={current.provider} size={15} /> : null}
       <span className={`min-w-0 flex-1 truncate ${current ? '' : 'text-[var(--text-muted)]'}`}>
         {current ? current.name : empty ?? t('settings.models.choose')}
+        {current?.hint ? <span className="text-[var(--text-muted)]"> · {current.hint}</span> : null}
       </span>
       <ChevronsUpDown size={13} className="shrink-0 text-[var(--text-faint)]" />
     </button>
@@ -422,7 +486,7 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
               {choicesOf(p).map((c) => option(c, c.name))}
             </div>
           ))}
-          {connected.length ? option(null, t('settings.models.none')) : null}
+          {none && connected.length ? option(null, t('settings.models.none')) : null}
           {waiting.length ? (
             <div>
               {connected.length ? <div aria-hidden className="of-menu-sep" /> : null}

@@ -28,11 +28,11 @@
         "es": "Incidencias y proyectos en Linear: el agente lee lo que salió para hacer vídeos de lanzamiento y lleva el trabajo de vídeo como incidencias."
       },
       "details": {
-        "en": "When to use it: your team ships product from Linear and needs launch or changelog videos.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a one-minute changelog video from what we shipped this cycle in Linear\". The agent asks you before it changes anything in Linear.",
-        "zh-CN": "什么时候用：团队用 Linear 做产品，需要发布视频或更新日志视频。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Linear 里这个周期上线的内容做一条 1 分钟更新视频」。智能体改动 Linear 里的东西前会先问你。",
-        "ja": "使うとき：チームが Linear で製品を出していて、リリースや更新履歴の映像が要るとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Linear の今のサイクルで出したものから 1 分の更新映像を作って」。Linear の中を変える前には確認されます。",
-        "ko": "언제: 팀이 Linear로 제품을 내고 출시나 변경 내역 영상이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Linear에서 이번 사이클에 출시한 내용으로 1분짜리 변경 내역 영상을 만들어 줘\". Linear의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu equipo lanza producto desde Linear y necesita vídeos de lanzamiento o de novedades.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de novedades de un minuto con lo que lanzamos este ciclo en Linear». El agente te pregunta antes de cambiar algo en Linear."
+        "en": "When to use it: your team ships product from Linear and needs launch or changelog videos.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a one-minute changelog video from what we shipped this cycle in Linear\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：团队用 Linear 做产品，需要发布视频或更新日志视频。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按 Linear 里这个周期上线的内容做一条 1 分钟更新视频」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：チームが Linear で製品を出していて、リリースや更新履歴の映像が要るとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Linear の今のサイクルで出したものから 1 分の更新映像を作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 팀이 Linear로 제품을 내고 출시나 변경 내역 영상이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Linear에서 이번 사이클에 출시한 내용으로 1분짜리 변경 내역 영상을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu equipo lanza producto desde Linear y necesita vídeos de lanzamiento o de novedades.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de novedades de un minuto con lo que lanzamos este ciclo en Linear». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

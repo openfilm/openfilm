@@ -12,6 +12,7 @@
 .seen { overflow: hidden; border-radius: 16px; font-size: 14px; }
 .beside { display: grid; gap: 22px; }
 .beside p { margin: 0; color: var(--soft); line-height: 20px; }
+.beside p + p { margin-top: 10px; }
 .beside p + button { margin-top: 14px; }
 .beside ol { display: grid; gap: 11px; margin: 0; padding: 0; color: var(--soft); counter-reset: step; list-style: none; }
 .beside li { display: flex; gap: 10px; line-height: 20px; counter-increment: step; }

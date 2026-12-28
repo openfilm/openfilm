@@ -16,8 +16,9 @@ export type Theme = 'light' | 'dark';
 export interface Project { id: string; name: string; path: string }
 /** The chat's column: its side of the window, and the assets over it (`chat`) or above it, the column split (`top`). */
 export interface ChatPlacement { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' }
-/** Whether Studio has ffmpeg: the app downloads its own when the computer has none (null: not known yet). */
-export type FfmpegState = boolean | null | { state: 'downloading'; progress?: number } | { state: 'failed'; message?: string };
+/** Whether Studio has ffmpeg: the app brings its own, or downloads it when the computer has none (null: not known yet;
+    `blocked`: the app's own is there and does not run). */
+export type FfmpegState = boolean | null | { state: 'downloading'; progress?: number } | { state: 'failed'; message?: string } | { state: 'blocked' };
 /**
  * Where an update is (src/update-controller.mjs). The chat shows only a ready one, and why Restart had to wait
  * (`error`: 'agent-busy' | 'exporting' | 'install-failed'); a failed check is the menu's to say.

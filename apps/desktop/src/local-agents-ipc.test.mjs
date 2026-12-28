@@ -577,3 +577,46 @@ for await (const line of createInterface({ input: process.stdin })) {
   assert.deepEqual(touches.map((x) => [x.cwd === cwd, x.turnId, x.paths, x.call, x.ends]), [[true, 'turn-1', ['*'], 'x1', false], [true, 'turn-1', ['*'], 'x1', true]]);
   assert.ok(touches.every((x) => x.at >= from && x.at <= Date.now()) && touches[0].at <= touches[1].at, 'when the agent said it');
 });
+
+test('a connected adapter uses one-shot tools only during its turn and only the owning chat can answer questions', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-permission-queue-'));
+  const handlers = new Map();
+  const api = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, { trusted: () => true });
+  t.after(() => { api.closeAll(); rmSync(dir, { recursive: true, force: true }); });
+  const events = [];
+  const page = { sender: { once() {}, isDestroyed: () => false, send: (_channel, event) => events.push(event) } };
+  const foreign = { sender: { ...page.sender } };
+  const request = (op, args, sender = page) => handlers.get('desktop:local-agents:' + op)(sender, args);
+  const results = [];
+  const options = [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'once', kind: 'allow_once' }];
+  let permit;
+  t.mock.method(AgentSession.prototype, 'start', async function () {
+    permit = this.opts.onPermission;
+    return { sessionId: 'test' };
+  });
+  t.mock.method(AgentSession.prototype, 'prompt', async function () {
+    results.push(...await Promise.all([permit({ options }), this.opts.onQuestion({ questions: [] }),
+      permit({ options: options.slice(0, 1) }), this.opts.onQuestion({ questions: [] })]));
+    return 'end_turn';
+  });
+  const { key } = await request('start', { agent: 'codex', cwd: dir });
+  assert.equal(await permit({ options }), null);
+  const pending = request('prompt', { key, meta: { turnId: 'queued' }, text: 'try' });
+  assert.deepEqual(events.map(e => e.kind), ['question']);
+  const response = { key, requestId: events[0].requestId, answers: { answer: 'yes' } };
+  assert.deepEqual(await request('running', {}, foreign), []);
+  await request('cancel', { key }, foreign);
+  await request('close', { key }, foreign);
+  assert.equal((await request('answer', response, foreign)).ok, false);
+  assert.equal((await request('answer', { ...response, answers: 'invalid' })).ok, false);
+  assert.equal((await request('answer', response)).ok, true);
+  assert.equal((await request('answer', response)).ok, false);
+  assert.deepEqual(events.map(e => e.kind), ['question', 'question-answer', 'question']);
+  assert.deepEqual((await request('running'))[0].events.map(e => e.kind), ['question', 'question-answer', 'question']);
+  const last = events.at(-1).requestId;
+  await request('cancel', { key, turnId: 'queued' });
+  assert.equal((await pending).stopReason, 'cancelled');
+  assert.deepEqual(results, ['once', { answer: 'yes' }, null, null]);
+  assert.equal(await permit({ options }), null);
+  assert.equal((await request('answer', { ...response, requestId: last })).ok, false);
+});

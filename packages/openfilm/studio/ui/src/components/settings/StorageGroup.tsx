@@ -1,30 +1,32 @@
 /**
  * Settings → General → Storage: a row above About (StorageEntry, what OpenFilm takes and what is free) opens its page
- * (StorageGroup): the projects library, the folder
- * every project is a folder of (studio/server's locations, src/locations.mjs). It shows its folder and the free space
- * on its disk, and can be changed (the system's folder dialog), opened in the file manager, or set back to its default.
- * When projects are in it, a change asks whether they move too; left behind, they stay where they are, and in the list.
- * Exports have no setting: the export dialog picks the folder and keeps the last one.
+ * (StorageGroup), which says three things, one after another: what takes the room, where it is kept, and what goes by
+ * itself.
  *
- * Above it, what OpenFilm takes, as the system's storage page draws a disk: the whole, a bar of it by OpenFilm's areas,
- * and the free space beside it (studio/server/storage.mjs). Under it the same areas as rows, apart so they add up to
- * the whole: its projects and those linked from elsewhere, the library, the person's skills, the cache and what
- * OpenFilm keeps for itself. The projects, the linked ones, the cache and OpenFilm's own each open a page of their own
- * (StorageArea): what is in them, the biggest first, each a click from being shown, cleared or deleted, so the room
- * that grows can be given back. It opens at once and fills in when the folders are measured (the server keeps that a
- * moment). Not the exports: a film exported is the person's own file, in a folder of theirs (the Desktop, unless they
- * pick another), among everything else they keep there (#539).
+ * What takes the room, as the system's storage page draws a disk: the whole, a bar of it by OpenFilm's areas, and the
+ * free space beside it (studio/server/storage.mjs). Under it the same areas as rows, apart so they add up to the whole:
+ * its projects and those linked from elsewhere, the person's Assets, their skills, the cache and what OpenFilm keeps
+ * for itself. Each opens a page of its own (StorageArea): what is in it, the biggest first, each a click from being
+ * shown, cleared or deleted, so the room that grows can be given back. It opens at once and fills in when the folders
+ * are measured (the server keeps that a moment). Not the exports: a film exported is the person's own file, in a folder
+ * of theirs (the Desktop, unless they pick another), among everything else they keep there (#539).
  *
- * The asset library goes with the projects folder unless the person gives it a place of its own (its row's Change…);
- * Reset puts it back beside the projects.
+ * Where it is kept: the projects folder, every project a folder of it, and the folder of Assets (studio/server's
+ * locations, src/locations.mjs), each with what it holds; the free space of a disk is said there only when the two are
+ * on disks of their own. Either can be changed (the system's folder dialog), opened in the file manager, or set back to
+ * its default. When projects are in the folder, a change asks whether they move too; left behind, they stay where they
+ * are, and in the list. Assets goes with the projects folder unless the person gives it a place of its own; Reset puts
+ * it back. Under them, whether a file brought in stays where it was. Exports have no setting: the export dialog picks
+ * the folder and keeps the last one.
  */
 import React from 'react';
 import { ChevronRight, Eraser, FolderOpen, HardDrive, ListX, Loader2, RotateCcw, Trash2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { api, LIBRARY_EVENT, type AppPart, type AutoClean, type ProjectUsage, type RecycledProject, type StorageUsage, type StudioLocations } from '@/api';
+import { api, LIBRARY_EVENT, type AppPart, type AssetPart, type AutoClean, type ProjectUsage, type RecycledProject, type StorageUsage, type StudioLocations } from '@/api';
 import { studioHost } from '@/lib/host';
 import { refreshSaved } from '@/lib/saved';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { useSpaceText } from '@/i18n/library-files';
 import { SettingsButton, SettingsField, SettingsGroup, SettingsItem, SettingsSwitch, settingsError, settingsOpen, settingsRows } from './ui';
 import { takeOffList } from '@/lib/project-listing';
 import css from './settings.module.css';
@@ -44,12 +46,15 @@ function amount(bytes: number): string {
   return bytes < 5e5 ? '0 MB' : size(bytes);
 }
 
+/** Bytes of one thing in an area's page, however small. */
+const fine = (bytes: number) => (bytes > 0 && bytes < 5e5 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : amount(bytes));
+
 /** The cache's budget as a round figure: 20 GB, not 20.0 GB; MB below one. */
 function budgetSize(bytes: number): string {
   return bytes >= 1e9 ? `${Number((bytes / 1e9).toFixed(1))} GB` : size(bytes);
 }
 
-/* OpenFilm's areas, as the sidebar has them (its projects, those linked from elsewhere, the library, the person's
+/* OpenFilm's areas, as the sidebar has them (its projects, those linked from elsewhere, Assets, the person's
    skills) and the rest it keeps (the cache, its own): the bar draws them and the list under it names them,
    each in its color. Apart from one another (a project's cache is counted in the cache), so they add up to the whole */
 const ink = (percent: number) => `color-mix(in srgb, var(--text) ${percent}%, var(--settings-page))`;
@@ -62,10 +67,8 @@ const KINDS = [
   { key: 'app', color: ink(22) },
 ] as const;
 type Kind = (typeof KINDS)[number]['key'];
-/** The areas with a page of their own. */
-export type StorageArea = 'projects' | 'linked' | 'cache' | 'app';
-const AREAS: readonly string[] = ['projects', 'linked', 'cache', 'app'];
-export const isStorageArea = (k: string): k is StorageArea => AREAS.includes(k);
+/** Each has a page of its own. */
+export type StorageArea = Kind;
 export const colorOf = (k: Kind) => KINDS.find((x) => x.key === k)?.color ?? ink(22);
 /** Under this a kind is too small to draw or list (it reads as 0 MB). */
 const SHOWN = 5e5;
@@ -108,14 +111,14 @@ function Overview({ kinds, free }: { kinds: Record<Kind, number> | null; free: n
   );
 }
 
-/** Whether single files brought into the library stay where they are; not on, they are kept in it. */
+/** Whether single files brought into Assets stay where they are; not on, they are kept in it. It says what it does as it stands. */
 function FilesStayRow() {
   const t = useT();
   const [on, setOn] = React.useState<boolean | null>(null);
   React.useEffect(() => { let live = true; void api.prefs().then((prefs) => { if (live) setOn(prefs.filesStay); }, () => {}); return () => { live = false; }; }, []);
   const change = (filesStay: boolean) => { setOn(filesStay); void api.setPrefs({ filesStay }).then((prefs) => setOn(prefs.filesStay), () => setOn(!filesStay)); };
   return (
-    <SettingsItem title={t('settings.storage.filesStay')} description={t('settings.storage.filesStayNote')}
+    <SettingsItem title={t('settings.storage.filesStay')} description={`${on === null ? '' : t(on ? 'settings.storage.filesStayOn' : 'settings.storage.filesStayOff')}${t('settings.storage.filesStayAlways')}`}
       control={<SettingsSwitch label={t('settings.storage.filesStay')} checked={on === true} disabled={on === null} onChange={change} />} />
   );
 }
@@ -123,10 +126,9 @@ function FilesStayRow() {
 /** A kind's mark in a row: a dot in its bar color. */
 const Swatch = ({ color }: { color: string }) => <span className="h-2 w-2 rounded-full" style={{ background: color }} />;
 
-
 /** A row of the list: its mark, name and what it says, its size; `onOpen`: its page a click away. */
-function StorageRow({ icon, name, note, bytes, onOpen }: {
-  icon: React.ReactNode; name: string; note?: string; bytes: number | null; onOpen?: () => void;
+function StorageRow({ area, icon, name, note, bytes, onOpen }: {
+  area: StorageArea; icon: React.ReactNode; name: string; note?: string; bytes: number | null; onOpen?: () => void;
 }) {
   const head = (
     <>
@@ -140,8 +142,8 @@ function StorageRow({ icon, name, note, bytes, onOpen }: {
     </>
   );
   return onOpen ? (
-    <button type="button" onClick={onOpen} data-storage-area="" className={`flex w-full items-center gap-3 py-2.5 ${settingsOpen}`}>{head}</button>
-  ) : <div className="flex items-center gap-3 py-2.5">{head}</div>;
+    <button type="button" onClick={onOpen} data-storage-area={area} className={`flex w-full items-center gap-3 py-2.5 ${settingsOpen}`}>{head}</button>
+  ) : <div data-storage-area={area} className="flex items-center gap-3 py-2.5">{head}</div>;
 }
 
 /** A small button with an icon alone, its name to the pointer and to a screen reader. */
@@ -170,7 +172,7 @@ function EntryRow({ name, note, title, bytes, most, color, actions }: {
           <div className="h-full rounded-full" style={{ width: `${most ? Math.max(1.5, (bytes / most) * 100) : 0}%`, background: color }} />
         </div>
       </div>
-      <span className="w-[72px] shrink-0 text-right text-[13.5px] tabular-nums text-[var(--text-muted)]">{amount(bytes)}</span>
+      <span className="w-[72px] shrink-0 text-right text-[13.5px] tabular-nums text-[var(--text-muted)]">{fine(bytes)}</span>
       <div className="flex w-[104px] shrink-0 justify-end gap-0.5 opacity-60 transition group-hover:opacity-100 group-focus-within:opacity-100">{actions}</div>
     </li>
   );
@@ -189,24 +191,63 @@ function AreaHead({ line, action }: { line: string; action?: React.ReactNode }) 
 const projectOwn = (p: ProjectUsage) => Math.max(0, p.total - p.cache);
 
 /**
- * An area's page (Settings → General → Storage → it): the projects, the linked ones, the cache by project, and what
- * OpenFilm keeps for itself; each thing shown, cleared, taken off the list or deleted from here.
+ * What is in Assets (each file library, what the person made to use in films, their subjects, their mood boards), or
+ * their skills: each with the folder it is in, which a click shows. They are deleted where they are used, not here.
+ */
+function PartsArea({ area }: { area: 'saved' | 'skills' }) {
+  const t = useT();
+  const space = useSpaceText();
+  const locale = useLanguage();
+  const of = area === 'saved' ? 'assets' : 'skills';
+  const [list, setList] = React.useState<{ name: string; bytes: number; path: string }[] | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    const show = (parts: { name: string; bytes: number; path: string }[]) => { if (live) setList(parts); };
+    const nameOf = (part: AssetPart) => (part.key === 'files' ? part.name || space('primary') : t(`settings.storage.assetPart.${part.key}`));
+    void (area === 'saved' ? api.assetParts().then((parts) => show(parts.map((part) => ({ ...part, name: nameOf(part) })))) : api.skillParts().then((parts) => show(parts.map((part) => ({ ...part, name: part.title?.[locale] ?? part.title?.en ?? part.name }))))).catch(() => show([]));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- measured once as it opens
+  }, [area]);
+  if (!list) return <div className="flex justify-center py-10 text-[var(--text-faint)]"><Loader2 size={18} className="animate-spin" aria-hidden /></div>;
+  return (
+    <div data-storage-page={area}>
+      <AreaHead line={t('settings.storage.count').replace('{count}', String(list.length)).replace('{size}', amount(list.reduce((n, p) => n + p.bytes, 0)))} />
+      {list.length ? (
+        <ul className={settingsRows}>
+          {list.map((p) => (
+            <EntryRow key={p.path} name={p.name} note={p.path} title={p.path} bytes={p.bytes} most={list[0].bytes} color={colorOf(area)}
+              actions={<IconAction label={t('settings.storage.showIn')} onClick={() => void api.openPart(of, p.path).catch(() => {})}><FolderOpen size={15} aria-hidden /></IconAction>} />
+          ))}
+        </ul>
+      ) : <p className="py-8 text-center text-[14px] text-[var(--text-faint)]">{t('settings.storage.emptyArea')}</p>}
+      {area === 'saved' ? <p className="pt-3 text-[12px] leading-relaxed text-[var(--text-faint)]">{t('settings.storage.assetsNote')}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * An area's page (Settings → General → Storage → it): the projects, the linked ones, Assets, the skills, the cache by
+ * project, and what OpenFilm keeps for itself; each thing shown, cleared, taken off the list or deleted from here.
  */
 export function StorageAreaPage({ area }: { area: StorageArea }) {
+  return area === 'app' ? <AppArea /> : area === 'saved' || area === 'skills' ? <PartsArea area={area} /> : <ProjectsArea area={area} />;
+}
+
+function ProjectsArea({ area }: { area: 'projects' | 'linked' | 'cache' }) {
   const t = useT();
   const [usage, setUsage] = React.useState<StorageUsage | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<{ title: string; description?: string; confirm: string; run: () => Promise<unknown> } | null>(null);
   const reload = React.useCallback((fresh = false) => api.storage(fresh).then(setUsage, () => {}), []);
-  React.useEffect(() => { if (area !== 'app') void reload(); }, [area, reload]);
+  React.useEffect(() => { void reload(); }, [reload]);
 
   /* one thing at a time; the list measured again after */
   const run = async (key: string, work: () => Promise<unknown>) => {
     setBusy(key);
     setNotice(null);
     try { await work(); } catch (e) { setNotice(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(null); if (area !== 'app') await reload(true); }
+    finally { setBusy(null); await reload(true); }
   };
   const confirm = asking ? (
     <ConfirmDialog open title={asking.title} description={asking.description} confirmLabel={asking.confirm} danger
@@ -214,7 +255,6 @@ export function StorageAreaPage({ area }: { area: StorageArea }) {
   ) : null;
   const notes = notice ? <p className={`pt-3 ${settingsError}`} role="alert">{notice}</p> : null;
 
-  if (area === 'app') return <AppArea />;
   if (!usage) return <div className="flex justify-center py-10 text-[var(--text-faint)]"><Loader2 size={18} className="animate-spin" aria-hidden /></div>;
 
   if (area === 'cache') {
@@ -392,7 +432,10 @@ function AppArea() {
   );
 }
 
-/** Whether what can be made again or was thrown away is cleaned by itself (on unless turned off), its rules, and what it freed last. */
+/** What goes by itself, each with when it does. */
+const RULES = ['cache', 'examples', 'bin', 'deleted', 'autosaved'] as const;
+
+/** Whether what can be made again or was thrown away is cleaned by itself (on unless turned off), its rules while it is, and what it freed last. */
 function AutoCleanRow() {
   const t = useT();
   const locale = useLanguage();
@@ -401,18 +444,30 @@ function AutoCleanRow() {
   if (!auto) return null;
   const turn = (on: boolean) => { setAuto({ ...auto, on }); void api.setAutoClean(on).then(setAuto, () => setAuto(auto)); };
   const when = auto.last ? new Date(auto.last.at).toLocaleDateString(locale, { month: 'short', day: 'numeric' }) : '';
+  const say = (text: string) => text.replace('{cache}', String(auto.cacheDays)).replace('{budget}', budgetSize(auto.budget ?? 20e9))
+    .replace('{bin}', String(auto.binDays)).replace('{app}', String(auto.appCacheDays)).replace('{versions}', String(auto.versionDays));
   return (
     <SettingsItem
       title={t('settings.storage.auto')}
       description={(
         <>
-          {t('settings.storage.autoHint').replace('{cache}', String(auto.cacheDays)).replace('{budget}', budgetSize(auto.budget ?? 20e9))
-            .replace('{bin}', String(auto.binDays)).replace('{app}', String(auto.appCacheDays)).replaceAll('{versions}', String(auto.versionDays))}
+          {t('settings.storage.autoHint')}
           {auto.on && auto.last && auto.last.freed >= SHOWN ? <span className="mt-1 block text-[12.5px] text-[var(--text-faint)]">{t('settings.storage.autoLast').replace('{when}', when).replace('{size}', amount(auto.last.freed))}</span> : null}
         </>
       )}
       control={<SettingsSwitch checked={auto.on} label={t('settings.storage.auto')} onChange={turn} />}
-    />
+    >
+      {auto.on ? (
+        <dl data-storage-rules="" className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5 text-[12.5px] leading-[1.55]">
+          {RULES.map((rule) => (
+            <React.Fragment key={rule}>
+              <dt className="text-[var(--text-muted)]">{t(`settings.storage.autoRule.${rule}`)}</dt>
+              <dd className="text-[var(--text-faint)]">{say(t(`settings.storage.autoWhen.${rule}`))}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      ) : null}
+    </SettingsItem>
   );
 }
 
@@ -444,6 +499,9 @@ export function StorageEntry({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+/** Where a folder is, whole. */
+const Folder = ({ path }: { path: string }) => <span className="mt-1 block break-all font-mono text-[12px] text-[var(--text)]" title={path}>{path}</span>;
+
 /** `titled`: with its heading (a page that says what it is above it leaves it out); `onArea`: an area's page opened */
 export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onArea?: (area: StorageArea) => void }) {
   const t = useT();
@@ -452,7 +510,7 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
   const [error, setError] = React.useState<{ which: Which; text: string } | null>(null);
   /* where no folder dialog can open (a browser on another system), the path is typed */
   const [typing, setTyping] = React.useState<string | null>(null);
-  /* a new folder for a library with projects in it: whether they move too */
+  /* a new folder for projects that are there: whether they move too */
   const [asking, setAsking] = React.useState<Move | null>(null);
   const [projectNote, setProjectNote] = React.useState<string | null>(null);
   const [savedNote, setSavedNote] = React.useState<string | null>(null);
@@ -470,6 +528,8 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
   }, [projectsPath, savedPath]);
   if (!where) return null;
   const { projects, saved } = where;
+  /* on one disk (as good as the same room free, read a moment apart) it is said once, above; on two, each says its own */
+  const apart = projects.free != null && saved.free != null && Math.abs(projects.free - saved.free) > 1e8;
 
   const apply = async ({ which, ...destination }: Move, move = false) => {
     setBusy(which);
@@ -515,7 +575,7 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
     }
   };
 
-  /* where the library goes inside a folder picked for it: the folder itself when named Saved, else a Saved in it */
+  /* where Assets goes inside a folder picked for it: the folder itself when named Saved, else a Saved in it */
   const savedIn = (folder: string) => (/[\\/]saved$/i.test(folder.replace(/[\\/]+$/, '')) ? folder.replace(/[\\/]+$/, '') : `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') && !folder.includes('/') ? '\\' : '/'}Saved`);
   const changeSaved = async () => {
     const ask = { title: t('settings.storage.savedPick'), button: t('settings.storage.pickButton'), at: saved.path };
@@ -531,6 +591,7 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
       title={t('settings.storage.projects')}
       description={(
         <>
+          <span className="block">{t('settings.storage.projectsNote')}</span>
           {typing !== null ? (
             <form className="mt-2 flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (!busy && typing.trim()) keep(typing.trim()); }}>
               <SettingsField autoFocus value={typing} onChange={(e) => setTyping(e.target.value)} spellCheck={false}
@@ -539,9 +600,9 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
               <SettingsButton type="submit" variant="primary" disabled={Boolean(busy) || !typing.trim()}>{t('settings.storage.save')}</SettingsButton>
             </form>
           ) : (
-            <span className="mt-1 block break-all font-mono text-[12px]" title={projects.path}>{projects.path}</span>
+            <Folder path={projects.path} />
           )}
-          {projects.free != null ? <span className="mt-0.5 block text-[12.5px]">{t('settings.storage.free').replace('{size}', size(projects.free))}</span> : null}
+          {apart && projects.free != null ? <span className="mt-0.5 block text-[12.5px]">{t('settings.storage.free').replace('{size}', size(projects.free))}</span> : null}
           {projectNote ? <span className="mt-1 block text-[12.5px]" role="status">{projectNote}</span> : null}
           {error?.which === 'projects' ? <span className={`mt-1 block ${settingsError}`} role="alert">{error.text}</span> : null}
         </>
@@ -571,34 +632,36 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
   return (
     <>
     <SettingsGroup title={titled ? t('settings.storage.group') : undefined}>
-      <Overview kinds={usage ? byKind(usage) : null} free={where.projects.free ?? null} />
+      <Overview kinds={usage ? byKind(usage) : null} free={apart ? null : projects.free ?? null} />
       {(() => {
         const kinds = usage ? byKind(usage) : null;
         const count = (linked: boolean) => usage ? String(usage.projects.filter((p) => Boolean(p.linked) === linked).length) : '…';
         const note = (k: Kind) => t(`settings.storage.areaNote.${k}`).replace('{count}', k === 'projects' ? count(false) : count(true));
         return (
           <div data-storage-list="" className="pb-1 pt-2">
-            {/* measured, an area that takes nothing is left out (the projects and the cache stay) */}
-            {KINDS.filter((k) => !kinds || k.key === 'projects' || k.key === 'cache' || kinds[k.key] >= SHOWN).map((k) => {
-              const area = k.key;
+            {/* measured, an area that takes nothing is left out (the projects, Assets and the cache stay) */}
+            {KINDS.filter((k) => !kinds || k.key === 'projects' || k.key === 'saved' || k.key === 'cache' || kinds[k.key] >= SHOWN).map((k) => {
               return (
-                <StorageRow key={k.key} icon={<Swatch color={k.color} />} name={t(`settings.storage.area.${k.key}`)} note={note(k.key)}
-                  bytes={kinds ? kinds[k.key] : null} onOpen={onArea && isStorageArea(area) ? () => onArea(area) : undefined} />
+                <StorageRow key={k.key} area={k.key} icon={<Swatch color={k.color} />} name={t(`settings.storage.area.${k.key}`)} note={note(k.key)}
+                  bytes={kinds ? kinds[k.key] : null} onOpen={onArea ? () => onArea(k.key) : undefined} />
               );
             })}
           </div>
         );
       })()}
     </SettingsGroup>
-    <SettingsGroup>
+    <SettingsGroup title={t('settings.storage.places')}>
       {projectRow}
       <SettingsItem
         title={t('settings.storage.savedFolder')}
         description={(
           <>
-            <span className="mt-1 block break-all font-mono text-[12px]" title={saved.path}>{saved.path}</span>
-            {saved.free != null ? <span className="mt-0.5 block text-[12.5px]">{t('settings.storage.free').replace('{size}', size(saved.free))}</span> : null}
-            {saved.chosen ? <span className="mt-0.5 block text-[12.5px]">{t('settings.storage.savedOwnPlace')}</span> : null}
+            <span className="block">
+              {t('settings.storage.savedNote')}
+              {saved.followsProjects ? t('settings.storage.savedFollows') : saved.chosen ? t('settings.storage.savedOwnPlace') : null}
+            </span>
+            <Folder path={saved.path} />
+            {apart && saved.free != null ? <span className="mt-0.5 block text-[12.5px]">{t('settings.storage.free').replace('{size}', size(saved.free))}</span> : null}
             {busy ? <span className="mt-1 block text-[12.5px]" role="status">{t('settings.storage.moving')}</span> : null}
             {savedNote ? <span className="mt-1 block text-[12.5px]" role="status">{savedNote}</span> : null}
             {error?.which === 'saved' ? <span className={`mt-1 block ${settingsError}`} role="alert">{error.text}</span> : null}
@@ -616,8 +679,8 @@ export function StorageGroup({ titled = true, onArea }: { titled?: boolean; onAr
         )}
       />
       <FilesStayRow />
-      <AutoCleanRow />
     </SettingsGroup>
+    <SettingsGroup><AutoCleanRow /></SettingsGroup>
       <ConfirmDialog
         open={!!asking}
         title={t(asksForProjects ? 'settings.storage.moveTitle' : 'settings.storage.savedMove')}

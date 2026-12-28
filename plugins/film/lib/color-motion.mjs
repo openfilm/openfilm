@@ -6,14 +6,13 @@
  * much of the other. Which moments, and what the color is at each, is read here from the clip's own animations and the
  * film's keyframes, as CSS would have it; pure, so that a host in Node reads the same.
  */
-import { COLOR_NUMBERS, eased, lutsOf } from './film-doc.mjs';
+import { colorCount as countOf, eased, layered, lutsOf } from './film-doc.mjs';
 import { animationsOf, stopsOf } from './clip-motion.mjs';
-import { movingChain } from './color/chain.mjs';
+import { movingChain, ownIn } from './color/chain.mjs';
+import { placeAt, placesOf } from './layer-place.mjs';
 
 /** Whether some CSS says a part of a color. */
 export const COLOR_MOVES = /--color-[a-z]/;
-/** How many numbers a part of a color is (0: a curve's points); none by that name: undefined. @param {string} part @returns {number | undefined} */
-const countOf = (part) => (Object.hasOwn(COLOR_NUMBERS, part) ? COLOR_NUMBERS[/** @type {keyof typeof COLOR_NUMBERS} */ (part)] : undefined);
 /** Whether numbers can be `part`'s. @param {string} part @param {number[]} v */
 const fits = (part, v) => { const n = countOf(part); return n != null && v.every(Number.isFinite) && (n ? v.length === n : v.length >= 4 && v.length % 2 === 0); };
 
@@ -27,24 +26,45 @@ export function movedColor(clip, keyframes) {
   const parts = new Set();
   for (const entry of animationsOf(style)) {
     const name = entry.split(/\s+/).find((word) => Object.hasOwn(keyframes, word));
-    if (name && COLOR_MOVES.test(keyframes[name])) for (const [, part] of keyframes[name].matchAll(/--color-([a-z-]+)\s*:/g)) if (countOf(part) != null) parts.add(part);
+    if (name && COLOR_MOVES.test(keyframes[name])) for (const [, part] of keyframes[name].matchAll(/--color-([a-z-]+(?:-\d)?)\s*:/g)) if (countOf(part) != null) parts.add(part);
   }
   return [...parts];
 }
 
+/** Whether a part of a color is a number of where one of its layers works, not of the color itself. @param {string} part */
+export const isPlacePart = (part) => part.startsWith('place-');
+/** @typedef {import('./layer-place.mjs').Place} Place */
+/**
+ * The layers of a clip's own color that work in a part of its picture alone, each with its place, by their numbers
+ * (SPEC.md `--of-place`): those that are in its grade.
+ * @param {{ id?: string, style?: unknown } | null | undefined} clip @param {readonly string[]} [luts] @returns {Map<number, Place>}
+ */
+export function placedLayers(clip, luts = lutsOf(clip)) {
+  const places = placesOf(clip?.style);
+  for (const n of places.keys()) if (!ownIn(luts, clip?.id ?? '', n)) places.delete(n);
+  return places;
+}
+
 /**
  * The LUTs the copy a host makes of a video clip is graded by (seekable.mjs): all of its grade's; or, while its color
- * moves, only what its picture goes through before anything that does (color/chain.mjs movingChain), the rest being
- * drawn for each moment.
+ * moves or a layer of it has a place, only what its picture goes through before anything of the kind (color/chain.mjs
+ * movingChain), the rest being drawn for each moment.
  * @param {{ id?: string, style?: unknown, src?: unknown } | null | undefined} clip @param {Record<string, string> | null | undefined} keyframes @returns {string[]}
  */
 export function copyLutsOf(clip, keyframes) {
-  const luts = lutsOf(clip), parts = movedColor(clip, keyframes);
-  return parts.length ? movingChain(luts, clip?.id ?? '', parts).first : luts;
+  const luts = lutsOf(clip), parts = movedColor(clip, keyframes).filter((part) => !isPlacePart(part)), placed = [...placedLayers(clip, luts).keys()];
+  return parts.length || placed.length ? movingChain(luts, clip?.id ?? '', parts, placed).first : luts;
 }
 
 /** What a color says at a moment: its parts that move, each its numbers. @typedef {Record<string, number[]>} ColorNow */
-/** @typedef {{ parts: string[], times: number[], at: (t: number) => ColorNow }} ColorMotion `times`: the seconds of the clip a table is worked out at, in order */
+/** @typedef {{ parts: string[], times: number[], at: (t: number) => ColorNow, places: (t: number) => ColorNow }} ColorMotion `times`: the seconds of the clip a table is worked out at, in order; `at`: what the color's numbers say then, `places`, those of where its layers work (drawn for each picture, in no table) */
+/** A color that stands still. @type {ColorMotion} */
+export const STILL_COLOR = Object.freeze({ parts: [], times: [0], at: () => ({}), places: () => ({}) });
+/** Where each of a clip's layers with a place works at its second `t`. @param {ReadonlyMap<number, Place>} places @param {ColorMotion} motion @param {number} t @returns {Map<number, Place>} */
+export function placesNow(places, motion, t) {
+  const now = motion.places(t);
+  return new Map([...places].map(([n, place]) => [n, placeAt(place, now, n)]));
+}
 /** @typedef {{ name: string, duration: number, delay: number, ease: string | undefined, count: number, back: 'normal' | 'reverse' | 'alternate' | 'alternate-reverse', before: boolean, after: boolean }} Entry */
 /** @typedef {{ at: number, v: number[], ease?: string }} Stop */
 
@@ -127,7 +147,7 @@ function valueAt(stops, k, own) {
 /** How far a part goes in one step between two tables (what is between is drawn straight), and the most steps from one keyframe to the next, or in all. */
 const STEP = /** @type {Record<string, number>} */ ({ exposure: 0.35 }), STEP_OF = 20, WHEEL_STEP = 0.05, CURVE_STEP = 0.08;
 const MOST_BETWEEN = 12, MOST = 240;
-const stepOf = (/** @type {string} */ part) => STEP[part] ?? (countOf(part) === 0 ? CURVE_STEP : countOf(part) === 1 ? STEP_OF : WHEEL_STEP);
+const stepOf = (/** @type {string} */ part) => STEP[layered(part).part] ?? (countOf(part) === 0 ? CURVE_STEP : countOf(part) === 1 ? STEP_OF : WHEEL_STEP);
 
 /**
  * The color of `clip` as it moves over its `length` seconds; null when nothing of it does. A part said twice goes by the
@@ -164,16 +184,18 @@ export function colorMotion(clip, keyframes, length) {
     if (parts.size) moves.push({ entry, parts });
   }
   if (!moves.length) return null;
-  const at = (/** @type {number} */ t) => {
+  const said = (/** @type {typeof moves} */ its) => (/** @type {number} */ t) => {
     /** @type {ColorNow} */
     const now = {};
-    for (const { entry, parts } of moves) {
+    for (const { entry, parts } of its) {
       const k = progress(entry, t);
       if (k != null) for (const [part, stops] of parts) now[part] = valueAt(stops, k, entry.ease);
     }
     return now;
   };
-  return { parts: [...new Set(moves.flatMap(({ parts }) => [...parts.keys()]))], times: timesOf(moves, at, Math.max(0, length)), at };
+  const only = (/** @type {boolean} */ place) => moves.map(({ entry, parts }) => ({ entry, parts: new Map([...parts].filter(([part]) => isPlacePart(part) === place)) })).filter(({ parts }) => parts.size);
+  const color = only(false), at = said(color);
+  return { parts: [...new Set(color.flatMap(({ parts }) => [...parts.keys()]))], times: color.length ? timesOf(color, at, Math.max(0, length)) : [0], at, places: said(only(true)) };
 }
 
 /** @param {{ entry: Entry, parts: Map<string, Stop[]> }[]} moves @param {(t: number) => ColorNow} at @param {number} length */

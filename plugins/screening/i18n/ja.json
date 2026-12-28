@@ -36,14 +36,7 @@
   "speedNormal": "標準",
   "nothing": "できあがった映像がここで再生されます",
   "making": "制作中です。できあがるとここで再生されます",
-  "exportVideo": "動画を書き出す",
-  "exporting": "書き出し中 {n}%",
-  "exportStart": "書き出しの準備中…",
-  "exportWaiting": "書き出し待ち…",
-  "exportCancel": "書き出しをやめる",
-  "exported": "書き出しました：{name}",
-  "exportFailed": "書き出せませんでした。チャットで伝えると、原因を調べます。",
-  "exportFull": "空き容量が足りません。空けてからもう一度書き出してください。",
+  "export": "書き出し",
   "changedMeanwhile": "この部分はちょうど変更されたため、今回の操作は反映されていません。表示中のフィルムが最新です。もう一度お試しください。",
   "notReadKept": "フィルムを変更中です。画面は変更前のものです",
   "footageMaking": "この素材を再生できるように準備中… {n}%",
@@ -57,5 +50,7 @@
   "wheel": "ホイール",
   "hintBar": "端をドラッグで拡大、中央をドラッグで移動",
   "position": "位置",
-  "backToFilm": "映像に戻る"
+  "backToFilm": "映像に戻る",
+  "timelineWriting": "AI が編集中",
+  "timelineChanged": "AI が変更、未確認"
 }

@@ -11,7 +11,7 @@
  * Animations of other names (a preset's, an agent's own) are the clip's too, kept as they are. Pure: no DOM, so the
  * server's edits and the editor read and write keyframes alike.
  */
-import { COLOR_NUMBERS, EASES, EFFECTS, FINISH, declarations, eased } from './film-doc.mjs';
+import { COLOR_NUMBERS, EASES, EFFECTS, FINISH, LAYERS, colorCount as countOf, declarations, eased, inLayer } from './film-doc.mjs';
 import { braceBlocks } from './text-scan.mjs';
 
 /* the easings a keyframe offers, and how far one has gone: film-doc's, which a volume point's curve shares */
@@ -25,12 +25,14 @@ export const EFFECT_PROPS = /** @type {(keyof typeof EFFECTS)[]} */ (Object.keys
 /** The numbers of a clip's mask, each by its own keyframes (film-doc's MASK_NUMBERS: `--mask-x`, …). */
 export const MASK_PROPS = /** @type {const} */ (['mask-x', 'mask-y', 'mask-w', 'mask-h', 'mask-rotate', 'mask-feather', 'mask-radius']);
 /** @typedef {typeof MASK_PROPS[number]} MaskProp */
-/** @typedef {`color-${keyof typeof COLOR_NUMBERS}`} ColorProp */
-/** The parts of a clip's color, each by its own keyframes (film-doc's COLOR_NUMBERS: `--color-exposure`, …). */
-export const COLOR_PROPS = /** @type {ColorProp[]} */ (Object.keys(COLOR_NUMBERS).map((name) => `color-${name}`));
-/** @typedef {`of-${keyof typeof FINISH}`} FinishProp */
-/** A picture's finish, each number by its own keyframes (film-doc's FINISH: `--of-grain`, …). */
-export const FINISH_PROPS = /** @type {FinishProp[]} */ (Object.keys(FINISH).map((name) => `of-${name}`));
+/** The numbers of the layers put over a clip's first (film-doc's LAYERS). */
+const OVER = Array.from({ length: LAYERS - 1 }, (_, i) => i + 2);
+/** @typedef {`color-${keyof typeof COLOR_NUMBERS}` | `color-${keyof typeof COLOR_NUMBERS}-${number}`} ColorProp */
+/** The parts of a clip's color, each by its own keyframes (film-doc's COLOR_NUMBERS: `--color-exposure`, …), those of its first layer, then of each put over it (`--color-exposure-2`). */
+export const COLOR_PROPS = /** @type {ColorProp[]} */ ([1, ...OVER].flatMap((n) => Object.keys(COLOR_NUMBERS).filter((name) => n === 1 || (name !== 'filter' && name !== 'lut')).map((name) => `color-${inLayer(name, n)}`)));
+/** @typedef {`of-${keyof typeof FINISH}` | `of-${keyof typeof FINISH}-${number}`} FinishProp */
+/** A picture's finish, each number by its own keyframes (film-doc's FINISH: `--of-grain`, …), a layer after another too. */
+export const FINISH_PROPS = /** @type {FinishProp[]} */ ([1, ...OVER].flatMap((n) => Object.keys(FINISH).map((name) => `of-${inLayer(name, n)}`)));
 /** Everything a clip's keyframes move. */
 export const KEYED_PROPS = /** @type {readonly (MotionProp | EffectProp | MaskProp | ColorProp | FinishProp)[]} */ ([...MOTION_PROPS, ...EFFECT_PROPS, ...MASK_PROPS, ...COLOR_PROPS, ...FINISH_PROPS]);
 /** @typedef {MotionProp | EffectProp | MaskProp | ColorProp | FinishProp} KeyedProp */
@@ -39,7 +41,7 @@ const isEffect = (/** @type {string} */ prop) => prop in EFFECTS;
 /* those whose custom property is their name */
 const isNumber = (/** @type {string} */ prop) => /^(?:mask|color|of)-/.test(prop);
 /** How many numbers a part of a color is (0: a curve's); any other property: 1. */
-const colorCount = (/** @type {string} */ prop) => (prop.startsWith('color-') ? COLOR_NUMBERS[/** @type {keyof typeof COLOR_NUMBERS} */ (prop.slice(6))] : 1);
+const colorCount = (/** @type {string} */ prop) => (prop.startsWith('color-') ? /** @type {number} */ (countOf(prop.slice(6))) : 1);
 /** The CSS property a keyframe of `prop` sets. */
 export const cssProp = (/** @type {KeyedProp} */ prop) => (isEffect(prop) ? `--fx-${prop}` : isNumber(prop) ? `--${prop}` : prop);
 /** A value: translate is [x, y] in stage px, scale a factor, rotate degrees, opacity 0–1; a color's wheel its numbers, a
@@ -279,7 +281,7 @@ export function withPreset(style, slot, preset) {
     : slot === 'out' ? `${preset.name} ${s} ${preset.ease} calc(var(--clip-length) - ${s}) forwards`
       : `${preset.name} ${s} ${preset.ease} infinite`;
   /* before the clip's own keyframes, so a property it keys itself is the one that shows */
-  const own = kept.findIndex((e) => /--(translate|scale|rotate|opacity|mask-[a-z]+|color-[a-z-]+|of-[a-z]+)$/.test(e.split(/\s+/)[0]));
+  const own = kept.findIndex((e) => /--(translate|scale|rotate|opacity|mask-[a-z]+|color-[a-z-]+(?:-\d)?|of-[a-z]+(?:-\d)?)$/.test(e.split(/\s+/)[0]));
   kept.splice(own < 0 ? kept.length : own, 0, entry);
   return withAnimations(style, kept);
 }

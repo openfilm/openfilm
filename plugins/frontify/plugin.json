@@ -28,11 +28,11 @@
         "es": "Tu marca en Frontify: el agente sigue tus normas de marca y usa tus logos, fotos y plantillas en la película."
       },
       "details": {
-        "en": "When to use it: your company keeps its brand guidelines and assets in Frontify.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make the titles match our brand colors and fonts in Frontify\". The agent asks you before it changes anything in Frontify.",
-        "zh-CN": "什么时候用：你们公司的品牌规范和素材放在 Frontify 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「标题按 Frontify 里我们的品牌色和字体来」。智能体改动 Frontify 里的东西前会先问你。",
-        "ja": "使うとき：会社のブランドガイドラインと素材を Frontify で管理しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「タイトルを Frontify にある当社のブランドカラーとフォントに合わせて」。Frontify の中を変える前には確認されます。",
-        "ko": "언제: 회사의 브랜드 가이드라인과 자산을 Frontify에 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"제목을 Frontify에 있는 우리 브랜드 색과 글꼴에 맞춰 줘\". Frontify의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu empresa guarda sus normas de marca y recursos en Frontify.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz que los títulos sigan los colores y fuentes de nuestra marca en Frontify». El agente te pregunta antes de cambiar algo en Frontify."
+        "en": "When to use it: your company keeps its brand guidelines and assets in Frontify.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make the titles match our brand colors and fonts in Frontify\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你们公司的品牌规范和素材放在 Frontify 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「标题按 Frontify 里我们的品牌色和字体来」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：会社のブランドガイドラインと素材を Frontify で管理しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「タイトルを Frontify にある当社のブランドカラーとフォントに合わせて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 회사의 브랜드 가이드라인과 자산을 Frontify에 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"제목을 Frontify에 있는 우리 브랜드 색과 글꼴에 맞춰 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu empresa guarda sus normas de marca y recursos en Frontify.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz que los títulos sigan los colores y fuentes de nuestra marca en Frontify». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

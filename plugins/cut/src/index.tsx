@@ -25,6 +25,10 @@ export { Fold, Note, Progress, Segmented, SliderField, ToggleRow, fieldStyles } 
    library's use-film-cover) */
 export { CoverDesigner } from './components/cover/CoverDesigner';
 
+/* its export, for the same: the window, told of the film as it is there, and how far the exports have got */
+export { FilmExport, type FilmExportProps } from './components/export/FilmExport';
+export { ExportTray, type ExportTrayHandle } from './components/export/ExportTray';
+
 export default class CutWorkbench extends HTMLElement {
   #root: Root | null = null;
 

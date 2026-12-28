@@ -1,0 +1,14 @@
+/* over the sliders, under the color's pages: it stays while they are scrolled */
+.scopes { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 8px 16px 0; }
+.scopes[data-color-scopes]:not([data-color-scopes='']) { padding-bottom: 12px; border-bottom: 1px solid var(--in-line); }
+.head { display: flex; align-items: center; gap: 6px; height: 28px; }
+.head button[aria-expanded] { display: flex; flex: none; align-items: center; height: 28px; border-radius: 4px; color: var(--in-muted); font-size: 12px; outline: none; transition: color .12s; }
+.head button[aria-expanded]:hover { color: var(--text); }
+.head button[aria-expanded]:focus-visible { box-shadow: 0 0 0 1.5px var(--accent); }
+.head .unfold { flex: 1; justify-content: space-between; }
+.head .fold { justify-content: center; width: 22px; margin-right: -4px; }
+.head .fold svg { transform: rotate(180deg); }
+/* dark in either theme: a trace is light on it */
+.screen { position: relative; height: 152px; overflow: hidden; border-radius: 7px; background: #0d0d0f; }
+.screen canvas { display: block; width: 100%; height: 100%; }
+.screen p { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 24px; background: rgba(13, 13, 15, .72); color: rgba(255, 255, 255, .62); font-size: 12px; text-align: center; }

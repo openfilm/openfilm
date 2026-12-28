@@ -1,27 +1,46 @@
 ---
 name: davinci-resolve
-description: DaVinci Resolve Studio on this computer, through Resolve's own MCP server (`openfilm davinci-resolve …`). Read it before you take the film into Resolve, grade or make LUTs there, render from it, or read its projects and timelines.
+description: Use the local DaVinci Resolve Studio connector to inspect timelines, import OpenFilm edits, grade clips, make LUTs and bring renders back into the film.
 ---
 
 # DaVinci Resolve
 
-`openfilm davinci-resolve` lists what Resolve's server does; `openfilm davinci-resolve <tool> --help` says what a tool takes. Its sandboxed scripts (`run_script`) run without asking: the person allowed them when they connected. A script outside the sandbox (`run_script_unsafe`) and deleting or overwriting a LUT or DCTL are asked of them each time.
+`openfilm davinci-resolve` lists the installed tools. Check `openfilm davinci-resolve <tool> --help` for the current schema. Use `--json` for structured arguments.
 
-## Before anything
+Connecting authorizes the exposed tools without per-call prompts. Prefer `run_script`. Its Python sandbox limits system access, but scripts can change and save projects and start renders. Work only on the requested project and timeline. Use `run_script_unsafe` only when the task needs full system access. Only write or delete LUT and DCTL files within the requested scope.
 
-- `get_resolve_status`: whether Resolve is running and reachable. If it is not, `launch_resolve` opens it (it waits up to a minute).
-- If it stays unreachable, Resolve's Preferences › System › General › External scripting using must be Local: ask the person to set it, then try again. Resolve's free edition has no external scripting.
-- Write scripts against the API here: `get_scripting_api` and `search_scripting_api` for the calls, `get_scripting_docs` for how they behave. Keep a script short, and read what it returns before the next one.
+## Check the session
 
-## The film into Resolve
+1. Run `openfilm davinci-resolve get_resolve_status`. If Resolve is closed, `launch_resolve` waits up to 60 seconds. Check status again. This connector needs Resolve Studio 21.1 or later with **Preferences › System › General › External scripting using** set to **Local**.
+2. Check the current project and timeline before any change. For example, run `openfilm davinci-resolve run_script --script "result = project.GetName() if project else None"`, then `describe_timeline`. Use `get_scripting_api`, `search_scripting_api` and `get_docs` for the installed API.
+3. Keep calls short and check the exit code and returned JSON. A top-level `error` reports failure. Script values are under `result`. After a timeout or exception, inspect the project and job queue before retrying to avoid duplicate timelines or renders.
 
-Resolve takes a cut whole as an editing project: the person exports one from OpenFilm's Export (Editing project, FCPXML) into the project folder, and a script imports it, `project.GetMediaPool().ImportTimelineFromFile(path)`. Without one, build the timeline in a script from film.html's video and sound clips: their files into the media pool (`resolve.GetMediaStorage().AddItemListToMediaPool(paths)`), then `MediaPool.AppendToTimeline` with each clip's in and out frames. A page or a title of the film is no file Resolve reads: render it first (`openfilm film render`) when it is needed there. Tell the person the timeline's name in Resolve; their own projects stay as they are (a new timeline, or a new project when they asked for one).
+If a page change or render stalls, check for a modal dialog. A disconnected display can leave Resolve pointing at an unavailable audio device. If that warning recurs, ask the user to select an available audio output in Resolve and dismiss the warning.
+
+## Import the edit
+
+Use OpenFilm's **Export › Editing project › DaVinci Resolve** preset. It writes Final Cut Pro 7 XML (`.xml`, `xmeml`). Keep its media with it. Pass the absolute XML path and a new timeline name to `run_script` as Python string literals assigned to `path` and `name`.
+
+```python
+timeline = project.GetMediaPool().ImportTimelineFromFile(
+    path, {"timelineName": name, "importSourceClips": True})
+assert timeline, "Timeline import failed"
+project.SetCurrentTimeline(timeline)
+result = {"imported": timeline.GetName(), "active": project.GetCurrentTimeline().GetName()}
+```
+
+Compare the imported and active names. Selecting an already active timeline can return false. Use `describe_timeline` to compare frame rate, tracks, clip order and cuts with the XML. Its `rec` frames are relative to the timeline start and `src` frames use the source rate. Both exclude the end frame.
+
+For each media clip, verify `item.GetMediaPoolItem().GetClipProperty("File Path")`, `item.GetSourceStartFrame()` and `item.GetSourceEndFrame()`. A recut with source ranges `[51,69)`, `[3,21)`, `[27,45)` should give three 18-frame clips in that order at matching frame rates. Resolve missing media or mismatched trims before grading.
 
 ## Colour
 
-- `generate_lut` makes a .cube LUT from a Python transform; `list_luts` and `list_dctls` say what is there. A LUT goes on a clip in a script: `project.RefreshLUTList()`, then `item.GetNodeGraph().SetLUT(node, path)` (nodes count from 1).
-- Change a grade only where the person asked, and say which clips you changed.
+Inspect colour management and the target node with `describe_grade`. Use `list_luts --kind all` to find LUTs and DCTLs. Give `generate_lut` a new filename so existing grades stay intact. Run `project.RefreshLUTList()`, then `item.GetNodeGraph().SetLUT(node, "MCP/name.cube")` on the requested clips. Nodes start at 1. Verify with `describe_grade` and `get_image` at representative timecodes.
 
 ## Renders back into the film
 
-Render to the project folder, never elsewhere: set the render's `TargetDir` to `<project>/assets` and a clear `CustomName`, at the film's stage size (film.html's `<meta name="viewport" content="width=…, height=…">`) unless asked otherwise. A render runs in Resolve: set it (`project.SetRenderSettings({...})`), start it (`job = project.AddRenderJob()`, `project.StartRendering([job])`), then ask `project.IsRenderingInProgress()` until it is done, each call short. Check the file with `ffprobe`, then `openfilm cut add assets/<name>.mov` puts it at the end of the film; to place it elsewhere, write its clip into film.html.
+Set `TargetDir` to the OpenFilm project's absolute `assets` directory and choose an unused `CustomName`. Confirm the timeline, range, frame rate, dimensions and audio settings. Check `project.SetRenderSettings(...)`, keep the ID from `job = project.AddRenderJob()`, and start only that job with `project.StartRendering([job])`.
+
+Poll `project.GetRenderJobStatus(job)`. Stop on failure or cancellation. After success, use `ffprobe` to check frame count, rate, dimensions and expected audio. Check frames on both sides of cuts.
+
+If asked to append the render, run `openfilm cut add --end assets/take.mp4` from the film folder using the actual filename. For a recut, place trimmed clips in `film.html` and verify their source ranges and order after importing the new XML into a separate Resolve timeline.

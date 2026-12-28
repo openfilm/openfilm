@@ -6,7 +6,7 @@
  * the one picked under the composer here, as in a project.
  */
 import React from 'react';
-import { CornerDownLeft, FolderPlus, Loader2 } from 'lucide-react';
+import { ArrowUp, FolderPlus, Loader2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import { HOME_CHAT } from 'openfilm/studio-ui/lib/host.ts';
 import { projectNameFrom } from 'openfilm/studio-ui/lib/project-name.ts';
@@ -14,6 +14,9 @@ import { app } from '../app-bridge';
 import { ComposerAction } from './ComposerTools';
 import { ModelPopover } from './ModelPopover';
 import { PromptEditor, type PromptEditorHandle } from './prompt-editor';
+import { VoiceButton, voicePlaceholder } from './VoiceButton';
+import { VoiceRow } from './VoiceRow';
+import { isSpeaking, useSpoken } from '@/lib/voice';
 
 /** A project made in the projects library for a conversation (Studio's createProject: a taken name gets a number). */
 async function newProjectFor(name: string): Promise<{ id: string }> {
@@ -53,6 +56,8 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
   }, []);
   /* words Studio wrote for the person (the Library's 让 AI 做): here, for them to finish and send */
   React.useEffect(() => app.onAsk?.((request) => { requestAnimationFrame(() => { editor.current?.setText(request.text); editor.current?.focus(); }); }), []);
+  /* spoken instead of typed: what was said, where one writes (lib/voice) */
+  const voice = useSpoken(editor, text, () => void start());
   const canStart = Boolean(text.trim()) && !busy && Boolean(app.openConversation);
   return (
     <aside data-home-chat="" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[var(--bg-panel)] px-4">
@@ -60,8 +65,8 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
         <h2 className="mb-4 text-center text-[28px] font-medium tracking-tight text-[var(--text)]">{t('home.title')}</h2>
         {banners}
         {error ? <p role="alert" className="px-1 text-[12px] leading-snug text-[var(--danger,#e5484d)]">{error}</p> : null}
-        <div data-prompt-shell="" className="flex flex-col items-end gap-1 rounded-[16px] border border-[var(--border)] bg-[var(--chat-composer-bg)] px-4 py-3 transition-colors duration-150 focus-within:border-[var(--border-strong)]">
-          <div className="w-full">
+        <div data-prompt-shell="" className="flex flex-col items-end gap-2 rounded-[16px] border border-[var(--border)] bg-[var(--chat-composer-bg)] p-2 transition-colors duration-150 focus-within:border-[var(--border-strong)]">
+          <div className="w-full px-2 pt-1.5">
             <PromptEditor
               ref={editor}
               defaultValue=""
@@ -69,17 +74,21 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
               onChange={(state) => setText(state.text)}
               onSubmit={() => void start()}
               removeLabel={t('library.removeReference')}
-              placeholder={t('home.placeholder')}
+              placeholder={voicePlaceholder(voice, t) ?? t('home.placeholder')}
               minHeight={52}
               maxHeight={158}
               contentClassName="text-[15px] leading-[24px] text-[var(--text)]"
             />
           </div>
-          <div className="flex items-center">
-            <ComposerAction label={t('home.send')} shortcut="Enter" data-home-send="" onClick={() => void start()} disabled={!canStart}>
-              {busy ? <Loader2 size={13} className="animate-spin" /> : <CornerDownLeft size={14} />}
-            </ComposerAction>
-          </div>
+          {isSpeaking(voice) ? <VoiceRow voice={voice} /> : <div className="flex items-center">
+            <VoiceButton voice={voice} also={!busy}>
+              {busy || text.trim() || !voice.available ? (
+                <ComposerAction label={t('home.send')} shortcut="Enter" look="send" data-home-send="" onClick={() => void start()} disabled={!canStart}>
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <ArrowUp size={17} strokeWidth={2.2} />}
+                </ComposerAction>
+              ) : null}
+            </VoiceButton>
+          </div>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 pl-2">
           <span className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-muted)]">

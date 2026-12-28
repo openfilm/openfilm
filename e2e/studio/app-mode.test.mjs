@@ -130,7 +130,7 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
     await page.goto(`${studio.origin}/projects/${project}?key=${studio.key}`);
     await page.locator('[data-screening]').waitFor();
     const sidebar = page.locator('[data-project-navigator]');
-    const projectsHeading = sidebar.locator('h2').getByRole('button', { name: 'Chats', exact: true });
+    const projectsHeading = sidebar.locator('h2').getByRole('button', { name: 'Projects', exact: true });
     const projectName = sidebar.locator(`[data-navigation-project="${project}"]`);
     const secondName = sidebar.locator(`[data-navigation-project="${second}"]`);
     const projectOrder = () => sidebar.locator('[data-navigation-project]').evaluateAll(rows => rows.map(row => row.dataset.navigationProject));

@@ -1,0 +1,36 @@
+/* The card that tells of OpenFilm on GitHub (OpenSource): the same sheet of glass as the one the home's look is set on
+   (Looks.module.css), opened by the button to the left of that one's. */
+.beside { --beside: calc(var(--button-size) + 4px); }
+.card.card { width: 352px; padding: 18px 22px 16px; }
+.close { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-muted); transition: background .14s ease, color .14s ease; }
+.close:hover { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+
+/* those who wrote it, side by side as in a picture of them all, each cut out of the one before */
+.faces { display: flex; margin: 0 32px 14px 0; }
+.faces > a { flex: none; height: 36px; border-radius: 18px; transition: translate .2s cubic-bezier(.32, .72, 0, 1), background .14s ease, color .14s ease; }
+.faces > a:not([data-open-others]):hover { translate: 0 -3px; }
+.faces img { display: block; width: 36px; height: 36px; border-radius: 50%; background: color-mix(in srgb, var(--text) 10%, transparent); object-fit: cover; }
+.faces > * + * { margin-left: -9px; mask-image: radial-gradient(circle at -9px 50%, transparent 20px, #000 20.5px); }
+.faces > [data-open-others] { display: grid; place-items: center; min-width: 46px; padding: 0 8px 0 15px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.faces > [data-open-others]:hover { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+
+.card > h2 { margin: 0 0 6px; font-size: 16px; line-height: 24px; font-weight: 600; text-wrap: balance; }
+.close + h2 { margin-right: 32px; }
+.card > p { margin: 0 0 6px; color: var(--text-muted); font-size: 13.5px; line-height: 21px; }
+.card > p > b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.card > p:last-of-type { white-space: pre-line; text-wrap: pretty; }
+
+.star { display: flex; flex: none; align-items: center; justify-content: center; gap: 7px; height: 42px; margin-top: 12px; border-radius: 21px; background: var(--text); color: var(--bg-raised); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; transition: scale .15s ease; }
+.star:active { scale: .98; }
+/* pointed at, it is lit */
+.star > svg { transition: color .18s ease, fill .18s ease, rotate .4s cubic-bezier(.34, 1.56, .64, 1), scale .4s cubic-bezier(.34, 1.56, .64, 1); }
+.star:not([data-open-star='given']):is(:hover, :focus-visible) > svg { color: #f5b82e; fill: #f5b82e; rotate: 72deg; scale: 1.14; }
+.star[data-open-star='given'] { margin-bottom: 6px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.star[data-open-star='given']:hover { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.have { align-self: center; height: 30px; margin-top: 4px; padding: 0 12px; border-radius: 15px; color: var(--text-muted); font-size: 12.5px; transition: color .14s ease; }
+.have:hover { color: var(--text); }
+:is(.close, .faces > a, .star, .have):focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .faces > a, .star, .star > svg { transition: none; }
+}

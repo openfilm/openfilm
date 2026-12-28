@@ -28,11 +28,11 @@
         "es": "Diagramas técnicos en Eraser: el agente dibuja arquitecturas, flujos y secuencias y los trae en PNG o SVG."
       },
       "details": {
-        "en": "When to use it: your film explains how software works. A free account has 3 files and 3 AI credits, and its pictures carry a watermark.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw our system architecture and reveal it layer by layer\". The agent asks you before it spends credits or changes anything in Eraser.",
-        "zh-CN": "什么时候用：你的片子要讲清楚一套软件怎么运转。免费账号有 3 个文件和 3 个 AI 点数，导出的图带水印。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的系统架构画成一张图，再一层层动起来」。花点数或改动 Eraser 里的东西前，智能体会先问你。",
-        "ja": "使うとき：ソフトウェアの仕組みを説明する動画のとき。無料アカウントはファイル 3 つと AI クレジット 3 つまでで、画像には透かしが入ります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「システム構成を図にして、層ごとに順に見せて」。クレジットを使う前や Eraser の中を変える前には確認されます。",
-        "ko": "언제: 소프트웨어가 어떻게 돌아가는지 설명하는 영상을 만들 때. 무료 계정은 파일 3개와 AI 크레딧 3개까지이고, 그림에는 워터마크가 붙습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"우리 시스템 구조를 그리고 층별로 하나씩 보여 줘\". 크레딧을 쓰거나 Eraser의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu vídeo explica cómo funciona un software. Una cuenta gratuita tiene 3 archivos y 3 créditos de IA, y sus imágenes llevan marca de agua.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja la arquitectura de nuestro sistema y muéstrala capa a capa». El agente te pregunta antes de gastar créditos o cambiar algo en Eraser."
+        "en": "When to use it: your film explains how software works. A free account has 3 files and 3 AI credits, and its pictures carry a watermark.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw our system architecture and reveal it layer by layer\". Once connected, the agent can use the tools you authorize without asking each time. Some tools use your credits.",
+        "zh-CN": "什么时候用：你的片子要讲清楚一套软件怎么运转。免费账号有 3 个文件和 3 个 AI 点数，导出的图带水印。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的系统架构画成一张图，再一层层动起来」。连接后，智能体可直接使用你授权的工具，无需逐次确认。部分工具会消耗你的点数。",
+        "ja": "使うとき：ソフトウェアの仕組みを説明する動画のとき。無料アカウントはファイル 3 つと AI クレジット 3 つまでで、画像には透かしが入ります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「システム構成を図にして、層ごとに順に見せて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。一部のツールはクレジットを消費します。",
+        "ko": "언제: 소프트웨어가 어떻게 돌아가는지 설명하는 영상을 만들 때. 무료 계정은 파일 3개와 AI 크레딧 3개까지이고, 그림에는 워터마크가 붙습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"우리 시스템 구조를 그리고 층별로 하나씩 보여 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다. 일부 도구는 크레딧을 사용합니다.",
+        "es": "Cuándo: tu vídeo explica cómo funciona un software. Una cuenta gratuita tiene 3 archivos y 3 créditos de IA, y sus imágenes llevan marca de agua.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja la arquitectura de nuestro sistema y muéstrala capa a capa». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez. Algunas herramientas consumen tus créditos."
       },
       "examples": {
         "zh-CN": [

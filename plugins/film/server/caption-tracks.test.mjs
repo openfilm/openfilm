@@ -289,7 +289,7 @@ test('legacy rendering metadata preserves bilingual projected words, exact karao
 });
 test('the editing manual says Studio adds the caption track of what is said by itself, unasked', () => {
   const manual = readFileSync(new URL('../skills/film/SKILL.md', import.meta.url), 'utf8');
-  assert.match(manual, /Studio adds a caption track of them to film\.html by itself, unless the film has a caption track already/);
+  assert.match(manual, /Studio, while the project is open in a window of it, adds a caption track of them to film\.html by itself, unless the film has a caption track already/);
   assert.doesNotMatch(manual, /When the person asks for captions/);
 });
 

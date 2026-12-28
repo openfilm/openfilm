@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { areaCss, areaRect, draggedArea, pictureRect, type PictureIn } from './effect-area.ts';
+import { areaCss, areaRect, draggedArea, pictureFrame, pictureRect, type PictureIn } from './effect-area.ts';
 
 const BOX = { w: 400, h: 200 };
 const all: PictureIn = { x: 0, y: 0, w: 1, h: 1, across: [1, 0], down: [0, 1] };
@@ -67,4 +67,14 @@ test('the circle is sized at its sides and stays on the picture', () => {
   assert.deepEqual(draggedArea('bodyZoom', [0.5, 0.3, 0.2], 'left', { x: 400, y: 0 }, pic), [0.5, 0.3, 0.04]);
   assert.deepEqual(draggedArea('bodyZoom', [0.5, 0.3, 0.2], 'move', { x: 400, y: -400 }, pic), [1, 0, 0.2]);
   assert.equal(areaCss([0.5, 0.30004, 0.2]), '0.5 0.3 0.2');
+});
+
+test('the frame of the picture in its clip on the stage: where a shape of the picture is drawn', () => {
+  const frame = { cx: 500, cy: 300, w: 400, h: 200, r: 0 }, off = { ...all, x: 0.1, w: 0.5 };
+  assert.deepEqual(pictureFrame(frame, all), frame);
+  assert.deepEqual(pictureFrame(frame, off), { cx: 440, cy: 300, w: 200, h: 200, r: 0 });
+  assert.deepEqual(pictureFrame(frame, { ...off, across: [-1, 0] }), { cx: 560, cy: 300, w: 200, h: 200, r: 0 }, 'mirrored, on the other side');
+  const turned = pictureFrame({ ...frame, r: 90 }, { ...off, across: [0, 1], down: [-1, 0] });
+  close(turned.cx, 500); close(turned.cy, 240); close(turned.w, 200);
+  assert.equal(turned.r, 90);
 });

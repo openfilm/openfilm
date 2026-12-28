@@ -5,6 +5,7 @@
  * (lib/asset-order; with the keyboard: ⌥ and the arrows).
  */
 import * as React from 'react';
+import { Pencil } from 'lucide-react';
 import { useT } from '@/i18n';
 import { ASSET_SECTIONS, assetSection, type AssetSection } from '@/lib/asset-sections';
 import { placeAssets, placed, stepped, useAssetOrder, type AssetList } from '@/lib/asset-order';
@@ -14,8 +15,10 @@ import { useLibraryAway } from '@/lib/library-wall';
 import { changeSpace, reloadSpaces, useFileSpaces } from '@/lib/file-spaces';
 import { useSubjectSections } from './library-page/subject-sections';
 import { useSpaceText } from '@/i18n/library-files';
-import { FileLibraryAction } from './library-page/SpacePicker';
+import { NewFileLibrary } from './library-page/SpacePicker';
+import { useSpaceNaming } from './library-page/space-naming';
 import { AssetMark } from './library-page/asset-marks';
+import { InlineName } from './InlineName';
 import { LibraryIcon } from './LibraryIcon';
 import { Unfold } from './Unfold';
 import { useSorting } from './use-sorting';
@@ -130,7 +133,7 @@ export function LibraryList({ open, listId, shown, onShow, column }: Branch & { 
           event.preventDefault();
           // Tab reaches the row actions. The arrows skip them, including hidden ones.
           const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled])')].filter(row =>
-            !row.closest('[inert], dialog') && row.tabIndex >= 0 && (row === target || !row.hasAttribute('aria-haspopup')));
+            !row.closest('[inert], dialog') && row.tabIndex >= 0 && (row === target || !row.matches('[aria-haspopup], [data-rename-library]')));
           const section = heading?.dataset.assetSection as AssetSection | undefined;
           if (section && target === heading && event.key === 'ArrowLeft') {
             if (heading.ariaExpanded === 'true') fold(section, true);
@@ -158,7 +161,7 @@ export function LibraryList({ open, listId, shown, onShow, column }: Branch & { 
                     {id === 'files' && lost ? <small>{t(diskOf(lost) ? 'libraryKinds.away' : 'libraryKinds.lost')}</small> : null}
                   </button>
                 </h3>
-                {id === 'files' && !lost ? <FileLibraryAction className={styles.create} onCreated={() => { fold('files', false); go('files'); }} /> : null}
+                {id === 'files' && !lost ? <NewFileLibrary className={styles.create} onCreated={() => { fold('files', false); go('files'); }} /> : null}
               </div>
               <Unfold id={controls} open={unfolded} inert={!unfolded}>
                 {id === 'files' ? <FileLibraries active={current === 'files'} onSelect={() => go('files')} order={order.files} sorting={sorting} />
@@ -192,34 +195,48 @@ function FileLibraries({ active, onSelect, order, sorting }: {
   const { scope, failed } = useFileSpaces();
   const t = useSpaceText();
   const [switching, setSwitching] = React.useState(false);
-  const [error, setError] = React.useState(false);
+  const { nameOf, taken, rename, renaming, error, setError } = useSpaceNaming();
+  const [naming, setNaming] = React.useState<string | null>(null);
+  const busy = switching || renaming;
   const visit = async (id: string) => {
-    if (switching) return;
-    setError(false);
+    if (busy) return;
+    setError('');
     if (scope.active.id === id) { onSelect(); return; }
     setSwitching(true);
     try {
       await changeSpace({ action: 'switch', id });
       onSelect();
-    } catch { setError(true); }
+    } catch { setError(t('failed')); }
     finally { setSwitching(false); }
   };
   const ids = placed(scope.spaces.map(({ id }) => id), order);
   return <div className={styles.items} data-asset-items="" data-sort-list="files" {...sorting.area('files', ids)}>
     {ids.map(id => {
       const library = scope.spaces.find(one => one.id === id)!;
-      const name = library.name || t('primary');
+      const name = nameOf(library);
+      const current = active && scope.active.id === library.id ? 'page' : undefined;
+      /* its mark and its words stay where they were */
+      if (naming === library.id) return <div key={library.id} className={styles.library} {...sorting.row('files', library.id)}>
+        <div className={styles.naming} aria-current={current}>
+          <AssetMark name="library" />
+          <InlineName value={name} label={t('name')} maxLength={80} check={next => taken(next, library.id)}
+            onCancel={() => setNaming(null)} onDone={next => { setNaming(null); void rename(library.id, next); }} />
+        </div>
+      </div>;
       return <div key={library.id} className={styles.library} {...sorting.row('files', library.id)}>
         <Landing edge={sorting.edge('files', library.id)} />
         <button type="button" className={styles.child} data-file-library={library.id} {...sorting.grip('files', library.id)}
-          title={name} aria-current={active && scope.active.id === library.id ? 'page' : undefined}
-          onClick={() => void visit(library.id)} disabled={switching}>
+          title={name} aria-current={current}
+          onClick={() => void visit(library.id)} disabled={busy}>
           <AssetMark name="library" /><span>{name}</span>
         </button>
-        {!failed && <FileLibraryAction className={styles.rename} library={library} disabled={switching} />}
+        {!failed && <button type="button" className={styles.rename} data-rename-library={library.id} disabled={busy}
+          title={t('rename')} aria-label={t('rename') + ' · ' + name} onClick={() => { setError(''); setNaming(library.id); }}>
+          <Pencil size={13} strokeWidth={1.7} aria-hidden />
+        </button>}
       </div>;
     })}
     {failed && <button type="button" className={styles.retry} onClick={() => void reloadSpaces()}>{t('failed')} · {t('retry')}</button>}
-    {error && <div className={styles.retry} role="alert">{t('failed')}</div>}
+    {error && <div className={styles.retry} role="alert">{error}</div>}
   </div>;
 }

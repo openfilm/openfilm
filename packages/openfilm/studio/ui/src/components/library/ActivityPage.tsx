@@ -14,6 +14,7 @@ import { PickList } from '../chat-home/tools/PickList';
 import { ArticleBody, parseDoc } from './Article';
 import { useRemix } from './ExamplePage';
 import { FilmCard } from './FilmCard';
+import { ActivityTitle } from './ActivityCards';
 import { useMyWorks } from './MyWorks';
 import styles from './ActivityPage.module.css';
 
@@ -25,8 +26,8 @@ function Join({ activity }: { activity: Activity }) {
   const t = useT(), language = useLanguage(), join = activity.join, joining = useJoined(activity), { joined, count, busy, failed, turn } = joining;
   if (!activity.running || !join) return null;
   const words = inLanguage(join.label, language) || t(join.by === 'signup' ? 'activity.signUp' : join.by === 'post' ? 'activity.handIn' : 'activity.join');
-  const told = (many: string) => (failed ? t(failed === 'link' ? 'activity.wrongLink' : failed === 'film' ? 'activity.wrongFilm' : 'activity.notSent') : count ? t(many).replace('{n}', new Intl.NumberFormat(language).format(count)) : '');
-  if (join.by === 'post') return <HandIn activity={activity} joining={joining} words={words} told={told('activity.handedIns')} />;
+  const wrong = failed ? t(failed === 'link' ? 'activity.wrongLink' : failed === 'film' ? 'activity.wrongFilm' : 'activity.notSent') : '';
+  if (join.by === 'post') return <HandIn activity={activity} joining={joining} words={words} told={wrong} />;
   if (join.by !== 'signup') return <button type="button" className={styles.join} onClick={() => (join.link ? openJoin(join.link) : askEntry(activity.tag!))} data-activity-join={join.by}>{words}</button>;
   return (
     <div className={styles.signup}>
@@ -34,7 +35,7 @@ function Join({ activity }: { activity: Activity }) {
         {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : joined ? <Check size={16} strokeWidth={2} aria-hidden /> : null}{joined ? t('activity.signedUp') : words}
       </button>
       {joined ? <button type="button" className={styles.leave} disabled={busy} onClick={turn} data-activity-leave="">{t('activity.takeBack')}</button> : null}
-      <span role="status">{told('activity.signedUps')}</span>
+      <span role="status">{wrong || (count ? t('activity.signedUps').replace('{n}', new Intl.NumberFormat(language).format(count)) : '')}</span>
     </div>
   );
 }
@@ -100,7 +101,7 @@ export function ActivityPage({ id }: { id: string }) {
   const { remix, dialog } = useRemix();
   const words = activity ? inLanguage(activity.body, language) : '', doc = React.useMemo(() => parseDoc(words), [words]);
   if (!activity) return <div className={styles.page} data-community-scroll="" aria-busy={!all}>{all ? <p className={styles.none}>{t('activity.gone')}</p> : null}</div>;
-  const { days, stands } = daysOf(activity), title = inLanguage(activity.title, language), text = inLanguage(activity.text, language), reward = activity.prizes.length ? '' : inLanguage(activity.reward, language);
+  const { days, stands } = daysOf(activity), text = inLanguage(activity.text, language), reward = activity.prizes.length ? '' : inLanguage(activity.reward, language);
   const filmOf = (entry: string | null) => (entry ? films?.find((film) => filmEntry(film) === entry) : undefined);
   const won = new Set(activity.winners.map(({ film }) => film)), others = (films ?? []).filter((film) => !won.has(filmEntry(film) ?? '') && entered(activity, film.tags));
   /* the films first, in the order of their prizes; one no longer listed, by its maker's name */
@@ -112,7 +113,7 @@ export function ActivityPage({ id }: { id: string }) {
           {activity.picture ? <img src={activityPicture(activity)} alt="" draggable={false} onError={withoutPicture} /> : null}
           <div>
             <p className={styles.when}><b data-running={activity.running || undefined}>{stands}</b>{days}</p>
-            <h1>{title}</h1>
+            <h1><ActivityTitle activity={activity} /></h1>
             {text ? <p className={styles.text}>{text}</p> : null}
             {activity.prizes.length ? <Prizes activity={activity} /> : null}
             {reward || activity.tag ? (

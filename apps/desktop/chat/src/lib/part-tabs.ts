@@ -17,6 +17,14 @@ export function usePartTabsOfChat(projectId: string): PartTabsShown | null {
   return parts && parts.owner === projectId && parts.tabs.length > 1 ? parts : null;
 }
 
+/**
+ * The parts a message is for (their ids). In Studio, where the conversation is as the tabs say it, whatever the person
+ * looks at. In Chat (`seen`) there are no tabs to say it on: it is for the one the person sees as they send it.
+ */
+export function partsMeant(parts: PartTabsShown | null, seen: boolean): string[] {
+  return parts?.tabs.filter((tab) => (seen ? tab.id === parts.shown : tab.aim)).map((tab) => tab.id) ?? [];
+}
+
 /** The parts a turn changed: those whose own file is among the files it changed, in the tabs' order. */
 export function partsChanged(parts: PartTabsShown | null, files: ReadonlyArray<{ path: string }> | undefined): PartTab[] {
   if (!parts || !Array.isArray(files) || !files.length) return [];

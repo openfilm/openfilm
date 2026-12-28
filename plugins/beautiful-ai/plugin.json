@@ -28,11 +28,11 @@
         "es": "Crea presentaciones con Beautiful.ai: el agente las crea y edita desde plantillas, las exporta y comparte un enlace."
       },
       "details": {
-        "en": "When to use it: you need a deck for a pitch, a brief or a talk.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this video project plan into an eight-slide pitch\". The agent asks you before it changes anything in Beautiful.ai.",
-        "zh-CN": "什么时候用：你要做提案、简报或演讲用的演示文稿。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这个视频项目的方案做成八页的提案」。智能体改动 Beautiful.ai 里的东西前会先问你。",
-        "ja": "使うとき：提案やブリーフ、講演用の資料が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画企画を 8 枚の提案資料にして」。Beautiful.ai の中を変える前には確認されます。",
-        "ko": "언제: 제안, 브리프, 발표용 자료가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 기획을 8장짜리 제안서로 만들어 줘\". Beautiful.ai의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: necesitas una presentación para una propuesta, un brief o una charla.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte el plan de este proyecto de vídeo en una propuesta de ocho diapositivas». El agente te pregunta antes de cambiar algo en Beautiful.ai."
+        "en": "When to use it: you need a deck for a pitch, a brief or a talk.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this video project plan into an eight-slide pitch\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你要做提案、简报或演讲用的演示文稿。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这个视频项目的方案做成八页的提案」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：提案やブリーフ、講演用の資料が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画企画を 8 枚の提案資料にして」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 제안, 브리프, 발표용 자료가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 기획을 8장짜리 제안서로 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: necesitas una presentación para una propuesta, un brief o una charla.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte el plan de este proyecto de vídeo en una propuesta de ocho diapositivas». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

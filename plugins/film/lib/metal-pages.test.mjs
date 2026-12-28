@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage, launch, serve } from './host.mjs';
 import { pagesAlone } from './compose.mjs';
-import { EMPTY_PAGE_FRAME, metalPages } from './metal-pages.mjs';
+import { metalWindows } from './metal-layers.mjs';
+import { EMPTY_PAGE_FRAME, REACHES_OUT, inspect, metalPages, needsStage, reachesTop } from './metal-pages.mjs';
 
 const badge = '<style>body{margin:0}div{width:40px;height:40px;background:white}</style><div></div>';
 const page = (frame = '', content = badge) => content +
@@ -15,7 +16,7 @@ async function scene(t, clips = [{ id: 'mark', src: 'mark.html', time: [0, 1] }]
   const dir = mkdtempSync(join(tmpdir(), 'of-metal-pages-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const put = (file, text) => writeFileSync(join(dir, file), text);
-  put('film.html', filmHtml({ stage: { w: 160, h: 90 }, tracks: clips.map(clip => ({ clips: [clip] })) }));
+  put('film.html', filmHtml({ stage: { w: 160, h: 90 }, tracks: clips.map(clip => clip.captions ? clip : { clips: [clip] }) }));
   const site = await serve(dir);
   t.after(() => site.close());
   const browser = await launch();
@@ -29,6 +30,10 @@ async function scene(t, clips = [{ id: 'mark', src: 'mark.html', time: [0, 1] }]
   };
   return { put, open, ...options };
 }
+
+/** The app's own browser, as far as its size and its being watched: what it draws is not asked for here. @param {any} browser @returns {any} */
+const unseen = browser => Object.assign(Object.create(browser), { unseen: true,
+  async newContext({ transparent: _, ...options }) { return Object.assign(await browser.newContext(options), { unseen: { size: () => ({ width: 160, height: 90 }) } }); } });
 
 test('static pages share a full-resolution PNG until the active set changes and keep transparent gaps', async t => {
   assert.ok(EMPTY_PAGE_FRAME.test(' window.film = { width: 160, height: 90, frame(t){} }; '));
@@ -48,10 +53,87 @@ test('static pages share a full-resolution PNG until the active set changes and 
   assert.equal(png.readUInt32BE(20), 180);
   assert.deepEqual(await tab.draw(2, 4, true), { overlay: first.overlays[0] });
   assert.equal(captures.mock.callCount(), 1);
+  assert.equal(tab.live, null, 'the headless browser hands no picture over');
   const full = await tab.draw(0, 8);
   assert.deepEqual(full.overlayIndices, [-1, -1, 0, 0, 1, 1, 0, 0]);
   assert.equal(full.overlays.length, 2);
   assert.deepEqual(await tab.draw(0, 2), {});
+});
+
+test('a page drawn as the footage is composed is drawn once where it stands, however long the part', async t => {
+  const { put, browser, open } = await scene(t, [
+    { id: 'late', src: 'late.html', at: 17.5, time: [0, 1] },
+    { id: 'mark', src: 'mark.html', time: [0, 20] },
+  ]);
+  put('late.html', page('document.querySelector("div").style.left = t * 40 + "px"', badge.replace('width', 'position:absolute;width')));
+  const enters = badge.replace('background', 'animation:enter .5s linear both;background').replace('</style>', '@keyframes enter{from{opacity:.25}to{opacity:1}}</style>');
+  const tab = await open(page('', enters).replace('duration:1', 'duration:20'), { browser: unseen(browser), end: 20 });
+  assert.ok(tab?.live);
+  const drawn = [];
+  let f = 0;
+  await tab.live(0, 160).draw({ async warm() {}, none() { assert.fail('frame ' + f); }, same() { f++; }, async picture() { drawn.push(f++); } });
+  assert.equal(f, 160);
+  /* its entrance; once more each 64 frames; and the time another page is over it, with the first after it */
+  assert.deepEqual(drawn, [0, 1, 2, 3, 4, 64, 128, 140, 141, 142, 143, 144, 145, 146, 147, 148]);
+});
+
+test('a page that is watched may run any script, beside captions too, but not get at the page around its own', { timeout: 60_000 }, async t => {
+  const { put, browser, open, site, entry } = await scene(t, [{ clips: [], captions: { src: 'words.vtt', kind: 'captions' } }, { id: 'mark', src: 'mark.html', time: [0, 1] }]);
+  for (const [file, text] of Object.entries({
+    'words.vtt': 'WEBVTT\n\n00:00.250 --> 00:00.500\nWords\n',
+    'kit.js': 'const kit = { put(parent, { top }) { parent.style.top = top + "px"; } }; // on top of it all',
+    'part.mjs': 'export { move } from "./move.mjs";', 'move.mjs': 'export const move = (el, top) => { el.style.top = top + "px"; };',
+    'far.js': 'const far = () => top.document;', 'out.mjs': 'export { far } from "./far.mjs";', 'far.mjs': 'export const far = () => window.top;',
+  })) put(file, text);
+  put('mark.html', page());
+  const probe = await FilmPage.open(browser, site.url, entry);
+  t.after(() => probe.close());
+  const expected = { first: 0, last: 8, live: true, windows: await metalWindows(probe.page, 0, 8, 8, 1, true, false, false, true) };
+  assert.deepEqual(expected.windows.map(w => [w.kind, w.blocked, w.changes]), [['captions', undefined, [2, 4]], ['page', undefined, undefined]]);
+  const seeks = t.mock.method(FilmPage.prototype, 'seek');
+  const draw = async (/** @type {any} */ tab) => {
+    let pictures = 0;
+    await tab.live(0, 8).draw({ async warm() {}, none() {}, same() {}, async picture() { pictures++; } });
+    return pictures;
+  };
+  const el = 'document.querySelector("div")', module = (/** @type {string} */ text, /** @type {string} */ frame) => badge + `<script type="module">${text}window.film={width:160,height:90,duration:1,frame(t){${frame}}}</script>`;
+  for (const text of [
+    page(`kit.put(${el},{top:t*20})`, '<script src="kit.js"></script>' + badge),
+    module('import { move } from "./part.mjs";', `move(${el},t*20)`),
+    page(`requestAnimationFrame(()=>{${el}.style.opacity=t;filmHost.progress()})`),
+    page(`${el}.style.opacity=t`, badge.replace('background', 'mix-blend-mode:screen;background')),
+  ]) {
+    const tab = await open(text, { browser: unseen(browser), expected });
+    assert.ok(tab?.live, text);
+    assert.equal(await draw(tab), 8, text);
+    await tab.close();
+  }
+  for (const text of [
+    page('document.body.style.opacity=parent.document.querySelector("video")?1:0'),
+    page('document.body.style.opacity=t', '<script>const far=self["parent"]</script>' + badge),
+    page('document.body.style.opacity=frameElement.ownerDocument.title?1:0'),
+    page('document.body.style.opacity=t', '<script src="far.js"></script>' + badge),
+    page('document.body.style.opacity=t;import("./out.mjs")'),
+    module('import { far } from "./out.mjs";', 'document.body.style.opacity=t'),
+    page('document.body.style.opacity=t', '<script>const far=top.document</script>' + badge),
+    page('document.body.style.opacity=t', '<script>const own=document.createElement("video");own.src="own.mp4"</script>' + badge),
+    page('document.body.style.opacity=t', badge.replace('background', 'backdrop-filter:blur(2px);background')),
+  ]) {
+    const tab = await open(text, { browser: unseen(browser), expected });
+    if (!tab) continue; // its own video is not there
+    await assert.rejects(draw(tab), /apart from the footage/, text);
+    const before = seeks.mock.callCount();
+    await assert.rejects(draw(tab), /apart from the footage/, text);
+    if (!text.includes('backdrop')) assert.equal(seeks.mock.callCount(), before, `not looked at twice: ${text}`);
+    await tab.close();
+  }
+});
+
+test('a script gets at the page around its own by `top`, not by what it calls so itself', () => {
+  for (const text of ['top.document.body', 'const host = window.top;', 'if (self?.top !== window) stop()', 'window["top"].film', 'const host = top;', 'x = framed ? top : self', 'run(top)', 'const w = window; w.top.document', 'a // no top\n(top)', 'if (window !== top) { stop(); }', 'const all = around(1, top, 2);', 'let a = 1, b = top;']) assert.equal(reachesTop(text), true, text);
+  for (const text of ['el.style.top = "3px"', '({ top: 3, left: 4 })', '`position:absolute; top: ${y}px`', '"margin-top"', 'const top = rect.top; draw(left, top)', 'function box(left, top, w) { line(top, top + 1) }',
+    '(left, top) => left + top', 'const { left, top } = el.getBoundingClientRect(); use(top)', '// the top one', '/* on top\n of it */ go()', 'el.getAttribute("top")', 'const url = "https://a.b/top/";', 'stop(topmost, $top, laptop)', 'let bottom, top; top = 4; use(top)', 'let a = f(1), top = 2; use(top)', 'for (const top of tops) use(top)', 'const { top = 0 } = box; use(top)', 'rows.map(([left, top], i) => use(top, i))', 'tops.map(top => use(top))',
+    'class Box { get top() { return this.y; } }', 'const shader = `uniform vec3 low, top; void main() { gl_FragColor = vec4(mix(low, top, h), 1.); }`']) assert.equal(reachesTop(text), false, text);
 });
 
 test('CSSOM, RAF, scrolling, canvas and CSS animation use the actual painted clock even when the ends match', async t => {
@@ -89,19 +171,22 @@ test('CSSOM, RAF, scrolling, canvas and CSS animation use the actual painted clo
 
 test('unsafe pages fall back, including failing resources and attempts to read the underlying video', async t => {
   const { open } = await scene(t);
-  for (const text of [
-    page('', '<video muted></video>'),
-    page('', '<div style="backdrop-filter:blur(2px)"></div>'),
-    page('', '<div style="mix-blend-mode: screen"></div>'),
-    page('document.body.style.opacity=parent.document.querySelector("video")?"1":"0"'),
-    page('document.body.style.opacity=window.top.document.body?"1":"0"'),
-    page('', '<script>const stage=parent.document;document.currentScript.remove()</script>'),
-    page('', '<img src="missing.png">'),
-    page('', '<img src="https://invalid.example/picture.png">'),
+  for (const [text, told] of [
+    [page('', '<video muted></video>'), false], // pageBehavior tells it
+    [page('', '<div style="backdrop-filter:blur(2px)"></div>'), true],
+    [page('', '<div style="mix-blend-mode: screen"></div>'), true],
+    [page('document.body.style.opacity=parent.document.querySelector("video")?"1":"0"'), true],
+    [page('document.body.style.opacity=window.top.document.body?"1":"0"'), true],
+    [page('', '<script>const stage=parent.document;document.currentScript.remove()</script>'), true],
+    [page('', '<img src="missing.png">'), false],
+    [page('', '<img src="https://invalid.example/picture.png">'), false],
   ]) {
+    assert.equal(needsStage(text), told, text);
     const tab = await open(text);
     if (tab) { assert.equal(await tab.draw(0, 1), null, text); await tab.close(); }
   }
+  for (const text of [page(), page('el.style.top="3px"', '<style>i{top:0;mix-blend-mode:normal;backdrop-filter: none}</style><p>import, parent</p>')]) assert.equal(needsStage(text), false, text);
+  assert.ok(String(inspect).includes(String(REACHES_OUT)), 'the words the page is asked about');
 });
 
 test('a transparent tab with a different edit from the probe cannot paint an overlay', async t => {

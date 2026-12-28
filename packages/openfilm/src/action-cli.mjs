@@ -1,16 +1,16 @@
 // @ts-check
 /**
  * Plugins' actions as commands (src/actions.mjs): `openfilm <plugin> <action> …`, or `openfilm <plugin> …` (its
- * default action). Its words are its input (actionHelp says which); `--help` says what it does and takes; one that spends or sends runs once the person says yes (asked here at a
- * terminal, else `--confirm` after they did). What it says meanwhile goes to standard error, its answer to standard
+ * default action). Its words are its input (actionHelp says which); `--help` says what it does and takes.
+ * Manual terminal calls that spend or send require confirmation. Progress goes to standard error, the answer to standard
  * output; its exit status is 0 done, 1 it failed, 2 a wrong command or no project.
  */
 import { createInterface } from 'node:readline/promises';
-import { actionHelp, actionNamed, actionTable, InputError, inputFromWords, runAction, tellWritten } from './actions.mjs';
+import { actionHelp, actionNamed, actionTable, externalAction, InputError, inputFromWords, runAction, tellWritten } from './actions.mjs';
 import { projectAround } from './project-folder.mjs';
 import { whereNow } from './system-prompt.mjs';
 
-/** The actions an agent here has: in the app, none of those only a terminal's (an action's `where`). */
+/** The actions an agent here has: in the app, none of those only a terminal's (an action's `where`). One only the app's agents have says so itself. */
 const here = (/** @type {import('./actions.mjs').Action[]} */ table) => (whereNow() === 'app' ? table.filter((a) => a.where !== 'terminal') : table);
 
 /**
@@ -71,7 +71,7 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
     return 2;
   }
   let confirmed = named.rest.includes('--confirm');
-  if ((action.effects === 'spend' || action.effects === 'send') && !confirmed && process.stdin.isTTY && process.stderr.isTTY) {
+  if (externalAction(action) && whereNow() === 'terminal' && !confirmed && process.stdin.isTTY && process.stderr.isTTY) {
     const ask = createInterface({ input: process.stdin, output: process.stderr });
     confirmed = /^y(es)?$/i.test((await ask.question(`${action.title.en ?? action.id} ${action.effects === 'spend' ? 'costs money' : 'sends something out'}. Go ahead? [y/N] `)).trim());
     ask.close();

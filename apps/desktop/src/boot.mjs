@@ -8,6 +8,8 @@
  * as it did as the first module (its command-line switches, its paths). This module imports only Electron, Node's own
  * modules and files of src/ that stay in the archive (install-incomplete.test.mjs), so it loads when everything
  * beside the archive is gone.
+ *
+ * Started as OpenFilm Pages (native/openfilm-pages.m), it is an export's unseen windows (pages.cjs) and nothing else.
  */
 import { app, dialog, shell } from 'electron';
 import { INSTALL_INCOMPLETE_WORDS } from './i18n/install-incomplete.mjs';
@@ -15,7 +17,8 @@ import { appLanguage } from './i18n/language.mjs';
 import { installFolder, installerAddress, missingInstalledFile } from './install-incomplete.mjs';
 import { readWindowState } from './window-state.mjs';
 
-try {
+if (app.commandLine.hasSwitch('openfilm-pages')) await import('./pages.cjs').catch(() => app.exit(3));
+else try {
   await import('./main.mjs');
 } catch (error) {
   const missing = missingInstalledFile(error);

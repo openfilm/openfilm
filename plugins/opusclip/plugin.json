@@ -28,11 +28,11 @@
         "es": "Shorts con OpusClip: el agente convierte un vídeo largo en clips con subtítulos, los ajusta y programa las publicaciones."
       },
       "details": {
-        "en": "When to use it: you make shorts from long videos with OpusClip. It works on their Pro, Max and Business plans.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this webinar into five vertical clips with captions\". The agent asks you before it changes anything in OpusClip.",
-        "zh-CN": "什么时候用：你用 OpusClip 把长视频做成短视频。需要它的 Pro、Max 或 Business 套餐。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这场网络研讨会剪成五条带字幕的竖屏短片」。智能体改动 OpusClip 里的东西前会先问你。",
-        "ja": "使うとき：長い映像から OpusClip でショート動画を作るとき。Pro・Max・Business プランで使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このウェビナーを字幕付きの縦型クリップ 5 本にして」。OpusClip の中を変える前には確認されます。",
-        "ko": "언제: OpusClip으로 긴 영상에서 쇼츠를 만들 때. Pro, Max, Business 요금제에서 쓸 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 웨비나를 자막 달린 세로 클립 다섯 개로 만들어 줘\". OpusClip의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: haces shorts de vídeos largos con OpusClip. Funciona con sus planes Pro, Max y Business.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte este webinar en cinco clips verticales con subtítulos». El agente te pregunta antes de cambiar algo en OpusClip."
+        "en": "When to use it: you make shorts from long videos with OpusClip. It works on their Pro, Max and Business plans.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this webinar into five vertical clips with captions\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 OpusClip 把长视频做成短视频。需要它的 Pro、Max 或 Business 套餐。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这场网络研讨会剪成五条带字幕的竖屏短片」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：長い映像から OpusClip でショート動画を作るとき。Pro・Max・Business プランで使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このウェビナーを字幕付きの縦型クリップ 5 本にして」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: OpusClip으로 긴 영상에서 쇼츠를 만들 때. Pro, Max, Business 요금제에서 쓸 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 웨비나를 자막 달린 세로 클립 다섯 개로 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: haces shorts de vídeos largos con OpusClip. Funciona con sus planes Pro, Max y Business.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte este webinar en cinco clips verticales con subtítulos». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

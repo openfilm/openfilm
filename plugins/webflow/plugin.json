@@ -28,11 +28,11 @@
         "es": "Tu web en Webflow: el agente pone vídeos y sus textos en tus páginas y en tu CMS."
       },
       "details": {
-        "en": "When to use it: your website is built in Webflow.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add this film to the \"Case studies\" collection on our Webflow site\". The agent asks you before it changes anything in Webflow.",
-        "zh-CN": "什么时候用：你的网站是用 Webflow 做的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子加到我们 Webflow 网站的「案例」合集里」。智能体改动 Webflow 里的东西前会先问你。",
-        "ja": "使うとき：Web サイトを Webflow で作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を Webflow サイトの「導入事例」コレクションに追加して」。Webflow の中を変える前には確認されます。",
-        "ko": "언제: 웹사이트를 Webflow로 만들었을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 우리 Webflow 사이트의 「사례」 컬렉션에 추가해 줘\". Webflow의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu web está hecha con Webflow.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade esta película a la colección «Casos de éxito» de nuestra web en Webflow». El agente te pregunta antes de cambiar algo en Webflow."
+        "en": "When to use it: your website is built in Webflow.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add this film to the \"Case studies\" collection on our Webflow site\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的网站是用 Webflow 做的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这部片子加到我们 Webflow 网站的「案例」合集里」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Web サイトを Webflow で作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像を Webflow サイトの「導入事例」コレクションに追加して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 웹사이트를 Webflow로 만들었을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 우리 Webflow 사이트의 「사례」 컬렉션에 추가해 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu web está hecha con Webflow.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade esta película a la colección «Casos de éxito» de nuestra web en Webflow». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -28,11 +28,11 @@
         "es": "Edita con Kapwing: el agente sube tu material, le pone subtítulos, lo traduce o lo dobla y te trae el vídeo terminado."
       },
       "details": {
-        "en": "When to use it: you subtitle, translate or dub videos in Kapwing. Transcribing, translating and dubbing use your plan's credits, and videos from a free account carry a watermark.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add English subtitles to this video and make a Spanish dub\". The agent asks you before it spends credits or changes anything in Kapwing.",
-        "zh-CN": "什么时候用：你用 Kapwing 给视频加字幕、翻译或配音。转写、翻译和配音用你套餐里的点数，免费账号导出的视频带水印。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条视频加上英文字幕，再配一版西班牙语」。花点数或改动 Kapwing 里的东西前，智能体会先问你。",
-        "ja": "使うとき：Kapwing で字幕・翻訳・吹き替えをしているとき。文字起こし・翻訳・吹き替えはプランのクレジットを使い、無料アカウントの動画には透かしが入ります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画に英語字幕を付けて、スペイン語の吹き替え版も作って」。クレジットを使う前や Kapwing の中を変える前には確認されます。",
-        "ko": "언제: Kapwing으로 자막, 번역, 더빙을 할 때. 받아쓰기, 번역, 더빙에는 요금제의 크레딧이 들고, 무료 계정의 영상에는 워터마크가 붙습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상에 영어 자막을 달고 스페인어 더빙판도 만들어 줘\". 크레딧을 쓰거나 Kapwing의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: subtitulas, traduces o doblas vídeos en Kapwing. Transcribir, traducir y doblar gasta los créditos de tu plan, y los vídeos de una cuenta gratuita llevan marca de agua.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Ponle subtítulos en inglés a este vídeo y haz una versión doblada al español». El agente te pregunta antes de gastar créditos o cambiar algo en Kapwing."
+        "en": "When to use it: you subtitle, translate or dub videos in Kapwing. Transcribing, translating and dubbing use your plan's credits, and videos from a free account carry a watermark.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add English subtitles to this video and make a Spanish dub\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 Kapwing 给视频加字幕、翻译或配音。转写、翻译和配音用你套餐里的点数，免费账号导出的视频带水印。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条视频加上英文字幕，再配一版西班牙语」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Kapwing で字幕・翻訳・吹き替えをしているとき。文字起こし・翻訳・吹き替えはプランのクレジットを使い、無料アカウントの動画には透かしが入ります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画に英語字幕を付けて、スペイン語の吹き替え版も作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Kapwing으로 자막, 번역, 더빙을 할 때. 받아쓰기, 번역, 더빙에는 요금제의 크레딧이 들고, 무료 계정의 영상에는 워터마크가 붙습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상에 영어 자막을 달고 스페인어 더빙판도 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: subtitulas, traduces o doblas vídeos en Kapwing. Transcribir, traducir y doblar gasta los créditos de tu plan, y los vídeos de una cuenta gratuita llevan marca de agua.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Ponle subtítulos en inglés a este vídeo y haz una versión doblada al español». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

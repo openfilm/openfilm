@@ -1,0 +1,25 @@
+/* dark in both themes, as the wheels are: a color is judged on it */
+.board { padding: 12px; border-radius: 10px; background: #1b1b1d; touch-action: none; user-select: none; }
+.board[data-off] { opacity: .45; pointer-events: none; }
+.field { position: relative; height: 176px; }
+.field::before { content: ''; position: absolute; inset: -12px; border-radius: 10px; }
+.board[data-color-board='color'] .field::before,
+.board[data-color-board='saturation'] .field::before { background: linear-gradient(to right, var(--hues)); }
+.board[data-color-board='exposure'] .field::before { background: linear-gradient(to bottom, #a4a4a8, #3a3a3d 50%, #0e0e0f); }
+/* more of it above the line, less below: the color itself at the top, dimmer at the foot, the middle quiet */
+.board[data-color-board='color'] .field::after,
+.board[data-color-board='saturation'] .field::after { content: ''; position: absolute; inset: -12px; border-radius: 10px; }
+.board[data-color-board='color'] .field::after { background: linear-gradient(to bottom, rgb(27 27 29 / .12), rgb(27 27 29 / .82) 46%, rgb(27 27 29 / .86) 54%, rgb(27 27 29 / .5)); }
+.board[data-color-board='saturation'] .field::after { background: linear-gradient(to bottom, rgb(27 27 29 / .12), rgb(27 27 29 / .84) 50%, #3a3a3d); }
+.line { position: absolute; z-index: 1; top: 50%; right: -12px; left: -12px; height: 1px; background: rgb(255 255 255 / .28); }
+.split { position: absolute; z-index: 1; top: -12px; bottom: -12px; left: 27%; width: 1px; background: rgb(255 255 255 / .1); }
+.puck { position: absolute; z-index: 2; width: 16px; height: 16px; border: 1.5px solid #fff; border-radius: 50%; translate: -50% -50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .5), 0 1px 4px rgb(0 0 0 / .5); cursor: grab; outline: none; transition: scale .12s; }
+/* easy to take hold of */
+.puck::before { content: ''; position: absolute; inset: -7px; border-radius: 50%; }
+.puck[data-puck='overall'] { width: 22px; height: 22px; background: rgb(255 255 255 / .12); }
+.puck[data-puck='shadows'] { background: #0c0c0d; }
+.puck[data-puck='midtones'] { background: #7d7d82; }
+.puck[data-puck='highlights'] { background: #f2f2f4; }
+.puck:hover, .puck[data-held] { scale: 1.12; }
+.puck[data-held] { z-index: 3; cursor: grabbing; }
+.puck:focus-visible { box-shadow: 0 0 0 1px rgb(0 0 0 / .5), 0 0 0 3px var(--accent); }

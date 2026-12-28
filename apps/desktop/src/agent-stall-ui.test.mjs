@@ -55,7 +55,13 @@ async function withChat(run) {
           probe: async () => ({ ok: true, info }), running: async () => [], onEvent: f => { window.sendEvent = event = f; return noop; },
           start: async () => ({ ok: true, key: 'k' + calls.length, info: { ...info, resumed: calls.length > 0 } }),
           prompt: async (key, text, meta, images) => {
-            calls.push({ key, text, id: meta.turnId, images });
+            calls.push({ key, text, id: meta.turnId, images, sources: meta.sources });
+            /* one that works until the test lets it go, and is never timed out */
+            if (window.hold) {
+              await new Promise((go) => { window.go = go; });
+              event({ kind: 'update', key, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Finished' } } });
+              return { ok: true, stopReason: 'end_turn' };
+            }
             const stall = { step: 'session/prompt', waitedMs: 300000, timeoutMs: 300000, agentLabel: 'Codex' };
             event({ kind: 'stalled', key, ...stall });
             if (calls.length === 1) return {
@@ -119,7 +125,7 @@ test('video count limit: Continue asks before starting a text-only chat in the s
     await editor.fill('Finish the river cut');
     const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 32, height: 32 } });
     await page.locator('input[type=file]').first().setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer });
-    await editor.locator('[data-pill-kind="file"]:not([data-pill-state])').waitFor();
+    await page.locator('[data-held-file][data-state="ready"]').waitFor();
     await editor.press('Enter');
     await page.waitForFunction(() => window.last === 'error');
     const original = await page.evaluate(() => {
@@ -552,7 +558,7 @@ test('retry sends the picture, Studio reference and skill again, and a late answ
     await editor.locator('[data-pill-kind="skill"]').waitFor();
     const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 32, height: 32 } });
     await page.locator('input[type=file]').first().setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer });
-    await editor.locator('[data-pill-kind="file"]:not([data-pill-state])').waitFor();
+    await page.locator('[data-held-file][data-state="ready"]').waitFor();
     await editor.press('Enter');
     const retry = page.getByRole('button', { name: 'Retry', exact: true });
     await retry.waitFor();
@@ -570,6 +576,40 @@ test('retry sends the picture, Studio reference and skill again, and a late answ
     assert.deepEqual(second.images, first.images);
     assert.equal(second.text, first.text);
     await page.locator('[data-stall-line]').waitFor({ state: 'detached' });
+  }));
+
+for (const mode of ['studio', 'chat']) test(`in ${mode}, the app's own agent at a command for ten minutes adds nothing to the conversation and does not blame the model; an answer cut at its limit says so`, { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.clock.install();
+    await page.evaluate((mode) => {
+      localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: {} }));
+      localStorage.setItem('openfilm.mode', mode);
+      /* the page is the app's, which has the two modes */
+      window.openfilmHost = { conversations: {} };
+      const app = window.openfilmDesktop;
+      app.agents.list = async () => [{ id: 'openfilm', name: 'OpenFilm', shown: true, status: 'ready' }];
+      app.localAgents.prompt = async (key, text, meta) => {
+        window.calls.push({ key, text, id: meta.turnId });
+        await new Promise((go) => { window.go = go; });
+        return { ok: true, stopReason: 'max_tokens' };
+      };
+    }, mode);
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Cut the silences');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    const update = (update) => page.evaluate((update) => window.sendEvent({ kind: 'update', key: 'k0', update }), update);
+    await update({ sessionUpdate: 'tool_call', status: 'in_progress', toolCallId: 'words', title: 'openfilm transcribe', kind: 'execute', rawInput: { command: 'openfilm transcribe' } });
+    await page.clock.runFor(10 * 60_000);
+    assert.equal(await page.getByText('Waiting for the model').count(), 0, 'a command runs, not the model');
+    if (mode === 'chat') await page.getByText('Still working', { exact: true }).waitFor();
+    await update({ sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'words' });
+    await page.clock.runFor(130_000);
+    await page.getByText('Waiting for the model').waitFor();
+    await page.evaluate(() => window.go());
+    await page.clock.runFor(5_000);
+    await page.getByText('The answer reached its length limit', { exact: false }).waitFor();
   }));
 
 test('a box moved on the picture keeps its pill where it is in the message, of its new place', { timeout: 60_000 }, () =>
@@ -729,15 +769,23 @@ test('the + menu has files and a folder: a picture goes in as a file, the rest b
     await plus.click();
     assert.deepEqual((await menu.allInnerTexts()).map((words) => words.replace(/\s+/g, ' ').trim().replace(/ ?(?:⌘ U|Ctrl\+U)$/, '')), ['Add files or photos', 'Add folder']);
     await menu.nth(1).click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-pill-kind="file"]:not([data-pill-state])').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('[data-held-file][data-state="ready"]').length === 1);
     await page.evaluate(() => { window.openfilmDesktop.pathForFile = (file) => `${file.name === 'own.mp4' ? '/demo/assets' : '/there'}/${file.name}`; });
     const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 8, height: 8 } });
     await plus.click();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu.nth(0).click()]);
     await chooser.setFiles([{ name: 'a.png', mimeType: 'image/png', buffer }, { name: 'b.mp4', mimeType: 'video/mp4', buffer }, { name: 'c.pdf', mimeType: 'application/pdf', buffer }, { name: 'own.mp4', mimeType: 'video/mp4', buffer }]);
-    await page.waitForFunction(() => document.querySelectorAll('[data-pill-kind="file"]:not([data-pill-state])').length === 5);
+    await page.waitForFunction(() => document.querySelectorAll('[data-held-file][data-state="ready"]').length === 5);
     assert.deepEqual(asked, [['link', ['/there/shoot']], ['copy', ['/there/a.png']], ['link', ['/there/b.mp4', '/there/c.pdf']]]);
     assert.ok(await editor.isVisible());
+    await editor.press('End');
+    await editor.pressSequentially(' Check these');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.calls.length === 1);
+    const { text, sources } = await page.evaluate(() => window.calls[0]);
+    assert.deepEqual(sources, JSON.parse(text.split('<local_references>')[1].split('</local_references>')[0]));
+    assert.ok(sources.some(source => source.kind === 'folder' && source.path === '/there/shoot'));
+    assert.ok(sources.some(source => source.kind === 'file' && source.path === '/there/b.mp4'));
   }));
 
 test('the button of the tools and a `/` open the card of the home over the button; one of them is a tag in what is written, and `@` keeps its own list', { timeout: 90_000 }, () =>
@@ -750,26 +798,36 @@ test('the button of the tools and a `/` open the card of the home over the butto
       window.openfilmHost = { version: 1, name: 'Test', useSkill: (one) => window.pick(one), refer: (one) => window.refer(one) };
       window.openfilmDesktop.projectFiles = async () => [];
     });
-    await page.addStyleTag({ content: '#root { position: fixed; left: 0; bottom: 0; width: 420px }' });
+    await page.addStyleTag({ content: '#root { position: fixed; left: 210px; bottom: 0; width: 420px }' });
     await page.evaluate(async () => (await import('/bench/tools-mount.tsx')).mount());
     const button = page.locator('[data-composer-tools]'), card = page.locator('[data-home-tool-list]'), editor = page.locator('[contenteditable="true"]').first();
+    const icons = page.locator('.openfilm-composer-foot .openfilm-composer-tool');
+    await button.waitFor();
+    assert.deepEqual(await icons.evaluateAll(all => all.map(icon => [icon.getAttribute('aria-label'), icon.innerText, !!icon.querySelector('svg')])),
+      [['Assets', '', true], ['Tools', '', true]]);
     const said = async () => (await editor.innerText()).replace(/\s+/g, ' ').trim();
     const gone = () => card.waitFor({ state: 'detached' });
     await button.click();
     await card.waitFor();
     assert.deepEqual(await card.locator('[data-tool-kind]').evaluateAll((all) => all.map((one) => one.dataset.toolKind)), ['often', 'skills', 'connectors', 'voices']);
     assert.equal(await said(), '', 'nothing is written for it');
-    /* right over its button, and within the window */
-    await page.waitForFunction(() => {
+    /* The sidebar leaves the button well away from the window edge. Anchor both ways of opening to it. */
+    const aligned = () => page.waitForFunction(() => {
       const [at, over] = ['[data-composer-tools]', '[data-home-tool-list] [role="dialog"]'].map((one) => document.querySelector(one)?.getBoundingClientRect());
-      return at && over && Math.abs(over.bottom + 6 - at.top) <= 1 && over.left >= 0 && over.top >= 0;
+      return at && over && Math.abs(over.bottom + 6 - at.top) <= 1 && Math.abs(over.left - at.left) <= 1 && over.top >= 0;
     });
+    await aligned();
+    await page.setViewportSize({ width: 520, height: 800 });
+    await page.waitForFunction(() => Math.abs(document.querySelector('[data-home-tool-list]').getBoundingClientRect().right - (innerWidth - 12)) <= 1);
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await aligned();
     await button.click();
     await gone();
     /* what follows a `/` is looked for; Enter takes it, and what was typed for it is gone */
     await editor.click();
     await page.keyboard.type('Now /our-ti');
     await card.locator('[data-pick-tool]').first().waitFor();
+    await aligned();
     await page.keyboard.press('Enter');
     await gone();
     await page.locator('[data-pill-kind="skill"]').waitFor();
@@ -792,4 +850,289 @@ test('the button of the tools and a `/` open the card of the home over the butto
     await page.keyboard.type(' @our');
     await page.locator('[role="listbox"]').getByText('our-titles').first().waitFor();
     assert.equal(await card.count(), 0);
+  }));
+
+test('in a conversation one\'s own voice is recorded on a page of the window of all the tools, heard, and given to the message', { timeout: 60_000 }, () =>
+  withChat(async (page) => {
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.evaluate(() => {
+      window.openfilmHost = { version: 1, name: 'Test', useSkill: () => {}, refer: () => {} };
+      window.openfilmDesktop.projectFiles = async () => [];
+      window.fetch = ((read) => (at, how) => (String(at).includes('community/mine') ? Promise.resolve(Response.json({ signedIn: false, works: [] })) : read(at, how)))(window.fetch);
+      HTMLMediaElement.prototype.play = () => Promise.resolve();
+      Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => { const context = new AudioContext(), to = context.createMediaStreamDestination(); context.createOscillator().connect(to); return to.stream; } } });
+    });
+    await page.evaluate(async () => (await import('/bench/tools-mount.tsx')).mount());
+    const card = page.locator('[data-home-tool-list]'), panel = page.locator('[data-home-tools]');
+    await page.locator('[data-composer-tools]').click();
+    await card.locator('[data-tool-kind="voices"]').click();
+    await card.locator('[data-pick-tool="record"]').click();
+    await panel.locator('[data-record-go]').click();
+    await panel.locator('[data-record-page="recording"]').waitFor();
+    await page.waitForTimeout(600);
+    await panel.locator('[data-record-go]').click();
+    await panel.locator('[data-record-page="made"] audio').waitFor();
+    await panel.locator('[data-record-give]').click();
+    await panel.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => /\.(?:wav|weba|m4a|ogg)/.test(document.querySelector('.of-chat').innerHTML));
+  }));
+
+for (const mode of ['studio', 'chat']) test(`in ${mode}, updates, later user messages, tool progress and failures remain separate from the reply`, { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(mode => {
+      localStorage.setItem('openfilm.mode', mode);
+      window.openfilmHost = { conversations: {} };
+      window.hold = true;
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } });
+    }, mode);
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Check the project');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    const update = (update) => page.evaluate(update => window.sendEvent({ kind: 'update', key: 'k0', update }), update);
+    const input = state => page.evaluate(state => window.sendEvent({ kind: 'input', key: 'k0', id: 'x', text: 'Keep it short', state }), state);
+    await update({ sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: 'Checking' } });
+    await update({ sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: '' }, _meta: { openfilm: { phase: 'commentary' } } });
+    await input('followUp');
+    await page.locator('[data-input-state="followUp"]').waitFor();
+    await update({ sessionUpdate: 'tool_call', toolCallId: 'remote', status: 'in_progress', title: 'mcp__private__tool', kind: 'execute', rawInput: { server: 'private-data' } });
+    await update({ sessionUpdate: 'tool_call_update', toolCallId: 'remote', _meta: { openfilm: { progress: { progress: 17, total: 25 } } } });
+    await page.getByRole('progressbar', { name: 'Using an external tool' }).filter({ hasText: '68%' }).waitFor();
+    await update({ sessionUpdate: 'tool_call_update', toolCallId: 'remote', status: 'failed', rawOutput: 'private-data' });
+    await update({ sessionUpdate: 'tool_call', toolCallId: 'local', title: 'openfilm browser type private-argument', status: 'failed', kind: 'execute' });
+    await input();
+    const user = page.locator('[data-input-state="sent"]');
+    await user.waitFor();
+    await user.hover();
+    await user.getByRole('button', { name: 'Copy' }).click();
+    assert.equal(await page.evaluate(() => window.copied), 'Keep it short');
+    await page.evaluate(() => window.go());
+    await page.getByText('Finished', { exact: true }).waitFor();
+    await page.locator('[data-turn-footer] button[aria-label="Copy reply"]').first().click();
+    assert.equal(await page.evaluate(() => window.copied), 'Finished');
+    assert.equal(await page.locator('[data-phase="commentary"]').count(), 1);
+    assert.equal(await page.locator('[data-outcome="failed"]').count(), 2);
+    assert.equal(await page.getByRole('progressbar').count(), 0);
+    assert.doesNotMatch(await page.locator('body').innerText(), /private/);
+    await page.waitForFunction(() => window.last === 'ready');
+    await editor.fill('Continue');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.calls.length === 2);
+    assert.equal(await user.getByText('Keep it short').count(), 1);
+    assert.equal(await page.locator('[data-outcome="failed"]').count(), 2);
+  }));
+
+test('a running Pi task accepts Enter and Alt+Enter on one journal, keeps Stop available, and never resends an uncertain input', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      window.hold = true;
+      window.inputs = [];
+      window.stops = 0;
+      const { agents, localAgents } = window.openfilmDesktop;
+      localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: {} }));
+      agents.list = async () => [{ id: 'openfilm', name: 'OpenFilm', shown: true, status: 'ready' }];
+      localAgents.start = async () => ({ ok: true, key: 'k', info: { sessionId: 'pi', steering: true, followUp: true, configOptions: [] } });
+      localAgents.steer = async (key, input) => {
+        window.inputs.push(input);
+        if (input.label === 'Uncertain') throw new Error('connection lost');
+        const { behavior: state, messageId: id, label: text } = input;
+        window.sendEvent({ key, kind: 'input', id, text, state, draft: input.draft });
+        return { outcome: state === 'steer' ? 'injected' : 'queued' };
+      };
+      localAgents.cancel = async () => { window.stops++; window.go(); };
+    });
+    await mount();
+    const editor = page.locator('[data-prompt-editor]').first();
+    await editor.fill('Start');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    const stop = page.getByRole('button', { name: 'Stop task' });
+    await editor.fill('Later');
+    await stop.waitFor();
+    assert.equal(await page.locator('[data-composer-queue]').count(), 0);
+    assert.ok(await stop.isEnabled());
+    await editor.press('Alt+Enter');
+    await page.locator('[data-input-state="followUp"]').getByText('Later').waitFor();
+    await editor.fill('Adjust');
+    await editor.press('Enter');
+    await page.locator('[data-input-state="steer"]').getByText('Adjust').waitFor();
+    await page.evaluate(() => {
+      const { messageId: id, label: text } = window.inputs[1];
+      window.sendEvent({ key: 'k', kind: 'input', id, text });
+    });
+    await page.locator('[data-input-state="sent"]').getByText('Adjust').waitFor();
+    await editor.fill('Uncertain');
+    await editor.press('Enter');
+    await page.locator('[data-input-state="unknown"]').waitFor();
+    const before = await page.evaluate(() => ({ calls: window.calls, inputs: window.inputs, stops: window.stops }));
+    assert.equal(before.calls.length, 1);
+    assert.equal(before.stops, 0);
+    assert.deepEqual(before.inputs.map(i => i.behavior), ['followUp', 'steer', 'steer']);
+    assert.ok(before.inputs.every(i => i.turnId === before.calls[0].id));
+    assert.equal(new Set(before.inputs.map(i => i.messageId)).size, 3);
+    await stop.click();
+    await page.waitForFunction(() => window.last === 'cancelled');
+    await page.locator('[data-input-state="unsent"]').getByText('Later').waitFor();
+    assert.equal(await page.evaluate(() => window.stops), 1);
+  }));
+
+test('the queue numbers requests above the composer, recalls the last draft with Alt+Enter and recalls a chosen row without interrupting', { timeout: 60_000 }, () =>
+  withChat(async page => {
+    await page.setViewportSize({ width: 430, height: 640 });
+    await page.addStyleTag({ content: '#root { position:fixed; inset:0; display:flex; flex-direction:column }' });
+    await page.evaluate(async () => {
+      window.hold = true;
+      window.inputs = [];
+      window.recalls = [];
+      window.stops = 0;
+      const { agents, localAgents, chat } = window.openfilmDesktop;
+      localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: {} }));
+      agents.list = async () => [{ id: 'openfilm', name: 'OpenFilm', shown: true, status: 'ready' }];
+      localAgents.start = async () => ({ ok: true, key: 'k', info: { sessionId: 'pi', steering: true, followUp: true, configOptions: [] } });
+      localAgents.steer = async (key, input) => {
+        window.inputs.push(input);
+        window.sendEvent({ key, kind: 'input', id: input.messageId, text: input.label, state: input.behavior, draft: input.draft });
+        return { outcome: 'queued' };
+      };
+      localAgents.recall = async (key, turnId, messageId) => {
+        window.recalls.push({ key, turnId, messageId });
+        if (window.consumed) {
+          window.sendEvent({ key, kind: 'input', id: messageId, text: 'Second' });
+          return { ok: false };
+        }
+        return { ok: true };
+      };
+      localAgents.cancel = async () => { window.stops++; };
+      chat.saveDraft = async (_, id, data) => { window.draft = data; return true; };
+      await import('/shell/shell.css');
+      await import('/chat/src/chat.css');
+      (await import('/bench/tools-mount.tsx')).mount();
+    });
+    const editor = page.locator('[data-prompt-editor]').first();
+    const queue = page.locator('[data-queued-inputs]'), rows = queue.getByRole('listitem');
+    await editor.fill('Start');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    for (const text of ['First', 'Second']) {
+      await editor.fill(text);
+      await editor.press('Alt+Enter');
+      await queue.getByText(text, { exact: true }).waitFor();
+      assert.equal(await page.getByText(text, { exact: true }).count(), 1);
+    }
+    assert.deepEqual(await rows.locator('span:first-child').allTextContents(), ['1.', '2.']);
+    const above = await queue.boundingBox(), below = await page.locator('[data-prompt-shell]').boundingBox();
+    assert.ok(above.y + above.height <= below.y);
+    await editor.fill('Use the picture ');
+    assert.ok(await rows.first().getByRole('button').isDisabled());
+    await page.evaluate(() => window.refer({ id: 'clip1', label: 'Clip', facts: 'Selected clip at 2s' }));
+    await editor.locator('[data-pill-kind="thing"]').waitFor();
+    await page.evaluate(() => window.pick({ name: 'canvas', title: 'Canvas' }));
+    await editor.locator('[data-pill-kind="skill"]').waitFor();
+    const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 32, height: 32 } });
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer });
+    const held = page.locator('[data-held-file][data-state="ready"]');
+    await held.waitFor();
+    await editor.press('Alt+Enter');
+    await rows.nth(2).getByText(/Use the picture/).waitFor();
+    await editor.press('Alt+Enter');
+    await held.waitFor();
+    assert.match(await editor.innerText(), /Use the picture/);
+    assert.deepEqual(await editor.locator('[data-pill-kind]').evaluateAll(all => all.map(el => el.dataset.pillKind).sort()), ['skill', 'thing']);
+    assert.equal(await rows.count(), 2);
+    const { inputs, recalls, draft } = await page.evaluate(() => ({ inputs: window.inputs, recalls: window.recalls, draft: window.draft }));
+    assert.deepEqual(recalls, [{ key: 'k', turnId: inputs[2].turnId, messageId: inputs[2].messageId }]);
+    assert.equal(draft.text, inputs[2].draft.text);
+    assert.deepEqual(draft.attachments, inputs[2].draft.attachments);
+    await editor.press('Alt+Enter');
+    await rows.nth(2).waitFor();
+    const sentAgain = await page.evaluate(() => window.inputs[3]);
+    assert.equal(sentAgain.images[0].data, buffer.toString('base64'));
+    assert.match(sentAgain.text, /Selected clip at 2s/);
+    assert.match(sentAgain.text, /Instructions for canvas/);
+    await rows.first().getByRole('button', { name: 'Recall message' }).click();
+    await editor.getByText('First', { exact: true }).waitFor();
+    assert.equal(await rows.count(), 2);
+    assert.deepEqual(await rows.first().locator('span').allTextContents(), ['1.', 'Second']);
+    for (const _ of 'First') await editor.press('Backspace');
+    await page.evaluate(() => { window.consumed = true; });
+    await rows.first().getByRole('button').click();
+    await page.locator('[data-input-state="sent"]').getByText('Second').waitFor();
+    assert.equal((await editor.innerText()).trim(), '');
+    assert.equal(await rows.count(), 1);
+    // After a page reload the live agent has a serializable draft, but this editor has no File object.
+    await page.evaluate(() => {
+      const { messageId, label, draft } = window.inputs[3];
+      window.consumed = false;
+      window.openfilmDesktop.chat.describePaths = async ([path]) => [{ path, folder: false, size: draft.attachments[0].size }];
+      window.sendEvent({ key: 'k', kind: 'input', id: messageId, text: label });
+      window.sendEvent({ key: 'k', kind: 'input', id: 'replayed', text: label, state: 'followUp', draft: structuredClone(draft) });
+    });
+    await editor.press('Alt+Enter');
+    await held.waitFor();
+    assert.match(await editor.innerText(), /Use the picture/);
+    assert.equal(await editor.locator('[data-pill-kind]').count(), 2);
+    assert.equal(await queue.count(), 0);
+    assert.deepEqual(await page.evaluate(() => [window.calls.length, window.inputs.length, window.stops]), [1, 4, 0]);
+  }));
+
+test('a queued request that missed Pi starts a single new turn after the last one settles', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      window.hold = true;
+      const { localAgents } = window.openfilmDesktop;
+      localAgents.start = async () => ({ ok: true, key: 'k', info: { sessionId: 'queue', steering: true, followUp: true, configOptions: [] } });
+      localAgents.steer = async (_, input) => {
+        window.missed = input;
+        return { outcome: 'promptRequired' };
+      };
+      localAgents.cancel = async () => { window.stopped = true; };
+    });
+    await mount();
+    const editor = page.locator('[data-prompt-editor]').first();
+    await editor.fill('First');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    await editor.fill('Next');
+    await editor.press('Alt+Enter');
+    await page.waitForFunction(() => window.missed);
+    assert.equal(await page.evaluate(() => window.calls.length), 1);
+    await page.evaluate(() => { window.hold = false; window.go(); });
+    await page.waitForFunction(() => window.calls.length === 2 && window.last === 'ready');
+    const { calls, missed, stopped } = await page.evaluate(() => ({ calls: window.calls, missed: window.missed, stopped: window.stopped }));
+    assert.equal(stopped, undefined);
+    assert.equal(missed.behavior, 'followUp');
+    assert.equal(missed.turnId, calls[0].id);
+    assert.equal(missed.messageId, calls[1].id);
+    assert.equal(calls[1].text, 'Next');
+    assert.equal(await page.getByText('Next', { exact: true }).count(), 1);
+  }));
+
+test('a paid video confirmation follows the requesting conversation across switches in the same project', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      const app = window.openfilmDesktop;
+      const stamp = new Date().toISOString();
+      const sessions = ['first', 'second'].map(id => ({ id, title:id, turns:1, createdAt:stamp, updatedAt:stamp }));
+      app.chat.load = async () => ({ last: 'first', sessions, turns: sessions.map(({ id }) => ({
+        turn: { id: 'local:' + id, sessionId:id, prompt:id, status:'ready', createdAt:stamp, updatedAt:stamp }, items:[],
+      })) });
+      app.onSelectConversation = (_, fn) => { window.choose = fn; return () => {}; };
+      app.switchingConversation = () => {};
+      app.publishConversations = list => { window.current = list?.current; };
+      const asks = ['second', 'first'].map(sessionId => ({
+        id: 'ask-' + sessionId, sessionId, title:'Generate video for ' + sessionId, body:'720p · 5s', allowLabel:'Generate', denyLabel:'Skip',
+      }));
+      app.asks.get = () => asks;
+      app.asks.answer = (...args) => { window.choice = args; };
+    });
+    await mount();
+    const card = page.getByRole('alertdialog');
+    await card.getByText('Generate video for first').waitFor();
+    assert.equal(await page.getByText('Generate video for second').count(), 0);
+    await page.evaluate(() => window.choose('second'));
+    await card.getByText('Generate video for second').waitFor();
+    assert.equal(await page.getByText('Generate video for first').count(), 0);
+    await card.getByRole('button', { name: 'Skip' }).click();
+    assert.deepEqual(await page.evaluate(() => window.choice), ['ask-second', false]);
   }));

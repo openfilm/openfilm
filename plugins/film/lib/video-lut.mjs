@@ -12,16 +12,22 @@
  * A still whose grade the page's own filter cannot draw (hues moved apart, a LUT's cube: color/page-grade.mjs) is drawn
  * here too, in a preview and an export alike (drawPictureLut).
  *
+ * A grade some layers of which work in a part of the picture alone (SPEC.md `--of-place`) comes as a table for each part
+ * of it (color/placed.mjs), one over another in one texture, and each such layer's place as a picture (layer-mask.mjs):
+ * a point goes through them one after another, as much through a layer as its place has there, preview and export alike.
+ *
  * One WebGL2 context draws for every clip, then each clip's canvas takes a copy of the picture: a page keeps only 16
  * contexts at once, and the film's own pages need theirs.
  */
 import { followVideo } from './video-effects.mjs';
 import { decodedPicture } from './vision-preview.mjs';
 
-/** @typedef {{ size: number, data: Float32Array, key: string, over?: { data: Float32Array, key: string } | null, k?: number, moving?: string }} Lut a 3D LUT: size³ RGB triples, red fastest (`.cube` order), named by `key`; `over`, another of its size, `k` (0–1) of it mixed in; `moving`, which color that moves it is a moment of */
+/** @typedef {{ place: number | null, lo: number[], hi: number[] }} Stage */
+/** @typedef {{ key: string, masks: Map<number, HTMLCanvasElement>, finish: { filter: string, mask: HTMLCanvasElement }[] }} Places the places of a grade's layers as they are now, drawn, by the layers' numbers; `finish`: the filters drawn in some of them after; `key`: what all of it is */
+/** @typedef {{ size: number, data: Float32Array, key: string, over?: { data: Float32Array, key: string, stages?: Stage[] } | null, k?: number, moving?: string, stages?: Stage[], view?: boolean, places?: Places }} Lut a 3D LUT: size³ RGB triples, red fastest (`.cube` order), named by `key`; `over`, another of its size, `k` (0–1) of it mixed in; `moving`, which color that moves it is a moment of; `stages`: it is a table for each part of a grade (color/placed.mjs), `view`: that shows what a layer works on */
 
 /** A picture drawn live is at most this many pixels on its long side: enough for any preview, and it keeps 4K at full speed. */
-const LIVE_SIDE = 1920;
+export const LIVE_SIDE = 1920;
 /** LUTs kept on the chip at once, the last used first. */
 const KEPT = 12;
 
@@ -41,7 +47,55 @@ void main() {
   color = vec4(clamp(seen, 0., 1.), p.a);
 }`;
 
-/** @type {{ gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, size: WebGLUniformLocation | null, k: WebGLUniformLocation | null } | null | undefined} */
+/** The most parts a grade has: nine layers with a place, one that has none between each two, what comes before and after. */
+const STAGES = 19;
+/* the same for a grade in parts: as many tables along the texture's depth and one more, the grade without the layers that
+   have a place, from which the picture differs by what they add to it */
+const staged = `#version 300 es
+precision highp float; precision highp sampler3D; precision highp sampler2DArray;
+in vec2 uv; out vec4 color;
+uniform sampler2D picture; uniform sampler3D lut; uniform sampler3D over; uniform sampler2DArray masks;
+uniform float size; uniform float k; uniform int parts; uniform bool view;
+uniform vec3 lo[${STAGES}]; uniform vec3 hi[${STAGES}]; uniform vec3 lo2[${STAGES}]; uniform vec3 hi2[${STAGES}]; uniform int place[${STAGES}];
+float much[${STAGES}];
+vec3 look(sampler3D t, vec3 c, vec3 a, vec3 b, int i) {
+  vec3 at = clamp((c - a) / (b - a), 0., 1.) * (size - 1.) + .5;
+  float depth = size * float(view ? parts : parts + 1);
+  return texture(t, vec3(at.xy / size, (at.z + size * float(i)) / depth)).rgb;
+}
+vec3 part(vec3 c, int i) {
+  vec3 seen = look(lut, c, lo[i], hi[i], i);
+  return k > 0. ? mix(seen, look(over, c, lo2[i], hi2[i], i), k) : seen;
+}
+vec3 whole(vec3 c) {
+  vec3 seen = look(lut, c, vec3(0.), vec3(1.), parts);
+  return k > 0. ? mix(seen, look(over, c, vec3(0.), vec3(1.), parts), k) : seen;
+}
+vec3 through(vec3 c, bool placed) {
+  for (int i = 0; i < parts; i++) {
+    float m = place[i] < 0 ? 1. : placed ? much[i] : 0.;
+    if (m > 0.) c = mix(c, part(c, i), m);
+  }
+  return c;
+}
+void main() {
+  vec4 p = texture(picture, uv);
+  vec3 c = clamp(p.rgb, 0., 1.);
+  float any = 0.;
+  for (int i = 0; i < parts; i++) { much[i] = place[i] < 0 ? 0. : texture(masks, vec3(uv, float(place[i]))).a; any = max(any, much[i]); }
+  if (view) {
+    float m = place[parts - 1] < 0 ? 1. : much[parts - 1];
+    for (int i = 0; i < parts - 1; i++) c = mix(c, part(c, i), place[i] < 0 ? 1. : much[i]);
+    color = vec4(clamp(part(c, parts - 1) * m, 0., 1.), p.a);
+    return;
+  }
+  vec3 seen = whole(c);
+  if (any > 0.) seen += through(c, true) - through(c, false);
+  color = vec4(clamp(seen, 0., 1.), p.a);
+}`;
+
+/** @typedef {{ at: WebGLProgram, uniform: (name: string) => WebGLUniformLocation | null }} Drawing */
+/** @type {{ gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, plain: Drawing, staged: Drawing | null | undefined, masks: { texture: WebGLTexture, w: number, h: number, n: number, on: (HTMLCanvasElement | null)[], key: string } | null, program: (fragment: string) => Drawing | null } | null | undefined} */
 let chip;
 /** @type {Map<string, { texture: WebGLTexture | null, data: Float32Array }>} the LUTs on the chip, by key, the last used last, each with the
     data it holds */
@@ -67,30 +121,109 @@ function context() {
     gl.compileShader(s);
     return s;
   };
-  const program = /** @type {WebGLProgram} */ (gl.createProgram());
-  gl.attachShader(program, shader(gl.VERTEX_SHADER, vertex));
-  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fragment));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return (chip = null);
-  gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-  const point = gl.getAttribLocation(program, 'point');
-  gl.enableVertexAttribArray(point);
-  gl.vertexAttribPointer(point, 2, gl.FLOAT, false, 0, 0);
-  gl.uniform1i(gl.getUniformLocation(program, 'picture'), 0);
-  gl.uniform1i(gl.getUniformLocation(program, 'lut'), 1);
-  gl.uniform1i(gl.getUniformLocation(program, 'over'), 2);
-  return (chip = { gl, canvas, size: gl.getUniformLocation(program, 'size'), k: gl.getUniformLocation(program, 'k') });
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const program = (/** @type {string} */ text) => {
+    const at = /** @type {WebGLProgram} */ (gl.createProgram());
+    gl.attachShader(at, shader(gl.VERTEX_SHADER, vertex));
+    gl.attachShader(at, shader(gl.FRAGMENT_SHADER, text));
+    gl.bindAttribLocation(at, 0, 'point');
+    gl.linkProgram(at);
+    if (!gl.getProgramParameter(at, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.warn(`a grade cannot be drawn here: ${gl.getProgramInfoLog(at)}`); return null; }
+    gl.useProgram(at);
+    ['picture', 'lut', 'over', 'masks'].forEach((name, i) => gl.uniform1i(gl.getUniformLocation(at, name), i));
+    /** @type {Map<string, WebGLUniformLocation | null>} */
+    const known = new Map();
+    return { at, uniform: (/** @type {string} */ name) => { if (!known.has(name)) known.set(name, gl.getUniformLocation(at, name)); return known.get(name) ?? null; } };
+  };
+  const plain = program(fragment);
+  if (!plain) return (chip = null);
+  return (chip = { gl, canvas, plain, staged: undefined, masks: null, program });
 }
 
-/** The LUT a picture is drawn through next, both of them where it is between two. @param {NonNullable<typeof chip>} at @param {Lut} lut */
+/** The LUT a picture is drawn through next, both of them where it is between two; false where it cannot be. @param {NonNullable<typeof chip>} at @param {Lut} lut */
 function useLut(at, lut) {
   const { gl } = at, k = lut.over ? lut.k ?? 0 : 0;
+  const parts = lut.stages ?? null;
+  if (parts && at.staged === undefined) at.staged = at.program(staged);
+  if (parts && !at.staged) return false;
+  const { at: program, uniform } = parts ? /** @type {Drawing} */ (at.staged) : at.plain;
+  gl.useProgram(program);
   bindLut(gl, lut, gl.TEXTURE1);
   if (lut.over && k > 0) bindLut(gl, { ...lut.over, size: lut.size }, gl.TEXTURE2);
-  gl.uniform1f(at.size, lut.size);
-  gl.uniform1f(at.k, k);
+  gl.uniform1f(uniform('size'), lut.size);
+  gl.uniform1f(uniform('k'), k);
+  if (!parts) return true;
+  /* a place not known yet has none of the picture */
+  const numbers = [...new Set(parts.flatMap((p) => p.place ?? []))], masks = numbers.map((n) => lut.places?.masks.get(n) ?? null);
+  bindMasks(at, masks, lut.places?.key ?? '');
+  gl.uniform1i(uniform('parts'), parts.length);
+  gl.uniform1i(uniform('view'), lut.view ? 1 : 0);
+  gl.uniform1iv(uniform('place'), parts.map((p) => (p.place == null ? -1 : numbers.indexOf(p.place))));
+  gl.uniform3fv(uniform('lo'), parts.flatMap((p) => p.lo));
+  gl.uniform3fv(uniform('hi'), parts.flatMap((p) => p.hi));
+  const next = (k > 0 && lut.over?.stages) || parts;
+  gl.uniform3fv(uniform('lo2'), next.flatMap((p) => p.lo));
+  gl.uniform3fv(uniform('hi2'), next.flatMap((p) => p.hi));
+  return true;
+}
+
+/** Places as drawn, one over another in one texture, all at the size of the largest. @param {NonNullable<typeof chip>} at @param {(HTMLCanvasElement | null)[]} list @param {string} key */
+function bindMasks(at, list, key) {
+  const { gl } = at, w = Math.max(1, ...list.map((c) => c?.width ?? 0)), h = Math.max(1, ...list.map((c) => c?.height ?? 0)), n = Math.max(1, list.length);
+  gl.activeTexture(gl.TEXTURE3);
+  if (!at.masks || at.masks.w !== w || at.masks.h !== h || at.masks.n !== n) {
+    if (at.masks) gl.deleteTexture(at.masks.texture);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, w, h, n);
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, name, value);
+    at.masks = { texture, w, h, n, on: [], key: '' };
+  } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, at.masks.texture);
+  if (at.masks.key === key && key && at.masks.on.every((c, i) => c === list[i]) && at.masks.on.length === list.length) return;
+  list.forEach((canvas, i) => {
+    let from = canvas;
+    if (!from || from.width !== w || from.height !== h) {
+      levelled ??= document.createElement('canvas');
+      levelled.width = w; levelled.height = h;
+      if (canvas) /** @type {CanvasRenderingContext2D} */ (levelled.getContext('2d')).drawImage(canvas, 0, 0, w, h);
+      from = levelled;
+    }
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, from);
+  });
+  at.masks.on = [...list];
+  at.masks.key = key;
+}
+/** @type {HTMLCanvasElement | undefined} where one of another size is brought to the others' */
+let levelled;
+
+/** @type {HTMLCanvasElement[]} */
+const benches = [];
+/**
+ * What was drawn, with the finish of each layer that has a place drawn in it: the picture through its filter, laid over
+ * as much of itself as the place has. The same canvas when there is none.
+ * @param {HTMLCanvasElement} canvas @param {Lut} lut @returns {HTMLCanvasElement}
+ */
+function finished(canvas, lut) {
+  if (!lut.places?.finish.length || lut.view) return canvas;
+  const { width: w, height: h } = canvas;
+  const [own, bench] = [0, 1].map((i) => { const c = (benches[i] ??= document.createElement('canvas')); if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; return c; });
+  const g = /** @type {CanvasRenderingContext2D} */ (own.getContext('2d')), b = /** @type {CanvasRenderingContext2D} */ (bench.getContext('2d'));
+  g.globalCompositeOperation = 'copy';
+  g.drawImage(canvas, 0, 0);
+  g.globalCompositeOperation = 'source-over';
+  for (const { filter, mask } of lut.places.finish) {
+    b.globalCompositeOperation = 'copy';
+    b.filter = filter;
+    b.drawImage(own, 0, 0);
+    b.filter = 'none';
+    b.globalCompositeOperation = 'destination-in';
+    b.drawImage(mask, 0, 0, w, h);
+    g.drawImage(bench, 0, 0);
+  }
+  return own;
 }
 
 /**
@@ -105,7 +238,7 @@ function bindLut(gl, lut, unit) {
   if (!kept) {
     gl.activeTexture(unit);
     gl.bindTexture(gl.TEXTURE_3D, texture);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, lut.size, lut.size, lut.data.length / 3 / lut.size ** 2, 0, gl.RGB, gl.FLOAT, lut.data);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
     if (textures.size >= KEPT) {
       const [oldest, old] = textures.entries().next().value ?? [];
@@ -116,7 +249,7 @@ function bindLut(gl, lut, unit) {
     if (kept.data !== lut.data) {
       gl.activeTexture(unit);
       gl.bindTexture(gl.TEXTURE_3D, texture);
-      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, lut.size, lut.size, lut.data.length / 3 / lut.size ** 2, 0, gl.RGB, gl.FLOAT, lut.data);
     }
   }
   textures.set(lut.key, { texture, data: lut.data });
@@ -193,8 +326,7 @@ function paint(v, lut, side, source) {
   const w = Math.max(1, Math.round(v.videoWidth * fit)), h = Math.max(1, Math.round(v.videoHeight * fit));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h);
-  if (!bindPicture(gl, v, source)) return null;
-  useLut(at, lut);
+  if (!bindPicture(gl, v, source) || !useLut(at, lut)) return null;
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   return canvas;
 }
@@ -231,9 +363,9 @@ function paintStill(img, lut, side) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, laid);
     laid.width = laid.height = 0;
   }
-  useLut(at, lut);
+  if (!useLut(at, lut)) return null;
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  if (lut.over && texture) {
+  if ((lut.over || lut.stages) && texture) {
     stills.delete(img);
     stills.set(img, { texture, source, w, h });
     for (const old of stills.keys()) if (stills.size > STILLS_KEPT) dropStill(old);
@@ -269,7 +401,7 @@ function copyTo(own, canvas, v) {
 /** @type {WeakMap<object, {source:ReturnType<typeof stamp> | string, lut:Lut, split:number|null, side:number}>} */
 const rendered = new WeakMap();
 /** Whether two LUTs draw the same. @param {Lut} a @param {Lut} b */
-const sameLut = (a, b) => a.data === b.data && (a.over?.data ?? null) === (b.over?.data ?? null) && (a.over ? a.k === b.k : true);
+const sameLut = (a, b) => a.data === b.data && (a.places?.key ?? '') === (b.places?.key ?? '') && (a.over?.data ?? null) === (b.over?.data ?? null) && (a.over ? a.k === b.k : true);
 
 /** Clip `c`'s canvas, made the first time, its own picture hidden under it. @param {{ el: HTMLElement, id: string }} c */
 function canvasOf(c) {
@@ -300,7 +432,7 @@ export function drawVideoLut(c, lut, side = LIVE_SIDE) {
     const canvas = paint(v, lut, side, source);
     if (!canvas) return false;
     own ??= canvasOf(c);
-    copyTo(own, canvas, v);
+    copyTo(own, finished(canvas, lut), v);
     rendered.set(c, { source, lut, split, side });
   }
   if (!v.hasAttribute('data-film-lut-source')) v.setAttribute('data-film-lut-source', '');
@@ -322,7 +454,7 @@ export function drawPictureLut(c, lut, side, shown = true) {
     const canvas = paintStill(img, lut, side);
     if (!canvas) return false;
     own ??= canvasOf(c);
-    copyTo(own, canvas, img);
+    copyTo(own, finished(canvas, lut), img);
     rendered.set(c, { source, lut, split, side });
   }
   if (!shown) { own.remove(); img.removeAttribute('data-film-lut-source'); return true; }
@@ -333,6 +465,8 @@ export function drawPictureLut(c, lut, side, shown = true) {
 
 /** Whether clip `c` is drawn here through `lut` now, or cannot be drawn here at all. @param {object} c @param {Lut} lut */
 export const lutShown = (c, lut) => { const last = rendered.get(c); return !context() || Boolean(canvases.get(c)?.isConnected && last && sameLut(last.lut, lut)); };
+/** What clip `c`'s canvas was drawn from last: another object each time it is drawn. @param {object} c @returns {object | undefined} */
+export const lutDrawn = (c) => rendered.get(c);
 /** Clip `c`'s picture as drawn here; undefined when it is not. @param {object} c @returns {HTMLCanvasElement | undefined} */
 export const lutPicture = (c) => canvases.get(c);
 
@@ -357,8 +491,9 @@ export function gradeForEffects(c, lut) {
     lut, split, revision: ++revision,
     capture(/** @type {number} */ side, /** @type {ReturnType<typeof stamp> | undefined} */ picture = undefined) {
       const el = c.el, still = el instanceof HTMLImageElement;
-      const canvas = still ? paintStill(el, input.lut, side) : paint(el, input.lut, side, picture === undefined ? stamp(el) : picture);
-      if (!canvas) return null;
+      const drawn = still ? paintStill(el, input.lut, side) : paint(el, input.lut, side, picture === undefined ? stamp(el) : picture);
+      if (!drawn) return null;
+      const canvas = finished(drawn, input.lut);
       /* a still may be clear in places: its colors there are kept as they are */
       const fine = still ? /** @type {const} */ ({ premultiplyAlpha: 'none' }) : {};
       if (split == null) return createImageBitmap(canvas, fine);

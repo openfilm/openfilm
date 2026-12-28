@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appleSoftwareHevc10, chipDelivery, hardwareDecoding, holdsQuality } from 'openfilm/kernel/encoders';
@@ -75,6 +75,35 @@ test('Mac bitrate re-encoding passes VideoToolbox surfaces directly and keeps ev
       assert.deepEqual(numbers(fallback.out), expected.map(n => 2047 - n));
     }
   }
+});
+
+test('a Mac holds a densely cut part to a few threads only while its memory is short, the same picture either way', {
+  ...ffmpeg, skip: ffmpeg.skip || process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-roomy-')), bin = join(dir, 'bin'), path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=8:d=8', '-vf',
+    'scale=out_color_matrix=bt709:out_range=tv,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'shot.mp4')]);
+  /* eight cuts in four seconds, one ffmpeg reading each */
+  const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: Array.from({ length: 8 }, (_, i) => (
+    { id: 'cut' + i, src: 'shot.mp4', at: i / 2, time: [7 - i, 7.5 - i], style: 'object-fit: cover' })) }] });
+  writeFileSync(join(dir, 'film.html'), timeline);
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'ffmpeg'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$0.log"\nPATH=${PATH#*:} exec ffmpeg "$@"\n', { mode: 0o755 });
+  process.env.PATH = bin + ':' + path;
+  const run = async (name, available) => {
+    rmSync(join(bin, 'ffmpeg.log'), { force: true });
+    const out = join(dir, name + '.mp4');
+    const result = await render([dir], { timeline, fps: 8, out, metal: false, hardware: false, silent: true, machine: () => ({ cores: 4, available, physical: available }), onProgress() {} });
+    assert.equal(result.composed, 32);
+    const parts = readFileSync(join(bin, 'ffmpeg.log'), 'utf8').split('\n').filter(line => line.split(' -i ').length > 6);
+    assert.ok(parts.length > 0);
+    return { limited: parts.map(line => line.includes('-filter_complex_threads')), pixels: execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'], { maxBuffer: 2 ** 26 }) };
+  };
+  const free = await run('free', 12 * GB), held = await run('held', 2 * GB);
+  assert.ok(free.limited.every(limited => !limited) && held.limited.every(limited => limited));
+  assert.equal(free.pixels.length, 32 * 320 * 180 * 1.5);
+  assert.ok(free.pixels.equals(held.pixels));
 });
 
 test('Auto draws with fewer browsers while memory is short and with more once it is back, every frame there once', ffmpeg, async () => {

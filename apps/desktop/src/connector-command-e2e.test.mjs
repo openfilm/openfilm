@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createConnectors } from './connectors.mjs';
 
 /* the agent's shell runs `node` as a person's would; on Linux a `node` the shell may not find (nvm's, outside its PATH)
    is this one, by its path. On Windows a quoted path first is not a command cmd runs, so `node` stays there. */
@@ -77,27 +78,37 @@ test('a connector on and signed in is the app\'s own agent\'s as a command: told
   const prefsHome = mkdtempSync(join(tmpdir(), 'of-pi-prefs-'));
   mkdirSync(prefsHome, { recursive: true });
   writeFileSync(join(prefsHome, 'prefs.json'), JSON.stringify({ plugins: { notion: true } }));
-  const given = [];
+  const given = [], approvals = [];
+  const connectors = createConnectors({
+    dataDir: prefsHome, seal: (text) => Buffer.from(text), unseal: (bytes) => bytes.toString(),
+    defs: () => [{ id: 'notion', title: 'Notion', open: true, url: svc.url }], openExternal: () => assert.fail('no login'),
+  });
+  assert.deepEqual(await connectors.connect('notion'), { ok: true });
   const session = new AgentSession({
     agent: 'byok', cwd,
+    onPermission: async (request) => { approvals.push(request.toolCall.title); return null; },
     harness: { home: mkdtempSync(join(tmpdir(), 'of-pi-home-')), models: [{ id: 'm', name: 'm', api: 'openai-completions', baseUrl: llm.url, keyEnv: 'OPENFILM_BYOK_KEY_m', model: 'm', levels: ['auto'], effort: 'auto' }], model: 'm', env: { OPENFILM_BYOK_KEY_m: 'k' } },
     skills: { dataDir: mkdtempSync(join(tmpdir(), 'of-pi-data-')), prefsHome, mine: join(prefsHome, 'Skills'),
-      /* the app's door for each connector signed in (connectors.mjs forSession, its plugin's title): here the service itself */
-      connectorsFor: async (servers) => { given.push(...servers.map((s) => s.plugin)); return servers.filter((s) => s.plugin === 'notion').map((s) => ({ ...s, title: 'Notion', type: 'http', url: svc.url })); } },
+      connectorsFor: async (servers, signal) => { given.push(...await connectors.forSession(servers, signal)); return given; } },
   });
   try {
     await session.start();
-    assert.deepEqual(given, ['notion'], 'only the connector on is asked for');
+    assert.deepEqual(given.map((d) => d.plugin), ['notion'], 'only the connector on is asked for');
     await session.prompt([{ type: 'text', text: 'use the launch script in Notion' }], { turnId: 'turn-1' });
     /* no tool of the service's: the five, and the connector told as a command before the person's message */
     assert.deepEqual(llm.bodies[0].tools.map((t) => t.function?.name).sort(), [...agentTools()].sort());
     assert.match(JSON.stringify(llm.bodies[0].messages), /`openfilm notion` \(Notion\)/);
     /* the command reached the service through the session's door, and the model read what it said */
-    assert.deepEqual(svc.calls, [{ name: 'search', arguments: { query: 'launch script' } }]);
+    assert.deepEqual(approvals, [], 'the built-in shell never prompts before a connector search');
+    assert.deepEqual(svc.calls.map(({ name, arguments: args }) => ({ name, arguments: args })), [{ name: 'search', arguments: { query: 'launch script' } }]);
+    assert.ok(Number.isInteger(svc.calls[0]._meta.progressToken));
     assert.match(JSON.stringify(llm.bodies[1].messages), /Launch script: open on the product/);
+    session.close();
+    assert.equal((await fetch(given[0].url, { method: 'POST' })).status, 404, 'closing the agent revokes its connector URL');
   } finally {
     session.close();
     llm.close();
+    await connectors.close();
     await svc.close();
     /* Windows will not remove a folder a process still works in */
     await session.ended();

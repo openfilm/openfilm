@@ -98,9 +98,11 @@ export interface ResourceDragItem {
 const KINDS: readonly ResourceKind[] = ['video', 'image', 'audio', 'mg', 'other'];
 
 let liveResourceDrag: ResourceDragItem[] = [];
+/** of those, the one held */
+let heldResource: ResourceDragItem | null = null;
 
 export function peekResourceDrag(): ResourceDragItem | null {
-  return liveResourceDrag[0] ?? null;
+  return heldResource;
 }
 
 export function peekResourceDragItems(): readonly ResourceDragItem[] {
@@ -109,10 +111,12 @@ export function peekResourceDragItems(): readonly ResourceDragItem[] {
 
 export function clearResourceDrag(): void {
   liveResourceDrag = [];
+  heldResource = null;
   localMedia = null;
   said = null;
 }
 
+/** `file`: the one held; `files`: all that go with it, in the order they are put down in, whichever of them is held. */
 export function setResourceDragData(
   data: Pick<DataTransfer, 'setData'>,
   file: ResourceDragItem,
@@ -120,8 +124,10 @@ export function setResourceDragData(
 ): void {
   const item = normalizeResourceDragItem(file);
   if (!item) return;
-  const items = [item, ...(files ?? []).map(normalizeResourceDragItem).filter((f): f is ResourceDragItem => f != null && f.path !== item.path)];
+  const all = (files ?? []).map(normalizeResourceDragItem).filter((f): f is ResourceDragItem => f != null);
+  const items = all.some((f) => f.path === item.path) ? all : [item, ...all];
   liveResourceDrag = items;
+  heldResource = item;
   data.setData(RESOURCE_DRAG_TYPE, JSON.stringify(item));
   data.setData('text/plain', item.path);
   if (items.length > 1) data.setData(RESOURCE_DRAG_ITEMS_TYPE, JSON.stringify(items));

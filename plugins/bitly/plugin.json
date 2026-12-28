@@ -28,11 +28,11 @@
         "es": "Enlaces cortos y códigos QR de Bitly: el agente los crea para tu vídeo, pone el código en pantalla y te dice cuántos hicieron clic."
       },
       "details": {
-        "en": "When to use it: viewers should go somewhere after your film. A free account makes 5 links and 2 QR codes a month and shows no click figures; those start with the Core plan.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a short link to my product page and put its QR code in the outro\". The agent asks you before it changes anything in Bitly.",
-        "zh-CN": "什么时候用：你想让观众看完片子去某个地方。免费账号每个月能做 5 个链接、2 个二维码，看不到点击数；Core 套餐开始才有。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给我的新品页做个短链接，把二维码放在片尾」。智能体改动 Bitly 里的东西前会先问你。",
-        "ja": "使うとき：動画のあと、見た人をどこかへ案内したいとき。無料アカウントは月にリンク 5 本、QR コード 2 つまでで、クリック数は見られません。数字は Core プランからです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「新商品ページの短縮リンクを作って、QR コードを最後の画面に入れて」。Bitly の中を変える前には確認されます。",
-        "ko": "언제: 영상을 본 사람을 어딘가로 안내하고 싶을 때. 무료 계정은 한 달에 링크 5개, QR 코드 2개까지이고 클릭 수는 보이지 않습니다. 숫자는 Core 요금제부터입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"신제품 페이지의 짧은 링크를 만들고 QR 코드를 마지막 화면에 넣어 줘\". Bitly의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: quieres que quien vea el vídeo vaya a algún sitio. Una cuenta gratuita hace 5 enlaces y 2 códigos QR al mes y no enseña los clics; eso empieza con el plan Core.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un enlace corto a mi producto y pon su código QR al final». El agente te pregunta antes de cambiar algo en Bitly."
+        "en": "When to use it: viewers should go somewhere after your film. A free account makes 5 links and 2 QR codes a month and shows no click figures; those start with the Core plan.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a short link to my product page and put its QR code in the outro\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你想让观众看完片子去某个地方。免费账号每个月能做 5 个链接、2 个二维码，看不到点击数；Core 套餐开始才有。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给我的新品页做个短链接，把二维码放在片尾」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：動画のあと、見た人をどこかへ案内したいとき。無料アカウントは月にリンク 5 本、QR コード 2 つまでで、クリック数は見られません。数字は Core プランからです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「新商品ページの短縮リンクを作って、QR コードを最後の画面に入れて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 영상을 본 사람을 어딘가로 안내하고 싶을 때. 무료 계정은 한 달에 링크 5개, QR 코드 2개까지이고 클릭 수는 보이지 않습니다. 숫자는 Core 요금제부터입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"신제품 페이지의 짧은 링크를 만들고 QR 코드를 마지막 화면에 넣어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres que quien vea el vídeo vaya a algún sitio. Una cuenta gratuita hace 5 enlaces y 2 códigos QR al mes y no enseña los clics; eso empieza con el plan Core.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un enlace corto a mi producto y pon su código QR al final». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

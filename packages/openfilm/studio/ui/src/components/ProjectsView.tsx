@@ -559,7 +559,7 @@ export function ProjectsView({
           setRenaming(null);
           surface.current?.focus({ preventScroll: true });
         }}
-        className={isHeading ? styles.folderTitleInput : 'h-6 w-full min-w-0 rounded border border-[var(--accent)] bg-[var(--bg-raised)] px-1 text-[12px] text-[var(--text)] outline-none'}
+        className={isHeading ? styles.folderTitleInput : 'h-6 w-full min-w-0 text-[12px]'}
       />
     ) : (
       <span
@@ -995,7 +995,7 @@ function InlineNameInput({
   placeholder?: string;
   onCommit: (name: string) => void;
   onCancel: () => void;
-  className?: string;
+  className: string;
 }) {
   const t = useT();
   const [value, setValue] = React.useState(initial);
@@ -1029,10 +1029,7 @@ function InlineNameInput({
       onBlur={commit}
       onFocus={(event) => event.currentTarget.select()}
       onClick={(event) => event.stopPropagation()}
-      className={
-        className ??
-        'h-8 w-[160px] rounded-lg border border-[var(--text)] bg-[var(--bg-raised)] px-2.5 text-[12.5px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]'
-      }
+      className={`of-rename text-[var(--text)] ${className}`}
     />
   );
 }
@@ -1158,7 +1155,7 @@ function FolderPicker({
         {open ? (
           <>
             {naming === id ? (
-              <div className="flex h-8 items-center gap-1.5 pr-2.5" style={{ paddingInlineStart: 8 + depth * 20 }}>
+              <div className="flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-hover)] pr-2.5" style={{ paddingInlineStart: 8 + depth * 20 }}>
                 <span className="w-3.5 shrink-0" aria-hidden />
                 <Folder size={16} strokeWidth={1.7} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
                 <InlineNameInput
@@ -1166,7 +1163,7 @@ function FolderPicker({
                   placeholder={t('projects.newFolderName')}
                   onCommit={(name) => void named(name)}
                   onCancel={() => setNaming(undefined)}
-                  className="h-6 min-w-0 flex-1 rounded border border-[var(--text)] bg-[var(--bg-raised)] px-1.5 text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
+                  className="h-6 min-w-0 flex-1 text-[13px] placeholder:text-[var(--text-faint)]"
                 />
               </div>
             ) : null}

@@ -28,11 +28,11 @@
         "es": "Tus reuniones de Grain para el agente: busca llamadas, lee transcripciones y notas, encuentra citas y corta clips."
       },
       "details": {
-        "en": "When to use it: you record client calls or interviews with Grain.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"What did the client say about the ending in Tuesday's call?\". The agent asks you before it changes anything in Grain.",
-        "zh-CN": "什么时候用：你用 Grain 录客户通话或采访。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「客户在周二的通话里对结尾说了什么」。智能体改动 Grain 里的东西前会先问你。",
-        "ja": "使うとき：クライアントとの通話やインタビューを Grain で録画しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「火曜の通話でクライアントはエンディングについて何と言ってた？」。Grain の中を変える前には確認されます。",
-        "ko": "언제: 고객 통화나 인터뷰를 Grain으로 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"화요일 통화에서 고객이 엔딩에 대해 뭐라고 했어?\". Grain의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: grabas llamadas con clientes o entrevistas con Grain.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué dijo el cliente del final en la llamada del martes?». El agente te pregunta antes de cambiar algo en Grain."
+        "en": "When to use it: you record client calls or interviews with Grain.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"What did the client say about the ending in Tuesday's call?\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 Grain 录客户通话或采访。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「客户在周二的通话里对结尾说了什么」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：クライアントとの通話やインタビューを Grain で録画しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「火曜の通話でクライアントはエンディングについて何と言ってた？」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 고객 통화나 인터뷰를 Grain으로 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"화요일 통화에서 고객이 엔딩에 대해 뭐라고 했어?\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: grabas llamadas con clientes o entrevistas con Grain.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué dijo el cliente del final en la llamada del martes?». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -5,10 +5,10 @@
  *     its model menu and relays requests to OpenRouter; signing out or switching accounts applies to both places.
  *
  *   · codex, claude, copilot, cursor, opencode, codebuddy, qwen, kimi, minimax, deepseek, antigravity, qoder, grok, kiro,
- *     mimo, devin, muse, hermes, doubao — the person's own agents (agents.mjs): Codex, Claude Code, GitHub Copilot,
+ *     mimo, devin, muse, hermes, doubao, zcode — the person's own agents (agents.mjs): Codex, Claude Code, GitHub Copilot,
  *     Cursor, OpenCode, CodeBuddy, Qwen Code, Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok
- *     Build, Kiro, MiMo Code, Devin, Muse Code, Hermes Agent and Doubao (listed only on the computers its maker builds
- *     it for, offeredOn). Each uses the account its own program is signed in
+ *     Build, Kiro, MiMo Code, Devin, Muse Code, Hermes Agent, Doubao (listed only on the computers its maker builds
+ *     it for, offeredOn) and ZCode (through a community bridge). Each uses the account its own program is signed in
  *     to: connecting opens Terminal for its own sign-in command only when it is signed out (never Codex's or DeepSeek
  *     Harness's: each is signed in in its own app, so one found is connected), disconnecting only stops OpenFilm
  *     using it, and connecting again uses whichever account is signed in then. `account` says whose it is. One with a
@@ -477,7 +477,14 @@ export function createRoster(deps) {
         revision.set(id, (revision.get(id) ?? 0) + 1);
         local = (local ?? []).map((agent) => agent.id === id ? { ...agent, signedIn: false, account: null } : agent);
         delete live.connectionIssues[id];
-      } else if (error == null) delete live.connectionIssues[id];
+      } else if (error == null) {
+        delete live.connectionIssues[id];
+        // An answered message says it is signed in, whatever an earlier refusal left here.
+        if (local?.some((agent) => agent.id === id && agent.signedIn === false)) {
+          revision.set(id, (revision.get(id) ?? 0) + 1);
+          local = local.map((agent) => agent.id === id ? { ...agent, signedIn: true } : agent);
+        }
+      }
       else {
         const issue = agentConnectionIssue(error);
         if (!issue) return;

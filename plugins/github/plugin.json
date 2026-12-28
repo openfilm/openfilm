@@ -28,11 +28,11 @@
         "es": "Trabaja con GitHub: el agente lee tus repositorios, abre y responde issues y revisa pull requests."
       },
       "details": {
-        "en": "When to use it: your films, plugins or sites live in GitHub repositories.\nHow: Connect and paste a personal access token from GitHub once, then just ask in the chat, for example \"Open an issue in my film site repo: the trailer link is broken\". The agent asks you before it changes anything in GitHub.",
-        "zh-CN": "什么时候用：你的片子、插件或网站放在 GitHub 仓库里。\n怎么用：点「连接」，粘贴一次 GitHub 的个人访问令牌，之后在对话里直接说，比如「在我影片网站的仓库里开个议题：预告片链接坏了」。智能体改动 GitHub 里的东西前会先问你。",
-        "ja": "使うとき：映像やプラグイン、サイトを GitHub のリポジトリで管理しているとき。\n使い方：「接続」で GitHub の個人用アクセストークンを一度貼り付け、あとはチャットで頼むだけ。例：「映像サイトのリポジトリに Issue を立てて：予告編のリンクが切れてる」。GitHub の中を変える前には確認されます。",
-        "ko": "언제: 영상, 플러그인, 사이트를 GitHub 저장소에 둘 때.\n사용법: 「연결」을 눌러 GitHub 개인 액세스 토큰을 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"내 영상 사이트 저장소에 이슈를 열어 줘: 예고편 링크가 깨졌어\". GitHub의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tus películas, plugins o sitios viven en repositorios de GitHub.\nCómo: conecta y pega un token de acceso personal de GitHub una vez; luego pídelo en el chat, por ejemplo «Abre un issue en el repo de mi web: el enlace del tráiler está roto». El agente te pregunta antes de cambiar algo en GitHub."
+        "en": "When to use it: your films, plugins or sites live in GitHub repositories.\nHow: Connect and paste a personal access token from GitHub once, then just ask in the chat, for example \"Open an issue in my film site repo: the trailer link is broken\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的片子、插件或网站放在 GitHub 仓库里。\n怎么用：点「连接」，粘贴一次 GitHub 的个人访问令牌，之后在对话里直接说，比如「在我影片网站的仓库里开个议题：预告片链接坏了」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：映像やプラグイン、サイトを GitHub のリポジトリで管理しているとき。\n使い方：「接続」で GitHub の個人用アクセストークンを一度貼り付け、あとはチャットで頼むだけ。例：「映像サイトのリポジトリに Issue を立てて：予告編のリンクが切れてる」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 영상, 플러그인, 사이트를 GitHub 저장소에 둘 때.\n사용법: 「연결」을 눌러 GitHub 개인 액세스 토큰을 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"내 영상 사이트 저장소에 이슈를 열어 줘: 예고편 링크가 깨졌어\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tus películas, plugins o sitios viven en repositorios de GitHub.\nCómo: conecta y pega un token de acceso personal de GitHub una vez; luego pídelo en el chat, por ejemplo «Abre un issue en el repo de mi web: el enlace del tráiler está roto». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

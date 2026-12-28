@@ -404,6 +404,9 @@ const SPOKEN = /^(?:none|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)$/;
  * line of at most 40 characters, the same name once whatever its case.
  */
 const MODELS_MOST = 8;
+/** Where else a film can be watched: at most this many https addresses. */
+const ELSEWHERE_MOST = 8;
+const isAddress = (/** @type {unknown} */ address) => typeof address === 'string' && address.length <= 500 && /^https:\/\/[^\s<>"'\\]+$/.test(address) && URL.canParse(address);
 const MODEL = /^[^\p{Cc}\p{Cf}]{1,40}$/u;
 /** A name as a person reads it: an id or a file's name of words joined by dashes (`final-chorus`) said as words. */
 const asWords = (/** @type {string} */ name) => (/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i.test(name) ? name.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : name);
@@ -637,11 +640,15 @@ function readFilmRequest(/** @type {unknown} */ raw, videoOnly = false) {
   if (r.spoken !== undefined && (typeof r.spoken !== 'string' || !SPOKEN.test(r.spoken))) throw wrong('spoken: the language spoken in it (en, zh-CN…), or none');
   const named = Array.isArray(r.models) ? r.models.map((/** @type {unknown} */ m) => (typeof m === 'string' ? m.trim() : '')) : null;
   if (r.models !== undefined && (!named || named.length > MODELS_MOST || !named.every((m) => MODEL.test(m)))) throw wrong('models: at most 8 models it was made with, each a line of at most 40 characters');
+  /* where else it can be watched: its address on each platform it was posted on (studio/ui lib/film-elsewhere knows them) */
+  const posted = Array.isArray(r.elsewhere) ? [...new Set(r.elsewhere)] : null;
+  if (r.elsewhere !== undefined && (!posted || posted.length > ELSEWHERE_MOST || !posted.every(isAddress))) throw wrong('elsewhere: at most 8 https addresses the film can be watched at, each at most 500 characters');
+  const elsewhere = /** @type {string[]} */ (posted ?? []);
   const models = (named ?? []).map((m) => m.replace(/\s+/g, ' ')).filter((m, i, all) => all.findIndex((o) => o.toLowerCase() === m.toLowerCase()) === i);
   return {
     language: /** @type {string} */ (r.language), name: /** @type {string} */ (r.name), title, about, ...(r.category ? { category: /** @type {string} */ (r.category) } : {}), parts: /** @type {string[]} */ (parts), ...(notes ? { notes } : {}),
     ...(chapters ? { chapters } : {}), ...(tags.length ? { tags } : {}), ...(r.spoken ? { spoken: /** @type {string} */ (r.spoken) } : {}),
-    ...(models.length ? { models } : {}),
+    ...(models.length ? { models } : {}), ...(posted ? { elsewhere } : {}),
   };
 }
 

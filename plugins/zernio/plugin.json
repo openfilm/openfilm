@@ -28,17 +28,17 @@
         "es": "Publica con Zernio: el agente sube tu vídeo, lo publica o programa en TikTok, YouTube, Instagram y más, y luego lee los datos."
       },
       "details": {
-        "en": "When to use it: you want finished films to go out from the chat. Link your social accounts in Zernio first; the first two are free.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Schedule this film for 8 tomorrow evening on TikTok and YouTube Shorts\". It asks only for your posts, accounts, numbers and comments, not ads or payments. Before each post the agent shows you what goes where, and asks.",
-        "zh-CN": "什么时候用：你想在对话里直接把做好的片子发出去。先在 Zernio 里绑好你的社媒账号，前两个免费。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子排到明天晚上 8 点，发 TikTok 和 YouTube Shorts」。只要发布、账号、数据和评论的权限，不碰广告和付款。每次发布前，智能体都会把发什么、发到哪给你看，再问你。",
-        "ja": "使うとき：できた作品をチャットからそのまま公開したいとき。先に Zernio で SNS アカウントを連携してください。最初の 2 つは無料です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この作品を明日の夜 8 時に TikTok と YouTube ショートへ予約して」。求める権限は投稿・アカウント・数字・コメントだけで、広告や支払いは含みません。投稿の前には毎回、内容と投稿先を見せて確認します。",
-        "ko": "언제: 완성한 영상을 대화에서 바로 올리고 싶을 때. 먼저 Zernio에서 소셜 계정을 연결하세요. 처음 두 개는 무료입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 내일 저녁 8시에 TikTok과 YouTube Shorts에 예약해 줘\". 게시물, 계정, 수치, 댓글 권한만 요청하며 광고나 결제는 포함하지 않습니다. 올리기 전에는 매번 무엇을 어디에 올리는지 보여 주고 묻습니다.",
-        "es": "Cuándo: quieres publicar los vídeos terminados desde el chat. Vincula antes tus cuentas en Zernio; las dos primeras son gratis.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Programa este vídeo para mañana a las 8 de la tarde en TikTok y YouTube Shorts». Solo pide permiso para tus publicaciones, cuentas, datos y comentarios, no para anuncios ni pagos. Antes de publicar, el agente te enseña qué va y adónde, y te pregunta."
+        "en": "When to use it: you want finished films to go out from the chat. Link your social accounts in Zernio first; the first two are free.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Schedule this film for 8 tomorrow evening on TikTok and YouTube Shorts\". It asks only for your posts, accounts, numbers and comments, not ads or payments. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你想在对话里直接把做好的片子发出去。先在 Zernio 里绑好你的社媒账号，前两个免费。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子排到明天晚上 8 点，发 TikTok 和 YouTube Shorts」。只要发布、账号、数据和评论的权限，不碰广告和付款。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：できた作品をチャットからそのまま公開したいとき。先に Zernio で SNS アカウントを連携してください。最初の 2 つは無料です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この作品を明日の夜 8 時に TikTok と YouTube ショートへ予約して」。求める権限は投稿・アカウント・数字・コメントだけで、広告や支払いは含みません。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 완성한 영상을 대화에서 바로 올리고 싶을 때. 먼저 Zernio에서 소셜 계정을 연결하세요. 처음 두 개는 무료입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 내일 저녁 8시에 TikTok과 YouTube Shorts에 예약해 줘\". 게시물, 계정, 수치, 댓글 권한만 요청하며 광고나 결제는 포함하지 않습니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres publicar los vídeos terminados desde el chat. Vincula antes tus cuentas en Zernio; las dos primeras son gratis.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Programa este vídeo para mañana a las 8 de la tarde en TikTok y YouTube Shorts». Solo pide permiso para tus publicaciones, cuentas, datos y comentarios, no para anuncios ni pagos. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [
           {
             "say": "把这条片子排到明天晚上 8 点，发 TikTok 和 YouTube Shorts",
-            "does": "写好标题和简介给你看，你点头后上传、排好。"
+            "does": "写好标题和简介，上传影片并定时发布到两个平台。"
           },
           {
             "say": "上周发的三条片子，哪条看的人最多？",
@@ -48,7 +48,7 @@
         "en": [
           {
             "say": "Schedule this film for 8 tomorrow evening on TikTok and YouTube Shorts",
-            "does": "Writes the title and text, shows you, and uploads and schedules it once you agree."
+            "does": "Writes the title and description, uploads the film and schedules both posts."
           },
           {
             "say": "Which of last week's three films was watched most?",
@@ -58,7 +58,7 @@
         "ja": [
           {
             "say": "この作品を明日の夜 8 時に TikTok と YouTube ショートへ予約して",
-            "does": "タイトルと説明を書いて見せ、了承後にアップロードして予約します。"
+            "does": "タイトルと説明を書き、動画をアップロードして両方の投稿を予約します。"
           },
           {
             "say": "先週の 3 本で一番見られたのはどれ？",
@@ -68,7 +68,7 @@
         "ko": [
           {
             "say": "이 영상을 내일 저녁 8시에 TikTok과 YouTube Shorts에 예약해 줘",
-            "does": "제목과 설명을 써서 보여 주고, 동의하면 업로드해 예약합니다."
+            "does": "제목과 설명을 작성하고 영상을 업로드해 두 게시물을 예약합니다."
           },
           {
             "say": "지난주에 올린 세 편 중 뭐가 제일 많이 봤어?",
@@ -78,7 +78,7 @@
         "es": [
           {
             "say": "Programa este vídeo para mañana a las 8 de la tarde en TikTok y YouTube Shorts",
-            "does": "Escribe el título y el texto, te los enseña y, cuando aceptas, lo sube y lo programa."
+            "does": "Escribe el título y la descripción, sube el vídeo y programa ambas publicaciones."
           },
           {
             "say": "¿Cuál de los tres vídeos de la semana pasada se vio más?",

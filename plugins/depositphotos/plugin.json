@@ -28,11 +28,11 @@
         "es": "Stock de Depositphotos: el agente busca fotos, vídeos, música y efectos, y obtiene lo que elijas con las descargas de tu plan."
       },
       "details": {
-        "en": "When to use it: you have a Depositphotos plan, or want to look through its library first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find drone videos of a beach at sunrise on Depositphotos\". Searching is free. Getting a file uses a download from your plan at once, so the agent asks you before each one.",
-        "zh-CN": "什么时候用：你有 Depositphotos 的套餐，或者想先看看它的素材库。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Depositphotos 找几段日出时海滩的航拍」。搜索不花钱。拿下一件素材会马上用掉套餐里的一次下载，所以每次之前智能体都会先问你。",
-        "ja": "使うとき：Depositphotos のプランがあるとき、またはまず素材を見てみたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Depositphotos で日の出のビーチの空撮を探して」。検索は無料です。素材を入手するとプランのダウンロード枠をすぐに使うので、毎回その前に確認されます。",
-        "ko": "언제: Depositphotos 요금제가 있거나, 먼저 자료를 둘러보고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Depositphotos에서 해 뜰 때 해변의 드론 영상을 찾아 줘\". 검색은 무료입니다. 자료를 받으면 요금제의 다운로드가 바로 한 번 쓰이므로, 매번 먼저 묻습니다.",
-        "es": "Cuándo: tienes un plan de Depositphotos, o quieres mirar antes su biblioteca.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Depositphotos vídeos con dron de una playa al amanecer». Buscar es gratis. Obtener un archivo gasta al momento una descarga de tu plan, así que el agente te pregunta antes de cada una."
+        "en": "When to use it: you have a Depositphotos plan, or want to look through its library first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find drone videos of a beach at sunrise on Depositphotos\". Searching is free. Getting a file uses a download from your plan at once. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你有 Depositphotos 的套餐，或者想先看看它的素材库。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Depositphotos 找几段日出时海滩的航拍」。搜索不花钱。拿下一件素材会马上用掉套餐里的一次下载。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Depositphotos のプランがあるとき、またはまず素材を見てみたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Depositphotos で日の出のビーチの空撮を探して」。検索は無料です。素材を入手するとプランのダウンロード枠をすぐに使います。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Depositphotos 요금제가 있거나, 먼저 자료를 둘러보고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Depositphotos에서 해 뜰 때 해변의 드론 영상을 찾아 줘\". 검색은 무료입니다. 자료를 받으면 요금제의 다운로드가 바로 한 번 쓰입니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tienes un plan de Depositphotos, o quieres mirar antes su biblioteca.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en Depositphotos vídeos con dron de una playa al amanecer». Buscar es gratis. Obtener un archivo gasta al momento una descarga de tu plan. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

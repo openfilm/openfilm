@@ -8,9 +8,9 @@
  *        library. What OpenFilm reads now.
  *   v1   `…/community/v1/catalog.json`: the catalog an OpenFilm of before reads; read here only while no v2 is known.
  *
- * Both name their files by SHA-256 (`…/v1/blobs/<sha256>`); a thing's files are kept, checked, in the shared cache
- * under its place (`community/v1/<category>/<slug>-v<version>-<revision>/…`), so every OpenFilm on this computer, of
- * before or now, keeps one copy. The v2 catalog read last and its shards are kept there too (`community/v2/`), so the
+ * Both name their files by SHA-256 (`…/v1/blobs/<sha256>`); a thing's files are kept, checked, in the
+ * person's Assets under its place (`<category>/<slug>-v<version>-<revision>/…`: library.mjs communityPlace), so every
+ * OpenFilm on this computer keeps one copy. The v2 catalog read last and its shards are kept there too (`community/v2/`), so the
  * library works offline once it has been online.
  *
  * Asked for over Studio's kept connection to the service (service-fetch.mjs: HTTP/2, through the person's proxy), at
@@ -655,14 +655,19 @@ function hashOf(path) {
   return sum;
 }
 
-/** @param {string} root @param {string} rel */
+/** Where a place of the catalog's is on this computer: under one folder, or as told. @typedef {string | ((rel: string) => string)} Root */
+/** @param {Root} root @param {string} rel */
+const placed = (root, rel) => (typeof root === 'string' ? join(root, rel) : root(rel));
+
+/** @param {Root} root @param {string} rel */
 function ready(root, rel) {
   const file = catalog.files.get(rel);
-  const path = join(root, rel);
-  return Boolean(root && file && existsSync(path) && statSync(path).isFile() && statSync(path).size === file.bytes);
+  if (!root || !file) return false;
+  const path = placed(root, rel);
+  return existsSync(path) && statSync(path).isFile() && statSync(path).size === file.bytes;
 }
 
-/** @param {string} root @param {string} rel */
+/** @param {Root} root @param {string} rel */
 export function communityReady(root, rel) {
   const files = catalog.bundles.get(rel) ?? [rel];
   return files.every((file) => ready(root, file));
@@ -676,9 +681,9 @@ export function communityReady(root, rel) {
 /** @type {Map<string, Fetching>} */
 const loading = new Map();
 
-/** The catalog's file `key` fetched into `root`: the fetch there is, or one begun now. @param {string} root @param {string} key @returns {Fetching} */
+/** The catalog's file `key` fetched into `root`: the fetch there is, or one begun now. @param {Root} root @param {string} key @returns {Fetching} */
 function fetching(root, key) {
-  const target = join(root, key);
+  const target = placed(root, key);
   const now = loading.get(target);
   if (now) return now;
   const file = /** @type {Blob} */ (catalog.files.get(key));
@@ -703,13 +708,15 @@ function fetching(root, key) {
       });
     } finally { stall.stop(); }
     if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) throw new Error('Community file checksum mismatch');
-    await mkdir(dirname(target), { recursive: true });
-    const temp = `${target}.part-${randomUUID()}`;
+    /* where it goes now: the person's Assets may have moved while it came */
+    const place = placed(root, key);
+    await mkdir(dirname(place), { recursive: true });
+    const temp = `${place}.part-${randomUUID()}`;
     try {
       await writeFile(temp, bytes, { flag: 'wx' });
-      await rename(temp, target);
+      await rename(temp, place);
     } finally { await rm(temp, { force: true }); }
-    return target;
+    return place;
   })().finally(() => { loading.delete(target); begin(false); for (const tell of more) tell(null); });
   whole.catch(() => {});
   const it = { got, more, begun, whole };
@@ -720,7 +727,7 @@ function fetching(root, key) {
 /**
  * A sound or a piece of music of the Community that is not here yet, as it comes: how long it is and what has come of
  * it. Null when it is here already, not the catalog's, or not reachable: it is had the usual way.
- * @param {string} root @param {string} rel @returns {Promise<(Fetching & { bytes: number, type: string }) | null>}
+ * @param {Root} root @param {string} rel @returns {Promise<(Fetching & { bytes: number, type: string }) | null>}
  */
 export async function comingCommunity(root, rel) {
   await catalogNow();
@@ -734,7 +741,7 @@ export async function comingCommunity(root, rel) {
  * A sound or a piece of music of the Community heard before it is here: its bytes passed on to `res` as they arrive, so
  * it plays at once, then kept and checked once whole, as fetchCommunity keeps it. False, with nothing sent, when it is
  * here already, not the catalog's, or not reachable: the caller serves it the usual way.
- * @param {string} root @param {string} rel @param {import('node:http').ServerResponse} res
+ * @param {Root} root @param {string} rel @param {import('node:http').ServerResponse} res
  */
 export async function streamCommunity(root, rel, res) {
   const it = await comingCommunity(root, rel);
@@ -757,7 +764,7 @@ export async function streamCommunity(root, rel, res) {
 /**
  * Only approved paths are served, even if a withdrawn asset is still cached. Its files are kept in `root`, fetched when
  * not there, each checked.
- * @param {string} root @param {string} rel
+ * @param {Root} root @param {string} rel
  */
 export async function fetchCommunity(root, rel) {
   await catalogNow();
@@ -768,13 +775,13 @@ export async function fetchCommunity(root, rel) {
   const one = async () => {
     for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
       const file = /** @type {Blob} */ (catalog.files.get(key));
-      if (ready(root, key) && hashOf(join(root, key)) === file.sha256) continue;
+      if (ready(root, key) && hashOf(placed(root, key)) === file.sha256) continue;
       // eslint-disable-next-line no-await-in-loop
       await fetching(root, key).whole;
     }
   };
   try {
     await Promise.all(Array.from({ length: Math.min(6, files.length) }, one));
-    return join(root, rel);
+    return placed(root, rel);
   } catch { return null; }
 }

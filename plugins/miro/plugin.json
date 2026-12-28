@@ -28,11 +28,11 @@
         "es": "Storyboards y moodboards en Miro: el agente lee tu tablero y vuelve a colocar en él el plan de planos."
       },
       "details": {
-        "en": "When to use it: you plan shots, references or a storyboard on a Miro board.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a first cut from the storyboard on my \"Spring ad\" Miro board\". The agent asks you before it changes anything in Miro.",
-        "zh-CN": "什么时候用：你在 Miro 白板上排镜头、放参考或画故事板。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按我 Miro「春季广告」白板上的故事板剪个初版」。智能体改动 Miro 里的东西前会先问你。",
-        "ja": "使うとき：Miro のボードでカット割りや参考資料、絵コンテを作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Miro の「春の広告」ボードの絵コンテから初稿を作って」。Miro の中を変える前には確認されます。",
-        "ko": "언제: Miro 보드에서 샷, 레퍼런스, 스토리보드를 짤 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Miro 「봄 광고」 보드의 스토리보드로 초안을 만들어 줘\". Miro의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: planificas planos, referencias o un storyboard en un tablero de Miro.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un primer montaje con el storyboard de mi tablero «Anuncio de primavera» en Miro». El agente te pregunta antes de cambiar algo en Miro."
+        "en": "When to use it: you plan shots, references or a storyboard on a Miro board.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a first cut from the storyboard on my \"Spring ad\" Miro board\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你在 Miro 白板上排镜头、放参考或画故事板。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按我 Miro「春季广告」白板上的故事板剪个初版」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Miro のボードでカット割りや参考資料、絵コンテを作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Miro の「春の広告」ボードの絵コンテから初稿を作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Miro 보드에서 샷, 레퍼런스, 스토리보드를 짤 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Miro 「봄 광고」 보드의 스토리보드로 초안을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: planificas planos, referencias o un storyboard en un tablero de Miro.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un primer montaje con el storyboard de mi tablero «Anuncio de primavera» en Miro». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

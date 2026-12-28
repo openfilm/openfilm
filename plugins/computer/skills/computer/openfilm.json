@@ -1,0 +1,27 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/computer/skills/computer",
+  "order": 200,
+  "icon": "plug",
+  "title": {
+    "en": "Computer Use",
+    "zh-CN": "电脑操作",
+    "ja": "コンピューター操作",
+    "ko": "컴퓨터 조작",
+    "es": "Control del ordenador"
+  },
+  "summary": {
+    "en": "Read and operate a desktop app you name.",
+    "zh-CN": "查看和操作你指定的桌面应用。",
+    "ja": "指定したデスクトップアプリの画面を読み取り、操作します。",
+    "ko": "지정한 데스크톱 앱의 화면을 읽고 조작합니다.",
+    "es": "Consulta y controla la aplicación de escritorio que indiques."
+  },
+  "details": {
+    "en": "Connect on macOS 14 or later, Windows or Linux with AT-SPI2. Name the app and task. The agent can read controls, click, scroll, drag and type without asking each time. Disconnect to revoke access.",
+    "zh-CN": "在 macOS 14 及以上、Windows 或带 AT-SPI2 的 Linux 桌面上连接。说出应用名和任务，智能体就能查看控件、点击、滚动、拖动和输入，无需逐次确认。断开连接即可撤销访问。",
+    "ja": "macOS 14 以降、Windows、AT-SPI2 対応の Linux で接続し、アプリ名と作業を伝えます。毎回の確認なしで、画面の読み取り、クリック、スクロール、ドラッグ、入力ができます。接続を解除するとアクセスを取り消せます。",
+    "ko": "macOS 14 이상, Windows 또는 AT-SPI2가 있는 Linux에서 연결하고 앱 이름과 작업을 알려 주세요. 에이전트는 매번 묻지 않고 컨트롤을 확인하거나 클릭, 스크롤, 드래그 및 입력할 수 있습니다. 연결을 해제하면 접근 권한이 취소됩니다.",
+    "es": "Conecta en macOS 14 o posterior, Windows o Linux con AT-SPI2. Indica la aplicación y la tarea. El agente puede leer controles, hacer clic, desplazarse, arrastrar y escribir sin pedirte permiso cada vez. Desconecta para revocar el acceso."
+  },
+  "requires": []
+}

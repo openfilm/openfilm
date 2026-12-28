@@ -164,6 +164,9 @@ importers:
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
+      sax:
+        specifier: 1.6.1
+        version: 1.6.1
     devDependencies:
       '@blocknote/code-block':
         specifier: 0.57.0
@@ -319,6 +322,12 @@ importers:
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
+
+  plugins/after-effects:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
 
   plugins/avatar:
     devDependencies:
@@ -578,6 +587,12 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  plugins/godot:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+
   plugins/google:
     devDependencies:
       '@types/node':
@@ -601,6 +616,12 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  plugins/houdini:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
 
   plugins/internet-archive:
     devDependencies:
@@ -716,6 +737,15 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  plugins/premiere-pro:
+    devDependencies:
+      '@openfilm/film':
+        specifier: workspace:*
+        version: link:../film
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+
   plugins/screening:
     devDependencies:
       '@openfilm/film':
@@ -772,6 +802,18 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  plugins/unity:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+
+  plugins/unreal-engine:
+    devDependencies:
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
 
   plugins/volcengine:
     devDependencies:

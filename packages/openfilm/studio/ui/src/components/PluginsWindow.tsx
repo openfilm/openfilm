@@ -12,7 +12,7 @@ import { useCurrentAccount } from '@/lib/community-profiles';
 import { useCommunitySearch } from '@/lib/community-search';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, Clapperboard, Import, LibraryBig, FileText, Plus, Rss, Trophy, Upload, Users } from 'lucide-react';
+import { Blocks, Clapperboard, Import, LibraryBig, FileText, Plus, Rss, Trophy, Upload, Users } from 'lucide-react';
 import { KindIcon } from './feature-kinds';
 import { PluginsPane, QuickSearch } from './library/LazyPluginsPane';
 import { socialWords } from '@/i18n/social';
@@ -126,12 +126,12 @@ export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: strin
   };
 
   if (host) {
-    const shown = line === 'assets' || line.startsWith('kind:') ? 'assets' : line === 'write' ? 'tutorials' : line;
+    const shown = line === 'assets' || line.startsWith('kind:') ? 'assets' : line === 'write' ? 'tutorials' : line.startsWith('activity:') ? 'activities' : line;
     const names: Record<string, string> = {
-      mine: t('communityHome.saved'), tutorials: t('articles.title'), examples: t('communityHome.examples'),
+      tutorials: t('articles.title'), examples: t('communityHome.examples'),
       skills: t('assetDrawer.tab_skills'), plugins: t('assetDrawer.tab_plugins'), benchmark: t('communityHome.benchmark'),
       'kind:template': t('communityHome.templates'), assets: t('communityHome.assets'), 'kind:music': t('communityHome.music'),
-      creators: t('communityHome.creators'), sources: t('assetDrawer.sourcesManage'),
+      creators: t('communityHome.creators'), activities: t('activity.title'), sources: t('assetDrawer.sourcesManage'),
     };
     /* the person's own pages are not places of the Community: their bar is the way down from their profile alone, as
        the projects' and the library's bars are, with no search and no Publish over them (the page has its own). The
@@ -190,7 +190,7 @@ export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: strin
             : [
               /* the place (all of it: a sort of it and a page put away), the sort of it, the page: each a way back up */
               ...(where ? [{ label: where, onPick: () => { leaveSearch(); showPluginsLine(category); } }] : []),
-              ...(line.startsWith('activity:') ? [{ label: t('activity.title') }, ...(activity ? [{ label: inLanguage(activity.title, language) }] : [])] : []),
+              ...(line.startsWith('activity:') ? [{ label: activity ? inLanguage(activity.title, language) : t('desktopNavigation.libDetails') }] : []),
               ...(author ? [{ label: `@${author}`, onPick: () => showPluginsLine(line) }] : []),
               ...(line === 'tutorials' && sub ? [{ label: sub === PICKS_SUB ? t('articles.picked') : article ? articleTitle(article, language) : t('desktopNavigation.libDetails') }] : []),
               /* a post being written: under the Posts, where it will be */
@@ -198,7 +198,7 @@ export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: strin
               ...(below ? [{ label: below, onPick: () => { leaveSearch(); showPluginsLine(line, line.startsWith('kind:') ? null : sub ?? null); } }] : []),
               ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : []),
             ]}
-          trailing={committed && !page && own === null ? <StoreTools {...homeTools} /> : line === 'mine' || line === 'sources' ? (
+          trailing={committed && !page && own === null ? <StoreTools {...homeTools} /> : line === 'sources' ? (
             <button type="button" className="flex h-9 items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-3.5 text-[13px] text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]" aria-haspopup="menu" data-community-add
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right, y: r.bottom + 6, items: addItems() }); }}>
               <Plus size={14} strokeWidth={2} aria-hidden />{t('communityHome.add')}
@@ -219,10 +219,6 @@ export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: strin
       side={(
         <>
           <LargeDialogSearch ref={search} value={query} placeholder={t('assetDrawer.featuresSearch')} onChange={onSearch} />
-          {/* what the person bookmarked here (what they have is the Library's) */}
-          <LargeDialogGroup>
-            {place('mine', <Bookmark {...ICON} />, t('communityHome.saved'))}
-          </LargeDialogGroup>
           <LargeDialogGroup title={t('assetDrawer.pluginsWindow')}>
             {place('examples', <Clapperboard {...ICON} />, t('communityHome.films'))}
             {place('tutorials', <FileText {...ICON} />, t('articles.title'))}

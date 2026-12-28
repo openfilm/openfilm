@@ -112,6 +112,12 @@ test('Avatar: generate with a built-in presenter and paired voice, send to Cut, 
     await portraits.evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
     await page.locator('[data-studio-avatar] small').filter({ hasText: /fal\.ai/i }).first().waitFor();
     if (screenshots) await page.screenshot({ path: join(screenshots, 'avatar.png') });
+    const heading = page.locator('[data-avatar-title]');
+    const overlay = page.locator('[data-avatar-title-preview]');
+    await heading.fill('藏在书里的小票');
+    await overlay.waitFor();
+    assert.equal(await overlay.textContent(), '藏在书里的小票');
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'avatar-opening.png') });
     await page.setViewportSize({ width: 900, height: 720 });
     assert.ok(await generate.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight),
       'the main action fits on a short desktop display');
@@ -121,6 +127,8 @@ test('Avatar: generate with a built-in presenter and paired voice, send to Cut, 
       await page.screenshot({ path: join(screenshots, 'avatar-480.png') });
     }
     await page.setViewportSize(viewport);
+    await heading.clear();
+    await overlay.waitFor({ state: 'detached' });
     const expand = page.locator('[data-avatar-focus]');
     await expand.click();
     assert.ok(!await words.isVisible(), 'focus mode frees the workspace for the portrait');
@@ -147,6 +155,13 @@ test('Avatar: generate with a built-in presenter and paired voice, send to Cut, 
     assert.deepEqual(await ids(), [...featured, 'qiaoan', 'chenyuan', 'xiaoman', 'zhouye']);
     assert.equal(await portraits.count(), 7);
     await portraits.evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+    const beforeFilter = await voiceId();
+    await page.locator('[data-avatar-orientation="landscape"]').check();
+    assert.deepEqual(await ids(), ['qiaoan', 'chenyuan']);
+    assert.equal(await voiceId(), beforeFilter, 'filtering does not recast');
+    await page.locator('[data-avatar-orientation="portrait"]').check();
+    assert.deepEqual(await ids(), [...featured, 'xiaoman', 'zhouye']);
+    await page.locator('[data-avatar-orientation="all"]').check();
     await choose('chenyuan');
     const originalVoice = await voiceId();
     await more.click();
@@ -160,7 +175,10 @@ test('Avatar: generate with a built-in presenter and paired voice, send to Cut, 
     assert.match(await words.inputValue(), /餐桌/);
     await words.clear();
     assert.ok(await generate.isDisabled(), 'no paid request for blank text');
+    await words.fill('短');
+    await page.locator('.av-estimate-warning').waitFor();
     await words.fill(script);
+    assert.ok(!await page.locator('.av-estimate-warning').isVisible());
     await choose('xiaolu');
     assert.equal(await words.inputValue(), script, 'switching presenters preserves the edited script');
     assert.equal(await voiceId(), coffeeVoice);
@@ -303,6 +321,57 @@ test('Avatar: generate with a built-in presenter and paired voice, send to Cut, 
     assert.ok(animated.image_url === `data:image/jpeg;base64,${coffeePortrait.toString('base64')}`, 'the built-in portrait replaces the personal one');
     await showWorkbench(page, 'cut');
     assert.deepEqual(await clips(), added);
+
+    // An already rendered video skips generation, even if a different take was open.
+    await showWorkbench(page, 'avatar');
+    await page.locator('[data-avatar-use-video]').click();
+    assert.ok(!await generate.isVisible());
+    assert.ok(!await send.isVisible());
+    const upload = page.locator('[data-avatar-import-video]');
+    await upload.setInputFiles(photo);
+    await page.locator('[data-studio-avatar] [role="alert"]').waitFor();
+    await upload.setInputFiles(take);
+    await send.waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-avatar-player]')?.duration > 0);
+    const selectedVideo = page.locator('[data-avatar-clip][aria-pressed=true]');
+    const importedPath = await selectedVideo.getAttribute('data-avatar-clip');
+    assert.match(importedPath, /take\.mp4$/);
+    await heading.fill('一段新开场');
+    await page.locator('[data-avatar-style="bold"]').click();
+    await overlay.waitFor();
+    assert.equal(await overlay.evaluate(el => getComputedStyle(el).color), 'rgb(255, 227, 86)');
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'avatar-video.png') });
+    await page.locator('[data-avatar-player]').evaluate(el => { el.currentTime = 3.5; });
+    await overlay.waitFor({ state: 'hidden' });
+    await page.locator('[data-avatar-style="label"]').click();
+    await overlay.waitFor();
+    await page.locator('[data-avatar-clip][aria-pressed=false]').first().click();
+    assert.equal(await heading.inputValue(), '', 'another video has its own opening');
+    await page.locator(`[data-avatar-clip="${importedPath}"]`).click();
+    assert.equal(await heading.inputValue(), '一段新开场');
+    await overlay.waitFor();
+    expectCalls();
+    await send.click();
+    await page.locator('[data-work-mode="cut"]').waitFor();
+    for (let i = 0; i < 100 && (await clips()).length !== 3; i++) await page.waitForTimeout(100);
+    const updated = await clips();
+    assert.equal(updated.length, 3, 'one video and one title, no duplicate soundtrack');
+    const title = updated.find(c => c.src.includes('text.html'));
+    const imported = updated.find(c => c.src === importedPath);
+    assert.ok(imported && title);
+    assert.equal(title.at, imported.at);
+    assert.deepEqual(title.time, [0, 3]);
+    assert.ok(title.overrides.some(o => o.at === '.t' && o.text === '一段新开场'));
+    assert.ok(JSON.stringify(title.overrides).includes('#000d'));
+    assert.ok((await readFile(join(root, importedPath))).equals(video));
+    await page.keyboard.press('ControlOrMeta+z');
+    for (let i = 0; i < 100 && (await clips()).length !== 1; i++) await page.waitForTimeout(100);
+    assert.deepEqual(await clips(), added, 'one undo removes the imported video and its opening');
+    await showWorkbench(page, 'avatar');
+    await page.getByRole('button', { name: '输入文案', exact: true }).click();
+    assert.equal(await words.inputValue(), introduction);
+    assert.equal(await heading.inputValue(), '', 'the imported title does not leak into the script');
+    expectCalls();
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

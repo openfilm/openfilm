@@ -132,7 +132,7 @@ export function useLiveFilm(projectId: string, preview: React.RefObject<PreviewH
   return {
     /** the film as it is shown; `value`: that, or the one being drawn for the first time */
     film: film.film, value, now, edit: film.edit, record: film.record, undo: film.undo, redo: film.redo, last: film.last,
-    canUndo: film.canUndo, canRedo: film.canRedo, error: film.error,
+    canUndo: film.canUndo, canRedo: film.canRedo, error: film.error, rev: film.rev, savedRevision: film.savedRevision, refresh: film.refresh,
     missing, problem, problemSaid: said, working, fps: exactRate(fps),
     folder: frame.folder, title: frame.title, version, pages, pageFailures: frame.pageFailures, srcs, captionsRead,
     preparing: preparing.length ? preparingOf : null, prioritizePlayback: frame.prioritizePlayback,

@@ -7,9 +7,9 @@ import { readFilms } from '@/lib/library-put';
 import { say, sayError } from '@/lib/library-undo';
 import { openProject } from '@/lib/navigate';
 import { sideHistory } from '@/lib/side-history';
-import { askCell } from './ask';
 import { brandTrouble } from './BrandNew';
 import type { Desk } from './desk';
+import { nameHere, type Naming } from './naming';
 import { fillIn } from './words';
 
 const t = lookup;
@@ -19,11 +19,8 @@ export async function changeBrand(brand: Brand, change: BrandChange, words?: str
   if (words) say(words, { undo: () => brandActions.change(brand.id, wasOf(brand, change)) });
   return true;
 }
-export function renameBrand(brand: Brand): void {
-  askCell.set({
-    title: t('libraryPage.brandName'), value: brand.name, action: t('libraryPage.save'),
-    run: async (name) => { if (name !== brand.name && await changeBrand(brand, { name })) say(fillIn(t('libraryPage.renamed'), { name }), { undo: () => brandActions.change(brand.id, { name: brand.name }) }); },
-  });
+export function renameBrand(brand: Brand, of: Naming['of']): void {
+  nameHere({ of, value: brand.name, run: (name) => changeBrand(brand, { name }, fillIn(t('libraryPage.renamed'), { name })) });
 }
 /** Gone, with a way back. */
 export async function dropBrand(desk: Pick<Desk, 'go'>, brand: Brand): Promise<void> {

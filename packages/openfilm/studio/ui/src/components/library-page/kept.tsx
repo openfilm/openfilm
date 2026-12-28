@@ -20,6 +20,7 @@ import { isLine, Small, WaveOf } from './FileCell';
 import { Section } from './Frame';
 import { usePlaying } from './listen';
 import { Drawn, Sticker, Tile } from './looks';
+import { NameField, useCard, useNaming } from './naming';
 import { OwnPage } from './OwnPage';
 import { showPart } from './parted';
 import { columnsOf, roomCell, rowOf, type Grid } from './room';
@@ -40,21 +41,22 @@ function Look({ thing, over, words }: { thing: Own; over: boolean; words?: strin
 const Kept = React.memo(function Kept({ thing, words }: { thing: Own; words?: string | undefined }) {
   const { file } = thing;
   const picked = useIsPicked(thing.key);
-  const [ref, near] = useNearViewport<HTMLDivElement>(700);
+  const [watch, near] = useNearViewport<HTMLDivElement>(700);
+  const [card, ref] = useCard(watch);
   const [over, setOver] = React.useState(false);
-  const name = bareName(thing.name);
+  const { naming, name } = useNaming(card, bareName(thing.name));
   const clips = file.bundle?.count ?? 0;
   const look = ownLookKind(file);
   const small = [clips > 1 ? fillIn(lookup('libraryPage.keptClips'), { n: clips }) : '', file.durationMs ? clock(file.durationMs) : ''].filter(Boolean).join(' · ');
   return (
-    <div ref={ref} className={css.tile} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name}
+    <div ref={ref} className={css.tile} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable={!naming} aria-pressed={picked} aria-label={name}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}
       onPointerMove={look === 'filter' ? (event) => { const box = event.currentTarget.getBoundingClientRect(); event.currentTarget.style.setProperty('--x', `${((event.clientX - box.left) / box.width) * 100}%`); } : undefined}>
       <div className={css.picture} data-line={(!look && isLine(file)) || undefined}>
         {!near ? null : look ? <Look thing={thing} over={over} words={words} /> : isOwnPage(file) ? <OwnPage file={file} playing={over} /> : <Small file={file} />}
         <CellActs thing={thing} starred={false} css={css} keeps={false} large={!look && !isOwnPage(file)} />
       </div>
-      <p title={name}>{name}</p>
+      {naming ? <NameField naming={naming} className={css.naming} /> : <p title={name}>{name}</p>}
       <span className={css.beneath}>{small ? <small>{small}</small> : null}<Standing thing={thing} /></span>
     </div>
   );
@@ -62,21 +64,23 @@ const Kept = React.memo(function Kept({ thing, words }: { thing: Own; words?: st
 
 const KeptSticker = React.memo(function KeptSticker({ thing }: { thing: Own }) {
   const picked = useIsPicked(thing.key);
-  const [ref, near] = useNearViewport<HTMLDivElement>(700);
-  const name = bareName(thing.name);
-  return <div ref={ref} className={css.sticker} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name} title={name}>{near ? <Small file={thing.file} /> : null}</div>;
+  const [watch, near] = useNearViewport<HTMLDivElement>(700);
+  const [card, ref] = useCard(watch);
+  const { naming, name } = useNaming(card, bareName(thing.name));
+  return <div ref={ref} className={css.sticker} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable={!naming} aria-pressed={picked} aria-label={name} title={name}>{near ? <Small file={thing.file} /> : null}{naming ? <NameField naming={naming} wide className={css.naming} /> : null}</div>;
 });
 
 const KeptSound = React.memo(function KeptSound({ thing }: { thing: Own }) {
   const picked = useIsPicked(thing.key);
   const playing = usePlaying(thing.key);
-  const [ref, near] = useNearViewport<HTMLDivElement>(600);
+  const [watch, near] = useNearViewport<HTMLDivElement>(600);
+  const [card, ref] = useCard(watch);
   const { file } = thing;
-  const name = bareName(file.name);
+  const { naming, name } = useNaming(card, bareName(file.name));
   return (
-    <div ref={ref} className={css.box} data-thing={thing.key} data-picked={picked || undefined} data-plays={playing === 'playing' || playing === 'loading' ? playing : undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name}>
+    <div ref={ref} className={css.box} data-thing={thing.key} data-picked={picked || undefined} data-plays={playing === 'playing' || playing === 'loading' ? playing : undefined} role="button" tabIndex={0} draggable={!naming} aria-pressed={picked} aria-label={name}>
       <span className={css.cover}>{playing === 'playing' ? <Pause size={15} fill="currentColor" strokeWidth={0} /> : <Play size={15} fill="currentColor" strokeWidth={0} />}</span>
-      <span className={css.words}><b title={name}>{name}</b><span className={css.wave}>{near ? <WaveOf file={file} bars={48} /> : null}</span></span>
+      <span className={css.words}>{naming ? <NameField naming={naming} wide className={css.naming} /> : <b title={name}>{name}</b>}<span className={css.wave}>{near ? <WaveOf file={file} bars={48} /> : null}</span></span>
       <small className={css.when}>{file.durationMs ? seconds(file.durationMs, lookup) : ''}</small>
       <Put thing={thing} />
     </div>

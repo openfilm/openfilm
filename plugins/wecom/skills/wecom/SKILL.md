@@ -14,7 +14,7 @@ Before your first `wecom-cli` command in a conversation, say it in their languag
 ## Connecting
 
 - `wecom-cli --version` for whether it is installed; otherwise `npm install --global @wecom/cli`, if they want it. Node 18 or later, on macOS, Linux, or Windows with an Intel or AMD processor.
-- `wecom-cli auth show --status` answers `authorized` or `unauthorized`. For the second, run `wecom-cli auth init --noninteractive` in the background: a page with a QR code opens, and the person scans it with the WeCom app within five minutes. That makes the bot, once.
+- Read the whole line from `wecom-cli auth show --status`. Only `authorized` means connected. The answer `unauthorized` also exits successfully. If the person wants to connect, run `wecom-cli auth init --noninteractive` in the background. A page with a QR code opens, and the person scans it with the WeCom app within five minutes. That makes the bot, once.
 - A company can have its administrator approve a bot before it searches or reads files. If WeCom answers so, tell the person: the administrator approves it, or exempts them in the admin console (`智能专区` › `智能机器人` › `权限管理`). Look for no way around it.
 
 ## How it takes a command
@@ -22,7 +22,7 @@ Before your first `wecom-cli` command in a conversation, say it in their languag
     wecom-cli <what> <action> --json '{…}'
 
 - It reads and writes files only in the folder you run it in and in the system's temporary folder. Run it in the project's folder, or for an exported film in the folder that film is in.
-- `--dry-run` shows what would be sent, without sending it. `--help` after a command lists its fields.
+- `--dry-run` previews an operation and `--help` lists its fields. The CLI may contact WeCom to look up commands even for help. A network failure during that lookup tells you nothing about the person's sign-in.
 - The answers are full of IDs. Use them in commands; to the person, speak of names.
 
 ## The drive

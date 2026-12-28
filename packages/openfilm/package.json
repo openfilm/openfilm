@@ -1,6 +1,6 @@
 {
   "name": "openfilm",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "The open source AI video agent: films as web pages, the skills that teach your coding agent to make them, the `openfilm` command, and Studio, the editor to change anything in them.",
   "license": "MIT",
   "homepage": "https://openfilm.dev",
@@ -32,6 +32,10 @@
     "./node-program": "./src/node-program.mjs",
     "./plugins": "./src/plugins.mjs",
     "./connectors": "./src/connector-list.mjs",
+    "./project-tools": "./src/project-tools.mjs",
+    "./project-studio": "./src/project-studio.mjs",
+    "./shot-schema": "./src/shot-schema.mjs",
+    "./project-xml": "./src/project-xml.mjs",
     "./user-config": "./src/user-config.mjs",
     "./skills": "./src/skills.mjs",
     "./skills-cli": "./src/skills-cli.mjs",
@@ -63,6 +67,7 @@
     "./kernel/locations": "./src/locations.mjs",
     "./kernel/heic-picture": "./src/heic-picture.mjs",
     "./kernel/macos-metal": "./src/macos-metal.mjs",
+    "./kernel/macos-pages": "./src/macos-pages.mjs",
     "./kernel/media-kind": "./src/media-kind.mjs",
     "./kernel/speech": "./src/speech.mjs",
     "./kernel/speed-curve": "./src/speed-curve.mjs",
@@ -152,7 +157,8 @@
     "@mediapipe/tasks-vision": "1.2.2",
     "@shiguredo/rnnoise-wasm": "2025.1.5",
     "onnxruntime-web": "1.31.1",
-    "playwright-core": "1.64.1"
+    "playwright-core": "1.64.1",
+    "sax": "1.6.1"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",

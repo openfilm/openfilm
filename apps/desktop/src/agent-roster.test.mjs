@@ -728,6 +728,9 @@ test('CodeBuddy waits for a positive sign-in and a refused session wins over sta
   finishScan([agent(true)]);
   await scan;
   assert.equal(status(), 'sign-in');
+  /* a message answered since: it is signed in, with no sign-in pressed here */
+  r.recordConnectionResult('codebuddy', null);
+  assert.equal(status(), 'ready');
 });
 
 test('a managed Doubao login stays open through an unknown status, closes on cancel and checks again on CLI success', async (t) => {

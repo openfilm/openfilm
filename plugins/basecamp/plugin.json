@@ -28,11 +28,11 @@
         "es": "Tus proyectos de Basecamp: el agente lee el encargo y los mensajes, marca tareas y publica novedades del vídeo."
       },
       "details": {
-        "en": "When to use it: your team plans its work in Basecamp.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Read the brief for the Spring launch project in Basecamp and write the script from it\". You choose read-only or full access when you sign in. The agent asks you before it changes anything in Basecamp.",
-        "zh-CN": "什么时候用：你的团队在 Basecamp 里安排工作。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「读一下 Basecamp 里春季发布项目的需求，照着写脚本」。登录时可以选只读还是全部权限。智能体改动 Basecamp 里的东西前会先问你。",
-        "ja": "使うとき：チームの仕事を Basecamp で進めているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Basecamp の春の発表プロジェクトの要件を読んで、脚本を書いて」。サインインのときに、読み取りのみかフルアクセスかを選べます。Basecamp の中を変える前には確認されます。",
-        "ko": "언제: 팀이 Basecamp로 일을 계획할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Basecamp의 봄 출시 프로젝트 요청서를 읽고 대본을 써 줘\". 로그인할 때 읽기 전용과 전체 권한 중에서 고릅니다. Basecamp의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu equipo organiza el trabajo en Basecamp.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Lee el encargo del proyecto Lanzamiento de primavera en Basecamp y escribe el guion». Al iniciar sesión eliges solo lectura o acceso completo. El agente te pregunta antes de cambiar algo en Basecamp."
+        "en": "When to use it: your team plans its work in Basecamp.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Read the brief for the Spring launch project in Basecamp and write the script from it\". You choose read-only or full access when you sign in. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的团队在 Basecamp 里安排工作。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「读一下 Basecamp 里春季发布项目的需求，照着写脚本」。登录时可以选只读还是全部权限。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：チームの仕事を Basecamp で進めているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Basecamp の春の発表プロジェクトの要件を読んで、脚本を書いて」。サインインのときに、読み取りのみかフルアクセスかを選べます。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 팀이 Basecamp로 일을 계획할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Basecamp의 봄 출시 프로젝트 요청서를 읽고 대본을 써 줘\". 로그인할 때 읽기 전용과 전체 권한 중에서 고릅니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu equipo organiza el trabajo en Basecamp.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Lee el encargo del proyecto Lanzamiento de primavera en Basecamp y escribe el guion». Al iniciar sesión eliges solo lectura o acceso completo. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

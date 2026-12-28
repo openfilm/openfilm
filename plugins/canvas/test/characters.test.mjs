@@ -4,10 +4,19 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { charactersRoute, listCharacters, saveCharacter, useCharacter } from '../characters.mjs';
+import { charactersDir, charactersRoute, listCharacters, saveCharacter, useCharacter } from '../characters.mjs';
+
+function useAssets(t, scratch) {
+  const before = process.env.OPENFILM_SAVED;
+  process.env.OPENFILM_SAVED = join(scratch, 'Saved');
+  t.after(() => {
+    if (before === undefined) delete process.env.OPENFILM_SAVED; else process.env.OPENFILM_SAVED = before;
+  });
+}
 
 test('a character is kept with its pictures, put on any project, renamed and moved to the trash', async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'of-characters-'));
+  useAssets(t, scratch);
   const before = { home: process.env.OPENFILM_SHARED_HOME, trash: process.env.OPENFILM_TRASH_DIR };
   process.env.OPENFILM_SHARED_HOME = join(scratch, 'home');
   process.env.OPENFILM_TRASH_DIR = join(scratch, 'trash');
@@ -47,7 +56,7 @@ test('a character is kept with its pictures, put on any project, renamed and mov
   assert.equal((await saveCharacter(a, { name: 'Lamp', kind: 'place', pictures: [{ role: 'face', path: 'assets/image/mia.png' }] })).kind, 'place');
   for (const c of await listCharacters()) if (c.name === 'Lamp') await call('DELETE', [c.id]);
   /* what the Library says of one besides (its voice) is written back as it was */
-  const record = join(scratch, 'home', 'canvas-characters', kept.id, 'character.json');
+  const record = join(charactersDir(), kept.id, 'character.json');
   writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, 'utf8')), real: true, voice: { key: 'my:abc', name: 'Mine' } }));
   await call('PATCH', [kept.id], { about: 'blue coat' });
   const { about, real, voice } = JSON.parse(readFileSync(record, 'utf8'));
@@ -59,6 +68,7 @@ test('a character is kept with its pictures, put on any project, renamed and mov
 
 test('a character is kept only from pictures inside the project, however a path is written', async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'of-characters-'));
+  useAssets(t, scratch);
   const before = process.env.OPENFILM_SHARED_HOME;
   process.env.OPENFILM_SHARED_HOME = join(scratch, 'home');
   t.after(() => {
@@ -81,16 +91,17 @@ test('a character is kept only from pictures inside the project, however a path 
 
 test('a damaged character record does not hide the others', async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'of-characters-'));
+  useAssets(t, scratch);
   const before = process.env.OPENFILM_SHARED_HOME;
   process.env.OPENFILM_SHARED_HOME = join(scratch, 'home');
   t.after(() => {
     if (before === undefined) delete process.env.OPENFILM_SHARED_HOME; else process.env.OPENFILM_SHARED_HOME = before;
     rmSync(scratch, { recursive: true, force: true });
   });
-  const dir = process.env.OPENFILM_SHARED_HOME;
-  mkdirSync(join(dir, 'canvas-characters', 'good'), { recursive: true });
-  mkdirSync(join(dir, 'canvas-characters', 'damaged'), { recursive: true });
-  writeFileSync(join(dir, 'canvas-characters', 'good', 'character.json'), JSON.stringify({ name: 'Mia', created: 1, pictures: [] }));
-  writeFileSync(join(dir, 'canvas-characters', 'damaged', 'character.json'), '{');
+  const dir = charactersDir();
+  mkdirSync(join(dir, 'good'), { recursive: true });
+  mkdirSync(join(dir, 'damaged'), { recursive: true });
+  writeFileSync(join(dir, 'good', 'character.json'), JSON.stringify({ name: 'Mia', created: 1, pictures: [] }));
+  writeFileSync(join(dir, 'damaged', 'character.json'), '{');
   assert.deepEqual((await listCharacters()).map((c) => c.name), ['Mia']);
 });

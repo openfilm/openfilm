@@ -6,7 +6,7 @@
 import * as React from 'react';
 import { CopyCheck, FlipHorizontal2, FlipVertical2, RotateCw } from 'lucide-react';
 import type { useT } from 'openfilm/studio/react';
-import { FINISH, finishCss, finishOf, stageFill, type Flip, type FinishKey } from '@openfilm/film/page';
+import { FINISH, finishCss, finishOf, inLayer, stageFill, type Flip, type FinishKey } from '@openfilm/film/page';
 import type { ClipKeys, ClipsKeys } from '../lib/clip-keys';
 import { editNumber, numbersAt, stillColor, type ColorProp } from '../lib/color-keys';
 import type { Look, LookEdit } from '../lib/look';
@@ -116,17 +116,17 @@ export function BackdropSection({ look, t, whole, hidden = false, others = 0, on
 /* ───────────── its finish ───────────── */
 
 /**
- * The sliders of a picture's finish, `keys` of them in order. `moves`: the clips' keyframes, which a number of it may
- * move by, and the mark of its row.
+ * The sliders of a picture's finish, `keys` of them in order; `layer`: that of one of its color's layers. `moves`: the
+ * clips' keyframes, which a number of it may move by, and the mark of its row (named as the first layer's).
  */
-export function FinishFields({ look, t, keys, moves }: {
-  look: Look; t: T; keys: readonly FinishKey[];
+export function FinishFields({ look, t, keys, layer = 1, disabled = false, moves }: {
+  look: Look; t: T; keys: readonly FinishKey[]; layer?: number; disabled?: boolean;
   moves?: { one?: ClipKeys | null; each?: ClipsKeys | null; mark?: (prop: ColorProp) => React.ReactNode };
 }) {
   return (
     <>
       {keys.map((key) => {
-        const prop = `--of-${key}`, moved: ColorProp = `of-${key}`;
+        const prop = `--of-${inLayer(key, layer)}`, moved = `of-${inLayer(key, layer)}` as ColorProp;
         const one = moves?.one?.motion[moved]?.length ? moves.one : null;
         const each = moves?.each?.motions.some((m) => m[moved]?.length) ? moves.each : null;
         const value = one ? Math.round(numbersAt(one.motion, moved, one.at ?? 0)![0]! * 100) : look.common((read) => finishOf(prop, read(prop)));
@@ -145,10 +145,10 @@ export function FinishFields({ look, t, keys, moves }: {
               ? { motion: editNumber(each.motions[i]!, moved, 'all', 0, change(apply))!, set: {} } : { motion: each.motions[i]!, set })));
           } else look.commit(at(apply));
         };
-        const nav = moves?.mark?.(moved);
+        const nav = moves?.mark?.(`of-${key}`);
         return (
           <SliderField key={key} label={t(`plugin.cut.inspector.colorKeys.${key}`)} row={moved} value={value === null ? undefined : value} min={min} max={100} neutral={0}
-            {...(value === null ? { placeholder: t('plugin.cut.inspector.custom') } : {})} {...(nav ? { nav } : {})} disabled={Boolean(one && one.at == null)}
+            {...(value === null ? { placeholder: t('plugin.cut.inspector.custom') } : {})} {...(nav ? { nav } : {})} disabled={disabled || Boolean(one && one.at == null)}
             onPreview={(_, apply) => show(apply)} onCommit={(_, apply) => save(apply)} onRevert={() => look.revert()} />
         );
       })}

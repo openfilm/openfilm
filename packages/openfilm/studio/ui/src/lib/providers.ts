@@ -105,6 +105,11 @@ export interface ProvidersState {
   translateWith?: { agent: string; options: Record<string, string | number | boolean> } | null;
   /** translating turned off (None): nothing translates subtitles, posts or comments */
   translateOff?: boolean;
+  /** what hears a person speak instead of typing: a model on this computer, or null, OpenFilm's (`voiceService`: its name, and whether it is free now) */
+  voiceInput?: string | null;
+  voiceService?: { name: string; free: boolean };
+  /** the models on this computer that can, installed and on */
+  voiceModels?: { id: string; name: string }[];
 }
 
 /**
@@ -518,6 +523,8 @@ export interface ProvidersHook {
   chooseModel: (verb: ProviderVerb, key: string, via?: string) => Promise<void>;
   /** the library searched by meaning at OpenFilm's service, or by its words alone */
   setLibrarySearch: (on: boolean) => Promise<void>;
+  /** voice input by a model on this computer; null: OpenFilm's */
+  setVoiceInput: (model: string | null) => Promise<void>;
   /** the agent, model and thinking that translate; null: the agent the chat is on */
   setTranslateWith: (model: { agent: string; options: Record<string, string | number | boolean> } | null) => Promise<void>;
   /** translating turned off (None): nothing translates until an agent's model is chosen again */
@@ -619,6 +626,7 @@ export function useProviders(accountOnly = false): ProvidersHook {
     turnOff: async (verb) => { await change(verb, '/use', { method: 'PUT', json: { verb, off: true } }); },
     chooseModel: async (verb, key, via) => { await change(verb, '/use', { method: 'PUT', json: { verb, key, ...(via ? { via } : {}) } }); },
     setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
+    setVoiceInput: async (model) => { await change('voice-input', '/voice-input', { method: 'PUT', json: { model } }); },
     setTranslateWith: async (model) => { await change('translate-with', '/translate-with', { method: 'PUT', json: { model } }); },
     turnTranslateOff: async () => { await change('translate-with', '/translate-with', { method: 'PUT', json: { off: true } }); },
     saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),

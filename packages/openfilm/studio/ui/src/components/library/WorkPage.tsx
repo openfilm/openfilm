@@ -4,12 +4,12 @@
  * film, its pictures, its things, its instructions); its tabs across under them; what the tab says beside its details
  * (whose, what it may do on this computer, its version, licence, how to share it, reporting it). Once its head is
  * scrolled away, a bar comes down at the top with its name and what to do, so the main button is never far.
- * Used by SkillPage (skills, others' plugins), PluginsPane (OpenFilm's plugins, packs) and ExamplesGallery (films).
+ * Used by SkillPage (skills, others' plugins) and PluginsPane (OpenFilm's plugins, packs).
  */
 import * as React from 'react';
-import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Heart, Play, ScrollText, UserRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Heart, Play, ScrollText, UserRound, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { setLiked, setSaved, useSocial } from '@/lib/community-social';
+import { setLiked, useSocial } from '@/lib/community-social';
 import { useCommunityService } from '@/lib/community-service';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { makerName } from '@/lib/library';
@@ -124,11 +124,8 @@ export function WorkMore({ items, label }: { items: readonly ContextMenuEntry[];
   );
 }
 
-/**
- * Liking and saving it, beside its main button: the heart with how many like it, the
- * bookmark. Nothing for a service with no Community.
- */
-export function WorkSocial({ entry, compact = false, kept = true }: { entry: string; /** the bar's: the heart alone */ compact?: boolean; /** saved to come back to; not a skill or a plugin, which is installed */ kept?: boolean }) {
+/** Liking it, beside its main button: the heart with how many like it. Nothing for a service with no Community. */
+export function WorkSocial({ entry }: { entry: string }) {
   const t = useT();
   const social = useSocial();
   const said = useSocialSaid();
@@ -136,7 +133,6 @@ export function WorkSocial({ entry, compact = false, kept = true }: { entry: str
   const [note, setNote] = React.useState<string | null>(null);
   if (service === 'unavailable') return null;
   const liked = social.liked.has(entry);
-  const saved = social.saved.includes(entry);
   const likes = social.counts[entry]?.likes ?? 0;
   const language = useLanguage();
   const act = (run: () => Promise<void>) => { setNote(null); void run().catch((e) => setNote(said(e))); };
@@ -147,12 +143,6 @@ export function WorkSocial({ entry, compact = false, kept = true }: { entry: str
         <Heart key={String(liked)} size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />
         {likes ? <span>{compactCount(likes, language)}</span> : null}
       </button>
-      {compact || !kept ? null : (
-        <button type="button" className={styles.square} aria-pressed={saved} data-save="" data-social-save={saved ? 'on' : 'off'}
-          aria-label={t(saved ? 'social.saved' : 'social.save')} title={t(saved ? 'social.saved' : 'social.save')} onClick={() => act(() => setSaved(entry, !saved))}>
-          <Bookmark key={String(saved)} size={17} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} aria-hidden />
-        </button>
-      )}
       {note ? <span role="status" className="basis-full text-[12.5px] text-[var(--text-muted)]">{note}</span> : null}
     </>
   );

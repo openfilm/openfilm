@@ -99,7 +99,8 @@ export function parseTarget(args) {
  * Serve the film's folder, open it in Chromium, wait for window.film and `ready`. `playable`: its picture is wanted,
  * so footage this browser does not decode (ProRes; HEVC without a chip for it) is served as a copy it plays, made
  * before the film opens (seekable.mjs): the film's video clips (`true`), or these files. `browser`: one to open it in
- * (a render's, from a BrowserPool), which close() leaves open: only the film's tab is closed. `skipMissing`: a clip or a
+ * (a render's, from a BrowserPool), which close() leaves open: only the film's tab is closed. `launch`: how one is
+ * started, or what starts it, given the edit's text (none for a page). `skipMissing`: a clip or a
  * caption track whose file is not there is left out, its time kept, as an editor's preview does it.
  */
 export async function open(target, opts = {}) {
@@ -117,6 +118,8 @@ export async function open(target, opts = {}) {
   const loc = { ...located, main: encodeURI(relative(located.root, join(own, FILM_FILE)).split(sep).join('/')) };
   let frozenTimeline = opts.timeline;
   let pageObserver = opts.pageObserver;
+  /** @type {string | undefined} the edit's text; a page has none */
+  let text;
   /* an edit is read before anything opens: its problems, every one, at once */
   if (loc.isFilm) {
     const file = join(loc.dir, FILM_FILE);
@@ -127,7 +130,7 @@ export async function open(target, opts = {}) {
     // Frozen responses bypass the file server's link check. Apply it before
     // reading a disk snapshot, never to an already submitted in-memory edit.
     if (freeze && !readableFile(loc.root, file)) throw new FrameError(`${FILM_FILE}: a link out of the film's folder`);
-    const text = (loc.entry === loc.main ? opts.timeline : undefined) ?? readFileSync(file, 'utf8');
+    text = (loc.entry === loc.main ? opts.timeline : undefined) ?? readFileSync(file, 'utf8');
     const { problems, doc } = readFilmFile(text);
     if (problems.length) throw new FrameError(problems.length === 1 ? problems[0] : `${FILM_FILE} has ${problems.length} problems:\n  ${problems.join('\n  ')}`);
     if (freeze) frozenTimeline = text;
@@ -164,7 +167,7 @@ export async function open(target, opts = {}) {
   });
   const lent = opts.browser ?? null;
   let browser;
-  try { browser = lent ?? await launch(opts.launch); }
+  try { browser = lent ?? await (typeof opts.launch === 'function' ? opts.launch(text) : launch(opts.launch)); }
   catch (e) { await site.close(); throw e; }
   if (opts.playable) {
     try {

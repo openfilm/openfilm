@@ -12,7 +12,7 @@ function Fixture() {
   const project = (window as any).audioProject;
   const text = `[Voice A](assets/%E5%A3%B0%E9%9F%B3%20A.wav) [Large](assets/large.wav) [Missing](assets/missing.wav) [Parent](../outside.wav) [Encoded parent](%2e%2e/outside.wav) [Link](assets/link.wav) [Website](https://example.com/) [Remote](https://example.com/a.wav) [Outside](${project.path}-other/a.png) [Broken](assets/broken.wav) [Remote image](https://example.com/a.png) [Source](assets/source.html) [Removed](assets/removed.wav) [Linked image](assets/link.wav#image)
 
-[Moment](assets/shot.mp4#t=3,6) [Region](${project.path}/assets/shot.mp4#t=2&xywh=0,5,60,40) [Section](assets/source.html#done%25)
+[Moment](assets/shot.mp4#t=3,6) [Region](${project.path}/assets/shot.mp4#t=2&xywh=0,5,60,40) [Section](assets/source.html#done%25) [Film](film.html)
 
 | File | Preview |
 | --- | --- |

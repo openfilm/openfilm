@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -158,7 +158,7 @@ test('isolated draft footage keeps straight alpha, clipping and source time, inc
         if (install == null) delete process.env.OPENFILM_INSTALL_DIR;
         else process.env.OPENFILM_INSTALL_DIR = install;
       }
-      const unsupported = await draw('blur', style + ' blur(1px)');
+      const unsupported = await draw('other', style + '; mix-blend-mode: plus-lighter');
       assert.equal(unsupported.result.composed, undefined);
       check(unsupported);
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -206,18 +206,24 @@ test('Mac delivery preserves cuts, masks, static overlays and the original clock
       assert.equal(existsSync(stopped), false);
       assert.deepEqual(routes.map(e => e.reason), ['metal']);
 
-      // A missing helper must restore browser preparation for the affected window.
-      const install = process.env.OPENFILM_INSTALL_DIR;
-      routes.length = 0;
+      // Without a helper the film is planned as it was before there was one. A helper that goes missing after that must
+      // restore browser preparation for the affected window.
+      const install = process.env.OPENFILM_INSTALL_DIR, runtime = join(dir, 'Contents', 'Resources', 'runtime');
       try {
         process.env.OPENFILM_INSTALL_DIR = dir;
-        await render([dir], { ...options, out: join(dir, 'fallback.mp4') });
+        for (const [name, ran] of [['none.mp4', []], ['fallback.mp4', ['started', 'fallback']]]) {
+          routes.length = 0;
+          await render([dir], { ...options, out: join(dir, name) });
+          assert.equal(execFileSync('ffmpeg', ['-v', 'error', '-i', join(dir, name), '-vf', 'scale=32:18', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']).length, data.length);
+          assert.deepEqual(routes.filter(e => e.reason === 'metal').map(e => e.state), ran, JSON.stringify(routes));
+          if (ran.length) assert.ok(routes.some(e => e.route === 'browser' && e.state === 'completed'));
+          mkdirSync(runtime, { recursive: true });
+          writeFileSync(join(runtime, 'openfilm-metal'), '#!/bin/sh\nshift\nfor file; do echo yes; done\nrm "$0"\n', { mode: 0o755 });
+        }
       } finally {
         if (install == null) delete process.env.OPENFILM_INSTALL_DIR;
         else process.env.OPENFILM_INSTALL_DIR = install;
       }
-      assert.ok(routes.some(e => e.reason === 'metal' && e.state === 'fallback'));
-      assert.ok(routes.some(e => e.route === 'browser' && e.state === 'completed'));
 
       // This mark is invisible only in the middle of the edit. Matching first
       // and last pictures alone would incorrectly freeze it onto every frame.
@@ -235,4 +241,53 @@ test('Mac delivery preserves cuts, masks, static overlays and the original clock
         else assert.ok(frames.subarray(i, i + 3).every(v => v > 220));
       }
     } finally { rmSync(dir, { force: true, recursive: true }); }
+  });
+
+test('of a long file only what the browser draws is copied, a page that plays it too has all of it, and so has a part the chip gives up',
+  { skip: !mac, timeout: 120_000 }, async t => {
+    if (!await holdsQuality('h264_videotoolbox')) return t.skip('no hardware H.264 quality mode');
+    const dir = mkdtempSync(join(tmpdir(), 'of-metal-parts-')), install = process.env.OPENFILM_INSTALL_DIR;
+    t.after(() => {
+      if (install == null) delete process.env.OPENFILM_INSTALL_DIR; else process.env.OPENFILM_INSTALL_DIR = install;
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const shot = join(dir, 'long.mp4'), bt709 = ['-color_primaries', 'bt709', '-colorspace', 'bt709', '-color_trc', 'bt709'];
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=8:d=100', '-vf', 'setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-g', '10000', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', ...bt709, shot]);
+    const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { clips: [{ id: 'screen', src: 'screen.html', at: 2, time: [0, 0.5] }] },
+      { clips: [{ id: 'a', src: 'long.mp4', time: [80, 81.5] }, { id: 'b', src: 'long.mp4', at: 1.5, time: [40, 41.5], style: 'mix-blend-mode: plus-lighter' },
+        { id: 'c', src: 'long.mp4', at: 3, time: [20, 21.5] }] },
+    ] });
+    const film = async (name, options = {}) => {
+      const root = join(dir, name), out = join(root, 'film.mp4');
+      mkdirSync(root);
+      execFileSync('/bin/cp', [shot, root]);
+      writeFileSync(join(root, 'film.html'), timeline);
+      writeFileSync(join(root, 'screen.html'), '<style>body{margin:0}video{width:160px}</style><video src="long.mp4" muted></video>'
+        + '<script>window.film={width:320,height:180,duration:1,frame(t){document.querySelector("video").currentTime=60+t}}</script>');
+      const { drawing } = await render([root], { timeline, out, fps: 8, workers: 1, silent: true, verifyDolbyPicture: { burn: false }, onProgress() {}, ...options });
+      const copies = readdirSync(join(root, '.openfilm', 'cache', 'seek')).filter(file => /^[0-9a-f]{12}(?:-p[0-9a-f]{8})?\.mp4$/.test(file));
+      return { drawing, copies, raw: execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-vf', 'scale=64:36:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']) };
+    };
+    const seen = await film('seen', { metal: false }), native = await film('native');
+    assert.deepEqual([native.drawing.metalFrames, native.drawing.browserFrames, native.drawing.metalFallbacks], [24, 12, 0]);
+    assert.equal(native.copies.length, 1);
+    assert.match(native.copies[0], /-p/, 'the part, not the file');
+    const runtime = join(dir, 'Contents', 'Resources', 'runtime');
+    mkdirSync(runtime, { recursive: true });
+    writeFileSync(join(runtime, 'openfilm-metal'), '#!/bin/sh\nshift\nfor file; do echo yes; done\nrm "$0"\n', { mode: 0o755 });
+    process.env.OPENFILM_INSTALL_DIR = dir;
+    const given = await film('given');
+    assert.deepEqual([given.drawing.metalFrames, given.drawing.browserFrames, given.drawing.metalFallbacks], [0, 36, 1]);
+    assert.equal(given.copies.length, 2, 'one more, for the parts given up');
+    for (const { raw } of [native, given]) {
+      assert.equal(raw.length, 36 * 64 * 36 * 3);
+      const bytes = raw.length / 36;
+      for (let f = 0; f < 36; f++) {
+        let sum = 0;
+        for (let i = f * bytes; i < (f + 1) * bytes; i++) sum += Math.abs(raw[i] - seen.raw[i]);
+        assert.ok(sum / bytes < 1.5, `frame ${f} is ${(sum / bytes).toFixed(2)} off`);
+      }
+    }
   });

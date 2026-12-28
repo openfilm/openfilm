@@ -9,6 +9,7 @@ export const UPDATE_PACKAGES = Object.freeze({
   opencode: '@opencode/cli', codebuddy: '@tencent-ai/codebuddy-code', qwen: '@qwen-code/qwen-code',
   kimi: '@moonshot-ai/kimi-code', minimax: '@minimax-ai/code',
   qoder: '@qoder-ai/qodercli', grok: '@xai-official/grok', mimo: '@mimo-ai/cli', doubao: '@bytedance/doubao-cli',
+  zcode: 'zcode-acp-server',
 });
 const DAY = 24 * 60 * 60_000;
 const version = (text) => /\b(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\b/.exec(String(text ?? ''))?.[1] ?? null;

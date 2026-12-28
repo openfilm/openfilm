@@ -1,0 +1,94 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "godot",
+  "description": "Build Godot 4 scenes, animate objects and cameras, and render shots for editing in OpenFilm.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/godot",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 196,
+      "icon": "plug",
+      "title": {
+        "en": "Godot",
+        "zh-CN": "Godot",
+        "ja": "Godot",
+        "ko": "Godot",
+        "es": "Godot"
+      },
+      "summary": {
+        "en": "Build Godot 4 scenes, animate objects and cameras, and render shots for editing in OpenFilm.",
+        "zh-CN": "在 Godot 4 中搭建场景，制作物体和相机动画，渲染后回到 OpenFilm 剪辑。",
+        "ja": "Godot 4 でシーンを作り、物体とカメラを動かして OpenFilm で編集する動画をレンダリングします。",
+        "ko": "Godot 4에서 씬을 만들고 오브젝트와 카메라에 애니메이션을 적용한 뒤 OpenFilm 편집용 영상을 렌더링합니다.",
+        "es": "Crea escenas y anima objetos y cámaras en Godot 4. Renderiza los planos para editarlos en OpenFilm."
+      },
+      "details": {
+        "en": "When to use it: Create a 3D shot and adjust camera cuts, or check saved animation tracks and missing resources offline.\nHow: Use Godot 4.8 on Windows. Create a project with the OpenFilm add-on and work in the editor or in batch mode. A separate GPU process renders the saved scene as silent H.264 video.",
+        "zh-CN": "什么时候用：制作三维镜头并调整机位切换，或离线检查已保存的动画轨道和缺失资源。\n怎么用：在 Windows 上使用 Godot 4.8。新建带 OpenFilm 插件的工程，通过编辑器窗口或批处理制作镜头。独立进程调用显卡渲染已保存的场景，输出无声 H.264 视频。",
+        "ja": "使うとき：3D シーンを作り、カメラの切り替えを調整します。保存済みのアニメーショントラックや不足しているリソースはオフラインでも確認できます。\n使い方：Windows で Godot 4.8 を使います。OpenFilm アドオン付きのプロジェクトを新規作成し、エディターまたはバッチ処理で作業します。保存したシーンを別プロセスで GPU レンダリングし、無音の H.264 動画を書き出します。",
+        "ko": "언제: 3D 장면을 구성하고 카메라 전환 시점을 조정합니다. 저장된 애니메이션 트랙과 누락된 리소스는 오프라인에서도 확인할 수 있습니다.\n사용법: Windows에서 Godot 4.8을 사용하세요. OpenFilm 애드온이 포함된 새 프로젝트를 만들고 에디터나 일괄 처리 모드에서 작업하세요. 별도 프로세스가 GPU를 사용해 저장한 씬을 무음 H.264 영상으로 렌더링합니다.",
+        "es": "Cuándo: Monta un plano 3D y ajusta los cortes de cámara o revisa sin conexión las pistas de animación y los recursos que faltan.\nCómo: En Windows usa Godot 4.8. Crea un proyecto con el complemento de OpenFilm y trabaja desde el editor o por lotes. Un proceso independiente usa la GPU para renderizar la escena guardada como vídeo H.264 sin audio."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Make a gold sphere bounce between the towers in Godot. Switch cameras at frame 24 and render a clip for OpenFilm."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "在 Godot 里让金球在塔楼之间弹跳，第 24 帧切到近景，渲染后交给 OpenFilm 剪辑。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "Godot で塔の間に金色の球を弾ませて。フレーム 24 で寄りのカメラに切り替え、OpenFilm 用にレンダリングして。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Godot에서 탑 사이로 금빛 공이 튀도록 만들고 24번 프레임에서 근접 카메라로 전환한 뒤 OpenFilm용으로 렌더링해 주세요."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz que una esfera dorada rebote entre las torres en Godot. Pasa a un primer plano en el fotograma 24 y renderiza el vídeo para OpenFilm."
+          }
+        ]
+      },
+      "about": "Build Godot 4 scenes, animate objects and cameras, and render shots for editing in OpenFilm.",
+      "category": "material",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Godot creators",
+        "zh-CN": "使用 Godot 的创作者",
+        "ja": "Godot クリエイター",
+        "ko": "Godot 크리에이터",
+        "es": "Creadores de Godot"
+      },
+      "on": false,
+      "beta": true,
+      "local": {
+        "app": "Godot",
+        "systems": [
+          "win32"
+        ],
+        "download": "https://godotengine.org/download/windows/",
+        "consent": {
+          "en": "Connecting does not start Godot. It lets agents create projects with an add-on, open and close the editor, inspect, edit and save scenes, make backups and render shots without asking again. Opening a project can run scripts and extensions. Use a copy of a trusted project.",
+          "zh-CN": "连接时不会启动 Godot。连接后，智能体可新建带插件的工程、开启或关闭编辑器、检查和编辑场景、保存修改、备份和渲染镜头，无需逐次确认。打开工程可能执行脚本和扩展。请使用可信工程的副本。",
+          "ja": "接続時に Godot は起動しません。接続すると、エージェントは毎回の確認なしでアドオン付きプロジェクトの作成、エディターの起動と終了、シーンの確認、編集、保存、バックアップ、レンダリングができます。プロジェクトを開くとスクリプトや拡張機能が実行される場合があります。信頼できるプロジェクトのコピーを使ってください。",
+          "ko": "연결할 때 Godot이 실행되지는 않습니다. 연결하면 에이전트가 매번 확인을 받지 않고 애드온이 포함된 프로젝트를 만들고 에디터를 열고 닫을 수 있습니다. 씬을 검사하고 편집하거나 저장하고 백업과 렌더링을 할 수 있습니다. 프로젝트를 열면 스크립트와 확장 기능이 실행될 수 있으므로 신뢰하는 프로젝트의 복사본을 사용하세요.",
+          "es": "La conexión no inicia Godot. Al conectar, autorizas a los agentes a crear proyectos con un complemento, abrir y cerrar el editor, revisar, editar y guardar escenas, hacer copias de seguridad y renderizar planos sin pedirte permiso cada vez. Al abrir un proyecto pueden ejecutarse scripts y extensiones. Usa una copia de un proyecto de confianza."
+        }
+      }
+    }
+  }
+}

@@ -49,3 +49,13 @@ test('what is not a preset is refused, and left out of a list read', () => {
   assert.deepEqual(colorPresetsOf([null, { id: 'a' }, { id: 'a', name: 'n', layer: LAYER, table: 'short' }, { id: 'a', name: 'twice', layer: LAYER }, { id: 'b', name: 'n', after: [{ path: 'looks/a.cube', file: '../x.cube' }] }]),
     [{ id: 'a', name: 'n', layer: LAYER, after: [], finish: {}, table: '', createdAt: '' }]);
 });
+
+test('a preset of several layers keeps each, with its own finish and where it works', () => {
+  const OTHER = LAYER.replace('shot-a', 'shot-a~2');
+  const finish = { '--of-grain-2': '0.4', '--of-vignette-2': '-0.5', '--of-place-2': 'ellipse x 50 y 40.5 w 30 h 45 feather 20 invert', '--of-place-3': 'pen x 1 path "M0 0C.1 0 .5 .5 1 1Z"' };
+  const { id, over, finish: kept } = saveColorPreset({ name: 'Layers', layer: LAYER, over: [LAYER, null, OTHER], finish: { ...finish, '--of-place': 'url(x)', '--of-place-4': 'rect x 1; color: red', '--of-grain-10': '1' }, table }).preset;
+  assert.deepEqual([over, kept], [[LAYER, null, OTHER], finish]);
+  assert.deepEqual(readColorPresets().find((p) => p.id === id)?.over, [LAYER, null, OTHER]);
+  for (const bad of [['x'], [], Array(10).fill(LAYER), [null, null], 'all']) assert.throws(() => saveColorPreset({ layer: LAYER, over: /** @type {any} */ (bad) }), /over/);
+  deleteColorPreset(id);
+});

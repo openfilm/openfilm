@@ -181,7 +181,7 @@ function useLookActs(onPick: (id: string) => void) {
     { id: 'line', separator: true },
     { id: 'out', label: words('lookOut', { name: menu.look.name }), danger: true, disabled: looks.length < 2 || looks.every((one) => one.id === menu.look.id || !one.pictures.length), onSelect: () => drop(menu.look) },
   ]} /> : null;
-  const field = (look: LookOf) => <input key={look.id} autoFocus defaultValue={look.name} maxLength={40} aria-label={word} onFocus={(event) => event.target.select()} onBlur={(event) => rename(look.id, event.target.value)}
+  const field = (look: LookOf) => <input key={look.id} className="of-rename" autoFocus defaultValue={look.name} maxLength={40} aria-label={word} onFocus={(event) => event.target.select()} onBlur={(event) => rename(look.id, event.target.value)}
     onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur(); if (event.key === 'Escape') setNaming(''); }} />;
   return { word, naming, setNaming, open, node, field };
 }

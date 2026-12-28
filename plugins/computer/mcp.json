@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "computer": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@opensymph/open-computer-use@1.3.0", "mcp"],
+      "env": {
+        "OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS": "0"
+      }
+    }
+  }
+}

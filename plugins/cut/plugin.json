@@ -833,6 +833,30 @@
             }
           },
           {
+            "id": "mark-picture",
+            "tab": "player",
+            "keys": ["h"],
+            "title": {
+              "en": "Mark the picture for the chat",
+              "zh-CN": "标注画面",
+              "ja": "画面をマークしてチャットへ",
+              "ko": "화면을 표시해 채팅에 추가",
+              "es": "Marcar la imagen para el chat"
+            }
+          },
+          {
+            "id": "safe-area",
+            "tab": "player",
+            "keys": ["shift+g"],
+            "title": {
+              "en": "Show / hide the safe area",
+              "zh-CN": "显示 / 隐藏安全框",
+              "ja": "セーフエリアの表示 / 非表示",
+              "ko": "안전 영역 보기 / 숨기기",
+              "es": "Mostrar / ocultar la zona segura"
+            }
+          },
+          {
             "id": "play-pause",
             "tab": "player",
             "keys": ["Space"],
@@ -1416,7 +1440,7 @@
           {
             "id": "nudge",
             "tab": "other",
-            "keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
+            "keys": ["mod+ArrowUp", "mod+ArrowDown", "mod+ArrowLeft", "mod+ArrowRight"],
             "title": {
               "en": "Move selected element 1 px",
               "zh-CN": "将所选元素移动 1 px",
@@ -1428,7 +1452,7 @@
           {
             "id": "nudge-fast",
             "tab": "other",
-            "keys": ["shift+ArrowUp", "shift+ArrowDown", "shift+ArrowLeft", "shift+ArrowRight"],
+            "keys": ["mod+shift+ArrowUp", "mod+shift+ArrowDown", "mod+shift+ArrowLeft", "mod+shift+ArrowRight"],
             "title": {
               "en": "Move selected element 10 px",
               "zh-CN": "将所选元素移动 10 px",

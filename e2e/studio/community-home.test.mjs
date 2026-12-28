@@ -80,7 +80,7 @@ test('Home switches categories in place and preserves the selection when returni
         ...(posts ? { '/api/community/tutorials': paged
           ? { tutorials: posts.slice(2), more: { head: 2, posts: posts.length } }
           : { tutorials: posts } } : {}),
-        '/api/community/featured': { featured: { shelves: [], makers: [], ...(homeOrder ? { homeOrder } : {}) } },
+        '/api/community/featured': { featured: { shelves: [], makers: [], homeItems: { films: ['example:mira/morning'] }, ...(homeOrder ? { homeOrder } : {}) } },
         '/api/community/stats': { stats: {} },
         '/api/community/profiles': { profiles: { mira: { name: 'mira', displayName: 'Moonlight Studio' } } },
         '/api/community/search': { films: [], posts: ['tutorial:ana/first-cut'], skills: ['mira/cut-to-music'], plugins: [], packs: [], creators: [] },
@@ -119,7 +119,7 @@ test('Home switches categories in place and preserves the selection when returni
         assert.equal(await path.count(), 0);
       };
       const tabs = await filters.evaluateAll(items => items.map(item => item.dataset.inspirationFilter));
-      assert.deepEqual(tabs, ['recommended', 'category:ads', 'activities', 'articles', 'creators', 'benchmark']);
+      assert.deepEqual(tabs, ['recommended', 'category:business', 'activities', 'articles', 'creators', 'benchmark']);
       const checkPath = async (name) => {
         assert.equal(await back.innerText(), 'Create');
         assert.equal(await back.locator('svg, img').count(), 0);
@@ -144,7 +144,7 @@ test('Home switches categories in place and preserves the selection when returni
         await search.fill('First cut');
         assert.equal(await ideas.locator('[data-inspiration-item]').count(), 0);
         await search.press('Escape');
-        await pick('category:ads');
+        await pick('category:business');
         assert.equal(await ideas.locator('[data-inspiration-item]').count(), 1);
         await morning.waitFor();
 
@@ -269,6 +269,20 @@ test('Home switches categories in place and preserves the selection when returni
 
     const { page, films, noon, asked } = await firstPage();
     const billboard = films.locator('[data-film-billboard]');
+    // Inside, the latest first; the most liked is one press away. The maintainer's order is the home's own.
+    const cards = () => films.locator('[data-film-card]').evaluateAll(nodes => nodes.map(node => node.dataset.filmCard));
+    const order = films.locator('[data-film-order]').getByRole('radio');
+    assert.deepEqual(await order.allTextContents(), ['Latest', 'Popular']);
+    assert.equal(await films.locator('[data-film-order]').getAttribute('data-film-order'), 'newest');
+    assert.deepEqual(await cards(), ['mira.night', 'mira.noon', 'mira.morning']);
+    await order.nth(1).click();
+    assert.equal(await order.nth(1).getAttribute('aria-checked'), 'true');
+    // Morning was liked on the home just now.
+    assert.deepEqual(await cards(), ['mira.noon', 'mira.morning', 'mira.night']);
+    await order.nth(0).click();
+    // Too few liked this week to be the week's: it says so, with the most liked of all time first.
+    assert.equal(await billboard.getAttribute('aria-label'), 'Popular');
+    assert.equal(await billboard.locator('[data-film-billboard-pick]').first().getAttribute('data-film-billboard-pick'), 'mira.noon');
     await billboard.locator('[data-film-billboard-pick="mira.noon"]').click();
     assert.equal(await billboard.locator('[data-film-remix]').count(), 0);
     await billboard.locator('[data-film-billboard-pick="mira.night"]').click();

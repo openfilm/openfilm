@@ -3,6 +3,7 @@
  * screen on the right. As tall (32px) as the pane bar above the picture, so the picture sits evenly between two equal edges.
  */
 import type React from 'react';
+import { Highlighter } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { formatTimecode, FullscreenButton, Icon, mediaButton, PATH_PAUSE, PATH_PLAY, useTimecodeFps } from '@openfilm/film/page';
 import { LiveText, type PlaybackClock } from './LiveTime';
@@ -11,6 +12,22 @@ import { Tooltip } from 'openfilm/studio/ui';
 
 /** The speed's and full screen's icons in this bar (Screening's, in a taller bar, are larger: plugins/film/src/controls/MediaButtons). */
 const MEDIA_ICON = 18;
+
+/**
+ * Mark, on or off: on, a box drawn on the picture points at that part of it in the app's chat; off, it selects what it
+ * goes around (FilmStageSelect `marking`).
+ */
+export function MarkButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  const t = useT();
+  return (
+    <Tooltip label={t(on ? 'plugin.cut.viewer.markOn' : 'plugin.cut.viewer.markOff')} action="mark-picture">
+      <button type="button" data-mark-picture="" aria-label={t('plugin.cut.viewer.mark')} aria-pressed={on} onMouseDown={(e) => e.preventDefault()} onClick={onToggle}
+        className={`${mediaButton(on, MEDIA_ICON)} ${on ? '!text-[var(--accent)]' : ''}`}>
+        <Highlighter size={MEDIA_ICON - 2} strokeWidth={1.8} aria-hidden />
+      </button>
+    </Tooltip>
+  );
+}
 
 /** The bar's buttons: the pane-bar size (22×22, icon 14) plus a keyboard focus ring (Tab must show where it is). */
 

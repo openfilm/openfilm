@@ -170,7 +170,15 @@ export declare const MASK_NUMBERS: readonly ['x', 'y', 'w', 'h', 'rotate', 'feat
 export declare const COLOR_NUMBERS: Readonly<Record<
   | 'temperature' | 'tint' | 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'brilliance' | 'saturation' | 'vibrance' | 'fade'
   | `${'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'magenta'}-${'hue' | 'saturation' | 'lightness'}`
-  | 'lift' | 'gamma' | 'gain' | `wheel-${'shadows' | 'midtones' | 'highlights'}` | 'curve' | `curve-${'red' | 'green' | 'blue'}` | 'filter' | 'lut', 0 | 1 | 3 | 4>>;
+  | `saturation-${'shadows' | 'midtones' | 'highlights'}` | 'lift' | 'gamma' | 'gain' | `wheel-${'shadows' | 'midtones' | 'highlights'}` | 'curve' | `curve-${'red' | 'green' | 'blue'}` | 'filter' | 'lut' | `place-${'x' | 'y' | 'w' | 'h' | 'rotate' | 'feather' | 'radius'}`, 0 | 1 | 3 | 4>>;
+/** How many layers of a clip's own color may move, and have a finish and a place of their own. */
+export declare const LAYERS: number;
+/** A name with its layer's number (`exposure-2`; the first's: none) taken apart. */
+export declare function layered(name: string): { part: string; layer: number };
+/** The name of `part` in layer `number`. */
+export declare function inLayer(part: string, number: number): string;
+/** How many numbers a part of a color is, by its name with its layer's number; none by that name: undefined. */
+export declare function colorCount(name: string): number | undefined;
 /** The effects', the finish's and a mask's custom properties registered in a window, so their keyframes ease. */
 export declare function registerEffects(win: unknown): void;
 

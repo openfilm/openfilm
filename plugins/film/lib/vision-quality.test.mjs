@@ -10,7 +10,7 @@ const modelHome = join(studioHomeDir(), 'cache/vision/1');
 const required = ['portrait.onnx', 'face.task'];
 const subject = join(modelHome, 'subject.onnx');
 const refine = join(modelHome, 'refine.onnx');
-const parse = join(modelHome, 'face-parse.onnx');
+const parse = join(modelHome, 'face-regions.tflite');
 
 test(
   'local matting, multi-face feature masks, geometry, pigments and chroma key use actual pixels without external requests',
@@ -28,7 +28,7 @@ test(
       const optional = existsSync(subject);
       const cache = join(process.env.OPENFILM_HOME, 'cache/vision/1');
       mkdirSync(cache, { recursive: true });
-      for (const name of [...required, 'subject.onnx', 'refine.onnx', 'face-parse.onnx']) {
+      for (const name of [...required, 'subject.onnx', 'refine.onnx', 'face-regions.tflite']) {
         const file = join(modelHome, name);
         if (existsSync(file)) copyFileSync(file, join(cache, name));
       }

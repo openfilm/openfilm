@@ -21,6 +21,15 @@ Studio's editor (`studio/ui/dist`) bundles:
   **fast-deep-equal** (MIT License, © Evgeny Poberezkin) and **use-sync-external-store** (MIT License, © Meta Platforms,
   Inc. and affiliates).
 
+The connectors use product marks to identify the applications they work with.
+
+- **Godot** icon by the Godot Engine contributors, from the [Godot press kit](https://godotengine.org/press/),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The SVG uses a scalable viewBox.
+- **Unity** and **Unreal Engine** marks from [Simple Icons](https://simpleicons.org/) (CC0 1.0), on square backgrounds.
+- **After Effects** and **Premiere Pro** icons from [Adobe](https://www.adobe.com/creativecloud/video.html),
+  **Houdini** badge from [SideFX](https://www.sidefx.com/company/press/) and **CapCut** icon from the Cut editor.
+  Product names and marks belong to their respective owners.
+
 The CLI depends on **playwright-core** (Apache License 2.0), which downloads a headless Chromium on first use.
 
 Sound uses **RNNoise** (BSD-3-Clause, see `plugins/sound/RNNOISE-LICENSE.txt`) via
@@ -61,11 +70,19 @@ Apache-2.0: https://huggingface.co/hustvl/vitmatte-small-composition-1k. The ori
 Vision Lab is MIT: https://github.com/hustvl/ViTMatte; its license is retained in `models/vision/licenses`.
 The application constructs its own trimap from MODNet and refines only the uncertain region.
 
-Optional semantic face regions use **face-parsing / BiSeNet ResNet18** by Yakhyokhuja Valikhujaev
-(MIT License, © 2025), with ONNX weights from the project's `weights` release (53,205,364 bytes).
-Source and model distribution: https://github.com/yakhyo/face-parsing. Its full MIT notice is retained in
-`models/vision/licenses/face-parsing-MIT.txt`. These two models are downloaded only when selected, hash-verified
-against `src/vision-models.mjs`, cached locally, and do not receive remote video frames.
+Optional finer face regions use Google's **Selfie Multiclass** segmenter (256x256, float32, version 1; 16,371,837
+bytes), Apache License 2.0, © Google LLC, as its model card says:
+https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Multiclass%20Segmentation.pdf. The license ships in
+`models/vision/licenses/MediaPipe-LICENSE.txt`.
+
+Voice input on this computer can use **SenseVoiceSmall** by FunAudioLLM, Alibaba Group (FunASR Model Open Source License
+Agreement 1.1: https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE), as the INT8 ONNX conversion of
+https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 (revision
+`2365baeacb507f821a0c8120fcee3d484dba7a07`). Source: https://huggingface.co/FunAudioLLM/SenseVoiceSmall.
+
+OpenFilm serves unmodified copies of these model files from openfilm.dev, and falls back to the publishers named here.
+They are downloaded only when needed, verified against `src/vision-models.mjs` and `library/local-models.json`, cached locally, and receive no remote
+video frames.
 
 The library's semantic search (`src/library-semantic.mjs`) fetches on first use, and its vectors (`library/vectors.i8`)
 are made with, **multilingual-e5-small** by Liang Wang et al., Microsoft (MIT License), as the int8 ONNX export of

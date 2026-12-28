@@ -82,6 +82,32 @@ export function installOpenfilmCommand(dir, { node = nodeRuntime(), platform = p
 }
 
 /**
+ * The same command for agents outside the app (Settings → MCP says it to the person): in Studio's home,
+ * a place that stays the same from one version to the next, with all it needs from the app in it, so an agent of any
+ * kind runs it with nothing installed. It names itself by its whole path, as no PATH has it, and says so when the app
+ * it was written by is not there any more. Answers what the person is told to run (on Windows its `.cmd`).
+ * @param {string} home @param {{ node?: { command: string, env: Record<string, string> }, platform?: string, ffmpeg?: string | null, env?: Record<string, string> }} [o]
+ */
+export function installOutsideCommand(home, { node = nodeRuntime(), platform = process.platform, ffmpeg = null, env = {} } = {}) {
+  const bin = join(home, 'bin');
+  const windows = platform === 'win32';
+  mkdirSync(bin, { recursive: true });
+  const cli = openfilmCli();
+  const script = join(bin, 'openfilm');
+  /* as it is typed: its path alone where a shell takes it so */
+  const typed = (path, quoted) => (/^[\w@%+=:,./-]+$/.test(path) ? path : quoted);
+  const slashed = script.replace(/\\/g, '/');
+  const text = commandScript(node, cli, { ffmpeg, platform, env: { ...env, OPENFILM_RUN: windows ? typed(slashed, sq(slashed)) : typed(script, sq(script)) } });
+  const gone = `[ -x ${sq(windows ? msys(node.command) : node.command)} ] || { echo 'OpenFilm is not where it was: open the app once, then run this again.' >&2; exit 1; }\n`;
+  const lines = text.split('\n');
+  writeFileSync(script, [...lines.slice(0, 2), gone.trimEnd(), ...lines.slice(2)].join('\n'));
+  if (!windows) { chmodSync(script, 0o755); return script; }
+  const cmd = `${script}.cmd`;
+  writeFileSync(cmd, commandScriptWindows(node, cli, { ffmpeg, env: { ...env, OPENFILM_RUN: typed(`${slashed}.cmd`, `"${slashed}.cmd"`) } }));
+  return cmd;
+}
+
+/**
  * Claude Code's CLAUDE_ENV_FILE for an agent session: a script it runs before each of its commands, after the person's
  * shell profile, putting the app's `openfilm` (in `bin`) first on the PATH, so the agent types it by its name. The
  * person's own file (`theirs`, their shell's CLAUDE_ENV_FILE) runs first. Written beside `bin`; null on Windows.

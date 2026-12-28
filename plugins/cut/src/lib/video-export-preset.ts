@@ -60,23 +60,44 @@ export function videoExportPreset(id: string, projectFps: number): VideoExportSe
     : { ...DEFAULT_VIDEO_EXPORT };
 }
 
-/** A named preset belongs to the current film. Only a custom FPS is kept across projects. */
+/** The rate a file is made at: a platform's for this film, the project's own, or the one picked. */
 export function videoExportFps(settings: VideoExportSettings, projectFps: number): number {
   const platform = exportPreset(settings.preset);
   if (platform) return presetFps(platform, projectFps);
   return settings.fps === 'source' ? projectFps : settings.fps;
 }
 
-/** Editing a preset makes a custom configuration; picking a preset explicitly replaces that label as well. */
+/**
+ * Editing a preset makes a custom configuration; picking a preset explicitly replaces that label as well. A platform's
+ * rate goes along as a number only where it is not the project's: one that is follows the project.
+ */
 export function patchVideoExport(
   current: VideoExportSettings,
   patch: Partial<VideoExportSettings>,
   projectFps?: number,
 ): VideoExportSettings {
-  const fps = projectFps !== undefined && exportPreset(current.preset) ? videoExportFps(current, projectFps) : current.fps;
+  let fps = current.fps;
+  if (projectFps !== undefined && exportPreset(current.preset)) {
+    const platform = videoExportFps(current, projectFps);
+    fps = platform === projectFps ? 'source' : platform;
+  }
   if (Object.entries(patch).every(([key, value]) => (key === 'fps' ? fps : current[key as keyof VideoExportSettings]) === value))
     return current;
   return { ...current, fps, ...patch, preset: patch.preset ?? 'custom' };
+}
+
+const isDefault = (video: VideoExportSettings): boolean => Object.entries(DEFAULT_VIDEO_EXPORT).every(
+  ([key, value]) => key === 'preset' || video[key as keyof VideoExportSettings] === value
+);
+
+/**
+ * Settings kept from another project: a rate picked there was for that film, and this one starts at its own (one kept
+ * at 30 made every 25 fps project's file 30). With nothing else changed they are the default again.
+ */
+export function videoExportElsewhere(video: VideoExportSettings): VideoExportSettings {
+  if (video.fps === 'source' || exportPreset(video.preset)) return video;
+  const own: VideoExportSettings = { ...video, fps: 'source' };
+  return isDefault(own) ? { ...own, preset: 'default' } : own;
 }
 
 /** Keep older video settings. As before, opening Export starts with sound enabled. */
@@ -84,10 +105,7 @@ export function readVideoExport(raw?: Partial<VideoExportSettings>): VideoExport
   const video = { ...DEFAULT_VIDEO_EXPORT, ...raw, audio: true };
   video.loudness = keptLoudness(raw ? raw.loudness : DEFAULT_VIDEO_EXPORT.loudness, raw?.loudnessChosen === true);
   if (raw?.preset === 'default' || raw?.preset === 'custom' || exportPreset(raw?.preset)) return video;
-  const standard = Object.entries(DEFAULT_VIDEO_EXPORT).every(
-    ([key, value]) => key === 'preset' || video[key as keyof VideoExportSettings] === value
-  );
-  return { ...video, preset: standard ? 'default' : 'custom' };
+  return { ...video, preset: isDefault(video) ? 'default' : 'custom' };
 }
 
 /** The old separate social page becomes one video preset, preserving its quality and subtitle choices. */

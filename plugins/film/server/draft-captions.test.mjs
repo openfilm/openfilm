@@ -36,3 +36,14 @@ test('overlapping captions get independent lanes, adjacent cues can reuse a lane
   assert.ok(b > a && a > translation);
   assert.equal(c, translation);
 });
+
+test('captions drawn over one another go one above the other, though their middles differ a little; ones side by side stay', () => {
+  const timeline = { rate: nleRate(25), durationFrames: 50, width: 1080, height: 1080 };
+  const cue = (text, index, x, w) => ({ text, captionTrack: { index }, startMs: 0, durMs: 1000,
+    draftLook: { css: {}, drawn: { lines: [text], x, y: 0.93, w, size: 0.05, pitch: 0.06 } } });
+  const places = (...cues) => draftCaptionTracks(cues, timeline).flatMap((t) => t.items.map((s) => s.position.y));
+  const [over, under] = places(cue('Hello', 0, 0.501, 0.4), cue('你好', 1, 0.5, 0.2));
+  assert.equal(under, -0.86);
+  assert.ok(over - 0.06 >= under + 0.06, `${over} clears ${under}`);
+  assert.deepEqual(places(cue('Left', 0, 0.2, 0.2), cue('Right', 1, 0.8, 0.2)), [-0.86, -0.86]);
+});

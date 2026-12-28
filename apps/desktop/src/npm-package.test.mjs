@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -11,10 +11,11 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { fetchPackage, filesIn, packageIn, programIn } from './npm-package.mjs';
 
 /** A tar's entry: a ustar header, then its bytes in whole blocks. */
-function entry(path, body = '', { type = '0', prefix = '', magic = 'ustar\x0000' } = {}) {
+function entry(path, body = '', { type = '0', prefix = '', mode = 0o644, magic = 'ustar\x0000' } = {}) {
   const data = Buffer.from(body);
   const header = Buffer.alloc(512);
   header.write(path, 0, 100);
+  header.write(mode.toString(8).padStart(7, '0'), 100, 7);
   header.write(`${data.length.toString(8).padStart(11, '0')}\0`, 124);
   header.write(type, 156);
   header.write(magic, 257, 'latin1');
@@ -129,4 +130,13 @@ test('a tar\'s files are read as npm and tar write them: long paths, no folders 
   assert.equal(String(files.get(`package/${'deep'.repeat(20)}/${'er'.repeat(40)}/f.txt`)), 'found');
   assert.deepEqual(files.get('package/a.bin'), Buffer.alloc(70_000, 7));
   assert.equal(files.size, 2);
+});
+
+test('a bundled executable keeps only the owner execute bit and no special permissions', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = folderFor(t);
+  const archive = gzipSync(tarOf(entry('package/package.json', manifest('1.2.3')), entry('package/native/tool', 'program', { mode: 0o6777 })));
+  const its = { name: '@fake/app-mcp', version: '1.2.3', integrity: `sha512-${createHash('sha512').update(archive).digest('base64')}`, args: [] };
+  const folder = await fetchPackage(dir, its, { fetch: async () => new Response(archive) });
+  assert.equal(statSync(join(folder, 'native/tool')).mode & 0o7777, 0o700);
+  assert.equal(statSync(join(folder, 'package.json')).mode & 0o7777, 0o600);
 });

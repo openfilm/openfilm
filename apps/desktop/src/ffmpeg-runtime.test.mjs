@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { extractTarXz, fetchFfmpeg, ffmpegIn, ffmpegInstallation, ffmpegOnPath, probeFfmpeg, sourceNote, unzipEntry } from './ffmpeg-runtime.mjs';
+import { checkFfmpeg, extractTarXz, fetchFfmpeg, ffmpegIn, ffmpegInstallation, ffmpegOnPath, followFfmpeg, probeFfmpeg, sourceNote, unzipEntry } from './ffmpeg-runtime.mjs';
 import { zipFiles } from '../../../packages/openfilm/studio/server/zip.mjs';
 
 /** A response whose body comes in one piece. */
@@ -155,6 +155,56 @@ test('a tool that exists but exits unsuccessfully is unavailable', { skip: proce
   binary('ffmpeg', 1);
   assert.equal(ffmpegOnPath(dir), false);
   assert.equal(await probeFfmpeg(dir), false);
+});
+
+test('a check says which program did not run and why', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-check-why-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.deepEqual(await checkFfmpeg(dir), { found: false, why: 'ffmpeg: ENOENT, ffprobe: ENOENT' });
+  writeFileSync(join(dir, 'ffmpeg'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  writeFileSync(join(dir, 'ffprobe'), '#!/bin/sh\nexit 3\n', { mode: 0o755 });
+  assert.deepEqual(await checkFfmpeg(dir), { found: false, why: 'ffprobe: exit 3' });
+});
+
+test('an answer that came while this process was held up past the deadline still counts', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-check-held-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['ffmpeg', 'ffprobe']) writeFileSync(join(dir, name), `#!/bin/sh\n: > '${dir}/${name}.ran'\nexit 0\n`, { mode: 0o755 });
+  const checking = checkFfmpeg(dir, { timeoutMs: 100 });
+  /* both programs end while nothing here can hear them */
+  const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  for (let n = 0; n < 200 && !['ffmpeg', 'ffprobe'].every((name) => existsSync(join(dir, `${name}.ran`))); n++) pause(50);
+  pause(500);
+  assert.deepEqual(await checking, { found: true });
+});
+
+test('a slow program is not said to be missing before its deadline', async () => {
+  const children = [];
+  const spawnImpl = () => { const child = new EventEmitter(); child.kill = () => {}; children.push(child); return child; };
+  const told = [];
+  const following = followFfmpeg('fixture', (answer) => told.push(answer), { check: (path) => checkFfmpeg(path, { spawnImpl }) });
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert.deepEqual(told, []);
+  for (const child of children) child.emit('exit', 0, null);
+  await following;
+  assert.deepEqual(told, [{ found: true }]);
+});
+
+test('a check that failed is made again until one is good, then no more', async () => {
+  const answers = [{ found: false, why: 'ffmpeg: EACCES' }, { found: true }, { found: true }];
+  const told = [];
+  await followFfmpeg('fixture', (answer) => told.push(answer), { waits: [1, 1, 1], check: async () => answers.shift() });
+  assert.deepEqual(told, [{ found: false, why: 'ffmpeg: EACCES' }, { found: true }]);
+  assert.equal(answers.length, 1);
+});
+
+test('a Studio that is stopping hears no answer', async () => {
+  const told = [];
+  let stopping = false;
+  await followFfmpeg('fixture', (answer) => told.push(answer), {
+    stopped: () => stopping, waits: [1], check: async () => { stopping = true; return { found: false, why: 'ffmpeg: SIGTERM' }; },
+  });
+  assert.deepEqual(told, []);
 });
 
 test('only a new request after an installation failure checks for a manual repair', async () => {

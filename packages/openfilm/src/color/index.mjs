@@ -12,9 +12,11 @@ export * from './bspline.mjs';
 export * from './chain.mjs';
 export * from './ctf.mjs';
 export * from './edit.mjs';
+export * from './key.mjs';
 export * from './moving.mjs';
 export * from './ops.mjs';
 export * from './page-grade.mjs';
+export * from './placed.mjs';
 /* the hue curves a person adjusts (adjust.mjs); every hue curve a CTF file may hold is CTF_HUE_CURVES */
 export { HUE_CURVES } from './adjust.mjs';
 export { HUE_CURVES as CTF_HUE_CURVES } from './ctf.mjs';

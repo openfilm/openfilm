@@ -1,0 +1,7 @@
+/* its look is every name's being written (globals.css .of-rename): in the letters it is read in, and where they stood */
+.field { flex: 1; min-width: 0; height: 24px; padding: 0; color: inherit; font: inherit; }
+.field[aria-invalid] { color: var(--warn); }
+/* on a line of its own, where the row wraps */
+.wrong { flex: 0 0 100%; min-width: 0; color: var(--warn); font-size: 12px; font-weight: 400; line-height: 16px; white-space: normal; }
+.floats { position: absolute; top: calc(100% + 5px); left: 50%; z-index: 5; width: max-content; max-width: 220px; padding: 5px 9px; border-radius: 6px; background: var(--menu-bg); box-shadow: 0 0 0 1px var(--frame-line), 0 6px 20px rgba(0, 0, 0, .28); color: var(--warn); font-size: 12px; font-weight: 400; line-height: 16px; text-align: start; text-shadow: none; white-space: normal; transform: translateX(-50%); }
+[data-wide] > .floats { left: 0; transform: none; }

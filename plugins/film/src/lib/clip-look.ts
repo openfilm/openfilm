@@ -7,7 +7,8 @@
  * The readers below take back what the controls write (and the usual ways of writing it by hand); a value they do
  * not understand is left to the raw CSS (the inspector's Advanced section), never rewritten.
  */
-import { declarations, FINISH, flipWays, stageFill } from '../../lib/film-doc.mjs';
+import { declarations, FINISH, flipWays, layered, stageFill } from '../../lib/film-doc.mjs';
+import { placeOf } from '../../lib/layer-place.mjs';
 import { fadeOf, filterParts, isMaskStroke } from '../../lib/clip-mask.mjs';
 
 /** The look the film's CSS gives a picture, as the player measured it (plugins/film/lib/timeline.mjs lookOf). */
@@ -471,7 +472,7 @@ export const FINISH_KEYS = Object.keys(FINISH) as FinishKey[];
 
 /** One of the finish's properties as its slider shows it (−100…100); null: not a number of its. */
 export function finishOf(prop: string, value: string | undefined): number | null {
-  const range = FINISH[prop.replace('--of-', '') as FinishKey];
+  const range = FINISH[layered(prop.replace('--of-', '')).part as FinishKey];
   const n = Number((value ?? '0').trim() || NaN);
   return range && Number.isFinite(n) ? round(Math.min(range.max, Math.max(range.min, n)) * 100, 0) : null;
 }
@@ -489,11 +490,13 @@ export const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'darken',
  */
 export function ownedDeclaration(prop: string, value: string, all: (p: string) => string | undefined): boolean {
   const v = value.trim();
+  const { part } = prop.startsWith('--of-') ? layered(prop.slice(5)) : { part: '' };
+  if (part in FINISH) return finishOf(prop, v) != null;
+  if (part === 'place') return placeOf(v) != null;
   switch (prop) {
     case 'object-fit': return /^(contain|cover|fill)$/.test(v);
     case '--of-fill': return stageFill(v) != null;
     case '--of-flip': return flipWays(v) != null;
-    case '--of-sharpen': case '--of-clarity': case '--of-grain': case '--of-vignette': return finishOf(prop, v) != null;
     case 'object-position': return framingOf(v) != null;
     case 'clip-path': return cropOf(v) != null;
     case 'border-radius': return pxOf(v) != null;

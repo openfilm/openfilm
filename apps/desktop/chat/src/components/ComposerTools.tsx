@@ -53,8 +53,8 @@ export function AddMenu({ placement = 'top', onFiles, onFolder }: {
         trigger={(
           <Tooltip label={open ? undefined : t('project.addMenu')}>
             <button ref={button} type="button" data-composer-add="" aria-haspopup="menu" aria-expanded={open} onClick={() => show(!open)} aria-label={t('project.addMenu')}
-              className={`-my-0.5 flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${open ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
-              <Plus size={16} strokeWidth={1.75} />
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${open ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
+              <Plus size={18} strokeWidth={1.75} />
             </button>
           </Tooltip>
         )}>
@@ -74,14 +74,23 @@ export function AddMenu({ placement = 'top', onFiles, onFolder }: {
   );
 }
 
-/** The button at the composer's end: sends the message (or, in a conversation, stops or goes on with the turn). */
-export function ComposerAction({ label, shortcut, children, ...button }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'className' | 'aria-label'> & {
-  label: string; shortcut?: string | undefined; children: React.ReactNode;
+/** What a button at the composer's end looks like: the one that sends (or goes on), the one that stops, any other beside them. */
+const ACTION = {
+  send: 'bg-[var(--text)] text-[var(--bg-panel)] hover:opacity-85 active:scale-95 disabled:bg-[var(--bg-field)] disabled:text-[var(--text-faint)] disabled:hover:opacity-100 disabled:active:scale-100',
+  stop: 'bg-[var(--bg-pressed)] text-[var(--text)] hover:brightness-110 active:scale-95',
+  plain: 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:text-[var(--text-faint)] disabled:hover:bg-transparent',
+};
+
+/** A button at the composer's end: sends the message (or, in a conversation, stops or goes on with the turn). */
+export function ComposerAction({ label, shortcut, look = 'plain', children, ...button }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'className' | 'aria-label'> & {
+  label: string; shortcut?: string | undefined; look?: keyof typeof ACTION; children: React.ReactNode;
 }) {
+  // Send and Stop share a button. Change both colors with the icon, animating only hover and press feedback.
+  const feedback = look === 'plain' ? 'transition-colors' : 'transition-[opacity,scale,filter]';
   return (
     <Tooltip label={label} {...(shortcut ? { shortcut } : {})}>
       <button {...button} type="button" aria-label={label}
-        className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent">
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] ${feedback} duration-150 disabled:cursor-not-allowed ${ACTION[look]}`}>
         {children}
       </button>
     </Tooltip>

@@ -77,7 +77,8 @@
  *                                            under names free there)
  *   derive(root, ask)     → { json } | { picture, changing } | null   what Studio works out of a media file it knows how
  *                                            to (the film's: a web page's facts and frames, a compound clip's sound),
- *                                            before Studio's own; `ask`: { what, path, folder, folderOf, params, look? }
+ *                                            before Studio's own; `ask`: { what, path, folder, folderOf, params, look? };
+ *                                            `params` with `kept=1`: only what is made already, else an error
  *   projectCover(root)    → { version, draw(folder) } | null   the project's designed cover and its revision
  *   coverSet(root)        a picture was made the project's cover (cover.mjs): it replaces the one shown, so the
  *                                            designed cover steps aside (the film's: none of its designs chosen)

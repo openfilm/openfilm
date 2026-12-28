@@ -1,7 +1,7 @@
 /**
  * The top of the Community's Films (library/FilmsPage), as a cinema's billboard (River, 2026-12-06, choosing it of
- * three: "用C"): one picked film across the page's width, playing without sound behind its words (picked, its name,
- * what it is, whose, its sort, length and likes, how many made their own), 做同款 and 观看; the other picks small at its
+ * three: "用C"): one of the week's most liked across the page's width, playing without sound behind its words (that, its name,
+ * what it is, whose, its sort, length and likes, how many made their own), 做同款 and 观看; the others small at its
  * right foot. It plays from its stream (hls.js), at the size the billboard shows, not the card's small preview (River,
  * 2026-12-06: "这顶部卡片的视频太糊了"): 12 seconds from a fifth of the way in, where its preview is cut, once, then the
  * next fades in over it ("为什么一个视频轮播了好几遍"). A film with no stream plays its preview once; one with neither
@@ -15,6 +15,7 @@ import { useSocial } from '@/lib/community-social';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
 import { openExample } from '@/lib/plugins-window';
+import { withoutTags } from '@/lib/film-tags';
 import { filmEntry, lengthOf, useFilmKind, type FilmExample } from '@/lib/film-pages';
 import { lastSpeed, rememberSpeed, waitedPicture } from '@/lib/film-stream';
 import { MakerMark } from './CommunityHome';
@@ -31,7 +32,7 @@ const DWELL_MS = 10_000;
 const FADE_MS = 700;
 const lessMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[]; onRemix: (film: FilmExample) => void }) {
+export function FilmBillboard({ label, films, onRemix }: { /** what its films are: the week's most liked */ label: string; films: readonly FilmExample[]; onRemix: (film: FilmExample) => void }) {
   const t = useT();
   const language = useLanguage();
   const social = useSocial();
@@ -149,12 +150,12 @@ export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[
   if (!film) return null;
   const entry = filmEntry(film);
   const counts = entry ? social.counts[entry] : undefined;
-  const kind = kindOf(film.category);
+  const kind = kindOf(film);
   const length = lengthOf(film.duration);
   const title = wordIn(film.words, 'title', language, film.title);
-  const about = film.description ? wordIn(film.words, 'description', language, film.description) : '';
+  const about = film.description ? withoutTags(wordIn(film.words, 'description', language, film.description)) : '';
   return (
-    <section ref={box} className={styles.bill} aria-roledescription="carousel" aria-label={t('film.pick')} data-film-billboard=""
+    <section ref={box} className={styles.bill} aria-roledescription="carousel" aria-label={label} data-film-billboard=""
       onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false); }}>
       {layers.map((id) => films.find((f) => f.id === id)).map((f) => (f ? (
@@ -178,7 +179,7 @@ export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[
       ) : null))}
       <div className={styles.shade} aria-hidden />
       <div className={styles.words}>
-        <span className={styles.pick}>{t('film.pick')}</span>
+        <span className={styles.pick}>{label}</span>
         <button type="button" className={styles.title} onClick={() => openExample(film.id)}>{title}</button>
         {about ? <p className={styles.about}>{about}</p> : null}
         <p className={styles.meta}>
@@ -192,7 +193,7 @@ export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[
         </span>
       </div>
       {films.length > 1 ? (
-        <div className={styles.picks} role="tablist" aria-label={t('film.pick')}>
+        <div className={styles.picks} role="tablist" aria-label={label}>
           {films.map((f, i) => (
             <button key={f.id} type="button" role="tab" aria-selected={i === at} className={styles.thumb} onClick={() => setAt(i)}
               title={wordIn(f.words, 'title', language, f.title)} data-film-billboard-pick={f.id}>

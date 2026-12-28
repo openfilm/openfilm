@@ -1,10 +1,32 @@
 // @ts-check
-import { installedFontFile, installedFonts } from 'openfilm/kernel/server/fonts';
+import { installedFontFile, installedFonts, typeBox } from 'openfilm/kernel/server/fonts';
 import { cueFrameSpan, cueLayout } from '../lib/captions.mjs';
 
-/** @typedef {{ css: Record<string, string>, align?: string, settings?: string, region?: ReturnType<typeof import('../lib/captions.mjs').regionBox> }} CaptionLook */
-/** @typedef {{ name: string, path: string }} DraftFont */
+/** @typedef {{ lines: string[], x: number, y: number, w: number, size: number, pitch: number }} DrawnCaption
+ *   A caption as the film draws it (timeline.mjs captionLayouts): its lines as they are broken there, the middle of its
+ *   words and how wide they are, its type's size and how far apart its lines are, in parts of the picture */
+/** @typedef {{ css: Record<string, string>, align?: string, settings?: string, region?: ReturnType<typeof import('../lib/captions.mjs').regionBox>,
+ *   nth?: number, drawn?: DrawnCaption }} CaptionLook `nth`: its cue's place among its track's with words; `drawn`: without it, its place is worked out from its settings */
+/** @typedef {{ name: string, path: string, box?: number, lift?: number, cjk?: boolean }} DraftFont Its file, and how its letters stand on a line (typeBox) */
 /** @typedef {{ width: number, height: number }} Stage */
+
+/**
+ * How tall words of size 1 are in the editor: this part of the picture's width, whatever its shape. Measured in 剪映
+ * 11.9 (2026-12-28) on pictures 16:9, 9:16 and 1:1, sizes 4 to 16: it is the box of the font that is as tall (typeBox:
+ * 0.94 of Arial's size, all of a Chinese font's), and lines are that box apart, and line_spacing of it more.
+ */
+const SIZE_ONE = 1 / 173;
+
+/** A font as the draft takes it, with how its letters stand on a line. @param {{ name: string, path: string }} font @returns {Promise<DraftFont>} */
+export const draftFont = async (font) => ({ ...font, ...await typeBox(font.path).catch(() => null) });
+
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+/** The box and the lift of `words` in a font: Chinese, Japanese or Korean ones it has not are drawn in the editor's own,
+ * whose box is its size. @param {DraftFont | undefined} font @param {string} words */
+function typeOf(font, words) {
+  const others = !font?.cjk && (words.match(CJK)?.length ?? 0) * 2 > words.replace(/\s+/gu, '').length;
+  return others ? { box: 1, lift: 0 } : { box: font?.box ?? 1, lift: font?.lift ?? 0 };
+}
 
 const length = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(cqmin|cqh|cqw|px|em|rem|%)$/i;
 const shorthand = /^(?:(italic|normal)\s+)?(?:(bold|normal|\d{3})\s+)?([\d.]+(?:cqmin|cqh|cqw|px|em|rem|%))(?:\s*\/\s*([\w.%]+))?\s+(.+)$/i;
@@ -55,7 +77,7 @@ export async function jianyingCaptionFonts(cues) {
       names = [face];
     }
     const font = await installedFontFile(names);
-    if (font) fonts.set(key, font);
+    if (font) fonts.set(key, await draftFont(font));
   }));
   return fonts;
 }
@@ -77,15 +99,31 @@ function pixels(value, stage, em) {
 
 /** WebVTT's base style sets 5cqh and a line height of 1.25. @param {ReturnType<typeof captionFont>} font @param {Stage} stage */
 function metrics(font, stage) {
-  const px = Math.max(Math.min(stage.width, stage.height) / 144, pixels(font.size, stage, 16) ?? stage.height * 0.05);
+  const px = Math.max(stage.width * SIZE_ONE, pixels(font.size, stage, 16) ?? stage.height * 0.05);
   const height = pixels(font.leading, stage, px) ?? Number(font.leading) * px;
   return { px, line: Number.isFinite(height) && height > 0 ? height : px * 1.25 };
 }
 
-/** Height of the explicit lines. A legacy cue without a WebVTT style uses the editor size 6.
+/**
+ * What the film draws of each caption, put on its look: its words with it only where they are the same ones.
+ * `layouts`: a list for each of `tracks` (their numbers in the film), as captionLayouts gives them.
+ * @template {{ text: string, captionTrack?: { index: number }, draftLook?: CaptionLook }} T
+ * @param {readonly T[]} cues @param {readonly number[]} tracks @param {readonly (readonly (DrawnCaption | null)[])[]} layouts @returns {T[]}
+ */
+export function captionsAsDrawn(cues, tracks, layouts) {
+  const bare = (/** @type {string} */ s) => s.replace(/\s+/gu, '');
+  return cues.map((cue) => {
+    const look = cue.draftLook;
+    const drawn = look?.nth === undefined ? undefined : layouts[tracks.indexOf(cue.captionTrack?.index ?? -1)]?.[look.nth];
+    return look && drawn && bare(drawn.lines.join('')) === bare(cue.text) ? { ...cue, draftLook: { ...look, drawn } } : cue;
+  });
+}
+
+/** Height of the lines: those drawn, else the explicit ones. A legacy cue without a WebVTT style uses the editor size 6.
  * @param {CaptionLook | undefined} look @param {Stage} stage @param {string} text */
 export function captionBlockHeight(look, stage, text) {
-  const line = look ? metrics(captionFont(look.css), stage).line : Math.min(stage.width, stage.height) * 6 / 144 * 1.25;
+  if (look?.drawn) return look.drawn.pitch * stage.height * look.drawn.lines.length;
+  const line = look ? metrics(captionFont(look.css), stage).line : stage.width * SIZE_ONE * 6 * 1.25;
   return line * text.split(/\r\n?|\n/).length;
 }
 
@@ -93,6 +131,7 @@ export function captionBlockHeight(look, stage, text) {
  * @param {CaptionLook | undefined} look @param {Stage} stage @param {string} [text] */
 export function captionPosition(look, stage, text = '') {
   if (!look) return { x: 0, y: -0.8 };
+  if (look.drawn) return { x: round(look.drawn.x * 2 - 1), y: round(1 - look.drawn.y * 2) };
   const box = cueLayout(look.settings ?? '', new Set(look.region ? [look.region.id] : []));
   const region = box.mode === 'region' ? look.region : undefined;
   const half = Math.min(50, captionBlockHeight(look, stage, text) / stage.height * 50);
@@ -151,16 +190,19 @@ function captionShadow(value, px, stage) {
 
 /** A subtitle has the cue's original CSS. Library text arrives with its own measured em values and shadows.
  * @param {CaptionLook | undefined} look @param {Stage} stage @param {ReadonlyMap<string, DraftFont> | undefined} fonts
- * @param {string} [text] The displayed subtitle, omitted for a library text clip. */
-export function jianyingCaptionStyle(look, stage, fonts, text) {
+ * `drop`: how much lower than its middle it goes, in half-heights of the picture, for its letters to be where the film has them.
+ * @param {string} [text] The displayed subtitle, omitted for a library text clip. @param {string} [words] That clip's. */
+export function jianyingCaptionStyle(look, stage, fonts, text, words = text ?? '') {
   const css = look?.css ?? {};
   const font = captionFont(css);
   const installed = fonts?.get(fontKey(font.family, text ?? ''));
-  const short = Math.min(stage.width, stage.height);
+  const { box, lift } = typeOf(installed, words);
   const subtitle = text !== undefined && look !== undefined;
-  const px = subtitle ? metrics(font, stage).px : /(?:cqmin|cqh|cqw|px)$/i.test(font.size) ? pixels(font.size, stage, 16) : undefined;
-  // The draft's size of 14.4 occupies 10% of the short edge in the editor.
-  const size = px == null ? 6 : Math.max(1, round(px * 144 / short));
+  const type = subtitle ? look.drawn ? { px: look.drawn.size * stage.height, line: look.drawn.pitch * stage.height } : metrics(font, stage) : undefined;
+  const px = type ? type.px : /(?:cqmin|cqh|cqw|px)$/i.test(font.size) ? pixels(font.size, stage, 16) : undefined;
+  const size = px == null ? 6 : Math.max(1, round((px * box) / (stage.width * SIZE_ONE)));
+  /* a library text's lines are 1.15 of its size apart (sampleTextPage leaves any other to a picture) */
+  const line = type?.line ?? (px == null ? undefined : px * 1.15);
   let fill = colorOf(css.color ?? css['--color']);
   const stroke = css['-webkit-text-stroke']?.match(/rgba?\([^)]*\)|\S+/gi) ?? [];
   const strokeWidth = css['-webkit-text-stroke-width'] ?? stroke.find((v) => length.test(v) || v === '0') ?? css['--stroke'];
@@ -178,8 +220,8 @@ export function jianyingCaptionStyle(look, stage, fonts, text) {
       const stops = gradient?.match(/rgba?\([^)]*\)|#[\da-f]{3,8}\b|\b(?:white|black)\b/gi) ?? [];
       fill = stops.map(colorOf).find((s) => s && s.alpha > 0);
     }
-    const box = css['background-color'] ?? css.background ?? css['--box'];
-    if (!outlined && (invisible || gradient || colorOf(box)?.alpha !== 0)) {
+    const behind = css['background-color'] ?? css.background ?? css['--box'];
+    if (!outlined && (invisible || gradient || colorOf(behind)?.alpha !== 0)) {
       const [r, g, b] = fill?.color ?? [1, 1, 1];
       const contrast = r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.5 ? 0 : 1;
       edge = { alpha: 0.84, color: [contrast, contrast, contrast] };
@@ -187,6 +229,10 @@ export function jianyingCaptionStyle(look, stage, fonts, text) {
     }
   }
   const strokes = width > 0 && edge.alpha > 0 ? [{ width, content: { render_type: 'solid', solid: edge } }] : [];
+  /* The editor breaks a subtitle where it is wider than this part of the picture (its own subtitles': 0.82), which drew
+     a line the film shows whole as two, over the captions under it. Room for the widest line, in letters it may draw a
+     little wider; with none left, no breaking (-1). The lines are broken where the film breaks them. */
+  const room = subtitle && look.drawn ? look.drawn.w * 1.08 : 0;
   const spacing = em(css['letter-spacing'] ?? css['--spacing'] ?? '');
   const align = css['text-align'] ?? look?.align;
   return {
@@ -200,7 +246,12 @@ export function jianyingCaptionStyle(look, stage, fonts, text) {
       alignment: align === 'left' || align === 'start' ? 0 : align === 'right' || align === 'end' ? 2 : 1,
       check_flag: (strokes.length ? 15 : 7) | (shadow ? 32 : 0),
       letter_spacing: Number.isFinite(spacing) ? spacing : 0,
+      /* the editor's lines are their letters' box apart, and this much of it more */
+      ...(line && px ? { line_spacing: round(Math.max(0, line / (px * box) - 1)) } : {}),
+      ...(room ? { line_max_width: room > 1 ? -1 : round(Math.max(0.82, room)) } : {}),
+      font_size: size, text_alpha: 1,
       ...(installed ? { font_name: installed.name, font_path: installed.path } : {}),
     },
+    drop: look?.drawn && px ? round((2 * lift * px) / stage.height) : 0,
   };
 }

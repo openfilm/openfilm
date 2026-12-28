@@ -5,6 +5,7 @@ import { firstTime } from '@/lib/first-time';
 import { letGo } from '@/lib/library-picked';
 import { say, sayError } from '@/lib/library-undo';
 import { diskOf } from '@/lib/library-away';
+import { relOf } from '@/lib/library-places';
 import { throwOut, UNDO_MS, type Bin, type Thrown } from '@/lib/library-bin';
 import { recycleRefusalOf, recycleRefusalWords } from '@/lib/recycle';
 import { inOwnPacks } from '@/lib/own-packs';
@@ -14,8 +15,10 @@ import { importIntoSaved, pickFromComputer, savedActions, type Bringing, type Ca
 import { renameChangesKind, renamedPath, safeName } from '@/lib/workspace-resources';
 import { askCell } from './ask';
 import { cell } from './cell';
+import { nameHere, type Naming } from './naming';
 import { arrived } from './reveal';
 import { stretchWent } from './stretch';
+import { bareName } from './things';
 import { awaySaid, fillIn, Told } from './words';
 
 const t = lookup;
@@ -130,11 +133,16 @@ export async function nameFile(file: OwnFile, value: string): Promise<void> {
   if (answer !== 'ok') throw new Told(t(answer === 'taken' ? 'libraryPage.nameTaken' : 'libraryPage.failed'));
   say(fillIn(t('libraryPage.renamed'), { name: nameIn(to) }), { undo: async () => { if (await goes(to, file.path) !== 'ok') throw new Error('move'); } });
 }
-export function renameFile(file: OwnFile): void {
-  askCell.set({
-    title: t('libraryPage.rename'), value: file.name, action: t('libraryPage.save'), stem: true,
-    check: (value) => { const to = renamedPath(file.path, value, false); return to && renameChangesKind(file.path, to) ? t('libraryPage.keepEnding') : null; },
-    run: (value) => nameFile(file, value),
+/** The same, written where it is read (naming.tsx); `bare`: there it is read without its ending, which stays. */
+export function renameFile(file: OwnFile, of: Naming['of'], bare = false): void {
+  const value = bare ? bareName(file.name) : file.name;
+  const whole = (name: string) => (bare ? name + file.name.slice(value.length) : name);
+  const goes = (name: string) => renamedPath(file.path, whole(name), false);
+  nameHere({
+    of, value, most: 200, stem: true, anew: true,
+    check: (name) => { const to = goes(name); return !to ? null : renameChangesKind(file.path, to) ? t('libraryPage.keepEnding') : libraryWall().byPath.has(to) ? t('libraryPage.nameTaken') : null; },
+    reads: (name) => { const to = nameIn(goes(name) ?? file.path); return bare ? bareName(to) : to; },
+    run: (name) => nameFile(file, whole(name)),
   });
 }
 
@@ -148,8 +156,14 @@ export async function nameFolder(path: string, value: string, done?: (from: stri
   done?.(path, to);
   say(fillIn(t('libraryPage.renamed'), { name: nameIn(to) }), { undo: async () => { if (await savedActions.move(to, path) !== 'ok') throw new Error('move'); stretchWent(to, path); done?.(to, path); } });
 }
-export function renameFolder(path: string, done?: (from: string, to: string) => void): void {
-  askCell.set({ title: t('libraryPage.renameFolder'), value: nameIn(path), action: t('libraryPage.save'), run: (value) => nameFolder(path, value, done) });
+export function renameFolder(path: string, of: Naming['of'], done?: (from: string, to: string) => void): void {
+  const goes = (name: string) => renamedPath(path, name, true);
+  nameHere({
+    of, value: nameIn(path), most: 200, anew: true,
+    check: (name) => { const to = goes(name); return to && libraryWall().dirs.includes(relOf(to)) ? t('libraryPage.nameTaken') : null; },
+    reads: (name) => nameIn(goes(name) ?? path),
+    run: (name) => nameFolder(path, name, done),
+  });
 }
 
 /** Into the system's trash, and back where they were as this is undone (studio/server library-bin.mjs). */

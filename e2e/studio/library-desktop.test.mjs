@@ -274,8 +274,8 @@ test('Assets in the sidebar: a tree of three levels, none cut in any language, t
         return {
           width: Math.round(document.querySelector('[data-project-navigator]').getBoundingClientRect().width),
           cut: [...nav.querySelectorAll('button span')].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent),
-          bare: [...nav.querySelectorAll('[data-asset-section], [data-asset-items] button:not([aria-haspopup])')].filter((one) => one.querySelectorAll('svg').length !== 1).length,
-          levels: [middles(document.querySelectorAll('[data-navigation-page] svg')), middles(nav.querySelectorAll('[data-asset-section] svg')), middles(nav.querySelectorAll('[data-asset-items] button:not([aria-haspopup]) svg'))],
+          bare: [...nav.querySelectorAll('[data-asset-section], [data-asset-items] button:not([aria-haspopup], [data-rename-library])')].filter((one) => one.querySelectorAll('svg').length !== 1).length,
+          levels: [middles(document.querySelectorAll('[data-navigation-page] svg')), middles(nav.querySelectorAll('[data-asset-section] svg')), middles(nav.querySelectorAll('[data-asset-items] button:not([aria-haspopup], [data-rename-library]) svg'))],
         };
       });
     };
@@ -314,7 +314,7 @@ test('Assets in the sidebar: a tree of three levels, none cut in any language, t
       await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
       assert.equal(await mark(category(page, 'music')), ink);
       assert.notEqual(await mark(category(page, 'sound')), ink);
-      const mismatches = await list.evaluate(nav => [...nav.querySelectorAll('[data-asset-section], [data-asset-items] button:not([aria-haspopup])')]
+      const mismatches = await list.evaluate(nav => [...nav.querySelectorAll('[data-asset-section], [data-asset-items] button:not([aria-haspopup], [data-rename-library])')]
         .filter(row => getComputedStyle(row.querySelector('svg')).color !== getComputedStyle(row.querySelector('span')).color)
         .map(row => row.innerText));
       assert.deepEqual(mismatches, [], theme);
@@ -421,7 +421,7 @@ test('what was saved to look at once is a folder among the others; free stock is
     await heading('References');
     await thing('Kitchen/bread.jpg').waitFor({ state: 'detached' });
     await thing('OpenFilm Inspiration/rain.jpg').click();
-    await card(page, 'one').getByRole('button', { name: 'References' }).waitFor();
+    await card(page, 'one').getByRole('button', { name: 'References', exact: true }).waitFor();
     await place(page, '').click();
     await thing('Kitchen/bread.jpg').waitFor();
     await place(page, 'sites').click();
@@ -482,11 +482,11 @@ test('the Library resumes at Files after a saved tool, with old tool links still
   });
 });
 
-test('The Chats heading and its projects below all expanded Assets groups are reachable by scrolling the same column', { skip, timeout: 120_000 }, async () => {
+test('The Projects heading and its projects below all expanded Assets groups are reachable by scrolling the same column', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ asked: false }, async ({ page, row, kind }) => {
     await page.setViewportSize({ width: 1440, height: 560 });
     const list = page.locator('[data-library-list]');
-    const heading = page.locator('[data-navigation-column]').getByRole('heading', { name: 'Chats', exact: true }).getByRole('button');
+    const heading = page.locator('[data-navigation-column]').getByRole('heading', { name: 'Projects', exact: true }).getByRole('button');
     const project = page.locator('[data-navigation-project]').first();
     const at = async (what) => (await what.boundingBox())?.y ?? null;
     await project.waitFor();
@@ -1725,9 +1725,7 @@ test('all tags: each with how many files, opened, called something else over all
     const tags = page.locator('[data-tag-page]');
     await tags.first().waitFor();
     assert.deepEqual(await tags.evaluateAll((all) => all.map((one) => `${one.dataset.tagPage} ${one.querySelector('small').textContent}`)), ['sea 2', 'home 1']);
-    await tags.first().click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Rename' }).click();
-    await page.keyboard.press('Meta+a');
+    assert.equal(await pickedIn(await renaming(page, tags.first())), 'sea');
     await page.keyboard.type('coast');
     await page.keyboard.press('Enter');
     await page.locator('[data-tag-page="coast"]').click();
@@ -1735,6 +1733,199 @@ test('all tags: each with how many files, opened, called something else over all
     await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 2);
     assert.deepEqual(await files(page), ['boats.jpg', 'gulls.jpg']);
     assert.equal(await place(page, 'tags').getAttribute('aria-selected'), 'true');
+  });
+});
+
+/** Renamed from its menu: what it is called is written in `where`, and no window opens. */
+async function renaming(page, menuOf, where = menuOf) {
+  await menuOf.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  const field = where.locator('[data-name-in-place]');
+  await field.waitFor();
+  assert.equal(await field.evaluate((el) => document.activeElement === el), true);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(await page.locator('[data-name-in-place]').count(), 1);
+  assert.deepEqual(await boxOf(field), NO_BOX);
+  assert.equal(await field.evaluate((el) => getComputedStyle(el, '::selection').backgroundColor), 'rgb(63, 99, 139)');
+  return field;
+}
+/* a name being written has no box and no ring round it: only the words taken in hand are lit */
+const NO_BOX = ['rgba(0, 0, 0, 0)', 'none', 'none', '0px'];
+const boxOf = (field) => field.evaluate((el) => { const css = getComputedStyle(el); return [css.backgroundColor, css.outlineStyle, css.boxShadow, css.borderTopWidth]; });
+const pickedIn = (field) => field.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
+
+test('a file and a folder are called something else where they are read: on the card, in the list, in the column, on a tile; a press elsewhere keeps it, Esc does not', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, at, thing, said }) => {
+    const bread = thing('Kitchen/bread.jpg'), kettle = thing('Kitchen/kettle.jpg');
+    await bread.waitFor();
+    /* its ending is not picked, and nothing on the page moves for it */
+    const under = async () => (await bread.locator('small').boundingBox()).y;
+    const was = await under();
+    let field = await renaming(page, bread);
+    assert.equal(await pickedIn(field), 'bread');
+    assert.ok(Math.abs(await under() - was) < 1, 'what stands under its name stays where it was');
+    /* words in it are picked by hand: the card is not carried off, nor opened by two presses */
+    await page.evaluate(() => { window.carried = 0; window.addEventListener('dragstart', () => { window.carried += 1; }, true); });
+    await field.press('End');
+    const box = await field.boundingBox();
+    await page.mouse.move(box.x + 8, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 8, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => window.carried), 0);
+    assert.ok((await pickedIn(field)).length > 3);
+    await field.dblclick();
+    assert.equal(await field.count(), 1);
+    /* another kind of file it can not be, nor called as one there is: said there, and Enter does not take it */
+    for (const name of ['bread.mp3', 'kettle.jpg']) {
+      await field.fill(name);
+      await page.keyboard.press('Enter');
+      await bread.getByRole('alert').waitFor();
+    }
+    await page.keyboard.press('Escape');
+    await field.waitFor({ state: 'detached' });
+    await bread.waitFor();
+    /* a press on another one keeps it; it stays the kind of file it is */
+    field = await renaming(page, bread);
+    await field.fill('loaf');
+    await kettle.click();
+    await thing('Kitchen/loaf.jpg').waitFor();
+    assert.ok(existsSync(at('saved/Kitchen/loaf.jpg')) && !existsSync(at('saved/Kitchen/bread.jpg')));
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await bread.waitFor();
+    /* from what is known of it, its name there is taken in hand */
+    await bread.click();
+    await page.locator('[data-library-info-more]').click();
+    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.matches('[data-library-file-name]'));
+    assert.equal(await pickedIn(page.locator('[data-library-file-name]')), 'bread');
+    await page.keyboard.type('crust');
+    await page.keyboard.press('Enter');
+    await thing('Kitchen/crust.jpg').waitFor();
+    /* a folder, in its row: its words stay where they were */
+    const row = (name) => page.locator(`[data-library-column] [data-place="dir:${name}"]`);
+    const words = (one) => one.evaluate((el) => { const range = document.createRange(); range.selectNodeContents([...el.children].find((part) => part.textContent === el.dataset.name)); return range.getBoundingClientRect().x; });
+    const from = await words(row('Harbour'));
+    field = await renaming(page, row('Harbour'));
+    assert.equal(await pickedIn(field), 'Harbour');
+    assert.ok(Math.abs(await field.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)) - from) < 1);
+    await field.fill('Kitchen');
+    await page.keyboard.press('Enter');
+    await row('Harbour').getByRole('alert').waitFor();
+    await field.fill('Port');
+    await page.keyboard.press('Enter');
+    await row('Port').waitFor();
+    assert.ok(existsSync(at('saved/Port/boats.jpg')));
+    /* at the head of its page */
+    await row('Port').click();
+    await page.locator('[data-library-folder-more]').click();
+    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.matches('[data-library-name]'));
+    await page.keyboard.type('Haven');
+    await page.keyboard.press('Enter');
+    await row('Haven').waitFor();
+    await thing('Haven/boats.jpg').waitFor();
+    /* and on its tile, where there is no room for the column */
+    await page.setViewportSize({ width: 840, height: 900 });
+    await page.locator('[data-library-back]').click();
+    const tile = (name) => page.locator(`[data-library-folder-tile="${name}"]`);
+    field = await renaming(page, tile('Haven'));
+    await field.fill('Two words');
+    await page.keyboard.press('Enter');
+    await tile('Two words').waitFor();
+    assert.ok(existsSync(at('saved/Two words/boats.jpg')));
+  });
+});
+
+test('what can not be called something else has no box round its name, what can has; and two rows that are lit never touch', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    const info = page.locator('[data-library-info]');
+    assert.deepEqual(await boxOf(info.getByRole('heading', { name: 'All files', exact: true })), NO_BOX);
+    await page.locator('[data-library-column] [data-place="dir:Harbour"]').click();
+    const name = info.locator('[data-name-field]');
+    await name.waitFor();
+    assert.notEqual((await boxOf(name))[0], NO_BOX[0]);
+    /* pressed, all of it is taken in hand, and its box is no brighter for it */
+    const quiet = await boxOf(name);
+    await name.click();
+    assert.equal(await pickedIn(name), 'Harbour');
+    await page.mouse.move(5, 5);
+    assert.deepEqual(await boxOf(name), quiet);
+    await page.keyboard.press('Escape');
+
+    /* how far the ground of each row stands from the next one's */
+    const apart = (rows) => rows.evaluateAll((all) => {
+      const grounds = all.map((row) => { const box = row.getBoundingClientRect(), css = getComputedStyle(row), clear = css.backgroundClip === 'padding-box'; return [box.top + (clear ? parseFloat(css.borderTopWidth) : 0), box.bottom - (clear ? parseFloat(css.borderBottomWidth) : 0)]; });
+      return grounds.slice(1).map(([top], i) => Math.round((top - grounds[i][1]) * 10) / 10);
+    });
+    const column = await apart(page.locator('[data-library-column] [role="treeitem"]'));
+    assert.ok(column.length > 3 && column.every((gap) => gap >= 2), `the column: ${column}`);
+    await expandSection(page, 'subjects');
+    const sidebar = await apart(page.locator('[data-library-list] [data-asset-subject]'));
+    assert.ok(sidebar.length > 3 && sidebar.every((gap) => gap >= 2), `the sidebar: ${sidebar}`);
+  });
+});
+
+test('one of one\'s own subjects and brands is called something else on its card and in its row, each where it was asked', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, at }) => {
+    assert.equal(await page.evaluate(async (body) => (await fetch('/api/library/roles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, { name: 'Ana', kind: 'person', subtype: null, paths: [at('saved/Kitchen/bread.jpg')] }), 200);
+    await page.reload();
+    await page.locator('[data-navigation-page="library"]').click();
+    await expandSection(page, 'subjects');
+    await subject(page, 'person').click();
+    await place(page, 'mine').click();
+    const row = page.locator('[data-library-part="subjects:mine"] [data-place]').first();
+    const card = page.locator('[data-library-body] [data-library-subject="person"][data-thing]:not([data-library-ready])').first();
+    await card.waitFor();
+    let field = await renaming(page, card);
+    assert.equal(await pickedIn(field), 'Ana');
+    await field.fill('Ana Maria');
+    await page.keyboard.press('Enter');
+    await row.filter({ hasText: 'Ana Maria' }).waitFor();
+    field = await renaming(page, row);
+    await field.fill('Bea');
+    await page.locator('[data-library-body]').click({ position: { x: 5, y: 5 } });
+    await card.filter({ hasText: 'Bea' }).waitFor();
+    field = await renaming(page, card);
+    await field.fill('Nobody');
+    await page.keyboard.press('Escape');
+    await card.filter({ hasText: 'Bea' }).waitFor();
+    /* a brand, begun with its name alone */
+    await page.locator('[data-library-list] [data-asset-kind="brand"]').click();
+    await page.locator('[data-library-body] [data-library-brand-add]').click();
+    const begun = page.locator('[data-library-brand-new]');
+    await begun.locator('[data-library-brand-name]').click();
+    await begun.locator('input').fill('Tideline');
+    await begun.locator('input').press('Enter');
+    await begun.waitFor({ state: 'detached' });
+    await place(page, 'mine').click();
+    const brand = page.locator('[data-library-body] [data-library-subject="brand"][data-thing]:not([data-library-ready])');
+    field = await renaming(page, brand);
+    await field.fill('Ebb');
+    await page.keyboard.press('Enter');
+    await row.filter({ hasText: 'Ebb' }).waitFor();
+    field = await renaming(page, row);
+    await field.fill('Flow');
+    await page.keyboard.press('Enter');
+    await brand.filter({ hasText: 'Flow' }).waitFor();
+  });
+});
+
+test('one\'s own website is called something else under its mark', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({ asked: false }, async ({ page, row, thing }) => {
+    await page.evaluate(APP_SITES);
+    await row.click();
+    await thing('Kitchen/bread.jpg').waitFor();
+    await place(page, 'sites').click();
+    const own = page.locator('[data-library-sites] [data-own-site]').first();
+    await own.waitFor();
+    const one = page.locator(`[data-library-sites] section:first-child [data-site="${await own.getAttribute('data-site')}"]`);
+    const field = await renaming(page, one);
+    await field.fill('Where I look first');
+    await page.keyboard.press('Enter');
+    await one.getByText('Where I look first').waitFor();
+    assert.equal(await page.locator('[data-name-in-place]').count(), 0);
   });
 });
 
@@ -1749,21 +1940,83 @@ test('file browser keeps the wall visible when dismissing Arrange and switches v
     await page.locator('[data-library-arrange-panel]').waitFor({ state: 'detached' });
     await thing('Kitchen/bread.jpg').waitFor();
     assert.equal(await body.locator('h2').count(), 0);
-    /* how large they are is set over them; as a list, in what the button by it opens */
-    const zoom = page.locator('[data-library-size]').getByRole('slider');
-    const as = async (way) => { await page.locator('[data-library-arrange]').click(); await page.locator(`[data-as="${way}"]`).click(); await page.keyboard.press('Escape'); };
+    /* how large they are is set where all of how they are laid out is, and not over them */
+    assert.equal(await page.locator('[data-library-size]').count(), 0);
+    const panel = page.locator('[data-library-arrange-panel]');
+    const zoom = panel.locator('[data-library-size]').getByRole('slider');
+    await page.locator('[data-library-arrange]').click();
     assert.equal(await page.locator('[data-library-info-count]').innerText(), '5');
     await zoom.press('ArrowRight');
     assert.equal(await zoom.inputValue(), '1.05');
-    await as('list');
-    assert.equal(await zoom.count(), 0, 'a list has one size');
+    /* − and ＋ are pressed, and every press is seen: rows fill the page, so it goes on until they stand another way */
+    const larger = page.locator('[data-library-larger]'), smaller = page.locator('[data-library-smaller]');
+    const stand = async () => { await page.waitForTimeout(80); return page.evaluate(() => [...document.querySelectorAll('[data-library-body] [data-thing]')].map((one) => { const box = one.getBoundingClientRect(); return `${Math.round(box.width)}×${Math.round(box.height)}`; }).join(' ')); };
+    for (const [press, end] of [[larger, '2'], [smaller, '0.6']]) {
+      let was = await stand(), pressed = 0;
+      while (await press.isEnabled()) {
+        await press.click();
+        const now = await stand();
+        if (await press.isEnabled()) assert.notEqual(now, was, `at ${await zoom.inputValue()} they stand as before`);
+        was = now;
+        pressed += 1;
+        assert.ok(pressed < 9);
+      }
+      assert.ok(pressed > 2, `${pressed} from one end to the other`);
+      assert.equal(await zoom.inputValue(), end);
+    }
+    await zoom.fill('1.05');
+    /* nothing in the panel moves from under the pointer as something in it is pressed; a list has one size, and what sets it is dimmed there */
+    const places = () => panel.evaluate((el) => [el, ...el.querySelectorAll('[role="radio"], [role="switch"], [data-library-size] > *, [data-library-tidy]')].map((one) => { const box = one.getBoundingClientRect(); return [Math.round(box.left), Math.round(box.top), Math.round(box.height)]; }));
+    const stood = await places();
+    for (const pressed of ['[data-as="list"]', '[data-as="wall"]', '[data-sort="name"]', '[data-sort="size"]', '[data-sort="new"]']) {
+      await panel.locator(pressed).click();
+      assert.equal(await panel.locator(pressed).getAttribute('aria-checked'), 'true');
+      assert.deepEqual(await places(), stood, `${pressed} moves nothing`);
+      assert.equal(await zoom.isEnabled(), !pressed.includes('list'));
+    }
+    assert.equal(await page.locator('[data-library-arrange] .lucide-layout-grid').count(), 1);
+    await panel.locator('[data-as="list"]').click();
+    assert.equal(await page.locator('[data-library-arrange] .lucide-list').count(), 1, 'the button shows how they are laid out, as the projects\' does');
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached' });
     await body.getByRole('button', { name: 'Date' }).click();
     assert.match(await body.locator('[data-thing]').first().getAttribute('data-thing'), /Harbour/);
-    await as('wall');
+    await page.locator('[data-library-arrange]').click();
+    await panel.locator('[data-as="wall"]').click();
     assert.equal(await zoom.inputValue(), '1.05');
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached' });
     await page.locator('[data-library-places] [data-place="dir:Kitchen"]').click();
     await page.getByRole('heading', { name: 'Kitchen', level: 1 }).waitFor();
     assert.equal(await page.locator('[data-library-info-count]').innerText(), '2');
+  });
+});
+
+test('nothing to put in order: the page says so in its middle, all files stay lit beside it and what is known of them stays at the right', { skip, timeout: 90_000 }, async () => {
+  const two = async (at) => {
+    for (const folder of ['Harbour', 'Kitchen']) await rm(at('saved', folder), { recursive: true });
+    await mkdir(at('saved', 'My files'));
+    for (const [i, source] of ['mandelbrot', 'rgbtestsrc'].entries()) {
+      const file = at('saved', 'My files', `picture ${'ab'[i]}.jpg`);
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `${source}=size=${900 + i * 200}x600`, '-frames:v', '1', '-update', '1', file]);
+    }
+  };
+  await withLibrary({ before: two }, async ({ page, thing }) => {
+    await thing('My files/picture a.jpg').waitFor();
+    /* what its pictures are made of is found out a moment later */
+    const facts = async () => (await page.locator('[data-library-info]').innerText()).split('\n').slice(1).join('\n').split('\nColors')[0];
+    const known = await facts();
+    await page.locator('[data-library-arrange]').click();
+    await page.locator('[data-library-tidy]').click();
+    const blank = page.locator('[data-library-body] [data-library-blank]');
+    await blank.getByText('Everything is in order').waitFor();
+    assert.equal(await page.locator('[data-library-chores]').count(), 0);
+    const [body, said] = await Promise.all([page.locator('[data-library-body]').boundingBox(), blank.locator('b').boundingBox()]);
+    assert.ok(Math.abs(body.x + body.width / 2 - said.x - said.width / 2) <= 6, 'it is in the middle of the page');
+    assert.equal(await page.locator('[data-library-places] [data-place=""]').getAttribute('aria-selected'), 'true');
+    assert.equal(await facts(), known);
+    await page.locator('[data-library-places] [data-place=""]').click();
+    await thing('My files/picture a.jpg').waitFor();
   });
 });
 
@@ -1889,6 +2142,43 @@ test('what is known of things stands beside them: of the whole place, each line 
     assert.equal(await one.locator('[data-library-note]').inputValue(), '');
     await thing('Harbour/boats.jpg').click();
     await page.waitForFunction(() => document.querySelector('[data-library-note]')?.value === 'for the opening');
+    /* the page of the web it is of: with or without what an address begins with, and none that is no address; the way there beside it */
+    const web = one.locator('[data-library-page-of]');
+    await web.fill('example.com/boats');
+    await web.press('Enter');
+    await one.locator('a[href="https://example.com/boats"]').waitFor();
+    assert.equal(await web.inputValue(), 'https://example.com/boats');
+    await web.fill('two boats');
+    await web.press('Enter');
+    await page.locator('[data-library-said]').getByText('That is not a web address').waitFor();
+    assert.equal(await web.inputValue(), 'https://example.com/boats');
+    await thing('Kitchen/bread.jpg').click();
+    assert.equal(await web.inputValue(), '');
+    await thing('Harbour/boats.jpg').click();
+    await page.waitForFunction(() => document.querySelector('[data-library-page-of]')?.value === 'https://example.com/boats');
+    await web.fill('');
+    await web.press('Enter');
+    await one.locator('a[href="https://example.com/boats"]').waitFor({ state: 'detached' });
+    /* a tag: with none, the way to one is as wide as the column; with some, a ＋ after them. Its word leads to all that have it, its × takes it off */
+    const tag = one.locator('[data-asset-tag]');
+    const adds = async () => Math.round((await one.locator('label:has([data-asset-tag])').boundingBox()).width);
+    const wide = Math.round((await name.boundingBox()).width);
+    assert.equal(await adds(), wide);
+    await tag.fill('sea');
+    await tag.press('Enter');
+    await one.locator('[data-tag="sea"]').waitFor();
+    await tag.blur();
+    assert.ok(await adds() < 40);
+    await one.locator('[data-tag="sea"]').click();
+    await page.getByRole('heading', { name: 'sea', level: 1 }).waitFor();
+    assert.deepEqual(await files(page), ['boats.jpg']);
+    await place(page, '').click();
+    await thing('Harbour/boats.jpg').click();
+    await one.getByRole('button', { name: 'Remove sea' }).click();
+    await one.locator('[data-tag="sea"]').waitFor({ state: 'detached' });
+    /* its parts come in this order, one under another */
+    const names = await one.locator('h4').allInnerTexts();
+    assert.deepEqual(names.slice(0, 3), ['Tags', 'Folder', 'Details']);
     /* its folder is a press away */
     await one.locator('[data-library-info-folder]').click();
     await page.locator('[data-place="dir:Harbour"][aria-selected="true"]').waitFor();
@@ -1959,7 +2249,7 @@ test('a folder added from the computer stays where it is and is put in order the
     /* a name is changed there, and a picture goes there and comes back */
     await thing('Wedding/words.txt').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Rename' }).click();
-    await page.getByRole('dialog').getByRole('textbox').fill('vows.txt');
+    await thing('Wedding/words.txt').locator('[data-name-in-place]').fill('vows.txt');
     await page.keyboard.press('Enter');
     await thing('Wedding/vows.txt').waitFor();
     assert.deepEqual(await readdir(at('elsewhere', 'Wedding')), ['vows.txt']);
@@ -2087,7 +2377,8 @@ test('a link pasted shows the pictures of its page, all of them ticked: what is 
     assert.match(await tile.innerText(), /3:25/);
     await tile.click();
     /* the way to it stands with what is known of it, and so does making one like it */
-    await page.locator(`[data-library-info="one"] a[href="${web}/film"]`).waitFor();
+    await page.locator(`[data-library-info="one"] dl a[href="${web}/film"]`).waitFor();
+    assert.equal(await page.locator('[data-library-page-of]').inputValue(), `${web}/film`, 'its web address is the page it came from, until one writes another');
     await tile.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Make one like it' }).waitFor();
     await page.keyboard.press('Escape');
@@ -2262,13 +2553,13 @@ test('a browser of one\'s own that was let in stands among the connectors in use
   });
 });
 
-for (const mode of ['chat', 'studio']) test(`${mode}: the Chats heading stays opaque over the Assets list when returning Home`, { skip }, async () => {
+for (const mode of ['chat', 'studio']) test(`${mode}: the Projects heading stays opaque over the Assets list when returning Home`, { skip }, async () => {
   await withLibrary({ mode }, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 480 });
     await page.locator('[data-library-page]').waitFor();
     await page.locator('[data-navigation-page="home"]').click();
     await page.locator('[data-chat-home-page]').waitFor();
-    const heading = page.locator('[data-navigation-column]').getByRole('heading', { name: 'Chats', exact: true });
+    const heading = page.locator('[data-navigation-column]').getByRole('heading', { name: 'Projects', exact: true });
     await heading.hover();
     assert.ok(await heading.evaluate(el => {
       const sticky = el.closest('[data-projects-heading]').parentElement;
@@ -2334,9 +2625,40 @@ test('file libraries can be created, renamed and switched in the sidebar and kee
     assert.equal(await field.inputValue(), '');
     assert.equal(await folder.count(), 0);
     await activeLibrary(page).hover();
-    await activeLibrary(page).locator('..').locator('[data-rename-library]').click();
-    assert.equal(await page.locator('[data-space-name]').inputValue(), 'Alps');
-    await save('Summit');
+    /* its name is edited in its own row, its words where they were; no window over the page */
+    const name = page.locator('[data-library-list] input[data-name-in-place]');
+    const words = () => activeLibrary(page).locator('span').evaluate(el => Math.round(el.getBoundingClientRect().left));
+    const rename = async () => {
+      await activeLibrary(page).hover();
+      await page.locator('[data-library-list] [data-rename-library]').and(activeLibrary(page).locator('xpath=following-sibling::button')).click();
+      await name.waitFor();
+      assert.equal(await page.locator('[data-space-dialog]').count(), 0);
+    };
+    const left = await words();
+    await rename();
+    assert.equal(await name.inputValue(), 'Alps');
+    assert.equal(await name.evaluate(el => el.selectionEnd - el.selectionStart), 4, 'all of it is picked');
+    assert.equal(await name.evaluate(el => Math.round(el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft))), left);
+    /* one another library has is refused under the field; Esc leaves it as it was */
+    await name.fill('pacific');
+    await name.press('Enter');
+    await page.locator('[data-library-list]').getByRole('alert').filter({ hasText: 'already in use' }).waitFor();
+    await name.press('Escape');
+    await name.waitFor({ state: 'detached' });
+    assert.equal((await activeLibrary(page).innerText()).trim(), 'Alps');
+    /* a press anywhere else ends it: with a name another one has, nothing changes; else what is typed is kept */
+    await rename();
+    await name.fill('Pacific');
+    await page.locator('[data-library-body]').click({ position: { x: 5, y: 5 } });
+    await name.waitFor({ state: 'detached' });
+    assert.equal((await activeLibrary(page).innerText()).trim(), 'Alps');
+    await rename();
+    await name.fill('Summit');
+    /* a button that keeps the focus where it is takes the press too, and no place drags the window meanwhile */
+    await page.evaluate(() => document.addEventListener('mousedown', event => event.preventDefault(), { once: true, capture: true }));
+    await page.locator('[data-library-body]').click({ position: { x: 5, y: 5 } });
+    await name.waitFor({ state: 'detached' });
+    await activeLibrary(page).filter({ hasText: 'Summit' }).waitFor();
     assert.deepEqual((await libraries.allInnerTexts()).sort(), ['My library', 'Pacific', 'Summit']);
     await libraries.filter({ hasText: 'Pacific' }).click();
     await activeLibrary(page).filter({ hasText: 'Pacific' }).waitFor();
@@ -2581,9 +2903,8 @@ test('materials: a kind with none of one\'s own says how to begin; brought in, m
     await mkdir(at('computer'), { recursive: true });
     for (const [name, text] of [['Evening.cube', cube], ['Broken.cube', 'no table'], ['Red wipe.html', wipe], ['Letter.html', '<p>Dear Ana</p>']]) await writeFile(at('computer', name), text);
   } }, async ({ page, at, said }) => {
-    let chosen = [], sent = null, takes = ['media', 'sticker', 'music', 'sound'];
+    let sent = null, takes = ['media', 'sticker', 'music', 'sound'];
     const works = () => (sent ? [{ key: `ana/${sent.items[0].name}`, entry: null, kind: 'media', title: sent.items[0].title, state: 'reviewing', pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: 1, latest: 'sub-1', versions: [] }] : []);
-    await page.route('**/api/pick-files', (route) => route.fulfill({ json: { paths: chosen.map((name) => at('computer', name)) } }));
     /* the songs here are the page's only: what is added of them is kept here too */
     let had = [];
     await page.route('**/api/library/favorites', (route) => { const { on = [], off = [] } = route.request().method() === 'PUT' ? route.request().postDataJSON() : {}; had = [...on, ...had.filter((id) => !on.includes(id) && !off.includes(id))]; return route.fulfill({ json: { ids: had } }); });
@@ -2595,12 +2916,12 @@ test('materials: a kind with none of one\'s own says how to begin; brought in, m
     const mine = async (kind) => { await openCategory(page, kind); await place(page, 'mine').click(); };
     const own = (name) => page.locator(`[data-library-body] [data-thing][aria-label="${name}"]`);
     const add = async (what) => { await page.locator('[data-library-page]').getByRole('button', { name: 'Add', exact: true }).first().click(); await page.getByRole('menuitem', { name: what }).click(); };
+    const bring = async (names, press) => { const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press()]); await chooser.setFiles(names.map((name) => at('computer', name))); };
 
     /* none yet: the same two ways everywhere */
     await mine('filter');
     await page.getByText('No filters of your own yet').waitFor();
-    chosen = ['Evening.cube', 'Broken.cube', 'Red wipe.html'];
-    await page.getByRole('button', { name: 'Import a filter' }).click();
+    await bring(['Evening.cube', 'Broken.cube', 'Red wipe.html'], () => page.getByRole('button', { name: 'Import a filter' }).click());
     await own('Evening').waitFor();
     await said.filter({ hasText: 'Broken.cube' }).waitFor();
     await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 1);
@@ -2608,8 +2929,7 @@ test('materials: a kind with none of one\'s own says how to begin; brought in, m
 
     /* a page of one's own is drawn by itself; one that draws nothing stays out */
     await mine('transition');
-    chosen = ['Red wipe.html', 'Letter.html'];
-    await add('Import a transition');
+    await bring(['Red wipe.html', 'Letter.html'], () => add('Import a transition'));
     await own('Red wipe').locator('iframe').waitFor();
     await said.filter({ hasText: 'Letter' }).waitFor();
     await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 1);
@@ -2696,6 +3016,21 @@ test('beside the subjects stand one\'s own by name, one with several looks unfol
     /* the two sides: as many as it says are one's own; one added from the Community is one's own by name, and does not turn the page */
     const cards = page.locator('[data-library-page] [data-library-subject="person"][data-thing]');
     await place(page, 'mine').click();
+    /* − and ＋ over them: each press is seen on the cards; where only two stand side by side, none can be larger */
+    await page.setViewportSize({ width: 1900, height: 1000 });
+    const wide = async () => Math.round((await cards.first().boundingBox()).width);
+    await cards.first().waitFor();
+    await page.locator('[data-library-arrange]').click();
+    for (const [press, more] of [['larger', 1], ['smaller', -1]]) {
+      const was = await wide();
+      await page.locator(`[data-library-${press}]`).click();
+      assert.ok((await wide() - was) * more > 0, `${press}: ${was} → ${await wide()}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.locator('[data-library-larger]:disabled').waitFor();
+    await page.locator('[data-library-smaller]:enabled').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-library-arrange-panel]').waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.querySelectorAll('[data-library-page] [data-library-subject="person"][data-thing]').length === 2);
     await says(page, 'mine', '2');
     await place(page, 'community').click();

@@ -157,8 +157,44 @@ export async function readFaces(read) {
   return /** @type {Face[]} */ (faces.filter((f) => f != null));
 }
 
-/** @param {(at: number, len: number) => Promise<Buffer>} read @param {number} offset */
-async function faceAt(read, offset) {
+/**
+ * How a font file's first face stands on a line, in parts of its size (em); null for a file that says none of it.
+ * `box`: how tall the design says its letters are (the typographic ascender down to the descender), which an editor may
+ * take for the size of the words. `lift`: how much lower the browser draws the baseline than one that centres that box
+ * on the line. `cjk`: whether it has Chinese, Japanese or Korean characters of its own.
+ * @param {string} file @returns {Promise<{ box: number, lift: number, cjk: boolean } | null>}
+ */
+export async function typeBox(file) {
+  const fh = await open(file, 'r');
+  try {
+    const read = async (/** @type {number} */ at, /** @type {number} */ len) => {
+      const buf = Buffer.alloc(len);
+      return buf.subarray(0, (await fh.read(buf, 0, len, at)).bytesRead);
+    };
+    const start = await read(0, 16);
+    const tables = await tablesAt(read, start.toString('latin1', 0, 4) === 'ttcf' && start.length === 16 ? start.readUInt32BE(12) : 0);
+    if (!tables?.head || !tables.hhea) return null;
+    const [head, hhea, os2] = await Promise.all([read(tables.head.at, 20), read(tables.hhea.at, 8), tables['OS/2'] ? read(tables['OS/2'].at, 78) : null]);
+    const em = head.length === 20 ? head.readUInt16BE(18) : 0;
+    if (!em || hhea.length < 8) return null;
+    const line = [hhea.readInt16BE(4), hhea.readInt16BE(6)];
+    const typo = os2?.length === 78 && os2.readInt16BE(68) > os2.readInt16BE(70) ? [os2.readInt16BE(68), os2.readInt16BE(70)] : line;
+    /* the browser's own: the typographic ones where the face asks for them, else Windows' there, hhea's elsewhere */
+    const drawn = os2?.length === 78 && os2.readUInt16BE(62) & 0x80 ? typo
+      : os2?.length === 78 && process.platform === 'win32' ? [os2.readUInt16BE(74), -os2.readUInt16BE(76)] : line;
+    if (typo[0] <= typo[1]) return null;
+    const cmap = tables.cmap ? await read(tables.cmap.at, Math.min(tables.cmap.len, 2 * 1024 * 1024)) : null;
+    return {
+      box: (typo[0] - typo[1]) / em, lift: (drawn[0] + drawn[1] - typo[0] - typo[1]) / 2 / em,
+      cjk: Boolean(cmap && Object.values(SAMPLES).some((ch) => hasCodepoint(cmap, /** @type {number} */ (ch.codePointAt(0))))),
+    };
+  } finally {
+    await fh.close();
+  }
+}
+
+/** A face's tables, by name. @param {(at: number, len: number) => Promise<Buffer>} read @param {number} offset */
+async function tablesAt(read, offset) {
   const dir = await read(offset, 12);
   if (dir.length < 12) return null;
   const count = dir.readUInt16BE(4);
@@ -168,7 +204,13 @@ async function faceAt(read, offset) {
   for (let i = 0; i + 16 <= records.length; i += 16) {
     tables[records.toString('latin1', i, i + 4)] = { at: records.readUInt32BE(i + 8), len: records.readUInt32BE(i + 12) };
   }
-  if (!tables.name) return null;
+  return tables;
+}
+
+/** @param {(at: number, len: number) => Promise<Buffer>} read @param {number} offset */
+async function faceAt(read, offset) {
+  const tables = await tablesAt(read, offset);
+  if (!tables?.name) return null;
   const name = await read(tables.name.at, Math.min(tables.name.len, 256 * 1024));
   const names = nameRecords(name);
   /* the typographic family (16) groups weights under one name; the legacy family (1) splits them */

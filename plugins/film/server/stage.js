@@ -1220,7 +1220,7 @@
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     /* ⌘A is the editor's select-all, not the page's text selected */
-    if ((EDITOR_KEYS.has(e.key) && !mod) || (mod && (k === 'z' || (k === 'a' && !e.shiftKey && !e.altKey) || (e.shiftKey && (k === 'h' || k === 'l'))))) e.preventDefault();
+    if ((EDITOR_KEYS.has(e.key) && (!mod || e.key.startsWith('Arrow'))) || (mod && (k === 'z' || (k === 'a' && !e.shiftKey && !e.altKey) || (e.shiftKey && (k === 'h' || k === 'l'))))) e.preventDefault();
     post({ type: 'stage-event', event: 'key', key: e.key, code: e.code, repeat: e.repeat, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey });
   };
   /*
@@ -1905,6 +1905,12 @@
      * the draft kept until that is ready; null as written.
      */
     grade({ id, draft }) { hooks()?.grade?.(id, draft ?? null); return true; },
+    /** How much of clip `id`'s picture layer `layer` of its color works on, white on black in place of the picture; null: the picture again. */
+    colorView({ id, layer }) { hooks()?.colorView?.(id, layer ?? null); return true; },
+    /** How far finding the people in clip `id`'s picture is, for a layer of its color that works on them (`retry`: again, after it failed). */
+    colorPeople({ id, retry }) { return hooks()?.colorPeople?.(id, Boolean(retry)) ?? { phase: 'idle' }; },
+    /** Clip `id`'s picture as it is on screen, small, for the scopes, unless it is still the one named `since` (timeline.mjs stage.scope). */
+    scope({ id, since }) { return hooks()?.scope?.(id, since ?? null) ?? null; },
     /** Every graded clip shown as it is, its color grade left off (`off`), or graded again (`split`: right of that share of the picture only): a before and after. */
     compare({ off, split }) { hooks()?.compare?.(Boolean(off), typeof split === "number" ? split : null); return true; },
     /** Color files (film-folder paths) changed on disk: the clips they grade drawn through them again. */

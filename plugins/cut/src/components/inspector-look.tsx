@@ -23,6 +23,7 @@ import {
   type StrokePosition, type StrokeStyle,
   MASK_FIELDS, MASK_SHAPES, MASK_STROKE_POSITIONS, fadeIn, maskCss, maskDefault, maskOf, maskOwned, maskStrokeOf, withFade,
   type Flip, type Mask, type MaskBox, type MaskShape, type MaskStroke, type MaskStrokePosition, type Motion,
+  type Place,
 } from '@openfilm/film/page';
 import { flipIn, seenCorners, seenCrop, seenFade, seenFraming, seenMask, seenShadow } from '../lib/flip-look';
 import { fittedPen, type MaskSession } from '../lib/stage-mask';
@@ -413,9 +414,12 @@ export function MaskSection({
   const maskKey = !editing || !canEdit ? null : draws ? 'draw' : now && now !== MIXED ? JSON.stringify(now) : null;
   const nowRef = React.useRef(now);
   nowRef.current = now;
+  const given = React.useRef(false);
   React.useEffect(() => {
     if (!onEditMask) return;
-    if (!maskKey || !targetKey) { onEditMask(null); return; }
+    /* only its own are taken off: a layer of color has its shape's there too (ColorPlace) */
+    if (!maskKey || !targetKey) { if (given.current) onEditMask(null); given.current = false; return; }
+    given.current = true;
     const was = nowRef.current && nowRef.current !== MIXED ? nowRef.current : maskDefault('ellipse');
     onEditMask({
       target: JSON.parse(targetKey) as MaskSession['target'],
@@ -426,52 +430,16 @@ export function MaskSection({
       ...(maskKey === 'draw' ? { draw: { done: (m: Mask) => handsRef.current.drawn(m), cancel: () => handsRef.current.giveUp() } } : {}),
     });
   }, [maskKey, targetKey, onEditMask]);
-  React.useEffect(() => () => onEditMask?.(null), [onEditMask]);
+  React.useEffect(() => () => { if (given.current) onEditMask?.(null); }, [onEditMask]);
 
   const valueOf = (key: MaskNumber) => (moved ? round((now as Mask)[key], 2) : of((m) => m[key]));
-  const num = (key: 'x' | 'y' | 'w' | 'h' | 'rotate' | 'radius', label: string, prefix: React.ReactNode, unit: string, range: { min?: number; max?: number } = {}) => {
-    const change = (apply: FieldApply) => (m: Mask) => ({ ...m, [key]: round(apply(m[key]), 2) });
-    return (
-      <NumField
-        label={label}
-        prefix={prefix}
-        value={valueOf(key)}
-        unit={unit}
-        {...range}
-        onPreview={(_, apply) => show(change(apply))}
-        onCommit={(_, apply) => save(change(apply))}
-        onRevert={() => look.revert()}
-      />
-    );
-  };
   /* a row's keyframe mark, and the head's for all of them */
   const press = (part: MaskPart | null) => { if (keys && written && written !== MIXED && keys.at != null) put(maskMark(written, keys.motion, part, at, keys.frame), keys); };
   const mark = (part: MaskPart) => (keys && one ? {
     nav: <KeyMark t={t} keys={keysOf(one, keys.motion, part)} on={keys.at != null} at={at} frame={keys.frame} onDiamond={() => press(part)} />,
     'data-key-row': `mask-${part}`,
   } : {});
-  const fields = one ? MASK_FIELDS[one] : null;
   const inverted = of((m) => m.invert);
-  const slide = (key: 'feather' | 'radius', label: string, max: number, fieldMax: number) => {
-    const change = (apply: FieldApply) => (m: Mask) => ({ ...m, [key]: Math.max(0, Math.min(fieldMax, round(apply(m[key])))) });
-    const { nav } = mark(key);
-    return (
-      <SliderField
-        label={label}
-        row={`mask-${key}`}
-        {...(nav ? { nav } : {})}
-        value={valueOf(key)}
-        min={0}
-        max={max}
-        fieldMax={fieldMax}
-        neutral={0}
-        unit="%"
-        onPreview={(_, apply) => show(change(apply))}
-        onCommit={(_, apply) => save(change(apply))}
-        onRevert={() => look.revert()}
-      />
-    );
-  };
 
   return (
     <>
@@ -493,7 +461,7 @@ export function MaskSection({
           </Note>
         ) : null}
       </Section>
-      {fields && one && !draws ? (
+      {one && !draws ? (
         <Section id="mask-shape" title={t(`plugin.cut.inspector.maskShapes.${one}`)}
           {...(keys ? {
             aside: <KeyNav t={t} keys={keysOf(one, keys.motion, null)} on={keys.at != null} at={at} frame={keys.frame} here={keyedHere(one, keys.motion, null, keys.at, keys.frame)}
@@ -504,30 +472,7 @@ export function MaskSection({
               <button type="button" data-mask-redraw="" onClick={() => pick('pen')} className={fieldStyles.button}><span>{t('plugin.cut.inspector.maskRedraw')}</span></button>
             </FieldRow>
           ) : null}
-          <FieldRow label={t('plugin.cut.inspector.place')} {...mark('place')}>
-            {num('x', t('plugin.cut.inspector.maskX'), 'X', '%', { min: -500, max: 600 })}
-            {num('y', t('plugin.cut.inspector.maskY'), 'Y', '%', { min: -500, max: 600 })}
-          </FieldRow>
-          {fields.size === 'box' ? (
-            <FieldRow label={t('plugin.cut.inspector.size')} {...mark('size')}>
-              {num('w', t('plugin.cut.inspector.maskW'), 'W', '%', { min: 0.5, max: 1000 })}
-              {num('h', t('plugin.cut.inspector.maskH'), 'H', '%', { min: 0.5, max: 1000 })}
-            </FieldRow>
-          ) : null}
-          {fields.size === 'band' ? (
-            <FieldRow label={t('plugin.cut.inspector.maskBand')} {...mark('size')}>
-              {num('h', t('plugin.cut.inspector.maskBand'), <LineHeightGlyph />, '%', { min: 0.5, max: 1000 })}
-              <span />
-            </FieldRow>
-          ) : null}
-          {fields.rotate ? (
-            <FieldRow label={t('plugin.cut.inspector.rotate')} {...mark('rotate')}>
-              {num('rotate', t('plugin.cut.inspector.rotate'), <RotateGlyph />, '°')}
-              <span />
-            </FieldRow>
-          ) : null}
-          {fields.radius ? slide('radius', t('plugin.cut.inspector.radius'), 100, 500) : null}
-          {fields.feather ? slide('feather', t('plugin.cut.inspector.maskFeather'), 50, 100) : null}
+          <MaskNumbers shape={one} valueOf={valueOf} mark={mark} onPreview={show} onCommit={save} onRevert={() => look.revert()} t={t} />
           <ToggleRow label={t('plugin.cut.inspector.maskInvert')} on={inverted === true} onChange={(on) => save((m) => ({ ...m, invert: on }))} />
           <MaskStrokeFields look={look} t={t} boxAt={boxAt} />
         </Section>
@@ -539,8 +484,70 @@ export function MaskSection({
   );
 }
 
+/**
+ * A shape's numbers, a row for each thing it has: where it is, how large, how far turned, how round its corners and how
+ * soft its edge. A field's change is a function of the mask it is in (each of several by itself). `row`: what their
+ * keyframes are called (`mask-feather`).
+ */
+export function MaskNumbers<M extends Place>({ shape, valueOf, mark, onPreview, onCommit, onRevert, disabled = false, row = 'mask', t }: {
+  shape: Place['shape'];
+  valueOf: (key: MaskNumber) => number | undefined | typeof MIXED;
+  /** A row's keyframe mark, and its name. */
+  mark: (part: MaskPart) => { nav?: React.ReactNode; 'data-key-row'?: string };
+  onPreview: (change: (m: M) => M) => void;
+  onCommit: (change: (m: M) => M) => void;
+  onRevert: () => void;
+  disabled?: boolean;
+  row?: string;
+  t: T;
+}) {
+  const fields = shape === 'person' ? null : MASK_FIELDS[shape];
+  const num = (key: 'x' | 'y' | 'w' | 'h' | 'rotate', label: string, prefix: React.ReactNode, unit: string, range: { min?: number; max?: number } = {}) => {
+    const change = (apply: FieldApply) => (m: M) => ({ ...m, [key]: round(apply(m[key]), 2) });
+    return <NumField label={label} prefix={prefix} value={valueOf(key)} unit={unit} {...range} disabled={disabled} onPreview={(_, apply) => onPreview(change(apply))} onCommit={(_, apply) => onCommit(change(apply))} onRevert={onRevert} />;
+  };
+  const slide = (key: 'feather' | 'radius', label: string, max: number, fieldMax: number) => {
+    const change = (apply: FieldApply) => (m: M) => ({ ...m, [key]: Math.max(0, Math.min(fieldMax, round(apply(m[key])))) });
+    const { nav } = mark(key);
+    return (
+      <SliderField label={label} row={`${row}-${key}`} {...(nav ? { nav } : {})} value={valueOf(key)} min={0} max={max} fieldMax={fieldMax} neutral={0} unit="%" disabled={disabled}
+        onPreview={(_, apply) => onPreview(change(apply))} onCommit={(_, apply) => onCommit(change(apply))} onRevert={onRevert} />
+    );
+  };
+  return (
+    <>
+      {fields ? (
+        <FieldRow label={t('plugin.cut.inspector.place')} {...mark('place')}>
+          {num('x', t('plugin.cut.inspector.maskX'), 'X', '%', { min: -500, max: 600 })}
+          {num('y', t('plugin.cut.inspector.maskY'), 'Y', '%', { min: -500, max: 600 })}
+        </FieldRow>
+      ) : null}
+      {fields?.size === 'box' ? (
+        <FieldRow label={t('plugin.cut.inspector.size')} {...mark('size')}>
+          {num('w', t('plugin.cut.inspector.maskW'), 'W', '%', { min: 0.5, max: 1000 })}
+          {num('h', t('plugin.cut.inspector.maskH'), 'H', '%', { min: 0.5, max: 1000 })}
+        </FieldRow>
+      ) : null}
+      {fields?.size === 'band' ? (
+        <FieldRow label={t('plugin.cut.inspector.maskBand')} {...mark('size')}>
+          {num('h', t('plugin.cut.inspector.maskBand'), <LineHeightGlyph />, '%', { min: 0.5, max: 1000 })}
+          <span />
+        </FieldRow>
+      ) : null}
+      {fields?.rotate ? (
+        <FieldRow label={t('plugin.cut.inspector.rotate')} {...mark('rotate')}>
+          {num('rotate', t('plugin.cut.inspector.rotate'), <RotateGlyph />, '°')}
+          <span />
+        </FieldRow>
+      ) : null}
+      {fields?.radius ? slide('radius', t('plugin.cut.inspector.radius'), 100, 500) : null}
+      {!fields || fields.feather ? slide('feather', t('plugin.cut.inspector.maskFeather'), 50, 100) : null}
+    </>
+  );
+}
+
 /** What a mask leaves of a picture: its shape, light, on the tile. */
-function MaskFace({ shape }: { shape: MaskShape | 'none' }) {
+export function MaskFace({ shape }: { shape: MaskShape | 'none' }) {
   if (shape === 'none') return <Ban size={18} strokeWidth={1.4} />;
   const solid = { fill: 'currentColor', stroke: 'none' } as const;
   if (shape === 'linear' || shape === 'mirror') {

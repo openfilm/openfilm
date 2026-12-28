@@ -15,6 +15,8 @@ export interface Recording {
   level(): number;
   /** Stop, and the sound as a file named for `name` (without its ending). */
   stop(name: string): Promise<File>;
+  /** Stop, and the sound as the browser made it: small, to be sent and heard, not kept. */
+  heard(): Promise<Blob>;
   /** Stop and keep nothing. */
   cancel(): void;
 }
@@ -68,13 +70,16 @@ export function endingOf(type: string): string {
   return '.weba';
 }
 
-/** Open the microphone and start recording; throws a RecordProblem when it cannot. */
-export async function startRecording(): Promise<Recording> {
+/**
+ * Open the microphone and start recording; throws a RecordProblem when it cannot. `speech`: words to be read from it
+ * (the composer's microphone), not a sound to be kept, so the room is taken out and it is made small.
+ */
+export async function startRecording({ speech = false } = {}): Promise<Recording> {
   let stream: MediaStream;
   try {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw Object.assign(new Error('no recording'), { name: 'NotSupportedError' });
     /* no echo cancellation: it is for calls, and thins a voice recorded for a film */
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: speech ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } : { echoCancellation: false } });
   } catch (e) {
     throw recordProblemOf(e);
   }
@@ -84,11 +89,18 @@ export async function startRecording(): Promise<Recording> {
   analyser.fftSize = 1024;
   context.createMediaStreamSource(stream).connect(analyser);
   const samples = new Float32Array(analyser.fftSize);
-  const recorder = new MediaRecorder(stream);
+  const recorder = new MediaRecorder(stream, speech ? { audioBitsPerSecond: 32_000 } : {});
   const chunks: Blob[] = [];
   recorder.addEventListener('dataavailable', (e) => { if (e.data.size) chunks.push(e.data); });
   recorder.start(250);
   const end = () => { close(); void context.close().catch(() => {}); };
+  const finish = async () => {
+    const stopped = new Promise<void>((done) => recorder.addEventListener('stop', () => done(), { once: true }));
+    /* it stops by itself when the microphone is taken away: what was said until then is there */
+    if (recorder.state !== 'inactive') { recorder.stop(); await stopped; }
+    end();
+    return new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || '' });
+  };
   return {
     startedAt: performance.now(),
     level() {
@@ -98,11 +110,7 @@ export async function startRecording(): Promise<Recording> {
       return Math.min(1, peak);
     },
     async stop(name) {
-      const stopped = new Promise<void>((done) => recorder.addEventListener('stop', () => done(), { once: true }));
-      recorder.stop();
-      await stopped;
-      end();
-      const made = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || '' });
+      const made = await finish();
       try {
         const decoder = new OfflineAudioContext(1, 1, 48000);
         const sound = await decoder.decodeAudioData(await made.arrayBuffer());
@@ -112,6 +120,7 @@ export async function startRecording(): Promise<Recording> {
         return new File([made], `${name}${endingOf(made.type)}`, { type: made.type });
       }
     },
+    heard: finish,
     cancel() {
       if (recorder.state !== 'inactive') recorder.stop();
       end();

@@ -304,4 +304,12 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     tell('desktop:prefs', prefs);
     return prefs;
   });
+
+  /* The same snapshot the turn will compare for Undo. A prompt cannot look up another project's files. */
+  return {
+    projectFiles(dir, turnId) {
+      const item = snapshots.get(turnId);
+      return item?.dir === resolve(dir) && !item.taken.cut ? item.taken.files : undefined;
+    },
+  };
 }

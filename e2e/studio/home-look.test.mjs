@@ -29,25 +29,30 @@ after(async () => {
 });
 
 /** `kept`: what an earlier version of the app wrote of the home. */
-async function home(t, { kept, day = '2026-11-12', theme = 'light' } = {}) {
+async function home(t, { kept, day = '2026-11-12', theme = 'light', titlebar, projects } = {}) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
   t.after(() => page.close());
   await page.clock.setSystemTime(new Date(`${day}T12:00:00`));
   page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.addInitScript(([name, kept, theme]) => {
+  await page.addInitScript(([name, kept, theme, titlebar]) => {
     if (window.top !== window) return;
     if (!localStorage.getItem('openfilm.theme')) localStorage.setItem('openfilm.theme', theme);
     if (kept && !localStorage.getItem(name)) localStorage.setItem(name, kept);
     window.openfilmHost = {
       version: 1,
+      titlebar,
       /* the app's own composer, as far as its place and its surface go */
       composer: (given) => [{ $$typeof: Symbol.for('react.transitional.element'), type: 'div', key: 'composer', ref: null, props: { 'data-home-composer': '', children: { $$typeof: Symbol.for('react.transitional.element'), type: 'div', key: null, ref: null, props: { 'data-home-input': '', style: { minHeight: 160, boxSizing: 'content-box' } } } } }, given.children ?? null, given.assets ?? null, given.tools ?? null, given.actions ?? null],
       conversations: { get: () => null, subscribe: () => () => {}, list: async () => ({ current: null, sessions: [] }), open: async () => {}, setTitleSlot: () => {}, setManagerSlot: () => {} },
       tabs: { list: async () => ({ self: null, tabs: [] }), onChange: () => () => {}, onPick: () => () => {}, report: () => {}, open: () => {}, openRequest: () => {}, show: () => {}, close: () => {}, move: () => {} },
     };
-  }, [KEPT, kept ? JSON.stringify(kept) : null, theme]);
+  }, [KEPT, kept ? JSON.stringify(kept) : null, theme, titlebar]);
+  if (projects) {
+    await page.addInitScript(() => localStorage.setItem('openfilm.project-sidebar.docked', '1'));
+    await page.route((url) => url.pathname === '/api/projects', (route) => route.fulfill({ json: { projects } }));
+  }
   await page.route('**/api/library', (route) => route.fulfill({ json: { items: [], groups: {} } }));
   await page.route('**/api/activities', (route) => route.fulfill({ json: { activities: [] } }));
   await page.route('**/api/home-cards', (route) => route.fulfill({ json: { tools: null, models: null } }));
@@ -127,6 +132,68 @@ test('a landscape stands behind the page behind frosted glass, as frosted as one
   await page.locator('[data-wall="default"]').click();
   await page.locator('[data-home-wall]').waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
+});
+
+test('on the sidebar’s glass the heading over the projects has no ground of its own, and the rows going by fade out under it', async (t) => {
+  const projects = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, name: `Project ${i}`, path: `/films/p${i}`, createdAt: 1000 - i, updatedAt: 1000 - i }));
+  for (const theme of ['light', 'dark']) {
+    const { page, errors, open } = await home(t, { theme, projects });
+    /* the fade goes by the scroll, not by time: there for whoever asked for less motion, and for everyone else */
+    if (theme === 'dark') await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await open('wall');
+    await page.locator('[data-wall="fuji"]').click();
+    await page.waitForFunction(() => document.documentElement.dataset.homeUnder === '');
+    await page.mouse.click(700, 60);
+    await page.waitForFunction(() => document.querySelector('[data-home-wall="fuji"] img:not([data-small])')?.complete && document.getAnimations().every((one) => one.playState !== 'running' || !(one instanceof CSSTransition)));
+    const column = page.locator('[data-navigation-column]'), heading = page.locator('[data-projects-heading]').locator('..');
+    const list = page.locator('[data-navigation-recent]');
+    await page.locator('[data-navigation-project="p39"]').waitFor();
+    const strip = async (from, height) => {
+      const box = await heading.boundingBox();
+      return page.screenshot({ clip: { x: box.x, y: box.y + from, width: box.width, height }, animations: 'allow' });
+    };
+    const at = async (top) => {
+      await column.evaluate((el, top) => { el.scrollTop = top; }, top);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const box = await heading.boundingBox();
+      assert.ok(Math.abs(box.y - (await column.boundingBox()).y) < 1, 'the heading stays at the top');
+      /* its words' part: the last 10 px are where the rows fade */
+      return strip(2, 19);
+    };
+    const far = async (a, b) => page.evaluate(async (two) => {
+      const [one, other] = await Promise.all(two.map(async (data) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        canvas.drawImage(image, 0, 0);
+        return canvas.getImageData(0, 0, image.width, image.height).data;
+      }));
+      return one.reduce((most, value, i) => Math.max(most, Math.abs(value - other[i])), 0);
+    }, [a.toString('base64'), b.toString('base64')]);
+    /* against the same with no rows at all, taken there and then: nothing of them is to be seen behind the words */
+    const rows = (value) => list.evaluate((el, value) => { el.style.visibility = value; }, value);
+    for (const top of [120, 137, 400]) {
+      const seen = await at(top), under = await strip(34, 60);
+      await rows('hidden');
+      const bare = await at(top), empty = await strip(34, 60);
+      await rows('');
+      assert.ok(await far(seen, bare) <= 6, `${theme}, ${top}: rows seen behind the heading, ${await far(seen, bare)} levels`);
+      assert.ok(await far(under, empty) > 60, `${theme}, ${top}: the rows below it are seen whole`);
+    }
+    assert.equal(await css(heading, 'background-color', '::after'), 'rgba(0, 0, 0, 0)');
+    /* waiting at the foot of the column under the Library's list, opened in a low window */
+    await page.setViewportSize({ width: 1400, height: 430 });
+    await page.locator('[data-navigation-page="library"]').press('ArrowRight');
+    await column.evaluate((el) => { el.scrollTop = 0; });
+    await page.waitForFunction(() => {
+      const box = document.querySelector('[data-projects-heading]').parentElement.getBoundingClientRect(), column = document.querySelector('[data-navigation-column]').getBoundingClientRect();
+      return Math.abs(box.bottom - column.bottom) < 1 && !document.querySelector('[data-navigation-column]').firstElementChild.style.overflow;
+    });
+    const foot = await strip(11, 19), over = await strip(-60, 58);
+    await page.locator('[data-navigation-column] > :first-child').evaluate((el) => { el.style.visibility = 'hidden'; });
+    assert.ok(await far(foot, await strip(11, 19)) <= 6, `${theme}: the Library's list seen behind the heading`);
+    assert.ok(await far(over, await strip(-60, 58)) > 60, `${theme}: the Library's list above it is seen`);
+    assert.deepEqual(errors, []);
+  }
 });
 
 test('customizing the home follows the system live and offers a draggable scrollbar', async (t) => {
@@ -331,5 +398,130 @@ test('the scrollbar lies over the page and takes no room: there while the page m
   await page.mouse.up();
   await page.mouse.move(whole.x + 60, 500);
   await page.locator('[data-scroll-thumb]:not([data-shown])').waitFor({ state: 'attached' });
+  assert.deepEqual(errors, []);
+});
+
+const snapshot = 'https://openfilm.dev/github/stats.json';
+const repository = 'https://api.github.com/repos/openfilm/openfilm';
+const activity = repository + '/stats/contributors';
+
+test('on Windows both home buttons line up with the caption buttons and open below the title bar', async (t) => {
+  const { page, errors } = await home(t, { day: '2026-12-27', titlebar: { inset: 0, insetRight: 138 } });
+  await page.route(snapshot, (route) => route.fulfill({ json: { stars: 1200, contributors: [{ login: 'maker' }] } }));
+  const bar = await page.locator('[data-chat-home] .side-page-drag').boundingBox();
+  assert.notEqual(await css(page.locator('[data-home-snow="falls"]'), 'mask-image'), 'none');
+  const github = page.locator('[data-home-github]'), palette = page.locator('[data-home-customize]');
+  const left = await github.boundingBox(), right = await palette.boundingBox();
+  assert.ok(left.x + left.width < right.x);
+  assert.ok(right.x + right.width < bar.x + bar.width - 138);
+  for (const [button, selector] of [[github, '[data-open-source]'], [palette, '[data-home-look]']]) {
+    const box = await button.boundingBox();
+    assert.equal(box.y + box.height / 2, bar.y + bar.height / 2);
+    assert.equal(await css(button.locator('..'), '-webkit-app-region'), 'no-drag');
+    await button.click();
+    const panel = page.locator(selector);
+    const card = await panel.boundingBox();
+    assert.ok(card.y > bar.y + bar.height && card.y + card.height <= page.viewportSize().height);
+    assert.ok(card.x <= box.x && card.x + card.width >= box.x + box.width);
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached' });
+  }
+  assert.deepEqual(errors, []);
+});
+
+async function githubHome(t, source) {
+  const { page, errors } = await home(t);
+  const asked = [], now = await page.evaluate(() => Date.now());
+  const contributors = Array.from({ length: 74 }, (_, i) => ({
+    login: i === 3 ? 'maker[bot]' : `maker-${i}`,
+    avatar_url: `https://avatars.githubusercontent.com/u/${i + 1}?v=4`,
+    html_url: i === 3 ? 'https://github.com/apps/maker' : `https://github.com/maker-${i}`,
+  }));
+  await page.context().route((url) => url.href === snapshot || ['github.com', 'api.github.com', 'avatars.githubusercontent.com'].includes(url.hostname), (route) => {
+    const url = route.request().url();
+    if (url.includes('avatars.')) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="teal"/></svg>' });
+    if (url.startsWith('https://github.com/')) return route.fulfill({ contentType: 'text/html', body: 'GitHub' });
+    asked.push(url);
+    const headers = { 'access-control-allow-origin': '*' };
+    if (source === 'cloud' && url === snapshot) return route.fulfill({ headers, json: { stars: 11404, contributors, starsAt: now, contributorsAt: now } });
+    if (source === 'github' && url === repository) return route.fulfill({ headers, json: { stargazers_count: 11405 } });
+    if (source === 'github' && url === activity) {
+      const json = contributors.map((author, i) => ({ author: { ...author, id: i + 1, type: i === 3 ? 'Bot' : 'User' }, total: 74 - i })).reverse();
+      return route.fulfill({ headers, json });
+    }
+    return route.fulfill({ status: 503, headers, json: {} });
+  });
+  const button = page.locator('[data-home-github]'), card = page.locator('[data-open-source]'), star = card.locator('[data-open-star]');
+  return { page, errors, asked, button, card, star };
+}
+
+test('GitHub is asked through the shared snapshot only on demand; the card thanks for a star instead of asking again', async (t) => {
+  const { page, errors, asked, button, card, star } = await githubHome(t, 'cloud');
+  const before = await page.locator('[data-chat-home-composer]').boundingBox();
+  assert.deepEqual(asked, []);
+  /* to the left of the one for the page's look, and level with it */
+  const [mine, look] = [await button.boundingBox(), await page.locator('[data-home-customize]').boundingBox()];
+  assert.ok(mine.x + mine.width <= look.x && mine.y === look.y);
+  await Promise.all([page.waitForRequest(snapshot), button.hover()]);
+  await button.click();
+  const heading = card.getByRole('heading'), stats = card.locator('p').first();
+  assert.equal(await heading.innerText(), 'OpenFilm will always be free and open source');
+  await card.locator('[data-open-faces]').waitFor();
+  assert.deepEqual(asked, [snapshot]);
+  assert.equal(await star.innerText(), 'Star OpenFilm on GitHub');
+  const invitation = card.getByText('Your star encourages');
+  await invitation.waitFor();
+  assert.equal(await stats.innerText(), '74 contributors · 11,404 stars');
+  assert.equal(await card.locator('img').count(), 8);
+  assert.equal(await card.locator('[data-open-others]').innerText(), '+66');
+  assert.equal(await card.getByRole('link', { name: 'maker[bot]' }).getAttribute('href'), 'https://github.com/apps/maker');
+  /* The contributors come first, clear of the close button. Each face links to its own profile. */
+  const faces = await card.locator('[data-open-faces]').boundingBox();
+  assert.ok(faces.y + faces.height <= (await heading.boundingBox()).y);
+  const others = await card.locator('[data-open-others]').boundingBox();
+  assert.ok(others.x + others.width <= (await card.getByRole('button', { name: 'Close' }).boundingBox()).x);
+  const face = card.locator('[data-open-faces] a').nth(1), name = await face.getAttribute('aria-label');
+  const [theirs] = await Promise.all([page.waitForEvent('popup'), face.click()]);
+  assert.equal(theirs.url(), `https://github.com/${name}`);
+  await theirs.close();
+  assert.deepEqual(await page.locator('[data-chat-home-composer]').boundingBox(), before);
+  const [opened] = await Promise.all([page.waitForEvent('popup'), star.click()]);
+  assert.equal(opened.url(), 'https://github.com/openfilm/openfilm');
+  await opened.close();
+  await card.getByText('Thank you!').waitFor();
+  assert.equal(await invitation.count(), 0);
+  assert.equal(await card.locator('[data-open-have]').count(), 0);
+  assert.equal(await heading.innerText(), 'OpenFilm will always be free and open source');
+  assert.equal(await star.innerText(), 'Open GitHub');
+  /* the other card takes its place, and it stays thanked for */
+  await page.locator('[data-home-customize]').click();
+  await card.waitFor({ state: 'detached' });
+  await page.locator('[data-home-look]').waitFor();
+  await page.reload();
+  await button.click();
+  await card.getByText('Thank you!').waitFor();
+  assert.deepEqual(asked, [snapshot]);
+  assert.deepEqual(errors, []);
+});
+
+test('GitHub contributor activity includes bots when the shared snapshot is unavailable', async (t) => {
+  const { button, card, asked, errors } = await githubHome(t, 'github');
+  await button.click();
+  await card.getByText('74 contributors · 11,405 stars').waitFor();
+  assert.equal(asked[0], snapshot);
+  assert.deepEqual(new Set(asked), new Set([snapshot, repository, activity]));
+  assert.equal(await card.locator('[data-open-others]').innerText(), '+66');
+  assert.deepEqual(errors, []);
+});
+
+test('GitHub stays accessible without invented statistics when neither source answers', async (t) => {
+  const { page, button, card, star, errors } = await githubHome(t, 'offline');
+  await Promise.all([page.waitForResponse(activity), page.waitForResponse(repository), button.click()]);
+  await card.getByText('Your star encourages').waitFor();
+  assert.doesNotMatch(await card.innerText(), /contributors|[0-9]/);
+  assert.equal(await card.locator('img').count(), 0);
+  assert.equal(await star.innerText(), 'Star OpenFilm on GitHub');
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
 });

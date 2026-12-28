@@ -96,10 +96,35 @@ test('preview proxies grade before shrinking and cannot satisfy a full-size expo
   assert.notEqual(await ready(720), b);
 });
 
-/** A second of one flat color, tagged as `transfer` says (HLG, PQ, BT.709), BT.2020 for HDR. */
-function clip(file, transfer, size = '64x64') {
+test('a preview’s copy is given up once its color is another, and made when that color comes back', { skip: !ffmpeg, timeout: 60_000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'film-look-'));
+  t.after(() => rmSync(root, { force: true, recursive: true, maxRetries: 4 }));
+  /* long enough that no computer is done with it before the color changes */
+  const file = join(root, 'src.mp4'), look = join(root, 'shot.ctf');
+  clip(file, 'bt709', '1920x1080', 300);
+  const color = v => writeFileSync(look, `<ProcessList id="a" compCLFversion="3"><Matrix inBitDepth="32f" outBitDepth="32f"><Array dim="3 3">${v} 0 0 0 1 0 0 0 1</Array></Matrix></ProcessList>`);
+  const key = () => gradeKey(file, [look]), parts = k => { try { return readdirSync(join(root, '.openfilm/cache/seek')).filter(n => n.startsWith(k) && n.includes('.part')); } catch { return []; } };
+  const until = async (is, why) => { for (let i = 0; i < 400; i++) { if (is()) return; await delay(25); } assert.fail(why); };
+  color(0.8);
+  const first = key();
+  assert.deepEqual(gradeSoon(file, [look], root), { making: true });
+  await until(() => parts(first).length, 'its copy is being written');
+  color(0.6);
+  await until(() => !parts(first).length, 'given up');
+  assert.equal(gradedCopy(root, first), null);
+  /* an undo: the same color again */
+  color(0.8);
+  assert.equal(key(), first);
+  assert.ok(gradeSoon(file, [look], root)?.making, 'not taken for one that cannot be made');
+  await until(() => parts(first).length, 'begun again');
+  color(0.5);
+  await until(() => !parts(first).length, 'and given up again');
+});
+
+/** Seconds of one flat color, tagged as `transfer` says (HLG, PQ, BT.709), BT.2020 for HDR. */
+function clip(file, transfer, size = '64x64', seconds = 1) {
   const hdr = transfer !== 'bt709';
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x9a8f80:size=${size}:rate=10`, '-t', '1',
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x9a8f80:size=${size}:rate=10`, '-t', String(seconds), ...(seconds > 1 ? ['-preset', 'ultrafast'] : []),
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-color_range', 'tv',
     /* the stream's own tags, which x264 is not given HLG's by its options */
     '-bsf:v', `h264_metadata=video_full_range_flag=0:colour_primaries=${hdr ? 9 : 1}:matrix_coefficients=${hdr ? 9 : 1}:transfer_characteristics=${{ 'arib-std-b67': 18, smpte2084: 16, bt709: 1 }[transfer]}`, file]);

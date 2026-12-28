@@ -28,11 +28,11 @@
         "es": "Tus reuniones de Tactiq para el agente: encuentra una y la cita, con quién habló, cuándo y un enlace a ese momento."
       },
       "details": {
-        "en": "When to use it: your team transcribes its calls with Tactiq. Reading transcripts needs a Team plan or higher; Free and Pro only find meetings.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find three quotes praising our product in this week's user interviews\". The agent asks you before it changes anything in Tactiq.",
-        "zh-CN": "什么时候用：你们团队用 Tactiq 转写会议。读文字稿要 Team 或更高的套餐，Free 和 Pro 只能找到会议。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「从这周的用户访谈里找三句夸我们产品的原话」。智能体改动 Tactiq 里的东西前会先问你。",
-        "ja": "使うとき：チームが Tactiq で通話を文字にしているとき。文字起こしを読むには Team 以上のプランが必要で、Free と Pro では会議を探すだけです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今週のユーザーインタビューから、製品をほめている発言を 3 つ探して」。Tactiq の中を変える前には確認されます。",
-        "ko": "언제: 팀이 Tactiq로 통화를 받아쓰고 있을 때. 대본을 읽으려면 Team 이상 요금제가 필요하고, Free와 Pro에서는 회의를 찾기만 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 주 사용자 인터뷰에서 우리 제품을 칭찬한 말 세 개를 찾아 줘\". Tactiq의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu equipo transcribe sus llamadas con Tactiq. Para leer las transcripciones hace falta el plan Team o superior; con Free y Pro solo encuentra reuniones.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca tres frases que elogien nuestro producto en las entrevistas de esta semana». El agente te pregunta antes de cambiar algo en Tactiq."
+        "en": "When to use it: your team transcribes its calls with Tactiq. Reading transcripts needs a Team plan or higher; Free and Pro only find meetings.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find three quotes praising our product in this week's user interviews\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你们团队用 Tactiq 转写会议。读文字稿要 Team 或更高的套餐，Free 和 Pro 只能找到会议。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「从这周的用户访谈里找三句夸我们产品的原话」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：チームが Tactiq で通話を文字にしているとき。文字起こしを読むには Team 以上のプランが必要で、Free と Pro では会議を探すだけです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今週のユーザーインタビューから、製品をほめている発言を 3 つ探して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 팀이 Tactiq로 통화를 받아쓰고 있을 때. 대본을 읽으려면 Team 이상 요금제가 필요하고, Free와 Pro에서는 회의를 찾기만 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 주 사용자 인터뷰에서 우리 제품을 칭찬한 말 세 개를 찾아 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu equipo transcribe sus llamadas con Tactiq. Para leer las transcripciones hace falta el plan Team o superior; con Free y Pro solo encuentra reuniones.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca tres frases que elogien nuestro producto en las entrevistas de esta semana». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

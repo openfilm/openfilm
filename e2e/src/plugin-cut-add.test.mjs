@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { addToFilm, addedLines, STILL_SECONDS } from '../../plugins/cut/add.mjs';
+import { add, addToFilm, addedLines, STILL_SECONDS } from '../../plugins/cut/add.mjs';
+import { OWN_TOOLS } from '../../packages/openfilm/src/mcp-tools.mjs';
+import { holding } from '../../packages/openfilm/studio/server/atomic.mjs';
 
 /** A project folder with the files named (empty: only their names matter) and a film.html with `body`. */
 const project = (files, body = '') => {
@@ -138,4 +140,36 @@ test('edit add: a song .mp4 is told by ffprobe, its cover picture no picture', {
     'section', 'audio id="song"', 'audio id="covered"', '/section', 'section', 'video id="shot"', '/section',
   ]);
   rmSync(root, { recursive: true, force: true });
+});
+
+test('clips added while film.html is changed as text, all at once: every one is there', { timeout: 60_000 }, async () => {
+  const root = project(['p.png']);
+  const edit = OWN_TOOLS.find((t) => t.name === 'edit_file');
+  try {
+    /** @type {string[]} */
+    const links = [];
+    for (let round = 0; round < 5; round++) {
+      const said = await Promise.all(Array.from({ length: 8 }, (_, i) => (i % 2
+        ? add({ files: ['p.png'], end: true }, { project: root, cwd: root })
+        : edit.run({ path: 'film.html', edits: [{ old: '</body>', new: `<!-- ${round}-${i} --></body>` }] }, { cwd: root, project: root }))));
+      assert.deepEqual(said.filter((a) => !a.ok), []);
+      links.push(...said.flatMap((a) => a.data?.added.map((/** @type {any} */ c) => `${c.link} at ${c.at}`) ?? []));
+    }
+    const text = readFileSync(join(root, 'film.html'), 'utf8');
+    assert.deepEqual([text.match(/<img /g).length, text.match(/<!-- \d-\d -->/g).length], [20, 20]);
+    /* the first ones too, into a film with no track: each by its own name, one after the other */
+    assert.deepEqual(links.sort(), Array.from({ length: 20 }, (_, i) => `film.html#p${i ? `-${i + 1}` : ''} at ${i * STILL_SECONDS}`).sort());
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a file held by a program that ended is let go of after a while, and nothing is left beside it', async () => {
+  const root = project([]), file = join(root, 'film.html'), held = `${file}.${'0'.repeat(12)}.tmp`;
+  try {
+    writeFileSync(held, '');
+    utimesSync(held, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    assert.equal(await holding(file, async () => existsSync(held)), true);
+    assert.equal(existsSync(held), false);
+    await assert.rejects(holding(file, async () => { throw new Error('not this time'); }), /not this time/);
+    assert.equal(existsSync(held), false, 'let go of when the work fails too');
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

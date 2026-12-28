@@ -5,14 +5,16 @@ description: Blender on this computer, through Blender Lab's official MCP server
 
 # Blender
 
-`openfilm blender` lists what Blender's server does and says where Blender is on this computer (its path, for the commands below); `openfilm blender <tool> --help` says what a tool takes. A tool that runs code or writes a file is asked of the person first.
+OpenFilm uses the installed Blender desktop application for both windowed and background work. `openfilm blender` lists available tools and the path to Blender. `openfilm blender <tool> --help` describes a tool's inputs. Connecting authorizes Blender's tools to run code and write files for the requested task without per-call prompts.
 
 ## Two ways in
 
-- **The person's open Blender**: `execute_blender_code`, the `get_*` tools without `_for_cli`, the screenshots. Their scene as they see it, for work they asked for in it. Blender must be open with the add-on serving. If a tool says it cannot reach Blender, ask the person to open Blender (or restart it once after connecting), or work headless.
-- **Headless**: `execute_blender_code_for_cli` and the `*_for_cli` tools open a .blend in a background Blender and show nothing. Use them for scenes you make yourself. In your code, assign a dict to `result` to get data back.
+- **The person's open Blender** uses `execute_blender_code`, the scene tools without `_for_cli`, and screenshots. Check the active file with `get_blendfile_summary_path_info` first. If Blender is open but unreachable, check that its MCP add-on is serving on the configured local port (default 9876). Restart Blender once after first connecting if it was already open.
+- **Headless** tools ending in `_for_cli` take the absolute path of an existing file in `--blend_file`. Use them for scenes you make yourself. In your code, assign a dict to `result` to get data back. If the same file is open with unsaved edits, the server can open a temporary copy reflecting those edits and remove it on return. To keep a new version, explicitly save to a fresh project path and verify that file before rendering.
 
-Look before you change: read the scene (`get_objects_summary`, `get_blendfile_summary_*`) and keep its names and structure. Look up `bpy` calls with `search_api_docs` and `get_python_api_docs` for the version here; Blender 5 renders video with `image_settings.media_type = 'VIDEO'` first.
+Read the scene with `get_objects_summary` and `get_blendfile_summary_*` before changing it. Keep its names and structure. Look up `bpy` calls with `search_api_docs` and `get_python_api_docs` for the version here.
+
+For a quick visual check, capture the open window or the `VIEW_3D` area. Single-frame thumbnail and viewport renders require still-image output. If the project uses video output, take a screenshot or work on a separate copy. Switching a live scene between image and video output can reset its alpha settings.
 
 ## Made for the film
 
@@ -23,9 +25,13 @@ Look before you change: read the scene (`get_objects_summary`, `get_blendfile_su
 
 ## Rendering
 
-A render takes as long as it takes, so never through a tool (a call is waited for five minutes at most). Save the scene, then run Blender headless yourself, in the background, its log beside the render:
+For a full animation, save the scene and launch Blender in the background. A connector tool call can time out after five minutes. In Windows PowerShell, set `$blender` to the discovered executable and `$scene` to the absolute path of your saved project copy. Use fresh log paths.
 
-    "<Blender>" --background "<project>/blender/title.blend" --python-expr "import bpy; bpy.ops.render.render(animation=True)" > "<project>/blender/title.log" 2>&1 &
+    $job = Start-Process -FilePath $blender -WindowStyle Hidden -PassThru -ArgumentList @('--background', ('"' + $scene + '"'), '--python-exit-code', '1', '-a') -RedirectStandardOutput "$scene.log" -RedirectStandardError "$scene.err"
+
+Check the process exit code and both logs when it finishes. In a POSIX shell, use the following command.
+
+    "<Blender>" --background "<project>/blender/title.blend" --python-exit-code 1 -a > "<project>/blender/title.log" 2>&1 &
 
 `<Blender>` is the path `openfilm blender` says. Settings go into the .blend before (headless code, `bpy.ops.wm.save_mainfile()`), or into a script passed with `--python`. Read the log's end until it says `Blender quit`, then check the file with `ffprobe` (size, frame rate, length) and look at a frame before you use it.
 

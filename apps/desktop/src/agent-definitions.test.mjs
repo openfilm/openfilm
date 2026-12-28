@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { AGENT_DEFINITIONS, AGENT_IDS, OWN_AGENT_IDS, isAgentId, offeredOn } from './agent-definitions.mjs';
 import { AGENTS } from './agents.mjs';
 import { AGENT_PROGRAMS, AGENT_DOWNLOADS } from './agent-installation.mjs';
@@ -40,4 +41,10 @@ test("an agent built only for some computers is offered on those alone (Doubao C
   for (const platform of ['darwin-x64', 'win32-arm64', 'linux-arm64']) assert.equal(offeredOn('doubao', platform), false, platform);
   /* the others name no platform: every computer */
   for (const id of AGENT_IDS.filter((id) => id !== 'doubao')) assert.equal(offeredOn(id, 'win32-arm64'), true, id);
+});
+
+test("every one of the person's own agents is in Settings, where it is switched on", () => {
+  const section = readFileSync(new URL('../../../packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx', import.meta.url), 'utf8');
+  const listed = [.../const OWN: readonly HostAgentId\[\] = \[([^\]]*)\]/.exec(section)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.deepEqual(listed.toSorted(), OWN_AGENT_IDS.toSorted());
 });

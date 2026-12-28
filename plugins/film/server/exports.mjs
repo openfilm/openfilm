@@ -134,7 +134,7 @@ import { TIMELINES, TIMELINES_MAX, movedFilmText, nestedTimelines, timelineOfSrc
 import { placeMarkers, sequenceMarkers } from './nle-markers.mjs';
 import { draftAudioSliceArgs } from './draft-audio-slice.mjs';
 import { draftTimedRange, prepareDraftTimedSound, writeDraftTimedFootage } from './draft-timed-footage.mjs';
-import { jianyingCaptionFonts } from './jianying-captions.mjs';
+import { captionsAsDrawn, jianyingCaptionFonts } from './jianying-captions.mjs';
 import { freeName, isTextClipSrc, jianyingText, sampleTextPage } from './draft-texts.mjs';
 import { draftPictureMotion, editorMotion } from './draft-pictures.mjs';
 import { metalLayers } from '../lib/metal-layers.mjs';
@@ -202,7 +202,7 @@ export { diskFull, exportsRoot };
  *   phaseAt: number | null, progressAt?: number, phaseProgress: number | null, packageFile?: string, packageFolder?: string, openingFolder?: string, audioPhase: AudioPhase | null,
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, hevcMasterDepth?: number | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
- *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, probeFailure?: { kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
+ *   at: number, startedAt: number | null, finishedAt: number | null, inDrafts?: boolean, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, probeFailure?: { kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
  *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
  */
 /** @typedef {{ from: number, to: number, route: string, reason: string, state: string, at: number }} ChunkRouteEvent */
@@ -1178,6 +1178,28 @@ async function filmElsewhere(root, dir, value, timeline = '', privateRate) {
   }
   await writeFile(join(dir, FILM_FILE), filmHtml(moved, head));
   return clipView;
+}
+
+/**
+ * A film's captions as it draws them, for a draft whose editor draws their words itself: the caption tracks shown, in a
+ * film of their own that the browser lays out (timeline.mjs captionLayouts), so that a line is broken, placed and sized
+ * in the draft as it is in the film. As they are when no track's style was read.
+ * @template {{ text: string, captionTrack?: { index: number }, draftLook?: import('./jianying-captions.mjs').CaptionLook }} T
+ * @param {readonly T[]} cues @param {{ stage: { w: number, h: number }, tracks: readonly any[] }} doc
+ * @param {{ root: string, scratch: string, markup: string, browserFor: () => ReturnType<typeof launch>, signal: AbortSignal }} at
+ */
+async function drawnCaptions(cues, doc, { root, scratch, markup, browserFor, signal }) {
+  const tracks = doc.tracks.flatMap((t, index) => (t.captions && !t.hidden ? [{ index, captions: t.captions }] : []));
+  if (!tracks.length || !cues.some((c) => c.draftLook)) return [...cues];
+  const dir = join(scratch, 'captions');
+  await mkdir(dir, { recursive: true });
+  await filmElsewhere(root, dir, { stage: doc.stage, tracks: tracks.map(({ captions }) => ({ clips: [], captions })) }, markup);
+  signal.throwIfAborted();
+  const film = await open(dir, { root, browser: await browserFor(), signal });
+  try {
+    const layouts = await film.film.page.evaluate(() => /** @type {any} */ (window).__filmEditor.stage.captionLayouts());
+    return captionsAsDrawn(cues, tracks.map((t) => t.index), layouts);
+  } finally { await film.close(); }
 }
 
 /**
@@ -2179,7 +2201,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             /* the work before the first frame (opening the film, looking at how to make it): the start of the bar */
             onPrepare: (/** @type {number} */ k) => { if (!job.framesDone) update(job, { phase: 'preparing', phaseProgress: k, progress: Math.max(job.progress, Math.floor(PREPARED * k * 1000) / 1000) }); },
             onWorkerLimit: (/** @type {number} */ n) => { browsers = Math.max(browsers, n); onBrowsers(n); routes.onWorkerLimit?.(n); },
-            onKept: (/** @type {number} */ kept, /** @type {string} */ where) => { folder = where; onKept(kept); },
+            onKept: (/** @type {number} */ kept, /** @type {string} */ where) => { folder = where; onKept(kept, where); },
             onEncoder: (/** @type {string} */ encoder) => update(job, { encoder, rate: 0, etaMs: null }),
             onPhase: (/** @type {ExportPhase} */ step) => phase(job, step),
             onAudioPhase: (/** @type {AudioPhase | null} */ audioPhase) => update(job, { audioPhase }),
@@ -2782,7 +2804,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
        write (security software, or the app's own permissions on it) leaves the draft in the exports folder, said so */
     const draftsDir = app ? drafts(app) : null;
     const dir = draftsDir && await writableFolder(draftsDir) ? draftsDir : out;
-    if (draftsDir && dir !== draftsDir) update(job, { draftsRefused: draftsDir });
+    if (app) update(job, dir === draftsDir ? { inDrafts: true } : draftsDir ? { draftsRefused: draftsDir } : { inDrafts: false });
     if (app && process.platform === 'darwin' && dir === out) await prepareDestination(job, out, signal);
     else if (dir !== out) await sweep(dir, LEFT.output);
     const destination = await externalDestination(dir);
@@ -2907,16 +2929,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         }
       }
       preparing(0.25);
-      const { cues, style: shown } = await subtitlesOf(root, true, timeline).catch((error) => {
+      const { cues: written, style: shown } = await subtitlesOf(root, true, timeline).catch((error) => {
         if (fcp || app || error instanceof CaptionSourceError) throw error;
         return { cues: [], style: null };
       });
       const markers = otio || xmeml ? await readMarkers(root) : [];
-      const fonts = app && !localCaptions ? await jianyingCaptionFonts(cues) : new Map();
       const scratch = join(root, '.openfilm', 'cache', 'export', `nle-${process.pid}-${randomBytes(4).toString('hex')}`);
       scratches.push(scratch);
       await mkdir(scratch, { recursive: true });
       await filmElsewhere(root, scratch, { stage: doc.stage, tracks: doc.tracks.map((t) => ({ clips: t.clips })) }, markup);
+      const cues = app && !localCaptions ? await drawnCaptions(written, doc, { root, scratch, markup, browserFor, signal }) : written;
+      const fonts = app && !localCaptions ? await jianyingCaptionFonts(cues) : new Map();
       /** @type {Map<string, { look: import('./draft-texts.mjs').TextLook | { reason: string }, seconds: number[] }>} */
       const textLooks = new Map();
       /** @type {Map<string, import('./nle.mjs').DraftMotion | { reason: string }>} footage and stills as the draft's editor moves them */
@@ -3063,7 +3086,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         const count = Math.ceil(end * rate.fps);
         const layers = process.platform === 'win32' && app && ask.footage !== 'render' && count <= 600 && /filter\s*:/i.test(markup)
           ? await metalLayers(probe.film.page, count, rate.fps, end) : null;
-        const filtered = new Set(layers?.frames.flat().filter(l => l.filter && l.filter !== 'none').map(l => l.id));
+        const filtered = new Set(layers?.frames.flat().filter(l => !l.look && l.filter && l.filter !== 'none').map(l => l.id));
         const byStart = (/** @type {{ id: string }} */ r) => byId.get(r.id)?.at ?? Infinity;
         const motionRows = app && ask.footage !== 'render' ? doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y)) : [];
         for (const [index, row] of motionRows.entries()) {
@@ -3154,7 +3177,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               if (!font || !own) return font;
               const name = textFonts.get(font.path) ?? freeName(basename(font.path), new Set(textFonts.values()));
               textFonts.set(font.path, name);
-              return { name: font.name, path: join(final, 'media', 'fonts', name) };
+              return { ...font, path: join(final, 'media', 'fonts', name) };
             };
             const font = placed(text.font, text.ownFont);
             const runs = text.runs.map((r) => {

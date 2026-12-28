@@ -1,6 +1,6 @@
 /**
  * One kind of the Library's things on its page (components/LibraryPage › 素材): what the person has of it — OpenFilm's
- * own and the Community's saved, pack by pack — as the chat's Assets shows it under 资源库, at the page's size: the same
+ * own and the Community's saved, pack by pack — as the chat's Assets shows it under 资产, at the page's size: the same
  * chips (全部, 星标, each pack), the same cards. A thing picked shows at the right with what is done to it: used in the
  * film (the Assets opened on it), starred, its page in the Community, its pack taken out of the Library. The voice-over's
  * is the person's voices: their own, the starred, every voice.
@@ -105,7 +105,7 @@ function LibraryThings({ cat, group, query, onGroup, toolbar, chips = true }: Ki
   const list = shown.slice(0, drawn);
   return (
     <>
-      {/* as the Assets' 资源库 has them: all of it, the starred, then each pack */}
+      {/* as the Assets' 资产 has them: all of it, the starred, then each pack */}
       {chips ? (
         <div className="library-places" data-library-places={cat}>
           {chip('', t('assetDrawer.all'))}

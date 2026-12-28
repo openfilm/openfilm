@@ -28,11 +28,11 @@
         "es": "Tu espacio de Fibery para el agente: busca y actualiza registros, crea bases de datos para tu proceso y hace informes."
       },
       "details": {
-        "en": "When to use it: your team tracks productions, clients or content plans in Fibery.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Mark the launch film as delivered in Fibery and leave a comment for the team\". The agent asks you before it changes anything in Fibery.",
-        "zh-CN": "什么时候用：你的团队在 Fibery 里跟进制作、客户或内容计划。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Fibery 里把发布片标成已交付，给团队留个言」。智能体改动 Fibery 里的东西前会先问你。",
-        "ja": "使うとき：チームで制作やクライアント、コンテンツ計画を Fibery で管理しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Fibery で発表用の作品を納品済みにして、チームにコメントを残して」。Fibery の中を変える前には確認されます。",
-        "ko": "언제: 팀이 제작, 고객, 콘텐츠 계획을 Fibery에서 관리할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Fibery에서 런칭 영상을 납품 완료로 바꾸고 팀에 댓글을 남겨 줘\". Fibery의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu equipo sigue producciones, clientes o planes de contenido en Fibery.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Marca el vídeo de lanzamiento como entregado en Fibery y deja un comentario al equipo». El agente te pregunta antes de cambiar algo en Fibery."
+        "en": "When to use it: your team tracks productions, clients or content plans in Fibery.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Mark the launch film as delivered in Fibery and leave a comment for the team\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的团队在 Fibery 里跟进制作、客户或内容计划。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Fibery 里把发布片标成已交付，给团队留个言」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：チームで制作やクライアント、コンテンツ計画を Fibery で管理しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Fibery で発表用の作品を納品済みにして、チームにコメントを残して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 팀이 제작, 고객, 콘텐츠 계획을 Fibery에서 관리할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Fibery에서 런칭 영상을 납품 완료로 바꾸고 팀에 댓글을 남겨 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu equipo sigue producciones, clientes o planes de contenido en Fibery.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Marca el vídeo de lanzamiento como entregado en Fibery y deja un comentario al equipo». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

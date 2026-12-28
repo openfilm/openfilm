@@ -140,3 +140,15 @@ test('mix waveform and EBU measurement share work only within their own result k
   assert.equal(writes.length, 2);
   assert.equal(new Set(writes).size, 2);
 });
+
+test('asked for what is made already (while the film plays), a poster or a frame is given as kept, and nothing is made', async (t) => {
+  const { place, calls } = fixture(t);
+  const root = place('film', 'red');
+  await probe(root, clip);
+  await assert.rejects(poster(root, clip, true), { status: 404 });
+  await assert.rejects(frame(root, clip, 800, 100, null, true), { status: 404 });
+  assert.equal(calls.length, 0);
+  const made = [await poster(root, clip), await frame(root, clip, 800, 100)];
+  assert.deepEqual([await poster(root, clip, true), await frame(root, clip, 800, 100, null, true)], made);
+  assert.equal(calls.length, 2);
+});

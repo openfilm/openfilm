@@ -136,12 +136,18 @@ where, and CSS that says how each looks. A page draws a shot.
     a saturation and a mix of the channels are applied to a page; any other operation (hue curves, a 3D LUT) is left
     out. A still has every operation.
   - A grade moves by numbers that keyframes set, each in the place of what the clip's files say of it; what no keyframe
-    says stays as they have it. In the clip's own layer (`looks/shot-<id>.ctf` in its `--of-lut`, empty where it has
-    none): the numbers of its `adjust-…` operations, `--color-exposure` (−4–4, stops), `--color-contrast`,
+    says stays as they have it. A clip may have more layers of its own, `looks/shot-<id>~2.ctf`, `~3`… up to `~9`: each
+    works on what those named before it in `--of-lut` make of the picture, so their order there is the order they are
+    applied in, whatever their numbers. Every number below that is of a layer is the first's as written, and of another
+    has its number after it: `--color-exposure-2`, `--color-lift-3`. A layer whose operations are inside an
+    `<Info name="off">` is put out: kept, and doing nothing. In the clip's own layer
+    (`looks/shot-<id>.ctf` in its `--of-lut`, empty where it has none): the numbers of its `adjust-…` operations, `--color-exposure` (−4–4, stops), `--color-contrast`,
     `--color-highlights`, `--color-shadows`, `--color-whites`, `--color-blacks`, `--color-brilliance`,
     `--color-temperature`, `--color-tint`, `--color-saturation`, `--color-vibrance` (−100–100) and `--color-fade`
     (0–100); a color at a time, `--color-red-hue`, `--color-red-saturation`, `--color-red-lightness` (−100–100), and
-    so of `orange`, `yellow`, `green`, `cyan`, `blue`, `purple` and `magenta`; the wheels, `--color-lift`,
+    so of `orange`, `yellow`, `green`, `cyan`, `blue`, `purple` and `magenta`; the saturation of the dark, the middle
+    and the bright parts apart, `--color-saturation-shadows`, `--color-saturation-midtones`,
+    `--color-saturation-highlights` (−100–100); the wheels, `--color-lift`,
     `--color-gamma`, `--color-gain` (red, green, blue and all three, `1 1 1 1` as it is), `--color-wheel-shadows`,
     `--color-wheel-midtones`, `--color-wheel-highlights` (red, green, blue); the curves, `--color-curve`,
     `--color-curve-red`, `--color-curve-green`, `--color-curve-blue` (a curve's points, `x y x y…` from 0 to 1, as many
@@ -150,11 +156,26 @@ where, and CSS that says how each looks. A page draws a shot.
     `@keyframes intro--color-exposure { from { --color-exposure: 0 } to { --color-exposure: 1 } }`, and the clip's
     `animation: intro--color-exposure 2s linear both`. It is graded so on every frame, in an export too; a page by what
     a page takes of a grade (above).
+  - A layer may work on a part of the picture alone, on a video or a still. Where, the clip's style says:
+    `--of-place` for its first layer, `--of-place-2`, `--of-place-3`… for the others. A shape and its numbers by name,
+    `--of-place-2: ellipse x 50 y 40 w 30 h 45 rotate 10 feather 20`: `linear` (past a line), `mirror` (a band),
+    `ellipse`, `rect`, `star`, `heart` or `pen` (drawn by hand, with a `path "…"`), `x`, `y`, `w` and `h` in % of the
+    clip's own picture (not of its box: however it is cropped, turned over or framed, the shape stays on what it was put
+    on), `rotate` in degrees, `feather` and `radius` in % of its shorter side; or `person` (and a `feather`), the people
+    in it, found by the model of a cutout's portrait detail. `invert` at the end is everywhere else. Its numbers move by
+    keyframes, `--color-place-x`, `-y`, `-w`, `-h`, `-rotate`, `-feather` and `-radius` (`--color-place-x-2` of the
+    second layer). A page has no picture to be taken apart: a layer of it with a place is left out.
+    Which colors, the layer's own file says, in an `<Info>` a program that knows nothing of it passes over:
+    `<Info name="key" color="0.42 0.35 0.31" hue="15" saturation="40" brightness="60" soft="30" />`: those near `color`
+    (in ACEScct, as the picture comes to the layer), each of the three 0–100 how far from it still counts (100: all) and
+    `soft` how gradually it ends; `invert="true"`, every other color. Both may be said of one layer.
   - A picture's finish is four numbers of its style, drawn after its grade and before its own `filter`, each 0 when not
     said and eased by keyframes: `--of-sharpen` (0–1: its finest detail), `--of-clarity` (−1–1: its larger shapes
     crisper, or softer below 0), `--of-grain` (0–1: film grain, another each 24th of a second, the same at the same
     moment) and `--of-vignette` (−1–1: its corners darker, or lighter below 0, as its crop leaves it).
-    `style="--of-sharpen: 0.4; --of-vignette: 0.3"`. Their sizes go by the stage's long side.
+    `style="--of-sharpen: 0.4; --of-vignette: 0.3"`. Their sizes go by the stage's long side. A further layer of its
+    color has a finish of its own, by the layer's number (`--of-grain-2`), which goes where the layer works and is out
+    when it is.
   - A video clip's picture can be mended before its LUTs and any other CSS, each when said, in this order.
     `--of-denoise` (1–100) takes its noise out: 25 a little, 50 as a rule, 85 strongly. `--of-stabilize` steadies it
     (below). `--of-deflicker: on` evens a light that flickers (a lamp's, a screen's, a time lapse's), by bands down the

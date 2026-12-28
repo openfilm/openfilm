@@ -264,7 +264,7 @@ export function OwnTile({ name, words, renaming = false, on, onPick, onHover, on
     <Tile {...rest} name={name} title={name} on={on} onPick={onPick} {...(onHover ? { onHover } : {})}
       label={draft === null ? name : (
         <input type="text" aria-label={words.rename} value={draft} maxLength={40} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setDraft(e.target.value)} onBlur={() => done(true)}
-          onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') done(true); else if (e.key === 'Escape') { e.stopPropagation(); done(false); } }} className={styles.rename} />
+          onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') done(true); else if (e.key === 'Escape') { e.stopPropagation(); done(false); } }} className={`of-rename ${styles.rename}`} />
       )}
       after={(
         <div className={styles.over}>

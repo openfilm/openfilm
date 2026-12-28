@@ -28,11 +28,11 @@
         "es": "Animación vectorial con LottieFiles Creator: el agente anima tu logo, iconos o dibujos en capas editables y los exporta como Lottie o vídeo."
       },
       "details": {
-        "en": "When to use it: you want an animated logo, icon or title that stays editable and sharp at any size.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Animate our SVG logo in two seconds, drawn stroke by stroke\". The agent asks you before it changes anything in LottieFiles.",
-        "zh-CN": "什么时候用：你想要会动的 logo、图标或标题，之后还能改，放多大都清晰。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的 SVG logo 做成两秒的动画，笔画一笔一笔画出来」。智能体改动 LottieFiles 里的东西前会先问你。",
-        "ja": "使うとき：後から直せて、どの大きさでもくっきりしたロゴ・アイコン・タイトルのアニメーションがほしいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「SVG のロゴを 2 秒のアニメーションに。線を一本ずつ描く感じで」。LottieFiles の中を変える前には確認されます。",
-        "ko": "언제: 나중에 고칠 수 있고 어떤 크기에서도 선명한 로고, 아이콘, 타이틀 애니메이션이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"우리 SVG 로고를 획을 하나씩 그리는 2초 애니메이션으로 만들어 줘\". LottieFiles의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: quieres un logo, icono o título animado que se pueda editar y se vea nítido a cualquier tamaño.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Anima nuestro logo SVG en dos segundos, trazo a trazo». El agente te pregunta antes de cambiar algo en LottieFiles."
+        "en": "When to use it: you want an animated logo, icon or title that stays editable and sharp at any size.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Animate our SVG logo in two seconds, drawn stroke by stroke\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你想要会动的 logo、图标或标题，之后还能改，放多大都清晰。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的 SVG logo 做成两秒的动画，笔画一笔一笔画出来」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：後から直せて、どの大きさでもくっきりしたロゴ・アイコン・タイトルのアニメーションがほしいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「SVG のロゴを 2 秒のアニメーションに。線を一本ずつ描く感じで」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 나중에 고칠 수 있고 어떤 크기에서도 선명한 로고, 아이콘, 타이틀 애니메이션이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"우리 SVG 로고를 획을 하나씩 그리는 2초 애니메이션으로 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres un logo, icono o título animado que se pueda editar y se vea nítido a cualquier tamaño.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Anima nuestro logo SVG en dos segundos, trazo a trazo». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

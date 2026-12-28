@@ -15,7 +15,7 @@ export function InfoBoard({ id }: { id: string }) {
   const space = useSpaceText();
   if (id) return <Of id={id} />;
   return <>
-    <h3 className={css.title} data-boxed="">{words('boards')}</h3>
+    <h3 className={css.title}>{words('boards')}</h3>
     <Part name={space('facts')}><dl className={css.kv}><Fact name={space('items')}>{count.toLocaleString()}</Fact></dl></Part>
     <p className={`${css.none} ${css.apart}`}>{words('boardsSay')}</p>
   </>;

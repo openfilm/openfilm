@@ -86,23 +86,24 @@ export function modelsAmong(films: ReadonlyArray<{ models?: readonly string[] }>
 }
 
 /*
- * The Films page asked to show the films made with a model (a film's page, its model clicked): told at once while it is
- * open, else kept until it opens.
+ * The Films page asked for some films from a film's page: those made with a model, of a kind or style (a pick's word,
+ * lib/film-kinds), or with a tag (`find`, what its own search looks for: "#rain"). Told at once while it is open, else kept until it opens.
  */
-const askedListeners = new Set<(model: string) => void>();
-let askedModel: string | null = null;
-export function askFilmsMadeWith(model: string): void {
-  if (askedListeners.size) for (const hear of askedListeners) hear(model);
-  else askedModel = model;
+export interface FilmsAsk { model?: string; sort?: string; find?: string }
+const askedListeners = new Set<(ask: FilmsAsk) => void>();
+let asked: FilmsAsk | null = null;
+export function askFilms(ask: FilmsAsk): void {
+  if (askedListeners.size) for (const hear of askedListeners) hear(ask);
+  else asked = ask;
 }
-/** The model asked for before the Films page opened, once (null: none). */
-export function takeAskedModel(): string | null {
-  const model = askedModel;
-  askedModel = null;
-  return model;
+/** What was asked for before the Films page opened, once (null: nothing). */
+export function takeFilmsAsk(): FilmsAsk | null {
+  const ask = asked;
+  asked = null;
+  return ask;
 }
 /** Hear each ask while the Films page is open; the way to stop. */
-export function onFilmsMadeWith(hear: (model: string) => void): () => void {
+export function onFilmsAsk(hear: (ask: FilmsAsk) => void): () => void {
   askedListeners.add(hear);
   return () => { askedListeners.delete(hear); };
 }

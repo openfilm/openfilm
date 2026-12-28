@@ -1,14 +1,15 @@
 /**
  * What Cut works out from the picture itself, over the color sliders: Auto, which puts a clip's light and color right,
  * and a match, which brings them to another clip's or to a picture's (lib/measure-color). Each is an operation of the
- * clip's own layer with a strength of its own, before the sliders, which go on from it; the two do the same job, so
- * one takes the place of the other. Several clips picked: each is measured by itself.
+ * layer in hand with a strength of its own, before its sliders, which go on from it; the two do the same job, so
+ * one takes the place of the other. What is measured is the picture as the layers before it make it. Several clips
+ * picked: each is measured by itself.
  */
 import * as React from 'react';
 import { ImagePlus, X } from 'lucide-react';
 import type { useT } from 'openfilm/studio/react';
 import { BALANCE_OP, MATCH_OP, measuredOf, newCtf, withMeasured, type Cdl } from 'openfilm/color';
-import { layerWrite, ownPath, wornPath, type ColorClip, type ColorText, type ColorWrite } from '../lib/clip-color';
+import { layerWrite, lit, ownPath, wornPath, type ColorClip, type ColorText, type ColorWrite } from '../lib/clip-color';
 import { STANDARD, type ColorHost } from '../lib/color-files';
 import { readPicture } from '../lib/auto-color';
 import { measureAuto, measureEach, measureMatch, type MatchTo } from '../lib/measure-color';
@@ -20,25 +21,27 @@ export const AUTO_STRENGTH = 80;
 /** How long the pointer rests on a picture before the clip is shown matched to it (ms). */
 const TRY_AFTER = 120;
 
-const idOf = (clip: ColorClip) => ownPath(clip).split('/').pop()!.replace(/\.ctf$/, '');
+const idOf = (clip: ColorClip, number: number) => ownPath(clip, number).split('/').pop()!.replace(/\.ctf$/, '');
 
 /** Each of `clips` with the measured operation `name` as `worn` says for it (null: without it), in place of the other one; one whose picture could not be measured is left as it is. */
-export function measuredWrite(clips: readonly ColorClip[], text: ColorText, name: string, worn: (clip: ColorClip) => { whole: Cdl | undefined; strength: number; like?: string } | null): ColorWrite {
+export function measuredWrite(clips: readonly ColorClip[], text: ColorText, name: string, worn: (clip: ColorClip) => { whole: Cdl | undefined; strength: number; like?: string } | null, number = 1): ColorWrite {
   const other = name === BALANCE_OP ? MATCH_OP : BALANCE_OP;
   return layerWrite(clips, text, 'own', (old, clip) => {
     const on = worn(clip);
-    if (!on) return withMeasured(old, name, null, idOf(clip));
+    if (!on) return withMeasured(old, name, null, idOf(clip, number));
     const { whole } = on;
-    return whole ? withMeasured(withMeasured(old, other, null, idOf(clip)), name, { ...on, whole }, idOf(clip)) : old ?? newCtf(idOf(clip));
-  }, STANDARD);
+    return whole ? withMeasured(withMeasured(old, other, null, idOf(clip, number)), name, { ...on, whole }, idOf(clip, number)) : old ?? newCtf(idOf(clip, number));
+  }, STANDARD, number);
 }
 
-export function ColorMeasured({ clips, text, ready, host, show, write, revert, t }: {
+export function ColorMeasured({ clips, number, text, ready, host, show, write, revert, t }: {
+  /** Which of the clips' layers is in hand. */
+  number: number;
   clips: readonly ColorClip[]; text: ColorText; ready: boolean; host: ColorHost; t: ReturnType<typeof useT>;
   show: (w: ColorWrite) => void; write: (w: ColorWrite) => Promise<boolean>; revert: () => void;
 }) {
   const worn = (name: string): { any: boolean; all: boolean; strength: number | typeof MIXED | undefined; like: string | undefined } => {
-    const each = clips.map((c) => measuredOf(text(wornPath(c)) ?? null, name));
+    const each = clips.map((c) => measuredOf(lit(text(wornPath(c, number)) ?? null), name));
     const all = each.every(Boolean), first = each[0];
     return {
       any: each.some(Boolean), all,
@@ -69,14 +72,14 @@ export function ColorMeasured({ clips, text, ready, host, show, write, revert, t
 
   const setAuto = async (on: boolean) => {
     setWhy(null);
-    if (!on) { asked.current++; await write(measuredWrite(clips, text, BALANCE_OP, () => null)); return; }
+    if (!on) { asked.current++; await write(measuredWrite(clips, text, BALANCE_OP, () => null, number)); return; }
     setBusy('auto'); setPicking(false);
-    try { await measured((c) => measureAuto(host, c), (of, now) => write(measuredWrite(now.clips, now.text, BALANCE_OP, (c) => ({ whole: of.get(c.id), strength: AUTO_STRENGTH })))); } catch { failed(); }
+    try { await measured((c) => measureAuto(host, c, number), (of, now) => write(measuredWrite(now.clips, now.text, BALANCE_OP, (c) => ({ whole: of.get(c.id), strength: AUTO_STRENGTH }), number))); } catch { failed(); }
     setBusy(null);
   };
 
   /* a match is tried on the picture while the pointer rests on what it would be made to, and written by a press */
-  const matchWrite = (of: Map<string, Cdl>, now: typeof latest.current, like: string) => measuredWrite(now.clips, now.text, MATCH_OP, (c) => ({ whole: of.get(c.id), strength: 100, like }));
+  const matchWrite = (of: Map<string, Cdl>, now: typeof latest.current, like: string) => measuredWrite(now.clips, now.text, MATCH_OP, (c) => ({ whole: of.get(c.id), strength: 100, like }), number);
   const trying = React.useRef<number | undefined>(undefined);
   React.useEffect(() => () => window.clearTimeout(trying.current), []);
   const tryOn = (to: MatchTo | null) => {
@@ -84,13 +87,13 @@ export function ColorMeasured({ clips, text, ready, host, show, write, revert, t
     if (busy) return;
     trying.current = window.setTimeout(() => {
       if (!to) { asked.current++; revert(); return; }
-      void measured((c) => measureMatch(host, c, to), (of, now) => show(matchWrite(of, now, to.name))).catch(() => { /* a press says why */ });
+      void measured((c) => measureMatch(host, c, to, number), (of, now) => show(matchWrite(of, now, to.name))).catch(() => { /* a press says why */ });
     }, TRY_AFTER);
   };
   const setMatch = async (to: MatchTo, key: string) => {
     window.clearTimeout(trying.current);
     setWhy(null); setBusy('match'); setPicked(key);
-    try { await measured((c) => measureMatch(host, c, to), (of, now) => write(matchWrite(of, now, to.name))); } catch { failed(); revert(); }
+    try { await measured((c) => measureMatch(host, c, to, number), (of, now) => write(matchWrite(of, now, to.name))); } catch { failed(); revert(); }
     setBusy(null);
   };
   const matchPicture = async (chosen: File) => {
@@ -101,8 +104,8 @@ export function ColorMeasured({ clips, text, ready, host, show, write, revert, t
   const strength = (name: string, value: number | undefined | typeof MIXED) => {
     const at = (apply: FieldApply) => layerWrite(clips, text, 'own', (old, clip) => {
       const m = measuredOf(old, name);
-      return m ? withMeasured(old, name, { ...m, strength: Math.max(0, Math.min(100, Math.round(apply(m.strength)))) }, idOf(clip)) : old ?? newCtf(idOf(clip));
-    }, STANDARD);
+      return m ? withMeasured(old, name, { ...m, strength: Math.max(0, Math.min(100, Math.round(apply(m.strength)))) }, idOf(clip, number)) : old ?? newCtf(idOf(clip, number));
+    }, STANDARD, number);
     return (
       <SliderField label={t('plugin.cut.inspector.filterAmount')} value={value} min={0} max={100} neutral={0} reset={name === BALANCE_OP ? AUTO_STRENGTH : 100} unit="%" disabled={!ready || busy !== null}
         onPreview={(_, apply) => show(at(apply))} onCommit={(_, apply) => { void write(at(apply)); }} onRevert={revert} />
@@ -116,7 +119,7 @@ export function ColorMeasured({ clips, text, ready, host, show, write, revert, t
         {auto.all ? strength(BALANCE_OP, auto.strength) : null}
       </ToggleRow>
       <FieldRow label={t('plugin.cut.inspector.colorMatch')} {...(match.any ? {
-        aux: <SectionAction label={t('plugin.cut.inspector.colorMatchRemove')} disabled={busy !== null} onClick={() => { setPicked(null); void write(measuredWrite(clips, text, MATCH_OP, () => null)); }}><X size={13} /></SectionAction>,
+        aux: <SectionAction label={t('plugin.cut.inspector.colorMatchRemove')} disabled={busy !== null} onClick={() => { setPicked(null); void write(measuredWrite(clips, text, MATCH_OP, () => null, number)); }}><X size={13} /></SectionAction>,
       } : {})}>
         <button type="button" data-color-match="" aria-expanded={picking} aria-label={t('plugin.cut.inspector.colorMatchPick')} title={match.like ?? t('plugin.cut.inspector.colorMatchTip')} disabled={!ready || busy !== null} onClick={() => setPicking(!picking)} className={fieldStyles.swap}>
           <span className={match.any ? '' : fieldStyles.none}>{match.any ? match.like ?? t('plugin.cut.inspector.colorMatched') : t('plugin.cut.inspector.filterNone')}</span>

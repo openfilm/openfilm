@@ -1,10 +1,11 @@
 /**
  * What auto-color works out, for the clips in hand: their own pictures read and taken into the working space of their
- * grade, and the picture a match is made to, as it is shown.
+ * grade, as the layers before the one in hand make them, and the picture a match is made to, as it is shown. A layer
+ * that works in a part of the picture alone says nothing of the whole and is passed over.
  */
 import { SDR_INPUT, OUTPUT, chainOf, compile, parseColorTransform, parseCube, partsOf, type Cdl } from 'openfilm/color';
 import { autoCdl, matchCdl, pixelsOf, readPicture, through, type Grade, type Picture } from './auto-color';
-import type { ColorClip, ColorText } from './clip-color';
+import { isPlaced, layerNumbers, wornPath, type ColorClip, type ColorText } from './clip-color';
 import { STANDARD, readColorTexts, type ColorHost } from './color-files';
 
 /** A match's other side: a clip of the film as it is graded, or a picture. */
@@ -35,12 +36,26 @@ const standard = (path: string) => stepOf(path, STANDARD[path]!);
 /** The files of a clip's grade as compiled steps, those that are not there left out. */
 const stepsOf = (paths: readonly string[], text: ColorText) => paths.flatMap((path) => { const t = text(path) ?? STANDARD[path]; return t ? [stepOf(path, t)] : []; });
 
-/** A clip's picture put right by itself (auto-color autoCdl), through its own footage's input and output. */
-export async function measureAuto(host: ColorHost, clip: ColorClip): Promise<Cdl> {
-  const p = partsOf(chainOf(clip.style)), input = p.input ?? SDR_INPUT, output = p.output ?? OUTPUT;
-  const [pixels, text] = await Promise.all([pixelsFrom(host, clip), readColorTexts(host.projectId, [input, output])]);
+/** The layers of a clip that work on the whole of its picture, up to layer `number` of its own (left out: all of them). */
+function wholeLayers(clip: ColorClip, number?: number): string[] {
+  const { layers } = partsOf(chainOf(clip.style)), at = number == null ? -1 : layers.indexOf(wornPath(clip, number));
+  const placed = new Set(layerNumbers(clip).filter((n) => isPlaced(clip, n)).map((n) => wornPath(clip, n)));
+  /* a first one with nothing in it yet is before all of them */
+  return (number == null ? layers : layers.slice(0, at < 0 ? 0 : at)).filter((l) => !placed.has(l));
+}
+
+/** The files' texts, those of `given` first (what is about to be written). */
+async function textsOf(host: ColorHost, paths: readonly string[], given?: ColorText): Promise<ColorText> {
+  const left = paths.filter((path) => given?.(path) == null), text = await readColorTexts(host.projectId, left);
+  return (path) => given?.(path) ?? text(path);
+}
+
+/** A clip's picture put right by itself (auto-color autoCdl), through its own footage's input and output: by layer `number`, after those before it. */
+export async function measureAuto(host: ColorHost, clip: ColorClip, number = 1, given?: ColorText): Promise<Cdl> {
+  const p = partsOf(chainOf(clip.style)), input = p.input ?? SDR_INPUT, output = p.output ?? OUTPUT, before = wholeLayers(clip, number);
+  const [pixels, text] = await Promise.all([pixelsFrom(host, clip), textsOf(host, [input, ...before, output], given)]);
   const [into] = stepsOf([input], text), [out] = stepsOf([output], text);
-  return autoCdl(pixels, into ?? standard(SDR_INPUT), out ?? standard(OUTPUT));
+  return autoCdl(pixels, into ?? standard(SDR_INPUT), out ?? standard(OUTPUT), stepsOf(before, text));
 }
 
 /**
@@ -52,16 +67,17 @@ async function reference(host: ColorHost, to: MatchTo, mine: ColorClip): Promise
   if ('picture' in to) return through(pixelsOf([to.picture]), standard(SDR_INPUT));
   const p = partsOf(chainOf(to.clip.style)), input = p.input ?? SDR_INPUT;
   const after = JSON.stringify(p.after) === JSON.stringify(partsOf(chainOf(mine.style)).after) ? [] : p.after;
-  const [pixels, text] = await Promise.all([pixelsFrom(host, to.clip), readColorTexts(host.projectId, [input, ...p.layers, p.output ?? OUTPUT, ...after])]);
-  const working = stepsOf([input, ...p.layers], text).reduce(through, pixels);
+  const layers = wholeLayers(to.clip);
+  const [pixels, text] = await Promise.all([pixelsFrom(host, to.clip), readColorTexts(host.projectId, [input, ...layers, p.output ?? OUTPUT, ...after])]);
+  const working = stepsOf([input, ...layers], text).reduce(through, pixels);
   return after.length ? through(stepsOf([p.output ?? OUTPUT, ...after], text).reduce(through, working), standard(SDR_INPUT)) : working;
 }
 
-/** A clip's light and color brought to `to`'s (auto-color matchCdl). */
-export async function measureMatch(host: ColorHost, clip: ColorClip, to: MatchTo): Promise<Cdl> {
-  const input = partsOf(chainOf(clip.style)).input ?? SDR_INPUT;
-  const [pixels, theirs, text] = await Promise.all([pixelsFrom(host, clip), reference(host, to, clip), readColorTexts(host.projectId, [input])]);
-  return matchCdl(through(pixels, stepsOf([input], text)[0] ?? standard(SDR_INPUT)), theirs);
+/** A clip's light and color, as the layers before `number` make them, brought to `to`'s (auto-color matchCdl). */
+export async function measureMatch(host: ColorHost, clip: ColorClip, to: MatchTo, number = 1): Promise<Cdl> {
+  const input = partsOf(chainOf(clip.style)).input ?? SDR_INPUT, before = wholeLayers(clip, number);
+  const [pixels, theirs, text] = await Promise.all([pixelsFrom(host, clip), reference(host, to, clip), readColorTexts(host.projectId, [input, ...before])]);
+  return matchCdl(stepsOf(before, text).reduce(through, through(pixels, stepsOf([input], text)[0] ?? standard(SDR_INPUT))), theirs);
 }
 
 /** `measure` of each of `clips`, a few at a time: by clip id. One whose picture cannot be read is left out; none that can is an error. */

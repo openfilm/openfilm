@@ -80,7 +80,7 @@ function ReplyDialog({ article, onClose, onSent }: { article: CommunityTutorial;
   /* asking whether to throw the words away */
   const [asking, setAsking] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
-  const [emojiAt, setEmojiAt] = React.useState<DOMRect | null>(null);
+  const [emojiAt, setEmojiAt] = React.useState<HTMLElement | null>(null);
   const area = React.useRef<HTMLTextAreaElement>(null);
   const title = articleTitle(article, language);
   const about = articleAbout(article, language);
@@ -183,7 +183,7 @@ function ReplyDialog({ article, onClose, onSent }: { article: CommunityTutorial;
         </div>
         {problem ? <p role="alert" className={styles.problem}>{problem}</p> : null}
         <footer className={styles.foot}>
-          <button type="button" className={styles.tool} aria-pressed={Boolean(emojiAt)} onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget.getBoundingClientRect())}
+          <button type="button" className={styles.tool} aria-pressed={Boolean(emojiAt)} onClick={(e) => setEmojiAt(emojiAt ? null : e.currentTarget)}
             title={t('postComments.emoji')} aria-label={t('postComments.emoji')}>
             <Smile size={19} aria-hidden />
           </button>

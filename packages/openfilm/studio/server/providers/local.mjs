@@ -24,13 +24,21 @@ const ALL = /** @type {Partial<Record<Verb, { id: string, name: string }[]>>} */
   cutout: [{ id: 'birefnet-lite', name: 'BiRefNet Lite' }],
 });
 
+/** Whether a model is installed and on. */
+const works = (/** @type {{ id: string }} */ { id }) => {
+  const entry = modelEntry(id);
+  return Boolean(entry && modelReady(entry) && modelOn(entry));
+};
+
 /** The models installed and on, by kind. */
-function usable() {
-  return Object.fromEntries(Object.entries(ALL).map(([verb, models]) => [verb, (models ?? []).filter((m) => {
-    const entry = modelEntry(m.id);
-    return entry && modelReady(entry) && modelOn(entry);
-  })]));
-}
+const usable = () => Object.fromEntries(Object.entries(ALL).map(([verb, models]) => [verb, (models ?? []).filter(works)]));
+
+/**
+ * The models installed and on that hear a person speak (voice input): SenseVoiceSmall too, which times no word and so
+ * makes no transcript. None while Local services is off as a whole, as versions before could leave it.
+ */
+export const voiceModels = (/** @type {{ off?: string[] }} */ settings) => (settings.off?.includes('local') ? []
+  : [{ id: 'sensevoice-small', name: 'SenseVoiceSmall' }, ...(ALL.asr ?? [])].filter(works));
 
 /** The kinds with a model. @param {Partial<Record<Verb, unknown[]>>} models */
 const kinds = (models) => /** @type {Verb[]} */ (Object.keys(models).filter((verb) => (models[/** @type {Verb} */ (verb)] ?? []).length > 0));

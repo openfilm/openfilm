@@ -188,8 +188,10 @@ test('a scripted title between captioned cuts sends only its own frames to the b
   const result = await render([dir], { timeline, out: join(dir, 'mixed.mp4'), fps: 8, silent: true, workers: 1,
     verifyDolbyPicture: { burn: false }, onProgress() {},
     onChunkRoute(e) { if (e?.state === 'completed') routes.push([e.from, e.to, e.route]); } });
-  assert.deepEqual(routes, [[0, 3, 'composition'], [3, 5, 'browser'], [5, 8, 'composition']]);
-  assert.equal(result.composed, 6);
+  // The app's own browser watches what the script reaches for, and hands its pictures over instead.
+  const watched = !!result.drawing.appBrowser;
+  assert.deepEqual(routes, watched ? [[0, 8, 'composition']] : [[0, 3, 'composition'], [3, 5, 'browser'], [5, 8, 'composition']]);
+  assert.equal(result.composed, watched ? 8 : 6);
   const patch = execFileSync('ffmpeg', ['-v', 'error', '-i', result.out, '-vf', 'crop=4:4:16:16',
     '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
   const blue = Array.from({ length: 8 }, (_, f) => patch[f * 48 + 2]);

@@ -3,10 +3,12 @@
 # if Blender does not have it, the add-on installed and enabled if it is not, and Blender's "Allow Online Access"
 # turned on (Blender starts the add-on's server, on this computer alone, only where it may), then the preferences
 # saved. Doing it twice changes nothing. Run as
-#   blender --background --online-mode --python setup.py
+#   blender --background --online-mode --python-exit-code 1 --python setup.py
 # It says what it did; it exits 1 saying why when it could not.
 import sys
+from pathlib import Path
 
+import addon_utils
 import bpy
 
 LAB = "https://lab.blender.org/"
@@ -30,21 +32,33 @@ if index < 0:
     print("OPENFILM-SETUP added the Blender Lab repository")
 repo = repos[index]
 repo.enabled = True
-prefs.system.use_online_access = True
+if not prefs.system.use_online_access:
+    prefs.system.use_online_access = True
 
-enabled = "bl_ext.{:s}.{:s}".format(repo.module, PACKAGE)
-if enabled not in prefs.addons:
+name = "bl_ext.{:s}.{:s}".format(repo.module, PACKAGE)
+
+
+def enable_installed():
+    # A repair can restore the files without loading the add-on if it was still listed in preferences.
+    if addon_utils.check(name) != (True, True) and Path(repo.directory, PACKAGE, "__init__.py").is_file():
+        addon_utils.enable(name, default_set=True)
+    return addon_utils.check(name) == (True, True)
+
+
+if addon_utils.check(name) == (True, True):
+    print("OPENFILM-SETUP the MCP add-on was already enabled")
+elif enable_installed():
+    print("OPENFILM-SETUP enabled the installed MCP add-on")
+else:
+    # Blender numbers only active repositories, so an index in preferences can point elsewhere.
     try:
-        bpy.ops.extensions.repo_sync_all()
-        bpy.ops.extensions.package_mark_set(repo_index=index, pkg_id=PACKAGE)
-        bpy.ops.extensions.package_install_marked(enable_on_install=True)
+        bpy.ops.extensions.repo_sync(repo_directory=repo.directory)
+        bpy.ops.extensions.package_install(repo_directory=repo.directory, pkg_id=PACKAGE, enable_on_install=True)
     except Exception as ex:
         fail("Blender could not install the MCP add-on from Blender Lab ({!s})".format(ex))
-    if enabled not in prefs.addons:
-        fail("Blender installed nothing from Blender Lab: is this computer online?")
+    if not enable_installed():
+        fail("Blender could not load the MCP add-on from Blender Lab.")
     print("OPENFILM-SETUP installed and enabled the MCP add-on")
-else:
-    print("OPENFILM-SETUP the MCP add-on was already enabled")
 
 if "FINISHED" not in bpy.ops.wm.save_userpref():
     fail("Blender could not save its preferences")

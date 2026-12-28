@@ -161,10 +161,10 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
      bar has neither their layout menu nor the buttons of the workbenches among them (Cut's export), only its own */
   const whole = frame.surface != null && frame.surfaceArrangement == null ? frame.surface : null;
   /* in Chat (lib/app-mode), and in Studio while what Chat shows is shown, the bar has its help, full screen and what that workbench
-     puts there (PluginTools), alike in both: nothing of an editor kept under it, no layout, versions or settings */
+     puts there (its own tools, PluginTools), alike in both: nothing of an editor kept under it, no layout, versions or settings */
   const { inChat } = frame;
   const plain = inChat || shownPlugin?.chat === true;
-  const tools = plain ? null : whole != null ? bars.get(whole)?.tools : bar?.tools;
+  const tools = plain ? (nowShown ? bars.get(nowShown)?.tools : null) : whole != null ? bars.get(whole)?.tools : bar?.tools;
   const layoutButton = whole != null || plain ? null : <LayoutMenu frame={frame} className={TOP_BTN} />;
   const historyButton = history.button;
   const chat = frame.chat;
@@ -224,9 +224,11 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       </button>
     </Tooltip>
   ) : null;
+  /* said by the workbench shown, or by whichever of the others knows it */
+  const about = bar?.about ?? [...bars.values()].find((one) => one.about)?.about;
   const projectTitle = <ProjectTitle tab={Boolean(studioHost?.tabs)} name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
     onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
-    facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
+    facts={{ project: loaded.project, ...(about ? { about } : {}) }}
     actions={{ onRename: startRename, onReveal: () => reveal('') }}
     onAll={() => setProjectsOpen(true)} />;
   const appButton = <AppMenu onSettings={setSettingsOpen} />;
@@ -290,7 +292,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
           {!picking && guideButton}
           {fullscreenButton}
           {!picking && layoutButton}
-          {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
+          {/* The desktop update button is above the account in the sidebar (UpdateNotice). */}
           {historyButton}
           {!picking && <>{tools}{pluginSettingsButton}<PluginTools /></>}
         </div>

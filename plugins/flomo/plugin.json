@@ -28,11 +28,11 @@
         "es": "Tus notas de flomo para el agente: encuentra lo que apuntaste, por palabras o por sentido, y lo convierte en un guion."
       },
       "details": {
-        "en": "When to use it: you jot ideas down in flomo and want films to come from them. It needs a PRO or MAX membership.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a one-minute voice-over from my notes on procrastination\". The agent asks you before it changes anything in flomo.",
-        "zh-CN": "什么时候用：你平时用 flomo 记想法，想把它们做成视频。要 PRO 或 MAX 会员。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「从我记过的关于拖延的笔记里，写一条一分钟的口播稿」。智能体改动 flomo 里的东西前会先问你。",
-        "ja": "使うとき：思いつきを flomo に書きため、動画にしたいとき。PRO か MAX の会員である必要があります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「先延ばしについてのメモから、1 分のナレーション原稿を書いて」。flomo の中を変える前には確認されます。",
-        "ko": "언제: 떠오른 생각을 flomo에 적어 두고 영상으로 만들고 싶을 때. PRO나 MAX 멤버십이 필요합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"미루는 습관에 대해 적어 둔 메모로 1분짜리 내레이션을 써 줘\". flomo의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: apuntas ideas en flomo y quieres sacar vídeos de ellas. Hace falta ser miembro PRO o MAX.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe una locución de un minuto con mis notas sobre procrastinar». El agente te pregunta antes de cambiar algo en flomo."
+        "en": "When to use it: you jot ideas down in flomo and want films to come from them. It needs a PRO or MAX membership.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a one-minute voice-over from my notes on procrastination\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你平时用 flomo 记想法，想把它们做成视频。要 PRO 或 MAX 会员。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「从我记过的关于拖延的笔记里，写一条一分钟的口播稿」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：思いつきを flomo に書きため、動画にしたいとき。PRO か MAX の会員である必要があります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「先延ばしについてのメモから、1 分のナレーション原稿を書いて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 떠오른 생각을 flomo에 적어 두고 영상으로 만들고 싶을 때. PRO나 MAX 멤버십이 필요합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"미루는 습관에 대해 적어 둔 메모로 1분짜리 내레이션을 써 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: apuntas ideas en flomo y quieres sacar vídeos de ellas. Hace falta ser miembro PRO o MAX.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe una locución de un minuto con mis notas sobre procrastinar». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

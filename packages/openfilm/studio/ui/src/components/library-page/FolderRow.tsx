@@ -23,6 +23,7 @@ import { Small } from './FileCell';
 import { folderEntries } from './folder-menu';
 import css from './folders.module.css';
 import { awayWord, tilesIn, useFolders, type FolderTile } from './folders';
+import { NameField, useNaming } from './naming';
 import { moveFiles, parentOf } from './own-files';
 import { columnsOf, roomCell } from './room';
 import { useSpaceText } from '@/i18n/library-files';
@@ -68,7 +69,7 @@ export function FolderRow({ dir, files }: { dir: string; files: readonly OwnFile
           </button>
         )}
       </div>}
-      {menu ? <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={folderEntries(t, menu.folder, colors[menu.folder.path])} /> : null}
+      {menu ? <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={folderEntries(t, menu.folder, colors[menu.folder.path], tileOf(menu.folder.path))} /> : null}
     </section>
   );
 }
@@ -76,15 +77,20 @@ export function FolderRow({ dir, files }: { dir: string; files: readonly OwnFile
 /** The files that are held over the page. */
 const heldFiles = (): OwnFile[] => (heldCell.get()?.things ?? []).flatMap((thing) => (thing.kind === 'file' ? [thing.file] : []));
 
+const tileOf = (path: string) => `folder:${path}`;
+
 function Tile({ folder, asked, onGo, onMenu }: { folder: FolderTile; asked: boolean; onGo: () => void; onMenu: (x: number, y: number) => void }) {
   const t = useT();
   const [over, setOver] = React.useState(false);
   const { path, dir, name, link, n, cover } = folder;
   const away = awayWord(folder);
+  const { naming, name: reads } = useNaming(tileOf(path), name);
+  /* no button while its name is written: one types in a field, and not in a button */
+  const Box = (naming ? 'div' : 'button') as 'button';
   /* of what is held, the files that are not in it already */
   const comes = () => heldFiles().filter((file) => parentOf(file.path) !== path);
   return (
-    <button type="button" className={css.folder} data-library-folder-tile={dir} data-away={away ? '' : undefined} data-asked={asked || undefined} data-over={over || undefined} title={link ? `${name}\n${link.to}` : name} onClick={onGo}
+    <Box {...(naming ? {} : { type: 'button' as const, onClick: onGo })} className={css.folder} data-names={tileOf(path)} data-library-folder-tile={dir} data-away={away ? '' : undefined} data-asked={asked || undefined} data-over={over || undefined} title={link ? `${name}\n${link.to}` : name}
       onContextMenu={(event) => { event.preventDefault(); onMenu(event.clientX, event.clientY); }}
       onDragOver={(event) => {
         if (away) return;
@@ -100,7 +106,7 @@ function Tile({ folder, asked, onGo, onMenu }: { folder: FolderTile; asked: bool
         void moveFiles(files, path, name);
       }}>
       <span className={css.card}>{away ? <HardDrive size={20} strokeWidth={1.5} /> : cover ? <Small file={cover} /> : null}</span>
-      <span className={css.words}><b>{name}</b><small>{away ? t(away) : n ? fillIn(t(n === 1 ? 'libraryPage.inFolder_one' : 'libraryPage.inFolder_many'), { n: n.toLocaleString() }) : t('libraryPage.inFolder_none')}</small></span>
-    </button>
+      <span className={css.words}>{naming ? <NameField naming={naming} className={css.naming} /> : <b>{reads}</b>}<small>{away ? t(away) : n ? fillIn(t(n === 1 ? 'libraryPage.inFolder_one' : 'libraryPage.inFolder_many'), { n: n.toLocaleString() }) : t('libraryPage.inFolder_none')}</small></span>
+    </Box>
   );
 }

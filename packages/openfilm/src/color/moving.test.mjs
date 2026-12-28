@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ADJUST_KEYS, HSL_COLORS, filterCtf, withAdjust, withCurves, withHsl, withPrimaryWheels, withWheels, wheelsOf } from './adjust.mjs';
 import { parseColorTransform } from './ctf.mjs';
-import { newCtf } from './edit.mjs';
+import { newCtf, withOff } from './edit.mjs';
 import { movingChain, ownIn } from './chain.mjs';
 import { COLOR_PARTS, colorFits, colorIn, gradeAt, movingGrade, withColor } from './moving.mjs';
 import { bake } from './ops.mjs';
@@ -18,6 +18,7 @@ const far = (a, b) => { assert.equal(a.length, b.length); let most = 0; for (let
 test('every part is said in a layer and read back from it', () => {
   const said = {
     exposure: [0.8], temperature: [-30], contrast: [25], saturation: [40], vibrance: [-20], fade: [30], shadows: [50], highlights: [-40], whites: [10], blacks: [-15], brilliance: [35], tint: [12],
+    'saturation-shadows': [-60], 'saturation-midtones': [15], 'saturation-highlights': [100],
     'red-hue': [20], 'red-lightness': [10], 'blue-hue': [-40], 'blue-saturation': [25], lift: [1.1, 1, 0.9, 1.05], gamma: [1, 1.2, 1, 0.9], gain: [0.9, 1, 1.1, 1],
     'wheel-shadows': [1.1, 1, 0.95], 'wheel-midtones': [1, 0.9, 1], 'wheel-highlights': [1, 1, 1.2], curve: [0, 0, 0.4, 0.55, 1, 1], 'curve-blue': [0, 0.1, 1, 0.9],
   };
@@ -34,20 +35,23 @@ test('every part is said in a layer and read back from it', () => {
   assert.deepEqual(['contrast', 'exposure', 'green-saturation', 'green-hue'].map((k) => colorIn(kept, k)[0]), [30, -1, 50, 0]);
   /* one slider of a color moved leaves its others, and the other colors */
   assert.deepEqual(['green-saturation', 'green-hue'].map((k) => colorIn(withColor(kept, { 'green-hue': [25] }), k)[0]), [50, 25]);
-  assert.equal(Object.keys(COLOR_PARTS).length, ADJUST_KEYS.length + HSL_COLORS.length * 3 + 3 + 3 + 4 + 2);
+  assert.equal(Object.keys(COLOR_PARTS).length, ADJUST_KEYS.length + HSL_COLORS.length * 3 + 3 + 3 + 3 + 4 + 2);
   assert.ok(colorFits('exposure', [1]) && !colorFits('exposure', [1, 2]) && colorFits('curve', [0, 0, 1, 1]) && !colorFits('curve', [0, 0, 1]) && !colorFits('nothing', [1]) && !colorFits('lift', [1, NaN, 1, 1]));
 });
 
 test('at a moment the table is that of the grade with the numbers of the moment written in it', () => {
   const layer = withPrimaryWheels(withCurves(withAdjust(null, { contrast: 20, saturation: 15 }), { red: [[0, 0], [0.5, 0.6], [1, 1]] }), { gain: { r: 1.1, g: 1, b: 1, m: 1 } });
-  const files = [IN, { name: 'group.ctf', text: withAdjust(null, { temperature: 20 }) }, { name: 'shot-a.ctf', own: true, text: layer }, OUT];
+  const files = [IN, { name: 'group.ctf', text: withAdjust(null, { temperature: 20 }) }, { name: 'shot-a.ctf', own: 1, text: layer }, OUT];
   const grade = movingGrade(files, { size: SIZE });
   for (const now of [{ exposure: [1.5] }, { exposure: [-1], saturation: [-100] }, { 'red-hue': [60], 'red-lightness': [-30], 'wheel-midtones': [1.1, 1, 0.9] }, {}]) {
     const whole = still([IN, files[1], { name: 'shot-a.ctf', text: withColor(layer, now) }, OUT]);
     assert.ok(far(grade.at(now), whole) < 1e-6, JSON.stringify(now));
   }
+  /* put out, it does nothing, whatever moves of it */
+  const out = [IN, { name: 'shot-a.ctf', own: 1, text: withOff(layer, true) }, OUT];
+  assert.ok(far(movingGrade(out, { size: SIZE }).at({ exposure: [1.5] }), still([IN, OUT])) < 1e-6);
   /* no layer there yet: one is made for them */
-  assert.ok(far(movingGrade([IN, { name: 'shot-b.ctf', own: true, text: null }, OUT], { size: SIZE }).at({ exposure: [1] }), still([IN, { name: 'shot-b.ctf', text: withAdjust(null, { exposure: 1 }) }, OUT])) < 1e-6);
+  assert.ok(far(movingGrade([IN, { name: 'shot-b.ctf', own: 1, text: null }, OUT], { size: SIZE }).at({ exposure: [1] }), still([IN, { name: 'shot-b.ctf', text: withAdjust(null, { exposure: 1 }) }, OUT])) < 1e-6);
 });
 
 test('a filter and a LUT as strong as the moment says', () => {
@@ -73,7 +77,7 @@ test('a still: its layers by the sRGB curve, a filter and an imported LUT on the
   let cube = 'LUT_3D_SIZE 2\n';
   for (let i = 0; i < 8; i++) cube += `${[i & 1, (i >> 1) & 1, (i >> 2) & 1].map((v) => (v / 2).toFixed(6)).join(' ')}\n`;
   const lut = { name: 'half.cube', url: 'looks/luts/half.cube', text: cube };
-  const files = [IN, { name: 'shot-a.ctf', own: true, text: layer }, OUT, filter, lut];
+  const files = [IN, { name: 'shot-a.ctf', own: 1, text: layer }, OUT, filter, lut];
   const same = [IN, { name: 'shot-a.ctf', text: withColor(layer, { exposure: [-1] }) }, OUT, filter, { name: '/projects/one/looks/luts/half.cube', text: cube }];
   assert.ok(far(movingGrade(files, { size: SIZE, picture: true }).at({ exposure: [-1] }), pictureCube(same, SIZE).data) < 1e-6);
   /* the LUT is made for what the screen shows: white is half as bright through it, by whatever address it is named */
@@ -83,7 +87,7 @@ test('a still: its layers by the sRGB curve, a filter and an imported LUT on the
 
 test('a page: the steps of its filter at a moment are those of the grade written so', () => {
   const layer = withAdjust(null, { contrast: 20 });
-  const files = [IN, { name: 'shot-a.ctf', own: true, text: layer }, OUT];
+  const files = [IN, { name: 'shot-a.ctf', own: 1, text: layer }, OUT];
   const at = pageStages(gradeAt(files, { exposure: [0.7], saturation: [-50] }));
   assert.deepEqual(at, pageStages([{ name: 'shot-a.ctf', text: withColor(layer, { exposure: [0.7], saturation: [-50] }) }]));
   assert.ok(at?.stages.length);

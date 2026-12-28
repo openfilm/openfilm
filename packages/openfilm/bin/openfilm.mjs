@@ -14,6 +14,7 @@ ${[
   '  openfilm publish [folder]            check a skill or a workbench as the community\'s review will, before you publish it in OpenFilm',
   '  openfilm <name> [command] …          a command a plugin or a skill brings; its skill or its --help says what it does',
   ...(IN_APP ? [] : ['  openfilm update                      the newest OpenFilm; Studio starts again on it']),
+  ...(IN_APP ? [] : ['  openfilm mcp                         all of it as the tools of an agent that has no shell (Model Context Protocol)']),
   '  openfilm doctor                      what this computer has for OpenFilm, to paste into an issue',
 ].join('\n')}
 
@@ -60,6 +61,16 @@ openfilm skill remove <name>
   The newest OpenFilm from npm, and Studio started again on it once nothing is being exported or made; pages open on
   it come back on the new version. The desktop app's Studio updates with the app, a source checkout with git pull:
   each is said instead.`,
+  mcp: `openfilm mcp
+
+  OpenFilm as a Model Context Protocol server over standard input and output, for an agent with no shell; one that has
+  a shell runs the commands instead. Its host starts it, by a config such as
+
+    { "mcpServers": { "openfilm": { "command": "npx", "args": ["-y", "openfilm@latest", "mcp"] } } }
+
+  (the desktop app's Settings, MCP, has the one for this computer). The tools: open a project, read
+  the skills, list, read, write and change its files, bring files in, and each plugin's actions, film_look, film_export
+  and cut_add among them. Pictures come back as pictures.`,
   doctor: `openfilm doctor
 
   Checks what OpenFilm needs here and prints a report to paste into an issue: OpenFilm's and Node's versions, the
@@ -148,7 +159,7 @@ if (ofPlugin != null) {
   if (o.help && COMMAND_HELP[cmd]) { console.log(named(COMMAND_HELP[cmd])); process.exit(0); }
   if (o.help || !cmd) { console.log(HELP); process.exit(0); }
   const commands = {
-    open: () => open(args[0] ?? null),
+    open: () => import('../src/open-command.mjs').then((m) => m.openCommand(args[0] ?? null, { run: RUN })),
     update: () => import('../studio/client.mjs').then((m) => m.updateOpenfilm((line) => console.error(line))),
     skills: () => import('../src/skills-cli.mjs').then((m) => m.skillsCommand(RUN, { words: args })),
     skill: () => import('../src/skills-cli.mjs').then((m) => m.skillCommand(args, RUN)),
@@ -157,81 +168,6 @@ if (ofPlugin != null) {
       return { ok: report.ok, lines: [report.text] };
     }),
   };
-  /**
-   * Show a project in Studio; `.openfilm/opened` marks a project Studio has shown. A folder named is made a project when it is
-   * not one (Studio gives it an id: src/project-folder.mjs; no film is written: the edit starts one when the film is
-   * first written); with none, the project around the current folder, else the one opened last: the current folder (a
-   * code repository, the home folder) is never made a project unasked.
-   * @param {string | null} folder
-   */
-  async function open(folder) {
-    /* a film on GitHub: copied into the library first, then opened as any folder */
-    if (folder != null && /^(https?:\/\/|(www\.)?(github|gitlab)\.com\/)/i.test(folder)) {
-      const fetched = await fetchProject(folder);
-      if (!fetched.ok) return fetched;
-      folder = fetched.path;
-    }
-    const { openInStudio } = await import('../studio/client.mjs');
-    const { existsSync, mkdirSync, statSync, writeFileSync } = await import('node:fs');
-    const { join, resolve } = await import('node:path');
-    const { isProjectFolder, projectAround } = await import('../src/project-folder.mjs');
-    const fallback = process.env.OPENFILM_NO_BROWSER ? 0 : 15;
-    /* a person at a terminal has no browser of an agent's: theirs opens at once */
-    const now = !process.env.OPENFILM_NO_BROWSER && Boolean(process.stdout.isTTY && process.stdin.isTTY);
-    /* a checkout whose editor was never built (npm install builds it): Studio would show only that it is missing */
-    if (!existsSync(new URL('../studio/ui/dist/index.html', import.meta.url))) {
-      console.error('Studio\'s editor is not built in this checkout: run `npm run build:ui` (npm install does it).');
-    }
-    let asked = folder == null ? projectAround(process.cwd()) : resolve(folder);
-    if (asked && existsSync(asked) && !statSync(asked).isDirectory()) return { ok: false, usage: true, lines: [`${RUN} open: ${asked} is a file; a project is a folder`] };
-    /* a folder inside a project (scenes/, assets/) is the project around it, as look and render take it */
-    if (asked && existsSync(asked) && !isProjectFolder(asked)) asked = projectAround(asked) ?? asked;
-    /* a code project is not a film: the film gets a folder of its own (a folder of media kept in git is fine) */
-    const MANIFESTS = ['package.json', 'Cargo.toml', 'go.mod', 'pyproject.toml', 'requirements.txt', 'Gemfile', 'pom.xml', 'build.gradle', 'composer.json', 'Package.swift'];
-    const code = (dir) => MANIFESTS.some((name) => existsSync(join(dir, name)));
-    if (asked && existsSync(asked) && !isProjectFolder(asked) && code(asked)) {
-      return { ok: false, usage: true, lines: [`${RUN} open: ${asked} is a code project, not a film; give the film a folder of its own: \`${RUN} open <name>\` makes <name>/ here`] };
-    }
-    try {
-      const { project, url, pages } = await openInStudio(asked, { fallback, now, say: (line) => console.error(line) });
-      if (project) {
-        mkdirSync(join(project.path, '.openfilm'), { recursive: true });
-        writeFileSync(join(project.path, '.openfilm', 'opened'), '');
-      }
-      /* an agent opens it in its own browser whatever else shows Studio: a page open elsewhere is not the agent's */
-      return { ok: true, lines: [project ? `project  ${project.path}` : `project  none yet: the person starts one in Studio, or \`${RUN} open <folder>\` makes one`, `Studio   ${url}`,
-        /* a page in sight switched to it: nothing more opens, nor should be opened */
-        pages ? '         already open in a browser, now showing this project: open nothing more'
-          : now ? '         opened in your browser'
-            : fallback ? `         open this address in your built-in browser now; with none, it opens in the person's browser in ${fallback} s`
-              : '         open this address in your built-in browser now, or give it to the person'] };
-    } catch (e) { return { ok: false, lines: [`${RUN} open: ${e.message}`] }; }
-  }
-  /**
-   * `openfilm open <url>`: the repository or folder fetched into the projects library (studio/server/fetch-repo.mjs),
-   * its progress on stderr.
-   * @param {string} url
-   */
-  async function fetchProject(url) {
-    const { FetchError, fetchProject: fetchInto, parseRepoUrl } = await import('../studio/server/fetch-repo.mjs');
-    const { libraryRoot } = await import('../studio/server/projects.mjs');
-    let source;
-    try { source = parseRepoUrl(url); } catch (e) { return { ok: false, usage: true, lines: [`${RUN} open: ${e.message}`] }; }
-    const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-    let said = '';
-    try {
-      const path = await fetchInto(source, {
-        library: libraryRoot(),
-        onProgress: ({ phase, bytes }) => {
-          const line = phase === 'lookup' ? `Looking up ${source.web}…` : phase === 'copy' ? `Fetched ${mb(bytes)}` : null;
-          if (line && line !== said) console.error((said = line));
-        },
-      });
-      return { ok: true, path };
-    } catch (e) {
-      return { ok: false, usage: e instanceof FetchError && ['url', 'host'].includes(e.code), lines: [`${RUN} open: ${e.message}`] };
-    }
-  }
   if (!commands[cmd]) { console.error(`${RUN}: no command ${cmd}\n\n${HELP}`); process.exit(2); }
 
 

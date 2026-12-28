@@ -243,6 +243,35 @@ test('Windows playback colour probe is time bounded and propagates owner cancell
   assert.equal(count, 3);
 });
 
+test('Windows MJPEG AVI playback copies convert full-range 601 samples to limited 709 before browser playback', {
+  skip: process.platform !== 'win32' || ['ffmpeg', 'ffprobe'].some(tool => spawnSync(tool, ['-version'], { windowsHide: true }).status !== 0),
+  timeout: 30_000,
+}, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'film-mjpeg-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'four bars.AVI');
+  const bars = ['color=c=0x383838:s=320x180:r=24:d=0.25', ...['0xE0E0E0', 'red', 'blue'].map((color, i) =>
+    `drawbox=x=${80 * (i + 1)}:y=0:w=80:h=ih:color=${color}:t=fill`)];
+  const ffmpeg = (...args) => execFileSync('ffmpeg', ['-nostdin', '-v', 'error', ...args], { windowsHide: true });
+  ffmpeg('-f', 'lavfi', '-i', bars.join(','), '-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '2', file);
+  const tags = await playbackColorTags(file);
+  assert.deepEqual([tags.codec_name, tags.color_range, tags.color_space], ['mjpeg', 'pc', 'bt470bg']);
+  // The master copy uses software encoding. It needs the AVI colour probe even with no hardware encoder.
+  const copies = await seekableCopies([file], root, { fine: true, plays: async () => false });
+  const copy = copies.get(file);
+  assert.ok(copy);
+  assert.deepEqual(await playbackColorTags(copy), {
+    color_range: 'tv', color_space: 'bt709', color_transfer: 'bt709', color_primaries: 'bt709',
+  });
+  // Re-labelling unchanged YUV as limited range would distort both greys and saturated colours.
+  const rgb = input => ffmpeg('-i', input, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1');
+  const source = rgb(file), result = rgb(copy);
+  for (const x of [40, 120, 200, 280]) {
+    const at = (90 * 320 + x) * 3;
+    for (let i = at; i < at + 3; i++) assert.ok(Math.abs(source[i] - result[i]) <= 6, 'Changed colour at x=' + x);
+  }
+});
+
 test('Windows defers only optional AVC recording copies with a verified clock and geometry', {
   skip: process.platform !== 'win32',
 }, async t => {

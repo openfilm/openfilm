@@ -28,11 +28,11 @@
         "es": "Diseña en la edición china de Canva (可画): el agente busca o crea portadas, carteles y publicaciones para el vídeo, que puedes seguir editando allí."
       },
       "details": {
-        "en": "When to use it: your team's brand and templates are in canva.cn, whose accounts are apart from Canva's. For an account on canva.com, use Canva.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make an upright cover for this video in Canva China, for Xiaohongshu\". The agent asks you before it changes anything in Canva China.",
-        "zh-CN": "什么时候用：你的品牌素材和模板在可画里，或者片子要一张封面。可画的账号和国际版 Canva 不通用，国际版请连 Canva。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在可画里给这条视频做一张小红书封面，竖版的」。智能体改动可画里的东西前会先问你。",
-        "ja": "使うとき：ブランド素材やテンプレートが canva.cn にあるとき。アカウントは Canva と別です。canva.com のアカウントなら Canva を使ってください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の小紅書用の縦長カバーを Canva 中国版で作って」。Canva（中国版） の中を変える前には確認されます。",
-        "ko": "언제: 브랜드 자료와 템플릿이 canva.cn에 있을 때. 계정은 Canva와 따로입니다. canva.com 계정이면 Canva를 쓰세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 샤오훙수용 세로 표지를 Canva 중국판에서 만들어 줘\". Canva 중국판의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: la marca y las plantillas de tu equipo están en canva.cn, con cuentas distintas de las de Canva. Si la tuya es de canva.com, usa Canva.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz en Canva China una portada vertical de este vídeo para Xiaohongshu». El agente te pregunta antes de cambiar algo en Canva China."
+        "en": "When to use it: your team's brand and templates are in canva.cn, whose accounts are apart from Canva's. For an account on canva.com, use Canva.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make an upright cover for this video in Canva China, for Xiaohongshu\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的品牌素材和模板在可画里，或者片子要一张封面。可画的账号和国际版 Canva 不通用，国际版请连 Canva。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在可画里给这条视频做一张小红书封面，竖版的」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：ブランド素材やテンプレートが canva.cn にあるとき。アカウントは Canva と別です。canva.com のアカウントなら Canva を使ってください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の小紅書用の縦長カバーを Canva 中国版で作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 브랜드 자료와 템플릿이 canva.cn에 있을 때. 계정은 Canva와 따로입니다. canva.com 계정이면 Canva를 쓰세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 샤오훙수용 세로 표지를 Canva 중국판에서 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: la marca y las plantillas de tu equipo están en canva.cn, con cuentas distintas de las de Canva. Si la tuya es de canva.com, usa Canva.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz en Canva China una portada vertical de este vídeo para Xiaohongshu». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

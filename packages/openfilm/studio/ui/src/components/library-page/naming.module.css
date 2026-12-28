@@ -1,0 +1,7 @@
+/* A name being written where it is read: in the letters it is read in, and taking no more room than it did. What cuts a
+   long name short there does not cut its field. */
+.box { position: relative; display: block; min-width: 0; max-width: 100%; overflow: visible !important; pointer-events: auto; }
+/* a hair round the letters, for the caret at their ends */
+.box > .field { display: inline-block; vertical-align: top; min-width: min(64px, 100%); max-width: calc(100% + 2px); height: calc(1lh + 2px); margin: -1px; padding: 0 1px; text-align: inherit; text-shadow: inherit; field-sizing: content; }
+.box[data-wide] { flex: 1; }
+.box[data-wide] > .field { width: calc(100% + 2px); text-align: start; field-sizing: fixed; }

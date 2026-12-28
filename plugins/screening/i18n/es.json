@@ -36,14 +36,7 @@
   "speedNormal": "Normal",
   "nothing": "Tu vídeo se verá aquí",
   "making": "Haciéndolo. Se verá aquí en cuanto esté listo",
-  "exportVideo": "Exportar vídeo",
-  "exporting": "Exportando {n} %",
-  "exportStart": "Preparando…",
-  "exportWaiting": "En espera…",
-  "exportCancel": "Detener la exportación",
-  "exported": "Exportado: {name}",
-  "exportFailed": "No se pudo exportar. Dilo en el chat y el agente verá qué ocurre.",
-  "exportFull": "No queda espacio en el ordenador. Libera un poco y vuelve a exportar.",
+  "export": "Exportar",
   "changedMeanwhile": "Esa parte de la película acaba de cambiar, así que esto no se ha añadido. La que se ve es la actual: inténtalo de nuevo.",
   "notReadKept": "La película se está modificando. Así estaba antes",
   "footageMaking": "Preparando este material para reproducirlo… {n}%",
@@ -57,5 +50,7 @@
   "wheel": "Rueda",
   "hintBar": "Arrastra un extremo para ampliar, el centro para moverte",
   "position": "Posición",
-  "backToFilm": "Volver a la película"
+  "backToFilm": "Volver a la película",
+  "timelineWriting": "La IA la está editando",
+  "timelineChanged": "La IA la cambió, sin ver"
 }

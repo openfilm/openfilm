@@ -357,10 +357,11 @@ function changedSinceSeen(seen, now, ops) {
  * and the export of what is shown). Throws EditError: `conflict` when an operation names a clip that is gone, or
  * anything changed since that film was shown, or that film is not known any more; `invalid` when the result is not a
  * film. `undo`: the edit puts back an earlier one of the person's. `by: 'studio'`: Studio makes it by itself, not for
- * the person (person-edits.mjs filmWritten).
- * @param {string} root @param {string | null} base @param {Op[]} ops @param {{ undo?: boolean, by?: 'studio' }} [o]
+ * the person (person-edits.mjs filmWritten). `asRead`: only on the film `base` is, anything newer a `conflict`: for one
+ * who works out its operations from the whole film, and does so again on the newer.
+ * @param {string} root @param {string | null} base @param {Op[]} ops @param {{ undo?: boolean, by?: 'studio', asRead?: boolean }} [o]
  */
-export async function editProjectFilm(root, base, ops, { undo = false, by } = {}) {
+export async function editProjectFilm(root, base, ops, { undo = false, by, asRead = false } = {}) {
   /** @type {{ text: string, value: FilmValue } | null} the film the edit was made on, when the file is another now */
   let shown = null;
   await pagesOf(root, ops);
@@ -371,6 +372,7 @@ export async function editProjectFilm(root, base, ops, { undo = false, by } = {}
     }
     shown = null;
     if (base != null && base !== current.rev) {
+      if (asRead) throw new EditError(`${FILM_FILE} changed after the edit's film was read`, 'conflict');
       if (Array.isArray(ops) && ops.some((op) => op.op === 'track-layout')) {
         throw new EditError('the film changed while editing its tracks: try again', 'conflict');
       }

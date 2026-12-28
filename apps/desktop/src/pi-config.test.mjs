@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, isBalanceError, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, isBalanceError, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, rateLimitRetry, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /** One of the person's own models, as the roster's harness gives it. */
 const own = (id, over = {}) => ({ id, name: id.toUpperCase(), api: 'openai-completions', baseUrl: `https://${id}.test/v1`, keyEnv: `K_${id}`, model: `${id}-model`, levels: ['auto'], effort: 'auto', ...over });
@@ -309,4 +309,17 @@ test('Cloudflare and model gateway timeouts fail with a short message while diag
     assert.equal(e.details, errorMessage);
     return true;
   });
+});
+
+test('one request too many (429) is waited out as the service says, else for longer each time; nothing else is', () => {
+  assert.deepEqual(rateLimitRetry('429: {"statusCode":429,"message":"ThrottlerException: Too Many Requests"}', 60_000), { maxRetries: 3, baseDelayMs: 60_000, maxAgentDelayMs: 60_000 });
+  for (const said of ['429 Rate limit reached for gpt-6', 'byok-a API error (429): {"message":"slow down"}']) assert.deepEqual(rateLimitRetry(said), { maxRetries: 3, baseDelayMs: 10_000 }, said);
+  assert.deepEqual(rateLimitRetry('429 Rate limit reached', 3_600_000), { maxRetries: 0 }, 'not for an hour');
+  for (const said of ['503 The service is busy', '4290 tokens', '500: upstream said 429', '', null]) assert.equal(rateLimitRetry(said), null, String(said));
+});
+
+test('a refusal is told in the service\'s words, never as JSON, and OpenFilm\'s own limit in plain ones', () => {
+  assert.equal(failureText('429: {"statusCode":429,"message":"ThrottlerException: Too Many Requests"}'), 'Too many requests to the model service just now. Wait a minute, then continue.');
+  assert.equal(failureText('429: {"error":{"message":"The model service is busy. Try again shortly."}}'), 'The model service is busy. Try again shortly. (429)');
+  assert.equal(failureText('byok-a API error (400): {"message":"No such model"}'), 'No such model (400)');
 });

@@ -16,9 +16,9 @@ test('tabs only hold sections the selection offers, in a stable order', () => {
 });
 
 test('a tab has the pages something is on', () => {
-  const video = ['position', 'crop', 'cutout', 'mask', 'beauty', 'beauty-adjust', 'filter', 'adjust', 'hsl', 'curves', 'wheels', 'sound'];
+  const video = ['position', 'crop', 'cutout', 'mask', 'beauty', 'beauty-adjust', 'filter', 'adjust', 'hsl', 'curves', 'wheels', 'board', 'color-layers', 'sound'];
   assert.deepEqual(inspectorPages(video, 'picture'), ['basic', 'cutout', 'mask', 'beauty']);
-  assert.deepEqual(inspectorPages(video, 'color'), ['filter', 'basic', 'hsl', 'curves', 'wheels']);
+  assert.deepEqual(inspectorPages(video, 'color'), ['filter', 'basic', 'hsl', 'curves', 'wheels', 'board']);
   assert.deepEqual(inspectorPages(video, 'sound'), ['basic']);
   assert.deepEqual(inspectorPages(['sound', 'loudness', 'speech', 'equalizer', 'sides', 'fades', 'voice', 'voices', 'scene'], 'sound'), ['basic', 'voice', 'scene']);
   assert.deepEqual(inspectorPages(['position', 'mask'], 'picture'), ['basic', 'mask']);

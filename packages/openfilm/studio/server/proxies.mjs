@@ -34,7 +34,7 @@ import { dirname, basename, join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { ffmpeg, renameWithRetry } from '../../src/media-tools.mjs';
-import { colorTagsOf, cudaScale, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from '../../src/encoders.mjs';
+import { colorTagsOf, cudaScale, playbackColor, playbackColorKey, playbackColorTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from '../../src/encoders.mjs';
 import { developRaw } from '../../src/macos-camera.mjs';
 import { cameraCarryFilter, cameraProxyClock, decodedAnywhere, hasSparseAnchors, partsOf, prepareParts } from '../../src/seekable.mjs';
 import { keyGap, probe, probedBefore } from './derived.mjs';
@@ -155,7 +155,7 @@ function proxyFile(/** @type {string} */ root, /** @type {string} */ rel, /** @t
   }
   // Existing Mac copies still work. Pick the lower latency encoder settings on the next cache miss.
   const scrub = process.platform !== 'darwin' && height <= 720 ? ' short GOP 1' : '';
-  const name = createHash('sha1').update(`${VERSION}\0${info.dev}:${info.ino}\0${info.size}\0${Math.round(info.mtimeMs)}\0${height}${sensor}${scrub}${process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod|mov|avi|mkv)$/i.test(abs) ? ' camera geometry and clock' : ''}${legacyMpegTarget(abs) ? ' 601 gamut 1' : ''}`).digest('hex').slice(0, 20);
+  const name = createHash('sha1').update(`${VERSION}\0${info.dev}:${info.ino}\0${info.size}\0${Math.round(info.mtimeMs)}\0${height}${sensor}${scrub}${process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod|mov|avi|mkv)$/i.test(abs) ? ' camera geometry and clock' : ''}${playbackColorKey(abs)}`).digest('hex').slice(0, 20);
   return { abs, base: join(proxiesDir(root), name), note: sourceNote(abs, info), dev: info.dev };
 }
 
@@ -1017,8 +1017,8 @@ async function makeParts(abs, out, size, fps, write, progress, encoder, decoding
   const part = `${out}.part.mp4`;
   const gop = Math.max(1, Math.round(fps * GOP_S));
   const cuda = encoder === 'h264_nvenc' && decoding[1] === 'cuda' && await cudaScale() ? await cudaProxy(abs, size, signal) : null;
-  const tags = cuda?.tags ?? (encoder || legacyMpegTarget(abs) ? await colorTagsOf(abs, legacyMpegTarget(abs)) : {});
-  const conversion = legacyMpegColor(abs, tags);
+  const tags = cuda?.tags ?? (encoder || playbackColorTarget(abs) ? await colorTagsOf(abs, playbackColorTarget(abs)) : {});
+  const conversion = playbackColor(abs, tags);
   const zeroCopy = conversion ? null : cuda?.graph;
   const inputDecoding = zeroCopy ? [...decoding, ...zeroCopy.input] : decoding;
   const filter = zeroCopy?.filter ?? [conversion?.filter, `scale=${size.w}:${size.h}`].filter(Boolean).join(',');
@@ -1068,8 +1068,8 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
   const carry = cameraCarryFilter(clock?.before);
   const cuda = window ?? (!alpha && !carry && encoder === 'h264_nvenc' && decoding[1] === 'cuda' && await cudaScale()
     ? await cudaProxy(abs, size, signal) : null);
-  const tags = cuda?.tags ?? (!alpha && (encoder || legacyMpegTarget(abs)) ? await colorTagsOf(abs, legacyMpegTarget(abs)) : {});
-  const conversion = !alpha ? legacyMpegColor(abs, tags) : null;
+  const tags = cuda?.tags ?? (!alpha && (encoder || playbackColorTarget(abs)) ? await colorTagsOf(abs, playbackColorTarget(abs)) : {});
+  const conversion = !alpha ? playbackColor(abs, tags) : null;
   const zeroCopy = conversion ? null : cuda?.graph;
   const inputDecoding = zeroCopy ? [...decoding, ...zeroCopy.input] : decoding;
   signal.throwIfAborted();
