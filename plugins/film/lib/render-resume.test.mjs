@@ -431,6 +431,57 @@ test('a manifest or chunk another program holds (Windows: EBUSY) is waited for, 
   }
 });
 
+test('a manifest or chunk held past the wait is kept after all once it is let go, with a later chunk or as the render stops', async () => {
+  const dir = scratch();
+  const renderDir = join(dir, 'render');
+  const out = join(dir, 'film.mp4');
+  const asset = join(dir, 'a.png');
+  const chunks = chunksOf(0, 90, 30);
+  try {
+    writeFileSync(asset, 'picture');
+    const used = new Map([[asset, signature(asset)]]);
+    /* what is held, and which chunk it is let go before (3: only as the render stops) */
+    for (const [what, letGo] of /** @type {[string, number][]} */ ([['resume.json', 1], ['resume.json', 3], ['chunk-0-30.mp4', 3]])) {
+      const settings = `${what} ${letGo}`;
+      let held = true;
+      const store = chunkStore(renderDir, out, '.mp4', { wait: { limit: 5, every: 1 }, rename: (from, to) => {
+        if (held && to.endsWith(what)) throw Object.assign(new Error(`EBUSY: resource busy or locked, rename '${from}' -> '${to}'`), { code: 'EBUSY' });
+        renameSync(from, to);
+      } });
+      await store.start(settings);
+      for (const [i, c] of chunks.entries()) {
+        if (i === letGo) held = false;
+        writeFileSync(store.drawing(c), `frames ${c.a}`);
+        await store.finished(c, used);
+        assert.equal(readFileSync(store.file(c), 'utf8'), `frames ${c.a}`, settings);
+      }
+      held = false;
+      /* one cut off as it was drawn is not kept */
+      writeFileSync(store.drawing({ a: 90, b: 120 }), 'half');
+      store.close(false);
+
+      const next = chunkStore(renderDir, out, '.mp4');
+      assert.equal(next.kept, settings);
+      await next.start(settings);
+      assert.deepEqual(chunks.map((c) => next.done(c)), [true, true, true], settings);
+      assert.deepEqual(chunks.map((c) => readFileSync(next.file(c), 'utf8')), ['frames 0', 'frames 30', 'frames 60'], settings);
+      assert.equal(next.done({ a: 90, b: 120 }), false);
+      next.close(true);
+    }
+
+    /* a render that is not to be kept is not, whatever is let go */
+    const store = chunkStore(renderDir, out, '.mp4');
+    await store.start('discarded');
+    writeFileSync(store.drawing(chunks[0]), 'frames 0');
+    store.discard();
+    await store.finished(chunks[0], used);
+    store.close(false);
+    assert.equal(existsSync(store.folder), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a finished part with an external input stays usable for assembly and cannot be recovered after interruption', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-remote-checkpoint-'));
   const out = join(dir, 'film.mp4'), first = { a: 0, b: 12 }, second = { a: 12, b: 24 };
