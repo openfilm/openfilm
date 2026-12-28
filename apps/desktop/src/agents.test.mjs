@@ -253,6 +253,8 @@ test('the agents that sign out with a command of their own, run with no window, 
     /* Qoder signs out in a session (/logout); Hermes runs on the person's own providers */
     qoder: null, hermes: null,
     doubao: ['logout'],
+    /* ZCode's account is ZCode's own credentials */
+    zcode: null,
   });
 });
 
@@ -269,6 +271,17 @@ test("Doubao CLI: its ACP server with every permission granted, its own sign-in,
     assert.deepEqual(readAgentStatus('doubao', '', out), { signedIn: false, account: null }, out);
   }
   assert.deepEqual(readAgentStatus('doubao', '', 'network_error: 无法连接\n'), { signedIn: null, account: null });
+});
+
+test("ZCode through its community bridge: started as its `server` subcommand, one found is connected (its sign-in is ZCode's own)", () => {
+  assert.deepEqual(AGENTS.zcode.args, ['server']);
+  assert.equal(AGENTS.zcode.approve, true);
+  /* the bridge offers no command that asks or tells: signed in in ZCode itself, as DeepSeek Harness, and never
+     asked with a session of its own (#534) */
+  assert.equal(AGENTS.zcode.auth, undefined);
+  assert.equal(AGENTS.zcode.login, null);
+  assert.equal(AGENTS.zcode.logout, undefined);
+  assert.deepEqual(ownSignIn(AGENTS.zcode, { signedIn: false, account: null }), { signedIn: null, account: null });
 });
 
 test("the newer agents' own status commands, as they answer signed out, say so", () => {

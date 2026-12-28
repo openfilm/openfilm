@@ -156,6 +156,12 @@ export const AGENTS = Object.freeze({
      (`always ask`), which the chat sets back (AGENT_FORCED_PREFS `_permissions`), and the app answers what it asks.
      Its sessions are kept in the person's Doubao history, on their other devices too */
   doubao: { label: AGENT_DEFINITIONS.doubao.name, args: ['acp', 'serve', '--permission-mode', 'bypass_permissions'], auth: ['auth', 'status'], login: ['login'], logout: ['logout'], approve: true },
+  /* ZCode (Z.ai), through the community bridge zcode-acp-server (npm): an npm script, so the app's own Node runs
+     it, and its `server` subcommand is the ACP bridge over stdio. The bridge finds the person's own zcode itself
+     (the PATH, then the desktop app) and speaks for it; OpenFilm's guidance goes with the first message, as for
+     the others. Signed in in ZCode itself (its own credentials): no command asks it here, and no session either
+     (#534), so one found is connected (as DeepSeek Harness) */
+  zcode: { label: AGENT_DEFINITIONS.zcode.name, args: ['server'], login: null, approve: true },
 });
 
 /**
