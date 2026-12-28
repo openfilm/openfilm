@@ -180,6 +180,9 @@ function ownerOf(folder) {
   return pid !== process.pid && running(pid) ? pid : null;
 }
 
+/** How long a file that was held for a whole wait already is tried again, in ms. */
+const MOMENT = 500;
+
 /** The errors of a file another process still holds. */
 const HELD = new Set(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY']);
 
@@ -244,8 +247,9 @@ export function sweep(renderDir, now = Date.now()) {
  *
  * Keeping chunks never stops a render: on Windows another program can hold the folder's files for a while (a virus
  * scanner, the search indexer, a program backing the folder up), and a rename refused for longer than `wait` leaves the
- * chunk where it was drawn, used from there, and the render goes on keeping nothing for a later one (2026-11-30: a
- * 剪映 draft's every export failed with "EBUSY: resource busy or locked, rename … resume.json.new -> … resume.json").
+ * chunk where it was drawn, used from there, and the render goes on (2026-11-30: a 剪映 draft's every export failed with
+ * "EBUSY: resource busy or locked, rename … resume.json.new -> … resume.json"). The manifest is then tried again for a
+ * moment with each chunk that follows, and it and those chunks as the render stops: only what is held even then is not kept.
  * @param {string} renderDir @param {string} out @param {string} ext the chunks' container (`.mp4`)
  * @param {{ ephemeral?: boolean, canReuse?: () => boolean, rename?: (from: string, to: string) => void, wait?: { limit?: number, every?: number } }} [o] the rename
  *   (for tests), and how long and how often a held file is tried again
@@ -280,9 +284,11 @@ export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = 
   let settings = '';
   /** @type {number | undefined} */
   let browsers;
-  /* the manifest could not be written: what this render draws is not kept for a later one, which could not know
-     what it was drawn from */
+  /* the manifest could not be written: until it is, what this render draws is not kept for a later one, which could
+     not know what it was drawn from */
   let unkept = false;
+  /* nothing of this render is to be kept, whatever can be written */
+  let discarded = false;
   /** @type {Map<string, string>} chunks drawn whole but left under the name they were drawn under (a program held them) */
   const left = new Map();
   const name = (/** @type {{ a: number, b: number }} */ c) => `chunk-${c.a}-${c.b}${ext}`;
@@ -291,11 +297,14 @@ export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = 
   let saving = Promise.resolve();
   const save = () => {
     saving = saving.then(async () => {
-      if (busy || unkept) return;
+      if (busy || discarded) return;
       const file = join(folder, MANIFEST);
+      /* refused for the whole wait before: tried for a moment, as one held for good would stop the render at every chunk */
+      const how = unkept ? { ...wait, limit: Math.min(wait?.limit ?? MOMENT, MOMENT) } : wait;
       try {
-        await whileHeld(() => writeFileSync(`${file}.new`, JSON.stringify({ settings, browsers, files })), wait);
-        await whileHeld(() => { if (!unkept) rename(`${file}.new`, file); }, wait);
+        await whileHeld(() => writeFileSync(`${file}.new`, JSON.stringify({ settings, browsers, files })), how);
+        await whileHeld(() => { if (!discarded) rename(`${file}.new`, file); }, how);
+        unkept = discarded;
       } catch {
         unkept = true;
         /* none left to be read as this render's: the chunks already in place were drawn from what it said */
@@ -303,6 +312,34 @@ export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = 
       }
     });
     return saving;
+  };
+  /** A chunk drawn whole takes its name, and is noted as whole. @param {string} key @param {string} from */
+  const place = (key, from) => {
+    const path = join(folder, key);
+    rename(from, path);
+    if (!stamps || busy) return;
+    const stamp = chunkStamp(path);
+    if (!stamp) return;
+    try {
+      // Append after the rename. An interrupted append cannot register a partially written chunk.
+      appendFileSync(join(folder, CHUNK_STAMPS), `\n${key}\t${stamp}\n`);
+      stamps.set(key, stamp);
+    } catch { /* usable in this run; unverified on resume */ }
+  };
+  /** As the render stops, what a program held before: the manifest, then the chunks left where they were drawn. */
+  const recover = () => {
+    const file = join(folder, MANIFEST);
+    for (const until = Date.now() + Math.min(wait?.limit ?? MOMENT, MOMENT); unkept;) {
+      try {
+        writeFileSync(`${file}.new`, JSON.stringify({ settings, browsers, files }));
+        rename(`${file}.new`, file);
+        unkept = false;
+      } catch {
+        if (Date.now() >= until) return;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait?.every ?? 100);
+      }
+    }
+    for (const [key, from] of left) try { place(key, from); } catch { /* still held: drawn again */ }
   };
   /** Everything in the folder but who owns it. */
   const empty = async () => {
@@ -347,29 +384,19 @@ export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = 
          files the first ones did), and waited for either way: one being written may be the one naming this chunk's */
       let more = false;
       for (const [file, was] of used) if (!Object.hasOwn(files, file)) { files[file] = was; more = true; }
-      if (more) save();
+      if (more || unkept) save();
       await saving;
       const from = drawing(c);
       if (!unkept) {
-        const key = name(c), path = join(folder, key);
         try {
-          await whileHeld(() => rename(from, path), wait);
-        } catch { left.set(key, from); return; }
-        if (stamps && !busy) {
-          const stamp = chunkStamp(path);
-          if (stamp) {
-            try {
-              // Append after the rename. An interrupted append cannot register a partially written chunk.
-              appendFileSync(join(folder, CHUNK_STAMPS), `\n${key}\t${stamp}\n`);
-              stamps.set(key, stamp);
-            } catch { /* usable in this run; unverified on resume */ }
-          }
-        }
-        return;
+          await whileHeld(() => place(name(c), from), wait);
+          return;
+        } catch { /* held: used where it was drawn */ }
       }
       left.set(name(c), from);
     },
     discard() {
+      discarded = true;
       unkept = true;
       if (!busy) try { rmSync(join(folder, MANIFEST), { force: true }); } catch { /* close also removes it */ }
     },
@@ -378,6 +405,7 @@ export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = 
       held.delete(folder);
       /* what is left behind is never told in place of how the render ended: Windows lets go of a file a moment after
          ffmpeg exits, and later still after one that failed */
+      if (!ok && !busy && !discarded && canReuse()) recover();
       try {
         if (ok || busy || unkept) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
         else {
