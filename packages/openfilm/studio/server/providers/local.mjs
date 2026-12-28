@@ -46,16 +46,20 @@ let have = null;
 const now = () => (have ??= usable());
 
 /** A model run (local-run.mjs, on OpenFilm's Node), stopped with `signal`; what it printed, or a sentence saying why it failed. */
-function runLocal(/** @type {string[]} */ args, /** @type {AbortSignal} */ signal) {
+export function runLocal(/** @type {string[]} */ args, /** @type {AbortSignal} */ signal, /** @type {Buffer | undefined} */ input = undefined) {
   const node = nodeProgram();
   return new Promise((done, fail) => {
-    execFile(node.command, [node.file(RUN), ...args], { signal, maxBuffer: 64 << 20, windowsHide: true, env: node.env }, (e, stdout) => {
+    const proc = execFile(node.command, [node.file(RUN), ...args], { signal, maxBuffer: 64 << 20, windowsHide: true, env: node.env }, (e, stdout) => {
       const line = String(stdout).trim().split('\n').at(-1) ?? '';
       let out = null;
       try { out = JSON.parse(line); } catch { /* it died before it said */ }
       if (out && !out.error) done(out);
       else fail(new Error(out?.error ?? (signal.aborted ? 'stopped' : `the model stopped: ${e?.message ?? 'no answer'}`)));
     });
+    if (input) {
+      proc.stdin?.on('error', fail);
+      proc.stdin?.end(input);
+    }
   });
 }
 

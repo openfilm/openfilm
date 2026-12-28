@@ -24,6 +24,7 @@ import { ProjectStarters } from '@/components/ProjectStarters';
 import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
 import { ModelPopover } from '@/components/ModelPopover';
 import { AddMenu, ComposerAction } from '@/components/ComposerTools';
+import { Dictation } from '@/components/Dictation';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
 import { useAppMode } from 'openfilm/studio-ui/lib/app-mode.ts';
 import { ConfirmDialog } from 'openfilm/studio-ui/components/ConfirmDialog.tsx';
@@ -1814,6 +1815,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
               mentions={{ providers: mentionProviders, label: t('mention.menu'), onMention: async () => { librarySearch.load(); await Promise.all([loadMentionFiles(), roleMentions.load()]); } }}
             />
           </div>
+          <Dictation key={sessionId} onText={text => {
+            if (shownSession.current === sessionId) composerRef.current?.insertText(text, true);
+          }} />
           <ComposerAction label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'} data-composer-action=""
             onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
             disabled={!stopping && (continuing ? !canContinue : !canSend)}>

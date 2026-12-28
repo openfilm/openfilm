@@ -21,6 +21,7 @@ const WHISPER = ['config.json', 'generation_config.json', 'preprocessor_config.j
 const whisper = (/** @type {string} */ id) => [...RUNTIME, 'models/transformers-4.3.2/transformers.min.js', ...WHISPER.map((f) => `models/${id}/${f}`)];
 
 const MODELS = [
+  { id: 'sensevoice-small', files: [...RUNTIME, 'models/sensevoice-small/model.int8.onnx', 'models/sensevoice-small/tokens.txt'] },
   { id: 'whisper-small', files: whisper('whisper-small') },
   { id: 'whisper-large-v3-turbo', files: whisper('whisper-large-v3-turbo') },
   { id: 'birefnet-lite', files: [...RUNTIME, 'models/birefnet-lite/model.onnx'] },

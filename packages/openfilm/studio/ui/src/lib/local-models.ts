@@ -1,71 +1,104 @@
-/**
- * The models that run on this computer, as Settings → Services → Local services shows them
- * (studio/server/local-models.mjs): each installed or not, an installed one on or off, and one coming with how much of
- * it is here.
- */
+/** Downloadable services and film effects, from studio/server/local-models.mjs. */
 import React from 'react';
+import { useT } from '@/i18n';
 
-/** What a local model is for, wherever they are grouped. */
-export type LocalKind = 'asr' | 'cutout';
-export const LOCAL_KINDS: LocalKind[] = ['asr', 'cutout'];
+export const LOCAL_KINDS = ['asr', 'cutout', 'face', 'tracking', 'erase'] as const;
+export type LocalKind = typeof LOCAL_KINDS[number];
+
+export interface LocalDevice {
+  platform: string;
+  arch: string;
+  cpu: string;
+  totalMemoryBytes: number;
+  freeDiskBytes: number | null;
+  visionFreeDiskBytes: number | null;
+}
 
 export interface LocalModel {
   id: string;
   kind: LocalKind;
   name: string;
-  /** who made it, and where they publish it */
   by: string;
   site: string;
   license: string;
-  /** its files, and about how much memory it takes while it runs */
+  /** Effect models are cached on demand, not switched on as providers. */
+  vision?: boolean;
   bytes: number;
-  memoryMb: number;
+  requiredDiskBytes: number;
+  memoryMb: number | null;
+  compatibility: 'ok' | 'memory' | 'disk' | 'unknown' | 'tight';
   installed: boolean;
   on: boolean;
-  /** part of this checkout (a source checkout's): it cannot be removed */
   builtIn: boolean;
-  /** coming: how much of it is here */
   installing?: { bytes: number };
-  /** its last download failed (offline, or a file that did not check): Install tries again */
   failed?: boolean;
-  /** a failed download's diagnostic, shown on its detail page */
   error?: string;
 }
 
-async function call(path: string, method = 'GET', body?: unknown): Promise<LocalModel[]> {
-  const res = await fetch(`/api/local-models${path}`, {
-    method, cache: 'no-store',
-    ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-  });
-  const data = await res.json().catch(() => ({})) as { models?: LocalModel[]; error?: string };
-  if (!res.ok || !data.models) throw new Error(data.error ?? `HTTP ${res.status}`);
-  return data.models;
-}
+interface Catalog { models: LocalModel[]; device: LocalDevice }
 
-/** The models, kept current (asked again every second while one is coming), and what can be done with each. */
+/** Keep one snapshot for the Services entry, store and detail page. A slow poll must not undo a later action. */
 export function useLocalModels() {
-  const [models, setModels] = React.useState<LocalModel[] | null>(null);
+  const t = useT();
+  const [catalog, setCatalog] = React.useState<Catalog | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
-  React.useEffect(() => { void call('').then(setModels, (e: Error) => setProblem(e.message)); }, []);
-  const coming = models?.some((m) => m.installing) ?? false;
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const latest = React.useRef(0);
+  const run = React.useCallback(async (path = '', method = 'GET', body?: unknown, poll = false) => {
+    const seq = ++latest.current;
+    if (!poll) setBusy(path);
+    try {
+      const res = await fetch(`/api/local-models${path}`, {
+        method, cache: 'no-store',
+        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      });
+      const data = await res.json().catch(() => ({})) as Partial<Catalog> & { error?: string; code?: string };
+      if (seq !== latest.current) return;
+      if (!data.models || !data.device) throw new Error(data.error ?? `HTTP ${res.status}`);
+      /* A rejected install includes the fresh checks. Show the reason on the affected card. */
+      setCatalog({ models: data.models, device: data.device });
+      if (!res.ok && data.code !== 'disk' && data.code !== 'memory') throw new Error(data.error ?? `HTTP ${res.status}`);
+      setProblem(null);
+    } catch (error) {
+      if (seq === latest.current) setProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (seq === latest.current) setBusy(null);
+    }
+  }, []);
+  const refresh = React.useCallback(() => run(), [run]);
+  React.useEffect(() => { void refresh(); }, [refresh]);
+  const coming = catalog?.models.some((m) => m.installing) ?? false;
   React.useEffect(() => {
-    if (!coming) return;
-    const timer = window.setInterval(() => { void call('').then(setModels, () => {}); }, 1000);
-    return () => window.clearInterval(timer);
-  }, [coming]);
-  const run = (job: Promise<LocalModel[]>) => job.then((next) => { setModels(next); setProblem(null); }, (e: Error) => setProblem(e.message));
+    if (!coming || busy !== null) return;
+    let stopped = false;
+    const poll = async () => {
+      await run('', 'GET', undefined, true);
+      if (!stopped) timer = window.setTimeout(poll, 1000);
+    };
+    let timer = window.setTimeout(poll, 1000);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [coming, busy, run]);
   return {
-    models,
+    models: catalog?.models ?? null,
+    device: catalog?.device ?? null,
+    refresh,
+    refreshing: busy === '',
+    busy: busy !== null,
     problem,
-    install: (id: string) => run(call(`/${encodeURIComponent(id)}/install`, 'POST')),
-    turn: (id: string, on: boolean) => run(call(`/${encodeURIComponent(id)}`, 'PUT', { on })),
-    remove: (id: string) => run(call(`/${encodeURIComponent(id)}`, 'DELETE')),
+    blockedReason: (model: LocalModel) => model.compatibility === 'disk' || model.compatibility === 'memory'
+      ? t(`settings.local.blocked.${model.compatibility}`) : null,
+    install: (id: string) => run(`/${encodeURIComponent(id)}/install`, 'POST'),
+    turn: (id: string, on: boolean) => run(`/${encodeURIComponent(id)}`, 'PUT', { on }),
+    remove: (id: string) => run(`/${encodeURIComponent(id)}`, 'DELETE'),
   };
 }
 
 export type LocalModelsHook = ReturnType<typeof useLocalModels>;
 
-/** A size as people read it: 139 MB, 1.2 GB. */
+/** Model sizes are decimal. Small downloads include the 250 KB selfie segmenter. */
 export function sizeText(bytes: number) {
-  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+  if (bytes <= 0) return '0 MB';
+  if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+  if (bytes < 1e9) return `${Number((bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0))} MB`;
+  return `${Number((bytes / 1e9).toFixed(1))} GB`;
 }

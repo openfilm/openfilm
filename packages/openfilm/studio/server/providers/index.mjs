@@ -155,15 +155,24 @@ export const providerSettings = () => readSettings();
  * longer make is chosen no more (what it is made with is the header's rule again). Written only when that changes
  * something.
  */
-export async function localModelsChanged() {
+export async function localModelsChanged(enable = false) {
   await local.refresh?.();
   const settings = await readSettings();
   const before = JSON.stringify(settings.use);
   const next = structuredClone(settings);
+  // Older versions could disconnect the entire service. Reconnect only on an explicit install or enable.
+  const reconnect = enable && next.off.includes(local.id);
+  if (reconnect) next.off = next.off.filter((id) => id !== local.id);
   for (const [verb, id] of Object.entries(next.use)) {
     if (id === local.id && (!providerKey(local, next) || !local.verbs.includes(/** @type {Verb} */ (verb)))) delete next.use[verb];
   }
-  if (JSON.stringify(next.use) !== before) await changeSettings((s) => { s.use = next.use; });
+  if (reconnect || JSON.stringify(next.use) !== before) await changeSettings((s) => {
+    if (reconnect) s.off = s.off.filter((id) => id !== local.id);
+    for (const [verb, id] of Object.entries(s.use)) {
+      if (id === local.id && settings.use[verb] === local.id && !next.use[verb]) delete s.use[verb];
+    }
+  });
+  return { off: next.off.includes(local.id), asr: next.model.asr };
 }
 
 /**

@@ -159,6 +159,18 @@ export const ko: Words = {
     noPreview: '이 파일 형식은 여기서 미리 볼 수 없습니다. 대신 다운로드하세요',
     previewFailed: '이 파일을 읽을 수 없습니다',
   },
+  dictation: {
+    idle: '로컬 음성 입력 (최대 60초)',
+    starting: '음성 입력 준비 중…',
+    recording: '녹음을 중지하고 텍스트로 변환',
+    transcribing: '이 컴퓨터에서 변환 중…',
+    cancel: '음성 입력 취소',
+    setup: '설정 → 서비스 → 로컬 서비스에서 음성 인식 모델을 설치하고 활성화하세요.',
+    failed: '로컬 음성 인식에 실패했습니다. 음성 인식 모델을 확인하세요.',
+    empty: '음성이 감지되지 않았습니다. 다시 시도하세요.',
+    busy: '다른 음성을 변환 중입니다. 잠시 후 다시 시도하세요.',
+    too_long: '녹음이 너무 깁니다. 60초 이내로 말씀해 주세요.',
+  },
   composer: {
     agentLoading: '불러오는 중…',
     agentNone: '에이전트',

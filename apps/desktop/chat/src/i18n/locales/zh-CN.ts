@@ -163,6 +163,18 @@ export const zhCN: Words = {
     noPreview: '此类文件无法在这里预览，请下载后查看',
     previewFailed: '无法读取此文件',
   },
+  dictation: {
+    idle: '本地语音输入（最长 60 秒）',
+    starting: '正在准备语音输入…',
+    recording: '停止录音并转为文字',
+    transcribing: '正在本地转写…',
+    cancel: '取消语音输入',
+    setup: '请先在「设置 → 服务 → 本地服务」安装并启用语音转写模型。',
+    failed: '本地转写失败，请检查语音转写模型。',
+    empty: '未识别到语音，请再试一次。',
+    busy: '本地转写正在使用中，请稍后重试。',
+    too_long: '录音过长，请在 60 秒内说完。',
+  },
   composer: {
     agentLoading: '正在加载…',
     agentNone: '智能体',

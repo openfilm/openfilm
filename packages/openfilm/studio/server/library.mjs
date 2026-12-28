@@ -106,9 +106,18 @@ async function downloadFile(/** @type {string} */ rel) {
      public source in the catalog so a new release works before its previews have been mirrored to our host. */
   const source = await officialVoiceSample(rel);
   /* a model is a hundred megabytes: time for a slow line */
-  const res = await fetch(source ?? `${libraryHost()}/${rel.split('/').map(encodeURIComponent).join('/')}`, {
+  let res = await fetch(source ?? `${libraryHost()}/${rel.split('/').map(encodeURIComponent).join('/')}`, {
     signal: AbortSignal.timeout(rel.startsWith('models/') ? 30 * 60_000 : 60_000), ...(source ? { redirect: 'error' } : {}),
   });
+  // Until mirrored, use the exact conversion published by sherpa-onnx. Only these two files, never arbitrary
+  // URLs or a different host for a custom library. fetchModel verifies the same manifest hashes either way.
+  if (res.status === 404 && !process.env.OPENFILM_LIBRARY_URL &&
+      (rel === 'models/sensevoice-small/model.int8.onnx' || rel === 'models/sensevoice-small/tokens.txt')) {
+    await res.body?.cancel();
+    const revision = '2365baeacb507f821a0c8120fcee3d484dba7a07';
+    res = await fetch(`https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/${revision}/${rel.split('/').at(-1)}`,
+      { signal: AbortSignal.timeout(30 * 60_000) });
+  }
   if (!res.ok) throw new Error(`the library's ${rel} came back ${res.status}`);
   if (source && (!/^audio\//i.test(res.headers.get('content-type') ?? '') || Number(res.headers.get('content-length') ?? 0) > (20 << 20))) throw new Error('The voice service returned no playable sample.');
   const at = inside(libraryCache(), rel);

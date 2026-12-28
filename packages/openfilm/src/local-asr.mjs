@@ -58,6 +58,25 @@ async function transformers() {
 
 /** @typedef {{ token: string, start: number, end: number }} Word */
 
+/** @param {string} id @param {Float32Array} audio @param {boolean} timed */
+async function recognize(id, audio, timed) {
+  const { pipeline, env } = await transformers();
+  /* models/<id>/config.json: the folder above the model's is where transformers.js looks for it by name */
+  env.localModelPath = `${dirname(dirname(modelFile(`models/${id}/config.json`)))}/`;
+  const asr = await pipeline('automatic-speech-recognition', id, { dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'auto' });
+  const language = await languageOf(asr, audio);
+  const out = await asr(audio, { return_timestamps: timed ? 'word' : false, chunk_length_s: 30, stride_length_s: 5, language, task: 'transcribe' });
+  return { out, language };
+}
+
+/** Dictation only needs the text. Skip the word alignment used for subtitles.
+ * @param {string} id @param {Float32Array} audio */
+export async function dictate(id, audio) {
+  const { out } = await recognize(id, audio, false);
+  const text = String(out.text ?? '').trim();
+  return cjkMarks(oneScript(text)(text));
+}
+
 /**
  * What was said in `audio` (16 kHz mono samples), with each word's (each Chinese or Japanese character's) start and end
  * in seconds, its text, and the language it is in (a code: zh, en, ja…), by the model `id`.
@@ -65,12 +84,7 @@ async function transformers() {
  * @returns {Promise<{ text: string, words: Word[], language: string }>}
  */
 export async function transcribe(id, audio) {
-  const { pipeline, env } = await transformers();
-  /* models/<id>/config.json: the folder above the model's is where transformers.js looks for it by name */
-  env.localModelPath = `${dirname(dirname(modelFile(`models/${id}/config.json`)))}/`;
-  const asr = await pipeline('automatic-speech-recognition', id, { dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'auto' });
-  const language = await languageOf(asr, audio);
-  const out = await asr(audio, { return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5, language, task: 'transcribe' });
+  const { out, language } = await recognize(id, audio, true);
   return { ...timedWords(out.chunks ?? [], audio.length / 16000), language };
 }
 

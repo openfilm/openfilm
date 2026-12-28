@@ -163,6 +163,18 @@ export const es: Words = {
     noPreview: 'Este tipo de archivo no se puede previsualizar aquí: descárgalo',
     previewFailed: 'No se pudo leer este archivo',
   },
+  dictation: {
+    idle: 'Dictar en este equipo (hasta 60 segundos)',
+    starting: 'Preparando el dictado…',
+    recording: 'Detener y transcribir',
+    transcribing: 'Transcribiendo en este equipo…',
+    cancel: 'Cancelar el dictado',
+    setup: 'Instala y activa un modelo de transcripción en Configuración → Servicios → Servicios locales.',
+    failed: 'No se pudo transcribir. Revisa el modelo local.',
+    empty: 'No se detectó voz. Vuelve a intentarlo.',
+    busy: 'El modelo local está ocupado. Vuelve a intentarlo en unos instantes.',
+    too_long: 'La grabación es demasiado larga. Habla durante 60 segundos como máximo.',
+  },
   composer: {
     agentLoading: 'Cargando…',
     agentNone: 'Agente',

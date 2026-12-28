@@ -67,7 +67,7 @@ export interface PromptEditorHandle {
   /** Removes every pill with this id (and the space inserted after it); does nothing if there is none. */
   removeReference: (id: string) => void;
   /** Inserts ready-made text at the caret, or at the end if the editor was never focused. */
-  insertText: (text: string) => void;
+  insertText: (text: string, preserveSelection?: boolean) => void;
   /** Takes out the `/…` or `@…` being typed; the change is reported before this returns. */
   takeAsk: () => void;
   /** Replaces everything with this text (with markers); pass an empty string to clear. */
@@ -513,10 +513,12 @@ const HandlePlugin = React.forwardRef<
           }
         });
       },
-      insertText: (text) => {
+      insertText: (text, preserveSelection) => {
         editor.update(() => {
           const selection = $getSelection();
-          const range = $isRangeSelection(selection) ? selection : $getRoot().selectEnd();
+          // An asynchronous dictation must never replace words selected while it was running.
+          const range = $isRangeSelection(selection) && (!preserveSelection || selection.isCollapsed())
+            ? selection : $getRoot().selectEnd();
           // A deliberate menu pick after a word must not be read as an email address or path.
           const start = range.isBackward() ? range.focus : range.anchor;
           const left = start.type === 'text' && start.offset ? start.getNode().getTextContent()[start.offset - 1] : '';

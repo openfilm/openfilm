@@ -12,6 +12,7 @@ const common = [
 const groups = {
   'apps/desktop/': [
     'apps/desktop/src/agent-usage.test.mjs',
+    'apps/desktop/src/dictation.test.mjs',
     'apps/desktop/src/hevc-*.test.mjs',
     'apps/desktop/src/menu.test.mjs',
     'apps/desktop/src/pi-config.test.mjs',

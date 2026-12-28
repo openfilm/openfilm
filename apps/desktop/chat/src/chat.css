@@ -663,6 +663,16 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
   opacity: 0.45;
 }
 
+.openfilm-composer-tool[data-dictation='recording'] {
+  width: auto;
+  padding: 0 7px;
+  gap: 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--err) 12%, transparent);
+  color: var(--err);
+}
+
 /* a tag alone in what one writes: what is still to be said of it stands where one would write it (lib/tag-asks) */
 [data-asks] [data-prompt-editor] > p {
   position: relative;

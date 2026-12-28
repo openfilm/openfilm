@@ -18,6 +18,7 @@ import { useSkillNames } from '@/lib/skill-names';
 import { currentAgent, useLocalAgents } from '@/state/local-agent-store';
 import { app } from '../app-bridge';
 import { AddMenu } from './ComposerTools';
+import { Dictation } from './Dictation';
 import { Tooltip } from '@/components/Tooltip';
 import { ModelPopover } from './ModelPopover';
 import { activatedSkillIds, type PromptReference, PromptEditor, stripPromptReferenceTokens, type PromptEditorHandle, type PromptEditorState } from './prompt-editor';
@@ -129,6 +130,7 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
           <div data-home-actions="">
             {actions}
             <ModelPopover placement="auto" align="end" compact />
+            {!busy && <Dictation onText={text => editor.current?.insertText(text, true)} />}
             <Tooltip label={sendLabel} shortcut="Enter">
               <button type="button" aria-label={sendLabel} disabled={!ready} onClick={onSend} data-home-send=""
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--text)] text-[var(--bg-panel)] transition duration-150 hover:opacity-85 active:scale-95 disabled:cursor-not-allowed disabled:bg-[var(--bg-field)] disabled:text-[var(--text-faint)] disabled:hover:opacity-100 disabled:active:scale-100">

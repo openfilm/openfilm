@@ -163,6 +163,18 @@ export const enUS = {
     noPreview: 'This file type cannot be previewed here — download it instead',
     previewFailed: 'This file could not be read',
   },
+  dictation: {
+    idle: 'Dictate locally (up to 60 seconds)',
+    starting: 'Preparing voice input…',
+    recording: 'Stop and transcribe',
+    transcribing: 'Transcribing locally…',
+    cancel: 'Cancel dictation',
+    setup: 'Install and enable a transcription model in Settings → Services → Local services.',
+    failed: 'Local transcription failed. Check your speech model.',
+    empty: 'No speech detected. Please try again.',
+    busy: 'Local transcription is busy. Try again shortly.',
+    too_long: 'Recording too long. Please speak for up to 60 seconds.',
+  },
   composer: {
     agentLoading: 'Loading…',
     agentNone: 'Agent',

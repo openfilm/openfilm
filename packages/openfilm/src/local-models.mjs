@@ -116,13 +116,16 @@ export function setModelOn(/** @type {boolean} */ on, /** @type {ModelEntry} */ 
 }
 
 /** A fetch of the model running now stopped, and what it had written of its files thrown away. */
-function stopFetch(/** @type {ModelEntry} */ m) {
+function stopFetch(/** @type {ModelEntry} */ m, /** @type {Set<string>} */ kept) {
   const { pid } = stateOf(m);
   if (pid && pid !== process.pid && alive(pid)) { try { process.kill(pid); } catch { /* gone meanwhile */ } }
   for (const f of m.files) {
     const at = join(libraryCache(), f.path);
     try {
-      for (const name of readdirSync(dirname(at))) if (name.startsWith(`${basename(at)}.part-`)) rmSync(join(dirname(at), name), { force: true });
+      const prefix = `${basename(at)}.part-`;
+      for (const name of readdirSync(dirname(at))) {
+        if (name.startsWith(prefix) && (!kept.has(f.path) || name === prefix + pid)) rmSync(join(dirname(at), name), { force: true });
+      }
     } catch { /* its folder is not made yet */ }
   }
 }
@@ -133,8 +136,8 @@ function stopFetch(/** @type {ModelEntry} */ m) {
  */
 export function removeModel(/** @type {ModelEntry} */ m) {
   setModelOn(false, m);
-  stopFetch(m);
-  const kept = new Set(modelEntries().filter((o) => o.id !== m.id && modelReady(o)).flatMap((o) => o.files.map((f) => f.path)));
+  const kept = new Set(modelEntries().filter((o) => o.id !== m.id && (modelReady(o) || modelFetching(o))).flatMap((o) => o.files.map((f) => f.path)));
+  stopFetch(m, kept);
   for (const f of m.files) {
     const file = libraryFile(f.path);
     if (file && !kept.has(f.path) && !file.startsWith(builtInRoot())) rmSync(file, { force: true });
@@ -143,15 +146,16 @@ export function removeModel(/** @type {ModelEntry} */ m) {
   rmSync(stateFile(m), { force: true });
 }
 
-/** How much of the model is on this computer, in bytes: its files here, and what is written of the one coming. */
-export function modelBytesHere(/** @type {ModelEntry} */ m) {
+/** Files already here, plus the active worker's progress. Stale parts are not resumed and a shared runtime
+ * being fetched by a different worker does not count towards this download. */
+export function modelBytesHere(/** @type {ModelEntry} */ m, fetching = modelFetching(m)) {
+  const pid = fetching && stateOf(m).pid;
   let bytes = 0;
   for (const f of m.files) {
     if (libraryFile(f.path)) { bytes += f.bytes; continue; }
-    const at = join(libraryCache(), f.path);
-    try {
-      for (const name of readdirSync(dirname(at))) if (name.startsWith(`${basename(at)}.part-`)) bytes += statSync(join(dirname(at), name)).size;
-    } catch { /* its folder is not made yet */ }
+    if (!pid) continue;
+    try { bytes += Math.min(f.bytes, statSync(`${join(libraryCache(), f.path)}.part-${pid}`).size); }
+    catch { /* not started yet, or renamed while checking */ }
   }
   return bytes;
 }

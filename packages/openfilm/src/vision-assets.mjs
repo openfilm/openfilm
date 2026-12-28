@@ -1,5 +1,5 @@
 /** Model weights are fetched on first use, verified and cached outside the application. */
-import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { createReadStream, readFileSync, rmSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, open, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
@@ -9,14 +9,15 @@ import { VISION_MODELS } from './vision-models.mjs';
 const require = createRequire(import.meta.url);
 const runtime = dirname(require.resolve('@mediapipe/tasks-vision'));
 const ort = dirname(require.resolve('onnxruntime-web'));
-const cacheFile = (name) => join(studioHomeDir(), 'cache', 'vision', '1', name);
+export const visionCacheDir = (home = studioHomeDir()) => join(home, 'cache', 'vision', '1');
+const cacheFile = (name) => join(visionCacheDir(), name);
 const loading = new Map(),
   verified = new Map();
 const downloads = new Map();
 const controllers = new Map();
 /** Stop this home's optional model transfers when Studio closes; verified model files are kept. */
 export function stopVisionDownloads(home = studioHomeDir()) {
-  const prefix = join(home,'cache','vision','1') + sep;
+  const prefix = visionCacheDir(home) + sep;
   for (const [file,controller] of controllers) if (file.startsWith(prefix)) controller.abort();
 }
 // Recheck replaced or modified files, including models copied in for offline use.
@@ -43,15 +44,31 @@ export function visionModelStatus() {
     Object.entries(VISION_MODELS).map(([name, model]) => {
       const file = cacheFile(name);
       const state = downloads.get(file);
+      // Listing checks file size only. Opening the model still verifies its checksum.
+      let ready = false;
+      try { ready = !state && statSync(file, { throwIfNoEntry: false })?.size === model.bytes; } catch { /* unavailable */ }
       return [name, {
         bytes: model.bytes,
         bundled: model.bundled,
         license: model.license,
-        ready: !state && existsSync(file),
-        ...state,
+        ready,
+        // Keep removal disabled until the worker releases the file, including its final cleanup after rename.
+        ...(loading.has(file) && !state?.downloading ? { downloading: true, received: ready ? model.bytes : 0 } : state),
       }];
     }),
   );
+}
+/** Check the whole group first. The editor and store share transfers, so neither may interrupt the other. */
+export function removeVisionFiles(names) {
+  if (names.some(name => !Object.hasOwn(VISION_MODELS, name))) throw new Error('Unknown vision model');
+  const files = names.map(cacheFile);
+  if (files.some(file => loading.has(file))) return false;
+  for (const file of files) {
+    rmSync(file, { force: true });
+    downloads.delete(file);
+    verified.delete(file);
+  }
+  return true;
 }
 export async function visionModel(name) {
   const model = Object.hasOwn(VISION_MODELS, name) ? VISION_MODELS[name] : null;
@@ -62,13 +79,14 @@ export async function visionModel(name) {
     loading.set(
       file,
       (async () => {
-        if (await valid(file, model.sha256)) {
-          downloads.delete(file);
-          return file;
-        }
         const controller = new AbortController();
         controllers.set(file, controller);
         try {
+          if (await valid(file, model.sha256)) {
+            downloads.delete(file);
+            return file;
+          }
+          controller.signal.throwIfAborted();
           // A deployment may mirror the exact pinned bytes in R2. A missing, stale or
           // unreachable mirror must not break the original publisher's download.
           const base = process.env.OPENFILM_VISION_MODEL_BASE_URL;

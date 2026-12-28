@@ -753,6 +753,147 @@ test('each person says what stands on the home: a part put away takes no room, i
   assert.deepEqual(errors, []);
 });
 
+test('Local services takes over Settings, keeps the filters across details, and returns to Services', async (t) => {
+  const { page, errors } = await home(t);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:open-settings', { detail: 'models' })));
+  const dialog = page.locator('[aria-labelledby="settings-title"]');
+  const entry = dialog.locator('[data-service="local"]');
+  const nav = dialog.locator('nav');
+  await entry.waitFor();
+  const rows = await nav.locator('button').evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().top));
+  assert.ok(rows.length >= 4);
+  assert.equal(rows.at(-1) - rows.at(-2), rows.at(-2) - rows.at(-3), 'Developer follows Services at the same spacing');
+  await dialog.getByRole('button', { name: 'Add a custom service' }).click();
+  const draft = dialog.getByPlaceholder('e.g. My voice');
+  await draft.fill('My draft service');
+  await entry.click();
+  const store = dialog.locator('[data-local-store]');
+  await store.locator('[data-local-model="whisper-small"]').waitFor();
+  assert.equal(await nav.count(), 0);
+  assert.equal(await page.locator('[role="dialog"]:visible').count(), 1);
+  assert.ok((await store.boundingBox()).width >= (await dialog.boundingBox()).width - 3);
+  assert.match(await store.locator('[data-local-device]').innerText(), /RAM/);
+  assert.ok(await store.locator('[data-local-model]').count() >= 10);
+  for (const [id, maker] of [['whisper-small', 'openai'], ['face-landmarker', 'google'], ['sam2-tiny', 'meta']]) {
+    const logo = store.locator(`[data-local-model="${id}"] [data-brand-icon="${maker}"] svg`);
+    assert.ok((await logo.boundingBox()).width >= 20, id);
+  }
+  assert.equal(await store.locator('[data-project="BiRef"]').count(), 2);
+  await store.locator('[data-local-filter="cutout"]').click();
+  const search = store.getByRole('textbox');
+  await search.fill('matte');
+  assert.deepEqual(await store.locator('[data-local-model]').evaluateAll(list => list.map(el => el.dataset.localModel)), ['vitmatte']);
+  await store.getByRole('button', { name: 'ViTMatte Small' }).click();
+  const detail = store.locator('[data-model-detail]');
+  await detail.waitFor();
+  assert.equal(await detail.locator('[data-project="ViT"]').count(), 1);
+  assert.match(await detail.innerText(), /MODNet and Face Landmarker/);
+  assert.equal(await detail.getByRole('switch').count(), 0);
+  await page.keyboard.press('Escape');
+  await detail.waitFor({ state: 'detached' });
+  assert.equal(await search.inputValue(), 'matte');
+  assert.equal(await store.locator('[data-local-filter="cutout"]').getAttribute('aria-pressed'), 'true');
+  await search.press('Escape');
+  assert.equal(await search.inputValue(), '');
+  assert.ok(await store.locator('[data-local-model]').count() > 1);
+  await store.locator('[data-settings-back]').click();
+  await entry.waitFor();
+  assert.ok(await nav.isVisible());
+  assert.equal(await focused(page, 'data-service'), 'local');
+  assert.equal(await draft.inputValue(), 'My draft service');
+  assert.deepEqual(errors, []);
+});
+
+test('Local services opens from project dictation and credits SenseVoiceSmall separately from subtitle models', async (t) => {
+  const { page, errors } = await home(t);
+  const { project } = await (await fetch(`${studio.origin}/api/projects`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': studio.key },
+    body: JSON.stringify({ name: 'Local dictation' }),
+  })).json();
+  await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
+  await page.locator('[data-project-shown]').waitFor();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:open-settings', { detail: 'local' })));
+  const store = page.locator('[data-local-store]');
+  await store.locator('[data-local-filter="asr"]').click();
+  await store.locator('[data-local-model="whisper-small"]').getByText(/subtitles/).waitFor();
+  await store.getByRole('textbox').fill('FunASR');
+  const card = store.locator('[data-local-model="sensevoice-small"]');
+  await card.locator('[data-brand-icon="dashscope"] svg').waitFor();
+  assert.match(await card.innerText(), /Chat dictation only/);
+  await card.getByRole('button', { name: 'SenseVoiceSmall' }).click();
+  const detail = store.locator('[data-model-detail="sensevoice-small"]');
+  assert.match(await detail.innerText(), /priority over Whisper/);
+  assert.equal(await detail.getByRole('link', { name: /FunAudioLLM \/ FunASR, Alibaba Group/ }).getAttribute('href'),
+    'https://huggingface.co/FunAudioLLM/SenseVoiceSmall');
+  assert.equal(await detail.getByRole('link', { name: /FunASR Model License/ }).getAttribute('href'),
+    'https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md');
+  assert.match(await detail.getByRole('link', { name: /sherpa-onnx/ }).getAttribute('href'),
+    /^https:\/\/huggingface\.co\/csukuangfj\/sherpa-onnx-sense-voice-.+\/tree\/[0-9a-f]{40}$/);
+  await page.keyboard.press('Escape');
+  await card.waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-service="local"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('Local model install checks the device again and updates blocked, enabled and cached states', async (t) => {
+  const { page, errors } = await home(t);
+  let stage = 'ready';
+  const calls = [];
+  await page.route('**/api/local-models**', async (route) => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (!path.startsWith('/api/local-models')) return route.continue();
+    const changed = request.method() !== 'GET';
+    if (changed) calls.push([request.method(), path]);
+    const rejected = changed && stage === 'ready';
+    if (rejected) stage = 'full';
+    const device = { platform: 'win32', arch: 'x64', cpu: 'Test CPU', totalMemoryBytes: 8 * 2 ** 30, freeDiskBytes: stage === 'full' ? 0 : 9e9, visionFreeDiskBytes: 4e9 };
+    const base = { kind: 'asr', name: 'Whisper Small', id: 'whisper-small', by: 'OpenAI', site: 'github.com/openai/whisper', license: 'MIT',
+      bytes: 267e6, requiredDiskBytes: 267e6, memoryMb: 1800, builtIn: false, installed: false, on: false };
+    const models = [
+      { ...base, compatibility: stage === 'full' ? 'disk' : 'ok', installed: stage === 'installed', on: stage === 'installed' },
+      { ...base, id: 'whisper-large-v3-turbo', name: 'Whisper Large v3 Turbo', compatibility: 'memory' },
+      { ...base, id: 'modnet', name: 'MODNet', kind: 'cutout', installed: true, vision: true, memoryMb: null, compatibility: 'ok' },
+      { ...base, id: 'sam2-tiny', name: 'SAM 2.1 Tiny', kind: 'tracking', vision: true, memoryMb: null, compatibility: 'disk', requiredDiskBytes: 3000000 },
+    ];
+    await route.fulfill({ status: rejected ? 409 : 200, json: { models, device, ...(rejected && { code: 'disk', error: 'Not enough disk space' }) } });
+  });
+  // The chat's dictation prompt lands directly in the store.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:open-settings', { detail: 'local' })));
+  const store = page.locator('[data-local-store]');
+  const small = store.locator('[data-local-model="whisper-small"]');
+  await store.getByText('Not enough RAM').waitFor();
+  assert.ok(await store.locator('[data-local-model="whisper-large-v3-turbo"]').getByRole('button', { name: 'Install' }).isDisabled());
+  await small.getByRole('button', { name: 'Install' }).click();
+  await small.getByText('Low disk space').waitFor();
+  assert.ok(await small.getByRole('button', { name: 'Install' }).isDisabled());
+  await small.getByRole('button', { name: 'Whisper Small' }).click();
+  const detail = store.locator('[data-model-detail]');
+  await detail.getByText(/Free up space/).waitFor();
+  assert.ok((await detail.locator('[data-brand-icon="openai"] svg').boundingBox()).width >= 28);
+  assert.ok(await detail.getByRole('button', { name: 'Install' }).isDisabled());
+  stage = 'installed';
+  await store.getByRole('button', { name: 'Check again' }).click();
+  await detail.getByRole('switch', { checked: true }).waitFor();
+  await store.locator('[data-settings-back]').click();
+  await store.locator('[data-local-filter="installed"]').click();
+  assert.equal(await store.locator('[data-local-model]').count(), 2);
+  await store.locator('[data-local-model="modnet"]').getByRole('button', { name: 'Manage' }).click();
+  await detail.getByRole('button', { name: 'Remove download' }).waitFor();
+  assert.equal(await detail.getByRole('switch').count(), 0);
+  await store.locator('[data-settings-back]').click();
+  await store.locator('[data-local-filter="tracking"]').click();
+  await store.getByRole('button', { name: 'SAM 2.1 Tiny' }).click();
+  await detail.getByRole('button', { name: 'Remove download' }).waitFor();
+  assert.ok(await detail.getByRole('button', { name: 'Download', exact: true }).isDisabled());
+  await store.locator('[data-settings-back]').click();
+  await store.locator('[data-settings-back]').click();
+  await page.locator('[data-service="local"]').waitFor();
+  assert.equal(await focused(page, 'data-service'), 'local');
+  assert.deepEqual(calls, [['POST', '/api/local-models/whisper-small/install']]);
+  assert.deepEqual(errors, []);
+});
+
 test('General settings lets a desktop user change or disable the idle deadline (#888)', async (t) => {
   const { page, errors } = await home(t, undefined, () => {
     const listeners = new Set();

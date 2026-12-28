@@ -32,7 +32,8 @@ import { ProviderMark } from './ProviderMark';
 import { KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
 import { SettingsGroup, SettingsItem, SettingsPage, settingsPick } from './ui';
 import { CustomServices } from './CustomServices';
-import { localEntry, LocalModelsDialog } from './LocalModels';
+import { localEntry, LocalModelStore, type StorePage } from './LocalModels';
+import { LargeDialogPage } from '../LargeDialog';
 import { comfyEntry, ComfyUIDialog } from './ComfyUI';
 import { useLocalModels } from '@/lib/local-models';
 
@@ -44,7 +45,9 @@ interface Choice {
   model: string;
 }
 
-export function ModelsSection() {
+export function ModelsSection({ store, onStore, onBack }: {
+  store: StorePage | null; onStore: (page: StorePage | null) => void; onBack: () => void;
+}) {
   const t = useT();
   const got = useProviders();
   /* Local services' name said in the person's language (the server's is English) */
@@ -54,32 +57,48 @@ export function ModelsSection() {
   const usable = (local.models ?? []).filter((m) => m.on).map((m) => m.id).join();
   React.useEffect(() => { if (local.models) void got.reload(); }, [usable]); // eslint-disable-line react-hooks/exhaustive-deps
   const state = hook.state;
-  /* the card open over the page: a provider's id, 'local' (this computer's models) or 'comfyui' (the person's ComfyUI),
-     the last two cards of their own */
+  /* All entry points, including unavailable models in a picker, use the same full Settings page for local models. */
   const [card, setCard] = React.useState<string | null>(null);
-  /* a model menu elsewhere asked for a service to be connected (a part of one, as Doubao Speech is Volcengine's: its card) */
-  useConnectAsk((id) => setCard(groupLead(id)));
-  const shown = card === 'local' || card === 'comfyui' ? null : state?.providers.find((p) => p.id === card) ?? null;
-  /* a service not connected chosen in a menu: its card, to connect it (a part of one: the whole's card) */
-  const connect = (provider: string) => setCard(groupLead(provider));
+  const open = (id: string) => {
+    setCard(id === 'local' ? null : id);
+    onStore(id === 'local' ? { model: null } : null);
+  };
+  const connect = (provider: string) => open(groupLead(provider));
+  useConnectAsk(connect);
+  const shown = card === 'comfyui' ? null : state?.providers.find((p) => p.id === card) ?? null;
+  const services = React.useRef<HTMLDivElement>(null);
+  // A direct opening from chat already gets the first catalog request from useLocalModels.
+  const wasInStore = React.useRef(!!store);
+  React.useLayoutEffect(() => {
+    if (store && !wasInStore.current) void local.refresh();
+    if (!store && wasInStore.current) services.current?.querySelector<HTMLButtonElement>('[data-service="local"]')?.focus();
+    wasInStore.current = !!store;
+  }, [store, local.refresh]);
 
   return (
-    <SettingsPage>
-      {state ? (
-        <>
-          <ServicesBar hook={hook} onOpen={setCard} local={[localEntry(t, local), comfyEntry(t, state.providers.find((p) => p.id === 'comfyui'))]} />
-          <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.desc')}>
-            {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
-            <LibraryRow hook={hook} />
-            <TranslateRow hook={hook} />
-          </SettingsGroup>
-        </>
-      ) : null}
-      <CustomServices hook={hook} adding={0} />
-      {shown ? <ProviderDialog provider={shown} hook={hook} onClose={() => setCard(null)} /> : null}
-      {card === 'local' ? <LocalModelsDialog hook={local} onClose={() => setCard(null)} /> : null}
-      {card === 'comfyui' ? <ComfyUIDialog onChanged={() => void got.reload()} onClose={() => setCard(null)} /> : null}
-    </SettingsPage>
+    <>
+      {/* Keep unfinished custom-service forms and the expanded provider list when returning from the store. */}
+      <div ref={services} className={store ? 'hidden' : 'contents'}>
+        <LargeDialogPage titleId={store ? undefined : 'settings-title'} title={t('settings.sections.models')}>
+          <SettingsPage>
+            {state ? (
+              <>
+                <ServicesBar hook={hook} onOpen={open} local={[localEntry(t, local), comfyEntry(t, state.providers.find((p) => p.id === 'comfyui'))]} />
+                <SettingsGroup title={t('settings.models.defaults')} footnote={t('settings.models.desc')}>
+                  {SERVICE_VERBS.filter((verb) => offered(state, verb)).map((verb) => <DefaultRow key={verb} verb={verb} hook={hook} onConnect={connect} />)}
+                  <LibraryRow hook={hook} />
+                  <TranslateRow hook={hook} />
+                </SettingsGroup>
+              </>
+            ) : null}
+            <CustomServices hook={hook} adding={0} />
+            {shown ? <ProviderDialog provider={shown} hook={hook} onClose={() => setCard(null)} /> : null}
+            {card === 'comfyui' ? <ComfyUIDialog onChanged={() => void got.reload()} onClose={() => setCard(null)} /> : null}
+          </SettingsPage>
+        </LargeDialogPage>
+      </div>
+      {store && <LocalModelStore hook={local} page={store} onOpen={onStore} onBack={onBack} />}
+    </>
   );
 }
 
