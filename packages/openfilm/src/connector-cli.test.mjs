@@ -13,14 +13,21 @@ import { connectorsLine, runConnectorCommand, sessionConnectors, toolInput } fro
  */
 async function door({ pages, next, replies = {} } = {}) {
   const calls = [];
+  const handlers = new Map(Object.entries(replies));
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       const m = JSON.parse(body);
       calls.push({ method: m.method, session: req.headers['mcp-session-id'] ?? null, params: m.params });
-      if (replies[m.method]) { replies[m.method](res, m.id); return; }
+      const reply = handlers.get(m.method);
+      if (reply) { reply(res, m.id); return; }
       if (m.id === undefined) { res.writeHead(202).end(); return; }
+      if (!['initialize', 'tools/list', 'tools/call'].includes(m.method)) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } }));
+        return;
+      }
       const result = m.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'notion' }, instructions: 'Notion: pages and databases.' }
         : m.method === 'tools/list' && pages ? pageOf(pages, Number(m.params.cursor ?? 0), next)
         : m.method === 'tools/list' ? { tools: [
@@ -38,6 +45,13 @@ async function door({ pages, next, replies = {} } = {}) {
 }
 
 const pageOf = (pages, at, next) => ({ tools: pages[at], ...(at + 1 < pages.length ? { nextCursor: String(at + 1) } : next ? { nextCursor: next } : {}) });
+
+test('the connector fixture dispatches only registered methods', async t => {
+  const d = await door();
+  t.after(d.close);
+  const res = await fetch(d.url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'toString' }) });
+  assert.equal((await res.json()).error.code, -32601);
+});
 
 const run = async (words, env, cwd) => {
   const out = [], said = [];
