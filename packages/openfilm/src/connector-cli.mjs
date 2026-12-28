@@ -71,15 +71,15 @@ async function streamAnswer(body, id) {
 
 /**
  * A client of an MCP server over Streamable HTTP (the door): initialized once, then each request in turn.
- * @param {string} url @param {AbortSignal} [signal]
+ * @param {string} url @param {AbortSignal} [signal] @param {typeof fetch} [doFetch]
  */
-export async function mcpClient(url, signal) {
+export async function mcpClient(url, signal, doFetch = fetch) {
   /** @type {string | null} */
   let session = null;
   let version = VERSION;
   let id = 0;
   const post = async (/** @type {any} */ message) => {
-    const res = await fetch(url, {
+    const res = await doFetch(url, {
       method: 'POST', signal: signal ?? AbortSignal.timeout(WAIT_MS),
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': version, ...(session ? { 'mcp-session-id': session } : {}) },
       body: JSON.stringify(message),
@@ -117,7 +117,7 @@ const PAGES = 50;
  * (MCP Apps: `_meta.ui.visibility` without `model`), which no card here presses.
  * @param {{ request: (method: string, params: unknown) => Promise<any> }} client @returns {Promise<any[]>}
  */
-async function toolsOf(client) {
+export async function toolsOf(client) {
   /** @type {any[]} */
   const tools = [];
   const read = new Set();

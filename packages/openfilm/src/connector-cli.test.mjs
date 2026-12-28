@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { connectorsLine, runConnectorCommand, sessionConnectors, toolInput } from './connector-cli.mjs';
+import { connectorsLine, mcpClient, runConnectorCommand, sessionConnectors, toolInput, toolsOf } from './connector-cli.mjs';
 
 /**
  * A connector's door as the app's is: Streamable HTTP, a session of its own, answers as a stream. `pages`: the tools it
@@ -13,15 +13,26 @@ import { connectorsLine, runConnectorCommand, sessionConnectors, toolInput } fro
  */
 async function door({ pages, next, replies = {} } = {}) {
   const calls = [];
-  const handlers = new Map(Object.entries(replies));
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       const m = JSON.parse(body);
       calls.push({ method: m.method, session: req.headers['mcp-session-id'] ?? null, params: m.params });
-      const reply = handlers.get(m.method);
-      if (reply) { reply(res, m.id); return; }
+      switch (m.method) {
+        case 'initialize':
+          if (replies.initialize) return replies.initialize(res, m.id);
+          break;
+        case 'notifications/initialized':
+          if (replies['notifications/initialized']) return replies['notifications/initialized'](res, m.id);
+          break;
+        case 'tools/list':
+          if (replies['tools/list']) return replies['tools/list'](res, m.id);
+          break;
+        case 'tools/call':
+          if (replies['tools/call']) return replies['tools/call'](res, m.id);
+          break;
+      }
       if (m.id === undefined) { res.writeHead(202).end(); return; }
       if (!['initialize', 'tools/list', 'tools/call'].includes(m.method)) {
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -201,6 +212,35 @@ test("a connector's tools are listed from every page its server gives, but for t
       const kept = await run(['boards', 'press'], env);
       assert.deepEqual([kept.code, kept.said], [2, 'openfilm boards: it has no tool press. `openfilm boards` lists them.']);
     } finally { d.close(); }
+  }
+});
+
+const publicTools = async url => toolsOf(await mcpClient(url, AbortSignal.timeout(5000),
+  (input, init) => fetch(input, { ...init, redirect: 'manual', credentials: 'omit' })));
+
+test('public discovery reads past hidden and empty pages, counting only model-visible tools', async t => {
+  const button = { name: 'press', _meta: { ui: { visibility: ['app'] } } };
+  const visible = { name: 'look', _meta: { ui: { visibility: ['model', 'app'] } } };
+  for (const [pages, expected] of [
+    [[[]], []],
+    [[[button]], []],
+    [[[button], [], [visible, { name: 'search' }]], ['look', 'search']],
+  ]) {
+    const d = await door({ pages });
+    t.after(d.close);
+    assert.deepEqual((await publicTools(d.url)).map(tool => tool.name), expected);
+    assert.deepEqual(d.calls.map(c => c.method), ['initialize', 'notifications/initialized', ...pages.map(() => 'tools/list')]);
+  }
+});
+
+test('public discovery rejects redirects throughout the session without contacting a different origin', async t => {
+  const other = await door();
+  t.after(other.close);
+  for (const method of ['initialize', 'notifications/initialized', 'tools/list']) {
+    const d = await door({ replies: { [method]: res => res.writeHead(307, { location: other.url }).end() } });
+    t.after(d.close);
+    await assert.rejects(publicTools(d.url), /HTTP 307/);
+    assert.deepEqual(other.calls, []);
   }
 });
 

@@ -13,7 +13,7 @@ Baidu's own guide also wants the person's words and the conversation's number se
 
 ## Installing
 
-`bdpan version` has to say 3.9.0 or later. It runs on macOS and Linux; on Windows, only inside WSL.
+`bdpan version` has to say 3.9.0 or later. It runs on macOS and Linux, and on Windows, only inside WSL. In a native Windows shell, explain this limitation before suggesting installation. If there is no WSL environment available for the task, stop here. Do not substitute a similarly named Windows client.
 
 The person installs it, not you, because using it means accepting Baidu's terms, which the installer shows. This is for their own terminal:
 

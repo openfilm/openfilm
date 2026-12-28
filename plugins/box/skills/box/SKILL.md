@@ -10,7 +10,8 @@ description: "Box, the person's cloud storage, through Box's own command line (`
 ## Before the first use
 
 - `box --version` says whether it is on this computer. If it is not, tell the person what you would install and do it when they agree: `npm install --global @box/cli` (Node 18 or later). Without Node there is Box's installer for Mac and Windows, https://github.com/box/boxcli/releases.
-- `box users:get me --json --fields id,name,login` says whose Box it is. `No default environment found` means nobody has signed in: run `box login -d` in the background. It opens Box's sign-in page in the person's browser and waits five minutes for them. `-d` is Box's ready-made app, which reaches files and folders only. If port 3000 is in use, add `-p 3001`.
+- `box users:get me --json --fields id,name,login` says whose Box it is. `No default environment found` means the CLI has no default account to use. Ask whether the person wants to sign in. [Box's ready-made app](https://developer.box.com/guides/cli/index) can request access to files, folders, AI and Sign. Have them review the permissions on Box's page before granting access.
+- When they agree, run `box login -d` in the background. It opens Box's sign-in page in the person's browser and waits five minutes for them. If port 3000 is in use, add `-p 3001`.
 - When it says the token has expired, `box login --reauthorize` does the same again.
 - The person types their password and codes on Box's page. You never do, and never ask for them.
 

@@ -2,6 +2,16 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { callbackRoute } from './check-connectors.mjs';
+
+test('busy document ports block only servers without alternate registration', () => {
+  const busy = { 47474: 'EADDRINUSE', 47475: 'EACCES', 47476: 'EADDRINUSE' };
+  const def = { stage: 'oauth-document', registrationOffered: false };
+  assert.equal(callbackRoute(def, busy), 'blocked');
+  assert.equal(callbackRoute({ ...def, registrationOffered: true }, busy), 'registration-fallback');
+  assert.equal(callbackRoute(def, { ...busy, 47476: 'available' }), 'document');
+  assert.equal(callbackRoute({ stage: 'oauth-registration' }, busy), undefined);
+});
 
 const script = fileURLToPath(new URL('./check-connectors.mjs', import.meta.url));
 const run = (...args) => JSON.parse(execFileSync(process.execPath, [script, '--json', ...args], {
