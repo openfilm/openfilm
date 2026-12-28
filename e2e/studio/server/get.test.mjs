@@ -1,7 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs
 import { filmHtml, readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
 import { libraryGet, libraryVerbs } from '../../../packages/openfilm/src/library-search.mjs';
 import { bringIn } from '../../../packages/openfilm/studio/server/files.mjs';
-import { changeMediaReferences } from '../../../packages/openfilm/src/media-links.mjs';
+import { addLinkedPlaces, changeMediaReferences } from '../../../packages/openfilm/src/media-links.mjs';
 
 /* OpenFilm's service is asked what it offers: nowhere here (a port that refuses at once) */
 process.env.OPENFILM_API_URL ??= 'http://127.0.0.1:9';
@@ -449,6 +449,18 @@ test('asr: a recording outside assets/ gets its transcript beside it too; the to
   assert.deepEqual(JSON.parse(await runGet(timeline, 'asr', { src: '../../talk.wav' })), { src: '../../talk.wav', text: 'One two.', transcript: '../../talk.vtt' });
   assert.ok(existsSync(join(root, 'talk.vtt')), 'beside the recording, for every timeline');
   await assert.rejects(runGet(timeline, 'asr', { src: '../../.git/talk.wav' }), (e) => e.code === 2 && /belongs to the tools/.test(e.message));
+
+  /* no transcript can be written into a linked folder: refused before the service is asked */
+  const linked = mkdtempSync(join(tmpdir(), 'of-linked-'));
+  copyFileSync(join(root, 'talk.wav'), join(linked, 'talk.wav'));
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  addLinkedPlaces([linked]);
+  changeMediaReferences(root, () => [{ name: 'assets/linked', to: linked, directory: true, added: Date.now() }]);
+  const asked = calls.length;
+  for (const [folder, src] of [[root, 'assets/linked/talk.wav'], [timeline, '../../assets/linked/talk.wav']]) {
+    await assert.rejects(runGet(folder, 'asr', { src }), (e) => e.code === 2 && /linked folder/.test(e.message));
+  }
+  assert.equal(calls.length, asked);
 });
 
 test('asr: a MiMo transcript lands beside the recording, its words carrying the time each stretch was said', async () => {

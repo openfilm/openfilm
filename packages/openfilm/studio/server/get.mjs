@@ -37,7 +37,7 @@ import { clipKind } from '../../src/media-kind.mjs';
 import { isProjectFolder } from '../../src/project-folder.mjs';
 import { spokenLines } from './transcripts.mjs';
 import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, writeTranscript } from './transcripts.mjs';
-import { readable } from './files.mjs';
+import { inside, readable } from './files.mjs';
 import { HttpError, errorText, json, readJson } from './http.mjs';
 import { kindOf, providerKey } from './keys.mjs';
 import { CREDITS_FILE, addCredits } from './credits.mjs';
@@ -379,6 +379,10 @@ async function projectFile(root, rel, name, want) {
      `..` is not one: a timeline names the recordings of the project around it so (`../../assets/a.wav`) */
   if (want === 'speech' && relative(root, abs).split(sep).some((part) => part !== '..' && part.startsWith('.'))) {
     throw usage(`--${name} ${rel} belongs to the tools (a name starting with a dot), and its transcript would go beside it: copy it elsewhere in the project first`);
+  }
+  /* nor beside one in a linked folder: said before the service is asked, and paid */
+  if (want === 'speech') {
+    try { inside(root, transcriptPath(rel)); } catch { throw usage(`--${name} ${rel} is in a linked folder, and its transcript would go beside it: copy it into the project first`); }
   }
 }
 
