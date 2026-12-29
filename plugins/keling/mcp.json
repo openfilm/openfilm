@@ -3,7 +3,7 @@
   "mcpServers": {
     "keling": {
       "type": "streamable-http",
-      "url": "https://klingai.com/mcp"
+      "url": "https://klingai.com/mcp/plugin"
     }
   }
 }

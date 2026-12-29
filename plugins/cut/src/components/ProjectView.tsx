@@ -65,6 +65,7 @@ import { latestOnly } from '../lib/latest-only';
 import { apartOnTracks, stackClipEdit, toggleClipEdits, type ClipEdit } from '../lib/film-clip-edits';
 import { readTimelinePrefs, switchesOf, useTimelinePrefs } from '../lib/timeline-prefs';
 import { pastedStartMs, savedTailPaste, type TailPaste } from '../lib/timeline-scrub';
+import { setViewerVolume, useViewerVolume } from '../lib/viewer-volume';
 import { averageOf, sameShape, shownPoints, type SpeedPoint } from '../lib/speed-curve';
 import { filmSpeed, planRetime, planSpeeds, retimedLength, retimeRange, retimeVtt, slowestSpeeds } from '../lib/clip-retime';
 import { canChangeSpeed } from '../lib/clip-speed';
@@ -5424,8 +5425,14 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void stageFullRef.current?.requestFullscreen();
   }, []);
-  const [volume, setVolumeState] = React.useState(1);
-  const [muted, setMutedState] = React.useState(false);
+  const { volume, muted } = useViewerVolume();
+  React.useLayoutEffect(() => { player.current.setVolume(volume); player.current.setMuted(muted); }, [volume, muted]);
+  const sound = {
+    volume, muted,
+    onVolume: (v: number) => setViewerVolume({ volume: v, muted: false }),
+    /* dragged down to nothing it is silent without being muted: unmuting it then is full volume */
+    onToggleMute: () => setViewerVolume(volume ? { volume, muted: !muted } : { volume: 1, muted: false }),
+  };
   const [rate, setRateState] = React.useState(1);
   /** Play at this speed from now on (the viewer's playback settings, the full-screen player's). */
   const setSpeed = React.useCallback((speed: number) => {
@@ -5437,7 +5444,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   useFullscreenKeys({
     enabled: fullscreen,
     onToggle: toggle,
-    onToggleMute: () => { player.current.setMuted(!player.current.muted); setMutedState(player.current.muted); },
+    onToggleMute: sound.onToggleMute,
     onExit: toggleFullscreen,
   });
 
@@ -6342,14 +6349,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                           timeMs={timeMs}
                           totalMs={totalMs}
                           playing={playing || preparingPlayback}
-                          volume={volume}
-                          muted={muted}
+                          {...sound}
                           rate={rate}
                           onToggle={toggle}
                           onScrubPreview={fullscreenScrubPreview}
                           onScrubCommit={fullscreenScrubCommit}
-                          onVolume={(v) => { player.current.setVolume(v); setVolumeState(player.current.volume); setMutedState(player.current.muted); }}
-                          onToggleMute={() => { player.current.setMuted(!player.current.muted); setMutedState(player.current.muted); }}
                           onRate={setSpeed}
                           onExit={toggleFullscreen}
                         />
@@ -6414,6 +6418,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                       speed: rate,
                       onSpeed: setSpeed,
                     }}
+                    sound={sound}
                     onFullscreen={toggleFullscreen}
                     extra={<>
                       <ViewerZoomButton store={viewerZoom} />
