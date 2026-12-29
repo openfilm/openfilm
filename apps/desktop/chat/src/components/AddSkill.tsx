@@ -8,6 +8,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, ArrowRight, BookOpenText, Check, ChevronRight, FolderPlus, Loader2, X } from 'lucide-react';
+import { formatSkillSize } from 'openfilm/studio-ui/lib/byte-sizes.ts';
 import { keepFocus } from './Popover';
 import { useT } from '@/i18n';
 import { chatLayer } from '@/lib/chat-layer';
@@ -28,9 +29,6 @@ const dragsFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files'
 /** A skill named in a message, as its pill. */
 /** `title`: as people see it, when the picker knows it before the chat's list does (a skill just installed) */
 export interface PickedSkill { name: string; description: string; title?: string }
-
-/** a size as people read it */
-const sizeOf = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 export function AddSkillDialog({ onClose, onAdded, onPick, onMake }: {
   onClose: () => void; onAdded: () => Promise<void>;
@@ -136,7 +134,7 @@ export function AddSkillDialog({ onClose, onAdded, onPick, onMake }: {
     body = (
       <>
         <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto">
-          {fetched.skills.map((s) => item(s, [sizeOf(s.size), s.scripts.length ? t('skills.scriptsCount').replace('{n}', String(s.scripts.length)) : null].filter(Boolean).join(' · '), true))}
+          {fetched.skills.map((s) => item(s, [formatSkillSize(s.size), s.scripts.length ? t('skills.scriptsCount').replace('{n}', String(s.scripts.length)) : null].filter(Boolean).join(' · '), true))}
         </div>
         <p className="mt-2 text-[11.5px] text-[var(--text-faint)]">{t('skills.coverHint')}</p>
         {error ? <p role="alert" className="mt-2 text-[12px] text-[var(--warn)]">{error}</p> : null}

@@ -9,6 +9,7 @@
 import * as React from 'react';
 import { AlertTriangle, ArrowRight, Blocks, ChevronRight, FolderPlus, Loader2 } from 'lucide-react';
 import { useT } from '@/i18n';
+import { formatSkillSize } from '@/lib/byte-sizes';
 import { studioHost, type HostSkillLook } from '@/lib/host';
 import { forgetSeenSkills, sourcesApi, type SkillEntry } from '@/lib/project-sources';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -20,9 +21,6 @@ import page from './ArticleWritePage.module.css';
 import styles from './CodePublishPage.module.css';
 
 type Found = Extract<HostSkillLook, { ok: true }>;
-
-/** a size as people read it */
-const sizeOf = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 export function CodeSourcePage({ kind }: { kind: 'plugin' | 'skill' }) {
   const t = useT();
@@ -165,7 +163,7 @@ export function CodeSourcePage({ kind }: { kind: 'plugin' | 'skill' }) {
                 <li key={s.name} data-warn={s.replaces || undefined}>
                   <span>{s.replaces ? <AlertTriangle size={15} aria-hidden /> : <Blocks size={15} aria-hidden />}</span>
                   <div><b>{s.name}</b>
-                    <small>{[s.description, sizeOf(s.size), s.scripts.length ? t('codePublish.foundScripts').replace('{n}', String(s.scripts.length)) : '', s.replaces ? t('codePublish.replaces') : ''].filter(Boolean).join(' · ')}</small></div>
+                    <small>{[s.description, formatSkillSize(s.size), s.scripts.length ? t('codePublish.foundScripts').replace('{n}', String(s.scripts.length)) : '', s.replaces ? t('codePublish.replaces') : ''].filter(Boolean).join(' · ')}</small></div>
                 </li>
               ))}
             </ul>

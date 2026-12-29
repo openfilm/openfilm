@@ -5,6 +5,7 @@ import {
   pathCrumbs, secondsLeft, setExamplesCollapsed, seenSkills, sourcesApi, type FetchJob,
   SKILLS_CHANGED, watchSkills, seenCatalog, type SkillEntry, forgetListReads, LIST_FRESH_MS,
 } from './project-sources.ts';
+import { formatSkillSize } from './byte-sizes.ts';
 import { listsGrew } from './community-live.ts';
 
 test('older skills responses cannot erase a refreshed catalog or overwrite its newer list', async (t) => {
@@ -147,8 +148,26 @@ test('sizes and lengths as people read them', () => {
   assert.equal(formatBytes(51_452), '50 KB');
   assert.equal(formatBytes(12.4 * 1024 * 1024), '12.4 MB');
   assert.equal(formatBytes(1.25 * 1024 ** 3), '1.3 GB');
+  assert.equal(formatBytes(Number.NaN), '0 KB');
   assert.equal(formatSeconds(89), '1:29');
   assert.equal(formatSeconds(5.6), '0:06');
+});
+
+test('projects and skill previews advance units at the first byte that rounds up', () => {
+  for (const format of [formatBytes, formatSkillSize]) {
+    assert.equal(format(1_048_063), '1023 KB');
+    assert.equal(format(1_048_064), '1.0 MB');
+    assert.equal(format(1_073_689_395), '1023.9 MB');
+    assert.equal(format(1_073_689_396), '1.0 GB');
+    assert.equal(format(1024 ** 3 - 1), '1.0 GB');
+    assert.equal(format(1024 ** 3), '1.0 GB');
+  }
+});
+
+test('only skill previews show a minimum of 1 KB', () => {
+  assert.equal(formatBytes(1), '0 KB');
+  assert.equal(formatSkillSize(1), '1 KB');
+  assert.equal(formatSkillSize(0), '1 KB');
 });
 
 test('a download\'s speed is what came over the last few seconds; the time left follows from it', () => {
