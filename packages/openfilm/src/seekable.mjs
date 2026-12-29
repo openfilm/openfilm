@@ -1288,8 +1288,9 @@ async function shareGrade(id, output, signal, make) {
   while (!signal?.aborted) {
     let owner;
     try { owner = await open(path, 'wx', 0o600); }
-    catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error)?.code !== 'EEXIST') return make();
+    catch {
+      // An exclusive open can fail with a sharing violation as well as EEXIST.
+      // Check the lease and the published copy before starting another writer.
       const marker = await lstat(path).catch(() => null);
       if (marker && marker.mtimeMs > seen) { seen = marker.mtimeMs; deadline = performance.now() + 10_000; }
       if (!marker || !marker.isFile() || Date.now() - marker.mtimeMs >= 10_000 || performance.now() >= deadline) {
