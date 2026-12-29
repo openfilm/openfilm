@@ -516,8 +516,11 @@ export function looksLikeRepoUrl(text: string): boolean {
 
 /** A size as people read it: "820 KB", "12.4 MB", "1.2 GB". */
 export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 1024 * 1024) return `${Math.max(0, Math.round((bytes || 0) / 1024))} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  // Pick the unit from the rounded value, so 1,048,063 bytes is "1.0 MB" and not "1024 KB"
+  const kb = Math.max(0, Math.round((Number.isFinite(bytes) ? bytes || 0 : 0) / 1024));
+  if (kb < 1024) return `${kb} KB`;
+  const mb = (bytes / 1024 ** 2).toFixed(1);
+  if (Number(mb) < 1024) return `${mb} MB`;
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 

@@ -147,6 +147,11 @@ test('sizes and lengths as people read them', () => {
   assert.equal(formatBytes(51_452), '50 KB');
   assert.equal(formatBytes(12.4 * 1024 * 1024), '12.4 MB');
   assert.equal(formatBytes(1.25 * 1024 ** 3), '1.3 GB');
+  assert.equal(formatBytes(1_048_063), '1023 KB');
+  assert.equal(formatBytes(1_048_064), '1.0 MB');
+  assert.equal(formatBytes(1024 ** 3 - 1), '1.0 GB');
+  assert.equal(formatBytes(1023.9 * 1024 ** 2), '1023.9 MB');
+  assert.equal(formatBytes(Number.NaN), '0 KB');
   assert.equal(formatSeconds(89), '1:29');
   assert.equal(formatSeconds(5.6), '0:06');
 });

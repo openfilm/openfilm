@@ -30,7 +30,7 @@ const dragsFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files'
 export interface PickedSkill { name: string; description: string; title?: string }
 
 /** a size as people read it */
-const sizeOf = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const sizeOf = (bytes: number) => (Math.round(bytes / 1024) < 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 export function AddSkillDialog({ onClose, onAdded, onPick, onMake }: {
   onClose: () => void; onAdded: () => Promise<void>;

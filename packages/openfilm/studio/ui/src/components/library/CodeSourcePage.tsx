@@ -22,7 +22,7 @@ import styles from './CodePublishPage.module.css';
 type Found = Extract<HostSkillLook, { ok: true }>;
 
 /** a size as people read it */
-const sizeOf = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const sizeOf = (bytes: number) => (Math.round(bytes / 1024) < 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 export function CodeSourcePage({ kind }: { kind: 'plugin' | 'skill' }) {
   const t = useT();
