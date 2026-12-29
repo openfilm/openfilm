@@ -19,7 +19,7 @@ export interface MadeProps {
   fileAt?: (path: string) => WorkspaceResource | undefined;
   sources?: MediaSources;
   onShow?: (path: string) => void;
-  onAgain?: () => Promise<void>;
+  onAgain?: (request: NonNullable<MediaMade['again']>) => Promise<void>;
 }
 
 /**
@@ -129,7 +129,9 @@ const ARG_SECONDS = ['duration', 'sec'];
 function MadeSection({ file, made, fileAt, sources, onShow, onAgain }: { file: WorkspaceResource } & MadeProps) {
   const t = useT();
   const [copied, setCopied] = React.useState(false);
-  const [making, setMaking] = React.useState(false);
+  const [making, setMaking] = React.useState<'again' | 'finish' | null>(null);
+  const { finishDraft, again } = made;
+  const expired = finishDraft && finishDraft.expiresAt <= Date.now();
   React.useEffect(() => {
     if (!copied) return undefined;
     const timer = window.setTimeout(() => setCopied(false), 1400);
@@ -177,11 +179,20 @@ function MadeSection({ file, made, fileAt, sources, onShow, onAgain }: { file: W
         <div><Note>{t('plugin.cut.made.versions').replace('{n}', String(made.versions.length))}</Note>
           {thumbs(made.versions.map((path) => ({ path, name: path.slice(path.lastIndexOf('/') + 1) })), file.path)}</div>
       ) : null}
-      {made.again && onAgain ? (
-        <button type="button" disabled={making}
-          onClick={() => { setMaking(true); void onAgain().finally(() => setMaking(false)); }}
+      {finishDraft && onAgain ? (
+        <button type="button" disabled={!!making || expired} className={fieldStyles.button}
+          onClick={() => {
+            setMaking('finish');
+            void onAgain({ verb: 'video', via: finishDraft.via, model: made.model, args: { out: finishDraft.out, draft: file.path } }).finally(() => setMaking(null));
+          }}>
+          {t(expired ? 'plugin.cut.made.draftExpired' : making === 'finish' ? 'plugin.cut.made.making' : 'plugin.cut.made.finishDraft')}
+        </button>
+      ) : null}
+      {again && onAgain ? (
+        <button type="button" disabled={!!making}
+          onClick={() => { setMaking('again'); void onAgain(again).finally(() => setMaking(null)); }}
           className={fieldStyles.button}>
-          <RefreshCw size={14} className={making ? 'animate-spin' : ''} />{t(making ? 'plugin.cut.made.making' : 'plugin.cut.made.again')}
+          <RefreshCw size={14} className={making === 'again' ? 'animate-spin' : ''} />{t(making === 'again' ? 'plugin.cut.made.making' : 'plugin.cut.made.again')}
         </button>
       ) : null}
     </Section>

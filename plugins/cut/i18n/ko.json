@@ -1581,6 +1581,8 @@
     "unlock": "잠금 해제"
   },
   "made": {
+    "finishDraft": "1080p 최종본 생성 (별도 과금)",
+    "draftExpired": "초안 만료",
     "again": "하나 더 만들기",
     "copy": "프롬프트 복사",
     "credit": "만든 이: {who}",

@@ -1582,6 +1582,8 @@
     "unlock": "Unlock"
   },
   "made": {
+    "finishDraft": "Finish in 1080p (billed separately)",
+    "draftExpired": "Draft expired",
     "again": "Make another",
     "copy": "Copy the prompt",
     "credit": "By {who}",

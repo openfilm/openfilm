@@ -5028,11 +5028,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     pickMedia(file);
     setRevealMedia((cur) => ({ path: file.path, seq: (cur?.seq ?? 0) + 1, highlight: true }));
   }, [listing, pickWhenListed, pickMedia]);
-  const makeAgain = React.useCallback(async (made: MediaMade) => {
+  const makeAgain = React.useCallback(async (request: NonNullable<MediaMade['again']>) => {
     const folder = loaded?.project.path;
-    if (!folder || !made.again) return;
+    if (!folder) return;
     try {
-      const receipt = JSON.parse(await makeMedia(folder, made.again.verb, made.again.args, { via: made.again.via, ...(made.again.model ? { model: made.again.model } : {}) })) as { src?: string; images?: Array<{ src?: string }> };
+      const receipt = JSON.parse(await makeMedia(folder, request.verb, request.args, { via: request.via, ...(request.model ? { model: request.model } : {}) })) as { src?: string; images?: Array<{ src?: string }> };
       const path = receipt.src ?? receipt.images?.[0]?.src;
       if (!path) return;
       setPickWhenListed(path);
@@ -5047,7 +5047,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       made, sources: mediaSources,
       fileAt: (path) => listing?.files.find((f) => f.path === path),
       onShow: (path) => showFile(path),
-      onAgain: () => makeAgain(made),
+      onAgain: makeAgain,
     } : undefined;
   };
   reconnectedRef.current = (files) => showToast(t('plugin.cut.media.reconnected').replace('{n}', String(files)));

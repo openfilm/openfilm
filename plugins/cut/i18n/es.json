@@ -1581,6 +1581,8 @@
     "unlock": "Desbloquear"
   },
   "made": {
+    "finishDraft": "Generar en 1080p (coste adicional)",
+    "draftExpired": "Borrador caducado",
     "again": "Hacer otro",
     "copy": "Copiar el prompt",
     "credit": "De {who}",

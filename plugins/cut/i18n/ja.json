@@ -1581,6 +1581,8 @@
     "unlock": "ロック解除"
   },
   "made": {
+    "finishDraft": "1080p の本編を生成（別料金）",
+    "draftExpired": "下書きの有効期限切れ",
     "again": "もう一つ作る",
     "copy": "プロンプトをコピー",
     "credit": "作者：{who}",

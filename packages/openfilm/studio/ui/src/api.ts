@@ -63,6 +63,7 @@ export interface FollowEnd { end: 'over' | 'lost' | 'plain'; back?: 'over' | 'lo
 export interface MediaMade {
   verb: string; found: boolean; words: string; by: string; model?: string; at: number; args: Record<string, string>;
   refs?: { as: string; path: string | null; name: string }[]; versions?: string[]; credit?: string; page?: string;
+  finishDraft?: { out: string; expiresAt: number; via: string };
   again?: { verb: string; args: Record<string, string | true | string[]>; via: string; model?: string };
 }
 export class ApiError extends Error {

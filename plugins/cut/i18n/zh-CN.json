@@ -1582,6 +1582,8 @@
     "unlock": "解锁"
   },
   "made": {
+    "finishDraft": "生成 1080p 正片（另计费）",
+    "draftExpired": "样片已过期",
     "again": "再来一个",
     "copy": "复制提示词",
     "credit": "作者：{who}",
