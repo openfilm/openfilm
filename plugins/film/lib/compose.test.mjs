@@ -679,7 +679,34 @@ test('excess simultaneous layers are drawn between otherwise composable interval
     [{ a: 0, b: 30, composed: true }, { a: 30, b: 60, composed: false }, { a: 60, b: 90, composed: true }]);
 });
 
-test('a dense cut and an uncut reference deliver the same decoded frames, exact timestamps and audio', ffmpeg, async () => {
+// Exercise real process cancellation without putting shell wrappers ahead of every media tool.
+// A busy machine can time out before the wrapper has even written its PID.
+const rawDecoder = args => args.slice(-7).join(' ') === '-threads:v 1 -f rawvideo -pix_fmt gbrp pipe:1';
+function interceptMedia(t, route) {
+  const active = new Set();
+  for (const [method, tool] of [['spawn', 'ffmpeg'], ['execFile', 'ffprobe']]) {
+    const start = child[method];
+    const mock = t.mock.method(child, method, (command, args, ...rest) => {
+      const replacement = command === tool && Array.isArray(args) && route(command, args);
+      if (!replacement) return start(command, args, ...rest);
+      const { record, program = 'sleep', argv = ['60'] } = replacement;
+      const proc = start(program, argv, ...rest);
+      record.push(proc);
+      active.add(proc);
+      proc.once('close', () => active.delete(proc));
+      return proc;
+    });
+    t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  }
+  syncBuiltinESMExports();
+  t.after(() => { for (const proc of active) proc.kill(); });
+}
+function gone(proc) {
+  assert.ok(proc?.pid, 'the expected child started');
+  assert.throws(() => process.kill(proc.pid, 0), { code: 'ESRCH' });
+}
+
+test('a dense cut and an uncut reference deliver the same decoded frames, exact timestamps and audio', ffmpeg, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-dense-cuts-'));
   try {
     const run = (/** @type {string[]} */ args) => execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-y', ...args], { cwd: dir });
@@ -731,30 +758,19 @@ test('a dense cut and an uncut reference deliver the same decoded frames, exact 
       assert.equal((await draw('target-dense.mp4', 13, 5, true))[1], target[1]);
       assert.ok(Math.min(...psnrFrames(dir, 'target-reference.mp4', 'target-dense.mp4')) > 38);
       const enlarged = await draw('enlarged-reference.mp4', 1, 5, true, 39, 60_000, true);
-      // The second subgraph never produces a frame. The inactivity deadline stops it, then the browser redraws the whole window.
-      const bin = join(dir, 'bin');
-      mkdirSync(bin);
-      writeFileSync(join(bin, 'ffmpeg'), `#!/bin/sh
-case "$*" in
-  *'-threads:v 1 -f rawvideo -pix_fmt gbrp pipe:1')
-    if [ -f "$0.first" ]; then
-      case "$*" in *concat=n=*) touch "$0.joined";; esac
-      echo "$$" > "$0.failed"; exec sleep 30
-    fi
-    touch "$0.first";;
-esac
-PATH=\${PATH#*:} exec ffmpeg "$@"
-`, { mode: 0o755 });
-      const before = process.env.PATH;
-      process.env.PATH = bin + ':' + before;
-      try {
-        assert.equal((await draw('target-recovered.mp4', 13, 5, true, 0, 2500, true))[1], enlarged[1]);
-        assert.ok(existsSync(join(bin, 'ffmpeg.joined')), 'a joined full-stage subgraph took the injected failure path');
-        assert.throws(() => process.kill(Number(readFileSync(join(bin, 'ffmpeg.failed'), 'utf8')), 0), { code: 'ESRCH' });
-        assert.ok(Math.min(...psnrFrames(dir, 'enlarged-reference.mp4', 'target-recovered.mp4')) > 32);
-      } finally {
-        process.env.PATH = before;
-      }
+      // The second joined decoder stalls. Wait for the real first graph on a busy host.
+      const stalled = [];
+      let decoders = 0;
+      interceptMedia(t, (tool, args) => {
+        if (tool === 'ffmpeg' && rawDecoder(args) && ++decoders === 2 && args.some(arg => arg.includes('concat=n='))) {
+          return { record: stalled };
+        }
+      });
+      assert.equal((await draw('target-recovered.mp4', 13, 5, true, 0, 8000, true))[1], enlarged[1]);
+      assert.equal(stalled.length, 1, 'the second joined subgraph took the injected failure path');
+      assert.ok(stalled[0].signalCode, 'the inactivity deadline stopped the blocked decoder');
+      gone(stalled[0]);
+      assert.ok(Math.min(...psnrFrames(dir, 'enlarged-reference.mp4', 'target-recovered.mp4')) > 32);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -921,38 +937,37 @@ test('full-stage cuts in one bitrate window keep each visible source frame and c
 
 test('a stalled window encoder and a cancelled packet count release every subprocess', {
   ...ffmpeg, skip: ffmpeg.skip || process.platform !== 'darwin',
-}, async () => {
+}, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-window-stop-'));
-  const before = process.env.PATH;
-  const bin = join(dir, 'bin');
-  const ff = join(bin, 'ffmpeg'), probe = join(bin, 'ffprobe');
   const size = { w: 320, h: 180 };
   const film = { stage: size, ground: '0x000000', layers: [] };
   const plan = { frames: 30, pieces: [], pictures: [] };
   const format = { video: ['-c:v', 'libx264', '-threads:v', '1', '-qp', '0'], pix: 'format=yuv420p' };
   const how = { size, rate: { fps: 30, num: 30, den: 1 }, scale: 1, format, pictures: new Map() };
-  const gone = (/** @type {string} */ marker) => assert.throws(() => process.kill(Number(readFileSync(marker, 'utf8')), 0), { code: 'ESRCH' });
+  const encoder = [], producer = [], stopped = [], counts = [];
+  const stalledFile = join(dir, 'stalled-route.mp4');
+  let stop;
+  interceptMedia(t, (tool, args) => {
+    if (tool === 'ffprobe') {
+      if (stop && args.includes('-count_packets')) {
+        queueMicrotask(() => stop.abort());
+        return { record: counts };
+      }
+    } else if (args.at(-1) === stalledFile) {
+      return { record: stopped, program: process.execPath, argv: ['-e', "setInterval(() => console.log('frame=1'), 40)"] };
+    } else if (!stop && args.includes('-pixel_format') && args.includes('gbrp')) {
+      return { record: encoder };
+    } else if (!stop && rawDecoder(args)) {
+      return { record: producer, program: tool, argv: args };
+    }
+  });
   try {
-    mkdirSync(bin);
     mkdirSync(looksDir(), { recursive: true });
-    process.env.PATH = bin + ':' + before;
-    writeFileSync(ff, `#!/bin/sh
-case "$*" in
-  *'-pixel_format gbrp -video_size '*) echo "$$" > "$0.encoder"; exec sleep 30;;
-  *'-threads:v 1 -f rawvideo -pix_fmt gbrp pipe:1') echo "$$" > "$0.producer";;
-esac
-PATH=\${PATH#*:} exec ffmpeg "$@"
-`, { mode: 0o755 });
     await assert.rejects(composeWindow([{ plan }], film, join(dir, 'stuck.mp4'), {
       ...how, signal: AbortSignal.timeout(10_000), encoderTimeoutMs: 2500,
     }), { code: 'ENCODER_STALLED' });
-    gone(ff + '.encoder');
-    gone(ff + '.producer');
-    rmSync(ff);
-    writeFileSync(probe, `#!/bin/sh
-case "$*" in *'-count_packets '*) echo "$$" > "$0.count"; exec sleep 30;; esac
-PATH=\${PATH#*:} exec ffprobe "$@"
-`, { mode: 0o755 });
+    gone(encoder[0]);
+    gone(producer[0]);
     const source = join(dir, 'footage.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=1', '-c:v', 'libx264', source]);
     /** @type {import('./direct.mjs').Plan} */
@@ -966,38 +981,19 @@ PATH=\${PATH#*:} exec ffprobe "$@"
       (out, signal) => composeWindow([{ plan }], film, out, { ...how, signal }),
     ];
     // Both file-to-file routes must reap an encoder even if it keeps reporting the same frame.
-    writeFileSync(ff, `#!/bin/sh
-case "$*" in *'/stalled-route.mp4')
-  echo "$$" >> "$0.pids"
-  exec "${process.execPath}" -e "setInterval(() => console.log('frame=1'), 40)"
-  ;;
-esac
-PATH=\${PATH#*:} exec ffmpeg "$@"
-`, { mode: 0o755 });
     const noFrames = { ...how, encoderTimeoutMs: 650, signal: AbortSignal.timeout(10_000) };
-    const stalledFile = join(dir, 'stalled-route.mp4');
     await assert.rejects(compose(plan, film, stalledFile, noFrames), { code: 'ENCODER_STALLED' });
     await assert.rejects(straight(footage, stalledFile, { ...noFrames, ground: film.ground }), { code: 'ENCODER_STALLED' });
-    const stopped = readFileSync(ff + '.pids', 'utf8').trim().split('\n');
     assert.ok(stopped.length >= 2);
-    for (const pid of stopped) assert.throws(() => process.kill(Number(pid), 0), { code: 'ESRCH' });
-    rmSync(ff);
+    for (const proc of stopped) gone(proc);
     for (const [i, encode] of encodes.entries()) {
-      const stop = new AbortController();
+      stop = new AbortController();
       const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]);
-      const count = setInterval(() => { if (existsSync(probe + '.count')) stop.abort(); }, 10);
-      try {
-        const file = join(dir, `encoded-${i}.mp4`);
-        await assert.rejects(encode(file, signal), /cancelled/);
-        assert.ok(stop.signal.aborted, 'the packet count was reached');
-        gone(probe + '.count');
-        rmSync(probe + '.count');
-      } finally {
-        clearInterval(count);
-      }
+      await assert.rejects(encode(join(dir, `encoded-${i}.mp4`), signal), /cancelled/);
+      assert.ok(stop.signal.aborted, 'the packet count was reached');
+      gone(counts[i]);
     }
   } finally {
-    process.env.PATH = before;
     rmSync(dir, { recursive: true, force: true });
   }
 });
