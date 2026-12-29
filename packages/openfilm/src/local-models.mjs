@@ -14,11 +14,11 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { builtInRoot, fetchLibrary, libraryCache, libraryFile, libraryProblem } from '../studio/server/library.mjs';
+import { builtInRoot, fetchLibrary, libraryCache, libraryFile, libraryProblem, modelCachePath, modelLink } from '../studio/server/library.mjs';
 import { nodeProgram } from './node-program.mjs';
 
 /** @typedef {{ path: string, bytes: number, sha256: string }} ModelFile */
@@ -43,18 +43,57 @@ const okFile = (/** @type {ModelEntry} */ m) => join(marks(), `${m.id}.${createH
 /** The mark of a model turned off, or removed: not used, and not fetched by itself. */
 const offFile = (/** @type {ModelEntry} */ m) => join(marks(), `${m.id}.off`);
 
+const isBuiltIn = (/** @type {string | null} */ file) => !!file && file.startsWith(join(resolve(builtInRoot()), sep));
+
 /** Whether every file of the model is part of this checkout's library (a source checkout's: it cannot be removed). */
-export const modelBuiltIn = (/** @type {ModelEntry} */ m) => m.files.every((f) => libraryFile(f.path)?.startsWith(builtInRoot()));
+export const modelBuiltIn = (/** @type {ModelEntry} */ m) => m.files.every((f) => isBuiltIn(libraryFile(f.path)));
+
+const modelPath = (/** @type {string} */ path) => libraryFile(path) ?? modelLink(path);
+
+/** A linked file can change when its owner updates a model. Bind the check to the
+ * target, including in-place edits, without reading gigabytes on every status poll.
+ * @param {string} file
+ */
+function linkVersion(file) {
+  if (!lstatSync(file).isSymbolicLink()) return '';
+  const st = statSync(file, { bigint: true });
+  if (!st.isFile()) throw new Error('The model link must point to a file.');
+  return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':');
+}
+
+/** The empty mark remains valid for existing, unlinked downloads.
+ * @param {string[]} versions
+ */
+const markOf = (versions) => versions.some(Boolean) ? JSON.stringify(versions) : '';
 
 /** Whether the model can run here: every file of it on this computer, and checked (or part of this checkout's library). */
 export function modelReady(/** @type {ModelEntry} */ m) {
-  const files = m.files.map((f) => libraryFile(f.path));
-  if (files.some((f) => !f)) return false;
-  return files.every((f) => f?.startsWith(builtInRoot())) || existsSync(okFile(m));
+  try {
+    const versions = [];
+    let cached = false;
+    for (const f of m.files) {
+      const file = modelPath(f.path);
+      if (!file) return false;
+      const builtIn = isBuiltIn(file);
+      if (!builtIn) cached = true;
+      versions.push(builtIn ? '' : linkVersion(file));
+    }
+    if (!cached) return true;
+    const mark = markOf(versions);
+    return mark ? readFileSync(okFile(m), 'utf8') === mark : statSync(okFile(m)).size === 0;
+  } catch { return false; }
 }
 
-/** Where the model's file `path` is on this computer (it is ready). */
-export const modelFile = (/** @type {string} */ path) => /** @type {string} */ (libraryFile(path));
+/** Where the model's file is on this computer. Only expose an outside target while its model is verified.
+ * @param {string} path
+ */
+export function modelFile(path) {
+  const file = libraryFile(path);
+  if (file && (isBuiltIn(file) || !lstatSync(file).isSymbolicLink())) return file;
+  const link = file ?? modelLink(path);
+  const ready = link && modelEntries().some((m) => m.files.some((f) => f.path === path) && modelReady(m));
+  return /** @type {string} */ (ready ? link : null);
+}
 
 /** Whether the model is to be used: not turned off. */
 export const modelOn = (/** @type {ModelEntry} */ m) => !existsSync(offFile(m));
@@ -120,8 +159,8 @@ function stopFetch(/** @type {ModelEntry} */ m, /** @type {Set<string>} */ kept)
   const { pid } = stateOf(m);
   if (pid && pid !== process.pid && alive(pid)) { try { process.kill(pid); } catch { /* gone meanwhile */ } }
   for (const f of m.files) {
-    const at = join(libraryCache(), f.path);
     try {
+      const at = modelCachePath(f.path);
       const prefix = `${basename(at)}.part-`;
       for (const name of readdirSync(dirname(at))) {
         if ((name.startsWith(prefix) && (!kept.has(f.path) || name === prefix + pid)) || (name === `${basename(at)}.part` && !kept.has(f.path))) rmSync(join(dirname(at), name), { force: true });
@@ -139,8 +178,8 @@ export function removeModel(/** @type {ModelEntry} */ m) {
   const kept = new Set(modelEntries().filter((o) => o.id !== m.id && (modelReady(o) || modelFetching(o))).flatMap((o) => o.files.map((f) => f.path)));
   stopFetch(m, kept);
   for (const f of m.files) {
-    const file = libraryFile(f.path);
-    if (file && !kept.has(f.path) && !file.startsWith(builtInRoot())) rmSync(file, { force: true });
+    const file = modelPath(f.path);
+    if (file && !kept.has(f.path) && !isBuiltIn(file)) rmSync(file, { force: true });
   }
   rmSync(okFile(m), { force: true });
   rmSync(stateFile(m), { force: true });
@@ -152,9 +191,10 @@ export function modelBytesHere(/** @type {ModelEntry} */ m, fetching = modelFetc
   const pid = fetching && stateOf(m).pid;
   let bytes = 0;
   for (const f of m.files) {
-    if (libraryFile(f.path)) { bytes += f.bytes; continue; }
+    const file = modelPath(f.path);
+    if (file && existsSync(file)) { bytes += f.bytes; continue; }
     if (!pid) continue;
-    try { bytes += Math.min(f.bytes, statSync(`${join(libraryCache(), f.path)}.part-${pid}`).size); }
+    try { bytes += Math.min(f.bytes, statSync(`${modelCachePath(f.path)}.part-${pid}`).size); }
     catch { /* not started yet, or renamed while checking */ }
   }
   return bytes;
@@ -192,13 +232,20 @@ export async function fetchModel(/** @type {ModelEntry} */ m) {
   mkdirSync(marks(), { recursive: true });
   writeFileSync(stateFile(m), JSON.stringify({ pid: process.pid, at: Date.now() }));
   try {
+    const versions = [];
     for (const f of m.files) {
-      const file = await fetchLibrary(f.path);
+      const cached = modelPath(f.path);
+      // A broken link is still removable, but install can replace it with a verified download.
+      const file = cached && existsSync(cached) ? cached : await fetchLibrary(f.path);
       if (!file) throw new Error(`${f.path}: ${libraryProblem(f.path) ?? 'could not be fetched'}`);
-      if (file.startsWith(builtInRoot())) continue;
-      if (await sha256(file) !== f.sha256) { rmSync(file, { force: true }); throw new Error(`${f.path}: SHA-256 checksum mismatch`); }
+      if (isBuiltIn(file)) { versions.push(''); continue; }
+      const before = linkVersion(file);
+      const digest = await sha256(file);
+      if (linkVersion(file) !== before) throw new Error(`${f.path}: the file changed during verification`);
+      if (digest !== f.sha256) { rmSync(file, { force: true }); throw new Error(`${f.path}: SHA-256 checksum mismatch`); }
+      versions.push(before);
     }
-    writeFileSync(okFile(m), '');
+    writeFileSync(okFile(m), markOf(versions));
     rmSync(stateFile(m), { force: true });
     return true;
   } catch (error) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os, { tmpdir } from 'node:os';
@@ -333,6 +333,175 @@ test('a download process exiting before fetching reports failure instead of leav
     if (options === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = options;
     await call('/whisper-small', 'DELETE');
+  }
+});
+
+test('a model file can be a link to the copy another app keeps, which is never thrown away', async () => {
+  const id = 'whisper-large-v3-turbo';
+  const cache = /** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE);
+  const folder = join(cache, 'models', id);
+  const theirs = mkdtempSync(join(tmpdir(), 'another-app-'));
+  const settled = async () => {
+    let { models } = await call(`/${id}/install`, 'POST');
+    for (let i = 0; i < 100 && models?.find((m) => m.id === id).installing; i++) {
+      await new Promise((done) => setTimeout(done, 50));
+      ({ models } = await call(''));
+    }
+    return models?.find((m) => m.id === id);
+  };
+  const [encoder] = Object.keys(files);
+  const copy = join(theirs, 'encoder.onnx');
+  const link = join(cache, encoder);
+  /* not published meanwhile: only the linked copy can make the model ready */
+  renameSync(join(host, encoder), join(host, 'away.onnx'));
+  try {
+    writeFileSync(copy, files[encoder]);
+    mkdirSync(folder, { recursive: true });
+    symlinkSync(copy, link);
+    assert.equal((await settled()).installed, true, 'the linked file is used');
+    assert.equal((await call(`/${id}`, 'DELETE')).status, 200);
+    assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined, 'the link is thrown away');
+    assert.equal(readFileSync(copy, 'utf8'), files[encoder], 'and what it pointed at stays');
+
+    writeFileSync(copy, 'other bytes');
+    symlinkSync(copy, link);
+    const wrong = await settled();
+    assert.equal(wrong.installed, false);
+    assert.match(wrong.error, /encoder\.onnx: SHA-256 checksum mismatch$/);
+    assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+    assert.equal(readFileSync(copy, 'utf8'), 'other bytes', 'another file is refused, not removed');
+
+    /* a linked folder would have its own files thrown away with the model */
+    writeFileSync(copy, files[encoder]);
+    rmSync(folder, { recursive: true });
+    symlinkSync(theirs, folder, 'junction');
+    assert.equal((await settled()).installed, false);
+    await call(`/${id}`, 'DELETE');
+    assert.equal(readFileSync(copy, 'utf8'), files[encoder]);
+  } finally {
+    renameSync(join(host, 'away.onnx'), join(host, encoder));
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(theirs, { recursive: true, force: true });
+    await call(`/${id}`, 'DELETE');
+  }
+});
+
+for (const change of ['replace', 'edit', 'remove']) {
+  test(`a linked model stops being ready when its owner changes the file (${change})`, async () => {
+    const { fetchModel, modelEntry, modelReady, modelFile, removeModel, modelBytesHere } = await import('../../src/local-models.mjs');
+    const { libraryFile } = await import('./library.mjs');
+    const model = modelEntry('whisper-small');
+    assert.ok(model);
+    const rel = model.files[0].path;
+    const link = join(/** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE), rel);
+    const theirs = mkdtempSync(join(tmpdir(), 'model-owner-'));
+    const copy = join(theirs, 'config.json');
+    try {
+      mkdirSync(join(link, '..'), { recursive: true });
+      writeFileSync(copy, '{}');
+      symlinkSync(copy, link);
+      assert.equal(modelBytesHere(model), model.files[0].bytes, 'the linked file needs no download space');
+      assert.equal(modelFile(rel), null, 'verify before first use');
+      assert.equal(await fetchModel(model), true);
+      assert.equal(modelReady(model), true);
+      assert.equal(modelFile(rel), link);
+      if (change === 'replace') {
+        writeFileSync(copy + '.new', '[]');
+        renameSync(copy + '.new', copy);
+      } else if (change === 'edit') {
+        writeFileSync(copy, 'edited in place');
+      } else {
+        rmSync(copy);
+      }
+      assert.equal(modelReady(model), false, 'the old mark no longer applies');
+      assert.equal(modelFile(rel), null, 'an unchecked target is not usable');
+      assert.equal(libraryFile(rel), null, 'the ordinary library never follows an external link');
+      if (change === 'remove') {
+        removeModel(model);
+        assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+        writeFileSync(copy, '{}');
+        assert.equal(modelReady(model), false, 'the removed model stays removed');
+      } else if (change === 'replace') {
+        assert.equal(await fetchModel(model), false, 'reinstall checks the new bytes');
+        assert.equal(readFileSync(copy, 'utf8'), '[]');
+        assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+      } else {
+        writeFileSync(copy, '{}');
+        assert.equal(await fetchModel(model), true);
+        assert.equal(modelReady(model), true, 'reinstall revalidates the repaired target');
+      }
+    } finally {
+      removeModel(model);
+      rmSync(link, { force: true });
+      rmSync(theirs, { recursive: true, force: true });
+    }
+  });
+}
+
+test('a cache sharing the package folder’s name prefix still needs verification', async () => {
+  const { fetchModel, modelEntry, modelReady, removeModel } = await import('../../src/local-models.mjs');
+  const model = modelEntry('whisper-small');
+  assert.ok(model);
+  const cache = /** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE);
+  const sibling = mkdtempSync(pkg + '-cache-');
+  const link = join(sibling, model.files[0].path);
+  const other = join(sibling, 'other.json');
+  try {
+    process.env.OPENFILM_LIBRARY_CACHE = sibling;
+    mkdirSync(join(link, '..'), { recursive: true });
+    writeFileSync(other, '[]');
+    symlinkSync(other, link);
+    assert.equal(modelReady(model), false);
+    assert.equal(await fetchModel(model), false);
+    assert.equal(readFileSync(other, 'utf8'), '[]');
+    assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+  } finally {
+    removeModel(model);
+    process.env.OPENFILM_LIBRARY_CACHE = cache;
+    rmSync(sibling, { recursive: true, force: true });
+  }
+});
+
+test('install can replace a dangling model link with a verified download', async () => {
+  const { fetchModel, modelEntry, modelReady, removeModel } = await import('../../src/local-models.mjs');
+  const model = modelEntry('whisper-small');
+  assert.ok(model);
+  const link = join(/** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE), model.files[0].path);
+  const theirs = mkdtempSync(join(tmpdir(), 'gone-model-'));
+  try {
+    mkdirSync(join(link, '..'), { recursive: true });
+    symlinkSync(join(theirs, 'gone.json'), link);
+    assert.equal(await fetchModel(model), true);
+    assert.equal(modelReady(model), true);
+    assert.ok(lstatSync(link).isFile());
+    assert.equal(existsSync(join(theirs, 'gone.json')), false);
+  } finally {
+    removeModel(model);
+    rmSync(link, { force: true });
+    rmSync(theirs, { recursive: true, force: true });
+  }
+});
+
+test('install and cancellation leave missing files and unfinished downloads in another app’s folder alone', async () => {
+  const { fetchModel, modelEntry, removeModel } = await import('../../src/local-models.mjs');
+  const model = modelEntry('whisper-small');
+  assert.ok(model);
+  const folder = join(/** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE), 'models', model.id);
+  const theirs = mkdtempSync(join(tmpdir(), 'linked-model-dir-'));
+  try {
+    mkdirSync(join(folder, '..'), { recursive: true });
+    rmSync(folder, { recursive: true, force: true });
+    symlinkSync(theirs, folder, 'junction');
+    assert.equal(await fetchModel(model), false);
+    assert.equal(existsSync(join(theirs, 'config.json')), false);
+    const part = join(theirs, 'config.json.part');
+    writeFileSync(part, 'in progress');
+    removeModel(model);
+    assert.equal(readFileSync(part, 'utf8'), 'in progress');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(theirs, { recursive: true, force: true });
+    removeModel(model);
   }
 });
 

@@ -21,9 +21,9 @@
  * A thing is taken into a project as a thing of Saved is (saved.mjs takeSaved), by its path `openfilm/<id>`: copied,
  * a bundle's files to `saved/openfilm/<id as one name>/` there, a file into assets/. Nothing here is ever written.
  */
-import { createWriteStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createWriteStream, existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -91,11 +91,39 @@ const communityAt = (/** @type {string} */ rel) => { const place = communityPlac
  */
 function inside(root, rel) {
   if (!rel || rel.includes('\0')) throw new Error('which file?');
-  const at = resolve(root, normalize(rel.split('/').join(sep)));
+  const at = rel.startsWith('models/') && root === libraryCache()
+    ? modelCachePath(rel) : resolve(root, normalize(rel.split('/').join(sep)));
   const back = relative(root, at);
   const out = (/** @type {string} */ path) => !path || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path);
   if (out(back) || (existsSync(at) && out(relative(realpathSync(root), realpathSync(at))))) throw new Error(`${rel} is not in the library`);
   return at;
+}
+
+/** Check the parents even for a missing file. A download or its partial files
+ * must never be created or removed through another application's directory link.
+ * @param {string} rel
+ */
+export function modelCachePath(rel) {
+  const parts = rel.split('/');
+  if (!rel.startsWith('models/') || !SAFE_PLACE.test(rel) || parts.some((p) => p === '..' || p === '.')) throw new Error('Invalid model path');
+  let folder = resolve(libraryCache());
+  for (const part of parts.slice(0, -1)) {
+    folder = join(folder, part);
+    if (lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${rel} has a linked folder`);
+  }
+  return join(folder, basename(rel));
+}
+
+/** A model's cache entry may itself be a link, even a dangling one at uninstall.
+ * Only the model installer and loader need this exception. Ordinary library lookups
+ * still refuse links out of the cache, and the containing folder must stay inside.
+ * @param {string} rel
+ */
+export function modelLink(rel) {
+  try {
+    const file = modelCachePath(rel);
+    return lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? file : null;
+  } catch { return null; }
 }
 
 /** A place of the library on this computer: in the package, else among the fetched ones; null for neither. */
