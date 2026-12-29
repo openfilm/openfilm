@@ -8,7 +8,8 @@
 /* ---- the reply row (the person's picture, "Post your reply", Reply) until pressed, then the box */
 .join { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; border-bottom: 1px solid var(--border); color: var(--text-faint); text-align: left; }
 .joinNobody { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--bg-field); }
-.joinWords { flex: 1; min-width: 0; font-size: 17px; transition: color .15s ease; }
+.joinWords { flex: 1; min-width: 0; overflow: hidden; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; transition: color .15s ease; }
+.joinWords[data-unsent], .join:hover .joinWords[data-unsent] { color: var(--text); }
 .join:hover .joinWords { color: var(--text-muted); }
 .joinGo { flex: none; display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 999px; background: var(--primary, var(--text)); color: var(--on-primary, var(--bg-app)); font-size: 14px; font-weight: 700; opacity: .5; }
 .box { display: flex; flex-direction: column; margin-top: 8px; padding: 10px 14px 8px; border-radius: 20px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); transition: box-shadow .15s ease; }
@@ -99,7 +100,7 @@ span.translateAll { padding: 0; background: none; color: var(--accent); }
 .act { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px; border-radius: 999px; color: var(--text-muted); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background .12s ease, color .12s ease; }
 .act:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .act.more { width: 30px; padding: 0; justify-content: center; }
-.act.liked { color: #ff5c76; }
+.act.liked { color: var(--like); }
 .content > .box { margin-top: 6px; margin-bottom: 4px; }
 
 /* its answers, each joined to its line by a curve; the line goes on past one only while another follows */

@@ -7,6 +7,8 @@
  *   --color-exposure, --color-contrast…   a slider of the clip's own layer (adjust.mjs ADJUST_KEYS), one number
  *   --color-red-hue, -saturation, -lightness…
  *                                         a color at a time (HSL_COLORS), each of its three sliders
+ *   --color-saturation-shadows, -midtones, -highlights
+ *                                         the saturation of the dark, the middle and the bright parts apart
  *   --color-lift, -gamma, -gain           a primary wheel: red, green, blue and all three (1 as it is)
  *   --color-wheel-shadows, -midtones, -highlights
  *                                         a log wheel: red, green and blue; its ring is the slider of that name
@@ -16,6 +18,9 @@
  *   --color-filter                        how strong the library's filter at the end of the grade is, 0–100
  *   --color-lut                           how strong the imported LUT there is, 0–100
  *
+ * Those are the clip's first layer's. One put over it (chain.mjs) moves by the same names and its number:
+ * --color-exposure-2, --color-curve-red-3…
+ *
  * What a moment looks like is the clip's grade with those numbers put in, baked into a table as any grade is: the page
  * bakes one for each of a few moments and draws every moment between two of them as so much of one and so much of the
  * other (the film's color-motion.mjs, video-lut.mjs).
@@ -23,13 +28,16 @@
  * Pure: no files, no DOM; the page, its worker and Node use it.
  */
 import {
-  ADJUST_KEYS, HSL_COLORS, PRIMARY_ZONES, RGB_CURVES, ZONES, adjustOf, curvesOf, filterOfUrl, hslOf, primaryWheelsOf, wheelsOf, withAdjust, withCurves, withHsl, withPrimaryWheels, withWheels,
+  ADJUST_KEYS, HSL_COLORS, PRIMARY_ZONES, RGB_CURVES, ZONES, adjustOf, curvesOf, filterOfUrl, hslOf, primaryWheelsOf, wheelsOf, withAdjust, withCurves, withHsl, withPrimaryWheels, withWheels, withZoneSaturation, zoneSaturationOf,
 } from './adjust.mjs';
 import { isImportedLut, roleOf } from './chain.mjs';
 import { parseColorTransform } from './ctf.mjs';
-import { newCtf } from './edit.mjs';
+import { isOff, newCtf } from './edit.mjs';
 import { compile } from './ops.mjs';
 import { intoWorking, leftOut, outOfWorking } from './page-grade.mjs';
+
+/* whether a layer is put out: a page that draws its finish asks this module, not the one that edits its file */
+export { isOff };
 
 const HSL = /** @type {const} */ (['hue', 'saturation', 'lightness']);
 
@@ -40,12 +48,19 @@ const HSL = /** @type {const} */ (['hue', 'saturation', 'lightness']);
 export const COLOR_PARTS = /** @type {Readonly<Record<string, number>>} */ (Object.freeze({
   ...Object.fromEntries(ADJUST_KEYS.map((k) => [k, 1])),
   ...Object.fromEntries(HSL_COLORS.flatMap((c) => HSL.map((s) => [`${c}-${s}`, 1]))),
+  ...Object.fromEntries(ZONES.map((z) => [`saturation-${z}`, 1])),
   ...Object.fromEntries(PRIMARY_ZONES.map((z) => [z, 4])),
   ...Object.fromEntries(ZONES.map((z) => [`wheel-${z}`, 3])),
   ...Object.fromEntries(RGB_CURVES.map((k) => [k === 'master' ? 'curve' : `curve-${k}`, 0])),
   filter: 1,
   lut: 1,
 }));
+/** The numbers of layer `layer` among all that move, by the names of its parts. @param {ColorNow} now @param {number} layer @returns {ColorNow} */
+function ofLayer(now, layer) {
+  if (layer === 1) return now;
+  const its = `-${layer}`;
+  return Object.fromEntries(Object.entries(now).flatMap(([name, v]) => (name.endsWith(its) ? [[name.slice(0, -its.length), v]] : [])));
+}
 /** A part of one of the colors: which, and its slider. @param {string} part */
 function hslPart(part) {
   const [color, slider] = part.split('-');
@@ -70,6 +85,7 @@ export function colorIn(text, part) {
   if (ADJUST_KEYS.includes(/** @type {any} */ (part))) return [adjustOf(text)[/** @type {'exposure'} */ (part)]];
   const one = hslPart(part);
   if (one) return [hslOf(text)?.[one.color]?.[one.slider] ?? 0];
+  if (part.startsWith('saturation-')) return [zoneSaturationOf(text)[/** @type {'shadows'} */ (part.slice('saturation-'.length))]];
   if (PRIMARY_ZONES.includes(/** @type {any} */ (part))) { const w = primaryWheelsOf(text)[/** @type {'lift'} */ (part)]; return [w.r, w.g, w.b, w.m]; }
   if (part.startsWith('wheel-')) { const w = wheelsOf(text)[/** @type {'shadows'} */ (part.slice(6))]; return [w.r, w.g, w.b]; }
   if (part.startsWith('curve')) return curvesOf(text)[curveName(part)].flat();
@@ -86,6 +102,8 @@ export function withColor(text, now, id = 'shot') {
   const colors = {};
   for (const part of said(Object.keys(COLOR_PARTS))) { const one = hslPart(part); if (one) colors[one.color] = { ...colors[one.color], [one.slider]: now[part][0] }; }
   if (Object.keys(colors).length) out = withHsl(out, colors, id);
+  const saturations = ZONES.filter((z) => said([`saturation-${z}`]).length);
+  if (saturations.length) out = withZoneSaturation(out, Object.fromEntries(saturations.map((z) => [z, now[`saturation-${z}`][0]])), id);
   const primary = said(PRIMARY_ZONES);
   if (primary.length) out = withPrimaryWheels(out, Object.fromEntries(primary.map((z) => [z, { r: now[z][0], g: now[z][1], b: now[z][2], m: now[z][3] }])), id);
   const wheels = ZONES.filter((z) => said([`wheel-${z}`]).length);
@@ -114,14 +132,16 @@ function softened(op, k) {
 /** What a file of a grade does. `layer`: in the working space; `blend`: how much of it is done, 0–1 (an imported LUT's). @typedef {{ name: string, layer: boolean, ops: ColorOp[], blend?: number }} GradeStep */
 
 /**
- * The files `files` (movingChain's `then`, each with its text; an own layer that is not there yet: null) as they are
+ * The files `files` (movingChain's `then`, each with its text; an own layer that is not there yet: null; `own`, its number) as they are
  * when the color's numbers say `now`: each one's operations.
- * @param {readonly { name: string, url?: string, own?: boolean, text: string | null }[]} files @param {ColorNow} now @returns {GradeStep[]}
+ * @param {readonly { name: string, url?: string, own?: number, text: string | null }[]} files @param {ColorNow} now @returns {GradeStep[]}
  */
 export function gradeAt(files, now) {
   return files.map(({ name, url, own, text }) => {
     const layer = roleOf(url ?? name) === 'layer';
-    if (own) return { name, layer, ops: parseColorTransform(withColor(text, now, name.replace(/\.ctf$/i, '')), name) };
+    /* put out, it does nothing, whatever its numbers say */
+    if (own && isOff(text)) return { name, layer, ops: [] };
+    if (own) return { name, layer, ops: parseColorTransform(withColor(text, ofLayer(now, own), name.replace(/\.ctf$/i, '')), name) };
     const ops = parseColorTransform(text ?? '', name);
     const worn = now.filter ? filterOfUrl(name) : null;
     if (worn) return { name, layer, ops: ops.map((op) => softened(op, worn.amount > 0 ? Math.min(1, Math.max(0, now.filter[0] / 100)) / worn.amount : 0)) };
@@ -131,8 +151,8 @@ export function gradeAt(files, now) {
 }
 
 /** @typedef {(v: Float64Array) => void} Change of an RGB triple, in place */
-/** @param {GradeStep} step @returns {Change | null} */
-function changeOf({ ops, blend }) {
+/** What a step does to a triple; null when nothing. @param {GradeStep} step @returns {Change | null} */
+export function changeOf({ ops, blend }) {
   if (!ops.length || blend === 0) return null;
   const run = compile(ops), out = [0, 0, 0];
   if (blend == null || blend === 1) return (v) => { run(v[0], v[1], v[2], out); v[0] = out[0]; v[1] = out[1]; v[2] = out[2]; };
@@ -144,7 +164,7 @@ const clamp01 = (/** @type {number} */ v) => (v > 0 ? (v < 1 ? v : 1) : 0);
  * A grade some numbers of which move, to be baked at any of its moments: a table of `size`³ points, red fastest, as
  * ops.mjs bakes one. What the picture goes through before anything moves is worked out once. `picture`: a still's (what
  * the screen shows already, page-grade.mjs: no input and output, its layers reached by the sRGB curve).
- * @param {readonly { name: string, url?: string, own?: boolean, text: string | null }[]} files
+ * @param {readonly { name: string, url?: string, own?: number, text: string | null }[]} files
  * @param {{ size?: number, picture?: boolean }} [how]
  */
 export function movingGrade(files, { size = 33, picture = false } = {}) {

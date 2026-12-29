@@ -12,6 +12,7 @@ import { MoreHorizontal, Plus } from 'lucide-react';
 import { useT } from '@/i18n';
 import { clampColumn, COLUMN_WIDTH, foldPart, setFolderColumn, useFolderColumn } from '@/lib/library-column';
 import css from './column.module.css';
+import { NameField, useNaming } from './naming';
 import { wideCell } from './room';
 
 export interface Does { name: string; run: () => void }
@@ -85,23 +86,26 @@ export interface RowProps {
   open?: boolean;
   onTurn?: () => void;
   onGo: () => void;
-  onAsk?: (event: { clientX: number; clientY: number }) => void;
+  /** what can be done with it; `row`: itself, where its name is written over */
+  onAsk?: (event: { clientX: number; clientY: number }, row: Element) => void;
   onDragStart?: (event: React.DragEvent<HTMLElement>) => void;
 }
 export function Row({ at, name, mark, count, says = count, tail, title, lit, stop, asked, deep = 0, path, own, away, open, onTurn, onGo, onAsk, onDragStart }: RowProps) {
   const t = useT();
+  const box = React.useRef<HTMLDivElement>(null);
+  const { naming, name: reads } = useNaming(box, name);
   return (
-    <div role="treeitem" className={css.row} tabIndex={stop ? 0 : -1} title={title ?? name}
+    <div ref={box} role="treeitem" className={css.row} tabIndex={stop ? 0 : -1} title={title ?? name}
       aria-selected={lit} aria-level={deep + 1} aria-expanded={onTurn ? open : undefined}
       data-place={at} data-path={path} data-name={name} data-n={count} data-own={own ? '' : undefined} data-away={away ? '' : undefined} data-open={open ? '' : undefined} data-asked={asked || undefined}
-      draggable={Boolean(onDragStart)} onDragStart={onDragStart}
+      draggable={Boolean(onDragStart) && !naming} onDragStart={onDragStart}
       onClick={(event) => { onGo(); if (event.detail) event.currentTarget.blur(); }}
-      onContextMenu={(event) => { if (!onAsk) return; event.preventDefault(); onAsk(event); }}>
+      onContextMenu={(event) => { if (!onAsk) return; event.preventDefault(); onAsk(event, event.currentTarget); }}>
       {onTurn ? <button type="button" tabIndex={-1} className={css.turn} data-turn="" aria-label={t(open ? 'libraryKinds.fold' : 'libraryKinds.unfold').replace('{name}', name)} onClick={(event) => { event.stopPropagation(); onTurn(); }}><svg width="8" height="8" viewBox="0 0 8 8" fill="currentColor" aria-hidden><path d="M2.3 1.2c0-.5.5-.8.9-.5l3 2.7a.8.8 0 0 1 0 1.2l-3 2.7c-.4.3-.9 0-.9-.5Z" /></svg></button> : null}
       <span className={css.mark}>{mark}</span>
-      <span className={css.name}>{name}</span>
-      {tail ? <small className={css.tail}>{tail}</small> : says ? <small>{says.toLocaleString()}</small> : null}
-      {onAsk ? <span className={css.act}><button type="button" tabIndex={-1} aria-label={`${t('libraryKinds.more')} ${name}`} title={t('libraryKinds.more')} aria-haspopup="menu" onClick={(event) => { event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect(); onAsk!({ clientX: box.left, clientY: box.bottom + 4 }); }}><MoreHorizontal size={14} strokeWidth={1.9} aria-hidden /></button></span> : null}
+      {naming ? <NameField naming={naming} wide className={css.naming} /> : <span className={css.name}>{reads}</span>}
+      {naming ? null : tail ? <small className={css.tail}>{tail}</small> : says ? <small>{says.toLocaleString()}</small> : null}
+      {onAsk && !naming ? <span className={css.act}><button type="button" tabIndex={-1} aria-label={`${t('libraryKinds.more')} ${name}`} title={t('libraryKinds.more')} aria-haspopup="menu" onClick={(event) => { event.stopPropagation(); const { left, bottom } = event.currentTarget.getBoundingClientRect(); onAsk({ clientX: left, clientY: bottom + 4 }, box.current!); }}><MoreHorizontal size={14} strokeWidth={1.9} aria-hidden /></button></span> : null}
     </div>
   );
 }

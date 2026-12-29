@@ -150,6 +150,51 @@ test('the chat places its own column from its menu, and Studio and the chat are 
   assert.equal(h.column.style.top, `${DESKTOP_TITLEBAR_HEIGHT}px`);
 });
 
+test('reopening the sidebar after a download shows the same ready update as the bell', async () => {
+  const { native, host } = harness('/');
+  const listeners = new Set();
+  let state = { status: 'downloading', availableVersion: '1.1.0' };
+  native.updateState = async () => state;
+  native.onUpdate = listener => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const bell = [], card = [];
+  const stopBell = host.update.onChange(value => bell.push(value));
+  const open = () => host.update.onChange(value => card.push(value));
+  const close = open();
+  await tick();
+  assert.deepEqual(card, [null]);
+  close();
+  state = { ...state, status: 'ready' };
+  for (const listener of listeners) listener(state);
+  assert.equal(bell.at(-1).version, '1.1.0');
+  assert.deepEqual(card, [null]);
+  const closeAgain = open();
+  await tick();
+  assert.deepEqual(card.at(-1), bell.at(-1));
+  closeAgain();
+  stopBell();
+  assert.equal(listeners.size, 0);
+});
+
+test('a pending update snapshot cannot undo a newer event or reach a closed sidebar', async () => {
+  const { native, host } = harness('/');
+  const pending = Promise.withResolvers();
+  native.updateState = () => pending.promise;
+  let publish;
+  native.onUpdate = listener => { publish = listener; return () => {}; };
+  const seen = [];
+  const stop = host.update.onChange(value => seen.push(value?.status));
+  stop();
+  const close = host.update.onChange(value => seen.push(value?.status));
+  publish({ status: 'ready', availableVersion: '1.1.0' });
+  pending.resolve({ status: 'downloading' });
+  await tick();
+  assert.deepEqual(seen, ['ready']);
+  close();
+});
+
 test('the notification bridge defaults missing preferences to off and keeps explicit choices', async () => {
   const h = harness();
   let prefs = {}, changed;
@@ -353,6 +398,28 @@ test('what an unsent message points at is told to Studio once it listens: after 
   assert.deepEqual(listen().map((c) => [c.type, c.references.map((r) => r.id)]), [['draft-references', [box.id]]]);
   h.bridge.draftRefsInStudio([]);
   assert.deepEqual(listen(), [], 'a message that points at nothing any more: nothing to tell');
+});
+
+test('another timeline shown is told what the message points at anew: a mark on the one left is not one on it', async () => {
+  const h = harness();
+  await opened(h);
+  h.native.takeLink = async () => null;
+  h.native.onOpenLink = () => {};
+  const commands = [];
+  h.host.onCommand((command) => commands.push(JSON.parse(JSON.stringify(command))));
+  const tabs = [{ id: 'a', label: 'Timeline 01', file: 'film.html' }, { id: 'b', label: 'Teaser', file: 'timelines/Teaser/film.html' }];
+  const show = (shown) => h.listParts({ owner: 'a', shown, tabs });
+  const box = { id: 'film.html#t=0&xywh=1,2,30,40', link: 'film.html#t=0&xywh=1,2,30,40', owner: '', kind: 'region', label: 'c1', facts: '' };
+  show('a');
+  h.bridge.draftRefsInStudio([box]);
+  assert.deepEqual(commands.at(-1).references.map((r) => r.link), [box.link]);
+  show('b');
+  assert.deepEqual(commands.at(-1).references.map((r) => [r.id, r.link]), [[`chat:${box.id}`, undefined]]);
+  show('a');
+  assert.deepEqual(commands.at(-1).references.map((r) => r.link), [box.link], 'back on it, the mark is there again');
+  const told = commands.length;
+  show('a');
+  assert.equal(commands.length, told, 'the same one still shown: nothing told');
 });
 
 test('a moment or a clip of another timeline pressed in the chat: that timeline comes to the front, then the place in it', async () => {

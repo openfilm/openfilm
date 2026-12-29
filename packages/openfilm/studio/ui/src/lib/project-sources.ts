@@ -158,7 +158,7 @@ export type SkillEntry = {
   network?: { domains: string[]; why?: Record<string, string> };
   /** the files of a project its page writes, as patterns (`permissions.files`), and why; none: any the person lets it */
   filesWritten?: { patterns: string[]; why?: Record<string, string> };
-  /** it spends money through the services the person connected (`permissions.spend`), asked each time, and why */
+  /** It may use paid services (`permissions.spend`). Its reason is shown before the person enables it. */
   spend?: { why?: Record<string, string> };
   /** OpenFilm withdrew it (its index's `revoked`): given to no agent, nothing of it runs; why, and where to read more */
   revoked?: { reason: 'malware' | 'impersonation' | 'rights' | 'broken' | 'policy'; note?: string; advisory?: string };
@@ -177,7 +177,8 @@ export type Example = {
   /** Playback only. No project, source files or remix URL. */
   videoOnly?: true;
   id: string; title: string; description: string; poster: string | null; video: string | null; duration: number | null; url: string;
-  category: string | null; segments: ExampleSegment[]; at?: string;
+  /** what it is sorted by (lib/film-kinds): its kinds, the main one first, and its styles; `category`, its main kind in the word of 0.6.0 and before */
+  category: string | null; categories?: string[]; styles?: string[]; segments: ExampleSegment[]; at?: string;
   /** its publisher in the Community (`openfilm`: OpenFilm's own) */
   owner?: string;
   /** someone shared it from OpenFilm: `owner` is their name in the Community, not a GitHub login */

@@ -1418,7 +1418,8 @@
         "wheels": "Wheels",
         "color": "Color",
         "voice": "Voice",
-        "scene": "Scene"
+        "scene": "Scene",
+        "board": "Board"
       }
     },
     "x": "X",
@@ -1494,7 +1495,44 @@
     "maskDrawing": "Draw the shape on the picture.",
     "maskDrawCancel": "Cancel",
     "maskLine": "Shape",
-    "maskRedraw": "Draw again"
+    "maskRedraw": "Draw again",
+    "boardKinds": {
+      "color": "Color",
+      "saturation": "Saturation",
+      "exposure": "Exposure"
+    },
+    "boardAngle": "Angle",
+    "boardAmount": "Amount",
+    "colorLayers": "Layers",
+    "colorLayerOf": "Layer {n}",
+    "colorLayerAdd": "Add a layer on top",
+    "colorLayerOff": "Turn this layer off",
+    "colorLayerOn": "Turn this layer on",
+    "colorLayerDrop": "Delete this layer",
+    "colorLayerMove": "Drag to reorder",
+    "colorPlace": {
+      "title": "Works on",
+      "all": "Whole picture",
+      "shape": "Shape",
+      "person": "People",
+      "oneColor": "One color",
+      "invert": "Everywhere outside it instead",
+      "view": "Show what it works on",
+      "viewTip": "White changes, black stays as it is",
+      "noPeople": "There is no one in this frame.",
+      "finding": "Looking for people in the picture…",
+      "key": {
+        "title": "One color only",
+        "any": "All colors",
+        "pick": "Pick",
+        "drop": "Back to all colors",
+        "hue": "Hue range",
+        "saturation": "Saturation range",
+        "brightness": "Brightness range",
+        "soft": "Softness",
+        "invert": "Every other color instead"
+      }
+    }
   },
   "layers": {
     "collapse": "Collapse",
@@ -2326,13 +2364,10 @@
     "agoNow": "just now",
     "aimHeld": "This conversation edits this timeline",
     "aimHeldHint": "Switching timelines only changes the preview; it keeps editing this one. To change that, choose “Edit this one” in another timeline's menu",
-    "all": "All timelines",
     "away": "The timeline {agent} is editing is this way",
-    "back": "Back to {from}",
     "busySwap": "The AI is working on this project. Change the first timeline once this turn is done.",
     "changedBy": "Conversation {title} changed this timeline",
     "copyName": "{name} copy",
-    "defaultName": "Timeline {n}",
     "delete": "Delete",
     "deleteBody": "The timeline and everything in it will be deleted. Its media stays in the library, and the other timelines are not changed.",
     "deleteConfirm": "Delete",
@@ -2344,7 +2379,6 @@
     "full": "A project has 20 timelines at most.",
     "hold": "Edit this one",
     "holdBusy": "{agent} is working; you can switch once it is done",
-    "madeNew": "This is the new {name}. {from} is unchanged",
     "mention": "Reference in chat",
     "menu": "Timeline options",
     "nameLabel": "Timeline name",
@@ -2362,7 +2396,6 @@
     "spanHours": "{n} h",
     "spanMinutes": "{n} min",
     "spanSeconds": "under a minute",
-    "tabs": "Timelines",
     "undoChange": "Undo this change",
     "unseen": "Changed by the AI, not seen yet",
     "untitled": "New conversation",

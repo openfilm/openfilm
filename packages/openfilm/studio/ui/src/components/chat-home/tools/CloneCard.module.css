@@ -1,0 +1,10 @@
+/* over the voices (CloneCard); the variables are the window's (ToolsPanel.module.css) */
+.card { display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; height: 76px; margin: 4px 0 26px; padding: 0 18px 0 16px; border-radius: 16px; background: var(--ground); text-align: left; }
+.card:hover { background: var(--over); }
+.card > svg { flex: none; width: 16px; height: 16px; color: var(--faint); }
+.mark { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--over); }
+.mark > svg { width: 19px; height: 19px; }
+.told { flex: 1; min-width: 0; }
+.told :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.told b { font-size: 14px; line-height: 21px; font-weight: 600; }
+.told small { color: var(--soft); font-size: 12px; line-height: 18px; }

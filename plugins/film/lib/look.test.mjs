@@ -163,6 +163,22 @@ test('a song with its cover picture in it is looked at as a sound: its waveform,
   assert.equal(cells.length, 0);
 });
 
+test('a recording in a film is no file its page forgot to load, and a sound shorter than its picture is drawn as long as it is', { timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-short-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const clip = encode(join(dir, '海港 1.mp4'), 'testsrc2=s=1280x720:r=30:d=8,noise=alls=40:allf=t', '-f', 'lavfi', '-i', 'sine=440:d=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac');
+  /* heavy enough to be read still while its moment is drawn */
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ src: '海港 1.mp4', for: 8 }] }] }));
+  const film = await look([dir, '2'], {});
+  assert.equal(film.ok, true, film.lines.join('\n'));
+  assert.doesNotMatch(film.lines.join('\n'), /drawn again at/);
+  assert.match(film.lines.join('\n'), /^♪ 0s +海港 1\.mp4 {2}/m, 'by the name the file has');
+  const sheet = await look([clip], { count: 4 });
+  /* the sheet's last strip is the sound: how much of each half is not black */
+  const lit = (/** @type {string} */ x) => spawnSync('ffmpeg', ['-v', 'error', '-i', sheet.files[0], '-vf', `crop=iw*0.4:60:${x}:ih-95,format=gray,scale=1:1:flags=area`, '-f', 'rawvideo', '-'], { cwd: dir }).stdout[0];
+  assert.ok(lit('iw*0.05') > lit('iw*0.55') + 15, `${lit('iw*0.05')} then ${lit('iw*0.55')}`);
+});
+
 /** A JPEG's width and height, from its first start-of-frame marker. */
 function jpegSize(jpg) {
   assert.equal(jpg.readUInt16BE(0), 0xffd8, 'a JPEG');

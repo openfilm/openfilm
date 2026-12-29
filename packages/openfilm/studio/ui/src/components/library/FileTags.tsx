@@ -77,7 +77,7 @@ export function FileTags({ files, meta, query, onChoose, onError, rules }: {
         return <li key={name} style={fileTint(name)}>
           {editing === name ? <div className="file-tag-row">
             {icon}
-            <input autoFocus data-rename-tag="" maxLength={40} defaultValue={name} aria-label={t('desktopNavigation.libRename')}
+            <input className="of-rename" autoFocus data-rename-tag="" maxLength={40} defaultValue={name} aria-label={t('desktopNavigation.libRename')}
               onFocus={e => e.currentTarget.select()} onBlur={() => setEditing(null)}
               onKeyDown={e => {
                 e.stopPropagation();

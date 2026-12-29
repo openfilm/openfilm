@@ -8,12 +8,12 @@ import type { SettingsPlace } from './SettingsModal';
 export const SettingsModal = lazyPage(() => import('./SettingsModal').then((m) => m.SettingsModal),
   ({ onClose }, retry) => React.createElement(PageLoadFailure, { onClose, retry }));
 
-/** Asked of any page by `openSettings` (studio/index.ts) where no project's frame is there to open them (the home). */
+/** `openSettings` on home and `local`, the local model store, on any page. */
 export const OPEN_SETTINGS_EVENT = 'openfilm:open-settings';
 
 /**
- * Both editor and launcher follow the native Settings command; each page has its own dialog. A page with no project
- * (the home, its Community) opens it on `OPEN_SETTINGS_EVENT` too, on the section asked for. `front`: of the pages
+ * Both editor and launcher follow the native Settings command and `OPEN_SETTINGS_EVENT` for a particular page.
+ * Each has its own dialog. `front`: of the pages
  * kept in the window (a project's timelines, lib/page-front), only the one in front opens it, so it opens once.
  */
 export function useSettings(front = true) {

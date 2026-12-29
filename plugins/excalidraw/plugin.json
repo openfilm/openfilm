@@ -28,11 +28,11 @@
         "es": "Diagramas a mano alzada en Excalidraw+: el agente dibuja flujos, gráficos y diapositivas en tu espacio y los trae como imágenes."
       },
       "details": {
-        "en": "When to use it: you like a sketched look for an explainer. It needs a paid Excalidraw+ workspace; the free editor cannot connect.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Sketch the water cycle for my science film\". The agent asks you before it changes anything in Excalidraw+.",
-        "zh-CN": "什么时候用：讲解类视频想要手绘的感觉。要付费的 Excalidraw+ 工作区，免费的编辑器连不上。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用手绘风画一张水循环示意图，放进科普片」。智能体改动 Excalidraw+ 里的东西前会先问你。",
-        "ja": "使うとき：解説動画に手描きの雰囲気がほしいとき。有料の Excalidraw+ ワークスペースが必要で、無料のエディターはつながりません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「科学の解説動画に、水の循環を手描き風で描いて」。Excalidraw+ の中を変える前には確認されます。",
-        "ko": "언제: 설명 영상에 손그림 느낌을 내고 싶을 때. 유료 Excalidraw+ 워크스페이스가 필요하고, 무료 편집기는 연결되지 않습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"과학 영상에 넣을 물의 순환을 손그림으로 그려 줘\". Excalidraw+의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: quieres un aire de boceto para explicar algo. Hace falta un espacio de pago de Excalidraw+; el editor gratuito no puede conectarse.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja a mano el ciclo del agua para mi vídeo de ciencia». El agente te pregunta antes de cambiar algo en Excalidraw+."
+        "en": "When to use it: you like a sketched look for an explainer. It needs a paid Excalidraw+ workspace; the free editor cannot connect.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Sketch the water cycle for my science film\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：讲解类视频想要手绘的感觉。要付费的 Excalidraw+ 工作区，免费的编辑器连不上。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用手绘风画一张水循环示意图，放进科普片」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：解説動画に手描きの雰囲気がほしいとき。有料の Excalidraw+ ワークスペースが必要で、無料のエディターはつながりません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「科学の解説動画に、水の循環を手描き風で描いて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 설명 영상에 손그림 느낌을 내고 싶을 때. 유료 Excalidraw+ 워크스페이스가 필요하고, 무료 편집기는 연결되지 않습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"과학 영상에 넣을 물의 순환을 손그림으로 그려 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres un aire de boceto para explicar algo. Hace falta un espacio de pago de Excalidraw+; el editor gratuito no puede conectarse.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja a mano el ciclo del agua para mi vídeo de ciencia». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

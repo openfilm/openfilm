@@ -28,11 +28,11 @@
         "es": "Vídeo en Brightcove: el agente gestiona tus vídeos, subtítulos y reproductores, y lee cómo se ven."
       },
       "details": {
-        "en": "When to use it: your company hosts its videos on Brightcove, with Brightcove's MCP server turned on for your account.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add automatic captions to the new product video in Brightcove and fix its title and description\". The agent asks you before it changes anything in Brightcove.",
-        "zh-CN": "什么时候用：你们公司的视频放在 Brightcove 上，并且账号开通了 Brightcove 的 MCP 服务。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给 Brightcove 里的新产品视频加上自动字幕，改好标题和简介」。智能体改动 Brightcove 里的东西前会先问你。",
-        "ja": "使うとき：会社の映像を Brightcove で配信していて、アカウントで Brightcove の MCP サーバーが有効なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Brightcove の新しい製品動画に自動字幕を付けて、タイトルと説明を直して」。Brightcove の中を変える前には確認されます。",
-        "ko": "언제: 회사 영상을 Brightcove에 두고 있고, 계정에서 Brightcove MCP 서버가 켜져 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Brightcove의 새 제품 영상에 자동 자막을 달고 제목과 설명을 고쳐 줘\". Brightcove의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu empresa aloja sus vídeos en Brightcove, con su servidor MCP activado en tu cuenta.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade subtítulos automáticos al nuevo vídeo de producto en Brightcove y corrige su título y descripción». El agente te pregunta antes de cambiar algo en Brightcove."
+        "en": "When to use it: your company hosts its videos on Brightcove, with Brightcove's MCP server turned on for your account.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add automatic captions to the new product video in Brightcove and fix its title and description\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你们公司的视频放在 Brightcove 上，并且账号开通了 Brightcove 的 MCP 服务。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给 Brightcove 里的新产品视频加上自动字幕，改好标题和简介」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：会社の映像を Brightcove で配信していて、アカウントで Brightcove の MCP サーバーが有効なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Brightcove の新しい製品動画に自動字幕を付けて、タイトルと説明を直して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 회사 영상을 Brightcove에 두고 있고, 계정에서 Brightcove MCP 서버가 켜져 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Brightcove의 새 제품 영상에 자동 자막을 달고 제목과 설명을 고쳐 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu empresa aloja sus vídeos en Brightcove, con su servidor MCP activado en tu cuenta.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade subtítulos automáticos al nuevo vídeo de producto en Brightcove y corrige su título y descripción». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

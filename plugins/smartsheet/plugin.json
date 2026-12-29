@@ -28,11 +28,11 @@
         "es": "Tus hojas de Smartsheet para el agente: lee un calendario o una lista de planos, actualiza las filas según avanza el vídeo y comenta."
       },
       "details": {
-        "en": "When to use it: your production plan is a sheet in Smartsheet. It needs a Business plan or higher. This is for accounts in the US; for Europe or Australia, add mcp.smartsheet.eu or mcp.smartsheet.au by its address instead.\nHow: Connect and paste your Smartsheet access token once, then just ask in the chat, for example \"Make the film that is due today in our schedule sheet\". Changed or deleted rows mostly cannot be brought back. The agent asks you before it changes anything in Smartsheet.",
-        "zh-CN": "什么时候用：你的制作计划是 Smartsheet 里的一张表。要 Business 或更高的套餐。这个连的是美国区账号；欧洲、澳洲的账号，用「用网址添加连接器」填 mcp.smartsheet.eu 或 mcp.smartsheet.au。\n怎么用：点「连接」，粘贴一次 Smartsheet 的访问令牌，之后在对话里直接说，比如「按排期表里今天要交的那条做片子」。改过、删掉的行大多恢复不了。智能体改动 Smartsheet 里的东西前会先问你。",
-        "ja": "使うとき：制作の計画を Smartsheet の表で管理しているとき。Business 以上のプランが必要です。これは米国のアカウント用で、欧州とオーストラリアは mcp.smartsheet.eu か mcp.smartsheet.au をアドレスで追加してください。\n使い方：「接続」で Smartsheet のアクセストークンを一度貼り付け、あとはチャットで頼むだけ。例：「予定表で今日が締め切りの動画を作って」。変えたり消したりした行は、ほとんど元に戻せません。Smartsheet の中を変える前には確認されます。",
-        "ko": "언제: 제작 계획이 Smartsheet 표에 있을 때. Business 이상 요금제가 필요합니다. 이 커넥터는 미국 계정용이며, 유럽과 호주 계정은 mcp.smartsheet.eu나 mcp.smartsheet.au를 주소로 추가하세요.\n사용법: 「연결」을 눌러 Smartsheet 액세스 토큰을 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"일정표에서 오늘 마감인 영상을 만들어 줘\". 바꾸거나 지운 행은 대부분 되돌릴 수 없습니다. Smartsheet의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu plan de producción es una hoja de Smartsheet. Hace falta el plan Business o superior. Es para cuentas de EE. UU.; para Europa o Australia, añade mcp.smartsheet.eu o mcp.smartsheet.au por su dirección.\nCómo: conecta y pega una vez tu token de acceso de Smartsheet; luego pídelo en el chat, por ejemplo «Haz el vídeo que toca entregar hoy según nuestra hoja». Las filas cambiadas o borradas casi nunca se pueden recuperar. El agente te pregunta antes de cambiar algo en Smartsheet."
+        "en": "When to use it: your production plan is a sheet in Smartsheet. It needs a Business plan or higher. This is for accounts in the US; for Europe or Australia, add mcp.smartsheet.eu or mcp.smartsheet.au by its address instead.\nHow: Connect and paste your Smartsheet access token once, then just ask in the chat, for example \"Make the film that is due today in our schedule sheet\". Changed or deleted rows mostly cannot be brought back. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的制作计划是 Smartsheet 里的一张表。要 Business 或更高的套餐。这个连的是美国区账号；欧洲、澳洲的账号，用「用网址添加连接器」填 mcp.smartsheet.eu 或 mcp.smartsheet.au。\n怎么用：点「连接」，粘贴一次 Smartsheet 的访问令牌，之后在对话里直接说，比如「按排期表里今天要交的那条做片子」。改过、删掉的行大多恢复不了。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：制作の計画を Smartsheet の表で管理しているとき。Business 以上のプランが必要です。これは米国のアカウント用で、欧州とオーストラリアは mcp.smartsheet.eu か mcp.smartsheet.au をアドレスで追加してください。\n使い方：「接続」で Smartsheet のアクセストークンを一度貼り付け、あとはチャットで頼むだけ。例：「予定表で今日が締め切りの動画を作って」。変えたり消したりした行は、ほとんど元に戻せません。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 제작 계획이 Smartsheet 표에 있을 때. Business 이상 요금제가 필요합니다. 이 커넥터는 미국 계정용이며, 유럽과 호주 계정은 mcp.smartsheet.eu나 mcp.smartsheet.au를 주소로 추가하세요.\n사용법: 「연결」을 눌러 Smartsheet 액세스 토큰을 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"일정표에서 오늘 마감인 영상을 만들어 줘\". 바꾸거나 지운 행은 대부분 되돌릴 수 없습니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu plan de producción es una hoja de Smartsheet. Hace falta el plan Business o superior. Es para cuentas de EE. UU.; para Europa o Australia, añade mcp.smartsheet.eu o mcp.smartsheet.au por su dirección.\nCómo: conecta y pega una vez tu token de acceso de Smartsheet; luego pídelo en el chat, por ejemplo «Haz el vídeo que toca entregar hoy según nuestra hoja». Las filas cambiadas o borradas casi nunca se pueden recuperar. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [
@@ -42,7 +42,7 @@
           },
           {
             "say": "把做完的三条标成已完成",
-            "does": "先给你看要改哪几行，你同意了再改。"
+            "does": "找到对应的三行，更新完成状态。"
           }
         ],
         "en": [
@@ -52,7 +52,7 @@
           },
           {
             "say": "Mark the three finished films as done",
-            "does": "Shows you the rows and changes them when you agree."
+            "does": "Finds the three rows and updates their status."
           }
         ],
         "ja": [
@@ -62,7 +62,7 @@
           },
           {
             "say": "できた 3 本を完了にして",
-            "does": "変える行を見せ、了承後に更新します。"
+            "does": "該当する 3 行を見つけてステータスを更新します。"
           }
         ],
         "ko": [
@@ -72,7 +72,7 @@
           },
           {
             "say": "끝난 영상 세 개를 완료로 바꿔 줘",
-            "does": "바꿀 행을 보여 주고, 동의하면 고칩니다."
+            "does": "세 행을 찾아 상태를 업데이트합니다."
           }
         ],
         "es": [
@@ -82,7 +82,7 @@
           },
           {
             "say": "Marca como terminados los tres vídeos listos",
-            "does": "Te enseña las filas y las cambia si estás de acuerdo."
+            "does": "Localiza las tres filas y actualiza su estado."
           }
         ]
       },

@@ -28,11 +28,11 @@
         "es": "Hugging Face para el agente: encuentra modelos abiertos, conjuntos de datos y artículos, y usa las apps de IA (Spaces) que elijas."
       },
       "details": {
-        "en": "When to use it: you want an open model or a Hugging Face Space for part of a film.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find an open model that removes video backgrounds\". The agent asks you before it changes anything in Hugging Face.",
-        "zh-CN": "什么时候用：你想用开源模型或 Hugging Face 上的某个 Space 做片子的一部分。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找一个能去掉视频背景的开源模型」。智能体改动 Hugging Face 里的东西前会先问你。",
-        "ja": "使うとき：映像の一部にオープンモデルや Hugging Face の Space を使いたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「動画の背景を消せるオープンモデルを探して」。Hugging Face の中を変える前には確認されます。",
-        "ko": "언제: 영상의 일부에 오픈 모델이나 Hugging Face Space를 쓰고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"영상 배경을 지우는 오픈 모델을 찾아 줘\". Hugging Face의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: quieres un modelo abierto o un Space de Hugging Face para parte de una película.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca un modelo abierto que quite el fondo de los vídeos». El agente te pregunta antes de cambiar algo en Hugging Face."
+        "en": "When to use it: you want an open model or a Hugging Face Space for part of a film.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find an open model that removes video backgrounds\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你想用开源模型或 Hugging Face 上的某个 Space 做片子的一部分。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找一个能去掉视频背景的开源模型」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：映像の一部にオープンモデルや Hugging Face の Space を使いたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「動画の背景を消せるオープンモデルを探して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 영상의 일부에 오픈 모델이나 Hugging Face Space를 쓰고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"영상 배경을 지우는 오픈 모델을 찾아 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres un modelo abierto o un Space de Hugging Face para parte de una película.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca un modelo abierto que quite el fondo de los vídeos». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -16,9 +16,10 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { savedRoot } from '../../src/locations.mjs';
+import { inAssetFolder, savedRoot } from '../../src/locations.mjs';
 import { cleanName, inside } from './files.mjs';
 import { activeFileSpace, protectSpaces, requireSpace } from './file-spaces.mjs';
+import { PACKS } from './own-packs.mjs';
 import { LIBRARY, libraryPath, libraryRoot } from './saved.mjs';
 
 const SHELF_FILE = '.openfilm-shelf.json';
@@ -258,7 +259,7 @@ export async function defaultPlace(moved) {
   }
   for (const entry of await readdir(root, { withFileTypes: true })) {
     // eslint-disable-next-line no-await-in-loop
-    if (!entry.name.startsWith('.') && space.owns(libraryPath(entry.name)) && entry.isDirectory() && !await isBundle(join(root, entry.name))) return libraryPath(entry.name);
+    if (!entry.name.startsWith('.') && !inAssetFolder(entry.name) && entry.name !== PACKS && space.owns(libraryPath(entry.name)) && entry.isDirectory() && !await isBundle(join(root, entry.name))) return libraryPath(entry.name);
   }
   await mkdir(join(root, FALLBACK), { recursive: true });
   return libraryPath(FALLBACK);

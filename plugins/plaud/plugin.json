@@ -28,11 +28,11 @@
         "es": "Tus grabaciones de Plaud para el agente: las lista y lee el resumen de cada una y su transcripción con hablantes y hora."
       },
       "details": {
-        "en": "When to use it: you record interviews or ideas on a Plaud device. Turn on Cloud Sync in Plaud first, or there is nothing for it to read.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn the idea I recorded this morning into a short video script\". The agent asks you before it changes anything in Plaud.",
-        "zh-CN": "什么时候用：你用 Plaud 录采访或随想。先在 Plaud 里打开云同步，不然它读不到东西。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我今天早上录的想法写成一条短视频的稿子」。智能体改动 Plaud 里的东西前会先问你。",
-        "ja": "使うとき：取材や思いつきを Plaud で録っているとき。先に Plaud でクラウド同期をオンにしてください。オフのままだと読めるものがありません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今朝録った思いつきを短い動画の台本にして」。Plaud の中を変える前には確認されます。",
-        "ko": "언제: 인터뷰나 떠오른 생각을 Plaud로 녹음할 때. 먼저 Plaud에서 클라우드 동기화를 켜세요. 꺼져 있으면 읽을 것이 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"오늘 아침에 녹음한 생각을 짧은 영상 대본으로 만들어 줘\". Plaud의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: grabas entrevistas o ideas con un Plaud. Activa antes la sincronización en la nube de Plaud; si no, no tendrá nada que leer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte la idea que grabé esta mañana en un guion corto». El agente te pregunta antes de cambiar algo en Plaud."
+        "en": "When to use it: you record interviews or ideas on a Plaud device. Turn on Cloud Sync in Plaud first, or there is nothing for it to read.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn the idea I recorded this morning into a short video script\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用 Plaud 录采访或随想。先在 Plaud 里打开云同步，不然它读不到东西。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我今天早上录的想法写成一条短视频的稿子」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：取材や思いつきを Plaud で録っているとき。先に Plaud でクラウド同期をオンにしてください。オフのままだと読めるものがありません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今朝録った思いつきを短い動画の台本にして」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 인터뷰나 떠오른 생각을 Plaud로 녹음할 때. 먼저 Plaud에서 클라우드 동기화를 켜세요. 꺼져 있으면 읽을 것이 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"오늘 아침에 녹음한 생각을 짧은 영상 대본으로 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: grabas entrevistas o ideas con un Plaud. Activa antes la sincronización en la nube de Plaud; si no, no tendrá nada que leer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte la idea que grabé esta mañana en un guion corto». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

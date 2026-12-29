@@ -89,11 +89,9 @@ try {
       await nativeDrag.send('Input.dispatchDragEvent', { type, x: box.x + box.width / 2, y: box.y + box.height / 2, data });
     }
   } finally { await nativeDrag.detach(); }
-  const localFolder = editor.locator('[data-pill-kind="file"]');
+  const localFolder = page.locator('[data-held-file="test"]');
   await localFolder.locator('.lucide-folder-open').waitFor();
-  assert.equal(await localFolder.textContent(), 'test');
-  await editor.press('ControlOrMeta+a');
-  await editor.press('Backspace');
+  await localFolder.locator('[data-held-remove]').click();
   await localFolder.waitFor({ state: 'detached' });
   // The @ menu needs the listing even if the person finishes typing before it arrives.
   await page.route(`**/api/projects/${id}/files`, async route => {

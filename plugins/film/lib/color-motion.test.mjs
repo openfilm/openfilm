@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { COLOR_PARTS } from 'openfilm/kernel/color/moving';
 import { readMotion, shiftMotion, valueAt, withPreset, writeMotion } from './clip-motion.mjs';
-import { betweenTimes, colorMotion, copyLutsOf, entryOf, movedColor } from './color-motion.mjs';
-import { COLOR_NUMBERS } from './film-doc.mjs';
+import { betweenTimes, colorMotion, copyLutsOf, entryOf, isPlacePart, movedColor, placedLayers, placesNow } from './color-motion.mjs';
+import { COLOR_NUMBERS, MASK_NUMBERS } from './film-doc.mjs';
 
 const near = (/** @type {number[]} */ a, /** @type {number[]} */ b, by = 1e-6) => { assert.equal(a.length, b.length); a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= by, `${a} for ${b}`)); };
 
-test('the parts of a color keyframes may move are those a grade takes', () => {
-  assert.deepEqual(Object.entries(COLOR_NUMBERS).map(String).sort(), Object.entries(COLOR_PARTS).map(String).sort());
+test('the parts of a color keyframes may move are those a grade takes, and where a layer works', () => {
+  const [places, parts] = [true, false].map((is) => Object.entries(COLOR_NUMBERS).filter(([part]) => isPlacePart(part) === is));
+  assert.deepEqual(parts.map(String).sort(), Object.entries(COLOR_PARTS).map(String).sort());
+  assert.deepEqual(places, MASK_NUMBERS.map((n) => [`place-${n}`, 1]));
 });
 
 test('a color\'s keyframes are written and read as a clip\'s others are, each part by itself', () => {
@@ -95,4 +97,21 @@ test('where a moment is between two tables', () => {
   assert.deepEqual(betweenTimes([0, 1, 3], 2), [1, 2, 0.5]);
   assert.deepEqual(betweenTimes([0, 1, 3], 1), [1, 2, 0]);
   assert.deepEqual(betweenTimes([0, 1, 3], 9), [2, 2, 0]);
+});
+
+test('a layer over the first moves by its own names, and where it works in no table', () => {
+  const luts = ['in-rec709', 'shot-a', 'shot-a~2', 'out-rec709'].map((n) => `looks/${n}.ctf`), chain = `--of-lut: ${luts.map((l) => `url(${l})`).join(' ')}`;
+  const style = `${chain}; --of-place-2: rect x 20 y 50 w 30 h 30; --of-place-3: person`;
+  assert.deepEqual([...placedLayers({ id: 'a', style, src: 'a.mp4' })].map(([n, p]) => [n, p.shape]), [[2, 'rect']], 'only a layer that is in the grade');
+  const w = writeMotion({ id: 'a', style }, { 'color-exposure-2': [{ t: 0, v: 0 }, { t: 2, v: 1, ease: 'linear' }], 'color-place-x-2': [{ t: 0, v: 20 }, { t: 2, v: 80, ease: 'linear' }] });
+  const clip = { id: 'a', style: w.style, src: 'a.mp4' }, keyframes = /** @type {Record<string, string>} */ (Object.fromEntries(Object.entries(w.keyframes).filter(([, v]) => v)));
+  assert.deepEqual(movedColor(clip, keyframes).sort(), ['exposure-2', 'place-x-2']);
+  const m = /** @type {import('./color-motion.mjs').ColorMotion} */ (colorMotion(clip, keyframes, 2));
+  assert.deepEqual(m.parts, ['exposure-2'], 'a table is made for the color alone');
+  near([.../** @type {readonly number[]} */ (m.at(1)['exposure-2'])], [0.5]);
+  const now = placesNow(placedLayers(clip), m, 1).get(2);
+  near([now?.x ?? 0, now?.w ?? 0], [50, 30]);
+  /* the copy a host makes has nothing of it: what works in a part of the picture is drawn */
+  assert.deepEqual(copyLutsOf(clip, keyframes), []);
+  assert.deepEqual([copyLutsOf({ ...clip, style }, null), copyLutsOf({ ...clip, style: chain }, null)], [[], luts]);
 });

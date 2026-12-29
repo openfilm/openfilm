@@ -55,13 +55,14 @@ import { signedInAccounts } from './accounts.mjs';
  * person's own services. `others`: the accounts signed in to a provider besides the one in use (`keys`, `accounts`),
  * the last used first. `libraryOff`: the library is searched by its words alone, not by meaning at OpenFilm's
  * service (src/library-semantic.mjs). `translateWith`: the agent, model and thinking the person chose to translate
- * with (subtitles, posts, comments), as the agent's model picker says them; none: the agent the chat is on; `translateOff`: nothing translates (None). `use` and `model`: the model the person chose for a kind of media, as who runs it
+ * with (subtitles, posts, comments), as the agent's model picker says them; none: the agent the chat is on; `translateOff`: nothing translates (None). `voiceInput`: the
+ * model on this computer the person chose to hear what they say (local-voice.mjs); none: OpenFilm's service. `use` and `model`: the model the person chose for a kind of media, as who runs it
  * and its id there (providers/catalog.mjs); `pin`: the kinds whose way of running it they chose too (else their own key
  * first, then credits). Every service is the person's (Settings › Services lists them all): none is installed.
  * @typedef {{ email: string | null, key: string }} OtherAccount
  * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, pin: string[], off: string[],
  *   custom: import('./custom-services.mjs').CustomService[], accounts: Record<string, string>,
- *   others: Record<string, OtherAccount[]>, libraryOff: boolean, translateWith?: TranslateWith | null, translateOff?: boolean }} ProviderSettings
+ *   others: Record<string, OtherAccount[]>, libraryOff: boolean, translateWith?: TranslateWith | null, translateOff?: boolean, voiceInput?: string | null }} ProviderSettings
  * @typedef {{ agent: string, options: Record<string, string | number | boolean> }} TranslateWith
  */
 
@@ -207,7 +208,7 @@ export async function readSettings(file = providersFile(), { strict = false } = 
     }
     const accounts = strings(raw.accounts);
     const pin = Array.isArray(raw.pin) ? raw.pin.filter((verb) => typeof verb === 'string') : [];
-    const settings = /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true, translateWith: translateWithOf(raw.translateWith), translateOff: raw.translateOff === true });
+    const settings = /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true, translateWith: translateWithOf(raw.translateWith), translateOff: raw.translateOff === true, voiceInput: typeof raw.voiceInput === 'string' && /^[\w.-]{1,64}$/.test(raw.voiceInput) ? raw.voiceInput : null });
     if (sealer) accountViews.set(settings, strings(plain(raw.sealed).accountViews));
     return settings;
   } catch (e) {

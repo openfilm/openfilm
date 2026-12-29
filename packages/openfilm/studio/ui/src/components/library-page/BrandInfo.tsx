@@ -22,14 +22,14 @@ import css from './subjects.module.css';
 import { bareName, brandThing } from './things';
 import { fillIn } from './words';
 
-/** What can be done with one, in its menus. `open`: from the list of them. */
-export function brandEntries(desk: Desk, brand: Brand, target: Parameters<typeof putBrand>[2] | null, open: boolean, give: readonly ContextMenuEntry[] = []): ContextMenuEntry[] {
+/** What can be done with one, in its menus. `of`: where it was asked, which is where its name is written; `open`: from the list of them. */
+export function brandEntries(desk: Desk, brand: Brand, of: Element | null, target: Parameters<typeof putBrand>[2] | null, open: boolean, give: readonly ContextMenuEntry[] = []): ContextMenuEntry[] {
   return [
     ...(open ? [{ id: 'open', icon: <PanelsTopLeft size={14} />, label: lookup('libraryPage.openIt'), onSelect: () => desk.go({ kind: 'brand', at: brand.id }) }] : []),
     { id: 'new', icon: <Sparkles size={14} />, label: lookup('libraryPage.putNew'), onSelect: () => void putBrandInNew(desk, brand) },
     ...(target ? [{ id: 'put', icon: <ArrowUpRight size={14} />, label: fillIn(lookup('libraryPage.putIn'), { film: target.name }), onSelect: () => void putBrand(desk, brand, target) }] : []),
     { id: 'line', separator: true },
-    { id: 'rename', icon: <Pencil size={14} />, label: lookup('libraryPage.rename'), onSelect: () => renameBrand(brand) },
+    { id: 'rename', icon: <Pencil size={14} />, label: lookup('libraryPage.rename'), onSelect: () => renameBrand(brand, of) },
     ...give,
     { id: 'gone', separator: true },
     { id: 'drop', icon: <Trash2 size={14} />, danger: true, label: fillIn(lookup('libraryPage.brandDrop'), { name: brand.name }), onSelect: () => void dropBrand(desk, brand) },

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "premiere-pro",
+  "description": "Build editable Premiere XML timelines and compare exported cuts.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/premiere-pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 198,
+      "requires": ["film"],
+      "icon": "plug",
+      "title": {
+        "en": "Premiere Pro",
+        "zh-CN": "Premiere Pro",
+        "ja": "Premiere Pro",
+        "ko": "Premiere Pro",
+        "es": "Premiere Pro"
+      },
+      "summary": {
+        "en": "Build editable Premiere XML timelines and compare exported cuts.",
+        "zh-CN": "剪切、重排视频并生成可编辑的 Premiere XML，核对素材与剪辑点。",
+        "ja": "Premiere 用の編集可能な XML を作成し、素材と編集点を確認します。",
+        "ko": "Premiere용 편집 가능한 XML을 만들고 미디어와 편집점을 확인합니다.",
+        "es": "Crea secuencias XML editables para Premiere y compara los cortes."
+      },
+      "details": {
+        "en": "When to use it: Build editable Premiere XML timelines and compare exported cuts.\nHow: Trim and reorder MP4 or MOV ranges by frame. Import the new Final Cut Pro 7 XML (xmeml) with linked audio and video in Premiere. Check media and compare cuts offline. Native .prproj and .fcpxml files are unsupported.",
+        "zh-CN": "什么时候用：剪切、重排视频并生成可编辑的 Premiere XML，核对素材与剪辑点。\n怎么用：按源帧裁剪和重排 MP4 或 MOV 片段，生成保留音画链接的 Final Cut Pro 7 XML（xmeml），供 Premiere 导入。也可离线核对素材和比较剪辑点。暂不支持 .prproj 和 .fcpxml。",
+        "ja": "使うとき：Premiere 用の編集可能な XML を作成し、素材と編集点を確認します。\n使い方：MP4 や MOV をフレーム単位でトリミングして並べ替え、映像と音声をリンクした Final Cut Pro 7 XML（xmeml）を作成して Premiere に読み込めます。オフラインで素材と編集点も確認できます。.prproj と .fcpxml は対象外です。",
+        "ko": "언제: Premiere용 편집 가능한 XML을 만들고 미디어와 편집점을 확인합니다.\n사용법: MP4 또는 MOV를 프레임 단위로 잘라 순서를 바꾸고 오디오와 비디오가 연결된 Final Cut Pro 7 XML(xmeml)을 만듭니다. Premiere에서 가져올 수 있으며 미디어와 편집점을 오프라인으로 확인할 수 있습니다. .prproj와 .fcpxml은 지원하지 않습니다.",
+        "es": "Cuándo: Crea secuencias XML editables para Premiere y compara los cortes.\nCómo: Recorta y reordena vídeos MP4 o MOV por fotogramas. Crea un XML de Final Cut Pro 7 (xmeml) con audio y vídeo vinculados para importarlo en Premiere. Revisa los medios y compara cortes sin conexión. No admite .prproj ni .fcpxml."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Which edits changed between these two XML exports?"
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "对比这两份 XML，哪些剪辑点变了？"
+          }
+        ],
+        "ja": [
+          {
+            "say": "この2つの XML でどの編集点が変わりましたか？"
+          }
+        ],
+        "ko": [
+          {
+            "say": "두 XML 파일에서 어떤 편집점이 바뀌었나요?"
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Qué cortes cambiaron entre estas dos exportaciones XML?"
+          }
+        ]
+      },
+      "about": "Build editable Premiere XML timelines and compare exported cuts.",
+      "category": "edit",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Video creators",
+        "zh-CN": "视频创作者",
+        "ja": "映像クリエイター",
+        "ko": "영상 제작자",
+        "es": "Creadores de vídeo"
+      },
+      "on": false,
+      "beta": true,
+      "local": {
+        "app": "Premiere Pro",
+        "download": "https://www.adobe.com/products/premiere.html",
+        "consent": {
+          "en": "Connecting lets agents read local XML, compare edits, check media references, inspect selected videos with ffprobe and export new XML files without asking again. OpenFilm never starts Premiere Pro, changes source media or overwrites existing files.",
+          "zh-CN": "连接后，智能体可读取本地 XML、比较剪辑版本、核对素材引用、用 ffprobe 检查所选视频，并导出新的 XML 文件，无需逐次确认。OpenFilm 不会启动 Premiere Pro、修改源素材或覆盖现有文件。",
+          "ja": "接続すると、エージェントは毎回の確認なしでローカルの XML を読み、編集内容を比較し、参照先を確認し、ffprobe で選択した動画を調べて新しい XML を書き出せます。Premiere Pro の起動、素材の変更、既存ファイルの上書きは行いません。",
+          "ko": "연결하면 에이전트가 매번 확인을 받지 않고 로컬 XML을 읽고 편집 내용을 비교하며 참조 파일을 확인하고 ffprobe로 선택한 영상을 검사해 새 XML을 내보낼 수 있습니다. Premiere Pro를 실행하거나 원본을 수정하거나 기존 파일을 덮어쓰지 않습니다.",
+          "es": "Al conectar, autorizas a los agentes a leer XML locales, comparar ediciones, comprobar referencias, analizar los vídeos elegidos con ffprobe y exportar nuevos archivos XML sin pedirte permiso cada vez. OpenFilm no inicia Premiere Pro, modifica los originales ni sobrescribe archivos."
+        }
+      }
+    }
+  }
+}

@@ -28,11 +28,11 @@
         "es": "Tus tableros de Huaban: el agente mira las referencias que guardaste, define con ellas el estilo del vídeo y guarda las nuevas."
       },
       "details": {
-        "en": "When to use it: you keep your visual references on Huaban.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Look at my cyberpunk board on Huaban and set this film's colors by it\". The pictures there are other people's work: use them as references, and check the rights before one goes into a film. The agent asks you before it changes anything in Huaban.",
-        "zh-CN": "什么时候用：你在花瓣上收集参考图和灵感。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「看看我花瓣里那个赛博朋克画板，照着定这条片子的配色」。花瓣上的图是别人的作品，拿来当参考就好，要放进片子先确认版权。智能体改动花瓣里的东西前会先问你。",
-        "ja": "使うとき：参考画像を Huaban に集めているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Huaban のサイバーパンクのボードを見て、この作品の配色を決めて」。そこにある画像は他の人の作品です。参考にとどめ、作品に入れる前に権利を確かめてください。Huaban の中を変える前には確認されます。",
-        "ko": "언제: 참고 이미지를 Huaban에 모아 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Huaban의 사이버펑크 보드를 보고 이 영상의 색을 정해 줘\". 그곳의 이미지는 다른 사람의 작품입니다. 참고로만 쓰고, 영상에 넣기 전에 권리를 확인하세요. Huaban의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: guardas tus referencias visuales en Huaban.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Mira mi tablero cyberpunk de Huaban y define con él los colores de este vídeo». Las imágenes de allí son obra de otras personas: úsalas como referencia y comprueba los derechos antes de ponerlas en un vídeo. El agente te pregunta antes de cambiar algo en Huaban."
+        "en": "When to use it: you keep your visual references on Huaban.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Look at my cyberpunk board on Huaban and set this film's colors by it\". The pictures there are other people's work: use them as references, and check the rights before one goes into a film. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你在花瓣上收集参考图和灵感。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「看看我花瓣里那个赛博朋克画板，照着定这条片子的配色」。花瓣上的图是别人的作品，拿来当参考就好，要放进片子先确认版权。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：参考画像を Huaban に集めているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Huaban のサイバーパンクのボードを見て、この作品の配色を決めて」。そこにある画像は他の人の作品です。参考にとどめ、作品に入れる前に権利を確かめてください。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 참고 이미지를 Huaban에 모아 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Huaban의 사이버펑크 보드를 보고 이 영상의 색을 정해 줘\". 그곳의 이미지는 다른 사람의 작품입니다. 참고로만 쓰고, 영상에 넣기 전에 권리를 확인하세요. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: guardas tus referencias visuales en Huaban.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Mira mi tablero cyberpunk de Huaban y define con él los colores de este vídeo». Las imágenes de allí son obra de otras personas: úsalas como referencia y comprueba los derechos antes de ponerlas en un vídeo. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -15,7 +15,7 @@ const roster: RosterAgent[] = [
 ];
 const options = (extra = 0): NonNullable<LocalAgentSessionInfo['configOptions']> => [
   { id: 'model', name: 'Model', category: 'model', currentValue: 'deepseek', options: [
-    { value: 'deepseek', name: 'Deepseek-V4.1-Flash' },
+    { value: 'deepseek', name: 'DeepSeek V4.1 Flash' },
     { value: 'long', name: 'A model with a much longer display name' },
   ] },
   { id: 'effort', name: 'Effort', category: 'thought_level', currentValue: 'low', options: [

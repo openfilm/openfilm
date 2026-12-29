@@ -2158,6 +2158,7 @@ test('剪映: the same timeline as a draft in 剪映\'s drafts folder, its media
   const exports = createExports({ captions: subtitles, drafts: (app) => (app === 'jianying' ? drafts : null) });
   const done = await ended(exports, exports.start(project('Cut', cut), { kind: 'nle', format: 'jianying', fps: 25 }));
   assert.equal(done.status, 'done', done.error);
+  assert.equal(done.inDrafts, true);
   const folder = join(drafts, 'Cut');
   assert.equal(done.out, join(folder, draftFile()));
   /* one draft file, the one the app here saves its edits over: a copy under the other name stays as exported, and
@@ -2209,6 +2210,7 @@ test('剪映: the same timeline as a draft in 剪映\'s drafts folder, its media
     const refused = await ended(exports, exports.start(project('Cut', cut), { kind: 'nle', format: 'jianying', fps: 25 }));
     assert.equal(refused.status, 'done', refused.error);
     assert.equal(refused.draftsRefused, drafts);
+    assert.equal(refused.inDrafts, undefined);
     assert.ok(refused.out.startsWith(exportsRoot()), refused.out);
   } finally {
     chmodSync(drafts, 0o755);

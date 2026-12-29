@@ -263,7 +263,7 @@ function NameInput({ value, onDone, onCancel }: { value: string; onDone: (next: 
         if (e.key === 'Enter' && !e.nativeEvent.isComposing) { done.current = true; onDone(raw); }
         if (e.key === 'Escape') { done.current = true; onCancel(); }
       }}
-      className={fieldStyles.rename} style={{ textAlign: 'left' }}
+      className={`of-rename ${fieldStyles.rename}`} style={{ textAlign: 'left' }}
     />
   );
 }

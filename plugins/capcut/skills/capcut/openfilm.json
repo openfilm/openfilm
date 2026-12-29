@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/capcut/skills/capcut",
+  "order": 199,
+  "icon": "plug",
+  "title": {
+    "en": "CapCut",
+    "zh-CN": "CapCut",
+    "ja": "CapCut",
+    "ko": "CapCut",
+    "es": "CapCut"
+  },
+  "summary": {
+    "en": "Search CapCut for effects and fonts, and inspect edits in cloud drafts.",
+    "zh-CN": "在 CapCut 中查找特效和字体，查看云端草稿的剪辑内容。",
+    "ja": "CapCut でエフェクトやフォントを検索し、クラウド下書きの編集内容を確認します。",
+    "ko": "CapCut에서 효과와 글꼴을 찾고 클라우드 초안의 편집 내용을 확인합니다.",
+    "es": "Busca efectos y fuentes en CapCut y revisa los cambios en borradores en la nube."
+  },
+  "requires": []
+}

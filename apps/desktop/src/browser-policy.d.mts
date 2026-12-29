@@ -18,6 +18,7 @@ export function bookmarkIcon(icon: unknown): string | null;
 export function withBookmark(list: Bookmark[], page: { url: string; title?: string; icon?: string | null }, on: boolean): Bookmark[];
 export function withBookmarkIcon(list: Bookmark[], url: string, icon: unknown): Bookmark[];
 export function iconSize(bytes: Uint8Array, type?: string): number;
+export function siteNameIn(html: string): string | null;
 export function pageIcons(html: string, base: string): { icons: { url: string; size: number; square?: true }[]; manifest: string | null };
 export function manifestIcons(manifest: unknown, base: string): { url: string; size: number }[];
 export function riskyDownload(name: string): boolean;

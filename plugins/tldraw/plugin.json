@@ -28,11 +28,11 @@
         "es": "Una pizarra compartida en tldraw: el agente dibuja en tu tablero mientras miras, mueve cosas y deja comentarios."
       },
       "details": {
-        "en": "When to use it: you want to sketch an idea together before filming it. A free account is enough. The agent gives you a link to the board: open it in your browser and leave it open while it draws.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Lay out the shots of this film on tldraw\". The agent asks you before it changes anything in tldraw.",
-        "zh-CN": "什么时候用：拍之前想一起把想法画出来。免费账号就够。智能体会给你画板的链接，在浏览器里打开，它画的时候别关。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 tldraw 上画出这条片子的镜头顺序」。智能体改动 tldraw 里的东西前会先问你。",
-        "ja": "使うとき：撮る前にアイデアを一緒に描いてみたいとき。無料アカウントで十分です。渡されたボードのリンクをブラウザで開き、描いている間は閉じないでください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画のカットの順番を tldraw に描いて」。tldraw の中を変える前には確認されます。",
-        "ko": "언제: 찍기 전에 아이디어를 함께 그려 보고 싶을 때. 무료 계정이면 충분합니다. 에이전트가 준 보드 링크를 브라우저에서 열고, 그리는 동안 닫지 마세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 컷 순서를 tldraw에 그려 줘\". tldraw의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: quieres bocetar juntos una idea antes de grabarla. Basta una cuenta gratuita. El agente te da el enlace del tablero: ábrelo en el navegador y déjalo abierto mientras dibuja.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon en tldraw el orden de los planos de este vídeo». El agente te pregunta antes de cambiar algo en tldraw."
+        "en": "When to use it: you want to sketch an idea together before filming it. A free account is enough. The agent gives you a link to the board: open it in your browser and leave it open while it draws.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Lay out the shots of this film on tldraw\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：拍之前想一起把想法画出来。免费账号就够。智能体会给你画板的链接，在浏览器里打开，它画的时候别关。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 tldraw 上画出这条片子的镜头顺序」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：撮る前にアイデアを一緒に描いてみたいとき。無料アカウントで十分です。渡されたボードのリンクをブラウザで開き、描いている間は閉じないでください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画のカットの順番を tldraw に描いて」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 찍기 전에 아이디어를 함께 그려 보고 싶을 때. 무료 계정이면 충분합니다. 에이전트가 준 보드 링크를 브라우저에서 열고, 그리는 동안 닫지 마세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 컷 순서를 tldraw에 그려 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: quieres bocetar juntos una idea antes de grabarla. Basta una cuenta gratuita. El agente te da el enlace del tablero: ábrelo en el navegador y déjalo abierto mientras dibuja.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon en tldraw el orden de los planos de este vídeo». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

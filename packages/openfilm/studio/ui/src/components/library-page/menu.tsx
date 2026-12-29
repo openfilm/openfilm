@@ -20,7 +20,6 @@ import { ColumnMark } from './asset-marks';
 import { boardEntries, isPicture } from './board-put';
 import { boardWord } from '@/i18n/library-boards';
 import { looksLike, showLike } from './moments';
-import { askCell } from './ask';
 import { beginWith } from './begin';
 import { cell } from './cell';
 import { brandEntries } from './BrandInfo';
@@ -32,6 +31,7 @@ import { useStanding, worksAgain } from './standing';
 import { moveEntries, useFolders } from './folders';
 import { followFile, videoAt } from './follow';
 import { isKeptLook, letLookGo } from './kept-look';
+import { nameHere } from './naming';
 import { renameFile, trashFiles } from './own-files';
 import { showInFolder } from './reveal';
 import { dropRole, kindEntry } from './role-acts';
@@ -43,8 +43,9 @@ import { useSkills } from './Skills';
 import { materialOf, opens, type Thing, type ThingOf } from './things';
 import { fillIn, seconds } from './words';
 
-/** `end`: it hangs from a button, its right edge under that one's; `top`: where it ends when it has to go up from there. */
-export const menuCell = cell<{ x: number; y: number; things: readonly Thing[]; end?: boolean; top?: number } | null>(null);
+/** `of`: the card, row or column it was opened from, where a name is written over; `end`: it hangs from a button, its right edge under that one's; `top`: where it ends when it has to go up from there. */
+interface Menu { x: number; y: number; things: readonly Thing[]; of: Element | null; end?: boolean; top?: number }
+export const menuCell = cell<Menu | null>(null);
 
 export function ThingMenu() {
   const open = menuCell.use();
@@ -67,7 +68,7 @@ async function takeBack(work: string, t: (key: string) => string): Promise<void>
   void worksAgain();
 }
 
-function Opened({ open: { x, y, things, end, top } }: { open: { x: number; y: number; things: readonly Thing[]; end?: boolean; top?: number } }) {
+function Opened({ open: { x, y, things, of, end, top } }: { open: Menu }) {
   const t = useT();
   const lang = useLanguage();
   const desk = useDesk();
@@ -84,7 +85,7 @@ function Opened({ open: { x, y, things, end, top } }: { open: { x: number; y: nu
   const one = things.length === 1 ? first : null;
   if (things.every(isReadyMade)) return <ReadyMenu x={x} y={y} things={things} {...(end ? { align: 'end' as const } : {})} {...(top === undefined ? {} : { flipTo: top })} onClose={() => menuCell.set(null)} />;
   const give = giveEntries(one, standing, t, (work) => void takeBack(work, t));
-  if (one?.kind === 'brand') return <ContextMenu x={x} y={y} {...(end ? { align: 'end' as const } : {})} {...(top === undefined ? {} : { flipTo: top })} items={brandEntries(desk, one.brand, target ?? null, desk.order.current.length > 0, give)} onClose={() => menuCell.set(null)} />;
+  if (one?.kind === 'brand') return <ContextMenu x={x} y={y} {...(end ? { align: 'end' as const } : {})} {...(top === undefined ? {} : { flipTo: top })} items={brandEntries(desk, one.brand, of, target ?? null, desk.order.current.length > 0, give)} onClose={() => menuCell.set(null)} />;
   const files = things.filter((thing): thing is ThingOf<'file'> => thing.kind === 'file');
   const own = files.length === things.length;
   const starred = things.every((thing) => (thing.kind === 'file' ? starredFiles.has(thing.file.path) : thing.kind === 'stock' ? starredFiles.has(stockPath(thing.stock)) : favorites.includes(starId(thing) ?? '')));
@@ -127,7 +128,7 @@ function Opened({ open: { x, y, things, end, top } }: { open: { x: number; y: nu
     ...(one?.kind === 'stock' ? [{ id: 'page', icon: <ExternalLink size={14} />, label: t('libraryPage.stockPage'), onSelect: () => { window.open(one.stock.page, '_blank', 'noopener'); } }] : []),
     ...(own ? [
       { id: 'files', separator: true as const },
-      ...(one && files[0] ? [{ id: 'name', icon: <Pencil size={14} />, label: t('libraryPage.rename'), onSelect: () => renameFile(files[0]!.file) }] : []),
+      ...(one && files[0] ? [{ id: 'name', icon: <Pencil size={14} />, label: t('libraryPage.rename'), onSelect: () => renameFile(files[0]!.file, of, Boolean(material)) }] : []),
       ...(files.some(({ file }) => isPicture(file)) ? [{ id: 'board', icon: <ColumnMark name="board" size={14} />, label: boardWord(lang, 'putIn'), submenu: boardEntries(files.map(({ file }) => file), boards ?? []) }] : []),
       { id: 'move', icon: <FolderInput size={14} />, label: t('libraryPage.moveTo'), submenu: moveEntries(folders, files.map((thing) => thing.file), t) },
       ...(one && files[0] && desk.order.current.length ? [{ id: 'folder', icon: <FolderOpen size={14} />, label: t('libraryPage.openItsFolder'), onSelect: () => showInFolder(files[0]!.file.path) }] : []),
@@ -137,7 +138,7 @@ function Opened({ open: { x, y, things, end, top } }: { open: { x: number; y: nu
     ] : []),
     ...(role ? [
       { id: 'role-line', separator: true as const },
-      { id: 'role-name', icon: <Pencil size={14} />, label: t('libraryPage.rename'), onSelect: () => askCell.set({ title: t('libraryPage.rename'), value: role.name, action: t('libraryPage.save'), run: (name) => roleActions.change(role.id, { name }) }) },
+      { id: 'role-name', icon: <Pencil size={14} />, label: t('libraryPage.rename'), onSelect: () => nameHere({ of, value: role.name, run: (name) => roleActions.change(role.id, { name }) }) },
       kindEntry(role, t),
       ...give,
       { id: 'role-gone', separator: true as const },

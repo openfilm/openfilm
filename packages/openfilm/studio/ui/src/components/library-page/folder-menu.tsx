@@ -12,6 +12,7 @@ import { savedActions } from '@/lib/saved';
 import type { MediaLink } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { ColumnMark } from './asset-marks';
+import type { Naming } from './naming';
 import { newFolderFor, renameFolder, trashFolder } from './own-files';
 import page from './page.module.css';
 
@@ -36,10 +37,11 @@ export function throwFolder(path: string): void {
   trashFolder(path);
 }
 
-export function folderEntries(t: (key: string) => string, { path, link }: { path: string; link?: MediaLink | undefined }, color: FolderColor | undefined): ContextMenuEntry[] {
+/** `of`: where it was asked, which is where its name is written. */
+export function folderEntries(t: (key: string) => string, { path, link }: { path: string; link?: MediaLink | undefined }, color: FolderColor | undefined, of: Naming['of']): ContextMenuEntry[] {
   const away = Boolean(link?.missing);
   return [
-    { id: 'name', icon: <Pencil size={14} />, label: t('libraryPage.rename'), onSelect: () => renameFolder(path, follow) },
+    { id: 'name', icon: <Pencil size={14} />, label: t('libraryPage.rename'), onSelect: () => renameFolder(path, of, follow) },
     { id: 'color', icon: <Palette size={14} />, label: t('libraryPage.folderColor'), submenu: [
       ...(Object.keys(FOLDER_COLORS) as FolderColor[]).map((one) => ({ id: one, icon: <FolderMark color={one} size={14} />, label: t(`libraryPage.color_${one}`), checked: one === color, onSelect: () => void shelfActions.color(path, one) })),
       { id: 'color-line', separator: true as const },
@@ -55,16 +57,16 @@ export function folderEntries(t: (key: string) => string, { path, link }: { path
 export function FolderMore({ path, link }: { path: string; link?: MediaLink | undefined }) {
   const t = useT();
   const { colors } = useLibraryPlaces();
-  return <More items={() => folderEntries(t, { path, link }, colors[path])} />;
+  return <More items={(head) => folderEntries(t, { path, link }, colors[path], head)} />;
 }
-/** What more can be done with what a page is of, behind the button beside its name. */
-export function More({ items }: { items: () => readonly ContextMenuEntry[] }) {
+/** What more can be done with what a page is of, behind the button beside its name; `head`: that of the page, with the name in it. */
+export function More({ items }: { items: (head: Element | null) => readonly ContextMenuEntry[] }) {
   const t = useT();
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
   return <>
     <button ref={trigger} type="button" className={page.icon} aria-label={t('libraryKinds.more')} title={t('libraryKinds.more')} aria-haspopup="menu" aria-expanded={Boolean(at)} data-library-folder-more=""
       onClick={() => { const box = trigger.current!.getBoundingClientRect(); setAt(at ? null : { x: box.left, y: box.bottom + 6 }); }}><MoreHorizontal size={16} strokeWidth={1.8} /></button>
-    {at ? <ContextMenu x={at.x} y={at.y} trigger={trigger} onClose={() => setAt(null)} items={items()} /> : null}
+    {at ? <ContextMenu x={at.x} y={at.y} trigger={trigger} onClose={() => setAt(null)} items={items(trigger.current?.closest('header') ?? null)} /> : null}
   </>;
 }

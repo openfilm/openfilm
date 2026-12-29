@@ -1,12 +1,12 @@
 /**
- * The Library (资源库): what a person makes films with, whatever it is, in one place. The sidebar lists its kinds
+ * The Library (资产): what a person makes films with, whatever it is, in one place. The sidebar lists its kinds
  * (components/LibraryNavigation); this is the page of the one chosen there, or what the search found in all of them.
  * What every page shares stands around it once: one line at its top, with the search and what adds at its right end; one's
  * folders beside one's files; at the right what is known of what is picked, with what can be done with it; what was just
  * done with its way back, a thing seen large, the keys.
  */
 import * as React from 'react';
-import { boardOf, folderOf, FREE, librarySpot, SITES, spotNamed, showLibrarySpot, tagOf, TAGS, useLibrarySpot } from '@/lib/library-kinds';
+import { boardOf, folderOf, FREE, librarySpot, SITES, spotNamed, showLibrarySpot, tagOf, TAGS, TIDY, useLibrarySpot } from '@/lib/library-kinds';
 import { letGoAll, usePicked } from '@/lib/library-picked';
 import { relOf } from '@/lib/library-places';
 import { seesHere } from '@/lib/library-seen';
@@ -91,7 +91,7 @@ function Room() {
   const like = likeCell.use();
   /* the place among one's files that is shown, for the folders beside them: none, while something is looked for */
   const sought = searches(spot, asked);
-  const lit = spot.kind !== 'files' || sought || like ? null : boardOf(spot.at) !== null ? spot.at : spot.at === FREE ? SITES : tagOf(spot.at) !== null ? TAGS : inbox && folderOf(spot.at) === relOf(inbox) ? '' : spot.at;
+  const lit = spot.kind !== 'files' || sought || like ? null : boardOf(spot.at) !== null ? spot.at : spot.at === FREE ? SITES : tagOf(spot.at) !== null ? TAGS : spot.at === TIDY || (inbox && folderOf(spot.at) === relOf(inbox)) ? '' : spot.at;
   return (
     <div ref={whole} className={`${css.page} ${dropping ? css.dropping : ''}`} data-library-kind-shown={spot.kind} data-library-desk="" {...over}>
       <div className={css.column}>

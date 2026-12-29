@@ -1,0 +1,94 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "houdini",
+  "description": "Animate objects and cameras in Houdini Apprentice, render shots for OpenFilm and check cache sequences.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/houdini",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 195,
+      "icon": "plug",
+      "title": {
+        "en": "Houdini",
+        "zh-CN": "Houdini",
+        "ja": "Houdini",
+        "ko": "Houdini",
+        "es": "Houdini"
+      },
+      "summary": {
+        "en": "Animate objects and cameras in Houdini Apprentice, render shots for OpenFilm and check cache sequences.",
+        "zh-CN": "在 Houdini Apprentice 中制作物体和相机动画，渲染后带回 OpenFilm 剪辑，也可检查缓存序列。",
+        "ja": "Houdini Apprentice で物体とカメラを動かし、OpenFilm 用にレンダリングします。連番キャッシュも確認できます。",
+        "ko": "Houdini Apprentice에서 오브젝트와 카메라에 애니메이션을 적용하고 OpenFilm용 영상을 렌더링합니다. 캐시 시퀀스도 확인할 수 있습니다.",
+        "es": "Anima objetos y cámaras en Houdini Apprentice, renderiza planos para OpenFilm y revisa secuencias de caché."
+      },
+      "details": {
+        "en": "When to use it: Stage a shot, key its motion, switch cameras or find missing and empty cache frames offline.\nHow: Use an activated Houdini Apprentice on Windows for personal, non-commercial work. Open an editor session or run hython in the background. Renders keep the Apprentice watermark.",
+        "zh-CN": "什么时候用：搭建场景，调整动画关键帧和机位切换时间，或离线检查缓存序列的缺帧和空文件。\n怎么用：在 Windows 上使用已激活的 Houdini Apprentice，仅供个人非商业用途。可在编辑器窗口中操作，也可用 hython 在后台执行。渲染保留 Apprentice 水印。",
+        "ja": "使うとき：シーンを作り、キーフレームやカメラの切り替えを調整します。キャッシュの欠番や空ファイルはオフラインでも確認できます。\n使い方：Windows でライセンス認証済みの Houdini Apprentice を使います。個人の非商用利用に限ります。エディター画面またはバックグラウンドの hython で作業します。出力には Apprentice の透かしが残ります。",
+        "ko": "언제: 장면을 구성하고 키프레임과 카메라 전환 시점을 조정합니다. 캐시의 누락 프레임과 빈 파일은 오프라인에서도 확인할 수 있습니다.\n사용법: Windows에서 라이선스가 활성화된 Houdini Apprentice를 개인 비상업적 용도로만 사용하세요. 에디터 창에서 작업하거나 백그라운드에서 hython을 실행하세요. 렌더링 결과에는 Apprentice 워터마크가 남습니다.",
+        "es": "Cuándo: Monta una escena, ajusta los fotogramas clave y los cortes de cámara o busca fotogramas ausentes y archivos vacíos en la caché sin conexión.\nCómo: Usa Houdini Apprentice activado en Windows solo para fines personales y no comerciales. Trabaja en el editor o ejecuta hython en segundo plano. El vídeo conserva la marca de agua de Apprentice."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Animate a gold sphere under a copper arch in Houdini. Switch cameras at frame 24 and render it for OpenFilm."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "让金球在铜色拱门下弹跳，第 24 帧切到近景，渲染后放回 OpenFilm 剪辑。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "銅色のアーチの下で金色の球を弾ませて。フレーム 24 で寄りのカメラに切り替えて OpenFilm 用にレンダリングして。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "구리색 아치 아래에서 금빛 공이 튀도록 만들고 24번 프레임에서 근접 카메라로 전환한 뒤 OpenFilm용으로 렌더링해 주세요."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz que una esfera dorada rebote bajo un arco de cobre. Pasa a un primer plano en el fotograma 24 y renderiza el vídeo para OpenFilm."
+          }
+        ]
+      },
+      "about": "Animate objects and cameras in Houdini Apprentice, render shots for OpenFilm and check cache sequences.",
+      "category": "material",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Houdini artists",
+        "zh-CN": "使用 Houdini 的创作者",
+        "ja": "Houdini を使う制作者",
+        "ko": "Houdini 크리에이터",
+        "es": "Creadores que usan Houdini"
+      },
+      "on": false,
+      "beta": true,
+      "local": {
+        "app": "Houdini",
+        "systems": [
+          "win32"
+        ],
+        "download": "https://www.sidefx.com/download/",
+        "consent": {
+          "en": "Connecting does not start Houdini. It lets agents check caches, create projects, open and close editor sessions, inspect, edit and save scenes, make backups and render shots without asking again. Opening a scene can run embedded code. Use a copy of a trusted project.",
+          "zh-CN": "连接时不会启动 Houdini。连接后，智能体可检查缓存、新建工程、开启或结束编辑器会话、检查和编辑场景、保存修改、备份和渲染镜头，无需逐次确认。打开场景可能执行内嵌代码。请使用可信工程的副本。",
+          "ja": "接続時に Houdini は起動しません。接続すると、エージェントは毎回の確認なしでキャッシュの確認、プロジェクトの作成、エディターの起動と終了、シーンの確認、編集、保存、バックアップ、レンダリングができます。シーンを開くと埋め込まれたコードが実行される場合があります。信頼できるプロジェクトのコピーを使ってください。",
+          "ko": "연결할 때 Houdini가 실행되지는 않습니다. 연결하면 에이전트가 매번 확인을 받지 않고 캐시를 검사하고 프로젝트를 만들며 에디터를 열고 닫을 수 있습니다. 씬을 검사하고 편집하거나 저장하고 백업과 렌더링을 할 수 있습니다. 씬을 열면 내장 코드가 실행될 수 있으므로 신뢰하는 프로젝트의 복사본을 사용하세요.",
+          "es": "La conexión no inicia Houdini. Al conectar, autorizas a los agentes a revisar la caché, crear proyectos, abrir y cerrar sesiones del editor, revisar, editar y guardar escenas, hacer copias de seguridad y renderizar planos sin pedirte permiso cada vez. Al abrir una escena puede ejecutarse código incrustado. Usa una copia de un proyecto de confianza."
+        }
+      }
+    }
+  }
+}

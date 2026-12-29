@@ -30,7 +30,7 @@ import { MakerPicture } from './WorkPage';
 import { ReportDialog } from './ReportDialog';
 import { ContextMenu } from '../ContextMenu';
 import { ArticleBody, parseDoc } from './Article';
-import { CommentBox } from './CommentBox';
+import { CommentBox, draftOf } from './CommentBox';
 import styles from './PostComments.module.css';
 
 /** How deep answers go (the Community's COMMUNITY_COMMENT_DEPTH). */
@@ -143,7 +143,7 @@ function Thread(p: ThreadProps) {
           </div>
         )}
         {replying ? (
-          <CommentBox reply={who.name} placeholder={t('postComments.replyPlaceholder')} onCancel={() => setReplying(false)}
+          <CommentBox reply={who.name} placeholder={t('postComments.replyPlaceholder')} draft={`${p.entry}/${c.id}`} onClose={() => setReplying(false)}
             onPost={async (body) => { const ok = await p.onPost(body, c.id); if (ok) setReplying(false); return ok; }} />
         ) : null}
       </div>
@@ -266,11 +266,11 @@ export function PostComments({ entry, op, language: postLanguage }: { entry: str
         ) : null}
       </div>
       {/* the reply row: the person's picture, "Post your reply" and Reply; pressed, the box to write in */}
-      {writing ? <CommentBox placeholder={t('articles.replyPlaceholder')} onCancel={() => setWriting(false)} onPost={async (body) => { const ok = await post(body); if (ok) setWriting(false); return ok; }} />
+      {writing ? <CommentBox placeholder={t('articles.replyPlaceholder')} draft={entry} onClose={() => setWriting(false)} onPost={async (body) => { const ok = await post(body); if (ok) setWriting(false); return ok; }} />
         : (
           <button type="button" className={styles.join} onClick={open} data-comment-join="">
             {me ? <MakerPicture name={me} size={36} avatar={mine?.avatar ?? null} fallback={<MakerMark name={me} size={36} />} /> : <span className={styles.joinNobody} aria-hidden />}
-            <span className={styles.joinWords}>{t('articles.replyPlaceholder')}</span>
+            <span className={styles.joinWords} data-unsent={draftOf(entry) ? '' : undefined}>{draftOf(entry) || t('articles.replyPlaceholder')}</span>
             <b className={styles.joinGo} aria-hidden>{t('postComments.replyGo')}</b>
           </button>
         )}

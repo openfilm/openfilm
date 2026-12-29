@@ -6,13 +6,17 @@
  *
  * Sizes go by the stage's long side, so a film made at twice the size looks the same. The grain's pattern goes by the
  * film's time, 24 patterns a second: the same moment always has the same grain.
+ *
+ * Each layer of a clip's color has a finish of its own (`--of-sharpen-2`…), one after another in the order of the layers.
+ * That of a layer that works in a part of the picture alone (layer-place.mjs) is a filter of its own, drawn with the
+ * layer (video-lut.mjs), before the others'.
  */
-import { FINISH } from './film-doc.mjs';
+import { FINISH, inLayer } from './film-doc.mjs';
 import { pictureInBox } from './video-fill.mjs';
 
 /** @typedef {{ sharpen: number, clarity: number, grain: number, vignette: number }} Finish */
 /** @typedef {{ x: number, y: number, w: number, h: number }} Rect */
-/** @typedef {{ el: HTMLElement, id: string, kind: string, css?: string, moves?: boolean, w: number, h: number, nw: number, nh: number, placed?: { w: number, h: number } }} Clip */
+/** @typedef {{ el: HTMLElement, id: string, kind: string, css?: string, moves?: boolean, w: number, h: number, nw: number, nh: number, placed?: { w: number, h: number }, finishes?: readonly number[] }} Clip `finishes`: the layers of its color whose finish is one filter on it, in their order (left out: the first) */
 
 const NAMES = /** @type {(keyof Finish)[]} */ (Object.keys(FINISH));
 /** What names a finish, in a style, the film's rules or its keyframes. */
@@ -32,19 +36,19 @@ const GRAIN = { waves: 0.72, rate: 24, most: 2.2 };
 /** How much of the corners a vignette covers at its most, dark or light, and where between the middle and a corner it starts. */
 const VIGNETTE = { dark: 0.92, light: 0.75, from: 0.28 };
 
-/** @type {WeakMap<object, { id: string, svg: SVGSVGElement, key: string, noise: Element | null, seed: number, read: string, value: Finish | null }>} */
+/** @type {WeakMap<object, { id: string, svg: SVGSVGElement, key: string, noise: Element[], seed: number, read: string, value: Finish[] | null }>} */
 const states = new WeakMap();
 let made = 0;
 
 const num = (/** @type {number} */ x) => String(Math.round(x * 1e4) / 1e4);
 
-/** The finish a clip's look says now; null when it has none. @param {CSSStyleDeclaration} css @returns {Finish | null} */
-export function finishOf(css) {
+/** The finish a clip's look says now, of one of its color's layers; null when it has none. @param {CSSStyleDeclaration} css @param {number} [layer] @returns {Finish | null} */
+export function finishOf(css, layer = 1) {
   const out = /** @type {Finish} */ ({});
   let any = false;
   for (const name of NAMES) {
     const { min, max } = FINISH[name];
-    const v = Number(css.getPropertyValue(`--of-${name}`));
+    const v = Number(css.getPropertyValue(`--of-${inLayer(name, layer)}`));
     out[name] = Number.isFinite(v) ? Math.round(Math.min(max, Math.max(min, v)) * 1000) / 1000 : 0;
     if (out[name]) any = true;
   }
@@ -89,8 +93,8 @@ function corners() {
   return (cornerPicture = canvas.toDataURL('image/png'));
 }
 
-/** The filter that draws `v`. `u`: a px of LONG in the clip's own px. @param {string} id @param {Finish} v @param {number} u @param {Rect} rect @param {number} seed */
-export function finishMarkup(id, v, u, rect, seed) {
+/** The filter that draws `all`, one after another. `u`: a px of LONG in the clip's own px. @param {string} id @param {Finish | readonly Finish[]} all @param {number} u @param {Rect} rect @param {number} seed */
+export function finishMarkup(id, all, u, rect, seed) {
   /** @type {string[]} */
   const steps = [];
   let from = 'SourceGraphic';
@@ -119,24 +123,26 @@ export function finishMarkup(id, v, u, rect, seed) {
     steps.push(`<feComponentTransfer in="${apart}" result="${bent}">${['R', 'G', 'B'].map((ch) => `<feFunc${ch} type="table" tableValues="${table}"/>`).join('')}</feComponentTransfer>`);
     from = within(mix(whole, bent, [1, 2 * most, -most]));
   };
-  if (v.clarity > 0) detail(v.clarity, CLARITY);
-  if (v.clarity < 0) detail(-v.clarity, SOFT);
-  if (v.sharpen) detail(v.sharpen, SHARPEN);
-  if (v.vignette) {
-    const dark = v.vignette > 0, most = Math.abs(v.vignette) * (dark ? VIGNETTE.dark : VIGNETTE.light), c = dark ? 0 : 1;
-    const box = `x="${num(rect.x)}" y="${num(rect.y)}" width="${num(rect.w)}" height="${num(rect.h)}"`;
-    steps.push(`<feImage href="${corners()}" ${box} preserveAspectRatio="none" result="v"/>`);
-    steps.push(`<feColorMatrix in="v" values="0 0 0 0 ${c} 0 0 0 0 ${c} 0 0 0 0 ${c} 0 0 0 ${num(most)} 0" result="vc"/>`);
-    steps.push(`<feComposite in="vc" in2="SourceAlpha" operator="in" result="vi"/><feComposite in="vi" in2="${from}" operator="over" result="vo"/>`);
-    from = 'vo';
-  }
-  if (v.grain) {
-    const k = v.grain * GRAIN.most, off = 0.5 - k / 2, row = `${num(k)} 0 0 0 ${num(off)}`;
-    steps.push(`<feTurbulence type="fractalNoise" baseFrequency="${num(GRAIN.waves / u)}" numOctaves="2" seed="${seed}" data-grain="" result="t"/>`);
-    steps.push(`<feColorMatrix in="t" values="${row} ${row} ${row} 0 0 0 0 1" result="g"/>`);
-    const whole = opaque(from);
-    steps.push(`<feBlend in="g" in2="${whole}" mode="overlay" result="gb"/>`);
-    from = within('gb');
+  for (const v of /** @type {readonly Finish[]} */ ([all].flat())) {
+    if (v.clarity > 0) detail(v.clarity, CLARITY);
+    if (v.clarity < 0) detail(-v.clarity, SOFT);
+    if (v.sharpen) detail(v.sharpen, SHARPEN);
+    if (v.vignette) {
+      const dark = v.vignette > 0, most = Math.abs(v.vignette) * (dark ? VIGNETTE.dark : VIGNETTE.light), c = dark ? 0 : 1;
+      const box = `x="${num(rect.x)}" y="${num(rect.y)}" width="${num(rect.w)}" height="${num(rect.h)}"`;
+      steps.push(`<feImage href="${corners()}" ${box} preserveAspectRatio="none" result="v${n}"/>`);
+      steps.push(`<feColorMatrix in="v${n}" values="0 0 0 0 ${c} 0 0 0 0 ${c} 0 0 0 0 ${c} 0 0 0 ${num(most)} 0" result="vc${n}"/>`);
+      steps.push(`<feComposite in="vc${n}" in2="SourceAlpha" operator="in" result="vi${n}"/><feComposite in="vi${n}" in2="${from}" operator="over" result="vo${n}"/>`);
+      from = `vo${n++}`;
+    }
+    if (v.grain) {
+      const k = v.grain * GRAIN.most, off = 0.5 - k / 2, row = `${num(k)} 0 0 0 ${num(off)}`;
+      steps.push(`<feTurbulence type="fractalNoise" baseFrequency="${num(GRAIN.waves / u)}" numOctaves="2" seed="${seed}" data-grain="" result="n${n}"/>`);
+      steps.push(`<feColorMatrix in="n${n}" values="${row} ${row} ${row} 0 0 0 0 1" result="g${n}"/>`);
+      const g = `g${n++}`, whole = opaque(from), gb = `gb${n++}`;
+      steps.push(`<feBlend in="${g}" in2="${whole}" mode="overlay" result="${gb}"/>`);
+      from = within(gb);
+    }
   }
   return `<filter id="${id}" x="0" y="0" width="1" height="1" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">${steps.join('')}</filter>`;
 }
@@ -148,41 +154,65 @@ export function finishMarkup(id, v, u, rect, seed) {
  */
 export function drawFinish(c, stage, t) {
   let state = states.get(c);
-  const read = `${c.css ?? ''}\0${c.el.className}`;
+  const read = `${c.css ?? ''}\0${c.el.className}\0${c.finishes ?? ''}`;
   const css = getComputedStyle(c.el);
-  const v = state && !c.moves && state.read === read ? state.value : finishOf(css);
-  if (!v) return clearFinish(c);
+  const v = state && !c.moves && state.read === read ? state.value : (c.finishes ?? [1]).flatMap((n) => finishOf(css, n) ?? []);
+  if (!v?.length) return clearFinish(c);
   const fresh = !state;
   if (!state) {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.style.cssText = 'position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none';
-    /* beside the film's body, which holds its tracks alone (metal-layers.mjs reads them) */
-    document.documentElement.append(svg);
-    state = { id: `of-finish-${++made}`, svg, key: '', noise: null, seed: -1, read, value: v };
+    state = { id: `of-finish-${++made}`, svg: aside(), key: '', noise: [], seed: -1, read, value: v };
     states.set(c, state);
   }
   state.read = read;
   state.value = v;
   const local = c.kind === 'page' && c.placed && c.placed.w > 0 ? c.nw / c.placed.w : 1;
   const u = Math.max(stage.w, stage.h) / LONG * local;
-  const rect = v.vignette ? pictureRect(c, css) : { x: 0, y: 0, w: 1, h: 1 };
-  const seed = v.grain ? Math.floor(t * GRAIN.rate + 1e-4) % 9973 : 0;
+  const rect = v.some((f) => f.vignette) ? pictureRect(c, css) : { x: 0, y: 0, w: 1, h: 1 };
+  const seed = v.some((f) => f.grain) ? seedAt(t) : 0;
   const key = JSON.stringify([v, num(u), rect]);
   if (state.key !== key) {
     state.key = key;
     state.svg.innerHTML = finishMarkup(state.id, v, u, rect, seed);
-    state.noise = state.svg.querySelector('[data-grain]');
-  } else if (state.noise && state.seed !== seed) state.noise.setAttribute('seed', String(seed));
+    state.noise = [...state.svg.querySelectorAll('[data-grain]')];
+  } else if (state.seed !== seed) for (const noise of state.noise) noise.setAttribute('seed', String(seed));
   state.seed = seed;
   return fresh;
+}
+const seedAt = (/** @type {number} */ t) => Math.floor(t * GRAIN.rate + 1e-4) % 9973;
+/** An element that holds a filter, beside the film's body, which holds its tracks alone (metal-layers.mjs reads them). */
+function aside() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.cssText = 'position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none';
+  document.documentElement.append(svg);
+  return svg;
+}
+
+/** @type {WeakMap<object, Map<number, { id: string, svg: SVGSVGElement, key: string }>>} the filters of layers with a place, by their numbers */
+const placed = new WeakMap();
+/**
+ * The finish of clip `c`'s layer `layer`, which has a place in its picture, as a filter to draw that picture through:
+ * its name, and what it draws in a few words; null when the layer has none. `w`, `h`: the picture it is drawn on, `wide`
+ * how wide that shows on the stage.
+ * @param {Clip} c @param {number} layer @param {{ w: number, h: number }} stage @param {number} t @param {{ w: number, h: number, wide: number }} picture @returns {{ filter: string, key: string } | null}
+ */
+export function layerFinish(c, layer, stage, t, { w, h, wide }) {
+  const v = finishOf(getComputedStyle(c.el), layer), its = placed.get(c) ?? new Map();
+  let state = its.get(layer);
+  if (!v) { state?.svg.remove(); its.delete(layer); return null; }
+  const u = (Math.max(stage.w, stage.h) / LONG) * (w / Math.max(1, wide));
+  const key = JSON.stringify([v, num(u), w, h, v.grain ? seedAt(t) : 0]);
+  if (!state) { state = { id: `of-finish-${++made}`, svg: aside(), key: '' }; its.set(layer, state); placed.set(c, its); }
+  if (state.key !== key) { state.key = key; state.svg.innerHTML = finishMarkup(state.id, v, u, { x: 0, y: 0, w, h }, v.grain ? seedAt(t) : 0); }
+  return { filter: `url(#${state.id})`, key };
 }
 
 /** Clip `c`'s finish as a CSS filter; empty when it has none. @param {object} c */
 export const finishFilter = (c) => { const state = states.get(c); return state ? `url(#${state.id})` : ''; };
 
-/** Clip `c`'s finish taken off (it has none now, or it is gone). Whether it had one. @param {object} c */
+/** Clip `c`'s finish taken off (it has none now, or it is gone). Whether it had one. @param {Partial<Clip>} c */
 export function clearFinish(c) {
+  if (!c.finishes?.length || !c.el?.isConnected) { for (const { svg } of placed.get(c)?.values() ?? []) svg.remove(); placed.delete(c); }
   const state = states.get(c);
   if (!state) return false;
   state.svg.remove();

@@ -1,19 +1,23 @@
 /** Home is a short selection. More opens the corresponding collection in the community. */
 import * as React from 'react';
-import { BookOpen, Clapperboard, CopyPlus, Heart, Search, Trophy, X } from 'lucide-react';
+import { BookOpen, Clapperboard, CopyPlus, Heart, Search, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { homeFirst, type Featured } from '@/lib/community-featured';
-import { activityPicture, entered, inLanguage, openActivity, useActivities, useActivityDays, withoutPicture } from '@/lib/activities';
-import { useCommunityIndexEra } from '@/lib/community-live';
+import { useActivities } from '@/lib/activities';
 import { matchesMaker } from '@/lib/community-profiles';
-import { exampleEntry, setLiked, useSocial } from '@/lib/community-social';
+import { setLiked, useSocial } from '@/lib/community-social';
 import { articleAbout, articleEntry, articleTitle, hasCover, tutorialsApi, useArticles } from '@/lib/community-tutorials';
 import { wordIn } from '@/lib/community-words';
-import { canRemix, filmEntry, filmSort, useFilmKind, useFilms, type FilmExample, type PictureLook } from '@/lib/film-pages';
+import { filmsLeft, moreFilms } from '@/lib/community-feed';
+import { filmKinds, filmStyles, groupsAmong, isPicked, pickKey, pickOf } from '@/lib/film-kinds';
+import { canRemix, filmEntry, useFilms, useKindName, type FilmExample, type PictureLook } from '@/lib/film-pages';
+import { pickEntry, picksFirst, useFeatured } from '@/lib/film-picks';
 import { streamConfig } from '@/lib/film-stream';
+import { filmTags } from '@/lib/film-tags';
 import { openExample, openPlugins, openTutorial } from '@/lib/plugins-window';
-import { seenFeatured, sourcesApi } from '@/lib/project-sources';
+import { ActivityTile } from '../library/ActivityCards';
 import { CardPicture } from '../library/CardPicture';
+import { FilmKinds } from '../library/FilmKinds';
 import { MakerMark } from '../library/CommunityHome';
 import { useSocialSaid } from '../library/CommunitySocial';
 import { useRemix } from '../library/ExamplePage';
@@ -30,34 +34,23 @@ interface Idea {
   cover: string;
   direct?: string | undefined;
   look?: PictureLook | undefined;
-  category?: string;
   film: FilmExample;
 }
 
 function useIdeas() {
   const language = useLanguage();
-  const kind = useFilmKind();
+  const name = useKindName();
   const films = useFilms();
-  const [featured, setFeatured] = React.useState(seenFeatured);
-  const era = useCommunityIndexEra();
-  React.useEffect(() => {
-    let live = true;
-    void sourcesApi.featured().then(next => { if (live) setFeatured(next); }, () => {});
-    return () => { live = false; };
-  }, [era]);
+  const featured = useFeatured();
 
   return React.useMemo(() => {
-    const key = (film: FilmExample) => exampleEntry({ ...film, owner: film.owner ?? '' });
-    const order = featured?.homeItems;
-    const ranked = homeFirst(films ?? [], key, [...(order?.hero ?? []), ...(order?.films ?? [])]);
-    const videos: Idea[] = ranked.map(film => ({
-      id: key(film), title: wordIn(film.words, 'title', language, film.title),
-      keywords: [film.owner, kind(film.category), film.tags?.join(' ')].join(' '),
-      category: filmSort(film.category), film,
+    const videos: Idea[] = picksFirst(films ?? [], featured).map(film => ({
+      id: pickEntry(film), title: wordIn(film.words, 'title', language, film.title),
+      keywords: [film.owner, ...[...filmKinds(film), ...filmStyles(film)].map(name), filmTags(film).join(' ')].join(' '), film,
       cover: film.picture ?? film.poster ?? '', direct: film.pictureAt, look: film.look,
     }));
     return { videos, featured, waiting: films === null };
-  }, [language, kind, films, featured]);
+  }, [language, name, films, featured]);
 }
 
 type Picture = Pick<Idea, 'cover' | 'direct' | 'look'>;
@@ -233,32 +226,23 @@ function CommunityPicks({ tab, words, limit, videos, featured, waiting }: {
   ));
 }
 
-/** What one takes part in: running first, then those that ended, each with when it is, what is given and how many films it has. */
-function Activities({ videos }: { videos: readonly Idea[] }) {
-  const t = useT(), language = useLanguage(), all = useActivities(), daysOf = useActivityDays();
+/** What one takes part in: those that are on, then the latest that closed, as large as the films under the other tabs. The rest are on their own page. */
+function Activities({ columns }: { columns: number }) {
+  const t = useT(), all = useActivities();
   if (!all) return <div aria-busy="true" />;
   if (!all.length) return <p role="status" className={styles.none}>{t('activity.none')}</p>;
-  return all.map(activity => {
-    const title = inLanguage(activity.title, language), { days, stands } = daysOf(activity), films = videos.filter(({ film }) => entered(activity, film.tags)).length;
-    return <div key={activity.id} className={styles.tile} data-inspiration-item={'activity:' + activity.id}>
-      <button type="button" className={styles.open} data-inspiration-open="" aria-label={title} onClick={() => openActivity(activity.id, true)}>
-        <span className={styles.cover}>
-          {activity.picture ? <img src={activityPicture(activity)} alt="" loading="lazy" decoding="async" draggable={false} onError={withoutPicture} /> : <Trophy aria-hidden className={styles.missing} size={34} strokeWidth={1.4} />}
-          <span className={styles.stands} data-over={activity.running ? undefined : ''}>{stands}</span>
-        </span>
-        <span className={styles.caption}><span className={styles.byline}><strong>{title}</strong><span>{[days, inLanguage(activity.reward, language) || (films ? t('activity.count').replace('{n}', String(films)) : '')].filter(Boolean).join(' · ')}</span></span></span>
-      </button>
-    </div>;
-  });
+  const on = all.filter(({ running }) => running), closed = all.filter(({ running }) => !running);
+  return [...on, ...closed.slice(0, Math.max(columns * 2 - on.length, 0))]
+    .map((one) => <div key={one.id} className={styles.tile} data-inspiration-item={'activity:' + one.id}><ActivityTile activity={one} fromHome /></div>);
 }
 
 export function Inspiration() {
   const t = useT();
-  const kind = useFilmKind();
+  const name = useKindName();
   const { videos, featured, waiting } = useIdeas();
   const [tab, setTab] = React.useState(ALL);
-  const line = tab === 'articles' ? 'tutorials' : tab === 'creators' ? 'creators' : 'examples';
-  const [searches, setSearches] = React.useState({ examples: '', tutorials: '', creators: '' });
+  const line = tab === 'articles' ? 'tutorials' : tab === 'creators' ? 'creators' : tab === 'activities' ? 'activities' : 'examples';
+  const [searches, setSearches] = React.useState({ examples: '', tutorials: '', creators: '', activities: '' });
   const query = searches[line];
   const setQuery = (value: string) => setSearches(previous => ({ ...previous, [line]: value }));
   const [columns, setColumns] = React.useState(4);
@@ -266,19 +250,24 @@ export function Inspiration() {
   const grid = React.useRef<HTMLDivElement>(null);
   const returnTo = React.useRef<HTMLButtonElement | null>(null);
   const { remix, dialog } = useRemix();
-  const categories = [...new Set(videos.flatMap(item => item.category ? [item.category] : []))];
+  /* a group of films, or the styles', and what is chosen in it (lib/film-kinds), kept in the tab's own word */
+  const pick = pickOf(tab.startsWith('category:') ? tab.slice(9) : '');
+  const films = React.useMemo(() => videos.map(item => item.film), [videos]);
   const filters = [
     { id: ALL, label: t('homePage.recommended') },
-    ...categories.slice(0, 7).map(id => ({ id: 'category:' + id, label: kind(id) })),
+    ...groupsAmong(films).map(id => ({ id: 'category:' + id, label: name(id) })),
     { id: 'activities', label: t('activity.title') },
     { id: 'articles', label: t('articles.title') },
     { id: 'creators', label: t('communityHome.creators') },
     { id: 'benchmark', label: t('communityHome.benchmark') },
   ];
   const words = query.trim().toLocaleLowerCase();
-  const selected = tab === ALL ? videos : videos.filter(item => 'category:' + item.category === tab);
+  const selected = pick.group ? videos.filter(item => isPicked(item.film, pick)) : videos;
   const matches = words ? selected.filter(item => (item.title + ' ' + item.keywords).toLocaleLowerCase().includes(words)) : selected;
   const cards = matches.slice(0, columns * 8);
+  /* a kind with few films among those the index carries: the rest of the films read until it is full or they are all here */
+  const short = Boolean(pick.group) && !waiting && selected.length < columns * 8;
+  React.useEffect(() => { if (short && filmsLeft()) void moreFilms(); }, [short, films]);
   React.useLayoutEffect(() => {
     returnTo.current?.focus({ preventScroll: true });
     returnTo.current = null;
@@ -301,7 +290,7 @@ export function Inspiration() {
   const title = t('homePage.inspiration');
   const placeholder = t(tab === 'articles' ? 'articles.searchPosts' : tab === 'creators' ? 'stores.searchCreators' : 'homePage.searchIdeas');
   const footer = t(tab === 'articles' ? 'homePage.moreArticles' : tab === 'creators' ? 'homePage.moreCreators' : 'homePage.moreVideos');
-  /* all there is of these is here: nothing to look for among them, and no more of them elsewhere */
+  /* few enough to be looked over: nothing to search among them */
   const board = tab === 'benchmark' || tab === 'activities';
   return (
     <section className={styles.feed} data-home-inspiration="" aria-label={title}>
@@ -321,15 +310,16 @@ export function Inspiration() {
       </div>
       <div className={styles.categories}>
         <div className={styles.filters} role="group" aria-label={t('communityHome.featuredCategories')}>
-          {filters.map(({ id, label }) => <button key={id} type="button" data-inspiration-filter={id} data-label={label} aria-pressed={tab === id}
+          {filters.map(({ id, label }) => <button key={id} type="button" data-inspiration-filter={id} data-label={label} aria-pressed={tab === id || 'category:' + pick.group === id}
             onClick={() => setTab(id)}>{label}</button>)}
         </div>
-        {board
+        {tab === 'benchmark'
           ? <span className={styles.browse} aria-hidden="true">{t('homePage.more')}</span>
           : <button type="button" className={styles.browse} data-inspiration-browse="" onClick={browse}>{t('homePage.more')}</button>}
       </div>
+      {pick.group ? <FilmKinds films={films} pick={pick} onPick={next => setTab('category:' + pickKey(next))} className={styles.kinds} /> : null}
       <div className={styles.grid} ref={grid} aria-busy={!board && line === 'examples' && waiting}>
-        {tab === 'activities' ? <Activities videos={videos} /> : board ? (
+        {tab === 'activities' ? <Activities columns={columns} /> : board ? (
           <div className={styles.boards} data-inspiration-benchmark="">
             <React.Suspense fallback={<div aria-busy="true" />}>
               <BenchmarkOverview onOpen={key => openPlugins({ line: 'benchmark', sub: key })} />

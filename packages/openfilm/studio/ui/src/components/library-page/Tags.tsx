@@ -8,10 +8,10 @@ import type { Asked } from '@/lib/library-search';
 import { say, sayError } from '@/lib/library-undo';
 import { useLibraryWall } from '@/lib/library-wall';
 import { ContextMenu } from '../ContextMenu';
-import { askCell } from './ask';
 import { useDesk } from './desk';
 import { Blank, Frame } from './Frame';
 import { useHere } from './here';
+import { nameHere, NameField, useNaming } from './naming';
 import css from './sites.module.css';
 import { useSpaceText } from '@/i18n/library-files';
 import { fillIn } from './words';
@@ -36,10 +36,7 @@ export function TagsPage({ asked }: { asked: Asked }) {
   useHere(wall.ready ? { title: words('allTags'), all: tagged, shown: tagged, kind: '' } : null);
   const shown = tags.filter(([tag]) => tag.toLocaleLowerCase().includes(typed));
   const edit = (paths: string[], change: Parameters<typeof libraryMeta.edit>[1]) => libraryMeta.edit(paths, change).catch((error: unknown) => { sayError(t('libraryPage.failed')); throw error; });
-  const rename = (tag: string, paths: string[]) => askCell.set({
-    title: words('rename'), value: tag, action: words('save'),
-    run: (next) => (next === tag ? undefined : edit(paths, { tags: { add: [next.slice(0, 60)], remove: [tag] } })),
-  });
+  const rename = (tag: string, paths: string[]) => nameHere({ of: tagOf(tag), value: tag, anew: true, run: (next) => edit(paths, { tags: { add: [next], remove: [tag] } }).catch(() => {}) });
   const remove = (tag: string, paths: string[]) => void edit(paths, { tags: { remove: [tag] } }).then(() => say(fillIn(words('tagGone'), { name: tag }), { undo: () => edit(paths, { tags: { add: [tag] } }) }), () => {});
   const asking = menu && tags.find(([tag]) => tag === menu.tag);
   return (
@@ -47,10 +44,7 @@ export function TagsPage({ asked }: { asked: Asked }) {
       {shown.length ? (
         <div className={css.tags} data-library-tags="">
           {shown.map(([tag, paths]) => (
-            <button key={tag} type="button" className={css.tag} data-tag-page={tag} data-asked={menu?.tag === tag || undefined} onClick={() => desk.go({ kind: 'files', at: tagPlace(tag) })}
-              onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY, tag }); }}>
-              <span>{tag}</span><small>{paths.length.toLocaleString()}</small>
-            </button>
+            <Tag key={tag} tag={tag} n={paths.length} asked={menu?.tag === tag} onGo={() => desk.go({ kind: 'files', at: tagPlace(tag) })} onMenu={(x, y) => setMenu({ x, y, tag })} />
           ))}
         </div>
       ) : wall.ready ? typed ? <Blank title={fillIn(t('libraryPage.notFound'), { words: asked.words.join(' ') })} /> : <Blank title={words('tagsNone')}>{words('tagsNoneSay')}</Blank> : null}
@@ -60,5 +54,18 @@ export function TagsPage({ asked }: { asked: Asked }) {
         { id: 'remove', icon: <Trash2 size={14} />, label: words('removeSite'), onSelect: () => remove(menu.tag, asking[1]) },
       ]} /> : null}
     </Frame>
+  );
+}
+
+const tagOf = (tag: string) => `tag:${tag}`;
+function Tag({ tag, n, asked, onGo, onMenu }: { tag: string; n: number; asked: boolean; onGo: () => void; onMenu: (x: number, y: number) => void }) {
+  const { naming, name } = useNaming(tagOf(tag), tag);
+  const said = <small>{n.toLocaleString()}</small>;
+  if (naming) return <div className={css.tag} data-names={tagOf(tag)} data-tag-page={tag}><NameField naming={naming} />{said}</div>;
+  return (
+    <button type="button" className={css.tag} data-names={tagOf(tag)} data-tag-page={tag} data-asked={asked || undefined} onClick={onGo}
+      onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onMenu(event.clientX, event.clientY); }}>
+      <span>{name}</span>{said}
+    </button>
   );
 }

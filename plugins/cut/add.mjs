@@ -124,7 +124,8 @@ export async function addToFilm(root, files, { cwd = root, end = false, facts } 
     last[family] = { id, end: at + length };
     added.push({ id, src, at, length: round(length), track: 0, link: `${FILM_FILE}#${id}` });
   }
-  const done = await editProjectFilm(root, current.rev, ops);
+  /* where each goes and what it is called was worked out on this film, and is said: never done on another */
+  const done = await editProjectFilm(root, current.rev, ops, { asRead: true });
   for (const one of added) one.track = done.value.tracks.findIndex((t) => t.clips.some((c) => c.id === one.id)) + 1;
   return added;
 }
@@ -133,13 +134,23 @@ export async function addToFilm(root, files, { cwd = root, end = false, facts } 
 export const addedLines = (added) => added.map((c) => `${c.link}  ${c.src}, ${c.length} s from ${c.at} s on track ${c.track}`);
 
 /**
+ * Files added at the same moment, or while the person edits: done again on the film as it is then.
+ * @template T @param {() => Promise<T>} adding @returns {Promise<T>}
+ */
+async function whileOthersWrite(adding) {
+  for (let i = 1; ; i++) {
+    try { return await adding(); } catch (e) { if (!(e instanceof EditError && e.kind === 'conflict') || i >= 100) throw e; }
+  }
+}
+
+/**
  * The action: `files` put in the film of the project around where it was asked from.
  * @param {{ files?: string[], end?: boolean }} input @param {{ project: string | null, cwd: string }} context
  */
 export async function add({ files = [], end = false }, { project, cwd }) {
   if (!project) return { ok: false, usage: true, lines: [`run it in a film's folder (one with ${FILM_FILE})`] };
   try {
-    const added = await addToFilm(project, files, { cwd, end });
+    const added = await whileOthersWrite(() => addToFilm(project, files, { cwd, end }));
     return { ok: true, lines: addedLines(added), data: { added } };
   } catch (e) {
     if (!(e instanceof EditError) && !(e instanceof Error)) throw e;

@@ -1,13 +1,13 @@
 // @ts-check
 /**
  * The person's roles as they are kept on this computer: the people, things and places that come back in their films,
- * one folder each in the shared Studio home's `canvas-characters/` (the canvas plugin's subjects are the same ones). Only
+ * one folder each in their Assets (locations.mjs assetFolder; the canvas plugin's subjects are the same ones). Only
  * read here, by Studio (studio/server roles.mjs, which makes and changes them) and by the desktop app, which tells an
  * agent whom the person means by a name (apps/desktop agent-context.mjs).
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { sharedHome } from './locations.mjs';
+import { assetFolder } from './locations.mjs';
 import { FACT_KEYS, LOOKS_MOST, VIEWS } from './role-parts.mjs';
 
 /**
@@ -31,8 +31,8 @@ export const ROLE_ID = /^[a-z0-9-]{1,80}$/;
 export const ROLE_FILE = /^[a-z0-9-]{1,40}\.(png|jpe?g|webp)$/;
 const VOICE = /^(?:voice:[a-z0-9-]{1,40}\/.{1,160}|my:[\w-]{1,80})$/;
 
-/** Where they are kept. @param {string} [home] */
-export const rolesFolder = (home = sharedHome()) => join(home, 'canvas-characters');
+/** Where they are kept (`home`: the shared Studio home). @param {string} [home] */
+export const rolesFolder = (home) => assetFolder('subjects', home);
 /** Its kind; one not known (or from before there were kinds) is a person. @param {unknown} v */
 export const roleKind = (v) => ROLE_KINDS.find((kind) => kind === v) ?? 'person';
 /** Keep the original three kinds for canvas, agent and generation compatibility.

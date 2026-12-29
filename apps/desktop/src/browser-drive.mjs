@@ -8,9 +8,8 @@
  *                   gives each element it names a ref (`e12`), kept in that world, for the actions after.
  *   · acting        real input through the DevTools protocol (`webContents.debugger`): a click is a mouse pressed and
  *                   let go at a point, a key a key; never a script of the page's.
- *   · a form sent   a form an action of the agent's sends by POST is held in the page, before anything leaves it, and
- *                   sent only once the person says so (`act` → `held`); a GET form asks nothing the agent could not ask
- *                   by going to its address. One the page sends some other way is held on the network (browser.mjs).
+ *   · a form sent   a POST stays in the page while the door checks control of this tab. Only an unchanged form
+ *                   in the same document can resume. No field values need to leave this isolated world.
  *
  * Reads no Electron module (the tab's WebContents is given), so the door's tests can stand a page in for it.
  */
@@ -30,8 +29,10 @@ const sleep = (/** @type {number} */ ms) => new Promise((done) => setTimeout(don
 export const PAGE = String.raw`(() => {
 if (globalThis.__openfilmDrive) return;
 const refs = new Map(), ids = new WeakMap();
+/* A new isolated world must never recycle the previous page's e1, e2, … */
+const documentId = String(crypto.getRandomValues(new Uint32Array(1))[0]).padStart(10, '0');
 let next = 1;
-const refOf = (el) => { let r = ids.get(el); if (!r) { r = 'e' + next++; ids.set(el, r); refs.set(r, new WeakRef(el)); } return r; };
+const refOf = (el) => { let r = ids.get(el); if (!r) { r = 'e' + documentId + next++; ids.set(el, r); refs.set(r, new WeakRef(el)); } return r; };
 const byRef = (ref) => { const el = refs.get(String(ref))?.deref(); return el && el.isConnected ? el : null; };
 const clean = (s, n = 100) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const INPUT = { button: 'button', submit: 'button', reset: 'button', image: 'button', file: 'button', color: 'button', checkbox: 'checkbox', radio: 'radio', range: 'slider', search: 'searchbox', number: 'spinbutton' };
@@ -159,68 +160,77 @@ const text = ({ most = 30000 } = {}) => {
   return { text: t.length > most ? t.slice(0, most) : t, cut: t.length > most, title: document.title, address: location.href };
 };
 /* where an element is, brought into view first: the middle of its first box, and what lies over it there */
-const point = ({ ref }) => {
+const point = ({ ref, scroll = true }) => {
   const el = byRef(ref);
   if (!el) return { error: 'gone' };
-  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  if (scroll) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   const boxes = [...el.getClientRects()].filter((b) => b.width >= 1 && b.height >= 1);
   const b = boxes[0] ?? el.getBoundingClientRect();
   if (b.width < 1 || b.height < 1) return { error: 'unseen', what: describe(el) };
   const x = Math.round(Math.min(Math.max(b.left + b.width / 2, 0), innerWidth - 1)), y = Math.round(Math.min(Math.max(b.top + b.height / 2, 0), innerHeight - 1));
-  const top = document.elementFromPoint(x, y);
-  /* what the point finds is the element, one inside it, or the host of the shadow tree it is in */
-  let mine = !top || top === el || el.contains(top);
-  for (let n = el; !mine && n; n = n.parentNode ?? n.host) if (n === top) mine = true;
-  const over = mine ? null : describe(top);
-  return { x, y, what: describe(el), over };
+  let top = document.elementFromPoint(x, y);
+  while (top?.shadowRoot) {
+    const inner = top.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === top) break;
+    top = inner;
+  }
+  let hit = false;
+  for (let n = top; n; n = n.assignedSlot ?? n.parentNode ?? n.host) if (n === el) { hit = true; break; }
+  return { x, y, what: describe(el), editable: editable(el), over: hit ? null : top ? describe(top) : 'outside the visible page' };
 };
 const at = ({ x, y }) => { const el = document.elementFromPoint(x, y); return el ? { what: describe(el), ref: refOf(el) } : { what: null }; };
 /* what is typed replaces what a field holds */
-const selectAll = ({ ref }) => {
-  const el = ref ? byRef(ref) : document.activeElement;
-  if (!el) return { error: ref ? 'gone' : 'nothing' };
-  if (typeof el.select === 'function') { el.select(); return { ok: true }; }
-  if (el.isContentEditable) { getSelection()?.selectAllChildren(el); return { ok: true }; }
-  return { error: 'not a field' };
+const editable = (el) => !el.disabled && !el.readOnly && (el.isContentEditable || el.localName === 'textarea' ||
+  (el.localName === 'input' && ['text', 'email', 'search', 'url', 'tel', 'number'].includes(el.type)));
+const focused = ({ ref, clear }) => {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  if (!el || (ref && byRef(ref) !== el) || !editable(el)) return null;
+  if (clear) {
+    if (el.isContentEditable) getSelection()?.selectAllChildren(el);
+    else el.select();
+  }
+  return describe(el);
 };
-const focused = () => { const el = document.activeElement; return el && el !== document.body ? describe(el) : null; };
-const view = () => ({ width: innerWidth, height: innerHeight, title: document.title, address: location.href });
+const view = () => ({ width: innerWidth, height: innerHeight, documentId, scrollX, scrollY, address: location.href });
 
-/* ── a form an action of the agent's sends: held here until the person says (only while the agent acts: until) ── */
-let until = 0, approved = null, held = null;
+/* Keep a POST local until the door checks for cancellation and takeover. */
+let until = 0, resuming = null, held = null;
 addEventListener('submit', (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
-  if (approved === form) { approved = null; return; }
+  if (resuming === form) { resuming = null; return; }
   if (Date.now() > until) return;
   const submitter = event.submitter ?? null;
   const method = String(submitter?.getAttribute('formmethod') || form.getAttribute('method') || 'get').toLowerCase();
   if (method !== 'post') return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  held = { form, submitter };
+  held = { form, submitter, snapshot: snapshot(form, submitter) };
 }, true);
 const arm = ({ ms }) => { until = Date.now() + ms; held = null; return true; };
 const disarm = () => { until = 0; return true; };
-const heldForm = () => {
-  if (!held) return null;
-  const { form, submitter } = held;
-  const fields = [...form.elements].filter((e) => e.name && !['submit', 'button', 'reset', 'image', 'hidden'].includes(e.type) && e.localName !== 'fieldset' && e.localName !== 'button' && e.localName !== 'output')
-    .slice(0, 30).map((e) => ({ name: clean(e.name, 60), value: e.type === 'password' ? (e.value ? '••••' : '') : e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 'on' : '') : e.type === 'file' ? [...(e.files ?? [])].map((f) => f.name).join(', ') : clean(e.value, 80) }));
-  /* a button's own formaction, where it has one (without, its formAction is the page's address, not the form's) */
-  return { action: String(submitter?.hasAttribute('formaction') ? submitter.formAction : form.action || location.href), button: submitter ? describe(submitter) : null, fields };
-};
+const snapshot = (form, submitter) => JSON.stringify([
+  form.action, form.method, form.target, form.enctype,
+  submitter?.formAction, submitter?.formMethod, submitter?.formTarget, submitter?.formEnctype,
+  [...form.elements].map(e => [e.name, e.type, e.disabled, e.checked, e.value,
+    e.selectedOptions && [...e.selectedOptions].map(o => o.value),
+    e.files && [...e.files].map(f => [f.name, f.size, f.lastModified])])
+]);
+const heldForm = () => Boolean(held);
 const send = () => {
   if (!held) return false;
-  const { form, submitter } = held;
+  const { form, submitter, snapshot: original } = held;
   held = null;
-  if (!form.isConnected) return false;
-  approved = form;
-  if (submitter && submitter.form === form) form.requestSubmit(submitter); else form.requestSubmit();
-  return true;
+  if (!form.isConnected || (submitter && submitter.form !== form) || original !== snapshot(form, submitter)) return false;
+  resuming = form;
+  try {
+    if (submitter) form.requestSubmit(submitter); else form.requestSubmit();
+    return resuming === null;
+  } finally { resuming = null; }
 };
 const drop = () => { held = null; return true; };
-globalThis.__openfilmDrive = { outline, find, text, point, at, selectAll, focused, view, arm, disarm, heldForm, send, drop };
+globalThis.__openfilmDrive = { outline, find, text, point, at, focused, view, arm, disarm, heldForm, send, drop };
 })()`;
 
 /** Keys by the names an agent writes them: what the protocol needs of each. */
@@ -323,31 +333,53 @@ export function driverOf(contents) {
     point: (/** @type {string} */ ref) => page('point', { ref }),
     at: (/** @type {number} */ x, /** @type {number} */ y) => page('at', { x, y }),
     view: () => page('view'),
-    focused: () => page('focused'),
-    selectAll: (/** @type {string | null} */ ref) => page('selectAll', { ref }),
+    focused: (/** @type {string | null} */ ref, clear = false) => page('focused', { ref, clear }),
 
     /**
-     * An action of the agent's: input to the page, with a form it sends by POST held (`held`: what it would send, for
-     * the person to see). `run` does the input.
+     * Capture POST submissions during this action and report only whether one is pending.
      * @param {() => Promise<void>} run
      */
     async act(run) {
       await page('arm', { ms: 2500 });
-      try { await run(); } finally { await sleep(150); }
-      const held = await page('heldForm').catch(() => null);
-      await page('disarm').catch(() => {});
-      return { held };
+      try {
+        await run();
+        await sleep(150);
+        return { held: await page('heldForm').catch(() => null) };
+      } catch (error) {
+        await page('drop').catch(() => {});
+        throw error;
+      } finally { await page('disarm').catch(() => {}); }
     },
-    /** The form held, sent as it would have been (the person said yes), or let go (no). */
+    /** Resume the same form or discard it if the action stopped. */
     send: () => page('send'),
     drop: () => page('drop'),
 
-    async click(/** @type {number} */ x, /** @type {number} */ y, { button = 'left', count = 1, modifiers = 0 } = {}) {
+    async click(/** @type {number} */ x, /** @type {number} */ y, { button = 'left', count = 1, modifiers = 0, ref = '', check = () => {} } = {}) {
       await mouse({ type: 'mouseMoved', x, y, modifiers });
       for (let n = 1; n <= count; n++) {
+        if (ref) {
+          const p = await page('point', { ref, scroll: false });
+          if (p.over || p.x !== x || p.y !== y) throw new Error('The target moved or was covered. Read the page again before clicking.');
+        }
+        check();
         await mouse({ type: 'mousePressed', x, y, button, clickCount: n, buttons: button === 'left' ? 1 : button === 'right' ? 2 : 4, modifiers });
         await mouse({ type: 'mouseReleased', x, y, button, clickCount: n, buttons: 0, modifiers });
       }
+    },
+    /** A left-button drag. Always let go, including on cancellation or takeover. */
+    async drag(/** @type {{ x: number, y: number }} */ from, /** @type {{ x: number, y: number }} */ to, check = () => {}) {
+      let { x, y } = from;
+      await mouse({ type: 'mouseMoved', x, y });
+      check();
+      await mouse({ type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      try {
+        for (let i = 1; i <= 12; i++) {
+          check();
+          x = from.x + (to.x - from.x) * i / 12;
+          y = from.y + (to.y - from.y) * i / 12;
+          await mouse({ type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+        }
+      } finally { await mouse({ type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 }); }
     },
     hover: (/** @type {number} */ x, /** @type {number} */ y) => mouse({ type: 'mouseMoved', x, y }),
     wheel: (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ deltaX, /** @type {number} */ deltaY) => mouse({ type: 'mouseWheel', x, y, deltaX, deltaY }),
@@ -373,7 +405,7 @@ export function driverOf(contents) {
       const fit = Math.min(1, SHOT_MOST / Math.max(width, height));
       const w = Math.max(1, Math.round(width * fit)), h = Math.max(1, Math.round(height * fit));
       const out = image.resize({ width: w, height: h, quality: 'good' });
-      return { data: out.toJPEG(82).toString('base64'), mimeType: 'image/jpeg', width: w, height: h, scale: 1 / fit };
+      return { data: out.toJPEG(82).toString('base64'), mimeType: 'image/jpeg', width: w, height: h, scale: 1 / fit, view: size };
     },
 
     /** Done with the page: the protocol let go. */

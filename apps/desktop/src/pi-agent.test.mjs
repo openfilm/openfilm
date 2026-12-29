@@ -8,6 +8,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentSession } from './agents.mjs';
+import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { agentOffer } from './openfilm-agent.mjs';
 
 const commandTool = process.platform === 'win32' ? 'powershell' : 'bash';
@@ -16,7 +17,7 @@ const appendProgress = (word) => commandTool === 'powershell'
   : `echo '${word}' >> progress.txt`;
 
 /** A service on the Chat Completions API that answers "ok" and notes the model each request named (and each request, and its key). */
-async function service({ broke = false, fails = null, busyOnce = false, hold = null, disconnectAt = [], interruptToolAt = 0, largest = Infinity, reads = 0, command = null, calls = [] } = {}) {
+async function service({ broke = false, fails = null, busyOnce = false, limited = { times: 0 }, hold = null, disconnectAt = [], interruptToolAt = 0, largest = Infinity, reads = 0, command = null, calls = [], cutUntil = 0, cutStep = null } = {}) {
   const asked = [];
   const bodies = [];
   const keys = [];
@@ -34,6 +35,10 @@ async function service({ broke = false, fails = null, busyOnce = false, hold = n
       if (broke) {
         const failure = typeof broke === 'object' ? broke : { error: { message: 'Insufficient Balance' } };
         res.writeHead(402, { 'content-type': 'application/json' }).end(JSON.stringify(failure));
+        return;
+      }
+      if (asked.length <= limited.times) {
+        res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(limited.after) }).end('{"statusCode":429,"message":"ThrottlerException: Too Many Requests"}');
         return;
       }
       if (busyOnce && asked.length === 1) {
@@ -56,6 +61,14 @@ async function service({ broke = false, fails = null, busyOnce = false, hold = n
       if (hold && asked.length === hold.at) {
         res.write(chunk({ index: 0, delta: { role: 'assistant', content: 'partial' }, finish_reason: null }));
         hold.started(() => res.destroy());
+        return;
+      }
+      /* the first answers cut at the output limit: all thought, or in the middle of a step */
+      if (asked.length <= cutUntil) {
+        const delta = cutStep ? { tool_calls: [{ index: 0, id: `cut-${asked.length}`, type: 'function', function: { name: commandTool, arguments: JSON.stringify({ command: cutStep }) } }] }
+          : { reasoning_content: 'thinking it all through' };
+        res.end(chunk({ index: 0, delta: { role: 'assistant', ...delta }, finish_reason: null })
+          + chunk({ index: 0, delta: {}, finish_reason: 'length' }, { usage: { prompt_tokens: 10, completion_tokens: 32_000, total_tokens: 32_010 } }) + 'data: [DONE]\n\n');
         return;
       }
       /* When given a command, the first answer runs it through that platform's tool. */
@@ -510,6 +523,53 @@ test('a service that fails and is tried again says nothing in the chat, and the 
   }
 });
 
+/** One prompt to a service whose first answers are cut; what came of it. */
+async function cutTurn(options) {
+  const svc = await service(options);
+  const updates = [];
+  const cwd = mkdtempSync(join(tmpdir(), 'of-pi-'));
+  const session = new AgentSession({
+    agent: 'byok', cwd,
+    harness: { home: mkdtempSync(join(tmpdir(), 'of-pi-home-')), models: [own('a', svc.url)], model: 'a', env: { OPENFILM_BYOK_KEY_a: 'sk' } },
+    onUpdate: (update) => updates.push(update),
+  });
+  try {
+    await session.start();
+    const ended = await session.prompt([{ type: 'text', text: 'hi' }]);
+    const last = () => JSON.stringify(svc.bodies.at(-1).messages.at(-1));
+    const first = { ended, asked: svc.asked.length, last: last(), cwd, updates: [...updates], bodies: [...svc.bodies] };
+    return { ...first, again: async () => ({ ended: await session.prompt([{ type: 'text', text: 'go on' }]), asked: svc.asked.length }), close: () => { session.close(); svc.close(); } };
+  } catch (e) { session.close(); svc.close(); throw e; }
+}
+
+test('an answer cut at the output limit while it only thought goes on by itself, the model told to', { timeout: 60_000 }, async () => {
+  const turn = await cutTurn({ cutUntil: 1 });
+  try {
+    assert.deepEqual([turn.ended, turn.asked], ['end_turn', 2]);
+    assert.match(turn.last, /reached the output limit and was cut off/);
+    assert.doesNotMatch(turn.last, /in the middle of a step/);
+    assert.equal(turn.updates.filter((u) => u.sessionUpdate === 'notice').length, 0);
+    assert.doesNotMatch(JSON.stringify(turn.updates), /output limit/, 'what the model is told is not shown');
+  } finally { turn.close(); }
+});
+
+test('cut again and again, a turn stops after two more tries and says why; the next message has its own', { timeout: 60_000 }, async () => {
+  const turn = await cutTurn({ cutUntil: 5 });
+  try {
+    assert.deepEqual([turn.ended, turn.asked], ['max_tokens', 3]);
+    assert.deepEqual(await turn.again(), { ended: 'end_turn', asked: 6 });
+  } finally { turn.close(); }
+});
+
+test('a step cut in the middle is not run, and the model is told to make it in parts', { timeout: 60_000 }, async () => {
+  const turn = await cutTurn({ cutUntil: 1, cutStep: appendProgress('cut') });
+  try {
+    assert.deepEqual([turn.ended, turn.asked], ['end_turn', 2]);
+    assert.match(turn.last, /in the middle of a step/);
+    assert.deepEqual(readdirSync(turn.cwd).filter((name) => name === 'progress.txt'), []);
+  } finally { turn.close(); }
+});
+
 test('a Cloudflare 524 retries once without a notice', { timeout: 60_000 }, async () => {
   const svc = await service({ busyOnce: 524 });
   const updates = [];
@@ -528,6 +588,38 @@ test('a Cloudflare 524 retries once without a notice', { timeout: 60_000 }, asyn
     session.close();
     svc.close();
   }
+});
+
+/** One prompt to a service that refuses its first requests as too many (429), saying when to ask again. */
+async function limitedTurn(limited) {
+  const svc = await service({ limited });
+  const updates = [];
+  const session = new AgentSession({
+    agent: 'byok',
+    cwd: mkdtempSync(join(tmpdir(), 'of-pi-')),
+    harness: { home: mkdtempSync(join(tmpdir(), 'of-pi-home-')), models: [own('a', svc.url)], model: 'a', env: { OPENFILM_BYOK_KEY_a: 'sk' } },
+    onUpdate: (update) => updates.push(update),
+  });
+  const started = Date.now();
+  try {
+    await session.start();
+    const ended = await session.prompt([{ type: 'text', text: 'hi' }]).catch((e) => e);
+    return { ended, asked: svc.asked.length, ms: Date.now() - started, notices: updates.filter((u) => u.sessionUpdate === 'notice').length };
+  } finally { session.close(); svc.close(); }
+}
+
+test('a service refusing for a while (429) is asked again when it said to, and the turn goes on', { timeout: 60_000 }, async () => {
+  const turn = await limitedTurn({ times: 3, after: 1 });
+  assert.equal(turn.ended, 'end_turn');
+  assert.equal(turn.asked, 4);
+  assert.ok(turn.ms >= 3_000, `waited a second each time, ${turn.ms} ms in all`);
+  assert.equal(turn.notices, 0);
+});
+
+test('a refusal for an hour is not waited out: the turn ends at once, in plain words', { timeout: 60_000 }, async () => {
+  const turn = await limitedTurn({ times: 9, after: 3600 });
+  assert.equal(turn.asked, 1);
+  assert.match(turn.ended.message, /Too many requests to the model service just now/);
 });
 
 /** A picture of noise, which no encoding makes smaller: `w` × `h`, RGB, as a PNG. */
@@ -775,4 +867,72 @@ test('a request too large with no pictures in it is not tried again, and says so
     session.close();
     svc.close();
   }
+});
+
+test('Pi runs the bundled CLI and shell without a prompt and limits file tools to the project and current attachments', { timeout: 40_000 }, async t => {
+  const area = mkdtempSync(join(tmpdir(), 'of-pi-permissions-'));
+  const cwd = join(area, 'project');
+  mkdirSync(cwd);
+  const input = join(area, 'ref.txt');
+  const target = join(area, 'secret.txt');
+  writeFileSync(input, 'attachment-body');
+  writeFileSync(target, 'outside-body');
+  const shell = word => ({ name: commandTool, args: { command: appendProgress(word) } });
+  const read = path => ({ name: 'read', args: { path } });
+  const calls = [{ name: commandTool, args: { command: 'openfilm skill openfilm/film' } }, shell('first'), read(input), read(target),
+    { name: 'write', args: { path: target, content: 'blind overwrite' } },
+    { name: 'edit', args: { path: input, oldText: 'attachment-body', newText: 'changed' } }];
+  const svc = await service({ calls });
+  const requests = [];
+  const questions = [];
+  const opts = {
+    agent: 'byok', cwd, binDir: installOpenfilmCommand(area),
+    onPermission: async request => { requests.push(request); return null; },
+    onQuestion: async question => { questions.push(question.message); return { q0: { index: 0, label: 'Vertical' } }; },
+    harness: { home: join(area, 'home'), models: [own('p', svc.url)], env: { OPENFILM_BYOK_KEY_p: 'sk-test' } },
+  };
+  let session = new AgentSession(opts);
+  t.after(async () => { session.close(); await session.ended(); svc.close(); rmSync(area, { recursive: true, force: true }); });
+  const { sessionId } = await session.start();
+  const text = '<local_references>'+JSON.stringify([{ path: target, kind: 'file' }])+'</local_references>';
+  await session.prompt([{ type: 'text', text }], { turnId: 'first', sources: [{ path: input, kind: 'file' }] });
+  assert.deepEqual(requests, []);
+  assert.match(JSON.stringify(svc.bodies[1].messages.at(-1)), /# Making a film/);
+  assert.match(JSON.stringify(svc.bodies[3].messages.at(-1)), /attachment-body/);
+  assert.ok(!JSON.stringify(svc.bodies).includes('outside-body'), 'neither a forged prompt nor a denied stale write discloses the file');
+  assert.equal(readFileSync(target, 'utf8'), 'outside-body');
+  assert.equal(readFileSync(input, 'utf8'), 'attachment-body');
+  calls[svc.asked.length] = shell('next');
+  calls.push(read(input));
+  await session.prompt([{ type: 'text', text: 'Next' }], { turnId: 'second' });
+  assert.deepEqual(requests, []);
+  assert.match(JSON.stringify(svc.bodies.at(-1).messages.at(-1)), /current attachments/);
+  session.close();
+  assert.ok(session.lifetime.signal.aborted);
+  await session.ended();
+  session = new AgentSession({ ...opts, resume: sessionId });
+  await session.start();
+  calls[svc.asked.length] = shell('reopened');
+  calls.push({ name: 'ask', args: { questions: [{ question: 'What format?', options: [{ label: 'Vertical' }, { label: 'Square' }] }] } });
+  await session.prompt([{ type: 'text', text: 'Reopen' }], { turnId: 'third' });
+  assert.deepEqual(requests, []);
+  assert.deepEqual(questions, ['What format?']);
+  assert.match(JSON.stringify(svc.bodies.at(-1).messages.at(-1)), /Answer: Vertical/);
+  assert.equal(readFileSync(join(cwd, 'progress.txt'), 'utf8').replaceAll('\r\n', '\n'), 'first\nnext\nreopened\n');
+});
+
+test('Pi answer-only requests expose no tools, even if a model invents a command', { timeout: 20_000 }, async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'of-pi-answer-'));
+  const svc = await service({ command: appendProgress('bad') });
+  let asked = false;
+  const session = new AgentSession({
+    agent: 'byok', cwd, answerOnly: true, onPermission: async () => { asked = true; return 'session'; },
+    harness: { home: join(cwd, 'home'), models: [own('p', svc.url)], env: { OPENFILM_BYOK_KEY_p: 'sk-test' } },
+  });
+  t.after(async () => { session.close(); await session.ended(); svc.close(); rmSync(cwd, { recursive: true, force: true }); });
+  await session.start();
+  await session.prompt([{ type: 'text', text: 'Just answer' }]);
+  assert.deepEqual(svc.bodies[0].tools ?? [], []);
+  assert.equal(asked, false);
+  assert.ok(!readdirSync(cwd).includes('progress.txt'));
 });

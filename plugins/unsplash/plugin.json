@@ -28,11 +28,11 @@
         "es": "Busca fotos en Unsplash: el agente encuentra fotos e ilustraciones gratis y de calidad para tu vídeo y guarda las elegidas en tus colecciones."
       },
       "details": {
-        "en": "When to use it: your film needs photos or illustrations you are free to use.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a few photos of a foggy forest at dawn\". Photos under the Unsplash License are free to use, and a credit to the photographer is welcome. The agent asks you before it changes anything in Unsplash.",
-        "zh-CN": "什么时候用：你的片子要用可以免费使用的照片或插画。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找几张清晨雾中森林的照片」。Unsplash 许可下的照片可以免费使用，注明摄影师更好。智能体改动 Unsplash 里的东西前会先问你。",
-        "ja": "使うとき：自由に使える写真やイラストが作品に必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「夜明けの霧の森の写真を何枚か探して」。Unsplash ライセンスの写真は無料で使え、撮影者のクレジットを入れると喜ばれます。Unsplash の中を変える前には確認されます。",
-        "ko": "언제: 자유롭게 쓸 수 있는 사진이나 일러스트가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"새벽 안개 낀 숲 사진을 몇 장 찾아 줘\". Unsplash 라이선스의 사진은 무료로 쓸 수 있고, 사진가를 밝혀 주면 좋습니다. Unsplash의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu vídeo necesita fotos o ilustraciones de uso libre.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca unas fotos de un bosque con niebla al amanecer». Las fotos con la Licencia Unsplash son de uso gratuito, y se agradece citar al fotógrafo. El agente te pregunta antes de cambiar algo en Unsplash."
+        "en": "When to use it: your film needs photos or illustrations you are free to use.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a few photos of a foggy forest at dawn\". Photos under the Unsplash License are free to use, and a credit to the photographer is welcome. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的片子要用可以免费使用的照片或插画。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找几张清晨雾中森林的照片」。Unsplash 许可下的照片可以免费使用，注明摄影师更好。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：自由に使える写真やイラストが作品に必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「夜明けの霧の森の写真を何枚か探して」。Unsplash ライセンスの写真は無料で使え、撮影者のクレジットを入れると喜ばれます。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 자유롭게 쓸 수 있는 사진이나 일러스트가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"새벽 안개 낀 숲 사진을 몇 장 찾아 줘\". Unsplash 라이선스의 사진은 무료로 쓸 수 있고, 사진가를 밝혀 주면 좋습니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu vídeo necesita fotos o ilustraciones de uso libre.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca unas fotos de un bosque con niebla al amanecer». Las fotos con la Licencia Unsplash son de uso gratuito, y se agradece citar al fotógrafo. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

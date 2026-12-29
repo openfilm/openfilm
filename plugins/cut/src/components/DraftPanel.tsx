@@ -242,7 +242,9 @@ function NameField({ label, name, onRename }: { label: string; name: string; onR
     void onRename(next).then((done) => { if (!done) setText(name); });
   };
   return (
-    <input className={styles.name} value={text} aria-label={label} spellCheck={false} onChange={(e) => setText(e.target.value)} onBlur={keep}
+    <input className={`of-rename ${styles.name}`} value={text} aria-label={label} spellCheck={false} onChange={(e) => setText(e.target.value)} onBlur={keep}
+      /* the first press takes all of it in hand */
+      onMouseDown={(e) => { if (e.button !== 0 || document.activeElement === e.currentTarget) return; e.preventDefault(); e.currentTarget.focus(); e.currentTarget.select(); }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Escape') { e.stopPropagation(); back.current = true; }

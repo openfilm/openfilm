@@ -1,8 +1,8 @@
 /**
  * A connector on the Community's pages (library/PluginsPane): whether it is connected, what to do (Get and connect,
  * Connect, Cancel a sign-in waiting for the browser, Disconnect), what a person could say to use it (each put in the
- * chat by a click), what it can do (the tools its server offers, those that change things apart: the agent asks before
- * those) and, in its plugin's own words (`details`), when it is for and how it is used: what it needs there, what it
+ * chat by a click), what it can do (with tools that can make changes listed separately) and,
+ * in its plugin's own words (`details`), when it is for and how it is used: what it needs there, what it
  * costs, its limits. Signing in is the desktop app's (lib/host connectors): once, in the browser, for every agent.
  * One on this computer (`local`: an app's own MCP server, Blender's) has no sign-in: Connect checks its app and puts in
  * what it needs, once; its page says so, its app's version, and where to get what it lacks. One whose service gives a

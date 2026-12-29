@@ -63,3 +63,14 @@ test('writes of a clip each made one; keyframes named where they change', () => 
   assert.equal('motions' in none, false);
   assert.deepEqual(withMotions(a, clips, () => F, (m, c) => (c.id === 'a' ? withoutKeysOf(m, ['color-exposure']) : m)).motions, [{ id: 'a', motion: {} }]);
 });
+
+test('a layer over the first, as it is at a moment: its numbers, its finish and where it works', () => {
+  const style = `--of-lut: url(looks/in-rec709.ctf) url(${ownLayer('a')}) url(${ownLayer('a', 2)}) url(looks/out-rec709.ctf); --of-place-2: rect x 10 y 50 w 20 h 20 feather 5`;
+  const read = (path: string) => (path === ownLayer('a') ? withAdjust(null, { contrast: 20 }) : path === ownLayer('a', 2) ? withAdjust(null, { exposure: 0.3 }) : text(path));
+  const motion: Motion = { 'color-exposure-2': [{ t: 0, v: 0 }, { t: 2, v: 2 }], 'color-place-x-2': [{ t: 0, v: 10 }, { t: 2, v: 90 }], 'of-grain-2': [{ t: 0, v: 0 }, { t: 2, v: 1 }] };
+  const now = momentOf({ id: 'a', style }, motion, 1, read, filter, STANDARD);
+  assert.deepEqual(now.files.filter((f) => f.path.includes('shot-')).map((f) => [f.path, adjustOf(f.text).exposure]), [[ownLayer('a', 2), 1]]);
+  assert.match(now.clip.style!, /--of-place-2: rect x 50 y 50 w 20 h 20 feather 5/);
+  assert.match(now.clip.style!, /--of-grain-2: 0\.5/);
+  assert.doesNotMatch(now.clip.style!, /--of-grain:/);
+});

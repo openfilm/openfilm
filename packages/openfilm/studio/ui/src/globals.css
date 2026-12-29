@@ -116,6 +116,8 @@
   --ok: #176a3b;
   --warn: #914d05;
   --err: #b92d28;
+  /* a like that is on, wherever a heart is */
+  --like: #e0294a;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.055);
@@ -244,6 +246,7 @@
   --ok: #4cc27a;
   --warn: #f0b03c;
   --err: #f2665f;
+  --like: #ff4560;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5), 0 4px 10px rgba(0, 0, 0, 0.3);
@@ -352,6 +355,12 @@ body {
     background: var(--accent-soft);
   }
 }
+
+/* A name being changed where it is read, wherever that is: no box and no ring round it. The words taken in hand are lit,
+   and what it is the name of keeps the ground it has when it is pointed at. */
+:root { --name-lit: light-dark(#b3d7ff, #3f638b); }
+.of-rename { outline: none; box-shadow: none; user-select: text; }
+.of-rename::selection { background: var(--name-lit); text-shadow: none; }
 
 ::-webkit-scrollbar {
   width: 9px;
@@ -687,6 +696,10 @@ body.tl-pinning, body.tl-pinning * { cursor: crosshair !important; }
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
+
+/* a name being edited where it stands (lib/name-in-place): an empty place of a title bar is elsewhere too, and one that
+   drags the window would hear no press */
+:root[data-host-titlebar]:has([data-name-in-place]) :is(*, *::before, *::after) { -webkit-app-region: no-drag !important; app-region: no-drag !important; }
 
 /* while a file from the computer is dragged over Studio (ProjectView), pictures drawn in frames let it through: dropped
    on a frame, the browser would open the file in it instead of Studio importing it */

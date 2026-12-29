@@ -191,5 +191,12 @@
   "source": {
     "cannotPreview": "This file cannot be previewed here.",
     "transcriptEmpty": "No lines in it."
+  },
+  "timelines": {
+    "defaultName": "Timeline {n}",
+    "tabs": "Timelines",
+    "all": "All timelines",
+    "madeNew": "This is the new {name}. {from} is unchanged",
+    "back": "Back to {from}"
   }
 }

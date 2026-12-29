@@ -23,14 +23,17 @@
  * projects' (cacheHomes).
  */
 import { lstat, readdir, rm, stat, statfs } from 'node:fs/promises';
-import { basename, join, relative, isAbsolute, resolve } from 'node:path';
+import { basename, dirname, join, relative, isAbsolute, resolve } from 'node:path';
 import { USED } from '../../src/cache-sweep.mjs';
 import { taken, walkRoom } from '../../src/folder-room.mjs';
-import { libraryRoot, savedRoot, setSharedPref, sharedHome, sharedPref, studioHomeDir } from '../../src/locations.mjs';
+import { ASSET_FOLDERS, assetFolder, libraryRoot, savedRoot, setSharedPref, sharedHome, sharedPref, studioHomeDir } from '../../src/locations.mjs';
 import { sweepSeek } from '../../src/seekable.mjs';
-import { mySkillsDir } from '../../src/skills.mjs';
+import { mySkillsDir, skillsIn } from '../../src/skills.mjs';
+import { fileSpaces } from './file-spaces.mjs';
 import { clonedMedia } from './history-records.mjs';
 import { KEEP_DAYS, tidyHistory } from './history-tidy.mjs';
+import { communityCache, libraryCache } from './library.mjs';
+import { PACKS } from './own-packs.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
 import { sweepProxies } from './proxies.mjs';
 import { binDelete, binList } from './recycle-bin.mjs';
@@ -132,13 +135,49 @@ async function folderSize(dir) {
   return bytes;
 }
 
+/** The bytes several folders take together. @param {string[]} dirs */
+const sizes = async (dirs) => (await Promise.all(dirs.map(folderSize))).reduce((a, b) => a + b, 0);
+
+/**
+ * What is the person's in Assets and is still in the shared home, not in the library's folder: brought over as Studio
+ * starts (assets-move.mjs), it stays while that folder's disk is not there, or while it could not be moved.
+ * @returns {[key: 'subjects' | 'brands' | 'boards' | 'fetched', dir: string][]}
+ */
+const keptApart = () => {
+  const home = sharedHome();
+  return [...(/** @type {const} */ (['subjects', 'brands', 'boards'])).map((key) => /** @type {[typeof key, string]} */ ([key, join(home, ASSET_FOLDERS[key].before)])),
+    ['fetched', communityCache()]];
+};
+/** The bytes such a folder takes with the things in it, each a folder (beside them: which brand is worn, the Community's catalog); `any`: one of them is not deleted. @param {string} dir */
+async function apartSize(dir) {
+  let [bytes, any] = [0, false];
+  await walkRoom(dir, (below, n) => { if (!below.length) return; bytes += n; any ||= !below[0].startsWith('.'); });
+  return { bytes, any };
+}
+const apartSizes = async () => (await Promise.all(keptApart().map(([, dir]) => apartSize(dir)))).reduce((sum, { bytes }) => sum + bytes, 0);
+/** What nothing reads any more of what OpenFilm fetched before 0.6.0 (its own sounds, stickers and examples, which come from the Community now). */
+const outdated = () => ['audio', 'stickers', 'examples'].map((name) => join(libraryCache(), name));
+
+/** The folders adding a skill was cut off in the middle of (src/skills-cli.mjs): no skill of the person's, and of no use to anyone. */
+async function halfAdded() {
+  const mine = mySkillsDir();
+  return (await readdir(mine).catch(() => /** @type {string[]} */ ([]))).filter((name) => name.startsWith('.adding-')).map((name) => join(mine, name));
+}
+
+/** The person's skills, those half added left out. */
+async function skillsSize() {
+  let bytes = 0;
+  await walkRoom(mySkillsDir(), (below, n) => { if (!below[0]?.startsWith('.adding-')) bytes += n; });
+  return bytes;
+}
+
 const inside = (/** @type {string} */ root, /** @type {string} */ path) => { const r = relative(root, path); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
 
 /**
  * Every listed project that is there, with what it takes, the biggest first (`linked`: a folder elsewhere, opened in
- * place, not in the projects' folder), and the sums; and the room OpenFilm's other folders take: the person's own media
- * (the library, its own cache apart: `savedCache`) and skills, and what the app keeps for itself (models, the library it
- * downloaded, its logs).
+ * place, not in the projects' folder), and the sums; and the room OpenFilm's other folders take: the person's Assets
+ * (assetParts; the library's own cache apart: `savedCache`) and skills, and what the app keeps for itself (models, the
+ * library it downloaded, its logs).
  *
  * Not the exports: a film exported is the person's own file, in a folder of theirs (the Desktop, unless they pick
  * another), among everything else they keep there, and that folder is not OpenFilm's to count (#539).
@@ -151,11 +190,12 @@ async function measure(root, savedPath) {
   for (const p of (await listProjects()).filter((p) => !p.missing)) projects.push({ id: p.id, name: p.name || basename(p.path), path: p.path, linked: !inside(root, p.path), ...await projectUsage(p.path) });
   projects.sort((a, b) => b.total - a.total);
   const homes = [...new Set([studioHomeDir(), sharedHome()])];
-  const [saved, skills, ...app] = await Promise.all([projectUsage(savedPath), folderSize(mySkillsDir()), ...homes.map(folderSize)]);
+  const [saved, kept, skills, left, ...app] = await Promise.all([projectUsage(savedPath), apartSizes(), skillsSize(),
+    sizes(await halfAdded()), ...homes.map(folderSize)]);
   return {
     projects, total: projects.reduce((sum, p) => sum + p.total, 0), clearable: projects.reduce((sum, p) => sum + p.clearable, 0) + saved.clearable,
-    /* the library's own cache is the cache's, apart from the person's media */
-    places: { saved: saved.total - saved.cache, skills, app: app.reduce((a, b) => a + b, 0) },
+    /* the library's own cache is the cache's, apart from the person's media; what of Assets is still in the app's home is Assets too */
+    places: { saved: saved.total - saved.cache + kept, skills, app: app.reduce((a, b) => a + b, 0) - kept + left },
     savedCache: { cache: saved.cache, clearable: saved.clearable },
   };
 }
@@ -182,12 +222,54 @@ export async function storage({ fresh = false } = {}) {
   return run;
 }
 
+/**
+ * The person's Assets, part by part, the biggest first: each of their file libraries (`id`, `name`: '' for the first
+ * until it is given one), what they made to use in films (`materials`, own-packs.mjs), the materials that came from the
+ * Community (`fetched`), their subjects, brands and mood boards; each with the folder it is in. The library's cache is
+ * not in them, so they add up to the area.
+ * @returns {Promise<{ key: 'files' | 'materials' | 'fetched' | 'subjects' | 'brands' | 'boards', id?: string, name?: string, bytes: number, path: string }[]>}
+ */
+export async function assetParts() {
+  const root = savedRoot();
+  /* one library, with everything in it, when their list can not be read */
+  const { spaces } = await fileSpaces(root).catch(() => ({ spaces: [{ id: 'default', name: '', dir: '', location: root }] }));
+  const files = spaces.map(({ id, name, dir, location }) => ({ key: /** @type {const} */ ('files'), id, name, dir, bytes: 0, path: location }));
+  const materials = { key: /** @type {const} */ ('materials'), bytes: 0, path: join(root, PACKS) };
+  const own = (/** @type {const} */ (['fetched', 'subjects', 'brands', 'boards'])).map((key) => ({ key, bytes: 0, any: false, path: key === 'fetched' ? join(root, ASSET_FOLDERS.materials.name) : assetFolder(key), top: ASSET_FOLDERS[key === 'fetched' ? 'materials' : key].name }));
+  const count = (/** @type {string[]} */ [top, under], /** @type {number} */ bytes) => {
+    if (top === TOOL_DIR && under === 'cache') return;
+    const one = own.find((part) => part.top === top);
+    /* one deleted waits there for its way back (kept-things.mjs): a kind with nothing else is not said */
+    if (one) { one.bytes += bytes; one.any ||= Boolean(under) && !under.startsWith('.'); }
+    else if (top === PACKS) materials.bytes += bytes;
+    else (files.find((space) => space.dir && space.dir === top) ?? files[0]).bytes += bytes;
+  };
+  /* as projectUsage goes through it, so that a file of two names is counted in the same place */
+  /** @type {Set<string>} */
+  const seen = new Set();
+  await walkRoom(root, count, { seen, skip: TOOL_DIR });
+  await walkRoom(join(root, TOOL_DIR), count, { below: [TOOL_DIR], seen });
+  for (const [key, dir] of keptApart()) {
+    const [{ bytes, any }, one] = [await apartSize(dir), own.find((part) => part.key === key)];
+    /* shown where most of it is */
+    if (one && bytes) { if (bytes > one.bytes) one.path = dir; one.bytes += bytes; one.any ||= any; }
+  }
+  return [...files.map(({ dir: _, ...space }) => space), ...[materials].filter((part) => part.bytes), ...own.flatMap(({ top: _, any, ...one }) => (any ? [one] : []))].sort((a, b) => b.bytes - a.bytes);
+}
+
+/** The person's own skills, each with what it takes and its folder (`title`: what it is called in each language it says), the biggest first. @returns {Promise<{ name: string, title?: Record<string, string>, bytes: number, path: string }[]>} */
+export async function skillParts() {
+  const mine = await Promise.all(skillsIn(mySkillsDir(), 'mine').map(async (skill) => ({ name: skill.name, ...(skill.shown ? { title: skill.shown.title } : {}), bytes: await folderSize(skill.folder), path: skill.folder })));
+  return mine.sort((a, b) => b.bytes - a.bytes);
+}
+
 /*
  * What OpenFilm keeps for itself (the "app" area), in parts the person can tell apart, by the top folders of its
- * home(s): the projects deleted and kept to put back (recycle-bin.mjs), what it fetched from its library and the
- * Community (models, voices, packs; library.mjs), what it keeps to show examples and pictures again quickly, the
+ * home(s): the projects deleted and kept to put back (recycle-bin.mjs), what it fetched from its library (models,
+ * voices, the Community's catalog; library.mjs), what it keeps to show examples and pictures again quickly, the
  * skills' catalogue and installs, unpublished Community drafts, its logs, and the rest (settings, keys, the account).
- * Every top folder is in one part, so the parts add up to the area.
+ * Every top folder is in one part, but for what is the person's Assets (keptApart), so the parts add up to the area.
+ * What was left of a skill half added, and what is fetched no more (outdated), is with the cache, and is cleared with it.
  */
 const APP_PARTS = /** @type {const} */ ([
   ['recycle', ['recycle']],
@@ -214,20 +296,25 @@ export async function appParts() {
     if (!p) parts.set(key, p = { key, bytes: 0, paths: [] });
     return p;
   };
+  const theirs = keptApart().map(([, dir]) => dir);
+  const old = outdated();
+  /** What a folder of the home takes, without what is said elsewhere. @param {string} at */
+  const own = async (at) => await folderSize(at) - await sizes(old.filter((dir) => inside(at, dir)))
+    - (await Promise.all(theirs.filter((dir) => inside(at, dir)).map(apartSize))).reduce((sum, { bytes }) => sum + bytes, 0);
   for (const home of homes) {
     for (const name of await readdir(home).catch(() => /** @type {string[]} */ ([]))) {
       const at = join(home, name);
       const key = APP_PARTS.find(([, names]) => /** @type {readonly string[]} */ (names).includes(name))?.[0] ?? 'other';
       const p = part(key);
       const info = await lstat(at).catch(() => null);
-      const bytes = info?.isDirectory() ? await folderSize(at) : info ? taken(info) : 0;
+      const bytes = info?.isDirectory() ? await own(at) : info ? taken(info) : 0;
       p.bytes += bytes;
       if (key !== 'other') p.paths.push(at);
       if (key === 'library' || key === 'cache') {
         p.items ??= [];
         for (const entry of await readdir(at, { withFileTypes: true }).catch(() => [])) {
-          if (entry.name.startsWith('.')) continue;
-          const size = entry.isDirectory() ? await folderSize(join(at, entry.name)) : await lstat(join(at, entry.name)).then(taken, () => 0);
+          if (entry.name.startsWith('.') || old.includes(join(at, entry.name))) continue;
+          const size = entry.isDirectory() ? await own(join(at, entry.name)) : await lstat(join(at, entry.name)).then(taken, () => 0);
           const had = p.items.find((i) => i.name === entry.name);
           if (had) had.bytes += size; else p.items.push({ name: entry.name, bytes: size });
           if (key === 'cache' && APP_CLEARABLE.includes(entry.name)) p.clearable = (p.clearable ?? 0) + size;
@@ -235,6 +322,14 @@ export async function appParts() {
         p.items.sort((a, b) => b.bytes - a.bytes);
       }
     }
+  }
+  const useless = [...await halfAdded(), ...old];
+  const left = await sizes(useless);
+  if (left) {
+    const cache = part('cache');
+    cache.bytes += left;
+    cache.clearable = (cache.clearable ?? 0) + left;
+    if (!cache.paths.length) cache.paths.push(dirname(useless[0]));
   }
   if (homes.length) part('other').paths.push(homes[0]);
   return [...parts.values()].sort((a, b) => b.bytes - a.bytes);
@@ -249,6 +344,13 @@ export async function clearAppCache() {
       const bytes = await folderSize(at);
       await rm(at, { recursive: true, force: true }).then(() => { freed += bytes; }, () => {});
     }
+  }
+  /* what is fetched no more, and what was left of a skill half added; one being added this moment is left */
+  const half = await halfAdded();
+  for (const at of [...outdated(), ...half]) {
+    if (half.includes(at) && await written(at, Date.now())) continue;
+    const bytes = await folderSize(at);
+    await rm(at, { recursive: true, force: true }).then(() => { freed += bytes; }, () => {});
   }
   kept = null;
   hinted = null;

@@ -1,5 +1,5 @@
 /**
- * The Library's kinds of things: what the sidebar lists under 资源库 (components/LibraryNavigation) and what its page
+ * The Library's kinds of things: what the sidebar lists under 资产 (components/LibraryNavigation) and what its page
  * shows (components/library-page).
  *
  * The two lists contain the person's own files and assets and the ready-made material for a film.

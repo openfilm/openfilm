@@ -86,7 +86,7 @@ test('multi-selected media pane files dropped together all land on the timeline;
     await dragPaths(files.slice(1, 3), files[2], true);
     await until(async () => (await clips()).length > 1, 'insert before the original');
     const placed = (await clips()).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-    assert.deepEqual(placed.map(c => [c.src, c.at ?? 0]), [[files[2], 0], [files[1], 2], [files[0], 4]]);
+    assert.deepEqual(placed.map(c => [c.src, c.at ?? 0]), [[files[1], 0], [files[2], 2], [files[0], 4]], 'as the media pane shows them, whichever is held');
     assert.equal(placed[2].time, undefined, 'the original still plays its entire source');
     await page.locator('[data-block-kind="video"]').last().click({ position: { x: 10, y: 10 } });
     await page.keyboard.press('ControlOrMeta+z');

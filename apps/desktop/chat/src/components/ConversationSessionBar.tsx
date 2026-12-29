@@ -10,6 +10,7 @@ import type { ProjectSessionItem } from '@/lib/project-sessions';
 import type { ChatPlacement } from '@/app-bridge';
 import { useClickOpen } from 'openfilm/studio-ui/lib/click-open.ts';
 import { keyedLine } from 'openfilm/studio-ui/lib/menu-keys.ts';
+import { useNameInPlace } from 'openfilm/studio-ui/lib/name-in-place.ts';
 import { LibraryIcon } from 'openfilm/studio-ui/components/LibraryIcon.tsx';
 import { ConfirmDialog } from 'openfilm/studio-ui/components/ConfirmDialog.tsx';
 import menu from 'openfilm/studio-ui/components/WorkspaceMenu.module.css';
@@ -28,24 +29,26 @@ function TitleInput({ initial, placeholder, className, onDone }: {
   const t = useT();
   const [draft, setDraft] = React.useState(initial);
   const done = React.useRef(false);
+  const field = React.useRef<HTMLInputElement>(null);
   const finish = (title: string | null, restoreFocus = false) => {
     if (done.current) return;
     done.current = true;
     const clean = title?.replace(/\s+/g, ' ').trim();
     onDone(clean && clean !== initial ? clean : null, restoreFocus);
   };
+  useNameInPlace(field, () => finish(draft));
+  React.useLayoutEffect(() => { field.current?.focus(); field.current?.select(); }, []);
   return (
     <input
-      autoFocus
+      ref={field}
+      data-name-in-place=""
       aria-label={t('projectMenu.rename')}
       value={draft}
-      onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => {
         const next = event.target.value;
         setDraft((event.nativeEvent as InputEvent).isComposing ? next : limitTitleWidth(next, SESSION_TITLE_MAX_WIDTH));
       }}
       onCompositionEnd={(event) => setDraft(limitTitleWidth(event.currentTarget.value, SESSION_TITLE_MAX_WIDTH))}
-      onBlur={() => finish(draft)}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Enter' || event.key === 'Escape') {
@@ -54,7 +57,7 @@ function TitleInput({ initial, placeholder, className, onDone }: {
         }
       }}
       placeholder={placeholder}
-      className={className}
+      className={`of-rename ${className}`}
     />
   );
 }

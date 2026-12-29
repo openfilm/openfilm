@@ -111,7 +111,7 @@ test('a long movie routes one unsupported effect through the browser and resumes
         return execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-vf', 'scale=8:4', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
       };
       const tracks = [
-        { clips: [{ id: 'blue', src: 'blue.mp4', at: 30.125, time: [0, 0.75], style: 'filter:blur(2px)' }] },
+        { clips: [{ id: 'blue', src: 'blue.mp4', at: 30.125, time: [0, 0.75], style: 'clip-path: path("M0 0h320v180h-320z")' }] },
         { clips: [{ id: 'red', src: 'red.mp4', time: [0, 65] }] },
       ];
       assert.equal(pageFilm(filmHtml({ stage, tracks })), false);

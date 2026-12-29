@@ -56,7 +56,7 @@ let savedRaw = /** @type {unknown} */ (null);
 /**
  * @typedef {{ title: string, from: number, to: number }} ExampleSegment
  * @typedef {{ id: string, title: string, description: string, words?: import('./community-words.mjs').Words, poster: string | null, video: string | null,
- *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true,
+ *   duration: number | null, url: string, category: string | null, categories?: string[], styles?: string[], segments: ExampleSegment[], owner: string, shared?: true,
  *   videoOnly?: true, contents?: { parts: string[], files: number | null, bytes: number | null },
  *   playback?: { master: string, preview?: string, frames?: { url: string, step: number, width: number, height: number, columns: number, count: number } },
  *   remixable?: boolean, posterFile?: string, posterSha256?: string, look?: import('./community-pictures.mjs').PictureLook,
@@ -190,6 +190,9 @@ export function readExamples(raw) {
       ...(videoOnly ? { url: '', videoOnly: /** @type {const} */ (true) } : { url: hostedAddress(owner, name, manifest) }),
       ...(videoOnly || hosted.remixable === true ? {} : { remixable: false }),
       category: typeof entry.category === 'string' && /^[\w-]{1,30}$/.test(entry.category) ? entry.category : null,
+      /* its kinds, the main one first, and its styles, as a reviewer sorted it */
+      ...(sortedOf(entry.categories).length ? { categories: sortedOf(entry.categories) } : {}),
+      ...(sortedOf(entry.styles).length ? { styles: sortedOf(entry.styles) } : {}),
       segments: segmentsOf(entry.segments),
       owner,
       shared: true,
@@ -200,6 +203,8 @@ export function readExamples(raw) {
       ...(typeof entry.spoken === 'string' && (entry.spoken === 'none' || LANGUAGE.test(entry.spoken)) ? { spoken: entry.spoken } : {}),
       /* the models it was made with, as its author or a reviewer named them */
       ...(modelsOf(entry.models).length ? { models: modelsOf(entry.models) } : {}),
+      /* where else it can be watched, as its author gave it */
+      ...(elsewhereOf(entry.elsewhere).length ? { elsewhere: elsewhereOf(entry.elsewhere) } : {}),
       /* what it loads from other sites as it plays, as OpenFilm found sharing it: said to whoever makes it their own */
       ...(!videoOnly && networkOf(entry.network).length ? { network: networkOf(entry.network) } : {}),
       ...(contents ? { contents } : {}),
@@ -209,6 +214,9 @@ export function readExamples(raw) {
   }
   return out;
 }
+
+/** @param {unknown} list the kinds or the styles a film is sorted by: short words, each once, a few at most */
+const sortedOf = (list) => (Array.isArray(list) ? [...new Set(list.filter((word) => typeof word === 'string' && /^[\w-]{1,30}$/.test(word)))].slice(0, 8) : []);
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** A language as the Community names one: `en`, `zh-CN`, `fr`… */
@@ -257,6 +265,11 @@ function networkOf(raw) {
 /** The models a film was made with (Claude Opus 5.5, Seedance 2.0…): up to 8, each a line of at most 40 characters. @param {unknown} raw */
 function modelsOf(raw) {
   return Array.isArray(raw) ? [...new Set(raw.filter((m) => typeof m === 'string' && /^[^\p{Cc}\p{Cf}]{1,40}$/u.test(m.trim())).map((m) => m.trim()))].slice(0, 8) : [];
+}
+/** Where else a film can be watched: up to 8 https addresses, each at most 500 characters. @param {unknown} raw */
+function elsewhereOf(raw) {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((address) => typeof address === 'string' && address.length <= 500 && /^https:\/\/[^\s<>"'\\]+$/.test(address) && URL.canParse(address)))].slice(0, 8);
 }
 /** A language's words: `{ en, zh-CN, … }`, each a short line; English must be there. @param {unknown} v @param {number} max */
 const words = (v, max) => {
@@ -328,7 +341,8 @@ function readHomeItems(raw) {
   for (const section of sections) {
     const list = source[section];
     if (!Array.isArray(list)) continue;
-    const limit = section === 'films' ? 10 : section === 'plugins' || section === 'skills' || section === 'creators' ? 6 : 4;
+    /* films without end: their page goes on past those named */
+    const limit = section === 'films' ? list.length : section === 'plugins' || section === 'skills' || section === 'creators' ? 6 : 4;
     const items = [...new Set(list.slice(0, limit).filter((id) => {
       if (typeof id !== 'string') return false;
       if (section === 'posts') return FEATURED_POST.test(id);

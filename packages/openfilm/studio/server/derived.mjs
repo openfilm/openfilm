@@ -172,9 +172,10 @@ const deriving = new Map();
  * entry until the atomic write finishes, including on errors. A later
  * request checks the disk again, even when the file is in the small cache.
  */
-async function cached(/** @type {string} */ root, /** @type {string} */ kind, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make) {
+async function cached(/** @type {string} */ root, /** @type {string} */ kind, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make, keptOnly = false) {
   const dir = join(root, TOOL_DIR, 'cache', kind);
   const file = join(dir, name);
+  if (keptOnly) return smallFile(file).catch(() => { throw new MediaError('not made yet', 404); });
   const pending = deriving.get(file);
   if (pending) {
     // Images escape as mutable buffers. JSON consumers parse their own objects.
@@ -395,8 +396,9 @@ async function forScreen(root, rel) {
  * alpha in its pixels (a ProRes 4444, a PNG), so what it leaves clear stays clear. A picture file's is the picture
  * itself, small (the timeline draws a picture clip's cells from it: the file itself, a photograph of twelve million
  * pixels, was read and decoded whole by the editor for a cell a few dozen pixels wide, each time the project opened).
+ * `keptOnly`, here and of a frame: the one made already, or an error (404): nothing is made.
  */
-export async function poster(/** @type {string} */ root, /** @type {string} */ rel) {
+export async function poster(/** @type {string} */ root, /** @type {string} */ rel, keptOnly = false) {
   const { abs, key } = await source(root, rel);
   const facts = await probeSource(root, rel, { abs, key }).catch(() => null);
   const clear = macHeic(rel) || hasAlpha({ pix_fmt: facts?.pixfmt });
@@ -413,7 +415,7 @@ export async function poster(/** @type {string} */ root, /** @type {string} */ r
     const grab = (/** @type {string[]} */ reading) => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', `${nonSquare ? 'scale=480:2*round(240/dar),setsar=1' : 'scale=480:-2'}${turned}`, '-f', 'image2pipe', ...as, '-']);
     const frame = await grab(['-ss', '1']).catch(() => Buffer.alloc(0));
     return frame.length ? frame : grab(['-ss', '0']);
-  });
+  }, keptOnly);
 }
 
 /**
@@ -493,13 +495,13 @@ async function chipDecoding(root, rel) {
 }
 
 /** The frame of a video at `ms`, `width` px wide (the timeline's thumbnails), or a picture's (the agent looks at). */
-export async function frame(/** @type {string} */ root, /** @type {string} */ rel, /** @type {number} */ ms, /** @type {number} */ width, /** @type {string | null} */ lighter = null) {
+export async function frame(/** @type {string} */ root, /** @type {string} */ rel, /** @type {number} */ ms, /** @type {number} */ width, /** @type {string | null} */ lighter = null, keptOnly = false) {
   if (!(Number.isFinite(ms) && ms >= 0)) throw new MediaError('which moment?', 400);
   const w = Math.max(32, Math.min(1280, Math.round(width / 2) * 2 || 160));
   const { abs, key } = await source(root, rel);
   /* a picture is the same at every moment (stillPicture): one kept at each width, under a name of its own, since one
      kept before was sought and empty (a cover's picture the agent was to look at, 2026-11-30) */
-  if (clipKind(rel) === 'still') return cached(root, 'frames', `${key}-${w}.p.jpg`, async () => stillPicture(macHeic(rel) ? await heicPicture(root, abs) : abs, rel, w, ['-vcodec', 'mjpeg', '-q:v', '5']));
+  if (clipKind(rel) === 'still') return cached(root, 'frames', `${key}-${w}.p.jpg`, async () => stillPicture(macHeic(rel) ? await heicPicture(root, abs) : abs, rel, w, ['-vcodec', 'mjpeg', '-q:v', '5']), keptOnly);
   const { turned, mark } = await forScreen(root, rel);
   const cut = (/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
     '-v', 'error', ...decoding, '-ss', String(ms / 1000), '-i', from, '-frames:v', '1', '-vf', `scale=${w}:-2${turned}`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', '-',
@@ -522,7 +524,7 @@ export async function frame(/** @type {string} */ root, /** @type {string} */ re
       if (picture?.length) return picture;
     }
     return own();
-  });
+  }, keptOnly);
 }
 
 /*

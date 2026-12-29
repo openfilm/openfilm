@@ -54,6 +54,7 @@ export { NO_LOOK, READY_LOOKS, readyLookOf, type ReadyLook } from './lib/ready-l
 export * from '../lib/clip-motion.mjs';
 export * from '../lib/clip-mask.mjs';
 export * from '../lib/mask-path.mjs';
+export * from '../lib/layer-place.mjs';
 export * from './lib/clip-presets.ts';
 export type { Preset, PresetSlot } from './lib/clip-presets.ts';
 export * from './lib/transitions.ts';

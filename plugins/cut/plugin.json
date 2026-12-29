@@ -1416,7 +1416,7 @@
           {
             "id": "nudge",
             "tab": "other",
-            "keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
+            "keys": ["mod+ArrowUp", "mod+ArrowDown", "mod+ArrowLeft", "mod+ArrowRight"],
             "title": {
               "en": "Move selected element 1 px",
               "zh-CN": "将所选元素移动 1 px",
@@ -1428,7 +1428,7 @@
           {
             "id": "nudge-fast",
             "tab": "other",
-            "keys": ["shift+ArrowUp", "shift+ArrowDown", "shift+ArrowLeft", "shift+ArrowRight"],
+            "keys": ["mod+shift+ArrowUp", "mod+shift+ArrowDown", "mod+shift+ArrowLeft", "mod+shift+ArrowRight"],
             "title": {
               "en": "Move selected element 10 px",
               "zh-CN": "将所选元素移动 10 px",

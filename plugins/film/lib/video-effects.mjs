@@ -11,7 +11,7 @@ function rejectLane(lane, error) {
   for (const [id, job] of pending) if (job.lane === lane) { clearTimeout(job.timer); job.reject(error); pending.delete(id); }
 }
 function rejectAll(error) { for (const lane of [...lanes.keys()]) rejectLane(lane, error); }
-function stopUnused() { clearTimeout(idle); idle = 0; if (!states.size) rejectAll(new DOMException('Video effects stopped.', 'AbortError')); }
+function stopUnused() { clearTimeout(idle); idle = 0; if (!states.size && !crowds.size) rejectAll(new DOMException('Video effects stopped.', 'AbortError')); }
 function processFrame(frame, options, progress = () => {}, lane = 'interactive') {
   clearTimeout(idle); idle = 0;
   let worker = lanes.get(lane);
@@ -294,6 +294,77 @@ function pump(c, s) {
   const job = run(c, s, request).finally(() => { if (s.job === job) s.job = null; if (s.desired) queueMicrotask(() => pump(c, s)); });
   s.job = job;
 }
+/** People asked for of each clip: the last found, what is being looked at, and how far that is. @type {Map<object, { found: { w: number, h: number, data: Uint8Array, id: string, time: number, some?: boolean } | null, job: Promise<void> | null, picture: string, failed: string, phase: 'loading' | 'processing', download: { received: number, bytes: number } | null, error: string }>} */
+const crowds = new Map();
+/** What the people of a picture are found as: a cutout of them, whatever the clip's own effects are. */
+const PEOPLE = () => ({ ...videoEffects(() => ''), cutout: true, mode: 1 });
+/** What a video or a still shows now, in a word: its file and the picture's own time (a still's: its only one). */
+const pictureNow = (el) => `${el.currentSrc || el.src}\0${isStill(el) ? 0 : el.currentTime.toFixed(4)}`;
+/**
+ * The people in the picture clip `c` shows, as it is in its file (its grade changes nothing of who is there): how much of
+ * each point of it is one. `exact`: those of this very picture, waited for; else the last found while others are looked
+ * for (`then` is called when they are there), none when the picture has gone far on. Null: not known.
+ * @param {{ el: HTMLVideoElement | HTMLImageElement, id: string, src?: string, lastWant?: number }} c
+ * @param {{ exact?: boolean, playing?: boolean, then?: () => void }} [how]
+ */
+export async function findPeople(c, { exact = false, playing = false, then } = {}) {
+  let s = crowds.get(c);
+  if (!s) { s = { found: null, job: null, picture: '', failed: '', phase: 'processing', download: null, error: '' }; crowds.set(c, s); }
+  if (s.job && exact) await s.job;
+  if (s.job || !hasPicture(c.el)) return;
+  const asked = `${pictureNow(c.el)}\0${playing ? 'draft' : exact ? 'export' : 'fine'}`;
+  if (s.picture === asked || s.failed === asked) return;
+  const mine = s, still = isStill(c.el), time = still ? 0 : c.lastWant ?? c.el.currentTime, at = still ? 0 : c.el.currentTime;
+  const job = (async () => {
+    try {
+      const settings = PEOPLE(), plan = previewPlan(settings, { playing, exact, mode: previewMode, still });
+      const size = pictureSize(c.el), k = Math.min(1, plan.side / Math.max(size.w, size.h));
+      /* the picture before anything is waited for: another may be shown by then */
+      const frame = await createImageBitmap(c.el, { resizeWidth: Math.max(1, Math.round(size.w * k)), resizeHeight: Math.max(1, Math.round(size.h * k)) });
+      const sourceVersion = await identity(c);
+      const { meta } = await processFrame(frame, {
+        type: 'people', src: c.src ?? c.id, time, settings, exact, playing, policy: previewMode, sourceVersion, still, sourceSize: `${size.w}x${size.h}`, frameSize: `${frame.width}x${frame.height}`,
+      }, (status) => { mine.phase = status.phase === 'loading' ? 'loading' : 'processing'; mine.download = status.download ?? null; }, exact ? 'export' : playing ? 'interactive' : 'precise');
+      if (crowds.get(c) !== mine) return;
+      mine.picture = asked;
+      mine.found = { ...meta.people, id: `${++crowd}`, time: at };
+      mine.failed = '';
+    } catch (error) {
+      if (error?.name === 'AbortError') return;
+      mine.failed = asked;
+      mine.error = error?.message ?? String(error);
+      if (exact) throw new Error(`clip "${c.id}": the people in it could not be found (${error?.message ?? error})`);
+      console.warn(`clip "${c.id}": the people in it could not be found (${error?.message ?? error})`);
+    }
+  })();
+  s.job = job.then(() => {}, () => {}).finally(() => { mine.job = null; mine.download = null; });
+  if (exact) return job;
+  void s.job.then(() => { if (crowds.get(c) === mine && mine.picture === asked) then?.(); });
+}
+let crowd = 0;
+/** Those found last in clip `c`'s picture; null when there are none known, or it has gone on too far since. @param {{ el: HTMLVideoElement | HTMLImageElement }} c */
+export function peopleIn(c) {
+  const found = crowds.get(c)?.found;
+  return found && (isStill(c.el) || Math.abs(c.el.currentTime - found.time) < 0.35) ? found : null;
+}
+/**
+ * How far finding clip `c`'s people is: looked for the first time (`loading`, what finds them being fetched, `download` how
+ * much of it; `processing`), found (`ready`; `none`: there are none in this picture) or not to be found (`error`).
+ * `retry`: what failed is tried again.
+ * @param {object} c @param {boolean} [retry]
+ * @returns {{ phase: 'idle' | 'loading' | 'processing' | 'ready' | 'error', download?: { received: number, bytes: number }, error?: string, none?: boolean }}
+ */
+export function peopleState(c, retry = false) {
+  const s = crowds.get(c);
+  if (!s) return { phase: 'idle' };
+  if (retry) s.failed = '';
+  if (s.failed && !s.job) return { phase: 'error', error: s.error };
+  if (s.found) return { phase: 'ready', none: !(s.found.some ??= s.found.data.some((v) => v > 127)) };
+  return s.job ? { phase: s.phase, ...(s.download ? { download: s.download } : {}) } : { phase: 'idle' };
+}
+/** Clip `c`'s people are asked for no more. @param {object} c */
+export function forgetPeople(c) { if (crowds.delete(c) && !crowds.size && !states.size) idle ||= setTimeout(stopUnused, IDLE_MS); }
+
 /** Playback is frame-driven. Interaction keeps only its newest request; still refinement is debounced. */
 export async function drawVideoEffects(c, time, exact = false, context = {}) {
   // Editor replacement frames wait for the page, but must not run the export pipeline for their first picture.

@@ -11,7 +11,13 @@ const settle = (url: string) => new Promise<void>((done) => {
   most = Math.max(most, out);
   answers.set(url, () => { out -= 1; answers.delete(url); done(); });
 });
-(globalThis as { fetch: unknown }).fetch = async (url: string) => { asked.push(url); await settle(url); return new Response('{}'); };
+/* what Studio has made already, asked while the film plays (`kept=1`), and the pictures it was asked about */
+const made = new Set<string>();
+const looked: string[] = [];
+(globalThis as { fetch: unknown }).fetch = async (url: string) => {
+  if (url.endsWith('&kept=1')) { looked.push(url.slice(0, -7)); return Response.json({ kept: made.has(url.slice(0, -7)) }); }
+  asked.push(url); await settle(url); return new Response('{}');
+};
 (globalThis as { Image: unknown }).Image = class {
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -181,6 +187,48 @@ test('holds also cover idle page lines and recheck whether a picture is wanted o
   await answer(page(3));
   assert.deepEqual(await Promise.all([shared, again]), [true, true]);
   await Promise.all([...queued, active]);
+});
+
+test('while the film plays, a picture made already is shown, one at a time; one still to be made waits for the pause', async () => {
+  asked.length = 0; looked.length = 0;
+  const poster = (n: number) => `/api/projects/p1/media?what=poster&path=s0${n}.html&v=1`;
+  const saved = '/api/saved/media?what=poster&path=clip.mp4&v=1', library = '/api/library/file?path=community/v1/sticker/play-1/poster.png';
+  const soon = async () => { for (let i = 0; i < 6; i++) await tick(); };
+  for (const url of [poster(1), poster(3), saved]) made.add(url);
+  const release = holdMediaQueue();
+  /* a media pane opened over a film that is playing */
+  const got = [1, 2, 3].map((n) => mediaImage(poster(n), undefined, 'visible'));
+  const others = [mediaImage(saved, undefined, 'visible'), mediaImage(library, undefined, 'visible'), mediaImage('https://film.test/photo.png', undefined, 'visible')];
+  const gone = mediaImage(poster(4), () => false, 'visible');
+  await soon();
+  assert.deepEqual(asked, [poster(1)], 'one at a time');
+  await answer(poster(1)); await soon();
+  assert.deepEqual(asked, [poster(1), poster(3)], 'the second is not made: it is passed over');
+  await answer(poster(3)); await soon();
+  assert.equal(await gone, null, 'not wanted any more: Studio is not asked of it');
+  await answer(saved); await soon();
+  await answer(library); await soon();
+  assert.deepEqual(asked, [poster(1), poster(3), saved, library]);
+  assert.deepEqual(looked, [poster(1), poster(2), poster(3), saved], 'each asked about once');
+  assert.equal(out, 0);
+  release();
+  await soon();
+  assert.deepEqual(asked.slice(4).sort(), [poster(2), 'https://film.test/photo.png'].sort(), 'the rest once it is paused');
+  await answer(poster(2)); await answer('https://film.test/photo.png');
+  assert.deepEqual(await Promise.all([...got, ...others]), [true, true, true, true, true, true]);
+});
+
+test('paused while Studio is asked: the picture has its turn once', async () => {
+  asked.length = 0;
+  const url = '/api/projects/p1/media?what=poster&path=once.html&v=1';
+  made.add(url);
+  const release = holdMediaQueue();
+  const got = mediaImage(url, undefined, 'visible');
+  release();
+  for (let i = 0; i < 6; i++) await tick();
+  assert.deepEqual(asked, [url]);
+  await answer(url);
+  assert.equal(await got, true);
 });
 
 test('the library\'s own pictures: many at a time in the desktop app, in turn with the others in a browser', async () => {

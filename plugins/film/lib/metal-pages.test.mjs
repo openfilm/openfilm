@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage, launch, serve } from './host.mjs';
 import { pagesAlone } from './compose.mjs';
-import { EMPTY_PAGE_FRAME, metalPages } from './metal-pages.mjs';
+import { EMPTY_PAGE_FRAME, REACHES_OUT, inspect, metalPages, needsStage } from './metal-pages.mjs';
 
 const badge = '<style>body{margin:0}div{width:40px;height:40px;background:white}</style><div></div>';
 const page = (frame = '', content = badge) => content +
@@ -89,19 +89,22 @@ test('CSSOM, RAF, scrolling, canvas and CSS animation use the actual painted clo
 
 test('unsafe pages fall back, including failing resources and attempts to read the underlying video', async t => {
   const { open } = await scene(t);
-  for (const text of [
-    page('', '<video muted></video>'),
-    page('', '<div style="backdrop-filter:blur(2px)"></div>'),
-    page('', '<div style="mix-blend-mode: screen"></div>'),
-    page('document.body.style.opacity=parent.document.querySelector("video")?"1":"0"'),
-    page('document.body.style.opacity=window.top.document.body?"1":"0"'),
-    page('', '<script>const stage=parent.document;document.currentScript.remove()</script>'),
-    page('', '<img src="missing.png">'),
-    page('', '<img src="https://invalid.example/picture.png">'),
+  for (const [text, told] of [
+    [page('', '<video muted></video>'), false], // pageBehavior tells it
+    [page('', '<div style="backdrop-filter:blur(2px)"></div>'), true],
+    [page('', '<div style="mix-blend-mode: screen"></div>'), true],
+    [page('document.body.style.opacity=parent.document.querySelector("video")?"1":"0"'), true],
+    [page('document.body.style.opacity=window.top.document.body?"1":"0"'), true],
+    [page('', '<script>const stage=parent.document;document.currentScript.remove()</script>'), true],
+    [page('', '<img src="missing.png">'), false],
+    [page('', '<img src="https://invalid.example/picture.png">'), false],
   ]) {
+    assert.equal(needsStage(text), told, text);
     const tab = await open(text);
     if (tab) { assert.equal(await tab.draw(0, 1), null, text); await tab.close(); }
   }
+  for (const text of [page(), page('el.style.top="3px"', '<style>i{top:0;mix-blend-mode:normal;backdrop-filter: none}</style><p>import, parent</p>')]) assert.equal(needsStage(text), false, text);
+  assert.ok(String(inspect).includes(String(REACHES_OUT)), 'the words the page is asked about');
 });
 
 test('a transparent tab with a different edit from the probe cannot paint an overlay', async t => {

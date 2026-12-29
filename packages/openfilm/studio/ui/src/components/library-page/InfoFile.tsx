@@ -1,22 +1,23 @@
 /**
- * What is known of one of one's files. Its picture in its own shape and the colours it is made of; its name and a line of
- * one's own, each written over where it stands; what the file itself says, a line each; its tags, its folder, the films it
- * is in. Then what this computer found out by itself: what can be seen in it, which finds the others like it, and what is
+ * What is known of one of one's files. Its picture in its own shape and the colours it is made of, in the middle; its name,
+ * a line of one's own and the page of the web it is of, each in a field where it stands. Then, a line between each and the
+ * next: its tags, its folder, what the file itself says, the films it is in, and what this computer found out by itself: what can be seen in it, which finds the others like it, and what is
  * said in it, heard from the line that is pressed. What is done with it stands at the end.
  */
 import * as React from 'react';
-import { Copy, Film, Folder, FolderOpen, FolderPlus, Plus, Star, X } from 'lucide-react';
+import { Copy, ExternalLink, Film, Folder, FolderInput, FolderOpen, Plus, Star, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useFileSpaces } from '@/lib/file-spaces';
 import { useSpaceText } from '@/i18n/library-files';
 import { diskOf } from '@/lib/library-away';
-import { folderPlace } from '@/lib/library-kinds';
+import { folderPlace, tagPlace } from '@/lib/library-kinds';
 import { libraryMeta } from '@/lib/library-meta';
 import { conditionWord, type Condition, type Tone } from '@/lib/library-search';
 import { say, sayError } from '@/lib/library-undo';
 import { ownLookKind } from '@/lib/own-look';
 import { isOwnPage } from '@/lib/own-page';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
+import { takeWhole } from '@/lib/name-in-place';
 import { openProject } from '@/lib/navigate';
 import { savedActions } from '@/lib/saved';
 import { shapeOf } from '@/lib/wall-layout';
@@ -32,7 +33,7 @@ import { jumpCell } from './jump';
 import css from './info.module.css';
 import { middleOf, momentsCell } from './moments';
 import { narrowCell, pressCondition } from './narrow';
-import { nameFile } from './own-files';
+import { moveFiles, nameFile } from './own-files';
 import { Picture } from './Picture';
 import { takeStretch, useStretch } from './stretch';
 import { useStanding } from './standing';
@@ -51,9 +52,9 @@ export function Part({ name, children }: { name: string; children: React.ReactNo
   return <section className={css.part}><h4>{name}</h4>{children}</section>;
 }
 
-/** One of the colours in a strip of them, as wide as there is of it: its name with the pointer, and pressed, those like it. */
-export function Shade({ tone, hex, share, says, on, onPress }: { tone: Tone; hex: string; share: number; says: string; on?: boolean; onPress?: (() => void) | undefined }) {
-  const style = { flexGrow: share, background: hex };
+/** One of the colours in a row of them: its name with the pointer, and pressed, those like it. */
+export function Shade({ tone, hex, says, on, onPress }: { tone: Tone; hex: string; says: string; on?: boolean; onPress?: (() => void) | undefined }) {
+  const style = { background: hex };
   return <Tooltip label={says} side="top">{onPress ? <button type="button" style={style} aria-label={says} aria-pressed={on} data-tone={tone} onClick={onPress} /> : <span role="img" style={style} aria-label={says} data-tone={tone} />}</Tooltip>;
 }
 
@@ -67,9 +68,10 @@ export function InfoFile({ thing }: { thing: File }) {
     {file.kind === 'image' || file.kind === 'video' ? <Colours made={about?.made ?? []} /> : null}
     <Name file={file} material={material} />
     <Note key={file.path} file={file} />
-    <Facts file={file} material={material} />
+    {material ? null : <Page key={'page-' + file.path} file={file} />}
     <FileTags file={file} key={'tags-' + file.path} />
     {material ? null : <Where file={file} />}
+    <Facts file={file} material={material} />
     <Films file={file} />
     {about ? <Found thing={thing} about={about} /> : null}
     {file.from ? <div className={css.part}><dl className={css.facts}><Whose from={file.from} /></dl></div> : null}
@@ -80,10 +82,13 @@ export function InfoFile({ thing }: { thing: File }) {
 function Colours({ made }: { made: About['made'] }) {
   const lang = useLanguage();
   const pressed = narrowCell.use();
-  return <div className={css.strip} data-library-info-colours="">
-    {made.map(([hex, share, tone]) => { const id: Condition = `color:${tone}`; return <Shade key={hex} tone={tone} hex={hex} share={share} says={`${conditionWord(id, lang)} ${share}%`} on={pressed.includes(id)} onPress={() => pressCondition(id, lang)} />; })}
+  return <div className={css.dots} data-library-info-colours="">
+    {made.map(([hex, share, tone]) => { const id: Condition = `color:${tone}`; return <Shade key={hex} tone={tone} hex={hex} says={`${conditionWord(id, lang)} ${share}%`} on={pressed.includes(id)} onPress={() => pressCondition(id, lang)} />; })}
   </div>;
 }
+
+/** What its name ends with, as one calls the kind of file by it: JPG. */
+const endingOf = (file: OwnFile): string => (file.bundle ? '' : /\.([a-z\d]{1,5})$/i.exec(file.path)?.[1]?.toUpperCase() ?? '');
 
 /** Its picture: a clip is looked through as the pointer goes along it, a recording is its sound. Pressed, it is large, or heard. */
 function View({ thing }: { thing: File }) {
@@ -103,6 +108,7 @@ function View({ thing }: { thing: File }) {
       onClick={() => { if (heard) hear(thing); else desk.enlarge(thing, moment && moment.at / 1000); }} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
       {heard ? <span className={css.wave}><WaveOf file={file} bars={56} /></span> : own ? <span style={{ position: 'absolute', inset: 0, display: 'grid' }}><Picture thing={thing} large /></span> : file.kind === 'other' ? <Sheet name={file.name} file={file} /> : <Small file={file} at={moment && middleOf(moment)} />}
       {rests ? <Along file={file} box={box} /> : null}
+      {!own && file.kind !== 'other' && endingOf(file) ? <i className={css.ending} aria-hidden>{endingOf(file)}</i> : null}
       {file.durationMs && !heard ? <time>{moment ? `${clock(moment.at)}–${clock(moment.until)}` : clock(file.durationMs)}</time> : null}
     </button></div>
   );
@@ -123,7 +129,7 @@ function Name({ file, material }: { file: OwnFile; material: boolean }) {
     leave.current = false;
   };
   return (
-    <textarea className={css.name} rows={1} value={text} maxLength={200} spellCheck={false} aria-label={t('libraryPage.rename')} data-library-file-name="" onBlur={keep}
+    <textarea className={`of-rename ${css.name}`} rows={1} value={text} maxLength={200} spellCheck={false} aria-label={t('libraryPage.rename')} data-name-field="" data-library-file-name="" onBlur={keep} onMouseDown={(event) => takeWhole(event, true)}
       onChange={(event) => setText(event.target.value.replace(/[\r\n]+/g, ' '))}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
@@ -135,10 +141,11 @@ function Name({ file, material }: { file: OwnFile; material: boolean }) {
   );
 }
 
-/** One's own words for it, each a press to be taken off. */
+/** One's own words for it: each a press away from all that has it, or taken off with its ×. */
 function FileTags({ file }: { file: OwnFile }) {
   const words = useSpaceText();
   const t = useT();
+  const desk = useDesk();
   const [text, setText] = React.useState('');
   const change = (patch: Parameters<typeof libraryMeta.edit>[1]) => void libraryMeta.edit([file.path], patch).catch(() => sayError(t('libraryPage.failed')));
   const commit = () => {
@@ -147,8 +154,10 @@ function FileTags({ file }: { file: OwnFile }) {
     setText('');
   };
   return <Part name={words('tags')}>
-    <div className={css.tags}>{file.tags?.map(tag => <button type="button" key={tag} data-tag={tag} onClick={() => change({ tags: { remove: [tag] } })}>{tag}<X size={11} strokeWidth={2} aria-hidden /></button>)}
-      <label><Plus size={13} strokeWidth={1.9} aria-hidden /><input aria-label={words('addTag')} placeholder={words('addTag')} data-asset-tag="" value={text} maxLength={120}
+    <div className={css.tags} data-none={file.tags?.length ? undefined : ''}>
+      {file.tags?.map(tag => <Tagged key={tag} says={tag} out={words('removeSite')} data={{ 'data-tag': tag }} onGo={() => desk.go({ kind: 'files', at: tagPlace(tag) })} onOut={() => change({ tags: { remove: [tag] } })}>{tag}</Tagged>)}
+      {/* while there are none it is a button as wide as the column; then a ＋ after them, and as wide as what is typed */}
+      <label title={words('addTag')}><Plus size={14} strokeWidth={1.8} aria-hidden /><input aria-label={words('addTag')} placeholder={words('addTag')} data-asset-tag="" value={text} maxLength={120}
         onChange={event => setText(event.target.value)} onBlur={commit}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing) return;
@@ -158,8 +167,15 @@ function FileTags({ file }: { file: OwnFile }) {
     </div>
   </Part>;
 }
+/** A small word that leads somewhere, with the × that takes it off; without `onOut` it can not be. */
+function Tagged({ says, out, data, onGo, onOut, children }: { says: string; out: string; data: Readonly<Record<`data-${string}`, string>>; onGo: () => void; onOut?: (() => void) | undefined; children: React.ReactNode }) {
+  return <span className={css.tagged}>
+    <button type="button" title={says} {...data} onClick={onGo}><span>{children}</span></button>
+    {onOut ? <button type="button" title={out} aria-label={`${out} ${says}`} data-library-info-out="" onClick={onOut}><X size={12} strokeWidth={1.9} aria-hidden /></button> : null}
+  </span>;
+}
 
-/** What the file says: how large, how long; when and with what it was taken; on which disk it lies. */
+/** What the file says: how good one finds it; how long, how large and what kind of file; when it came in, was made and was changed last; with what it was taken; on which disk it lies. */
 function Facts({ file, material }: { file: OwnFile; material: boolean }) {
   const lang = useLanguage();
   const words = useSpaceText();
@@ -174,13 +190,17 @@ function Facts({ file, material }: { file: OwnFile; material: boolean }) {
   return (
     <Part name={words('facts')}>
       <dl className={css.kv}>
+        {material ? null : <Fact name={words('stars')}><Stars file={file} /></Fact>}
         {part ? <Fact name={t('libraryPage.length')}><span className={css.taken} data-library-info-part=""><span>{fillIn(t('libraryPage.onlyPart'), { from: clock(part.from * 1000), to: clock(part.to * 1000) })} · {seconds((part.to - part.from) * 1000, t)}</span><Tooltip label={allOfIt} side="top"><button type="button" aria-label={allOfIt} onClick={() => takeStretch(file.path, null)}><X size={12} strokeWidth={2} /></button></Tooltip></span></Fact>
           : <Fact name={t('libraryPage.length')}>{file.durationMs ? clock(file.durationMs) : ''}</Fact>}
         <Fact name={words('dimensions')}>{file.w && file.h ? `${file.w} × ${file.h}` : ''}</Fact>
         <Fact name={t('libraryPage.size')}>{bytes(file.size)}</Fact>
-        <Fact name={words('date')}>{stampOf(file.takenMs)}</Fact>
+        {material ? null : <Fact name={words('kinds')}>{endingOf(file)}</Fact>}
+        <Fact name={words('imported')}>{stampOf(file.addedMs ?? file.mtimeMs)}</Fact>
+        {/* the file says when it was made; one that does not is known only by when it was changed */}
+        <Fact name={words('created')}>{file.takenMs === file.mtimeMs ? '' : stampOf(file.takenMs)}</Fact>
+        <Fact name={words('modified')}>{stampOf(file.mtimeMs)}</Fact>
         <Fact name={words('camera')} says>{file.by}</Fact>
-        {material ? null : <Fact name={words('stars')}><Stars file={file} /></Fact>}
         <Fact name={subjectWord(lang, 'standing')} says>{standing?.word}</Fact>
         <Fact name={words('keptOn')} says><button type="button" className={css.kept} title={to || reveal} aria-label={reveal} data-library-info-reveal="" onClick={() => savedActions.reveal(file.path)}><span>{diskOf(to) || words('thisComputer')}</span><FolderOpen size={13} strokeWidth={1.7} aria-hidden /></button></Fact>
       </dl>
@@ -195,23 +215,29 @@ function Stars({ file }: { file: OwnFile }) {
   const t = useT();
   const rate = (rating: number) => void libraryMeta.edit([file.path], { rating }).catch(() => sayError(t('libraryPage.failed')));
   return <span className={css.stars} aria-label={words('stars')} role="group">
-    {[1, 2, 3, 4, 5].map(n => <button type="button" key={n} aria-label={words('stars') + ' ' + n} aria-pressed={(file.rating ?? 0) >= n} onClick={() => rate(file.rating === n ? 0 : n)}><Star size={13} fill={(file.rating ?? 0) >= n ? 'currentColor' : 'none'} strokeWidth={1.6} aria-hidden /></button>)}
+    {[1, 2, 3, 4, 5].map(n => <button type="button" key={n} aria-label={words('stars') + ' ' + n} aria-pressed={(file.rating ?? 0) >= n} onClick={() => rate(file.rating === n ? 0 : n)}><Star size={14} fill="currentColor" strokeWidth={0} aria-hidden /></button>)}
   </span>;
 }
 
-/** The folder it is in: pressed, one is there; for one in none, the way into one. */
+/** The folder it is in: pressed, one is there; its × takes it out, and what stands after it puts it into another. For one in none, the way into one. */
 function Where({ file }: { file: OwnFile }) {
   const { scope: { active } } = useFileSpaces();
   const words = useSpaceText();
   const desk = useDesk();
   const t = useT();
-  const loose = useFolders().loose(file);
-  const dir = loose ? '' : active.dir ? file.dir.slice(active.dir.length + 1) : file.dir;
+  const { links } = useLibraryWall();
+  const { loose, inbox } = useFolders();
+  const dir = loose(file) ? '' : active.dir ? file.dir.slice(active.dir.length + 1) : file.dir;
   const [first = '', ...rest] = dir.split('/');
   const name = [nameOfDir(first, t), ...rest].join(' / ');
+  const into = () => jumpCell.set({ files: [file] });
+  /* what lies in a folder kept elsewhere is where the person has it on their own disk: no × beside its name takes it from there */
+  const elsewhere = Object.keys(links).some((path) => file.path.startsWith(`${path}/`));
   return <Part name={words('inFolder')}>
-    <div className={css.tags}>{name ? <button type="button" title={name} data-library-info-folder="" onClick={() => desk.go({ kind: 'files', at: folderPlace(file.dir) })}><Folder size={13} strokeWidth={1.7} aria-hidden /><span>{name}</span></button>
-      : <button type="button" data-library-info-into="" onClick={() => jumpCell.set({ files: [file] })}><FolderPlus size={13} strokeWidth={1.7} aria-hidden /><span>{words('intoFolder')}</span></button>}</div>
+    {name ? <div className={css.tags}>
+      <Tagged says={name} out={t('libraryPage.outOfFolder')} data={{ 'data-library-info-folder': '' }} onGo={() => desk.go({ kind: 'files', at: folderPlace(file.dir) })} onOut={inbox && !elsewhere ? () => void moveFiles([file], inbox, t('libraryKinds.files')) : undefined}><Folder size={13} strokeWidth={1.7} aria-hidden />{name}</Tagged>
+      <button type="button" className={css.other} title={t('libraryPage.moveTo')} aria-label={t('libraryPage.moveTo')} data-library-info-into="" onClick={into}><FolderInput size={15} strokeWidth={1.7} aria-hidden /></button>
+    </div> : <button type="button" className={css.out} data-library-info-into="" onClick={into}><Plus size={14} strokeWidth={1.8} aria-hidden />{words('intoFolder')}</button>}
   </Part>;
 }
 
@@ -243,6 +269,42 @@ function Note({ file }: { file: OwnFile }) {
         event.currentTarget.blur();
       }} />
   );
+}
+
+/** An address as it is typed, with or without what it begins with; null: it is none. */
+function pageOf(typed: string): string | null {
+  try {
+    const page = new URL(/^[a-z]+:\/\//i.test(typed) ? typed : `https://${typed}`);
+    return /^https?:$/.test(page.protocol) && /[^.]\.[^.]/.test(page.hostname) ? page.href : null;
+  } catch { return null; }
+}
+/** The page of the web it is of: where it came from, until one writes another. */
+function Page({ file }: { file: OwnFile }) {
+  const words = useSpaceText();
+  const t = useT();
+  const was = file.url ?? file.from?.page ?? '';
+  const [text, setText] = React.useState(was);
+  const leave = React.useRef(false);
+  React.useEffect(() => setText(was), [was]);
+  const keep = () => {
+    const typed = text.trim();
+    const next = typed && pageOf(typed);
+    if (leave.current || next === was) setText(was);
+    else if (next === null) { setText(was); sayError(words('siteWrong')); }
+    else { setText(next); void libraryMeta.edit([file.path], { url: next }).catch(() => { setText(was); sayError(t('libraryPage.failed')); }); }
+    leave.current = false;
+  };
+  return <div className={css.web}>
+    <input type="text" inputMode="url" value={text} maxLength={2000} placeholder="http://" spellCheck={false} autoComplete="off" aria-label={words('siteAddress')} data-library-page-of="" onChange={(event) => setText(event.target.value)} onBlur={keep}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        leave.current = event.key === 'Escape';
+        event.currentTarget.blur();
+      }} />
+    {was ? <a href={was} target="_blank" rel="noreferrer" title={words('siteOutside')} aria-label={words('siteOutside')}><ExternalLink size={13} strokeWidth={1.8} aria-hidden /></a> : null}
+  </div>;
 }
 
 /** The films it is in, each a press away; or that it waits to be used. */

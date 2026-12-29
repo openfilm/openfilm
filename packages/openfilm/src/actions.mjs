@@ -18,22 +18,24 @@
  *   }
  *
  * - `effects`: what asking for it does. `read`, nothing; `write`, it changes the project (the version history takes it
- *   back); `spend`, it costs money; `send`, it sends something out of the computer. One that spends or sends runs once
- *   its caller says yes was said (`confirmed`), else it is refused. A yes to spending is the person's own: an agent asks
- *   them, and Studio refuses one an agent says (server.mjs); a yes to sending, an agent working beside them may say. An
- *   agent's host asks before a tool that may (MCP's annotations say so).
+ *   back); `spend`, it costs money; `send`, it sends something out of the computer. Studio runs the latter two
+ *   for a desktop agent within the project where the plugin is enabled. Manual callers supply `confirmed`.
+ *   Paid video generation has its own confirmation at the media service boundary.
  * - `input`: a JSON Schema of an object, checked before it runs (src/json-schema.mjs).
  * - `args`: as a command, its words, in order, are these fields of the input (the last an array takes the rest); any
  *   field is `--field value` too, and `--json '{…}'` the input whole.
  * - `run`: a module of its folder and the function it exports (`file.mjs#name`, `default` without one):
- *   `async (input, context) => answer`; `context`: `{ project, folder, cwd, run, say }` (the project around, null for
- *   none; its own folder; where it was asked from; how `openfilm` is typed; a line said meanwhile, on stderr). The
- *   answer: `{ ok, lines, data? }`: lines for a person or an agent, data for a caller that reads it; `usage: true`
- *   when what was asked is wrong (a command's status 2).
+ *   `async (input, context) => answer`; `context`: `{ project, folder, cwd, run, say, signal }` (the project around, null
+ *   for none; its own folder; where it was asked from; how `openfilm` is typed; a line said meanwhile, on stderr; aborted
+ *   when whoever asked no longer wants it, where they can say so). The answer: `{ ok, lines, data?, pictures? }`: lines for a person or an agent, data for a caller that reads it; the
+ *   files of the pictures it made, for an agent that cannot open a path (src/mcp-server.mjs shows them to it);
+ *   `usage: true` when what was asked is wrong (a command's status 2).
  * - `default`: `openfilm <plugin>` with no action named runs it.
  * - `where`: `terminal`, an action an agent has only in a terminal: in the app the person does it in Studio, so an
  *   agent there has no such command (src/action-cli.mjs). None of OpenFilm's own has it: the film's render was one
- *   (12-08) until people whose Export failed needed an agent in the app to render for them (12-10).
+ *   (12-08) until people whose Export failed needed an agent in the app to render for them (12-10). `app`, one that works
+ *   only for an agent the app started (the browser's: its tabs are beside that agent's chat): an agent outside is not
+ *   offered it (src/mcp-server.mjs), nor the skill of a plugin with no other (src/skills.mjs promptSkills).
  *
  * OpenFilm's own plugins' actions run in this process; one someone made runs apart (src/action-run.mjs), only while it
  * is on, as its commands did.
@@ -45,6 +47,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { checkJson } from './json-schema.mjs';
 import { nodeProgram } from './node-program.mjs';
 import { isName } from './plugin-rules.mjs';
+import { whereNow } from './system-prompt.mjs';
 
 /** What asking for an action does. */
 export const EFFECTS = /** @type {const} */ (['read', 'write', 'spend', 'send']);
@@ -53,10 +56,10 @@ export const EFFECTS = /** @type {const} */ (['read', 'write', 'spend', 'send'])
  * @typedef {{
  *   id: string, plugin: string, name: string, title: Record<string, string>, description: string,
  *   effects: 'read' | 'write' | 'spend' | 'send', input: Record<string, any>, args: string[],
- *   run: { file: string, export: string }, default?: true, where?: 'terminal', folder: string, own: boolean,
+ *   run: { file: string, export: string }, default?: true, where?: 'terminal' | 'app', folder: string, own: boolean,
  * }} Action
- *   `id`: `<plugin>.<name>`; `folder`: its plugin's; `own`: one of OpenFilm's own plugins' (run in this process)
- * @typedef {{ ok: boolean, lines: string[], data?: unknown, usage?: boolean, written?: string[] }} Answer
+ *   `id`: `<plugin>.<name>`; `where`: only an agent there has it (the app's own, or one in a terminal or outside); `folder`: its plugin's; `own`: one of OpenFilm's own plugins' (run in this process)
+ * @typedef {{ ok: boolean, lines: string[], data?: unknown, usage?: boolean, written?: string[], pictures?: string[] }} Answer
  */
 
 const byLanguage = (/** @type {unknown} */ v) => (typeof v === 'string' && v.trim() ? { en: v.trim().slice(0, 200) }
@@ -81,7 +84,7 @@ export function actionsOf(raw, plugin, folder, { own = false } = {}) {
     /** @type {Action} */
     const action = { id: `${plugin}.${name}`, plugin, name, title, description, effects: a.effects, input, args, run: { file: join(folder, file), export: exported }, folder, own };
     if (a.default === true) action.default = true;
-    if (a.where === 'terminal') action.where = 'terminal';
+    if (a.where === 'terminal' || a.where === 'app') action.where = a.where;
     return [action];
   });
 }
@@ -206,23 +209,51 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
 /** What is wrong with an input, by the action's schema: each in a line (none: it is right). @param {Action} action @param {unknown} input */
 export const inputProblems = (action, input) => checkJson(input, action.input);
 
+/** @param {Action} action */
+export const externalAction = (action) => action.effects === 'spend' || action.effects === 'send';
+
+/** Let Studio resolve the project and enabled action again. Never retry a lost response locally.
+ * @param {Action} action @param {unknown} input @param {string | null} project
+ * @param {(line: string) => void} say @param {AbortSignal} [signal] @returns {Promise<Answer>} */
+async function requestAction(action, input, project, say, signal) {
+  const { agentHeaders, running } = await import('../studio/client.mjs');
+  const studio = project && await running();
+  if (!studio || !project) return { ok: false, lines: [`${action.id}: open this project in OpenFilm to run the action.`] };
+  const endpoint = new URL(`/api/actions/${action.plugin}/${action.name}`, studio.origin);
+  endpoint.searchParams.set('folder', resolve(project));
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': studio.key, ...agentHeaders() },
+      body: JSON.stringify({ input }), signal,
+    });
+    const result = await response.json();
+    if (!response.ok) return { ok: false, lines: [`${action.id}: ${result.error ?? response.statusText}`] };
+    for (const line of result.said ?? []) say(line);
+    return answerOf(result, action);
+  } catch {
+    return { ok: false, lines: [`${action.id}: the connection closed. Check the result before trying again.`] };
+  }
+}
+
 /**
- * Run an action with an input: checked by its schema, asked of the person first when it spends or sends (`confirmed`),
+ * Run an action with an input: checked by its schema, confirmed by manual callers when it spends or sends,
  * run as its plugin's code (OpenFilm's own here, anyone else's apart), its answer as it gives it.
  * @param {Action} action @param {unknown} input
- * @param {{ project?: string | null, cwd?: string, run?: string, say?: (line: string) => void, confirmed?: boolean, apart?: boolean }} [context]
+ * @param {{ project?: string | null, cwd?: string, run?: string, say?: (line: string) => void, confirmed?: boolean, apart?: boolean, signal?: AbortSignal }} [context]
+ *   `signal`: who asked for it asks it to stop
  *   `apart`: in a process of its own even when it is OpenFilm's own, in `cwd` (Studio runs them so: what works on the
  *   folder it runs in, the film's look, works on the project's)
  * @returns {Promise<Answer>}
  */
-export async function runAction(action, input, { project = null, cwd = process.cwd(), run = 'openfilm', say = (line) => console.error(line), confirmed = false, apart = false } = {}) {
+export async function runAction(action, input, { project = null, cwd = process.cwd(), run = 'openfilm', say = (line) => console.error(line), confirmed = false, apart = false, signal } = {}) {
   const problems = inputProblems(action, input ?? {});
   if (problems.length) return { ok: false, usage: true, lines: problems.map((p) => `${action.id}: ${p}`) };
-  if ((action.effects === 'spend' || action.effects === 'send') && !confirmed) {
+  if (externalAction(action) && !apart && whereNow() === 'app') return requestAction(action, input, project, say, signal);
+  if (externalAction(action) && !confirmed) {
     return { ok: false, usage: true, lines: [`${action.id} ${action.effects === 'spend' ? 'costs money: it runs once the person says so (confirmed).' : 'sends something out: it runs once that is said to be meant (confirmed).'}`] };
   }
   if (!existsSync(action.run.file)) return { ok: false, lines: [`${action.id}: its code is not there (${action.run.file})`] };
-  const context = { project, folder: action.folder, cwd, run, say };
+  const context = { project, folder: action.folder, cwd, run, say, signal };
   if (!action.own || apart) return runApart(action, input ?? {}, context);
   const module = await import(pathToFileURL(action.run.file).href);
   const fn = module[action.run.export];
@@ -243,7 +274,8 @@ function answerOf(raw, action) {
   if (!raw || typeof raw !== 'object') return { ok: false, lines: [`${action.id}: it answered nothing`] };
   const a = /** @type {Record<string, unknown>} */ (raw);
   const lines = Array.isArray(a.lines) ? a.lines.map(String) : [];
-  return { ok: a.ok !== false, lines, ...(a.data !== undefined ? { data: a.data } : {}), ...(a.usage === true ? { usage: true } : {}) };
+  const pictures = Array.isArray(a.pictures) ? a.pictures.filter((p) => typeof p === 'string') : [];
+  return { ok: a.ok !== false, lines, ...(a.data !== undefined ? { data: a.data } : {}), ...(a.usage === true ? { usage: true } : {}), ...(pictures.length ? { pictures } : {}) };
 }
 
 /**
@@ -269,7 +301,7 @@ export async function tellWritten(answer, project) {
 /**
  * An action of a plugin someone made, run apart in a process of its own (src/action-run.mjs): its input on standard
  * input, its answer on standard output as JSON, what it says meanwhile on standard error.
- * @param {Action} action @param {unknown} input @param {{ project: string | null, folder: string, cwd: string, run: string, say: (line: string) => void }} context
+ * @param {Action} action @param {unknown} input @param {{ project: string | null, folder: string, cwd: string, run: string, say: (line: string) => void, signal?: AbortSignal }} context
  * @returns {Promise<Answer>}
  */
 function runApart(action, input, context) {
@@ -278,7 +310,7 @@ function runApart(action, input, context) {
   const node = nodeProgram();
   return new Promise((done) => {
     const child = spawn(node.command, [node.file(runner), action.run.file, action.run.export], {
-      cwd: context.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+      cwd: context.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, signal: context.signal,
       env: { ...node.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: context.folder, OPENFILM_RUN: context.run },
     });
     let out = '';
@@ -322,7 +354,8 @@ export function actionHelp(action, run = 'openfilm') {
     ...action.args.filter((f) => props[f]?.description).map((f) => field(`<${f}>`, props[f])),
     ...Object.entries(props).filter(([f]) => !action.args.includes(f)).map(([f, p]) => field(`--${f}`, p)),
   ];
-  const effects = { read: '', write: '  It changes the project: the version history takes it back.', spend: '  It costs money: the person is asked first.', send: '  It sends something out: it is asked first whether that is meant.' }[action.effects];
-  return [`${said}${words ? ` ${words}` : ''}`, '', `  ${action.description}`, ...(effects ? ['', effects] : []), ...(options.length ? ['', ...options] : []),
+  const effects = { read: '', write: '  It writes files. What it changes in the project can be undone from the version history.', spend: '  It costs money.', send: '  It sends content outside this computer.' }[action.effects];
+  const confirm = externalAction(action) && whereNow() === 'terminal' ? ' Use --confirm to proceed.' : '';
+  return [`${said}${words ? ` ${words}` : ''}`, '', `  ${action.description}`, ...(effects ? ['', effects + confirm] : []), ...(options.length ? ['', ...options] : []),
     '', `  ${"--json '{…}'".padEnd(16)} the input whole, as JSON (${action.id})`].join('\n');
 }

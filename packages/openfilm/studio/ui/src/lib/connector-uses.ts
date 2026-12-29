@@ -22,10 +22,11 @@ const TABLE: Readonly<Record<Purpose, string>> = {
     one-of-ten topic · lark doc chat · trello task · asana task · clickup task doc · monday task · linear task
     basecamp task chat · atlassian doc task · todoist task · wrike task · smartsheet sheet · fibery sheet
     fastmail mail · typeform form · jotform form · tally form · github code · hugging-face model
-    zapier many · make many · composio many
+    zapier many · make many · composio many · computer desktop
     feishu doc chat* · tencent-docs doc sheet* · tencent-meeting meeting* · wecom file chat* · flomo note* · flowus doc*`,
   make: `
-    figma design · canva cover · adobe retouch cover · blender three · davinci-resolve grade · descript cut
+    figma design · canva cover · adobe retouch cover · blender three · unreal-engine three motion · unity three motion
+    houdini three motion · godot three motion · davinci-resolve grade · after-effects motion · premiere-pro cut · capcut cut · descript cut
     lottiefiles motion · spline three · miro whiteboard board · boords board · heygen presenter · opusclip short
     submagic caption short · kapwing cut caption · veed presenter · kling video-ai · dreamina video-ai picture-ai
     magnific picture-ai · loudly music-ai · sync-so lips · cleanvoice voice · happyscribe transcript

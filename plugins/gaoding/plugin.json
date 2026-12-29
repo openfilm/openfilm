@@ -28,11 +28,11 @@
         "es": "Diseña con Gaoding: el agente crea portadas, carteles e imágenes de producto, recorta fondos y usa tu biblioteca de Gaoding."
       },
       "details": {
-        "en": "When to use it: you make covers, posters or shop pictures in Gaoding.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a Douyin cover for this video in Gaoding, with a big title\". Making pictures uses your Gaoding credits; the agent asks you before it makes or changes anything there.",
-        "zh-CN": "什么时候用：你平时用稿定做封面、海报和电商图。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用稿定给这条视频做一张抖音封面，标题大一点」。做图会用你的稿豆；智能体生成或改动稿定里的东西前会先问你。",
-        "ja": "使うとき：Gaoding でカバーやポスター、EC の画像を作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の Douyin 用カバーを Gaoding で、タイトル大きめに作って」。画像の生成にはあなたの Gaoding のクレジットを使います。生成や変更の前には確認されます。",
-        "ko": "언제: Gaoding으로 표지, 포스터, 쇼핑몰 이미지를 만들 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 더우인 표지를 Gaoding으로, 제목을 크게 만들어 줘\". 이미지를 만들면 내 Gaoding 크레딧이 쓰입니다. 만들거나 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: haces portadas, carteles o imágenes de tienda en Gaoding.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz en Gaoding una portada de este vídeo para Douyin, con el título grande». Crear imágenes gasta tus créditos de Gaoding; el agente te pregunta antes de crear o cambiar algo allí."
+        "en": "When to use it: you make covers, posters or shop pictures in Gaoding.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a Douyin cover for this video in Gaoding, with a big title\". Making pictures uses your Gaoding credits. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你平时用稿定做封面、海报和电商图。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用稿定给这条视频做一张抖音封面，标题大一点」。做图会用你的稿豆。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Gaoding でカバーやポスター、EC の画像を作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の Douyin 用カバーを Gaoding で、タイトル大きめに作って」。画像の生成にはあなたの Gaoding のクレジットを使います。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Gaoding으로 표지, 포스터, 쇼핑몰 이미지를 만들 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 더우인 표지를 Gaoding으로, 제목을 크게 만들어 줘\". 이미지를 만들면 내 Gaoding 크레딧이 쓰입니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: haces portadas, carteles o imágenes de tienda en Gaoding.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz en Gaoding una portada de este vídeo para Douyin, con el título grande». Crear imágenes gasta tus créditos de Gaoding. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -28,11 +28,11 @@
         "es": "Comparte desde Files.com: el agente encuentra archivos y carpetas en tu Files.com y los envía como enlaces para compartir, con destinatarios y avisos."
       },
       "details": {
-        "en": "When to use it: your company keeps and hands over files with Files.com.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the final cut folder to the client and tell me when they download it\". It can't upload or download file contents: put the film in Files.com first. The agent asks you before it changes anything in Files.com.",
-        "zh-CN": "什么时候用：你们公司用 Files.com 存放和交付文件。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把成片文件夹发给客户，他们下载时通知我」。它不能上传或下载文件内容：先把片子放进 Files.com。智能体改动 Files.com 里的东西前会先问你。",
-        "ja": "使うとき：会社で Files.com を使ってファイルを保管・受け渡ししているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「完成版のフォルダをクライアントに送って、ダウンロードされたら知らせて」。ファイルの中身のアップロードやダウンロードはできないので、先に作品を Files.com に置いてください。Files.com の中を変える前には確認されます。",
-        "ko": "언제: 회사에서 Files.com으로 파일을 보관하고 전달할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최종본 폴더를 클라이언트에게 보내고, 내려받으면 알려 줘\". 파일 내용을 올리거나 내려받을 수는 없으니, 먼저 영상을 Files.com에 넣어 두세요. Files.com의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu empresa guarda y entrega archivos con Files.com.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Envía la carpeta del montaje final al cliente y avísame cuando la descargue». No puede subir ni descargar el contenido de los archivos: pon antes el vídeo en Files.com. El agente te pregunta antes de cambiar algo en Files.com."
+        "en": "When to use it: your company keeps and hands over files with Files.com.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the final cut folder to the client and tell me when they download it\". It can't upload or download file contents: put the film in Files.com first. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你们公司用 Files.com 存放和交付文件。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把成片文件夹发给客户，他们下载时通知我」。它不能上传或下载文件内容：先把片子放进 Files.com。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：会社で Files.com を使ってファイルを保管・受け渡ししているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「完成版のフォルダをクライアントに送って、ダウンロードされたら知らせて」。ファイルの中身のアップロードやダウンロードはできないので、先に作品を Files.com に置いてください。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 회사에서 Files.com으로 파일을 보관하고 전달할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최종본 폴더를 클라이언트에게 보내고, 내려받으면 알려 줘\". 파일 내용을 올리거나 내려받을 수는 없으니, 먼저 영상을 Files.com에 넣어 두세요. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu empresa guarda y entrega archivos con Files.com.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Envía la carpeta del montaje final al cliente y avísame cuando la descargue». No puede subir ni descargar el contenido de los archivos: pon antes el vídeo en Files.com. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

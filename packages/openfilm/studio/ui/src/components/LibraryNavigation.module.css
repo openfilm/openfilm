@@ -40,16 +40,16 @@
 .group:not(:last-child)::after, .heading::before, .items > :is(:last-child, [aria-current], :has(> [aria-current]))::before, .items > :not(:last-child)::after { content: ''; position: absolute; box-sizing: border-box; border: 0 solid var(--wire); pointer-events: none; }
 .group:not(:last-child)::after { left: var(--hub-line); top: calc(var(--above) * -1); bottom: calc(var(--gap) * -1); border-left-width: 1px; }
 .heading::before { left: calc(var(--hub-line) - var(--group)); top: calc(var(--above) * -1); width: 8px; height: calc(var(--heading) / 2 + var(--above)); border-width: 0 0 1px 1px; border-bottom-left-radius: var(--bend); }
-.items > :is(:last-child, [aria-current], :has(> [aria-current]))::before { left: calc(var(--group-line) - var(--thing)); top: 0; width: 9px; height: 50%; border-width: 0 0 1px 1px; border-bottom-left-radius: var(--bend); }
-.items > :not(:last-child)::after { left: calc(var(--group-line) - var(--thing)); top: 0; height: 100%; border-left-width: 1px; }
+.items > :is(:last-child, [aria-current], :has(> [aria-current]))::before { left: calc(var(--group-line) - var(--thing)); top: calc(var(--apart) * -1); width: 9px; height: calc(50% + var(--apart)); border-width: 0 0 1px 1px; border-bottom-left-radius: var(--bend); }
+.items > :not(:last-child)::after { left: calc(var(--group-line) - var(--thing)); top: calc(var(--apart) * -1); height: calc(100% + var(--apart)); border-left-width: 1px; }
 /* the way to the one shown */
 .group[data-way='past']::after, .items > :has(~ [aria-current], ~ .library > [aria-current])::after { border-color: var(--wire-lit); z-index: 1; }
 .group[data-way='here'] > .heading::before, .items > :is([aria-current], :has(> [aria-current]))::before { border-color: var(--wire-lit); z-index: 2; }
 
 /* dragged into order: faint where it was, a line where it would land */
 .group[data-dragging], .items > [data-dragging] { opacity: .4; }
-.landing { position: absolute; z-index: 3; inset-inline: 0; top: -1px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
-.landing[data-edge='after'] { top: auto; bottom: -1px; }
+.landing { position: absolute; z-index: 3; inset-inline: 0; top: -2px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.landing[data-edge='after'] { top: auto; bottom: -2px; }
 .group > .landing { left: var(--group); top: -4px; }
 /* over the first, inside the column's edge */
 .group:first-child > .landing[data-edge='before'] { top: -2px; }
@@ -66,10 +66,17 @@
 .library:has(.rename:hover) .child:not([aria-current]) { background: var(--nav-hover); }
 .library .child[data-drop-over] + .rename { pointer-events: none; opacity: 0; }
 
-.items { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* a hair between two that are lit, which the lines go over */
+.items { --apart: 2px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--apart); padding-top: var(--apart); }
 .items > * { position: relative; margin-left: var(--thing); }
 .child { display: flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 8px 0 7px; border-radius: 7px; font-size: 13px; text-align: start; color: var(--nav-secondary); }
 .library > .child { width: 100%; }
+/* its name being edited: the words begin where they did, the row as tall; what is wrong with a name goes under it */
+.naming { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 28px; padding: 0 4px 0 7px; border-radius: 7px; background: var(--nav-hover); color: var(--text); }
+.naming[aria-current] { background: var(--nav-selected); color: var(--nav-current); font-weight: 500; }
+.naming input { height: 22px; font-size: 13px; }
+.naming [role='alert'] { padding: 2px 0 5px 24px; }
+.items > .library:has(.naming)::before { height: calc(14px + var(--apart)); }
 .child span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .child:hover { background: var(--nav-hover); color: var(--text); }
 .child[aria-current] { background: var(--nav-selected); color: var(--nav-current); font-weight: 500; }

@@ -17,9 +17,9 @@ export function defaultAppleMP4(opts, samples, platform = process.platform, arch
 
 // A request for Metal is never proof of colour safety. The caller must run
 // checkDolbyPicture on this exact view before allowing the native planner.
-export function deliveryView(explicit, { defaultMP4, frozen, canCompose, qualityEncoder, graded }) {
+export function deliveryView(explicit, { defaultMP4, frozen, canCompose, qualityEncoder }) {
   if (explicit !== undefined) return explicit;
-  return defaultMP4 && frozen && canCompose && qualityEncoder && !graded ? { burn: false } : undefined;
+  return defaultMP4 && frozen && canCompose && qualityEncoder ? { burn: false } : undefined;
 }
 
 /** A known Profile 5 clip actually changes a selected film frame. The cheap stream facts are shared with the normal

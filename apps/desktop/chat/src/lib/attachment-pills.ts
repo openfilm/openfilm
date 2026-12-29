@@ -1,13 +1,14 @@
 /**
- * Files brought into a message (dragged from Finder, pasted, picked with +) are pills in the sentence, where they were
- * dropped or where the caret was, like a file picked with `@`. Each one's record (desktop-attachments) is kept under
- * its pill's id, so the sentence decides which files go and in what order: a pill taken out leaves its file behind,
- * and undo brings both back.
+ * Files brought into a message (pasted, picked with +, let go beside its words) stand over the words in the composer,
+ * and in the message itself they are pills after its last word (`withHeld`), which is how a draft keeps them and how
+ * they are sent. One let go on the words is a pill there, like a file picked with `@`. Each one's record
+ * (desktop-attachments) is kept under its pill's id, so the message decides which files go and in what order: a pill
+ * taken out leaves its file behind, and undo brings both back.
  *
  * No React here, so the tests can import it.
  */
 import type { PromptDisplay, PromptReference, Turn, TurnAttachment } from '@openfilm/shared';
-import { splitPromptReferenceText } from '../../../../../packages/shared/src/prompt-reference.ts';
+import { promptReferenceToken, splitPromptReferenceText } from '../../../../../packages/shared/src/prompt-reference.ts';
 
 /** What a pill needs of a file brought in (DesktopAttachment has all of it). */
 export interface AttachmentRecord {
@@ -54,6 +55,25 @@ export function attachmentPill(file: AttachmentRecord): PromptReference & { kind
     ...(file.state && file.state !== 'ready' ? {} : { detail: formatFileSize(file.size) }),
     ...(picture ? { image: { src: picture } } : {}),
   };
+}
+
+/** The message: what is written, and after it the files that stand over the words. */
+export function withHeld(written: string, held: readonly string[]): string {
+  return held.length ? [written.trimEnd(), ...held.map(promptReferenceToken)].filter(Boolean).join(' ') : written;
+}
+
+/** The other way: the files after the last word, of those `known` here, stand over the words again. */
+export function liftHeld(text: string, known: (id: string) => boolean): { written: string; held: string[] } {
+  const parts = splitPromptReferenceText(text), held: string[] = [];
+  let end = parts.length;
+  while (end > 0) {
+    const part = parts[end - 1]!;
+    if (part.kind === 'text' ? part.value.trim() : !isAttachmentPill(part.id) || !known(part.id)) break;
+    if (part.kind === 'reference') held.unshift(part.id);
+    end -= 1;
+  }
+  if (!held.length) return { written: text, held };
+  return { written: parts.slice(0, end).map((part) => (part.kind === 'text' ? part.value : promptReferenceToken(part.id))).join('').trimEnd(), held };
 }
 
 /** The files whose pills are in the text, in the order of its pills (the editor's references: in order, each once). */

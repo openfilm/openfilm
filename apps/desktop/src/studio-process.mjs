@@ -7,7 +7,8 @@
  *   → { type: 'ready', origin, pagesOrigin, key }   listening
  *   → { type: 'failed', code, message }              could not start (code 'EADDRINUSE': the port is taken)
  *   → { type: 'browser', state: 'downloading' | 'ready' | 'failed', message? }   the headless browser pages draw in
- *   → { type: 'ffmpeg', found }                      whether ffmpeg and ffprobe are on the PATH (video pictures, sound, export)
+ *   → { type: 'ffmpeg', found, why? }                whether ffmpeg and ffprobe run from the PATH (video pictures, sound, export);
+ *                                                    not: why, and it is looked at again (followFfmpeg)
  *   → { type: 'open', url }                          Studio wants something shown in the person's browser
  *   → { type: 'ask', id, text }                      a question for the person's agent's own model (askAgent)
  *   → { type: 'ask-cancel', id }                     that question no longer wanted
@@ -40,7 +41,7 @@ import { startStudio, vaultSealer } from 'openfilm/server';
 import { desktopAccount, onDesktopAccountChanged, onDesktopAccountRemoved } from 'openfilm/desktop-account';
 import { beginHeadlessInstallation, launch } from 'openfilm/browser';
 import { recordProblem } from 'openfilm/problems';
-import { ffmpegInstallation, ffmpegOnPath, probeFfmpeg } from './ffmpeg-runtime.mjs';
+import { ffmpegInstallation, ffmpegOnPath, followFfmpeg } from './ffmpeg-runtime.mjs';
 import { nodeProgram } from 'openfilm/node-program';
 import { watchExportActivity } from './keep-awake.mjs';
 
@@ -174,8 +175,15 @@ try {
   process.exit(1);
 }
 
-const found = await probeFfmpeg(process.env.PATH);
-if (!stopping) send({ type: 'ffmpeg', found });
+/* the browser's check comes after ffmpeg's answer, or after 5 s when that is slow to come */
+await new Promise((go) => {
+  const timer = setTimeout(go, 5000);
+  void followFfmpeg(process.env.PATH, (answer) => {
+    clearTimeout(timer);
+    go(undefined);
+    send({ type: 'ffmpeg', ...answer });
+  }, { stopped: () => stopping });
+});
 
 /* Studio draws pages' pictures in Playwright's headless browser: download it once, the first time (about 100 MB) */
 if (!stopping) try {

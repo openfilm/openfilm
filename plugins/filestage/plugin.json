@@ -28,11 +28,11 @@
         "es": "Revisiones en Filestage: el agente ve cómo va cada aprobación, lee los comentarios del vídeo y prepara la siguiente ronda."
       },
       "details": {
-        "en": "When to use it: clients or colleagues approve your films in Filestage.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Who still has to approve this film on Filestage?\". The agent asks you before it changes anything in Filestage.",
-        "zh-CN": "什么时候用：客户或同事在 Filestage 里审你的片子。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「这条片子在 Filestage 上还差谁没审？」。智能体改动 Filestage 里的东西前会先问你。",
-        "ja": "使うとき：クライアントや同僚が Filestage で作品を承認しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Filestage でこの作品をまだ承認していないのは誰？」。Filestage の中を変える前には確認されます。",
-        "ko": "언제: 고객이나 동료가 Filestage에서 영상을 승인할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Filestage에서 이 영상을 아직 승인하지 않은 사람은 누구야?\". Filestage의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tus clientes o compañeros aprueban los vídeos en Filestage.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Quién falta por aprobar este vídeo en Filestage?». El agente te pregunta antes de cambiar algo en Filestage."
+        "en": "When to use it: clients or colleagues approve your films in Filestage.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Who still has to approve this film on Filestage?\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：客户或同事在 Filestage 里审你的片子。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「这条片子在 Filestage 上还差谁没审？」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：クライアントや同僚が Filestage で作品を承認しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Filestage でこの作品をまだ承認していないのは誰？」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 고객이나 동료가 Filestage에서 영상을 승인할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Filestage에서 이 영상을 아직 승인하지 않은 사람은 누구야?\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tus clientes o compañeros aprueban los vídeos en Filestage.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Quién falta por aprobar este vídeo en Filestage?». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -86,6 +86,15 @@ test('a picture is followed to the host openfilm.dev sends it on to, and taken o
   assert.equal(await read(at), null, 'other bytes than its address names');
 });
 
+test('a picture named at the host the Community\'s files are kept at is read there; one at any other host is not asked for', async () => {
+  const kept = at.replace('https://openfilm.dev', 'https://assets.openfilm.dev'), asked = /** @type {string[]} */ ([]);
+  const get = async (/** @type {string} */ url) => { asked.push(String(url)); return new Response(PNG, { headers: { 'content-type': 'image/png' } }); };
+  const read = (/** @type {string} */ image) => communityActivities({ get, home: tmpdir(), news: async () => [one('walk', '2026-11-01', null, { image })], today: () => '2026-11-12' }).picture('walk');
+  assert.deepEqual(await read(kept), PNG);
+  for (const other of [kept.replace('assets.', 'cdn.'), kept.replace('.dev/', '.dev.example/'), kept.replace('https:', 'http:'), 'https://assets.openfilm.dev/assets/media/cover.png']) assert.equal(await read(other), null, other);
+  assert.deepEqual(asked, [kept]);
+});
+
 test('one written on this computer is seen before it is published, its picture beside it, and an index that cannot be read leaves it', async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'activities-'));
   t.after(() => rm(home, { recursive: true, force: true }));

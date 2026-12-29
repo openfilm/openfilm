@@ -18,7 +18,7 @@ type T = ReturnType<typeof useT>;
 /** How long the pointer rests on one before the picture wears it, as with a filter (ms). */
 const TRY_AFTER = 90;
 
-const lookFrom = async (p: ColorPreset): Promise<ClipLook> => ({ layer: p.layer, finish: p.finish, after: await Promise.all(p.after.map(async ({ path, file }) => ({ path, text: await colorPresetFile(file) }))) });
+const lookFrom = async (p: ColorPreset): Promise<ClipLook> => ({ layer: p.layer, ...(p.over ? { over: p.over } : {}), finish: p.finish, after: await Promise.all(p.after.map(async ({ path, file }) => ({ path, text: await colorPresetFile(file) }))) });
 
 /** A name not taken: `base` and the first number free. */
 export function freeName(base: string, taken: readonly { name: string }[]): string {

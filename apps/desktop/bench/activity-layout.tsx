@@ -2,7 +2,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ProjectConversation, primeStoredTranscript } from '../chat/src/components/ProjectConversation';
-import { StickToBottomContext, useStickToBottom, useTailSpacer } from '../chat/src/components/useStickToBottom';
+import { StickToBottomContext, useStickToBottom, useLiveTurnHold } from '../chat/src/components/useStickToBottom';
 import { ActAssetUrlContext } from '../chat/src/components/AgentActivityRow';
 import type { TranscriptItem } from '../chat/src/lib/agent-transcript';
 import type { ProjectVersion } from '../chat/src/components/project-version';
@@ -67,7 +67,7 @@ function Fixture() {
       : []),
   [initial, active, toolPending, phase, scenario]);
   const thread = useStickToBottom();
-  const tail = useTailSpacer(thread.viewport, thread.pinIfFollowing, active);
+  const tail = useLiveTurnHold(thread.pinIfFollowing, active);
   const turns: ProjectVersion[] = [{
     assetId: 'layout-turn', label: '', title: '', prompt: 'Check the project.', attachments: [], current: true,
     status: active ? 'active' : 'ready', durationMs: active ? undefined : 6000, agent: 'copilot', model: 'Auto',

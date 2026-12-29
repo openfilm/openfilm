@@ -388,7 +388,7 @@
 .vcardWords > b { overflow: hidden; color: var(--text); font-size: 13.5px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .stats { display: inline-flex; align-items: center; gap: 12px; min-width: 0; color: var(--text-muted); font-size: 12.5px; }
 .stat { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
-.stat[data-on] { color: #ff5c76; }
+.stat[data-on] { color: var(--like); }
 .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 32px; }
 /* a maker's posts in All: the home's post cards (library/ArticlesPage ArticleTile), three across */
 .creatorPosts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }

@@ -10,7 +10,7 @@
  *
  * Nothing can be drawn outside the window, and the two never cover each other: the side menu stands at the card's right,
  * or at its left where the right has no room, and the card stays under its button. Only where neither side has room
- * enough does the card slide left to make it (a long name wraps to fit), and in a narrow window it narrows to half of it.
+ * enough does the card slide left to make it. The card grows to fit its values on one line, up to half the window.
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -26,9 +26,10 @@ import { chatLayer } from '@/lib/chat-layer';
 import { isSpeed, menuOptions, type MenuOption } from '@/lib/agent-menu-rows';
 import { writingModel } from '@/lib/writing-menu';
 
-/** the card, wider when it lists the agents; the side menu's least width; the gap between them; the window's margin */
+/** Preferred minimum widths, with room to grow for a model name even in the narrowest desktop chat. */
 const CARD_W = 236;
 const CARD_W_ONE_AGENT = 204;
+const CARD_MAX_W = 300;
 const SIDE_MIN_W = 156;
 /** the narrowest the card gets in a narrow chat */
 const CARD_MIN_W = 150;
@@ -148,6 +149,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
     return () => window.removeEventListener('resize', read);
   }, [open]);
   const room = windowW - 2 * EDGE - SIDE_GAP;
+  const cardLimit = Math.min(CARD_MAX_W, Math.max(CARD_MIN_W, Math.floor(room / 2)));
 
   const la = useLocalAgents();
   const { hydrate, refresh, ensureOptions } = la;
@@ -321,7 +323,10 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       }
     >
       {/* the popup menu (Studio's globals.css .of-menu) */}
-      <div ref={cardRef} className="of-menu max-h-[var(--popover-max-h)] overflow-y-auto" style={{ width: Math.min(shown.length > 1 ? CARD_W : CARD_W_ONE_AGENT, Math.max(CARD_MIN_W, Math.floor(room / 2))), transform: cardShift ? `translateX(-${cardShift}px)` : undefined }}>
+      <div ref={cardRef} className="of-menu max-h-[var(--popover-max-h)] overflow-y-auto" style={{
+        width: 'max-content', minWidth: Math.min(shown.length > 1 ? CARD_W : CARD_W_ONE_AGENT, cardLimit), maxWidth: cardLimit,
+        transform: cardShift ? `translateX(-${cardShift}px)` : undefined,
+      }}>
         {shown.length === 0 && la.roster ? (
           <div className={NOTE}>
             {t('composer.agentNoneShown')}{' '}
@@ -373,8 +378,9 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
                   </>
                   : t('composer.agentLoading')}
               </p>
-            ) : rows.map((o, i) => (
-              <React.Fragment key={o.id}>
+            ) : rows.map((o, i) => {
+              const value = valueOf(o);
+              return <React.Fragment key={o.id}>
                 {i > 0 ? <div className="of-menu-sep" /> : null}
                 {/* its name, its value as the line's hint, the arrow to its choices */}
                 <button type="button" data-agent-option={o.id} ref={(el) => { rowRefs.current[o.id] = el; }} aria-haspopup="menu" aria-expanded={side === o.id}
@@ -382,11 +388,11 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
                   onClick={() => showSide(o.id)}
                   data-active={side === o.id ? '' : undefined} className="of-menu-item">
                   <span className="shrink-0">{rowLabel(o)}</span>
-                  <span className="of-menu-hint min-w-0 flex-1 text-right whitespace-normal [overflow-wrap:anywhere]">{valueOf(o)}</span>
+                  <span className="of-menu-hint min-w-0 flex-1 truncate text-right" title={value}>{value}</span>
                   <ChevronRight aria-hidden />
                 </button>
-              </React.Fragment>
-            ))}
+              </React.Fragment>;
+            })}
           </>
         )}
       </div>

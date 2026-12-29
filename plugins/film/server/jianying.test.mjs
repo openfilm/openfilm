@@ -282,6 +282,20 @@ test('Mac draft discovery follows directory symlinks and skips ordinary files an
   assert.equal(chosen(missing), fallback);
 });
 
+test('Windows drafts use a directory when a file replaces the configured location', t => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-drafts-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const taken = join(home, '原草稿位置').replaceAll('\\', '/');
+  writeFileSync(taken, 'unrelated file');
+  for (const [app, folder] of [['jianying', 'JianyingPro'], ['capcut', 'CapCut']]) {
+    const where = { platform: 'win32', home, localAppData: home, read: () => 'currentCustomDraftPath=' + taken };
+    const fallback = join(home, folder, 'User Data', 'Projects', 'com.lveditor.draft');
+    assert.equal(draftsRoot(app, where), null);
+    mkdirSync(fallback, { recursive: true });
+    assert.equal(draftsRoot(app, where), fallback);
+  }
+});
+
 test('a draft says which app wrote it: 剪映 or CapCut', () => {
   const jy = jianyingDraft(plan(), { name: 'Film', folder: '/d/Film', root: '/d' }).info;
   const cc = jianyingDraft(plan(), { app: 'capcut', name: 'Film', folder: '/d/Film', root: '/d' }).info;

@@ -28,11 +28,11 @@
         "es": "Iconos e ilustraciones de Icons8: el agente encuentra iconos de un mismo estilo, e ilustraciones Ouch, para títulos, listas e infografías."
       },
       "details": {
-        "en": "When to use it: your film explains something with icons and they should all look like one set.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Give each of these five steps an icon, all in one line style\". A free account gets PNG files; SVG needs a paid plan. The agent asks you before it changes anything in Icons8.",
-        "zh-CN": "什么时候用：片子要用图标讲东西，而且要像同一套。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这五个步骤各配一个图标，要同一套线条风格」。免费账号能拿 PNG，SVG 要付费套餐。智能体改动里面的东西前会先问你。",
-        "ja": "使うとき：アイコンで何かを説明する作品で、見た目をひとそろいにしたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この 5 つの手順に、同じ線画スタイルのアイコンを付けて」。無料アカウントは PNG、SVG には有料プランが必要です。何かを変える前には確認されます。",
-        "ko": "언제: 아이콘으로 무언가를 설명하는 영상에서 모두 한 세트처럼 보이게 하고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 다섯 단계에 같은 선 스타일의 아이콘을 하나씩 붙여 줘\". 무료 계정은 PNG를 받고, SVG는 유료 요금제가 필요합니다. 무언가를 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu vídeo explica algo con iconos y todos deben parecer del mismo conjunto.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon un icono a cada uno de estos cinco pasos, todos con el mismo estilo de línea». Una cuenta gratuita obtiene PNG; para SVG hace falta un plan de pago. El agente te pregunta antes de cambiar algo en Icons8."
+        "en": "When to use it: your film explains something with icons and they should all look like one set.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Give each of these five steps an icon, all in one line style\". A free account gets PNG files; SVG needs a paid plan. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：片子要用图标讲东西，而且要像同一套。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这五个步骤各配一个图标，要同一套线条风格」。免费账号能拿 PNG，SVG 要付费套餐。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：アイコンで何かを説明する作品で、見た目をひとそろいにしたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この 5 つの手順に、同じ線画スタイルのアイコンを付けて」。無料アカウントは PNG、SVG には有料プランが必要です。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 아이콘으로 무언가를 설명하는 영상에서 모두 한 세트처럼 보이게 하고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 다섯 단계에 같은 선 스타일의 아이콘을 하나씩 붙여 줘\". 무료 계정은 PNG를 받고, SVG는 유료 요금제가 필요합니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu vídeo explica algo con iconos y todos deben parecer del mismo conjunto.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon un icono a cada uno de estos cinco pasos, todos con el mismo estilo de línea». Una cuenta gratuita obtiene PNG; para SVG hace falta un plan de pago. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

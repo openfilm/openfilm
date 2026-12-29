@@ -11,6 +11,7 @@
  *   .openfilm/id, .openfilm/subtitles.json           its id (a copy gets its own) and the subtitles' style (captions.mjs)
  *   .openfilm/settings.json                      the editor's settings: its frame rate, its tracks' names (project-settings.mjs)
  *   .openfilm/media.json                         what is known of each media file: its fingerprint, to find it again (media-index.mjs)
+ *   .openfilm/media-added.json                   when media came in, where the file's own date can't say (media-added.mjs)
  *   .openfilm/history/                           its versions (history.mjs)
  *   .openfilm/chat/                              an app's conversations about it, with its agent's sessions
  *   .openfilm/logs/                              an app's full record of every turn, for debugging

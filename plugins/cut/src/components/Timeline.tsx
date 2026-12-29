@@ -68,7 +68,7 @@ import { scrubFrames } from '../lib/timeline-scrub';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
 import {
-  computerFileDragItem, hideDragPicture, isComputerFileDrag, keyAction, nameOf,
+  computerFileDragItem, hideDragPicture, inNameOrder, isComputerFileDrag, keyAction, nameOf,
   peekResourceDrag, peekResourceDragItems, readResourceDragData, readResourceDragItems, RESOURCE_DRAG_TYPE, STUDIO_REF_TYPE, type ActionId,
   type ResourceDragItem,
 } from 'openfilm/studio';
@@ -717,7 +717,7 @@ export interface TimelineProps {
    */
   onDropAsset?: (file: ResourceDragItem, target: AssetDropTarget, atMs: number) => Promise<string | null>;
   /** Several dragged together (from the media pane, of the Library): placed one after another from the landing, like files from the computer. */
-  onDropAssets?: (files: ResourceDragItem[], target: AssetDropTarget, atMs: number) => Promise<string | null>;
+  onDropAssets?: (files: ResourceDragItem[], target: AssetDropTarget, atMs: number, held: ResourceDragItem) => Promise<string | null>;
   /**
    * What goes on a clip or a cut rather than on a track (a drag's `apply`, lib/library): a look dropped on a clip (its
    * block id), a fade on the cut nearest where it was let go. Null = done.
@@ -2914,7 +2914,7 @@ export const Timeline = React.memo(function Timeline({
     e.stopPropagation();
     clearAssetHover();
     const external = isComputerFileDrag(e.dataTransfer);
-    const files = external ? [...e.dataTransfer.files] : [];
+    const files = external ? inNameOrder(e.dataTransfer.files) : [];
     const file = external ? computerFileDragItem(e.dataTransfer, t('plugin.cut.timeline.dropFromComputer'))
       : readResourceDragData(e.dataTransfer) ?? peekResourceDrag();
     if (file?.apply) {
@@ -2941,8 +2941,8 @@ export const Timeline = React.memo(function Timeline({
       }
     } else if (file && at && 'replace' in at && onReplaceDrop && !multi) {
       setReplaceRequest({ kind: 'asset', source: file, target: at.replace, atMs: pointerMs });
-    } else if (multi && at && 'hint' in at && onDropAssets) {
-      saveAssetDrop(onDropAssets(items, at.target, at.hint.startMs));
+    } else if (multi && file && at && 'hint' in at && onDropAssets) {
+      saveAssetDrop(onDropAssets(items, at.target, at.hint.startMs, file));
     } else if (file && at && 'hint' in at && onDropAsset) {
       saveAssetDrop(onDropAsset(file, at.target, at.hint.startMs));
     }
@@ -4287,7 +4287,7 @@ export const Timeline = React.memo(function Timeline({
                           onContextMenu={(e) => e.stopPropagation()}
                           onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') done(e.currentTarget.value); else if (e.key === 'Escape') done(null); }}
                           onBlur={(e) => done(e.currentTarget.value)}
-                          className={`pointer-events-auto h-[14px] w-[140px] min-w-0 rounded-[3px] bg-black/55 px-1 font-medium leading-none text-white outline-none ring-1 ring-white/70 ${textRow ? 'text-[11px]' : 'text-[10px]'}`} />
+                          className={`of-rename pointer-events-auto [--name-lit:#3f638b] h-[14px] w-[140px] min-w-0 font-medium leading-none text-white ${textRow ? 'text-[11px]' : 'text-[10px]'}`} />
                       );
                     })() : (
                       <span className={`min-w-0 truncate font-medium leading-none text-white/90 ${textRow ? 'text-[11px]' : 'text-[10px]'}`}>

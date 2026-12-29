@@ -191,5 +191,12 @@
   "source": {
     "cannotPreview": "此文件无法在这里预览。",
     "transcriptEmpty": "没有读到台词。"
+  },
+  "timelines": {
+    "defaultName": "时间线{n}",
+    "tabs": "时间线",
+    "all": "全部时间线",
+    "madeNew": "这是新做的「{name}」，「{from}」没动",
+    "back": "回到「{from}」"
   }
 }

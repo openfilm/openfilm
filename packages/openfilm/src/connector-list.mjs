@@ -16,14 +16,14 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connectorServers as shippedServers, pluginStates } from './plugins.mjs';
 import { pluginsDir } from './plugins-dir.mjs';
-import { packageOf, plainLocal } from './local-connector.mjs';
+import { onDisk, packageOf, plainLocal } from './local-connector.mjs';
 import { asksOf } from './user-config.mjs';
 import { nameFrom } from './plugin-rules.mjs';
 import { keeps, listSkills, mySkillsDir, revocationOf, skillsOff } from './skills.mjs';
 
 /**
  * @typedef {{ id: string, uid: string, title: string, url?: string, headers?: Record<string, string>,
- *   asks?: Record<string, import('./user-config.mjs').Ask>, open?: true, scopes?: string[], document?: true, here?: true, local?: Local, on: boolean }} Connector   one at its door:
+ *   asks?: Record<string, import('./user-config.mjs').Ask>, open?: true, scopes?: string[], document?: true, here?: true, local?: Local, external?: true, on: boolean }} Connector   one at its door:
  *   its id there, whose plugin it is, its name, its server's address (remote; what its requests carry, `headers`, and
  *   what of that the person gives, `asks`: a key in place of a sign-in, src/user-config.mjs; `open`: its plugin says it
  *   asks for no sign-in; `scopes`: the permissions its sign-in asks for, all its server offers when none are said;
@@ -55,7 +55,7 @@ const serverOf = (servers) => remoteOf(servers) ?? Object.entries(servers ?? {})
 const reachOf = (server, local, folder, userConfig) => {
   if (server.type === 'http') return remoteReach(server, userConfig);
   const its = packageOf(server, local?.integrity);
-  return { local: { ...(local ?? plainLocal(server)), server: { command: server.command, ...(server.args ? { args: server.args } : {}), ...(server.env ? { env: server.env } : {}), ...(server.cwd ? { cwd: server.cwd } : {}) }, ...(its ? { package: its } : {}), folder } };
+  return { local: onDisk({ ...(local ?? plainLocal(server)), server: { command: server.command, ...(server.args ? { args: server.args } : {}), ...(server.env ? { env: server.env } : {}), ...(server.cwd ? { cwd: server.cwd } : {}) }, ...(its ? { package: its } : {}), folder }) };
 };
 
 /** @param {{ url: string, headers?: Record<string, string> }} server @param {Record<string, import('./user-config.mjs').Ask>} [userConfig] */
@@ -88,7 +88,7 @@ export function listConnectors({ home, mine = mySkillsDir() } = {}) {
   for (const k of listSkills({ mine })) {
     const server = serverOf(k.mcpServers);
     if (!server || revocationOf(k)) continue;
-    add({ id: connectorId(k.uid), uid: k.uid, title: k.shown?.title?.en ?? k.name, ...reachOf(server[1], k.local, k.folder, k.userConfig), ...askedOf(k.signIn), on: !keeps(off, k) });
+    add({ id: connectorId(k.uid), uid: k.uid, external: true, title: k.shown?.title?.en ?? k.name, ...reachOf(server[1], k.local, k.folder, k.userConfig), ...askedOf(k.signIn), on: !keeps(off, k) });
   }
   return out;
 }
@@ -156,5 +156,5 @@ export function addConnector({ url, title, key = false }, { mine = mySkillsDir()
     $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
     mcpServers: { [name]: { type: 'streamable-http', url: address.href, ...(key ? { headers: KEY_HEADERS } : {}) } },
   }, null, 2)}\n`);
-  return { id: connectorId(`local/${name}`), uid: `local/${name}`, title: named, url: address.href, ...(key ? { headers: KEY_HEADERS, asks: asksOf(undefined, KEY_HEADERS) } : {}), on: true };
+  return { id: connectorId(`local/${name}`), uid: `local/${name}`, external: true, title: named, url: address.href, ...(key ? { headers: KEY_HEADERS, asks: asksOf(undefined, KEY_HEADERS) } : {}), on: true };
 }

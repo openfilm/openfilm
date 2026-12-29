@@ -14,6 +14,7 @@ import { ChevronLeft, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { clearPicked, isPicked, pickedNow } from '@/lib/library-picked';
 import { useLibraryPlace, type Place } from '@/lib/library-place';
+import { takeWhole } from '@/lib/name-in-place';
 import { clearResourceDrag } from '@/lib/resource-drag';
 import { Tooltip } from '../Tooltip';
 import { BodyContext } from './body';
@@ -178,7 +179,7 @@ export function Frame({ title: whole, onTitle, say, count, mark, more, back, con
             event.preventDefault();
             /* what is picked, when it is one of them; else it alone */
             const picked = pickedNow<Thing>().list;
-            menuCell.set({ x: event.clientX, y: event.clientY, things: isPicked(thing.key) && picked.length > 1 ? picked : [thing] });
+            menuCell.set({ x: event.clientX, y: event.clientY, things: isPicked(thing.key) && picked.length > 1 ? picked : [thing], of: (event.target as Element).closest('[data-thing]') });
           }}
           onDragStart={(event) => {
             const thing = thingOf(event.target);
@@ -201,7 +202,7 @@ export function Named({ name, onName }: { name: string; onName: (name: string) =
   const [text, setText] = React.useState(name);
   const leave = React.useRef(false);
   React.useEffect(() => setText(name), [name]);
-  return <input className={css.named} value={text} maxLength={60} spellCheck={false} aria-label={t('libraryPage.rename')} data-library-name="" onChange={(event) => setText(event.target.value)}
+  return <input className={`of-rename ${css.named}`} value={text} maxLength={60} spellCheck={false} aria-label={t('libraryPage.rename')} data-name-field="" data-library-name="" onMouseDown={takeWhole} onChange={(event) => setText(event.target.value)}
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
       event.preventDefault();

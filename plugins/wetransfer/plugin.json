@@ -28,11 +28,11 @@
         "es": "Envía con WeTransfer: el agente manda tus archivos con un enlace de descarga o por correo, desde tu propia cuenta de WeTransfer."
       },
       "details": {
-        "en": "When to use it: you hand files to clients or collaborators.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the poster and the caption file with WeTransfer and give me the link\". The agent asks you before it sends anything.",
-        "zh-CN": "什么时候用：你要把文件交给客户或合作者。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 WeTransfer 把海报和字幕文件发出去，给我链接」。智能体发送任何东西前都会先问你。",
-        "ja": "使うとき：クライアントや共同作業者にファイルを渡すとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「ポスターと字幕ファイルを WeTransfer で送って、リンクをちょうだい」。送る前には必ず確認されます。",
-        "ko": "언제: 고객이나 협업자에게 파일을 전달할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"포스터와 자막 파일을 WeTransfer로 보내고 링크를 줘\". 보내기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: entregas archivos a clientes o colaboradores.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Envía el póster y el archivo de subtítulos con WeTransfer y dame el enlace». El agente te pregunta antes de enviar nada."
+        "en": "When to use it: you hand files to clients or collaborators.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the poster and the caption file with WeTransfer and give me the link\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你要把文件交给客户或合作者。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 WeTransfer 把海报和字幕文件发出去，给我链接」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：クライアントや共同作業者にファイルを渡すとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「ポスターと字幕ファイルを WeTransfer で送って、リンクをちょうだい」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 고객이나 협업자에게 파일을 전달할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"포스터와 자막 파일을 WeTransfer로 보내고 링크를 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: entregas archivos a clientes o colaboradores.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Envía el póster y el archivo de subtítulos con WeTransfer y dame el enlace». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

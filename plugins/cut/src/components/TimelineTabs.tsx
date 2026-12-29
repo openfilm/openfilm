@@ -13,8 +13,8 @@
  * tab is the project's own film, so it is the project's cover: another one dragged to the first place swaps films
  * with it (never while an agent's turn runs in the project, which may be writing either film).
  *
- * The tabs are told to Studio (openfilm/studio setPartTabs), which the app's chat reads too: a turn's footer says which
- * ones it changed. The tabs say what the chat's turns do, from Studio's journal of who wrote what (River, 2026-12-04:
+ * The list is the film library's (its film-timelines, which Screening's switch shows too) and told to Studio, which the
+ * app's chat reads: a turn's footer says which ones it changed. The tabs say what the chat's turns do, from Studio's journal of who wrote what (River, 2026-12-04:
  * marks and actions right on the timeline tabs, then "build all of it"):
  *   · every tab keeps one place for a mark, so none changes its width as the person switches (its name as wide as in
  *     bold too); hovered, a card with every agent there (River, 2026-12-04: tabs changing width as one
@@ -39,8 +39,8 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Menu as MenuIcon, Plus } from 'lucide-react';
-import { filmApi, srcInto, srcOutOf, type FilmTimeline } from '@openfilm/film/page';
-import { askChat, holdPart, partsSwapped, clearResourceDrag, dragPicture, factsOfProbe, keepPages, projectEvents, setPartTabs, setResourceDragData, showProjectHere, toast, type PartAgentMark, type PartTabShown, type PartTurn, type ResourceDragItem } from 'openfilm/studio';
+import { filmApi, numberedTimeline, srcInto, srcOutOf, timelineLabel, useFilmTimelines, type FilmTimeline } from '@openfilm/film/page';
+import { askChat, holdPart, partsSwapped, clearResourceDrag, dragPicture, factsOfProbe, setResourceDragData, showProjectHere, toast, type PartAgentMark, type PartTabShown, type PartTurn, type ResourceDragItem } from 'openfilm/studio';
 import { usePageInFront, usePartTabs, useT } from 'openfilm/studio/react';
 import { BrandLogo, CardButton, ConfirmDialog, ContextMenu, POPOVER_CHROME, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { ToolButton } from './Timeline';
@@ -49,13 +49,6 @@ import { filmOf, holdsTimeline } from '../lib/timeline-nesting';
 
 /** The words of where the chat's conversation is, by its kind (aimHeld, aimHeldHint, …). */
 const AIM_WORD = { held: 'Held' } as const;
-
-/** Timelines are numbered with two digits: Timeline 01, Timeline 02 (River, 2026-12-02). */
-const numbered = (pattern: string, n: number) => pattern.replace('{n}', String(n).padStart(2, '0'));
-
-/** A timeline's name as its tab says it: the main one never named is the first, "Timeline 01". */
-export const timelineLabel = (t: (key: string) => string, timeline: Pick<FilmTimeline, 'main' | 'name'>) =>
-  (timeline.main && !timeline.name ? numbered(t('plugin.cut.timelines.defaultName'), 1) : timeline.name);
 
 /**
  * A timeline about to be shown (its tab under the pointer): Studio reads it now, so what it works out of it as it opens
@@ -140,32 +133,17 @@ function MarkCard({ label, children, card }: { label: string; children: React.Re
     </>
   );
 }
-/*
- * A project's timelines as every page of it has them: the pages of its timelines kept in the window (openfilm/studio
- * keepPages) each draw the tabs, and a page brought to the front shows them as the last change left them, in the same
- * order (River, 2026-12-02: "他们的位置怎么乱跑啊"). By the id of the project's own (main) timeline, which stays its own.
- */
-const groups = new Map<string, FilmTimeline[]>();
 /* A tab's menu can copy a different timeline than the one in front. Finish those editors' pending writes too. */
 const settleEditors = new Map<string, () => Promise<void>>();
-const groupsTold = new Set<() => void>();
+const closedTold = new Set<() => void>();
 /** Closed tabs, shared by the project's views for this editor session. */
 const closedByGroup = new Map<string, ReadonlySet<string>>();
 function setClosedTabs(group: string, closed: ReadonlySet<string>) {
   if (closed.size) closedByGroup.set(group, closed);
   else closedByGroup.delete(group);
-  for (const listener of [...groupsTold]) listener();
+  for (const listener of [...closedTold]) listener();
 }
-/** The list of the group a page is in (`groupOf`: any timeline id of it → its main one's), kept and told. */
-const groupOf = new Map<string, string>();
-function keepGroup(list: FilmTimeline[]) {
-  const main = list.find((x) => x.main);
-  if (!main) return;
-  for (const x of list) groupOf.set(x.id, main.id);
-  groups.set(main.id, list);
-  for (const listener of [...groupsTold]) listener();
-}
-const subscribeGroups = (listener: () => void) => { groupsTold.add(listener); return () => { groupsTold.delete(listener); }; };
+const subscribeClosed = (listener: () => void) => { closedTold.add(listener); return () => { closedTold.delete(listener); }; };
 
 /** Where "Don't ask again" for deleting a timeline is kept: this computer's, as the timeline's other switches are. */
 const DELETE_ASK = 'openfilm.cut.timelines.deleteAsk';
@@ -174,7 +152,7 @@ const deleteAsks = () => { try { return localStorage.getItem(DELETE_ASK) !== 'no
 /** A name for a new one none of `taken` has: `pattern` with {n} the first number free from `from` up. */
 export function freeTimelineName(pattern: string, taken: readonly string[], from: number): string {
   for (let n = from; ; n++) {
-    const name = numbered(pattern, n);
+    const name = numberedTimeline(pattern, n);
     if (!taken.includes(name)) return name;
   }
 }
@@ -198,14 +176,8 @@ export interface Timelines {
 /** The project's timelines for the editor. */
 export function useTimelines(projectId: string, onError: (message: string) => void, settle: () => Promise<void>): Timelines {
   const t = useT();
-  /* the group's list, shared by its pages (keepGroup); null until this page's first read */
-  const kept = React.useSyncExternalStore(subscribeGroups, () => {
-    const group = groupOf.get(projectId);
-    return group ? groups.get(group) ?? null : null;
-  });
-  /* the project's own film first, whatever order an older Studio kept: it is the project's cover */
-  const list = React.useMemo(() => (kept && kept[0] && !kept[0].main ? [...kept.filter((x) => x.main), ...kept.filter((x) => !x.main)] : kept), [kept]);
-  const setList = React.useCallback((next: FilmTimeline[] | null) => { if (next) keepGroup(next); }, []);
+  /* the list every page of the project has, kept up to date and told to Studio (the film library's film-timelines) */
+  const { list, main, shown, keep: setList, read: load } = useFilmTimelines(projectId);
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState<FilmTimeline | null>(null);
@@ -222,16 +194,8 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
      to draw it */
   const [facts, setFacts] = React.useState<ReadonlyMap<string, TimelineItem>>(new Map());
   const failed = React.useCallback((e: unknown) => onError(e instanceof Error ? e.message : String(e)), [onError]);
-  const load = React.useCallback(() => { void filmApi.timelines(projectId).then(setList, () => {}); }, [projectId, setList]);
-  React.useEffect(load, [load]);
-  const main = list?.find((x) => x.main) ?? null;
-  const shown = list ? list.find((x) => x.id === projectId) ?? main : null;
-  const closed = React.useSyncExternalStore(subscribeGroups, () => main ? closedByGroup.get(main.id) : undefined);
+  const closed = React.useSyncExternalStore(subscribeClosed, () => main ? closedByGroup.get(main.id) : undefined);
   const visible = React.useMemo(() => list?.filter((x) => x.id === shown?.id || !closed?.has(x.id)) ?? [], [list, closed, shown]);
-  /* one made or deleted outside the editor (an agent's), or one put in another: the project's own folder says so */
-  React.useEffect(() => (main ? projectEvents(main.id, (e) => {
-    if (e.type === 'files' && (!e.paths || e.paths.some((path) => path.startsWith('timelines/') || path === 'film.html'))) load();
-  }) : undefined), [main?.id, load]); // eslint-disable-line react-hooks/exhaustive-deps
   /** A timeline's film as the shown one names it, for a clip of it. */
   const srcFor = React.useCallback((timeline: FilmTimeline) => (shown?.folder ? srcInto(filmOf(timeline.folder), shown.folder) : filmOf(timeline.folder)), [shown?.folder]);
   const nestedOf = React.useCallback((src: string | undefined) => {
@@ -242,10 +206,6 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     const at = srcOutOf(path, shown.folder);
     return list.find((x) => filmOf(x.folder) === at && x.folder !== shown.folder) ?? null;
   }, [list, shown]);
-  /* the project's timelines kept in the window, each behind the one shown once laid out (openfilm/studio keepPages):
-     going from one to another is instant, each as it was left (River, 2026-12-02: "不能保留状态吗实现秒切吗") */
-  const ids = list ? list.map((x) => x.id).join('\n') : null;
-  /* said by the page in front only, once its list is read (a page kept behind, or one still reading, says nothing) */
   const inFront = usePageInFront(projectId);
   React.useEffect(() => {
     if (!inFront || !main) return;
@@ -281,20 +241,6 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     row.addEventListener('wheel', wheel, { passive: false });
     return () => { row.removeEventListener('wheel', wheel); rowRef.current = null; };
   }, [inFront]);
-  /* brought to the front: read again, for what changed while it was behind (an agent's timeline) */
-  React.useEffect(() => { if (inFront) load(); }, [inFront, load]);
-  /* the tabs told to Studio by the page in front (the chat reads them: which one a message changes), and what an
-     agent's turns do to each, as Studio sees the files change */
-  const [partToken] = React.useState(() => ({}));
-  React.useEffect(() => {
-    if (!inFront || !list || !main) return;
-    setPartTabs({
-      owner: main.id, shown: projectId,
-      tabs: list.map((x) => ({ id: x.id, label: timelineLabel(t, x), file: filmOf(x.folder) })),
-      words: { group: t('plugin.cut.timelines.tabs'), all: t('plugin.cut.timelines.all'), madeNew: t('plugin.cut.timelines.madeNew'), back: t('plugin.cut.timelines.back') },
-    }, partToken);
-  }, [inFront, list, main, projectId, partToken, t]);
-  React.useEffect(() => () => setPartTabs(null, partToken), [partToken]);
   const parts = usePartTabs();
   const ours = Boolean(parts && main && parts.owner === main.id);
   const partOf = (timeline: FilmTimeline): PartTabShown | undefined => (ours ? parts!.tabs.find((x) => x.id === timeline.id) : undefined);
@@ -325,10 +271,6 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   }, [aimKey, visible]);
   const marked = ours && parts!.tabs.some((x) => x.writers?.length || x.changed);
   const now = useNow(marked);
-  React.useEffect(() => {
-    if (!inFront || ids === null) return;
-    keepPages(ids.includes('\n') ? ids.split('\n') : []);
-  }, [ids, inFront]);
   /** Whether a timeline can go into the one shown: not it, nor one that holds it. */
   const nestable = React.useCallback((timeline: FilmTimeline) => Boolean(list && shown) && !holdsTimeline(list!, timeline.folder, shown!.folder), [list, shown]);
   /* the lengths of those that can go in, asked once each list (Studio keeps a page's facts) */
@@ -367,7 +309,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   /* a new one: blank, "Timeline 3" (the first number free); a copy, "<its name> copy" (then numbered) */
   const make = async (from: FilmTimeline | null) => {
     const copy = from ? t('plugin.cut.timelines.copyName').replace('{name}', timelineLabel(t, from)) : '';
-    const name = !from ? freeTimelineName(t('plugin.cut.timelines.defaultName'), names, list.length + 1)
+    const name = !from ? freeTimelineName(t('plugin.film.timelines.defaultName'), names, list.length + 1)
       : names.includes(copy) ? freeTimelineName(`${copy} {n}`, names, 2) : copy;
     try {
       const done = await filmApi.newTimeline(projectId, name, from ? from.folder : null);
@@ -542,7 +484,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     </button>
   ) : null;
   const tabs = list.length < 2 ? null : (
-    <div role="tablist" aria-label={t('plugin.cut.timelines.tabs')} data-timeline-tabs="" ref={attachTabRow}
+    <div role="tablist" aria-label={t('plugin.film.timelines.tabs')} data-timeline-tabs="" ref={attachTabRow}
       className="relative flex h-[34px] shrink-0 items-stretch overflow-x-auto border-b border-[var(--border)] [scrollbar-width:none]"
       onDragOver={(e) => {
         if (dragging === null) return;
@@ -654,7 +596,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
             })() : null}
             {renaming === timeline.folder ? (
               <input autoFocus defaultValue={label} aria-label={t('plugin.cut.timelines.nameLabel')} maxLength={40}
-                className="h-[22px] w-[128px] rounded-[4px] border border-[var(--accent)] bg-[var(--bg-field)] px-1.5 text-[12.5px] font-normal text-[var(--text)] outline-none"
+                className="of-rename h-[22px] min-w-[3ch] max-w-[180px] text-[12.5px] text-[var(--text)] [field-sizing:content]"
                 onFocus={(e) => e.currentTarget.select()}
                 onBlur={(e) => void rename(timeline, e.currentTarget.value)}
                 onKeyDown={(e) => {

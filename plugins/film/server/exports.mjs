@@ -202,7 +202,7 @@ export { diskFull, exportsRoot };
  *   phaseAt: number | null, progressAt?: number, phaseProgress: number | null, packageFile?: string, packageFolder?: string, openingFolder?: string, audioPhase: AudioPhase | null,
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, hevcMasterDepth?: number | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
- *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, probeFailure?: { kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
+ *   at: number, startedAt: number | null, finishedAt: number | null, inDrafts?: boolean, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, probeFailure?: { kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
  *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
  */
 /** @typedef {{ from: number, to: number, route: string, reason: string, state: string, at: number }} ChunkRouteEvent */
@@ -2782,7 +2782,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
        write (security software, or the app's own permissions on it) leaves the draft in the exports folder, said so */
     const draftsDir = app ? drafts(app) : null;
     const dir = draftsDir && await writableFolder(draftsDir) ? draftsDir : out;
-    if (draftsDir && dir !== draftsDir) update(job, { draftsRefused: draftsDir });
+    if (app) update(job, dir === draftsDir ? { inDrafts: true } : draftsDir ? { draftsRefused: draftsDir } : { inDrafts: false });
     if (app && process.platform === 'darwin' && dir === out) await prepareDestination(job, out, signal);
     else if (dir !== out) await sweep(dir, LEFT.output);
     const destination = await externalDestination(dir);
@@ -3063,7 +3063,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         const count = Math.ceil(end * rate.fps);
         const layers = process.platform === 'win32' && app && ask.footage !== 'render' && count <= 600 && /filter\s*:/i.test(markup)
           ? await metalLayers(probe.film.page, count, rate.fps, end) : null;
-        const filtered = new Set(layers?.frames.flat().filter(l => l.filter && l.filter !== 'none').map(l => l.id));
+        const filtered = new Set(layers?.frames.flat().filter(l => !l.look && l.filter && l.filter !== 'none').map(l => l.id));
         const byStart = (/** @type {{ id: string }} */ r) => byId.get(r.id)?.at ?? Infinity;
         const motionRows = app && ask.footage !== 'render' ? doc.tracks.flatMap((t) => t.clips).sort((x, y) => byStart(x) - byStart(y)) : [];
         for (const [index, row] of motionRows.entries()) {

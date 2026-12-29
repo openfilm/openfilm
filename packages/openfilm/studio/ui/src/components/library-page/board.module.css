@@ -26,7 +26,7 @@
 .part { background: color-mix(in srgb, var(--text) 4.5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent); }
 .part > span { position: absolute; bottom: 100%; left: 0; overflow: hidden; padding-bottom: .35em; color: color-mix(in srgb, var(--text) 82%, transparent); font-weight: 500; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 .part > span[data-far] { padding-bottom: .12em; line-height: 1.05; }
-.part input { field-sizing: content; min-width: 3em; max-width: 100%; margin: -1px -.3em; padding: 1px .3em; border: 0; border-radius: .25em; background: color-mix(in srgb, var(--text) 14%, var(--bg-panel)); outline: none; color: var(--text); font: inherit; }
+.part input { field-sizing: content; min-width: 3em; max-width: 100%; margin: -1px 0; padding: 1px 0; border: 0; background: none; color: var(--text); font: inherit; }
 .arrow { overflow: visible; pointer-events: none; }
 .arrow path { fill: none; stroke: color-mix(in srgb, var(--text) 84%, var(--bg-panel)); stroke-linecap: round; stroke-linejoin: round; }
 .arrow path[data-reach] { stroke: transparent; pointer-events: stroke; }

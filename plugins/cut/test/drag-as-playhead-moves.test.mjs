@@ -58,14 +58,14 @@ test('a clip moved on the picture keeps the size its keyframes give it, however 
   const playing = await drag();
   assert.ok(playing.at > 1.2 && playing.at < 3, `pressed while it played: ${playing.at}`);
   assert.deepEqual([playing.scale, playing.to], [size, [80, 0]], 'pressed while it played');
-  /* the arrow keys, the hand on the picture: as the film stops, before the frame has followed */
+  /* ⌘ and the arrow keys, the hand on the picture: as the film stops, before the frame has followed */
   await e.at(1.2);
   await page.mouse.click(mid.x, mid.y);
   await page.keyboard.press('Space');
   await page.waitForTimeout(700);
   await page.evaluate(() => window.holdFrames());
   await page.keyboard.press('Space');
-  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('ControlOrMeta+Shift+ArrowRight');
   await page.evaluate(() => window.letFrames());
   await until(async () => (await e.keys()).translate.length === 2, 'moved by the keys');
   const { scale, translate } = await e.keys();

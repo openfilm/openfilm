@@ -28,7 +28,7 @@ interface Native {
   platform: string;
   onPausePreview(listener: () => void): Stop;
   previewResumed(): void;
-  hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; ffmpeg: unknown; update: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
+  hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; ffmpeg: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
   pathForFile(file: File): string;
   chatFile(path: string, action: 'check'): Promise<boolean | 'outside'>;
   chatFile(path: string, action: 'open'): Promise<boolean | 'browser-off'>;
@@ -86,6 +86,7 @@ interface Native {
   windows?: {
     list(): Promise<HostWorkbenchWindow[]>;
     onChange(listener: Listener<HostWorkbenchWindow[]>): Stop;
+    tabMenu?: NonNullable<StudioHost['windows']>['tabMenu'];
     open(request: { projectId: string; page: string; workbench: string; at?: { x: number; y: number } | null }): Promise<unknown>;
     show(projectId: string, workbench: string): Promise<unknown>;
     dock(): Promise<unknown>;
@@ -98,10 +99,10 @@ interface Native {
     onToStudio(listener: Listener<{ kind: string; value: unknown }>): Stop;
   };
   onFfmpeg(listener: Listener<unknown>): Stop;
-  onUpdate(listener: Listener<unknown>): Stop;
+  onUpdate(listener: Listener<HostUpdateState | null>): Stop;
   restartToUpdate(): Promise<{ ok: boolean; error?: string }>;
-  updateState(): Promise<unknown>;
-  checkForUpdate(): Promise<unknown>;
+  updateState(): Promise<HostUpdateState | null>;
+  checkForUpdate(): Promise<HostUpdateState | null>;
 }
 
 const native = (window as unknown as { openfilmNative: Native }).openfilmNative;
@@ -487,6 +488,27 @@ const hover = signal<Reference | null>(null);
 /** what Studio answers about references (StudioHost `serve`): what a link names, where a picture is taken from */
 let studio: StudioReferences | null = null;
 let command: ((command: StudioCommand) => void) | null = null;
+/* Chat and native calls can arrive while Studio still reads the project's plugins. Keep the latest
+   choice only until that page publishes its workbenches. ProjectFrame resolves outer timeline IDs. */
+let pendingWorkbench: { page: string; request: Extract<StudioCommand, { type: 'show-workbench' }> } | null = null;
+function showPendingWorkbench() {
+  if (!pendingWorkbench || !command) return;
+  const { page, request } = pendingWorkbench;
+  if (page !== projectId()) { pendingWorkbench = null; return; }
+  if (workbench.get()?.projectId !== page) return;
+  pendingWorkbench = null;
+  command(request);
+}
+function showWorkbench(id: string, name: string) {
+  const page = projectId();
+  if (!page || ownWindow) return;
+  pendingWorkbench = { page, request: { type: 'show-workbench', projectId: id, workbench: name } };
+  showPendingWorkbench();
+}
+workbench.on(showPendingWorkbench);
+if (!ownWindow) native.browser?.onShow?.((shown) => {
+  if (typeof shown?.projectId === 'string') showWorkbench(shown.projectId, 'browser');
+});
 /** what the message being written points at, as last told (draftInStudio) */
 let drafted: Reference[] = [];
 const fullScreen = signal(false);
@@ -566,31 +588,30 @@ const tray = {
   onChange: (listener: Listener<boolean>) => native.prefs.onChange((prefs) => listener(prefs.tray !== false)),
 };
 
-/* ── the app's update, for Studio's top bar: a version downloaded and ready (src/updates.mjs), Restart to install it ── */
+/* ── the app's update, for the sidebar, the bell and Settings → About ── */
 const WAITING = ['agent-busy', 'exporting', 'install-failed'] as const;
-function shownUpdate(state: unknown): HostUpdate | null {
-  const s = state as { status?: string; availableVersion?: string | null; error?: string | null; manual?: boolean } | null;
+function shownUpdate(s: HostUpdateState | null): HostUpdate | null {
   if (!s) return null;
   if (s.manual && s.status === 'available') return { status: 'available', version: s.availableVersion ?? '', manual: true, waiting: null };
   if (s.status !== 'ready' && s.status !== 'installing') return null;
   const waiting = WAITING.find((w) => w === s.error) ?? null;
   return { status: s.status, version: s.availableVersion ?? '', waiting };
 }
+
+/* A download can finish while the sidebar is closed. Read the current state on each subscription,
+   ignoring the reply if a newer event arrives first or the sidebar closes again. */
+function watchUpdates(listener: Listener<HostUpdateState | null>): Stop {
+  let pending = true;
+  const stop = native.onUpdate(state => { pending = false; listener(state); });
+  void native.updateState().then(state => { if (pending) listener(state); }, () => { /* keep listening */ });
+  return () => { pending = false; stop(); };
+}
+
 const update: NonNullable<StudioHost['update']> = {
-  onChange(listener) {
-    /* the state the app started with, unless a newer one came first */
-    let told = false;
-    void hello.then((h) => { if (!told) listener(shownUpdate(h.update)); });
-    return native.onUpdate((state) => { told = true; listener(shownUpdate(state)); });
-  },
+  onChange: listener => watchUpdates(state => listener(shownUpdate(state))),
   restart: native.restartToUpdate,
-  /* the whole state, for Settings → About: now, then every change */
-  onState(listener) {
-    let told = false;
-    void native.updateState().then((s) => { if (!told && s) listener(s as HostUpdateState); });
-    return native.onUpdate((s) => { told = true; if (s) listener(s as HostUpdateState); });
-  },
-  check: async () => (await native.checkForUpdate()) as HostUpdateState | null,
+  onState: listener => watchUpdates(state => { if (state) listener(state); }),
+  check: native.checkForUpdate,
 };
 
 /** The page shows a project (its chat is its conversations); else it is the window's home, or a page that left one. */
@@ -677,6 +698,7 @@ export const host: StudioHost = {
   serve: (answers) => { studio = answers; },
   onCommand: (listener) => {
     command = listener;
+    showPendingWorkbench();
     /* the chat is there first when the page is loaded anew: what an unsent message points at is told again */
     if (drafted.length) draftInStudio(drafted);
     /* an editor's own window: what the main window's chat points at is told to it by the app */
@@ -685,8 +707,6 @@ export const host: StudioHost = {
     void native.takeLink().then((link) => { if (link) listener({ type: 'show-examples', open: { kind: 'skill', name: link.uid } }); }, () => {});
     /* and those that come while the app runs */
     native.onOpenLink((link) => command?.({ type: 'show-examples', open: { kind: 'skill', name: link.uid } }));
-    /* an agent drives a tab of the project's browser: its Browser workbench shown, so the person sees what it does */
-    native.browser?.onShow?.((shown) => { if (typeof shown?.projectId === 'string') command?.({ type: 'show-workbench', projectId: shown.projectId, workbench: 'browser' }); });
   },
   settings: { accountView: !ownWindow, onOpen: (listener) => native.onOpenSettings(listener) },
   ...(native.browser ? { browser: {
@@ -793,12 +813,16 @@ export const host: StudioHost = {
   },
   ask: (request) => { setChatOpen(true); asked.set({ ...request, refs: request.refs.map(toChat) }); },
 };
+/* another part shown (another timeline): told again as that one names them, so a mark on the one left is not drawn on it */
+let draftedIn = '';
+partTabs.subscribe(() => { if (drafted.length && shownFolder() !== draftedIn) draftInStudio(drafted); });
 /** The references of the message being written, numbered in Studio by their place (one not in the part shown keeps its place as nothing there). */
 function draftInStudio(references: Reference[]) {
   drafted = references;
+  draftedIn = shownFolder();
   command?.({
     type: 'draft-references',
-    references: references.map((r) => toStudio(r) ?? { id: `chat:${r.id}`, owner: r.owner, kind: r.kind, label: r.label, facts: r.facts }),
+    references: references.map((r) => referenceIntoPart(r, draftedIn) ?? { id: `chat:${r.id}`, owner: r.owner, kind: r.kind, label: r.label, facts: r.facts }),
   });
 }
 /* what a tab of the project's parts asks of the chat (the chat's listener; an editor's window's tabs ask it too) */
@@ -811,6 +835,7 @@ if (native.windows) {
     self: ownWindow,
     list: () => benchList,
     subscribe: (listener) => { benchListeners.add(listener); return () => { benchListeners.delete(listener); }; },
+    tabMenu: benchApi.tabMenu,
     open: (request) => { void benchApi.open(request); },
     show: (projectId, name) => { void benchApi.show(projectId, name); },
     dock: () => { void benchApi.dock(); },
@@ -820,7 +845,13 @@ if (native.windows) {
   };
   /* either page: a command for its Studio (the way back into the main window; a link an editor's window gave) */
   benchApi.onToStudio(({ kind, value }) => {
-    if (kind === 'command') { if (value && typeof value === 'object') command?.(value as StudioCommand); return; }
+    if (kind === 'command') {
+      if (!value || typeof value !== 'object') return;
+      const request = value as StudioCommand;
+      if (request.type === 'show-workbench') showWorkbench(request.projectId, request.workbench);
+      else command?.(request);
+      return;
+    }
     if (!ownWindow) return;
     /* what the main window's chat points at, in its words: taken into the part this page shows, as the chat's own page does */
     switch (kind) {
@@ -937,7 +968,7 @@ export const ready = hello.then((h) => {
   },
   workbench: workbench.get,
   onWorkbench: workbench.on,
-  showWorkbench: (projectId: string, id: string) => command?.({ type: 'show-workbench', projectId, workbench: id }),
+  showWorkbench,
   setEditorHidden: (projectId: string, hidden: boolean) => command?.({ type: 'set-editor-hidden', projectId, hidden }),
   /* a conversation of a project shown in its tab; a new one's first message sent by its chat (the chat at home) */
   openConversation: (projectId: string, sessionId: string | null, message?: FirstMessage) => native.conversations.open(projectId, sessionId, message),

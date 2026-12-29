@@ -11,9 +11,10 @@
  * person connects.
  */
 import { execFile, spawn } from 'node:child_process';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, posix, win32 } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, win32 } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
 import { findExecutable } from './agent-installation.mjs';
 import { packageIn, programIn } from './npm-package.mjs';
@@ -43,10 +44,17 @@ const moreDirs = (home, platform) => (platform === 'win32'
   ? [join(home, '.local', 'bin'), join(home, '.cargo', 'bin')]
   : [join(home, '.local', 'bin'), join(home, '.cargo', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']);
 
+/* Launched from Finder, the installer and uvx can have no shell PATH for their children (env, git, Python). */
+const macPath = (env, home, first = []) => [...new Set([
+  ...first, ...(env.PATH ?? '').split(':'), '/usr/bin', '/bin', '/usr/sbin', '/sbin', ...moreDirs(home, 'darwin'),
+].filter(Boolean))].join(':');
+
 /** `5.2.2` from what a program printed, as numbers. @param {string} text */
 const versionIn = (text) => text.match(/(\d+)\.(\d+)(?:\.(\d+))?/)?.slice(1).map((n) => Number(n ?? 0)) ?? null;
 /** a version against another, as numbers. @param {number[]} a @param {number[]} b */
 const compare = (a, b) => { for (let i = 0; i < 3; i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d; } return 0; };
+const SYSTEM_NAMES = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
+
 /** whether a file is there and a file. @param {string} path */
 const isFile = (path) => { try { return statSync(path).isFile(); } catch { return false; } };
 
@@ -98,16 +106,90 @@ const bundlesOf = (id) => new Promise((done) => {
 });
 
 /**
- * What a program prints when asked its version: as numbers, and as it said it (`5.2`).
- * @param {string} file @param {string[]} args @param {Record<string, string>} env @returns {Promise<{ v: number[], said: string } | null>}
+ * Inspect only the declared Start Menu link. Never follow its arguments or run its target. The editor and its
+ * companion may have different certificates, so check the publisher on each valid Authenticode signature.
+ * @typedef {NonNullable<Local['windowsShortcut']>} Shortcut
+ * @typedef {{ target: string, publisher: string, programPublisher: string, version: string }} ShortcutTarget
+ * @param {Shortcut} shortcut
+ * @returns {Promise<ShortcutTarget[]>}
  */
-const versionOf = (file, args, env) => new Promise((done) => {
-  execFile(file, args, { timeout: VERSION_MS, env, windowsHide: true, maxBuffer: 1 << 20 }, (_, stdout, stderr) => {
+const shortcutTargets = (shortcut) => new Promise((done) => {
+  if (process.platform !== 'win32' || !process.env.SystemRoot) { done([]); return; }
+  const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const inspect = String.raw`
+    $ErrorActionPreference = 'Stop'
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+    function Get-VerifiedPublisher($file) {
+      $signature = Get-AuthenticodeSignature -LiteralPath $file
+      if ($signature.Status -eq 'Valid') { return $signature.SignerCertificate.GetNameInfo('SimpleName', $false) }
+      return ''
+    }
+    $wsh = New-Object -ComObject WScript.Shell
+    foreach ($place in 'CommonPrograms', 'Programs') {
+      try {
+        $folder = [Environment]::GetFolderPath($place)
+        if ($folder -notmatch '^[a-z]:\\') { continue }
+        $link = [IO.Path]::Combine($folder, $env:OPENFILM_LINK)
+        if (![IO.File]::Exists($link)) { continue }
+        $target = $wsh.CreateShortcut($link).TargetPath
+        if ($target -notmatch '^[a-z]:\\[^:]+$' -or [IO.Path]::GetFileName($target) -ne $env:OPENFILM_APP) { continue }
+        if ([IO.DriveInfo]::new($target.Substring(0, 3)).DriveType -ne 'Fixed' -or ![IO.File]::Exists($target)) { continue }
+        $program = [IO.Path]::Combine([IO.Path]::GetDirectoryName($target), $env:OPENFILM_PROGRAM)
+        $signer = if ([IO.File]::Exists($program)) { Get-VerifiedPublisher $program } else { '' }
+        [PSCustomObject]@{
+          target = $target
+          publisher = Get-VerifiedPublisher $target
+          programPublisher = $signer
+          version = [Diagnostics.FileVersionInfo]::GetVersionInfo($target).ProductVersion
+        } | ConvertTo-Json -Compress
+      } catch { continue }
+    }`;
+  const env = { ...process.env, OPENFILM_LINK: shortcut.link.replaceAll('/', '\\'),
+    OPENFILM_APP: shortcut.app, OPENFILM_PROGRAM: shortcut.program };
+  execFile(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', inspect],
+    { windowsHide: true, timeout: VERSION_MS, maxBuffer: 64 * 1024, env }, (error, stdout) => {
+      if (error || !stdout.trim()) { done([]); return; }
+      try { done(stdout.trim().split(/\r?\n/).map(line => JSON.parse(line))); } catch { done([]); }
+    });
+});
+
+/**
+ * What a program prints when asked its version: as numbers, and as it said it (`5.2`).
+ * @param {string} file @param {string[]} args @param {Record<string, string>} env @param {AbortSignal} [signal]
+ * @returns {Promise<{ v: number[], said: string } | null>}
+ */
+const versionOf = (file, args, env, signal) => new Promise((done) => {
+  execFile(file, args, { timeout: VERSION_MS, env, signal, windowsHide: true, maxBuffer: 1 << 20 }, (error, stdout, stderr) => {
+    /* A failed launch can still print a version, e.g. the OS version it requires. */
+    if (error) { done(null); return; }
     const text = `${stdout ?? ''}\n${stderr ?? ''}`;
     const v = versionIn(text);
     done(v ? { v, said: text.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? v.join('.') } : null);
   });
 });
+
+/**
+ * Shorten setuptools' temporary wheel directory only on Windows. uvx before 0.8.1 refuses the per-package
+ * switch, so leave out just this optional setting there. Never apply it to all packages or change the cache.
+ * @param {Run} run @param {{ platform?: string, signal?: AbortSignal, version?: typeof versionOf }} [o]
+ */
+export async function programArgs({ command, args, env }, { platform = process.platform, signal, version = versionOf } = {}) {
+  if (!/^uvx(?:\.exe)?$/i.test(basename(command))) return args;
+  const omit = new Set();
+  for (let i = 0; i + 1 < args.length && args[i] !== '--'; i++) {
+    if (args[i] === '--config-settings-package' && /^[\w.-]+:--build-option=--bdist-dir=b$/.test(args[i + 1])) {
+      omit.add(i);
+      omit.add(i + 1);
+    }
+  }
+  if (!omit.size) return args;
+  if (platform === 'win32') {
+    const uvx = await version(command, ['--version'], env, signal);
+    if (uvx && compare(uvx.v, [0, 8, 1]) >= 0) return args;
+  }
+  return args.filter((_, i) => !omit.has(i));
+}
 
 /**
  * The version an app's bundle says it is (macOS): for an app that would open if it were run to ask it.
@@ -125,13 +207,18 @@ const bundleVersionOf = (file) => new Promise((done) => {
 /**
  * Where a local connector's app is, whether it serves, and its program's command as it will run: what Connect checks
  * before anything is put in, and what a program is started with when the one kept no longer is there.
- * @param {Local} local @param {{ env: Record<string, string>, home?: string, platform?: string, selected?: string, bundles?: (id: string) => Promise<string[]> } & Ours} o
+ * @param {Local} local @param {{ env: Record<string, string>, home?: string, platform?: string, selected?: string, bundles?: (id: string) => Promise<string[]>, shortcuts?: typeof shortcutTargets } & Ours} o
  * @returns {Promise<Found>}
  */
-export async function findApp(local, { env, home = homedir(), platform = process.platform, selected, bundles = bundlesOf, ...ours }) {
+export async function findApp(local, { env, home = homedir(), platform = process.platform, selected, bundles = bundlesOf, shortcuts = shortcutTargets, ...ours }) {
+  /* one made for another system: said before the person is asked to agree to what it could not do here */
+  if (local.systems && !local.systems.includes(/** @type {any} */ (platform))) {
+    return { ok: false, error: `OpenFilm works with ${local.app} only on ${local.systems.map((s) => SYSTEM_NAMES[s]).join(' and ')} for now.` };
+  }
   const where = { env, home, platform };
   const places = local.find[/** @type {'darwin' | 'win32' | 'linux'} */ (platform)] ?? [];
-  const looked = selected !== undefined || places.length > 0 || (platform === 'darwin' && Boolean(local.bundle));
+  const shortcut = selected === undefined && platform === 'win32' && local.windowsShortcut;
+  const looked = selected !== undefined || places.length > 0 || (platform === 'darwin' && Boolean(local.bundle)) || shortcut;
   /** @type {string | null} */
   let app = null;
   let version;
@@ -141,13 +228,42 @@ export async function findApp(local, { env, home = homedir(), platform = process
       ...(platform === 'darwin' && local.bundle ? (await bundles(local.bundle.id)).map((a) => join(a, local.bundle?.program ?? '')).filter(isFile) : []),
     ])];
     const missing = { ok: /** @type {const} */ (false), error: `${local.app} is not on this computer.`, ...(local.download ? { download: local.download } : {}) };
+    if (!candidates.length && shortcut) {
+      const { app: editor, program, publisher } = shortcut;
+      let hasEditor = places.some(place => basename(place) === program && placesOf(join(dirname(place), editor), where).length);
+      let unverified = false;
+      for (const info of await shortcuts(shortcut)) {
+        const file = info.target;
+        if (!/^[a-z]:\\[^:\0\r\n]+$/i.test(file) || basename(file).toLowerCase() !== editor.toLowerCase() || !isFile(file)) continue;
+        const server = join(dirname(file), program);
+        if (info.publisher !== publisher) { unverified = true; continue; }
+        hasEditor = true;
+        if (!isFile(server)) continue;
+        if (info.programPublisher !== publisher) { unverified = true; continue; }
+        candidates.push(server);
+        if (/^\d+(?:\.\d+){1,3}$/.test(info.version)) version = info.version;
+        break;
+      }
+      if (!candidates.length && unverified) return { ...missing,
+        error: 'Could not verify ' + publisher + ' signatures on ' + editor + ' and ' + program + '. Check the installation.' };
+      if (!candidates.length && hasEditor) return { ...missing,
+        error: editor + ' is installed but ' + program + ' is missing. Install or update ' + local.app + ' with its MCP server.' };
+    }
     if (!candidates.length) return missing;
     if (local.version) {
       const least = local.version.min.split('.').map(Number);
       const asked = local.version.args.length > 0;
       let best = null;
       let highest = null;
+      const checked = new Set();
       for (const file of candidates) {
+        /* On macOS the app, Homebrew command and Spotlight result may all name the same binary. */
+        if (platform === 'darwin' && asked) {
+          let target;
+          try { target = realpathSync.native(file); } catch { continue; }
+          if (checked.has(target)) continue;
+          checked.add(target);
+        }
         const found = asked ? await versionOf(file, local.version.args, env) : await bundleVersionOf(file);
         if (found && (!highest || compare(found.v, highest.v) > 0)) highest = found;
         if (found && compare(found.v, least) >= 0 && (!best || compare(found.v, best.v) > 0)) best = { file, ...found };
@@ -187,16 +303,22 @@ export function runOf(local, app, { env, home = homedir(), platform = process.pl
   const its = packages && node ? local.package : undefined;
   const folder = its ? packageIn(packages, its) : null;
   if (its && !folder) return { ok: false, error: `${local.app}'s program (${its.name} ${its.version}) is not on this computer yet.`, unfetched: true };
-  const named = its ? node.command : fill(local.server.command);
+  // A plugin can ship a Node server next to its manifest.
+  // Run that entry point on the same Node used by installed npm connectors.
+  const script = local.server.args?.[0];
+  const ownScript = node && local.server.command === 'node' && script && isAbsolute(script)
+    && dirname(script) === local.folder && /\.mjs$/i.test(script);
+  const named = its || ownScript ? node.command : fill(local.server.command);
   if (named.includes('${APP}')) return { ok: false, error: `${local.app} is not on this computer.`, ...(local.download ? { download: local.download } : {}) };
   const command = isAbsolute(named) ? (isFile(named) ? named : null)
     : found[named] ?? findExecutable(named, moreDirs(home, platform), env, { win: platform === 'win32' });
   if (!command) return { ok: false, error: `${local.app}'s program (${named}) is not on this computer.`, ...(local.download ? { download: local.download } : {}) };
   /* its program finds what it needs (uv its Python) on the PATH, the folders it was found in first */
-  const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+  const pathKey = platform === 'win32' ? Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH' : 'PATH';
   const dirs = [...new Set([dirname(command), ...Object.values(found).map((f) => dirname(f))])];
-  const runEnv = { ...env, [pathKey]: [...dirs, env[pathKey] ?? ''].filter(Boolean).join(platform === 'win32' ? ';' : ':'),
-    ...Object.fromEntries(Object.entries(local.server.env ?? {}).map(([k, v]) => [k, fill(v)])), ...(its ? node.env : {}) };
+  const path = platform === 'darwin' ? macPath(env, home, dirs) : [...dirs, env[pathKey] ?? ''].filter(Boolean).join(platform === 'win32' ? ';' : ':');
+  const runEnv = { ...env, [pathKey]: path,
+    ...Object.fromEntries(Object.entries(local.server.env ?? {}).map(([k, v]) => [k, fill(v)])), ...(its || ownScript ? node.env : {}) };
   const args = its && folder ? [programIn(folder, its), ...its.args.map(fill)] : (local.server.args ?? []).map(fill);
   return { ok: true, run: { command, args, env: runEnv, ...(local.server.cwd ? { cwd: fill(local.server.cwd) } : {}) } };
 }
@@ -208,6 +330,7 @@ export function runOf(local, app, { env, home = homedir(), platform = process.pl
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
 export async function setUp(local, app, { env, signal, timeoutMs = SETUP_MS, log = () => {} }) {
+  if (signal?.aborted) return { ok: false, error: 'cancelled' };
   for (const step of local.setup ?? []) {
     const [command, ...args] = step.map((w) => (app ? w.replaceAll('${APP}', app) : w));
     if (!command || command.includes('${APP}')) return { ok: false, error: `${local.app}'s setup names the app, which was not found.` };
@@ -231,6 +354,8 @@ export async function setUp(local, app, { env, signal, timeoutMs = SETUP_MS, log
  */
 function runStep(command, args, { env, signal, timeoutMs }) {
   return new Promise((done) => {
+    /* A cancellation before spawn won't fire the listener we add below. */
+    if (signal?.aborted) { done({ code: null, out: '' }); return; }
     let out = '';
     const keep = (/** @type {unknown} */ chunk) => { out = (out + String(chunk)).slice(-8_000); };
     const child = spawn(command, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -253,30 +378,45 @@ function runStep(command, args, { env, signal, timeoutMs }) {
  * @returns {Promise<{ ok: true } | { ok: false, error: string, download?: string }>}
  */
 export async function installNeed(local, command, { env, platform = process.platform, signal, timeoutMs = SETUP_MS, log = () => {} }) {
+  if (signal?.aborted) return { ok: false, error: 'cancelled' };
   const need = local.needs?.find((n) => n.command === command);
   const step = need?.install?.[/** @type {'darwin' | 'win32' | 'linux'} */ (platform)];
   if (!need || !step?.length) return { ok: false, error: `${local.app} here works through ${need?.name ?? command}, which is not on this computer.`, ...(need?.download ? { download: need.download } : {}) };
   log(`${local.app}: installing ${need.name}`);
-  const said = await runStep(step[0], step.slice(1), { env, signal, timeoutMs });
+  const installEnv = platform === 'darwin' ? { ...env, PATH: macPath(env, env.HOME || homedir()) } : env;
+  const said = await runStep(step[0], step.slice(1), { env: installEnv, signal, timeoutMs });
   if (signal?.aborted) return { ok: false, error: 'cancelled' };
   if (said.code === 0) return { ok: true };
   const lines = said.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   return { ok: false, error: `${need.name} could not be installed: ${lines.slice(-3).join(' ').slice(-400) || `it stopped (${said.code})`}`, ...(need.download ? { download: need.download } : {}) };
 }
 
+/** ResolveMCP 21.2.1 reports a script exception as one JSON text block without MCP's isError flag.
+ * Successful script values live under "result" and may themselves describe errors.
+ * @param {string} id @param {string} tool @param {any} reply */
+function resolveScriptFailed(id, tool, reply) {
+  if (id !== 'davinci-resolve' || (tool !== 'run_script' && tool !== 'run_script_unsafe') ||
+      reply?.isError || reply?.structuredContent || reply?.content?.length !== 1) return false;
+  const block = reply.content[0];
+  if (block?.type !== 'text' || typeof block.text !== 'string') return false;
+  try {
+    const body = JSON.parse(block.text);
+    return typeof body?.error === 'string' && body.error.trim() !== '' && !Object.hasOwn(body, 'result');
+  } catch { return false; }
+}
+
 /**
  * The programs running, each by its connector's id: started when first asked for, stopped after `idleMs` with no call
  * (never during one), and when closed. One that ended on its own is started again when next asked for. `onStart`:
- * what a program offers, each time one starts (its tools may differ from the last time's).
+ * what a program offers, each time one starts or announces a changed tool list.
  * @param {{ idleMs?: number, log?: (line: string) => void,
  *   onStart?: (id: string, offered: { tools: any[], server?: { name?: string, title?: string, version?: string }, instructions?: string }) => void }} [o]
  */
 export function createPrograms({ idleMs = IDLE_MS, log = () => {}, onStart } = {}) {
-  /** @type {Map<string, { key: string, ready: Promise<{ client: McpClient, tools: any[] }>, timer?: NodeJS.Timeout, calls: number, transport: StdioTransport }>} */
+  /** @type {Map<string, { run: Run, ready: Promise<{ client: McpClient, tools: any[] }>, timer?: NodeJS.Timeout, calls: number, client: McpClient, abort: AbortController }>} */
   const running = new Map();
-  const idle = (id) => {
-    const p = running.get(id);
-    if (!p || p.calls) return;
+  const idle = (id, p) => {
+    if (running.get(id) !== p || p.calls) return;
     clearTimeout(p.timer);
     p.timer = setTimeout(() => { log(`connector ${id}: idle, stopped`); void stop(id); }, idleMs);
     p.timer.unref?.();
@@ -286,8 +426,9 @@ export function createPrograms({ idleMs = IDLE_MS, log = () => {}, onStart } = {
     if (!p) return;
     running.delete(id);
     clearTimeout(p.timer);
-    await p.ready.then(({ client }) => client.close(), () => {}).catch(() => {});
-    await p.transport.close().catch(() => {});
+    p.abort.abort();
+    /* Close the client even mid-handshake. Waiting for ready would let queued tools run after disconnect. */
+    await p.client.close().catch(() => {});
   }
   /**
    * A program's client, started if it is not: `run` the command as it runs (findApp). Started again when its command
@@ -295,32 +436,47 @@ export function createPrograms({ idleMs = IDLE_MS, log = () => {}, onStart } = {
    * @param {string} id @param {Run} run
    */
   function start(id, run) {
-    const key = JSON.stringify([run.command, run.args, run.cwd]);
     const had = running.get(id);
-    if (had && had.key === key) return had;
+    /* Blender's app path is in BLENDER_PATH alone. After a move the command can still be the same uvx. */
+    if (had && isDeepStrictEqual(had.run, run)) return had;
     if (had) void stop(id);
+    run = { ...run, args: [...run.args], env: { ...run.env } };
+    const abort = new AbortController();
     let stderr = '';
-    const transport = new StdioTransport({ command: run.command, args: run.args, env: run.env, inheritEnv: false, ...(run.cwd ? { cwd: run.cwd } : {}),
-      stderr: 'pipe', onStderr: (chunk) => { stderr = (stderr + chunk).slice(-4_000); } });
     const client = new McpClient({ name: 'OpenFilm', version: '1', requestTimeoutMs: START_MS });
+    const offered = async () => {
+      const tools = await client.listTools({ timeoutMs: START_MS, signal: abort.signal });
+      if (running.get(id)?.client !== client) throw new Error('cancelled');
+      try { onStart?.(id, { tools, server: client.serverInfo, instructions: client.instructions }); } catch { /* a listener's own trouble */ }
+      return { client, tools };
+    };
     const t0 = performance.now();
     const ready = (async () => {
       try {
+        const args = await programArgs(run, { signal: abort.signal });
+        /* A stop or replacement while checking uvx must not start a second process. */
+        abort.signal.throwIfAborted();
+        const transport = new StdioTransport({ command: run.command, args, env: run.env, inheritEnv: false, ...(run.cwd ? { cwd: run.cwd } : {}),
+          stderr: 'pipe', onStderr: (chunk) => { stderr = (stderr + chunk).slice(-4_000); } });
         await client.connect(transport);
-        const tools = await client.listTools({ timeoutMs: START_MS });
-        log(`connector ${id}: started in ${Math.round(performance.now() - t0)} ms, ${tools.length} tools`);
-        try { onStart?.(id, { tools, server: client.serverInfo, instructions: client.instructions }); } catch { /* a listener's own trouble */ }
-        return { client, tools };
+        const result = await offered();
+        log(`connector ${id}: started in ${Math.round(performance.now() - t0)} ms, ${result.tools.length} tools`);
+        return result;
       } catch (e) {
         const last = stderr.trim().split(/\r?\n/).slice(-3).join(' ').slice(-400);
         throw new Error(`its program did not start (${e instanceof Error ? e.message : e})${last ? `: ${last}` : ''}`);
       }
     })();
-    const record = { key, ready, calls: 0, transport };
+    const record = { run, ready, calls: 0, client, abort };
     running.set(id, record);
+    client.onNotification('notifications/tools/list_changed', () => {
+      if (running.get(id) !== record) return;
+      record.ready = record.ready.then(offered);
+      record.ready.catch(() => { if (running.get(id) === record) void stop(id); });
+    });
     /* one that ended (the person quit it, it failed) is started again when next asked for */
     client.onClose(() => { if (running.get(id) === record) { running.delete(id); clearTimeout(record.timer); log(`connector ${id}: its program ended`); } });
-    ready.then(() => idle(id), () => { if (running.get(id) === record) running.delete(id); void transport.close().catch(() => {}); });
+    ready.then(() => idle(id, record), () => { if (running.get(id) === record) running.delete(id); void client.close().catch(() => {}); });
     return record;
   }
   return {
@@ -329,17 +485,24 @@ export function createPrograms({ idleMs = IDLE_MS, log = () => {}, onStart } = {
     /**
      * One tool called in a program, started if it is not; kept from stopping while the call lasts.
      * @param {string} id @param {Run} run @param {string} name @param {Record<string, unknown>} args @param {number} timeoutMs
+     * @param {import('@earendil-works/pi-mcp').McpRequestOptions & { beforeCall?: (tools: any[]) => Promise<void> }} [options]
      */
-    async call(id, run, name, args, timeoutMs) {
+    async call(id, run, name, args, timeoutMs, { beforeCall, signal, onProgress } = {}) {
+      signal?.throwIfAborted();
       const record = start(id, run);
       record.calls += 1;
       clearTimeout(record.timer);
       try {
-        const { client } = await record.ready;
-        return await client.callTool(name, args, { timeoutMs });
+        const snapshot = record.ready;
+        const { client, tools } = await snapshot;
+        signal?.throwIfAborted();
+        await beforeCall?.(tools);
+        if (record.ready !== snapshot) throw new Error('The available tools changed. List them again before continuing.');
+        const result = await client.callTool(name, args, { timeoutMs, signal, onProgress });
+        return resolveScriptFailed(id, name, result) ? { ...result, isError: true } : result;
       } finally {
         record.calls -= 1;
-        idle(id);
+        idle(id, record);
       }
     },
     /** Whether a connector's program is running now. @param {string} id */

@@ -1,11 +1,38 @@
 # Third-party notices
 
+OpenFilm's own code is MIT licensed. The following materials retain their individual terms.
+The summary below is a guide. **Read the full texts and the editable source instructions in the distribution.**
+
+- **npm** — `openfilm/studio/ui/dist/THIRD_PARTY_LICENSES.txt`, beside the editor assets. It contains
+  the dependency index, upstream notices, source locations, and full license texts. Entries distinguish UI
+  assets bundled in the tarball from packages installed by npm. See `licenses/SOURCES.md` for the source guide
+  and `licenses/EDITOR_SOURCES.json` for the archive URLs, sizes and SHA-256 digests of the BlockNote and ELK
+  sources. The standalone npm archive does not include
+  the desktop's FFmpeg, FFprobe, Electron or Chrome Headless Shell binaries.
+- **Desktop** — Help → Open Source Licenses and Notices opens the `licenses` folder in the app's resources.
+  `THIRD_PARTY_LICENSES.txt` covers the desktop window, `STUDIO_LICENSES.txt` the standalone editor, and
+  `DESKTOP_DEPENDENCIES.txt` the npm runtime tree. The folder also contains the OpenFilm, Electron and
+  Chromium notices. See `runtime/node/LICENSE`, `runtime/ms-playwright/SOURCE` and, on builds with FFmpeg,
+  `runtime/ffmpeg/LICENSE` and `runtime/ffmpeg/SOURCE` for the separately distributed programs.
+- **Source checkout and earlier downloads** — [release notes and supplements](https://github.com/openfilm/openfilm/blob/main/THIRD_PARTY_NOTICES.md),
+  [source and credit guide](https://github.com/openfilm/openfilm/blob/main/packages/openfilm/licenses/SOURCES.md)
+  and [media runtime sources](https://github.com/openfilm/openfilm/blob/main/docs/media-sources.md).
+
+The editor uses **BlockNote** (MPL-2.0, including Emojibase and CLDR notices), **Mammoth** (BSD-2-Clause),
+**Mermaid** (MIT) with **elkjs** (EPL-2.0), **KaTeX** (MIT, fonts OFL-1.1), **DOMPurify** (Apache-2.0 option),
+**Mantine** and **Shiki** (MIT) and **Hls.js** (Apache-2.0). See the beginning of the license text file for
+the exact editable BlockNote and ELK sources and instructions. Desktop also uses **Lexical** (MIT).
+
+The editor and chat display provider marks adapted from **Lobe Icons** (MIT, © 2023 LobeHub). Some marks
+come directly from provider brand assets, including Devin, Keenable, Inworld and Cartesia. All names and
+trademarks remain the property of their respective owners. See the [asset references](https://github.com/openfilm/openfilm/blob/main/packages/openfilm/studio/ui/src/lib/provider-marks.ts).
+
 Studio's editor (`studio/ui/dist`) bundles:
 
 - **Inter** by Rasmus Andersson, via `@fontsource-variable/inter`: SIL Open Font License 1.1
   (https://openfontlicense.org).
 - **React** and **React DOM**: MIT License, © Meta Platforms, Inc. and affiliates.
-- **Lucide** icons (`lucide-react`): ISC License, © Lucide Contributors.
+- **Lucide** icons (`lucide-react`): ISC License, © Lucide Contributors, with portions from **Feather** (MIT, Cole Bemis).
 - **Simple Icons** social brand marks: CC0 1.0 Universal (https://github.com/simple-icons/simple-icons).
 - The **landscapes** behind Chat's home (`studio/ui/src/components/chat-home/walls`, with the page of each), from Wikimedia
   Commons: CC0 1.0 Universal, by samsommer, liu qiaojun, Romain Guy, Samuel Zeller and Quentin Leclercq; the one of Lake
@@ -21,10 +48,25 @@ Studio's editor (`studio/ui/dist`) bundles:
   **fast-deep-equal** (MIT License, © Evgeny Poberezkin) and **use-sync-external-store** (MIT License, © Meta Platforms,
   Inc. and affiliates).
 
-The CLI depends on **playwright-core** (Apache License 2.0), which downloads a headless Chromium on first use.
+The connectors use product marks to identify the applications they work with.
 
-Sound uses **RNNoise** (BSD-3-Clause, see `plugins/sound/RNNOISE-LICENSE.txt`) via
-`@shiguredo/rnnoise-wasm` (Apache-2.0, © 2021–2025 Takeru Ohta and Shiguredo Inc.).
+- **Godot** icon by the Godot Engine contributors, from the [Godot press kit](https://godotengine.org/press/),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The SVG uses a scalable viewBox.
+- **Unity** and **Unreal Engine** marks from [Simple Icons](https://simpleicons.org/) (CC0 1.0), on square backgrounds.
+- **After Effects** and **Premiere Pro** icons from [Adobe](https://www.adobe.com/creativecloud/video.html),
+  **Houdini** badge from [SideFX](https://www.sidefx.com/company/press/) and **CapCut** icon from the Cut editor.
+  Product names and marks belong to their respective owners.
+
+The CLI depends on **playwright-core** (Apache License 2.0). On a computer without a compatible browser
+installation, CLI commands that draw pages can download Chrome Headless Shell. This browser has its own
+[terms](https://www.google.com/chrome/terms/) and third-party notices. Desktop builds include the browser.
+
+The Windows grading helper builds against FFmpeg's
+[nv-codec-headers n12.1.14.0](https://github.com/FFmpeg/nv-codec-headers/tree/1889e62e2d35ff7aa9baca2bceb14f053785e6f1).
+See `src/native-grade/NOTICE.txt` for the API headers' copyrights and MIT license.
+
+Sound uses [RNNoise](https://github.com/xiph/rnnoise) (BSD-3-Clause, see `plugins/sound/RNNOISE-LICENSE.txt`) via
+[`@shiguredo/rnnoise-wasm`](https://github.com/shiguredo/rnnoise-wasm) (Apache-2.0, © 2021–2025 Takeru Ohta and Shiguredo Inc.).
 The WebAssembly build includes the speech denoising model and runs locally.
 
 Video background removal and face retouching use **MediaPipe Tasks Vision** (`@mediapipe/tasks-vision`, Apache
@@ -43,7 +85,7 @@ using the [Diffusion Studio ONNX conversion](https://huggingface.co/diffusionstu
 
 Local video object removal can download [LaMa](https://github.com/advimman/lama) by Roman Suvorov and
 contributors (Apache License 2.0). The [Carve ONNX conversion](https://huggingface.co/Carve/LaMa-ONNX/tree/c3c0c9e468934d62e79c329e35d82dd09ff8c444)
-is downloaded only when requested or needed to fill a background. The application ships no model weights.
+is downloaded only when requested or needed to fill a background. These weights are not bundled.
 
 Optional general subject extraction downloads **BiRefNet Lite** by Peng Zheng and contributors (MIT License),
 as the fixed-512 fp16 ONNX conversion from **studioludens/birefnet-lite-512**, revision
@@ -52,7 +94,7 @@ https://huggingface.co/studioludens/birefnet-lite-512. This model is not bundled
 in `models/vision/licenses`, and exact download hashes/sizes are recorded in `src/vision-models.mjs`.
 
 Local video matting uses **ONNX Runtime Web** (`onnxruntime-web`, MIT License, © Microsoft Corporation),
-bundled as a package dependency, with its runtime files served locally. All model weights are downloaded on demand
+installed as a package dependency, with its runtime files served locally. These vision model weights are downloaded on demand
 and verified against the manifest before use.
 
 Optional person edge refinement downloads **ViTMatte Small Composition-1k** (103,885,865 bytes), using the
@@ -67,10 +109,16 @@ Source and model distribution: https://github.com/yakhyo/face-parsing. Its full 
 `models/vision/licenses/face-parsing-MIT.txt`. These two models are downloaded only when selected, hash-verified
 against `src/vision-models.mjs`, cached locally, and do not receive remote video frames.
 
-The library's semantic search (`src/library-semantic.mjs`) fetches on first use, and its vectors (`library/vectors.i8`)
-are made with, **multilingual-e5-small** by Liang Wang et al., Microsoft (MIT License), as the int8 ONNX export of
-Xenova/multilingual-e5-small; it runs it in **ONNX Runtime Web** (`onnxruntime-web`, MIT License, © Microsoft
-Corporation), fetched likewise.
+Optional on-device transcription uses **SenseVoiceSmall** by FunAudioLLM / FunASR, Alibaba Group
+([original model](https://huggingface.co/FunAudioLLM/SenseVoiceSmall), [license and clarification](https://github.com/QwenAudio/SenseVoice/blob/995f3f014d60436dd3f0272b1cad4daa6a46d35c/MODEL_LICENSE.md))
+or **Whisper** by OpenAI. For the separately downloaded models, tokenizers and runtime, see
+"Optional speech downloads" in `THIRD_PARTY_LICENSES.txt` and the file hashes in `library/local-models.json`.
+
+When semantic library search is enabled, `src/library-semantic.mjs` sends the query text, category and
+result limit to the configured search service (by default `https://openfilm.dev/v1/library/search`).
+Disable it in Settings → Services to use local keyword matching. Keyword matching also works offline.
+The search service uses **multilingual-e5-small** by Liang Wang et al., Microsoft (MIT License), via
+Xenova's int8 ONNX export. The indexing tools use **ONNX Runtime Web** (MIT License, © Microsoft Corporation).
 
 OpenFilm's line of words (`library/text/text`) draws with two typefaces under the **SIL Open Font License 1.1**:
 **Smiley Sans** (得意黑, © atelierAnchor) and **ZCOOL KuaiLe** (站酷快乐体, © The ZCOOL KuaiLe Project Authors); each font's license is beside it in

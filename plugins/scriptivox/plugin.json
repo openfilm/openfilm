@@ -28,11 +28,11 @@
         "es": "Transcribe con Scriptivox: el agente pasa grabaciones a texto con hablantes y tiempos, y exporta subtítulos en SRT o WebVTT."
       },
       "details": {
-        "en": "When to use it: you need a transcript or subtitles for an interview, a podcast or a film's voice.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Transcribe this interview and give me SRT subtitles\". The agent asks you before it changes anything in Scriptivox.",
-        "zh-CN": "什么时候用：你要给采访、播客或片子的人声出文字稿或字幕。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段采访转成文字，给我 SRT 字幕」。智能体改动 Scriptivox 里的东西前会先问你。",
-        "ja": "使うとき：インタビューやポッドキャスト、作品の声の文字起こしや字幕が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このインタビューを文字起こしして SRT 字幕をちょうだい」。Scriptivox の中を変える前には確認されます。",
-        "ko": "언제: 인터뷰, 팟캐스트, 영상 속 목소리의 녹취록이나 자막이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 인터뷰를 받아 적고 SRT 자막을 줘\". Scriptivox의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: necesitas una transcripción o subtítulos de una entrevista, un pódcast o la voz de un vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Transcribe esta entrevista y dame subtítulos en SRT». El agente te pregunta antes de cambiar algo en Scriptivox."
+        "en": "When to use it: you need a transcript or subtitles for an interview, a podcast or a film's voice.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Transcribe this interview and give me SRT subtitles\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你要给采访、播客或片子的人声出文字稿或字幕。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段采访转成文字，给我 SRT 字幕」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：インタビューやポッドキャスト、作品の声の文字起こしや字幕が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このインタビューを文字起こしして SRT 字幕をちょうだい」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 인터뷰, 팟캐스트, 영상 속 목소리의 녹취록이나 자막이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 인터뷰를 받아 적고 SRT 자막을 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: necesitas una transcripción o subtítulos de una entrevista, un pódcast o la voz de un vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Transcribe esta entrevista y dame subtítulos en SRT». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

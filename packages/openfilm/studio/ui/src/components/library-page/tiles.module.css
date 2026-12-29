@@ -12,6 +12,11 @@
 .tile[data-picked] .picture > :is(img, video, canvas) { border-radius: 8px; }
 .tile:focus-visible .picture { box-shadow: var(--ring-key); }
 .tile p { overflow: hidden; margin: 8px 0 0; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+/* its name being written: under the picture as it stood, in a row's words, or over the foot of what shows no name */
+.tile > .naming { margin-top: 8px; line-height: 20px; }
+.words > .naming { font-weight: 500; line-height: 20px; }
+.sticker > .naming { --name-lit: #3f638b; position: absolute; z-index: 3; inset: auto 0 0; padding: 14px 6px 4px; border-radius: 0 0 8px 8px; background: linear-gradient(transparent, rgba(0, 0, 0, .62)); color: #fff; font-size: 12px; line-height: 18px; }
+.sticker:has(> .naming) .acts { visibility: hidden; }
 :is([data-library-desk], [data-film-library]) .tile { text-align: center; }
 .tile small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 /* a title drawn by its own page, brought up to fill the tile: on the ground words in a look stand on */
@@ -67,9 +72,9 @@
 .sticker:is(:hover, :focus-visible, :focus-within) > .had { display: none; }
 
 /* songs, two or three to a line */
-.rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); gap: 0 24px; margin: 0 -8px; }
+.rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); gap: 2px 24px; margin: 0 -8px; }
 .row { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px; padding: 0 12px 0 8px; border-radius: 8px; outline: none; cursor: default; }
-.row:hover { background: var(--row-hover); }
+.row:is(:hover, :has(.naming)) { background: var(--row-hover); }
 :is(.row, .box)[data-picked] { background: var(--bg-pressed); }
 :is(.row, .box):focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
 :is(.row, .box) .words { flex: 1; min-width: 0; }
@@ -109,7 +114,7 @@
 /* a sound, a voice: a small box each */
 .boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 8px; }
 .box { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px; padding: 0 12px 0 8px; border-radius: 8px; background: var(--box); outline: none; cursor: default; }
-.box:hover { background: var(--box-hover); }
+.box:is(:hover, :has(.naming)) { background: var(--box-hover); }
 .box .cover { width: 32px; height: 32px; background: none; }
 .box .wave { display: block; flex: none; width: 100%; height: 14px; margin-top: 2px; }
 .voice { height: 64px; padding: 0 12px; }
@@ -129,7 +134,7 @@
 [data-film-library] .tiles { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px 8px; }
 [data-film-library] .wide { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px 8px; }
 [data-film-library] .tiles + .tiles { margin-top: 12px; }
-[data-film-library] .tile p { margin-top: 4px; font-size: 12px; line-height: 18px; }
+[data-film-library] .tile > :is(p, .naming) { margin-top: 4px; font-size: 12px; line-height: 18px; }
 [data-film-library] .tile small { line-height: 16px; }
 [data-film-library] :is(.picture, .title, .sample), [data-film-library] .tile[data-picked] .picture > :is(img, video, canvas) { border-radius: 6px; }
 [data-film-library] .length { right: 6px; bottom: 4px; font-size: 11px; }
@@ -143,8 +148,8 @@
 [data-film-library] .sticker .starred { top: 3px; right: 3px; }
 [data-film-library] :is(.rows, .boxes) { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 2px 16px; margin: 0 -6px; }
 [data-film-library] :is(.row, .box) { gap: 10px; height: 48px; padding: 0 8px 0 6px; }
-[data-film-library] .box:not(:hover, [data-picked]) { background: none; }
-[data-film-library] .box:hover:not([data-picked]) { background: var(--row-hover); }
+[data-film-library] .box:not(:hover, [data-picked], :has(.naming)) { background: none; }
+[data-film-library] .box:is(:hover, :has(.naming)):not([data-picked]) { background: var(--row-hover); }
 [data-film-library] :is(.row .cover, .orb) { width: 36px; height: 36px; }
 [data-film-library] .box .cover { width: 28px; height: 28px; margin: 0 4px; }
 [data-film-library] .row .wave { display: block; flex-basis: 56px; height: 20px; }

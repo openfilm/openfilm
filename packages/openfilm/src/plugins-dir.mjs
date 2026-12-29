@@ -11,7 +11,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PACKAGE = join(dirname(fileURLToPath(import.meta.url)), '..');
-/** a package built for people: the copy it carries */
+/**
+ * a package built for people: the copy it carries. In the installed app it is named inside app.asar, as Studio is, so
+ * that a plugin's code imports the very modules Studio runs (one write lock, one history, one HttpError); what another
+ * program reads of it is named on disk where it is handed over (connector-list.mjs)
+ */
 const BUNDLED = join(PACKAGE, 'plugins');
 /** a checkout of the repository: the plugins beside the package */
 const SOURCE = join(PACKAGE, '..', '..', 'plugins');

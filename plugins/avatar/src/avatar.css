@@ -113,6 +113,18 @@
 .av-gallery[data-expanded=true] strong { font-size: 13px; }
 .av-gallery[data-expanded=true] small { font-size: 11px; }
 .av-editor .av-current { padding: 12px 15px; color: var(--accent); flex-wrap: wrap; }
+.av-videos > .av-button { margin: 0 12px 10px; flex: none; }
+.av-video-list { min-height: 0; overflow: auto; padding: 0 9px 10px; }
+.av-editor .av-video-list button {
+  padding: 6px; width: 100%; flex-direction: column; gap: 5px; border-radius: 9px;
+  align-items: stretch; text-align: left; font-size: 12px;
+}
+.av-video-list button:hover { background: var(--bg-field); }
+.av-video-list button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.av-video-name { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.av-video-poster { position: relative; height: clamp(110px, 19cqh, 216px); background: #111; border-radius: 6px; display: grid; place-items: center; }
+.av-video-poster img { width: 100%; height: 100%; position: absolute; object-fit: contain; border-radius: inherit; }
+.av-video-poster time { position: absolute; bottom: 5px; right: 5px; background: #000a; padding: 1px 4px; border-radius: 4px; color: white; }
 
 /* Keep the portrait uncropped. The two side panes can be dismissed together for a closer look. */
 .av-stage {
@@ -229,13 +241,15 @@
 .av-controls .av-source {
   display: flex;
   align-items: stretch;
-  gap: 22px;
+  gap: 6px clamp(10px, 1.5cqw, 22px);
+  flex-wrap: wrap;
   min-height: var(--av-head);
   border-bottom: 1px solid var(--border);
 }
-.av-source button { font-size: 14px; font-weight: 500; color: var(--text-muted); border-block: 2px solid transparent; }
-.av-source button:hover { color: var(--text); }
-.av-source [aria-pressed=true] { font-weight: 600; color: var(--text); border-bottom-color: var(--accent); }
+.av-editor .av-source button { font-size: 13px; gap: 5px; min-height: 36px; font-weight: 500; color: var(--text-muted); border-block: 2px solid transparent; }
+.av-editor .av-source button:hover { color: var(--text); }
+.av-editor .av-source [aria-pressed=true] { font-weight: 600; color: var(--text); border-bottom-color: var(--accent); }
+.av-editor .av-estimate-warning { color: var(--warn); }
 .av-script { border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg-panel); }
 .av-script:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .av-script textarea {
@@ -298,6 +312,9 @@
     --av-head: 48px;
   }
   .av-cast { min-width: 0; border: none; border-top: 1px solid var(--border); }
+  .av-video-list { display: flex; }
+  .av-editor .av-video-list button { flex: 0 0 110px; }
+  .av-video-poster { height: 82px; }
   .av-cast .av-bar { padding-block: 5px; min-height: 40px; }
   .av-editor .av-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: clamp(104px, 17cqh, 160px); gap: 8px; padding-bottom: 12px; }
   .av-editor .av-gallery[data-expanded=true] { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 110px; max-height: 38cqh; }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "davinci-resolve",
-  "description": "DaVinci Resolve Studio on this computer for the agent: timelines, colour and LUTs, renders into your project.",
+  "description": "Import edits into DaVinci Resolve Studio, grade clips and bring renders back into your OpenFilm project.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -21,24 +21,24 @@
         "es": "DaVinci Resolve"
       },
       "summary": {
-        "en": "DaVinci Resolve Studio on this computer for the agent: timelines, colour and LUTs, renders into your project.",
-        "zh-CN": "让智能体用这台电脑上的达芬奇 Studio：时间线、调色和 LUT，渲染直接进你的项目。",
-        "ja": "このコンピュータの DaVinci Resolve Studio をエージェントが使います：タイムライン、カラーと LUT、プロジェクトへのレンダリング。",
-        "ko": "에이전트가 이 컴퓨터의 DaVinci Resolve Studio를 씁니다: 타임라인, 색과 LUT, 프로젝트로 렌더링.",
-        "es": "DaVinci Resolve Studio en este ordenador para el agente: líneas de tiempo, color y LUT, renders en tu proyecto."
+        "en": "Import edits into DaVinci Resolve Studio, grade clips and bring renders back into your OpenFilm project.",
+        "zh-CN": "把剪辑导入本机的 DaVinci Resolve Studio，给片段调色，再把渲染结果带回 OpenFilm 项目。",
+        "ja": "編集内容を DaVinci Resolve Studio に読み込み、クリップの色を調整して、レンダリング結果を OpenFilm のプロジェクトに戻せます。",
+        "ko": "편집본을 DaVinci Resolve Studio로 가져와 클립의 색을 보정하고 렌더링한 영상을 OpenFilm 프로젝트에 다시 넣을 수 있습니다.",
+        "es": "Importa el montaje en DaVinci Resolve Studio, ajusta el color de los clips y devuelve el vídeo renderizado al proyecto de OpenFilm."
       },
       "details": {
-        "en": "When to use it: you grade, finish or deliver in DaVinci Resolve Studio, or want the agent to take a cut there.\nHow: DaVinci Resolve Studio 21.1 or later must be on this computer, with Preferences › System › General › External scripting using set to Local. Connect once, then just ask in the chat; the agent can open Resolve itself. Its sandboxed scripts run without asking; a script outside the sandbox, or deleting a LUT, asks you first.",
-        "zh-CN": "什么时候用：在达芬奇 Studio 里调色、精修或交付，或者想让智能体把片子送进达芬奇。\n怎么用：这台电脑上要有 DaVinci Resolve Studio 21.1 或更新版本，并在「偏好设置 › 系统 › 常规 › 外部脚本使用」里选「本地」。点一次「连接」，之后在对话里直接说；智能体自己能打开达芬奇。它在沙盒里运行的脚本不用问你；沙盒外的脚本、删除 LUT 会先问你。",
-        "ja": "使うとき：DaVinci Resolve Studio でグレーディング・仕上げ・納品をするとき、またはエージェントにカットを Resolve へ持っていかせたいとき。\n使い方：このコンピュータに DaVinci Resolve Studio 21.1 以降が必要で、「環境設定 › システム › 一般 › 外部スクリプトに使用」を「ローカル」にします。一度「接続」すれば、あとはチャットで頼むだけ。Resolve はエージェントが自分で開けます。サンドボックス内のスクリプトは確認なしで動き、サンドボックス外のスクリプトや LUT の削除は先に確認します。",
-        "ko": "언제: DaVinci Resolve Studio에서 색보정, 마무리, 납품을 하거나 에이전트에게 컷을 Resolve로 넘기게 하고 싶을 때.\n사용법: 이 컴퓨터에 DaVinci Resolve Studio 21.1 이상이 있어야 하고, 「환경설정 › 시스템 › 일반 › 외부 스크립트 사용」을 「로컬」로 둡니다. 「연결」을 한 번 누르고 대화에서 말하면 됩니다. Resolve는 에이전트가 직접 열 수 있습니다. 샌드박스 안의 스크립트는 묻지 않고 실행되고, 샌드박스 밖의 스크립트나 LUT 삭제는 먼저 묻습니다.",
-        "es": "Cuándo: etalonas, terminas o entregas en DaVinci Resolve Studio, o quieres que el agente lleve un montaje allí.\nCómo: necesitas DaVinci Resolve Studio 21.1 o posterior en este ordenador, con Preferencias › Sistema › General › Scripting externo en «Local». Conecta una vez y pídelo en el chat; el agente puede abrir Resolve por sí mismo. Sus scripts en el entorno aislado se ejecutan sin preguntar; un script fuera de él, o borrar un LUT, te pregunta antes."
+        "en": "When to use it: edit, grade or deliver an OpenFilm cut in DaVinci Resolve Studio.\nHow: in Resolve Studio 21.1 or later, set Preferences › System › General › External scripting using to Local. Connecting allows the agent to run sandboxed scripts that can edit and save projects without another prompt. This also authorizes scripts with full system access and tools that create, overwrite or delete LUT and DCTL files.",
+        "zh-CN": "什么时候用：在达芬奇 Studio 里剪辑、调色或交付 OpenFilm 影片。\n怎么用：在 DaVinci Resolve Studio 21.1 或更高版本的「偏好设置 › 系统 › 常规」中将「外部脚本使用」设为「本地」。连接后，智能体可运行沙盒脚本修改并保存工程，无需再次确认。连接也会授权智能体运行可访问整个系统的脚本，以及创建、覆盖或删除 LUT 和 DCTL 文件。",
+        "ja": "使うとき：OpenFilm の映像を DaVinci Resolve Studio で編集、カラーグレーディング、書き出しするとき。\n使い方：DaVinci Resolve Studio 21.1 以降の「環境設定 › システム › 一般」で「外部スクリプトに使用」を「ローカル」に設定してください。接続すると、エージェントは追加の確認なしでサンドボックス内のスクリプトを実行し、プロジェクトを編集、保存できます。システム全体にアクセスできるスクリプトの実行や、LUT と DCTL ファイルの作成、上書き、削除も許可されます。",
+        "ko": "언제: OpenFilm 영상을 DaVinci Resolve Studio에서 편집하거나 색을 보정하고 최종 출력할 때 사용합니다.\n사용법: DaVinci Resolve Studio 21.1 이상의 「환경 설정 › 시스템 › 일반」에서 「외부 스크립트 사용」을 「로컬」로 설정하세요. 연결하면 에이전트가 추가 확인 없이 샌드박스 스크립트를 실행해 프로젝트를 수정하고 저장할 수 있습니다. 시스템 전체에 접근할 수 있는 스크립트 실행과 LUT 및 DCTL 파일 생성, 덮어쓰기, 삭제도 허용됩니다.",
+        "es": "Cuándo: para editar, etalonar o exportar una película de OpenFilm en DaVinci Resolve Studio.\nCómo: en DaVinci Resolve Studio 21.1 o posterior, abre Preferencias › Sistema › General y configura Scripting externo en «Local». Al conectar, autorizas al agente a ejecutar scripts aislados que pueden modificar y guardar proyectos sin pedirte otra confirmación. También autorizas la ejecución de scripts con acceso completo al sistema y la creación, sobrescritura o eliminación de archivos LUT y DCTL."
       },
       "examples": {
         "en": [
           {
             "say": "Take this film's cut into DaVinci Resolve as a new timeline",
-            "does": "Exports the cut as an editing project into the project folder and imports it into Resolve as a timeline."
+            "does": "Imports the XML exported by OpenFilm into a new Resolve timeline and checks the media paths and cut points."
           },
           {
             "say": "Make a warm film-look LUT and put it on every clip of the Resolve timeline",
@@ -52,7 +52,7 @@
         "zh-CN": [
           {
             "say": "把这部片子的剪辑作为新时间线送进达芬奇",
-            "does": "把剪辑导出成剪辑工程放进项目文件夹，再作为时间线导入达芬奇。"
+            "does": "将 OpenFilm 导出的 XML 导入达芬奇的新时间线，核对素材路径和剪点。"
           },
           {
             "say": "做一个暖色胶片感的 LUT，加到达芬奇时间线的每个片段上",
@@ -66,7 +66,7 @@
         "ja": [
           {
             "say": "この映像のカットを新しいタイムラインとして DaVinci Resolve に入れて",
-            "does": "カットを編集プロジェクトとしてプロジェクトフォルダに書き出し、Resolve にタイムラインとして読み込みます。"
+            "does": "OpenFilm から書き出した XML を Resolve の新しいタイムラインに読み込み、メディアのパスと編集点を確認します。"
           },
           {
             "say": "暖かいフィルムルックの LUT を作って Resolve のタイムラインの全クリップに当てて",
@@ -80,7 +80,7 @@
         "ko": [
           {
             "say": "이 영상의 컷을 새 타임라인으로 DaVinci Resolve에 넣어 줘",
-            "does": "컷을 편집 프로젝트로 프로젝트 폴더에 내보내고 Resolve에 타임라인으로 가져옵니다."
+            "does": "OpenFilm에서 내보낸 XML을 Resolve의 새 타임라인으로 가져온 뒤 미디어 경로와 편집점을 확인합니다."
           },
           {
             "say": "따뜻한 필름 느낌 LUT를 만들어 Resolve 타임라인의 모든 클립에 적용해 줘",
@@ -94,7 +94,7 @@
         "es": [
           {
             "say": "Lleva el montaje de esta película a DaVinci Resolve como una línea de tiempo nueva",
-            "does": "Exporta el montaje como proyecto de edición en la carpeta del proyecto y lo importa en Resolve como línea de tiempo."
+            "does": "Importa el XML de OpenFilm en una nueva línea de tiempo de Resolve y verifica las rutas de los medios y los puntos de corte."
           },
           {
             "say": "Haz un LUT cálido con aspecto de película y ponlo en todos los clips de la línea de tiempo de Resolve",
@@ -246,21 +246,24 @@
             "/opt/resolve/bin/ResolveMCP"
           ]
         },
+        "windowsShortcut": {
+          "link": "Blackmagic Design/DaVinci Resolve/DaVinci Resolve.lnk",
+          "app": "Resolve.exe",
+          "program": "ResolveMCP.exe",
+          "publisher": "Blackmagic Design Pty Ltd"
+        },
         "bundle": {
           "id": "com.blackmagic-design.DaVinciResolve",
           "program": "Contents/Applications/ResolveMCP"
         },
         "download": "https://www.blackmagicdesign.com/products/davinciresolve/studio",
         "consent": {
-          "en": "The agent can then work in DaVinci Resolve through Resolve's own MCP server: open Resolve, read your projects and timelines, run sandboxed scripts in Resolve (these run without asking you) and make LUTs. A script outside the sandbox, and deleting or overwriting a LUT or DCTL, asks you each time.\n\nIn Resolve, Preferences › System › General › External scripting using must be set to Local.",
-          "zh-CN": "之后智能体能通过达芬奇自带的 MCP 服务在达芬奇里工作：打开达芬奇，读你的项目和时间线，在达芬奇里运行沙盒脚本（这些不再问你），做 LUT。沙盒外的脚本，以及删除或覆盖 LUT、DCTL，每次都会先问你。\n\n达芬奇里的「偏好设置 › 系统 › 常规 › 外部脚本使用」要选「本地」。",
-          "ja": "エージェントは Resolve 自身の MCP サーバーを通じて DaVinci Resolve で作業できるようになります：Resolve を開き、プロジェクトとタイムラインを読み、Resolve でサンドボックス内のスクリプトを実行し（これは確認なし）、LUT を作ります。サンドボックス外のスクリプトや、LUT・DCTL の削除や上書きは毎回確認します。\n\nResolve の「環境設定 › システム › 一般 › 外部スクリプトに使用」を「ローカル」にしてください。",
-          "ko": "이후 에이전트는 Resolve 자체 MCP 서버로 DaVinci Resolve에서 작업할 수 있습니다: Resolve를 열고, 프로젝트와 타임라인을 읽고, Resolve에서 샌드박스 스크립트를 실행하며(이것은 묻지 않음), LUT를 만듭니다. 샌드박스 밖의 스크립트, LUT·DCTL 삭제나 덮어쓰기는 매번 묻습니다.\n\nResolve의 「환경설정 › 시스템 › 일반 › 외부 스크립트 사용」을 「로컬」로 두어야 합니다.",
-          "es": "El agente podrá trabajar en DaVinci Resolve con el servidor MCP propio de Resolve: abrir Resolve, leer tus proyectos y líneas de tiempo, ejecutar scripts aislados en Resolve (sin preguntarte) y crear LUT. Un script fuera del entorno aislado, y borrar o sobrescribir un LUT o DCTL, te pregunta cada vez.\n\nEn Resolve, Preferencias › Sistema › General › Scripting externo debe estar en «Local»."
-        },
-        "allow": [
-          "run_script"
-        ]
+          "en": "Connecting lets the agent open Resolve and read your projects and timelines through ResolveMCP. You authorize sandboxed scripts (run_script) to change and save projects and start renders without further prompts.\n\nScripts outside the sandbox (run_script_unsafe) have full system access. Connecting also authorizes these scripts and tools that create, overwrite or delete LUT and DCTL files without further prompts.\n\nSet Preferences › System › General › External scripting using to Local in Resolve.",
+          "zh-CN": "连接后，智能体可通过 ResolveMCP 打开达芬奇，读取工程和时间线。你将授权它运行沙盒脚本（run_script）修改、保存工程并启动渲染，无需再次确认。\n\n沙盒外脚本（run_script_unsafe）可访问整个系统。连接也会授权智能体运行这些脚本，以及创建、覆盖或删除 LUT 和 DCTL 文件，无需再次确认。\n\n请在达芬奇的「偏好设置 › 系统 › 常规」中将「外部脚本使用」设为「本地」。",
+          "ja": "接続すると、エージェントは ResolveMCP 経由で Resolve を起動し、プロジェクトとタイムラインを読み取れます。サンドボックス内のスクリプト（run_script）によるプロジェクトの変更、保存、レンダリングの開始を、追加の確認なしで許可します。\n\nサンドボックス外のスクリプト（run_script_unsafe）はシステム全体にアクセスできます。接続すると、これらのスクリプトの実行や LUT と DCTL ファイルの作成、上書き、削除も毎回の確認なしで許可されます。\n\nResolve の「環境設定 › システム › 一般」で「外部スクリプトに使用」を「ローカル」に設定してください。",
+          "ko": "연결하면 에이전트가 ResolveMCP를 통해 Resolve를 열고 프로젝트와 타임라인을 읽을 수 있습니다. 또한 추가 확인 없이 샌드박스 스크립트(run_script)로 프로젝트를 수정하고 저장하거나 렌더링을 시작할 수 있도록 허용합니다.\n\n샌드박스 외부 스크립트(run_script_unsafe)는 시스템 전체에 접근할 수 있습니다. 연결하면 추가 확인 없이 이러한 스크립트를 실행하고 LUT 및 DCTL 파일을 만들거나 덮어쓰거나 삭제할 수 있습니다.\n\nResolve의 「환경 설정 › 시스템 › 일반」에서 「외부 스크립트 사용」을 「로컬」로 설정하세요.",
+          "es": "Al conectar, permites al agente abrir Resolve y leer tus proyectos y líneas de tiempo mediante ResolveMCP. También autorizas el uso de scripts aislados (run_script) para modificar y guardar proyectos e iniciar renderizados sin pedirte otra confirmación.\n\nLos scripts sin aislamiento (run_script_unsafe) tienen acceso completo al sistema. Al conectar, también autorizas estos scripts y la creación, sobrescritura o eliminación de archivos LUT y DCTL sin más avisos.\n\nEn Resolve, abre Preferencias › Sistema › General y configura Scripting externo en «Local»."
+        }
       }
     }
   }

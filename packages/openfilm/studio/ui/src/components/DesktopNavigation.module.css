@@ -18,7 +18,7 @@
 .panel svg { flex: none; }
 
 /* the places: a film begun, the projects, the Community, the Library (its own row and list: LibraryNavigation.module.css) */
-.places { flex: none; display: grid; gap: 1px; padding: 0 8px; }
+.places { flex: none; display: grid; gap: 2px; padding: 0 8px; }
 .place { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; text-align: start; }
 .place:hover { background: var(--nav-hover); color: var(--text); }
 .place[aria-current] { background: var(--nav-selected); color: var(--nav-current); }
@@ -68,7 +68,6 @@
 @container scroll-state(stuck: bottom) { .projects::before { background: var(--frame-line); } }
 .pinnedSection { position: relative; padding: 12px 0 2px; }
 .pinnedSection .session { padding-left: 10px; }
-.pinnedSection .rename { margin-left: 4px; }
 /* a project and its conversations, dragged as one among the projects */
 .group { position: relative; }
 /* Keep the project spacing unchanged when switching modes. The last row's 2 px merge into these 5. */
@@ -100,7 +99,7 @@
 .projectRow, .sessionRow { position: relative; display: flex; align-items: center; min-height: 32px; margin-bottom: 2px; border-radius: 8px; }
 /* Pointer hover and keyboard focus share a shade. A selected row keeps its foreground when hovered. */
 .sessionRow { color: var(--nav-secondary); }
-.projectRow:is(:hover, :has(:focus-visible), [data-menu-open]), .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-hover); color: var(--text); }
+.projectRow:is(:hover, :has(:focus-visible), [data-menu-open], [data-renaming]), .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open], [data-renaming]) { background: var(--nav-hover); color: var(--text); }
 .projectRow[data-selected], .sessionRow[aria-current] { background: var(--nav-selected); color: var(--nav-current); }
 .projectRow[data-selected]:is(:hover, :has(:focus-visible), [data-menu-open]),
 .sessionRow[aria-current]:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-selected-hover); }
@@ -144,21 +143,9 @@
 .rowAction:empty { display: none; }
 .rowAction:is(:hover, [aria-expanded='true']) { background: var(--nav-action); color: var(--text); }
 
-.rename {
-  flex: 1;
-  min-width: 0;
-  height: 24px;
-  margin-right: 8px;
-  padding: 0 6px;
-  border-radius: 5px;
-  background: var(--bg-field);
-  color: var(--text);
-  font-size: 13.5px;
-  outline: 1px solid var(--accent);
-  user-select: text;
-}
-.sessionRow .rename { margin-left: 30px; }
-.projectRow .rename { margin-left: 30px; }
+/* its name being written stands where it was read */
+.sessionRow .rename { margin: 0 8px 0 36px; }
+.pinnedSection .sessionRow .rename { margin-left: 10px; }
 
 .notice { margin: 5px 10px; color: var(--text-muted); font-size: 12px; }
 .footer {
@@ -174,5 +161,3 @@
 @media (hover: none) {
   .rowActions { display: flex; }
 }
-/* the update's card above the account: a line between them then */
-:global([data-update-notice]) + .footer { border-top: 1px solid var(--frame-line); }

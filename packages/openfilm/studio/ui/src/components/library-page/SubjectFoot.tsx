@@ -22,7 +22,7 @@ export function FootOf({ thing, data, children }: { thing: Thing; data?: 'role' 
   return <div className={info.foot} {...(data === 'role' ? { 'data-library-role-foot': '' } : {})}><div className={info.acts} data-library-acts="" role="toolbar">
     {children}
     <button type="button" className={info.act} aria-label={more} title={more} aria-haspopup="menu" data-library-info-more="" {...(data ? { [`data-library-${data}-more`]: '' } : {})}
-      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); menuCell.set({ x: box.right, y: box.bottom + 6, top: box.top - 6, things: [thing], end: true }); }}><Ellipsis size={16} strokeWidth={1.8} /></button>
+      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); menuCell.set({ x: box.right, y: box.bottom + 6, top: box.top - 6, things: [thing], of: event.currentTarget.closest('[data-library-info]'), end: true }); }}><Ellipsis size={16} strokeWidth={1.8} /></button>
   </div></div>;
 }
 /** A ready-made one's: put among one's own; then one's own copy is opened from here. */

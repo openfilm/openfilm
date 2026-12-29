@@ -28,17 +28,17 @@
         "es": "Tus formularios de Tally para el agente: crea inscripciones, castings y encuestas, los publica cuando lo dices y lee lo que llega."
       },
       "details": {
-        "en": "When to use it: you need a form without paying for one: Tally's free plan can connect too. On it, a file someone uploads may be up to 10 MB.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a sign-up form to find guests for my show\". The agent asks you before it changes anything in Tally. On a form that is already live, new settings and colors show at once.",
-        "zh-CN": "什么时候用：你要做表单又不想花钱：Tally 免费版也能连。免费版里别人上传的单个文件最大 10 MB。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「做一个找出镜嘉宾的报名表」。智能体改动 Tally 里的东西前会先问你。已经发布的表单，设置和配色一改就生效。",
-        "ja": "使うとき：お金をかけずにフォームがほしいとき。Tally は無料プランでもつながります。無料では、送ってもらうファイルは 1 つ 10 MB までです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「番組のゲストを募る申し込みフォームを作って」。Tally の中を変える前には確認されます。公開中のフォームでは、設定や配色の変更がすぐに反映されます。",
-        "ko": "언제: 돈을 들이지 않고 양식이 필요할 때. Tally는 무료 요금제에서도 연결됩니다. 무료에서는 올리는 파일이 하나에 10 MB까지입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 채널 출연자를 찾는 신청서를 만들어 줘\". Tally의 내용을 바꾸기 전에는 먼저 묻습니다. 이미 공개된 양식은 설정과 색을 바꾸면 바로 반영됩니다.",
-        "es": "Cuándo: necesitas un formulario sin pagar: el plan gratuito de Tally también puede conectarse. En él, cada archivo que suban puede tener hasta 10 MB.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un formulario para encontrar invitados para mi canal». El agente te pregunta antes de cambiar algo en Tally. En un formulario ya publicado, los ajustes y colores cambian al momento."
+        "en": "When to use it: you need a form without paying for one: Tally's free plan can connect too. On it, a file someone uploads may be up to 10 MB.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a sign-up form to find guests for my show\". Once connected, the agent can use the tools you authorize without asking each time. On a form that is already live, new settings and colors show at once.",
+        "zh-CN": "什么时候用：你要做表单又不想花钱：Tally 免费版也能连。免费版里别人上传的单个文件最大 10 MB。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「做一个找出镜嘉宾的报名表」。连接后，智能体可直接使用你授权的工具，无需逐次确认。已经发布的表单，设置和配色一改就生效。",
+        "ja": "使うとき：お金をかけずにフォームがほしいとき。Tally は無料プランでもつながります。無料では、送ってもらうファイルは 1 つ 10 MB までです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「番組のゲストを募る申し込みフォームを作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。公開中のフォームでは、設定や配色の変更がすぐに反映されます。",
+        "ko": "언제: 돈을 들이지 않고 양식이 필요할 때. Tally는 무료 요금제에서도 연결됩니다. 무료에서는 올리는 파일이 하나에 10 MB까지입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 채널 출연자를 찾는 신청서를 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다. 이미 공개된 양식은 설정과 색을 바꾸면 바로 반영됩니다.",
+        "es": "Cuándo: necesitas un formulario sin pagar: el plan gratuito de Tally también puede conectarse. En él, cada archivo que suban puede tener hasta 10 MB.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un formulario para encontrar invitados para mi canal». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez. En un formulario ya publicado, los ajustes y colores cambian al momento."
       },
       "examples": {
         "zh-CN": [
           {
             "say": "做一个找出镜嘉宾的报名表",
-            "does": "建好表单，给你看，你点头就发布。"
+            "does": "建好表单，按你的要求发布。"
           },
           {
             "say": "看看这周收到的报名，挑出最合适的五位",
@@ -48,7 +48,7 @@
         "en": [
           {
             "say": "Make a sign-up form to find guests for my show",
-            "does": "Builds it, shows it to you and publishes when you agree."
+            "does": "Builds the form and publishes it if requested."
           },
           {
             "say": "Go through this week's sign-ups and pick the best five",
@@ -58,7 +58,7 @@
         "ja": [
           {
             "say": "番組のゲストを募る申し込みフォームを作って",
-            "does": "作って見せ、了承を得てから公開します。"
+            "does": "フォームを作り、依頼があれば公開します。"
           },
           {
             "say": "今週届いた申し込みから、合いそうな 5 人を選んで",
@@ -68,7 +68,7 @@
         "ko": [
           {
             "say": "내 채널 출연자를 찾는 신청서를 만들어 줘",
-            "does": "만들어 보여 주고, 동의하면 공개합니다."
+            "does": "양식을 만들고 요청하면 게시합니다."
           },
           {
             "say": "이번 주 신청을 보고 가장 맞는 다섯 명을 골라 줘",
@@ -78,7 +78,7 @@
         "es": [
           {
             "say": "Haz un formulario para encontrar invitados para mi canal",
-            "does": "Lo crea, te lo enseña y lo publica si estás de acuerdo."
+            "does": "Crea el formulario y lo publica si lo pides."
           },
           {
             "say": "Revisa las inscripciones de esta semana y elige las cinco mejores",
@@ -97,7 +97,7 @@
             {
               "icon": "eye",
               "title": "先不公开",
-              "text": "新表单等你点头。"
+              "text": "按你的要求发布。"
             },
             {
               "icon": "list",
@@ -119,7 +119,7 @@
             {
               "icon": "eye",
               "title": "Private first",
-              "text": "New forms wait for you."
+              "text": "Publish on request."
             },
             {
               "icon": "list",
@@ -141,7 +141,7 @@
             {
               "icon": "eye",
               "title": "まずは非公開",
-              "text": "公開は了承してから。"
+              "text": "依頼があれば公開。"
             },
             {
               "icon": "list",
@@ -163,7 +163,7 @@
             {
               "icon": "eye",
               "title": "먼저 비공개",
-              "text": "새 양식은 동의를 기다립니다."
+              "text": "요청하면 게시합니다."
             },
             {
               "icon": "list",
@@ -185,7 +185,7 @@
             {
               "icon": "eye",
               "title": "Primero en privado",
-              "text": "Los nuevos te esperan."
+              "text": "Se publica si lo pides."
             },
             {
               "icon": "list",

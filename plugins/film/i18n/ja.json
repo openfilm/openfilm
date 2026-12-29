@@ -191,5 +191,12 @@
   "source": {
     "cannotPreview": "このファイルはここではプレビューできません。",
     "transcriptEmpty": "セリフがありません。"
+  },
+  "timelines": {
+    "defaultName": "タイムライン{n}",
+    "tabs": "タイムライン",
+    "all": "すべてのタイムライン",
+    "madeNew": "新しく作った「{name}」です。「{from}」はそのままです",
+    "back": "「{from}」に戻る"
   }
 }

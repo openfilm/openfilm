@@ -1,0 +1,94 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "unreal-engine",
+  "description": "Create Unreal scenes, animate actors and cameras, and render shots for editing in OpenFilm.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/unreal-engine",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 193,
+      "icon": "plug",
+      "title": {
+        "en": "Unreal Engine",
+        "zh-CN": "Unreal Engine",
+        "ja": "Unreal Engine",
+        "ko": "Unreal Engine",
+        "es": "Unreal Engine"
+      },
+      "summary": {
+        "en": "Create Unreal scenes, animate actors and cameras, and render shots for editing in OpenFilm.",
+        "zh-CN": "在虚幻引擎中布景、制作物体和相机动画，渲染后送回 OpenFilm 剪辑。",
+        "ja": "Unreal Engine でシーンとカメラアニメーションを作り、OpenFilm 用にレンダリングします。",
+        "ko": "Unreal Engine에서 장면과 카메라 애니메이션을 만들고 OpenFilm 편집용 영상을 렌더링합니다.",
+        "es": "Crea escenas y anima objetos y cámaras en Unreal Engine. Renderiza los planos para editarlos en OpenFilm."
+      },
+      "details": {
+        "en": "When to use it: Stage a shot, animate objects and cameras, change Sequencer cuts and bring a video into OpenFilm.\nHow: Connect on Windows. Create a new project or choose a trusted copy. Work in a visible editor session or use background commands on a closed project. Requires UE 5.8 with Python, Sequencer and Movie Render Queue. Exports silent H.264 video.",
+        "zh-CN": "什么时候用：在 UE 里布景、调整相机和动画关键帧、修改切镜，然后渲染视频回剪。\n怎么用：在 Windows 连接后新建工程，或选择可信工程副本。可在桌面编辑器中操作，也可关闭工程后使用后台命令。实测 UE 5.8，需启用 Python、Sequencer 脚本及影片渲染队列。输出无声 H.264 视频。",
+        "ja": "使うとき：配置やアニメーション、カメラの切り替えを編集し、OpenFilm でカットする動画を作ります。\n使い方：Windows の UE 5.8 と Python、Sequencer、Movie Render Queue を使います。新規プロジェクトか信頼できるコピーを開き、エディターまたはバックグラウンドで無音の H.264 を書き出します。",
+        "ko": "언제: 장면, 키프레임과 시퀀서 카메라 컷을 편집한 뒤 OpenFilm으로 가져옵니다.\n사용법: Windows UE 5.8에서 Python, Sequencer, Movie Render Queue를 활성화합니다. 새 프로젝트나 신뢰하는 복사본을 사용하여 편집기나 백그라운드에서 무음 H.264를 렌더링합니다.",
+        "es": "Cuándo: Monta escenas, anima objetos y cambia los cortes de cámara antes de editar en OpenFilm.\nCómo: En Windows usa UE 5.8 con Python, Sequencer y Movie Render Queue. Trabaja en un proyecto nuevo o una copia de confianza desde el editor o en segundo plano. Exporta vídeo H.264 sin audio."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Animate a sphere and cut between two cameras, then render it for OpenFilm."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "用两个机位拍一个运动的球，改一下切镜时间，渲染后放回 OpenFilm 剪辑。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "球を動かしてカメラを切り替え、OpenFilm 用にレンダリングして。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "공을 움직이고 카메라 두 대를 전환해 OpenFilm용으로 렌더링해 주세요."
+          }
+        ],
+        "es": [
+          {
+            "say": "Anima una esfera con dos cámaras y renderiza el plano para OpenFilm."
+          }
+        ]
+      },
+      "about": "Create Unreal scenes, animate actors and cameras, and render shots for editing in OpenFilm.",
+      "category": "material",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Unreal Engine artists",
+        "zh-CN": "使用 Unreal Engine 的创作者",
+        "ja": "Unreal Engine を使う制作者",
+        "ko": "Unreal Engine 크리에이터",
+        "es": "Creadores que usan Unreal Engine"
+      },
+      "on": false,
+      "beta": true,
+      "local": {
+        "app": "Unreal Engine",
+        "systems": [
+          "win32"
+        ],
+        "download": "https://www.unrealengine.com/download",
+        "consent": {
+          "en": "Connecting does not start Unreal. It lets agents create and inspect projects, open and close editor sessions, edit and save levels and sequences, make backups and render shots without asking again. Opening a project can run its code and plugins. Use a copy of a trusted project.",
+          "zh-CN": "连接时不会启动 Unreal。连接后，智能体可新建和检查工程、开启或结束编辑器会话、编辑并保存关卡和序列、备份和渲染镜头，无需逐次确认。打开工程可能运行其中的代码和插件。请使用可信工程的副本。",
+          "ja": "接続時に Unreal は起動しません。接続すると、エージェントは毎回の確認なしでプロジェクトの作成と確認、エディターの起動と終了、レベルやシーケンスの編集と保存、バックアップ、レンダリングができます。プロジェクトを開くとコードやプラグインが実行される場合があります。信頼できるプロジェクトのコピーを使ってください。",
+          "ko": "연결할 때 Unreal이 실행되지는 않습니다. 연결하면 에이전트가 매번 확인을 받지 않고 프로젝트를 만들고 검사하며 에디터를 열고 닫고 레벨과 시퀀스를 편집하고 저장할 수 있습니다. 백업과 렌더링도 가능합니다. 프로젝트를 열면 코드와 플러그인이 실행될 수 있으므로 신뢰하는 프로젝트의 복사본을 사용하세요.",
+          "es": "La conexión no inicia Unreal. Al conectar, autorizas a los agentes a crear y revisar proyectos, abrir y cerrar sesiones del editor, editar y guardar niveles y secuencias, hacer copias de seguridad y renderizar planos sin pedirte permiso cada vez. Al abrir un proyecto pueden ejecutarse su código y sus complementos. Usa una copia de un proyecto de confianza."
+        }
+      }
+    }
+  }
+}

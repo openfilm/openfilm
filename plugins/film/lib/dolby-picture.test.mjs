@@ -28,7 +28,7 @@ test('only standard Apple Silicon MP4 commands opt into the frozen delivery view
   ]) assert.equal(command(opts), false, JSON.stringify(opts));
 });
 
-const eligible = { defaultMP4: true, frozen: true, canCompose: true, qualityEncoder: true, graded: false };
+const eligible = { defaultMP4: true, frozen: true, canCompose: true, qualityEncoder: true };
 
 test('implicit picture checks require the frozen main film and a working quality encoder, explicit views survive fallbacks', () => {
   assert.deepEqual(deliveryView(undefined, eligible), { burn: false });

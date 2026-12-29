@@ -37,7 +37,7 @@ export function InfoActs({ things }: { things: readonly Thing[] }) {
         {making ? <Make things={things} /> : <Put things={things} />}
         <Keep things={things} />
         {own && files.some(({ file }) => isPicture(file)) ? <ToBoard things={files} /> : null}
-        <button type="button" className={css.act} aria-label={more} title={more} aria-haspopup="menu" data-library-info-more="" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); menuCell.set({ x: box.right, y: box.bottom + 6, top: box.top - 6, things, end: true }); }}><Ellipsis size={16} strokeWidth={1.7} aria-hidden /></button>
+        <button type="button" className={css.act} aria-label={more} title={more} aria-haspopup="menu" data-library-info-more="" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); menuCell.set({ x: box.right, y: box.bottom + 6, top: box.top - 6, things, of: event.currentTarget.closest('[data-library-info]'), end: true }); }}><Ellipsis size={16} strokeWidth={1.7} aria-hidden /></button>
       </div>
       {own ? <Export paths={paths} /> : null}
     </div>

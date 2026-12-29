@@ -28,11 +28,11 @@
         "es": "Tus diseños de Pixso para el agente: lee un diseño, exporta capas en PNG, JPEG o SVG y devuelve una página como diseño."
       },
       "details": {
-        "en": "When to use it: your designs are in Pixso and you want them in a film. Paste the link of a layer, made in Pixso with Copy link. You need a full or developer seat; the owner of a free team has one.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make an opening animation from this Pixso layer\". The agent asks you before it changes anything in Pixso.",
-        "zh-CN": "什么时候用：你的设计稿在 Pixso，想做进片子里。在 Pixso 里复制某个图层的链接，贴给智能体。要有全功能或研发席位，免费团队的所有者就有。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「照着这个 Pixso 图层做一段开屏动画」。智能体改动 Pixso 里的东西前会先问你。",
-        "ja": "使うとき：Pixso のデザインを映像にしたいとき。Pixso でレイヤーのリンクをコピーして貼り付けてください。フル機能か開発者の席が必要で、無料チームの所有者なら使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この Pixso のレイヤーからオープニングのアニメーションを作って」。Pixso の中を変える前には確認されます。",
-        "ko": "언제: Pixso에 있는 디자인을 영상으로 만들고 싶을 때. Pixso에서 레이어 링크를 복사해 붙여 넣으세요. 전체 기능이나 개발자 좌석이 필요하고, 무료 팀의 소유자는 이미 갖고 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 Pixso 레이어로 오프닝 애니메이션을 만들어 줘\". Pixso의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tus diseños están en Pixso y los quieres en un vídeo. Copia en Pixso el enlace de una capa y pégalo. Hace falta un puesto completo o de desarrollo; el dueño de un equipo gratuito lo tiene.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una animación de apertura con esta capa de Pixso». El agente te pregunta antes de cambiar algo en Pixso."
+        "en": "When to use it: your designs are in Pixso and you want them in a film. Paste the link of a layer, made in Pixso with Copy link. You need a full or developer seat; the owner of a free team has one.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make an opening animation from this Pixso layer\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的设计稿在 Pixso，想做进片子里。在 Pixso 里复制某个图层的链接，贴给智能体。要有全功能或研发席位，免费团队的所有者就有。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「照着这个 Pixso 图层做一段开屏动画」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：Pixso のデザインを映像にしたいとき。Pixso でレイヤーのリンクをコピーして貼り付けてください。フル機能か開発者の席が必要で、無料チームの所有者なら使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この Pixso のレイヤーからオープニングのアニメーションを作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: Pixso에 있는 디자인을 영상으로 만들고 싶을 때. Pixso에서 레이어 링크를 복사해 붙여 넣으세요. 전체 기능이나 개발자 좌석이 필요하고, 무료 팀의 소유자는 이미 갖고 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 Pixso 레이어로 오프닝 애니메이션을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tus diseños están en Pixso y los quieres en un vídeo. Copia en Pixso el enlace de una capa y pégalo. Hace falta un puesto completo o de desarrollo; el dueño de un equipo gratuito lo tiene.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una animación de apertura con esta capa de Pixso». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

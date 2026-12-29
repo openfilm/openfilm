@@ -58,6 +58,26 @@ async function transformers() {
 
 /** @typedef {{ token: string, start: number, end: number }} Word */
 
+/** The model `id`, loaded. */
+async function loaded(/** @type {string} */ id) {
+  const { pipeline, env } = await transformers();
+  /* models/<id>/config.json: the folder above the model's is where transformers.js looks for it by name */
+  env.localModelPath = `${dirname(dirname(modelFile(`models/${id}/config.json`)))}/`;
+  return pipeline('automatic-speech-recognition', id, { dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'auto' });
+}
+
+/**
+ * The model `id` kept loaded for one sentence after another (voice input): each one's words, none of them timed.
+ * @param {string} id @returns {Promise<(audio: Float32Array) => Promise<string>>}
+ */
+export async function listener(id) {
+  const asr = await loaded(id);
+  return async (audio) => {
+    const { text } = await asr(audio, { chunk_length_s: 30, stride_length_s: 5, language: await languageOf(asr, audio), task: 'transcribe' });
+    return cjkMarks(oneScript(text)(text).trim());
+  };
+}
+
 /**
  * What was said in `audio` (16 kHz mono samples), with each word's (each Chinese or Japanese character's) start and end
  * in seconds, its text, and the language it is in (a code: zh, en, ja…), by the model `id`.
@@ -65,10 +85,7 @@ async function transformers() {
  * @returns {Promise<{ text: string, words: Word[], language: string }>}
  */
 export async function transcribe(id, audio) {
-  const { pipeline, env } = await transformers();
-  /* models/<id>/config.json: the folder above the model's is where transformers.js looks for it by name */
-  env.localModelPath = `${dirname(dirname(modelFile(`models/${id}/config.json`)))}/`;
-  const asr = await pipeline('automatic-speech-recognition', id, { dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'auto' });
+  const asr = await loaded(id);
   const language = await languageOf(asr, audio);
   const out = await asr(audio, { return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5, language, task: 'transcribe' });
   return { ...timedWords(out.chunks ?? [], audio.length / 16000), language };

@@ -1,0 +1,11 @@
+/* the second level of the films' kinds (library/FilmKinds), drawn from the colour of the words around it */
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kind {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border-radius: 14px; white-space: nowrap;
+  font-size: 13px; line-height: 20px; color: inherit; background: color-mix(in srgb, currentColor 7%, transparent); transition: background-color .14s;
+}
+.kind:hover, .kind[aria-expanded='true'] { background: color-mix(in srgb, currentColor 12%, transparent); }
+.kind:is([aria-pressed='true'], [data-on]) { background: color-mix(in srgb, currentColor 20%, transparent); }
+.kind:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.look { margin-left: auto; padding-right: 9px; }
+.look svg { flex: none; opacity: .7; }

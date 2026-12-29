@@ -107,6 +107,8 @@ export interface FilmRequest {
   chapters?: { title: string; from: number; to: number }[]; tags?: string[]; spoken?: string;
   /** the models it was made with (lib/film-models): at most 8, each a line of at most 40 characters */
   models?: string[];
+  /** where else it can be watched (lib/film-elsewhere): at most 8 https addresses, each at most 500 characters; empty: nowhere any more */
+  elsewhere?: string[];
   /** its render made first, within the share, when it has none that is current (the person need not wait for it) */
   makeRender?: boolean;
   /** a picture put in place of its poster as it was edited: a JPEG, base64 (none: the project's cover) */

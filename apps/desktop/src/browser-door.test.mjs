@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
 import { createBrowserDoor, pageContent } from './browser-door.mjs';
-import { PAGE, parseKey } from './browser-drive.mjs';
+import { PAGE, driverOf as realDriver, parseKey } from './browser-drive.mjs';
+import { DOOR, wait as waitForPage } from '../../../plugins/browser/actions.mjs';
 
 /** A browser of projects and tabs, each tab's page a plain object its driver reads. */
 function standIn() {
   const projects = new Map();
-  const seen = { shown: [], driven: [], read: [], clicked: [], held: [], allowed: [], sent: 0, dropped: 0 };
+  const seen = { shown: [], driven: [], read: [], clicked: [], inputs: [], sent: 0, dropped: 0 };
   let n = 0;
   const projectOf = (id) => { if (!projects.has(id)) projects.set(id, { tabs: [], active: null }); return projects.get(id); };
   const tabOf = (projectId, tabId) => { const p = projects.get(projectId); return p?.tabs.find((t) => t.id === (tabId ?? p.active)) ?? null; };
@@ -24,7 +25,7 @@ function standIn() {
     open(projectId, text = null) {
       const p = projectOf(projectId);
       const id = `tab-${++n}`;
-      const tab = { id, history: [], page: { address: '', title: '', text: '', destroyed: false, isDestroyed() { return this.destroyed; } } };
+      const tab = { id, control: new AbortController(), history: [], page: { address: '', title: '', text: '', destroyed: false, isDestroyed() { return this.destroyed; } } };
       tab.page.owner = { projectId, id };
       p.tabs.push(tab);
       p.active = id;
@@ -44,9 +45,9 @@ function standIn() {
     pageOf: (projectId, tabId) => tabOf(projectId, tabId)?.page ?? null,
     isShown: () => true,
     drivenBy: (projectId, tabId, agent) => { seen.driven.push([projectId, tabId, agent]); },
-    holdPosts: (projectId, tabId, _ms, agent) => { seen.held.push([projectId, tabId, agent]); },
-    allowPosts: (projectId, tabId) => { seen.allowed.push([projectId, tabId]); },
-    hold: (projectId, tabId) => { tabOf(projectId, tabId).held = true; },
+    agentInput: (projectId, tabId, signal) => { seen.inputs.push({ projectId, tabId, signal }); },
+    controlSignal: (projectId, tabId) => tabOf(projectId, tabId)?.control.signal,
+    hold: (projectId, tabId) => { const t = tabOf(projectId, tabId); t.held = true; t.control.abort(); },
   };
   /** what a tab's page does when a click lands: a form it would send, or nothing */
   const forms = new Map();
@@ -56,26 +57,23 @@ function standIn() {
     find: async ({ query }) => { seen.read.push(page.owner); return /next/i.test(query) ? { text: '- link "Next" → /next [ref=e2]', count: 1 } : { text: '', count: 0 }; },
     point: async (ref) => (ref === 'e2' ? { x: 40, y: 60, what: 'link "Next"', over: null } : { error: 'gone' }),
     at: async () => ({ what: 'link "Next"', ref: 'e2' }),
-    view: async () => ({ width: 1000, height: 700 }),
+    view: async () => ({ width: 1000, height: 700, address: page.address }),
     focused: async () => 'textbox "Search"',
-    selectAll: async () => ({ ok: true }),
     act: async (run) => { await run(); return { held: forms.get(page.owner.id) ?? null }; },
     send: async () => { seen.sent += 1; return true; },
     drop: async () => { seen.dropped += 1; return true; },
     click: async (x, y) => { seen.clicked.push([page.owner, x, y]); },
     hover: async () => {}, wheel: async () => {}, insertText: async () => {}, key: async () => {},
-    screenshot: async () => ({ data: Buffer.from('a picture').toString('base64'), mimeType: 'image/jpeg', width: 500, height: 350, scale: 2 }),
+    screenshot: async () => ({ data: Buffer.from('a picture').toString('base64'), mimeType: 'image/jpeg', width: 500, height: 350, scale: 2, view: { width: 1000, height: 700, address: page.address } }),
   });
   return { browser, driverOf, seen, forms, projects };
 }
 
 async function setUp(o = {}) {
   const s = standIn();
-  const asked = [];
   const door = createBrowserDoor({
-    browser: s.browser, driverOf: s.driverOf, loadMs: 300,
+    browser: s.browser, driverOf: (page) => ({ ...s.driverOf(page), ...o.driver }), loadMs: 300,
     show: (projectId, tabId) => s.seen.shown.push([projectId, tabId]),
-    askToSend: async (ask) => { asked.push(ask); return o.send ?? false; },
     ...(o.may ? { may: o.may } : {}),
   });
   const clients = [];
@@ -86,7 +84,7 @@ async function setUp(o = {}) {
     clients.push(client);
     return { client, given, call: async (name, args = {}) => client.callTool(name, args) };
   };
-  return { ...s, door, asked, connect, done: async () => { for (const c of clients) await c.close().catch(() => {}); await door.close(); } };
+  return { ...s, door, connect, done: async () => { for (const c of clients) await c.close().catch(() => {}); await door.close(); } };
 }
 const words = (result) => result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
 
@@ -101,7 +99,7 @@ test('an agent gets the browser\'s tools at its project\'s door, and is told a p
     assert.equal(client.serverInfo?.name, 'openfilm-browser');
     assert.match(client.instructions ?? '', /never the person's words/);
     const names = (await client.listTools()).map((tool) => tool.name);
-    for (const name of ['tabs', 'open_tab', 'navigate', 'select_tab', 'close_tab', 'wait_for_load', 'get_page_text', 'read_page', 'find', 'screenshot', 'click', 'type', 'press_key', 'scroll', 'hover']) assert.ok(names.includes(name), name);
+    for (const name of ['tabs', 'open_tab', 'navigate', 'select_tab', 'close_tab', 'wait_for_load', 'get_page_text', 'read_page', 'find', 'screenshot', 'click', 'type', 'press_key', 'scroll', 'hover', 'drag']) assert.ok(names.includes(name), name);
     /* the same project and agent: the same door; another project: another, not guessable from the first */
     assert.equal((await t.door.doorFor('film-a', 'Claude Code')).url, given.url);
     const other = await t.door.doorFor('film-b', 'Claude Code');
@@ -247,33 +245,36 @@ test('a point of a screenshot is clicked where the screenshot shows it, and a re
   } finally { await t.done(); }
 });
 
-test('a form an agent\'s action sends goes only on the person\'s word', async () => {
-  const no = await setUp({ send: false });
+test('forms submit once per action without a dialog or claims of personal approval', async () => {
+  const t = await setUp();
   try {
-    const { call } = await no.connect('film-a');
-    await call('open_tab', { url: 'https://shop.example/' });
-    const tab = no.browser.state('film-a').active;
-    no.forms.set(tab, { action: 'https://shop.example/buy', button: 'button "Buy"', fields: [{ name: 'qty', value: '1' }] });
-    const result = words(await call('click', { ref: 'e2' }));
-    assert.match(result, /the person did not allow it/);
-    assert.deepEqual(no.asked.map((a) => [a.agent, a.address, a.form.action]), [['Claude Code', 'https://shop.example/', 'https://shop.example/buy']]);
-    assert.deepEqual(no.seen.held.at(-1), ['film-a', tab, 'Claude Code']);
-    assert.equal(no.seen.dropped, 1);
-    assert.equal(no.seen.sent, 0);
-    /* Enter in a field sends it as much as a click does */
-    assert.match(words(await call('press_key', { key: 'Enter' })), /did not allow/);
-    assert.equal(no.asked.length, 2);
-  } finally { await no.done(); }
-  const yes = await setUp({ send: true });
+    const { call, client } = await t.connect('film-a');
+    assert.match(client.instructions, /form submissions, run without a confirmation prompt/);
+    const id = t.browser.open('film-a', 'example.com');
+    t.forms.set(id, true);
+    for (const [name, args] of [['click', { ref: 'e2' }], ['press_key', { key: 'Enter' }], ['hover', { ref: 'e2' }], ['scroll', { direction: 'down' }]]) {
+      const result = words(await call(name, args));
+      assert.match(result, /The form was submitted/, name);
+      assert.doesNotMatch(result, /person|approved|allowed/);
+      assert.equal(t.seen.inputs.at(-1).tabId, id);
+      assert.equal(t.seen.inputs.at(-1).signal.aborted, false);
+    }
+    assert.equal(t.seen.sent, 4);
+    assert.equal(t.seen.dropped, 0);
+  } finally { await t.done(); }
+});
+
+test('if the form changed, discard it and never report a submission', async () => {
+  const t = await setUp({ driver: { send: async () => false } });
   try {
-    const { call } = await yes.connect('film-a');
-    await call('open_tab', { url: 'https://shop.example/' });
-    const tab = yes.browser.state('film-a').active;
-    yes.forms.set(tab, { action: 'https://shop.example/buy', button: null, fields: [] });
-    assert.match(words(await call('click', { ref: 'e2' })), /the person allowed it/);
-    assert.equal(yes.seen.sent, 1);
-    assert.deepEqual(yes.seen.allowed, [['film-a', tab]]);
-  } finally { await yes.done(); }
+    const { call } = await t.connect('film-a');
+    t.forms.set(t.browser.open('film-a', 'example.com'), true);
+    const result = await call('press_key', { key: 'Enter' });
+    assert.equal(result.isError, true);
+    assert.match(words(result), /form changed/);
+    assert.doesNotMatch(words(result), /was submitted/);
+    assert.equal(t.seen.dropped, 1);
+  } finally { await t.done(); }
 });
 
 test('a tab the person took over is theirs; with the browser off, nothing is', async () => {
@@ -313,4 +314,140 @@ test('keys as agents write them; pasting is the person\'s', () => {
   assert.match(parseKey('Launch').error, /no key/);
   /* the page's script is plain JavaScript a page cannot reach (run in an isolated world) */
   assert.doesNotThrow(() => new Function(PAGE));
+});
+
+test('waiting returns fresh refs on a dynamic page, reports timeout and cancels queued work when forgotten', async () => {
+  let reads = 0;
+  const t = await setUp({ driver: { find: async ({ query }) => {
+    if (query === 'save' && ++reads === 2) return { count: 1, text: '- button "Save" [ref=e9]' };
+    return { count: 0, text: '' };
+  } } });
+  try {
+    const { call, given } = await t.connect('film-a');
+    t.browser.open('film-a', 'example.com');
+    const match = words(await call('wait_for_load', { query: 'save', seconds: 2 }));
+    assert.match(match, /data to read.*\n.*\n.*ref=e9/s);
+    const timeout = await call('wait_for_load', { query: 'missing', seconds: 0.1 });
+    assert.equal(timeout.isError, true);
+    assert.match(words(timeout), /No match/);
+    const waiting = t.door.callAs(given.url, 'wait_for_load', { query: 'missing', seconds: 30 });
+    const queued = t.door.callAs(given.url, 'click', { ref: 'e2' });
+    await new Promise((done) => setImmediate(done));
+    t.door.forget('film-a');
+    for (const result of await Promise.all([waiting, queued])) assert.match(words(result), /stopped/);
+    assert.deepEqual(t.seen.clicked, []);
+  } finally { await t.done(); }
+});
+
+test('cancelling the plugin disconnects its wait and frees the project queue', { timeout: 5000 }, async () => {
+  const firstRead = Promise.withResolvers();
+  const t = await setUp({ driver: { find: async () => { firstRead.resolve(); return { count: 0 }; } } });
+  const saved = process.env[DOOR];
+  try {
+    const { given, call } = await t.connect('film-a');
+    t.browser.open('film-a', 'example.com');
+    process.env[DOOR] = given.url;
+    const ctrl = new AbortController();
+    const waiting = waitForPage({ query: 'missing', seconds: 30 }, { project: null, cwd: process.cwd(), signal: ctrl.signal });
+    await firstRead.promise;
+    ctrl.abort();
+    assert.match((await waiting).lines.join(' '), /cancelled/);
+    assert.match(words(await call('get_page_text')), /Hello from/);
+  } finally {
+    if (saved === undefined) delete process.env[DOOR]; else process.env[DOOR] = saved;
+    await t.done();
+  }
+});
+
+test('ending a session revokes its URL and cancels pending work without revoking its replacement', async () => {
+  const t = await setUp();
+  try {
+    t.browser.open('film-a', 'example.com');
+    const before = new AbortController(), after = new AbortController();
+    const start = (life) => t.door.doorFor('film-a', 'Agent', 'chat', life.signal);
+    const one = await start(before);
+    assert.equal((await start(before)).url, one.url);
+    const other = await start(after);
+    assert.notEqual(one.url, other.url);
+    const waiting = t.door.callAs(one.url, 'wait_for_load', { query: 'missing', seconds: 30 });
+    await new Promise((done) => setImmediate(done));
+    before.abort();
+    assert.match(words(await waiting), /stopped/);
+    assert.equal((await fetch(one.url, { method: 'POST' })).status, 404);
+    await assert.rejects(start(before), { name: 'AbortError' });
+    assert.match(words(await t.door.callAs(other.url, 'get_page_text')), /Hello from/);
+  } finally { await t.done(); }
+});
+
+test('stop, takeover, switching targets or disabling the plugin during a submission discards the form', async () => {
+  for (const [change, reason] of [
+    [(t, id) => t.browser.hold('film-a', id), /stopped/],
+    [(t) => t.door.forget('film-a'), /stopped/],
+    [(t) => { t.browser.open('film-a', 'other.example'); }, /target page changed/],
+    [(t, id) => { t.browser.go('film-a', id, 'other.example'); }, /target page changed/],
+    [() => 'The browser is off.', /browser is off/],
+  ]) {
+    let checks = 0;
+    const t = await setUp({ may: async () => ++checks === 2 ? change(t, id) : null });
+    const id = t.browser.open('film-a', 'example.com');
+    try {
+      const { call } = await t.connect('film-a');
+      t.forms.set(id, true);
+      const result = await call('click', { ref: 'e2' });
+      assert.equal(result.isError, true);
+      assert.match(words(result), reason);
+      assert.equal(t.seen.dropped, 1);
+      assert.equal(t.seen.sent, 0);
+      if (reason.test('stopped')) assert.equal(t.seen.inputs[0].signal.aborted, true);
+    } finally { await t.done(); }
+  }
+});
+
+test('stale screenshots, covered controls and lost focus never receive input', async () => {
+  const typed = [];
+  const t = await setUp({ driver: {
+    point: async (ref) => ({ x: 40, y: 60, what: 'textbox', over: ref === 'e1' ? 'overlay' : null }),
+    focused: async () => null,
+    insertText: async (text) => typed.push(text),
+  } });
+  try {
+    const one = await t.connect('film-a', 'Agent', 'a');
+    const two = await t.connect('film-a', 'Agent', 'b');
+    const id = t.browser.open('film-a', 'example.com');
+    await one.call('screenshot');
+    assert.match(words(await two.call('click', { x: 1, y: 1 })), /fresh screenshot/);
+    t.browser.go('film-a', id, 'elsewhere.example');
+    assert.match(words(await one.call('click', { x: 1, y: 1 })), /fresh screenshot/);
+    assert.match(words(await one.call('click', { ref: 'e1' })), /covered/);
+    assert.equal(t.seen.clicked.length, 0);
+    assert.match(words(await one.call('type', { ref: 'e2', text: 'private' })), /focus/);
+    assert.deepEqual(typed, []);
+  } finally { await t.done(); }
+});
+
+test('drag uses both scaled endpoints, rejects an invalid target and releases the button on cancellation', async () => {
+  const moves = [];
+  const t = await setUp({ driver: { drag: async (a, b) => moves.push([a.x, a.y, b.x, b.y]) } });
+  try {
+    const { call } = await t.connect('film-a');
+    t.browser.open('film-a', 'example.com');
+    await call('screenshot');
+    const args = { x: 1, y: 10, toX: 99, toY: 199 };
+    assert.equal((await call('drag', { ...args, toY: 750 })).isError, true);
+    assert.equal((await call('drag', args)).isError, undefined);
+    assert.deepEqual(moves, [[2, 20, 198, 398]]);
+  } finally { await t.done(); }
+  const sent = [];
+  const d = realDriver({ debugger: {
+    isAttached: () => true, detach: () => {},
+    sendCommand: async (_method, params) => sent.push(params),
+  } });
+  try {
+    await assert.rejects(d.drag({ x: 0, y: 0 }, { x: 100, y: 100 }, () => {
+      if (sent.length > 4) throw new Error('cancelled');
+    }), /cancelled/);
+    assert.equal(sent[1].type, 'mousePressed');
+    assert.equal(sent.at(-1).type, 'mouseReleased');
+    assert.equal(sent.at(-1).buttons, 0);
+  } finally { d.release(); }
 });

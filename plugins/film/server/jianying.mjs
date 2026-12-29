@@ -34,7 +34,7 @@
  *     use it.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
 import { allocateLanes, ownLook } from './nle.mjs';
@@ -87,7 +87,7 @@ function customDraftPath(settings) {
     (_match, hex, char) => hex ? String.fromCharCode(parseInt(hex, 16)) : escapes[char] ?? char) || null;
 }
 
-/** A disconnected folder, or a regular file now at its old path, cannot hold a macOS draft.
+/** A disconnected folder, or a regular file now at its old path, cannot hold a draft.
  * @param {string} path */
 function draftFolderExists(path) {
   try { return statSync(path).isDirectory(); } catch { return false; }
@@ -100,7 +100,7 @@ function draftFolderExists(path) {
  * @param {DraftApp} app
  * @param {{ platform?: NodeJS.Platform, home: string, localAppData?: string, exists?: (path: string) => boolean, read?: (path: string) => string }} where
  */
-export function draftsRoot(app, { platform = process.platform, home, localAppData, exists = platform === 'darwin' ? draftFolderExists : existsSync, read = (path) => readFileSync(path, 'utf8') }) {
+export function draftsRoot(app, { platform = process.platform, home, localAppData, exists = draftFolderExists, read = (path) => readFileSync(path, 'utf8') }) {
   const base = platform === 'darwin' ? join(home, 'Movies') : platform === 'win32' ? localAppData ?? join(home, 'AppData', 'Local') : null;
   if (!base) return null;
   const user = join(base, APP_FOLDER[app], 'User Data');

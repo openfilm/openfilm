@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adjustOf, colorIn, elementsOf, evalCurve, fitCurve, hslOf, primaryWheelsOf, withAdjust, withCurves, withHsl, withPrimaryWheels, withWheels, type Points } from 'openfilm/color';
 import { readMotion, writeMotion, type Motion } from '@openfilm/film/page';
-import { colorProp, colorPropsOf, editLayer, editLayerAll, editNumber, keyedAt, keysOf, layerAt, markColor, movesOf, numbersAt, stillColor, withColorKeysOf, withoutKeysOf, type OwnColor } from './color-keys.ts';
+import { atLayer, colorProp, colorPropsOf, editLayer, editLayerAll, editNumber, keyedAt, keysOf, layerAt, markColor, movesOf, numbersAt, relayered, stillColor, withColorKeysOf, withoutKeysOf, type OwnColor } from './color-keys.ts';
 
 const F = 1 / 30;
 const LAYER = withCurves(withAdjust(null, { exposure: 0.5, contrast: 20 }), { red: [[0, 0], [0.5, 0.6], [1, 1]] });
@@ -119,4 +119,22 @@ test('what is keyed is written in the film as it is read, and shown still while 
   assert.match(stillColor(animation, 'of-grain')!, /color-exposure .*color-lift/);
   assert.equal(stillColor('a--of-grain 1s linear both', 'of-grain'), null);
   assert.deepEqual([ops(LAYER).length > 0, hslOf(null)?.red.hue, primaryWheelsOf(null).lift.r], [true, 0, 1]);
+});
+
+test('a layer over the first moves by itself, by its number', () => {
+  const motion: Motion = { 'color-exposure': [{ t: 0, v: 0 }], 'color-exposure-2': [{ t: 0, v: 0 }, { t: 2, v: 1 }], 'color-filter': [{ t: 0, v: 50 }] };
+  assert.deepEqual([atLayer('color-exposure', 2), atLayer('of-grain', 3), atLayer('color-filter', 2)], ['color-exposure-2', 'of-grain-3', 'color-filter']);
+  const e = editLayer(LAYER, motion, 1, F, { edit: (old) => withAdjust(old, { exposure: -1, contrast: 5 }) }, 'a~2', 2)!;
+  assert.deepEqual([at(e.motion, 'color-exposure-2'), at(e.motion, 'color-exposure')], [[[0, 0], [1, -1], [2, 1]], [[0, 0]]]);
+  assert.deepEqual([adjustOf(e.layer).contrast, adjustOf(e.layer).exposure], [5, 0.5]);
+  /* a mark of it, and of where it works */
+  let m = markColor(OWN, {}, ['color-contrast-2'], 0, F, 'a~2');
+  assert.deepEqual(at(m.motion, 'color-contrast-2'), [[0, 20]]);
+  m = markColor({ ...OWN, place: { x: 30, y: 40 } }, {}, ['color-place-x-2'], 1, F, 'a~2');
+  assert.deepEqual([at(m.motion, 'color-place-x-2'), m.layer], [[[1, 30]], undefined]);
+  m = markColor(OWN, m.motion, ['color-place-x-2'], 1, F, 'a~2');
+  assert.deepEqual([m.motion, m.place], [{}, { x: 30 }]);
+  /* the first taken away: the second's are the first's; how strong the filter is stays */
+  assert.deepEqual(relayered(motion, (n) => (n === 1 ? null : n - 1)), { 'color-exposure': motion['color-exposure-2'], 'color-filter': motion['color-filter'] });
+  assert.equal(relayered(motion, (n) => n), motion);
 });

@@ -4,6 +4,7 @@ import { brandInks, contrast, familyOf } from '../../../../../src/brand-pages.mj
 import type { Brand } from '@/lib/library-brands';
 import { useIsPicked } from '@/lib/library-picked';
 import { Mark } from './BrandEdit';
+import { NameField, useNaming } from './naming';
 import { PlusAct } from './PlusAct';
 import css from './subjects.module.css';
 import { Take } from './Take';
@@ -22,11 +23,13 @@ export function Seat({ brand, high = 64, name = 26, ground }: { brand: Brand; hi
 export const BrandCard = React.memo(function BrandCard({ thing }: { thing: ThingOf<'brand'> }) {
   const { brand } = thing;
   const picked = useIsPicked(thing.key);
+  const box = React.useRef<HTMLDivElement>(null);
+  const { naming, name } = useNaming(box, brand.name);
   const inks = brand.inks.filter(({ hex }) => hex !== brandInks(brand).seat).slice(0, 4);
   return (
-    <div className={css.card} data-of="brand" data-library-subject="brand" data-thing={thing.key} data-picked={picked ? '' : undefined} data-library-ready={brand.ready?.by} role="button" tabIndex={0} aria-label={brand.name}>
+    <div ref={box} className={css.card} data-of="brand" data-library-subject="brand" data-thing={thing.key} data-picked={picked ? '' : undefined} data-library-ready={brand.ready?.by} role="button" tabIndex={0} aria-label={brand.name}>
       <span className={css.pic}><Seat brand={brand} />{inks.length ? <span className={css.strip}>{inks.map(({ hex }) => <i key={hex} style={{ background: hex }} />)}</span> : null}<PlusAct thing={thing} /></span>
-      <span className={css.label} data-take={brand.ready ? '' : undefined}><span className={css.nm}>{brand.name}</span>{brand.line ? <small>{brand.line.split('\n')[0]}</small> : null}{brand.ready ? <Take thing={thing} /> : null}</span>
+      <span className={css.label} data-take={brand.ready ? '' : undefined}>{naming ? <NameField naming={naming} className={css.naming} /> : <span className={css.nm}>{name}</span>}{brand.line ? <small>{brand.line.split('\n')[0]}</small> : null}{brand.ready ? <Take thing={thing} /> : null}</span>
     </div>
   );
 });

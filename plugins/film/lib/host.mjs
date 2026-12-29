@@ -90,8 +90,12 @@ const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfi
 /* the film's own modules a page loads beside the timeline: how a clip's sound is changed (film-doc.mjs imports it), its
    video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'layer-place.mjs', 'layer-mask.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs']);
+/* read as the host starts, as the timeline and film-doc.mjs above are: they are one set, each asking the others for what
+   it needs by name, and one read later, after an update put new files in their place, asks the old ones for a name they
+   do not have, and no film is drawn until the app starts again */
+const PAGE_FILES = new Map([...PAGE_MODULES].map((module) => [module, readFileSync(new URL(module, import.meta.url))]));
 /** A question about speech is held no longer than this before it is said that it is still being found (ms); a file is looked at up to this far (s). */
 const SPEECH_ANSWER_MS = 1500;
 const SPEECH_WITHIN_S = 48 * 3600;
@@ -240,9 +244,10 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
   });
   return (req, res, path, query) => {
     const module = /\/__film\/([\w-]+\.mjs)$/.exec(path)?.[1];
-    if (module && PAGE_MODULES.has(module)) {
+    const file = module && PAGE_FILES.get(module);
+    if (file) {
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' })
-        .end(req.method === 'HEAD' ? undefined : readFileSync(new URL(module, import.meta.url)));
+        .end(req.method === 'HEAD' ? undefined : file);
       return true;
     }
     if (serveVision(req, res, path, extraHeaders)) return true;
@@ -1208,10 +1213,11 @@ export class FilmPage {
       }
       /* a file the drawing began and that came in after frame(t) returned: asked for, and not waited for. One the
          drawing waited for (SPEC §2 allows loading inside frame) ended before it returned, and is not this. A font's
-         file comes in as `css`; any other is a file of its own. */
+         file comes in as `css`; any other is a file of its own, but the part of a recording its element reads for
+         this moment, which is waited for above and which no page can have loaded before. */
       const lateEntries = performance.getEntriesByType('resource').filter((entry) => entry.startTime >= startedAt && entry.responseEnd > endedAt);
       const late = lateEntries.length > 0;
-      const lateFile = lateEntries.some((entry) => entry.initiatorType !== 'css');
+      const lateFile = lateEntries.some((entry) => !['css', 'video', 'audio'].includes(entry.initiatorType));
       return { videos: window.__filmVideos?.() ?? null, pageReveals: !!window.filmHost?.pendingPageReveals?.size, asked, late, lateFile };
     }, [t, { sample, samples, preview }, captureNext && !preview && samples === 1 && (this.captureCanvas ? 'canvas' : 'video'),
       captureNext && !this.captureCanvas ? this.stillPictures?.() : null, surface]).catch((e) => {
@@ -1264,7 +1270,8 @@ export class FilmPage {
          SPEC §2 allows, is drawn once. */
       const onItsWay = [...this.loading.entries()].filter(([, ordinal]) => ordinal > before);
       if (round >= 1 || !(asked || late || onItsWay.length > 0)) return;
-      if (round === 0) this.redrawn?.push({ t, font: asked, file: lateFile || onItsWay.some(([r]) => r.resourceType() !== 'font') });
+      const file = lateFile || onItsWay.some(([r]) => !['font', 'media'].includes(r.resourceType()));
+      if (round === 0 && (asked || file)) this.redrawn?.push({ t, font: asked, file });
       /* still loading when the time is up: a page that keeps asking for things while it draws is not waited for */
       if (!(await this.settle(before))) return;
     }

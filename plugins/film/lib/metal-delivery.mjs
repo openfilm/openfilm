@@ -1,6 +1,6 @@
 // @ts-check
-// Calibrate both hardware encodes against the original SDR pipe. Multi-part
-// jobs must also match the browser encoder's avcC and decode clock on every cut.
+// Calibrate the hardware encode against the original SDR pipe. Multi-part jobs
+// must also match the pipe's avcC and decode clock on every cut, as a browser's part has them.
 import { execFile, spawn } from 'node:child_process';
 import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { mkdtemp, rename, rm } from 'node:fs/promises';
@@ -16,17 +16,17 @@ const same = (/** @type {string[]} */ a, /** @type {string[]} */ b) => a.length 
 
 /** @typedef {Parameters<typeof import('./metal.mjs').encodeMetal>[0]} Plan
  * @typedef {Parameters<typeof import('./metal.mjs').encodeMetal>[2]} Options
- * @typedef {{num:number,den:number,gop:number,quality:number,bits:number}} Delivery */
+ * @typedef {{num:number,den:number,gop:number,quality:number}} Delivery */
 
 /** Recognize only the exact preset pair. An extra filter, forced key frame,
- * software retry, custom rate control or new preset keeps the original pipe.
+ * software retry, custom rate control, new preset or second movie keeps the original pipe.
  * @param {Plan} plan @param {Options} options
  * @param {{platform:string,arch:string}} [machine]
  * @returns {Delivery|null} */
 export function metalDeliverySettings(plan, { rate, format, rateFile, singlePart },
   { platform, arch } = process) {
   if (platform !== 'darwin' || arch !== 'arm64' || typeof singlePart !== 'boolean' || plan.draftLayer
-      || !rateFile || !format.ceiling || plan.frames.length < 2 || plan.frames.length > 600) return null;
+      || rateFile || !format.ceiling || plan.frames.length < 2 || plan.frames.length > 600) return null;
   const { width, height } = plan;
   const { num, den } = rate;
   if (![width, height].every(n => Number.isInteger(n) && n >= 64 && n <= 4096 && n % 2 === 0)
@@ -40,15 +40,13 @@ export function metalDeliverySettings(plan, { rate, format, rateFile, singlePart
     const pair = mp4ChipDelivery('h264_videotoolbox', baseBits, { gop, quality });
     if (!pair.ceiling || !same(pair.video, format.video) || !same(pair.ceiling.video, format.ceiling.video)) continue;
     const q = Number(pair.video[pair.video.indexOf('-q:v') + 1]);
-    const b = pair.ceiling.video[pair.ceiling.video.indexOf('-b:v') + 1];
-    if (![64, 72].includes(q) || !/^\d+k$/.test(b)) return null;
-    return { num, den, gop, quality: q, bits: Number(b.slice(0, -1)) * 1000 };
+    return [64, 72].includes(q) ? { num, den, gop, quality: q } : null;
   }
   return null;
 }
 
 /** Check the MP4 itself, independently of the helper's frame acknowledgements.
- * H.264 can reorder presentation times, but its decode clock must still advance.
+ * Whatever order its pictures are shown in, the decode clock must advance.
  * @param {{streams?:Record<string,any>[],packets?:Record<string,any>[]}} metadata
  * @param {Plan} plan @param {Delivery} settings */
 export function validMetalMovie({ streams, packets }, { width, height, frames }, { num, den, gop }) {
@@ -75,8 +73,8 @@ export function validMetalMovie({ streams, packets }, { width, height, frames },
 
 /** @param {string} exe @param {string} cwd @param {Plan} plan @param {Delivery & {trackScale:number}} delivery
  * @param {Options} options */
-async function writeMovies(exe, cwd, plan, delivery, { signal, timeoutMs, onFrame }) {
-  const child = spawn(exe, ['--metal-vt-2'], { cwd, stdio: ['pipe', 'ignore', 'pipe'] });
+async function writeMovie(exe, cwd, plan, delivery, { signal, timeoutMs, onFrame }) {
+  const child = spawn(exe, ['--metal-vt-3'], { cwd, stdio: ['pipe', 'ignore', 'pipe'] });
   const alive = { at: Date.now() };
   let written = 0, complete = false, pending = '';
   const exit = new Promise((resolve, reject) => {
@@ -166,9 +164,9 @@ export function sameMetalChart(reference, actual) {
   return match !== null && match >= KEPT;
 }
 
-/** Use the exact output size and the actual pair of quality and rate controls.
- * The two jobs differ only after the compositor's BGRA pixels. They never
- * read a project file or contribute progress or checkpoints.
+/** Use the exact output size and the actual quality. The two jobs differ only
+ * after the compositor's BGRA pixels. They never read a project file or
+ * contribute progress or checkpoints.
  * @param {string} exe @param {Plan} plan @param {Options} options @param {Delivery} delivery @param {Reference} reference */
 async function calibrate(exe, { width, height }, options, delivery, reference) {
   const dir = await mkdtemp(join(tmpdir(), 'openfilm-vt-check-'));
@@ -176,23 +174,18 @@ async function calibrate(exe, { width, height }, options, delivery, reference) {
     const chart = await readOutput('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'smptehdbars=size=320x180',
       '-vf', 'scale=' + width + ':' + height + ':flags=neighbor', '-frames:v', '1', '-pix_fmt', 'rgb24', '-c:v', 'png', '-f', 'image2pipe', '-'], options);
     const sample = { width, height, movies: [], frames: sequence.map(() => []), overlays: [chart.toString('base64')], overlayIndices: sequence };
-    const original = [join(dir, 'raw.mp4'), join(dir, 'raw-rate.mp4')];
-    const test = { ...options, rateFile: original[1], onFrame() {} };
-    await reference(sample, original[0], test);
-    const tracks = [];
-    for (const path of original) tracks.push(await probeTrack(path, sample, delivery, options));
-    const trackScale = tracks[0].trackScale;
-    if (trackScale !== tracks[1].trackScale || trackScale > 2147483647) return null;
-    if (!await writeMovies(exe, dir, sample, { ...delivery, trackScale }, test)) return null;
+    const original = join(dir, 'raw.mp4'), movie = join(dir, 'movie.mp4');
+    const test = { ...options, onFrame() {} };
+    await reference(sample, original, test);
+    const track = await probeTrack(original, sample, delivery, options);
+    if (track.trackScale > 2147483647) return null;
+    if (!await writeMovie(exe, dir, sample, { ...delivery, trackScale: track.trackScale }, test)) return null;
     const decode = (/** @type {string} */ path) => readOutput('ffmpeg', ['-v', 'error', '-nostdin', '-xerror', '-threads', '2',
       '-i', path, '-vf', 'scale=' + chartWidth + ':' + chartHeight + ':flags=area,format=yuv420p',
       '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], options);
-    for (const [i, path] of [join(dir, 'quality.mp4'), join(dir, 'rate.mp4')].entries()) {
-      const native = await probeTrack(path, sample, delivery, options);
-      if (!sameMetalChart(await decode(original[i]), await decode(path))) return null;
-      if (native.header !== tracks[i].header) tracks[i].header = null;
-    }
-    return tracks;
+    const native = await probeTrack(movie, sample, delivery, options);
+    if (!sameMetalChart(await decode(original), await decode(movie))) return null;
+    return native.header === track.header ? track : { ...track, header: null };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -200,11 +193,11 @@ async function calibrate(exe, { width, height }, options, delivery, reference) {
 
 // Workers sharing this process wait for the same short hardware test. Never
 // persist a result across a new helper, driver, FFmpeg build or application run.
-/** @type {Map<string, Promise<Track[]|null>>} */
+/** @type {Map<string, Promise<Track|null>>} */
 const checks = new Map();
 
 /** @param {string} exe @param {Plan} plan @param {Options} options @param {Delivery} delivery @param {Reference} reference */
-async function checkedTracks(exe, plan, options, delivery, reference) {
+async function checkedTrack(exe, plan, options, delivery, reference) {
   const key = JSON.stringify([exe, plan.width, plan.height, delivery, options.format.pix]);
   let job = checks.get(key);
   if (!job) {
@@ -222,29 +215,25 @@ async function checkedTracks(exe, plan, options, delivery, reference) {
   return result;
 }
 
-/** Stage both files away from the checkpoint. Nothing is published before both
- * probes pass. The normal FFmpeg retry overwrites both drawing paths.
+/** Stage the movie away from the checkpoint. Nothing is published before its
+ * probe passes. The normal FFmpeg retry writes the drawing path itself.
  * @param {string} exe @param {Plan} plan @param {string} file @param {Options} options
  * @param {Delivery} delivery @param {Reference} reference */
 export async function tryMetalDelivery(exe, plan, file, options, delivery, reference) {
-  const { signal, rateFile, onFrame, singlePart } = options;
-  if (!rateFile || file === rateFile) return false;
+  const { signal, onFrame, singlePart } = options;
   signal?.throwIfAborted();
   let dir;
   try {
-    const tracks = await checkedTracks(exe, plan, options, delivery, reference);
-    if (!tracks || (!singlePart && tracks.some(t => !t.header))) return false;
+    const track = await checkedTrack(exe, plan, options, delivery, reference);
+    if (!track || (!singlePart && !track.header)) return false;
     dir = await mkdtemp(join(dirname(file), 'metal-vt-'));
     signal?.throwIfAborted();
-    if (!await writeMovies(exe, dir, plan, { ...delivery, trackScale: tracks[0].trackScale }, options)) return false;
-    const high = join(dir, 'quality.mp4'), rate = join(dir, 'rate.mp4');
-    for (const [i, path] of [high, rate].entries()) {
-      const track = await probeTrack(path, plan, delivery, options);
-      if (!singlePart && track.header !== tracks[i].header) return false;
-    }
+    if (!await writeMovie(exe, dir, plan, { ...delivery, trackScale: track.trackScale }, options)) return false;
+    const movie = join(dir, 'movie.mp4');
+    const made = await probeTrack(movie, plan, delivery, options);
+    if (!singlePart && made.header !== track.header) return false;
     signal?.throwIfAborted();
-    await rename(rate, rateFile);
-    await rename(high, file);
+    await rename(movie, file);
     signal?.throwIfAborted();
     onFrame();
     return true;

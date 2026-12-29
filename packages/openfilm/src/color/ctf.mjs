@@ -22,6 +22,7 @@
  */
 
 import { HUE_CURVE_SPLINE, validateCurve } from './bspline.mjs';
+import { keyFrom } from './key.mjs';
 
 /** The largest 1D and 3D LUTs OCIO reads (LutLimits.h). */
 const MAX_LUT1D = 300000;
@@ -245,7 +246,9 @@ export function parseCtf(text, options = {}) {
       throw new Error(message.startsWith(`<${el.name}>`) ? message : `<${el.name}> (line ${el.line}): ${message}`);
     }
   }
-  return ops;
+  /* a layer that works on some colors alone says which (key.mjs) */
+  const said = root.children.find((el) => el.key === 'info' && el.attrs.name === 'key'), key = said && ops.length ? keyFrom(said.attrs) : null;
+  return key ? [{ type: 'keyed', key, ops }] : ops;
 }
 
 /** @type {Record<string, (el: XmlElement, ctx: OpContext) => ColorOp>} */

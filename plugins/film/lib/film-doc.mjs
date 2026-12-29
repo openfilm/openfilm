@@ -453,9 +453,31 @@ export const COLOR_NUMBERS = Object.freeze(/** @type {const} */ ({
   'yellow-hue': 1, 'yellow-saturation': 1, 'yellow-lightness': 1, 'green-hue': 1, 'green-saturation': 1, 'green-lightness': 1,
   'cyan-hue': 1, 'cyan-saturation': 1, 'cyan-lightness': 1, 'blue-hue': 1, 'blue-saturation': 1, 'blue-lightness': 1,
   'purple-hue': 1, 'purple-saturation': 1, 'purple-lightness': 1, 'magenta-hue': 1, 'magenta-saturation': 1, 'magenta-lightness': 1,
+  'saturation-shadows': 1, 'saturation-midtones': 1, 'saturation-highlights': 1,
   lift: 4, gamma: 4, gain: 4, 'wheel-shadows': 3, 'wheel-midtones': 3, 'wheel-highlights': 3,
   curve: 0, 'curve-red': 0, 'curve-green': 0, 'curve-blue': 0, filter: 1, lut: 1,
+  /* where a layer works (layer-place.mjs), the numbers of a mask's shape (MASK_NUMBERS) */
+  'place-x': 1, 'place-y': 1, 'place-w': 1, 'place-h': 1, 'place-rotate': 1, 'place-feather': 1, 'place-radius': 1,
 }));
+
+/**
+ * A clip's color may be several layers, one over another (openfilm's color/chain.mjs). What is said of the first has a
+ * name alone (`--color-exposure`, `--of-sharpen`); of one put over it, that name and its number: `--color-exposure-2`.
+ * How strong the files after the layers are (`filter`, `lut`) is of none of them. Up to LAYERS of a clip's own move.
+ */
+export const LAYERS = 9;
+/** A name with its layer's number, as said above, taken apart: what it is of, and which layer's. @param {string} name @returns {{ part: string, layer: number }} */
+export function layered(name) {
+  const m = /^(.*[a-z])-(\d+)$/.exec(name);
+  return m && Number(m[2]) > 1 && Number(m[2]) <= LAYERS && m[1] !== 'filter' && m[1] !== 'lut' ? { part: m[1], layer: Number(m[2]) } : { part: name, layer: 1 };
+}
+/** The name of `part` in layer `number`. @param {string} part @param {number} number */
+export const inLayer = (part, number) => (number > 1 ? `${part}-${number}` : part);
+/** How many numbers a part of a color is, by its name with its layer's number; none by that name: undefined. @param {string} name @returns {number | undefined} */
+export function colorCount(name) {
+  const { part } = layered(name);
+  return Object.hasOwn(COLOR_NUMBERS, part) ? COLOR_NUMBERS[/** @type {keyof typeof COLOR_NUMBERS} */ (part)] : undefined;
+}
 
 /** The effects' custom properties registered in a window (the film's, a page's), so their keyframes ease. */
 export function registerEffects(win) {
@@ -464,7 +486,7 @@ export function registerEffects(win) {
     try { win.CSS.registerProperty({ ...property, inherits: false }); } catch { /* already */ }
   };
   for (const [name, { unit, rest, syntax }] of Object.entries(EFFECTS)) register({ name: `--fx-${name}`, syntax, initialValue: `${rest}${unit}` });
-  for (const name of Object.keys(FINISH)) register({ name: `--of-${name}`, syntax: '<number>', initialValue: '0' });
+  for (const name of Object.keys(FINISH)) for (let n = 1; n <= LAYERS; n++) register({ name: `--of-${inLayer(name, n)}`, syntax: '<number>', initialValue: '0' });
   for (const name of MASK_NUMBERS) register({ name: `--mask-${name}`, syntax: '<number> | none', initialValue: 'none' });
 }
 

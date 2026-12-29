@@ -1,0 +1,58 @@
+[
+  {
+    "component": "BlockNote",
+    "revision": "37614ab348dcc7faa830a9a88437b37197a2162d",
+    "file": "BlockNote-37614ab348dcc7faa830a9a88437b37197a2162d.tar.gz",
+    "url": "https://codeload.github.com/TypeCellOS/BlockNote/tar.gz/37614ab348dcc7faa830a9a88437b37197a2162d",
+    "size": 9096763,
+    "sha256": "25d2f6393e1ebf48ce8fd6e94e9533dbc25286b94e4429e3c75ffab2d2024e4f"
+  },
+  {
+    "component": "@blocknote/code-block",
+    "revision": "0.57.0",
+    "file": "blocknote-code-block-0.57.0.tgz",
+    "url": "https://registry.npmjs.org/@blocknote/code-block/-/code-block-0.57.0.tgz",
+    "size": 9802,
+    "sha256": "644de6b5da34d51d060391e7af1742933a78d0d4b01851a785d1ee360a8afbdd"
+  },
+  {
+    "component": "@blocknote/core",
+    "revision": "0.57.0",
+    "file": "blocknote-core-0.57.0.tgz",
+    "url": "https://registry.npmjs.org/@blocknote/core/-/core-0.57.0.tgz",
+    "size": 1707845,
+    "sha256": "8b270cc0f7c661971c2e728018aa914c1327dc7bc2fe65c9a271b14679563b80"
+  },
+  {
+    "component": "@blocknote/mantine",
+    "revision": "0.57.0",
+    "file": "blocknote-mantine-0.57.0.tgz",
+    "url": "https://registry.npmjs.org/@blocknote/mantine/-/mantine-0.57.0.tgz",
+    "size": 39124,
+    "sha256": "0914f822bdca8988e7183b8f9996d96153ae588887c78fcd556cecccbecf577f"
+  },
+  {
+    "component": "@blocknote/react",
+    "revision": "0.57.0",
+    "file": "blocknote-react-0.57.0.tgz",
+    "url": "https://registry.npmjs.org/@blocknote/react/-/react-0.57.0.tgz",
+    "size": 244988,
+    "sha256": "a1cb40253de6f08412840d58a73a266366c55458ec680d1133488bf7ef2d9a50"
+  },
+  {
+    "component": "elk",
+    "revision": "cd287dc28adc79628ebaaee93d4e47b9e54f4622",
+    "file": "elk-cd287dc28adc79628ebaaee93d4e47b9e54f4622.tar.gz",
+    "url": "https://codeload.github.com/eclipse-elk/elk/tar.gz/cd287dc28adc79628ebaaee93d4e47b9e54f4622",
+    "size": 9454968,
+    "sha256": "38bdce8dcbfe0f6d9f535d349045087c32291649e3768517e83cd676f48fd707"
+  },
+  {
+    "component": "elkjs",
+    "revision": "4ef2a1def157aab8a5ba6ae0807f888c982f8f7d",
+    "file": "elkjs-4ef2a1def157aab8a5ba6ae0807f888c982f8f7d.tar.gz",
+    "url": "https://codeload.github.com/kieler/elkjs/tar.gz/4ef2a1def157aab8a5ba6ae0807f888c982f8f7d",
+    "size": 1939782,
+    "sha256": "9c42714a51222ce5af098676c3bda7ea2f7c10a0061030166268b53f90dee296"
+  }
+]

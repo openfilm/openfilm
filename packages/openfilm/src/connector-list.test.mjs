@@ -55,7 +55,7 @@ writeFileSync(join(studio, 'plugin.json'), JSON.stringify({ $schema: 'https://ag
   title: { en: 'Studio App' }, summary: { en: 'x' },
   local: { app: 'Studio App', find: { darwin: ['/Applications/Studio App.app/Contents/MacOS/studio'], plan9: ['/bin/studio'], linux: [7] }, version: { args: ['-v'], min: '2.1' },
     download: 'http://not-https.example', needs: [{ command: 'uvx', name: 'uv' }, { command: '../bad' }], setup: [['${APP}', '--setup', '${PLUGIN_ROOT}/setup.py']],
-    consent: { en: ' It may run code. ', xx_YY: 'no' }, allow: ['run_script', 'not a tool!'] } } } }));
+    consent: { en: ' It may run code. ', xx_YY: 'no' }, tools: ['run_script', 'not a tool!'] } } } }));
 writeFileSync(join(studio, 'mcp.json'), JSON.stringify({ mcpServers: { studio: { type: 'stdio', command: '${APP}', args: ['--mcp'], env: { HOME_OF: '${PLUGIN_ROOT}' } } } }));
 
 /* and one whose app's server is an npm package, with that version's checksum */
@@ -67,9 +67,21 @@ writeFileSync(join(clips, 'plugin.json'), JSON.stringify({ $schema: 'https://age
 writeFileSync(join(clips, 'mcp.json'), JSON.stringify({ mcpServers: { clips: { type: 'stdio', command: 'npx', args: ['-y', '@clips/mcp@0.8.120', '--quiet'] } } }));
 
 const { addConnector, connectorId, connectorServers, listConnectors } = await import('./connector-list.mjs');
-const { packageOf } = await import('./local-connector.mjs');
-const { setSkillOn } = await import('./skills.mjs');
+const { localOf, packageOf } = await import('./local-connector.mjs');
+const { appIconIn, setSkillOn } = await import('./skills.mjs');
+const { pluginsDir } = await import('./plugins-dir.mjs');
 const { setPluginOn } = await import('./plugins.mjs');
+
+test('every shipped connector has its own icon in its plugin folder', () => {
+  const shipped = listConnectors().filter((c) => !c.external);
+  assert.ok(shipped.length);
+  for (const { id } of shipped) {
+    const folder = join(pluginsDir(), id);
+    const icon = appIconIn(folder);
+    assert.ok(icon, id);
+    assert.ok(readFileSync(join(folder, icon)).length, id);
+  }
+});
 
 test('a connector\'s id: OpenFilm\'s by its name, anyone else\'s by owner and name, never the same for two', () => {
   assert.equal(connectorId('openfilm/notion'), 'notion');
@@ -84,16 +96,16 @@ test('every connector: shipped first, the Community\'s and the person\'s own, ea
   /* the six the app ships, off until the person gets one */
   for (const id of ['adobe', 'canva', 'dropbox', 'frameio', 'notion', 'vimeo']) assert.equal(byId.get(id)?.on, false, id);
   assert.equal(byId.get('notion')?.url, 'https://mcp.notion.com/mcp', 'the shipped one, not another of its id');
-  assert.deepEqual(byId.get('storyboards'), { id: 'storyboards', uid: 'openfilm/storyboards', title: 'Storyboards', url: 'https://mcp.storyboards.example/mcp', on: true });
+  assert.deepEqual(byId.get('storyboards'), { id: 'storyboards', uid: 'openfilm/storyboards', external: true, title: 'Storyboards', url: 'https://mcp.storyboards.example/mcp', on: true });
   assert.deepEqual(byId.get('figma'), { id: 'figma', uid: 'openfilm/figma', title: 'Figma', url: 'http://127.0.0.1:3845/mcp', here: true, on: false }, 'shipped since, off until got: its app\'s own server on this computer');
-  assert.deepEqual(byId.get('river--boards'), { id: 'river--boards', uid: 'river/boards', title: 'Boards', url: 'https://mcp.boards.example/mcp', on: true });
-  assert.deepEqual(byId.get('local--acme'), { id: 'local--acme', uid: 'local/acme', title: 'Acme', url: 'https://acme.example/mcp', on: true });
-  assert.deepEqual(byId.get('local--local-tool'), { id: 'local--local-tool', uid: 'local/local-tool', title: 'local-tool', on: true,
+  assert.deepEqual(byId.get('river--boards'), { id: 'river--boards', uid: 'river/boards', external: true, title: 'Boards', url: 'https://mcp.boards.example/mcp', on: true });
+  assert.deepEqual(byId.get('local--acme'), { id: 'local--acme', uid: 'local/acme', external: true, title: 'Acme', url: 'https://acme.example/mcp', on: true });
+  assert.deepEqual(byId.get('local--local-tool'), { id: 'local--local-tool', uid: 'local/local-tool', external: true, title: 'local-tool', on: true,
     local: { app: 'tool', find: {}, server: { command: 'tool' }, folder: join(process.env.OPENFILM_SKILLS, 'local-tool') } });
   /* what a local one says, checked: anything not as it should be left out */
   assert.deepEqual(byId.get('studio-app')?.local, {
     app: 'Studio App', find: { darwin: ['/Applications/Studio App.app/Contents/MacOS/studio'] }, version: { args: ['-v'], min: '2.1' },
-    needs: [{ command: 'uvx', name: 'uv' }], setup: [['${APP}', '--setup', `${studio}/setup.py`]], consent: { en: 'It may run code.' }, allow: ['run_script'],
+    needs: [{ command: 'uvx', name: 'uv' }], setup: [['${APP}', '--setup', `${studio}/setup.py`]], consent: { en: 'It may run code.' }, tools: ['run_script'],
     server: { command: '${APP}', args: ['--mcp'], env: { HOME_OF: studio } }, folder: studio });
   /* one whose server the app fetches from npm itself: its command as it is, and the package that command runs */
   assert.deepEqual(byId.get('clips-app')?.local, { app: 'Clips', find: {}, version: { args: [], min: '11.9' }, integrity: INTEGRITY,
@@ -105,8 +117,14 @@ test('every connector: shipped first, the Community\'s and the person\'s own, ea
   assert.equal(byId.get('blender')?.local?.app, 'Blender');
   assert.equal(byId.get('blender')?.local?.server.command, 'uvx');
   assert.equal(byId.get('davinci-resolve')?.local?.server.command, '${APP}');
-  assert.deepEqual(byId.get('davinci-resolve')?.local?.allow, ['run_script']);
+  assert.deepEqual(byId.get('davinci-resolve')?.local?.windowsShortcut, {
+    link: 'Blackmagic Design/DaVinci Resolve/DaVinci Resolve.lnk',
+    app: 'Resolve.exe', program: 'ResolveMCP.exe', publisher: 'Blackmagic Design Pty Ltd',
+  });
   assert.equal(byId.get('jianying')?.local?.package?.name, '@capcut/jianying-mcp');
+  assert.equal(byId.get('capcut')?.url, 'https://www.capcut.com/api/external_mcp');
+  assert.deepEqual(byId.get('capcut')?.scopes, ['capcut:mcp']);
+  assert.equal(byId.get('capcut')?.local, undefined);
   assert.deepEqual(byId.get('jianying')?.local?.version, { args: [], min: '11.9.1' });
   /* those connected by a key in place of a sign-in: their headers, and what of them the person gives */
   assert.deepEqual(byId.get('github')?.headers, { Authorization: 'Bearer ${user_config.token}' });
@@ -115,12 +133,24 @@ test('every connector: shipped first, the Community\'s and the person\'s own, ea
   assert.equal(byId.get('epidemic-sound')?.asks?.key.title['zh-CN'], 'MCP 密钥');
   assert.equal(byId.get('notion')?.asks, undefined, 'one signed in to in the browser asks for nothing');
   /* one whose plugin says its server asks for no sign-in: its page says so before it is connected */
-  assert.deepEqual(byId.get('river--stock'), { id: 'river--stock', uid: 'river/stock', title: 'Stock', url: 'https://mcp.stock.example/mcp', open: true, on: true });
+  assert.deepEqual(byId.get('river--stock'), { id: 'river--stock', uid: 'river/stock', external: true, title: 'Stock', url: 'https://mcp.stock.example/mcp', open: true, on: true });
   assert.equal(byId.get('notion')?.open, undefined);
   /* one that says which of its service's permissions it asks for, and that OpenFilm's client document is its way in */
-  assert.deepEqual(byId.get('river--poster'), { id: 'river--poster', uid: 'river/poster', title: 'Poster', url: 'https://mcp.poster.example/mcp', scopes: ['posts:write'], document: true, on: true });
+  assert.deepEqual(byId.get('river--poster'), { id: 'river--poster', uid: 'river/poster', external: true, title: 'Poster', url: 'https://mcp.poster.example/mcp', scopes: ['posts:write'], document: true, on: true });
   assert.deepEqual([byId.get('notion')?.scopes, byId.get('notion')?.document], [undefined, undefined]);
   assert.equal(new Set(all.map((c) => c.id)).size, all.length);
+});
+
+test('a Windows shortcut names only a relative Start Menu link and signed companion executables', () => {
+  const shortcut = { link: '应用 软件/Editor.lnk', app: 'Editor.exe', program: 'EditorMCP.exe', publisher: 'Publisher' };
+  const parse = change => localOf({ app: 'Editor', windowsShortcut: { ...shortcut, ...change } }, scratch)?.windowsShortcut;
+  assert.deepEqual(parse({ args: ['--ignored'] }), shortcut);
+  for (const link of ['/root.lnk', '../untrusted.lnk', 'C:/App.lnk', '//network/App.lnk', 'App/../other.lnk',
+    'App\\Other.lnk', 'App/./Other.lnk', 'App/.lnk', 'App/Other.lnk --args', 'App*.lnk', 'App.exe']) {
+    assert.equal(parse({ link }), undefined, link);
+  }
+  for (const fields of [{ app: 'App.cmd' }, { app: 'Folder/App.exe' }, { program: '../Other.exe' },
+    { program: 'MCP.exe --args' }, { publisher: '' }, { publisher: 'Bad\nname' }]) assert.equal(parse(fields), undefined);
 });
 
 test('a session is given the connectors on: one turned off is not', () => {
@@ -135,7 +165,7 @@ test('a session is given the connectors on: one turned off is not', () => {
 
 test('one of the person\'s own, added by its address: a plugin folder among theirs, named by its host unless named', () => {
   const linear = addConnector({ url: 'https://mcp.linear.app/mcp' });
-  assert.deepEqual(linear, { id: 'local--linear', uid: 'local/linear', title: 'Linear', url: 'https://mcp.linear.app/mcp', on: true });
+  assert.deepEqual(linear, { id: 'local--linear', uid: 'local/linear', external: true, title: 'Linear', url: 'https://mcp.linear.app/mcp', on: true });
   const folder = join(process.env.OPENFILM_SKILLS, 'linear');
   assert.equal(JSON.parse(readFileSync(join(folder, 'mcp.json'), 'utf8')).mcpServers.linear.url, 'https://mcp.linear.app/mcp');
   assert.equal(JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')).extensions['dev.openfilm'].title.en, 'Linear');

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { dialogue } from '../studio/sound-made.mjs';
 
 const rate = 48_000;
 const seconds = 4;
@@ -19,8 +20,7 @@ const left = file => floats(ffmpeg(['-i', file, '-map', '0:a:0', '-af', 'pan=mon
 
 /** Both ends contain room noise only. The dialogue in between gives us an alignment reference. */
 function camera(file) {
-  const sample = fileURLToPath(new URL('../../packages/openfilm/library/pairs/liufei-xiaolei.mp3', import.meta.url));
-  const speech = floats(ffmpeg(['-i', sample, '-t', '3', '-ar', String(rate), '-ac', '1', '-f', 'f32le', '-']));
+  const speech = floats(ffmpeg(['-i', 'pipe:0', '-t', '3', '-ar', String(rate), '-ac', '1', '-f', 'f32le', '-'], dialogue(3)));
   assert.equal(speech.length, 3 * rate);
   const clear = new Float32Array(frames);
   clear.set(speech, rate / 2);

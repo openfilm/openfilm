@@ -17,7 +17,8 @@
  *                   another program holds it); moveToTrash (the computer's trash), recycle (Studio's recycle bin)
  *   its media       probe (a file's facts: its kind, size, length), frame (a picture of a clip at a moment), and how
  *                   each of its files was made (readMediaMade, media-made.mjs)
- *   the person's    sharedHome: Studio's folder of what is the person's in every project (templates, characters);
+ *   the person's    sharedHome: Studio's folder of what is the person's in every project (templates);
+ *                   assetFolder(kind), where their Assets of a kind are kept (their subjects);
  *                   exportsRoot, where exports go when none is picked; reveal(file), a file shown in the system's file
  *                   manager
  *   the library     libraryIndex (the Library's items: the editor's own and the Community's), resolveLibraryId (an
@@ -45,7 +46,7 @@ export { moveToTrash } from './trash.mjs';
 export { recycle } from './recycle-bin.mjs';
 export { frame, probe } from './derived.mjs';
 export { readMade as readMediaMade } from './media-made.mjs';
-export { exportsRoot, sharedHome } from '../../src/locations.mjs';
+export { assetFolder, exportsRoot, sharedHome } from '../../src/locations.mjs';
 export { reveal } from './reveal.mjs';
 export { HttpError, json, readJson } from './http.mjs';
 export { libraryIndex, refreshCommunity, resolveLibraryId } from './library.mjs';

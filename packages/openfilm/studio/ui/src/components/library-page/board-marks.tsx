@@ -21,7 +21,7 @@ export const PartAt = React.memo(function PartAt({ part, x, y, w, h, k, quiet, e
     <div className={css.part} style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h, borderRadius: 8 }} data-board-thing={part.id} data-kind="part" data-quiet={quiet || undefined}>
       <span style={{ fontSize: size, maxWidth: w }} data-board-name="" data-far={size > part.size || undefined}>
         {editing ? (
-          <input defaultValue={part.name} maxLength={60} spellCheck={false} aria-label={words('rename')} autoFocus onFocus={(event) => event.currentTarget.select()}
+          <input className="of-rename" defaultValue={part.name} maxLength={60} spellCheck={false} aria-label={words('rename')} autoFocus onFocus={(event) => event.currentTarget.select()}
             onKeyDown={(event) => {
               event.stopPropagation();
               if (event.nativeEvent.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;

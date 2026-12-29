@@ -16,12 +16,13 @@ function service(page, status = 200) {
 }
 
 test('a page of films or posts is asked at the index\'s own address and read as the index\'s are', async () => {
-  const films = service({ items: [film('a'), { name: 'broken' }, { ...film('b'), models: [' Claude Opus 5.5 ', 'Seedance 2.0', 'Two\nlines', 'x'.repeat(41), 7, 'Seedance 2.0'] }], next: '30', total: 140 });
+  const films = service({ items: [film('a'), { name: 'broken' }, { ...film('b'), models: [' Claude Opus 5.5 ', 'Seedance 2.0', 'Two\nlines', 'x'.repeat(41), 7, 'Seedance 2.0'], elsewhere: ['https://youtu.be/one', 'http://youtu.be/two', 'javascript:alert(1)', 7, 'https://youtu.be/one'] }], next: '30', total: 140 });
   const page = await readFeed(new URLSearchParams({ kind: 'films', sort: 'new', cursor: '100', model: 'Seedance 2.0', other: 'left out' }), { fetch: films.get, base: () => 'https://service.test', tag: () => '"tag-1"' });
   assert.deepEqual(films.asked, ['https://service.test/v1/community/feed?kind=films&sort=new&cursor=100&model=Seedance+2.0&limit=30&v=%22tag-1%22']);
   /* each as the lists read the index's: one not well formed left out; the models it was made with, those that are names */
   assert.deepEqual(page.items.map((f) => /** @type {any} */ (f).id), ['mika.a', 'mika.b']);
   assert.deepEqual(page.items.map((f) => /** @type {any} */ (f).models), [undefined, ['Claude Opus 5.5', 'Seedance 2.0']]);
+  assert.deepEqual(page.items.map((f) => /** @type {any} */ (f).elsewhere), [undefined, ['https://youtu.be/one']]);
   assert.deepEqual([page.next, page.total], ['30', 140]);
   const posts = service({ items: [post('first'), { kind: 'skill', owner: 'x', name: 'y', title: 'Not a post' }], next: null, total: 1 });
   const read = await readFeed(new URLSearchParams({ kind: 'posts', sort: 'hot', board: 'question', owner: 'mika' }), { fetch: posts.get, base: () => 'https://service.test', tag: () => null });

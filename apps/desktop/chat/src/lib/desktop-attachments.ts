@@ -60,8 +60,8 @@ export function useDesktopAttachments({ id, path: project }: HostProject, restor
   const [files, setFiles] = React.useState<DesktopAttachment[]>(restored ?? []);
   // A path can disappear or change while the app is closed. Keep the pill visible but
   // block sending it until the original file or folder has been checked.
-  React.useEffect(() => {
-    const pending = restored?.filter(f => f.state === 'pending' && f.path);
+  const checkPaths = React.useCallback((incoming?: DesktopAttachment[]) => {
+    const pending = incoming?.filter(f => f.state === 'pending' && f.path);
     if (!pending?.length) return;
     let cancelled = false;
     const paths = pending.map(f => projectFilePath(f.path!) ? project + '/' + f.path : f.path!);
@@ -75,7 +75,8 @@ export function useDesktopAttachments({ id, path: project }: HostProject, restor
       setFiles(list => list.map(f => checked.has(f.id) ? { ...f, state: checked.get(f.id) ? 'ready' : 'failed' } : f));
     });
     return () => { cancelled = true; };
-  }, [project, restored]);
+  }, [project]);
+  React.useEffect(() => checkPaths(restored), [checkPaths, restored]);
   const patch = (id: string, next: Partial<DesktopAttachment>) => setFiles((list) => list.map((f) => (f.id === id ? { ...f, ...next } : f)));
 
   const thumbs = React.useRef<{ running: number; waiting: Array<() => Promise<void>> }>({ running: 0, waiting: [] });
@@ -183,7 +184,16 @@ export function useDesktopAttachments({ id, path: project }: HostProject, restor
     return taken;
   }, []);
 
-  return { files, add, addPaths, take };
+  // The original preview URLs expired on send. Reuse the files without importing them a second time.
+  const restore = React.useCallback((incoming: DesktopAttachment[]) => {
+    const added = incoming.map(file => file.file ? { ...file, previewUrl: URL.createObjectURL(file.file) } : file);
+    current.current = [...current.current, ...added];
+    setFiles(current.current);
+    checkPaths(added);
+    return current.current;
+  }, [checkPaths]);
+
+  return { files, add, addPaths, take, restore };
 }
 
 /** What still keeps the message from going: a file still on its way, or one that could not be attached. */

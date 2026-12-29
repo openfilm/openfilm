@@ -8,6 +8,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { activityPicture, inLanguage, openActivity, type Activity } from '@/lib/activities';
 import { loadActivityCover } from '@/lib/activity-cover';
+import { BrandLogo } from '../BrandLogo';
+import { ActivityTitle, Lettered } from '../library/ActivityCards';
 import styles from './ActivityDeck.module.css';
 
 const ROTATION_MS = 6000, MOST = 5, ENDED = 3;
@@ -102,7 +104,7 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
   if (!count) return null;
   const active = cardAt(0)!;
   return (
-    <section ref={deck} className={styles.deck} aria-label={t('activity.title')}
+    <section ref={deck} className={styles.deck} aria-label={t('activity.creative')}
       onKeyDown={event => {
         if (count < 2 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -116,16 +118,16 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
           return (
             <span key={position + offset} aria-hidden={offset !== 0} className={styles.slide} data-over={card.running ? undefined : ''}
               style={{ transform: `translateX(${offset * 100}%)` }}>
-              {cover && <span className={styles.picture} style={{ backgroundImage: `url("${cover}")` }} />}
-              <span className={styles.tag}>{t(card.running ? 'activity.title' : card.state === 'judging' ? 'activity.judging' : 'activity.over')}</span>
-              <span className={styles.copy}><strong>{inLanguage(card.title, language)}</strong>{note ? <span>{note}</span> : null}</span>
+              {cover ? <img src={cover} alt="" draggable={false} /> : null}
+              <span className={styles.tag}><b aria-hidden><BrandLogo size={14} />OpenFilm</b><Lettered>{t(card.running ? 'activity.creative' : card.state === 'judging' ? 'activity.judging' : 'activity.over')}</Lettered></span>
+              <span className={styles.copy}><strong><ActivityTitle activity={card} lines /></strong>{note ? <span>{note}</span> : null}</span>
             </span>
           );
         })}
       </button>
       {count > 1 && <div className={styles.controls}>
-        <button type="button" data-activity-turn="prev" aria-label={t('chatHome.earlier')} onClick={() => turn(-1)}><ChevronLeft size={16} strokeWidth={1.8} aria-hidden /></button>
-        <button type="button" data-activity-turn="next" aria-label={t('chatHome.later')} onClick={() => turn(1)}><ChevronRight size={16} strokeWidth={1.8} aria-hidden /></button>
+        <button type="button" data-activity-turn="prev" aria-label={t('chatHome.earlier')} onClick={() => turn(-1)}><ChevronLeft size={14} strokeWidth={2} aria-hidden /></button>
+        <button type="button" data-activity-turn="next" aria-label={t('chatHome.later')} onClick={() => turn(1)}><ChevronRight size={14} strokeWidth={2} aria-hidden /></button>
       </div>}
     </section>
   );

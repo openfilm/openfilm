@@ -1417,7 +1417,8 @@
         "wheels": "Ruedas",
         "color": "Color",
         "voice": "Voz",
-        "scene": "Ambiente"
+        "scene": "Ambiente",
+        "board": "Tablero"
       }
     },
     "x": "X",
@@ -1493,7 +1494,44 @@
     "maskDrawing": "Dibuja la forma sobre la imagen.",
     "maskDrawCancel": "Cancelar",
     "maskLine": "Forma",
-    "maskRedraw": "Volver a dibujar"
+    "maskRedraw": "Volver a dibujar",
+    "boardKinds": {
+      "color": "Color",
+      "saturation": "Saturación",
+      "exposure": "Exposición"
+    },
+    "boardAngle": "Ángulo",
+    "boardAmount": "Intensidad",
+    "colorLayers": "Capas",
+    "colorLayerOf": "Capa {n}",
+    "colorLayerAdd": "Añadir una capa encima",
+    "colorLayerOff": "Desactivar esta capa",
+    "colorLayerOn": "Activar esta capa",
+    "colorLayerDrop": "Eliminar esta capa",
+    "colorLayerMove": "Arrastra para cambiar el orden",
+    "colorPlace": {
+      "title": "Actúa en",
+      "all": "Toda la imagen",
+      "shape": "Forma",
+      "person": "Personas",
+      "oneColor": "Un color",
+      "invert": "Cambiar lo de fuera",
+      "view": "Ver dónde actúa",
+      "viewTip": "Lo blanco cambia, lo negro queda igual",
+      "noPeople": "No hay nadie en este fotograma.",
+      "finding": "Buscando a las personas de la imagen…",
+      "key": {
+        "title": "Solo un color",
+        "any": "Todos los colores",
+        "pick": "Tomar",
+        "drop": "Volver a todos los colores",
+        "hue": "Rango de tono",
+        "saturation": "Rango de saturación",
+        "brightness": "Rango de brillo",
+        "soft": "Suavidad",
+        "invert": "Cambiar los demás colores"
+      }
+    }
   },
   "layers": {
     "collapse": "Contraer",
@@ -2325,13 +2363,10 @@
     "agoNow": "ahora mismo",
     "aimHeld": "Esta conversación edita esta línea de tiempo",
     "aimHeldHint": "Cambiar de línea de tiempo solo cambia la vista previa; sigue editando esta. Para cambiarlo, elige «Editar esta» en el menú de otra línea de tiempo",
-    "all": "Todas las líneas de tiempo",
     "away": "La línea de tiempo que edita {agent} está por aquí",
-    "back": "Volver a «{from}»",
     "busySwap": "La IA está trabajando en este proyecto. Cambia la primera línea de tiempo cuando termine este turno.",
     "changedBy": "La conversación {title} cambió esta línea de tiempo",
     "copyName": "{name} (copia)",
-    "defaultName": "Línea de tiempo {n}",
     "delete": "Eliminar",
     "deleteBody": "Se eliminarán la línea de tiempo y todo lo que contiene. Sus medios se quedan en la biblioteca y las demás líneas de tiempo no cambian.",
     "deleteConfirm": "Eliminar",
@@ -2343,7 +2378,6 @@
     "full": "Un proyecto tiene como máximo 20 líneas de tiempo.",
     "hold": "Editar esta",
     "holdBusy": "{agent} está trabajando; podrás cambiarla cuando termine",
-    "madeNew": "Esta es la nueva «{name}». «{from}» no ha cambiado",
     "mention": "Citar en el chat",
     "menu": "Opciones de la línea de tiempo",
     "nameLabel": "Nombre de la línea de tiempo",
@@ -2361,7 +2395,6 @@
     "spanHours": "{n} h",
     "spanMinutes": "{n} min",
     "spanSeconds": "menos de un minuto",
-    "tabs": "Líneas de tiempo",
     "undoChange": "Deshacer este cambio",
     "unseen": "La IA la cambió y aún no la has visto",
     "untitled": "Conversación nueva",

@@ -8,6 +8,7 @@ import { isPicked } from '@/lib/library-picked';
 import { useLibraryPlace, type Place } from '@/lib/library-place';
 import { inBox, rowHeight, wallRows, type WallLine as Line } from '@/lib/wall-layout';
 import { BodyContext } from './body';
+import { cell } from './cell';
 import { useLaidOut } from './boxed';
 import { Section } from './Frame';
 import { revealCell } from './reveal';
@@ -36,6 +37,8 @@ const MEASURES = {
 } as const satisfies Record<Place, unknown>;
 /** With their names under them: the room between two, and between two rows; how wide one in a row that is not full is at the most, for its height. */
 const NAMED = { gap: 8, down: 22, widest: 1.62 };
+/** How the pictures in sight would stand if they were so many times as large as now: told apart by it, drawn by nothing. */
+export const looksCell = cell<((times: number) => string) | null>(null);
 /** How far outside the window rows are drawn already: a turn of the wheel never meets an empty one. */
 const AHEAD = 900;
 
@@ -78,7 +81,7 @@ export function Wall<T extends Thing>({ parts, shape, size = 1, under = 0, draw,
   const down = under ? NAMED.down : gap;
   const holder = React.useRef<HTMLDivElement | null>(null);
   const [measure, width] = useWidth();
-  const { lines, height } = React.useMemo(() => {
+  const layOut = React.useCallback((size: number) => {
     const lines: Line[] = [];
     /* with no name over it, clear of the row of chips */
     let top = parts[0]?.name ? 0 : clear;
@@ -89,7 +92,8 @@ export function Wall<T extends Thing>({ parts, shape, size = 1, under = 0, draw,
       if (part.things.length) top -= down;
     });
     return { lines, height: top };
-  }, [parts, shape, width, size, under, open, place, HEAD, FIRST, apart, clear, gap, down]);
+  }, [parts, shape, width, under, open, place, HEAD, FIRST, apart, clear, gap, down]);
+  const { lines, height } = React.useMemo(() => layOut(size), [layOut, size]);
 
   /* the lines near the window: the first and the last of them */
   const [seen, setSeen] = React.useState<readonly [number, number]>([0, 0]);
@@ -128,6 +132,15 @@ export function Wall<T extends Thing>({ parts, shape, size = 1, under = 0, draw,
     last.current = { as, lines, parts, from: from(), hold };
     look();
   }, [as, lines, parts, body, from, look]);
+  React.useLayoutEffect(() => {
+    looksCell.set((times) => {
+      const top = from();
+      const sight = lines.filter((line) => line.row && line.top + line.height > top && line.top < top + (body.current?.clientHeight ?? Infinity));
+      const seen = (line: Line) => sight.some((one) => one.part === line.part && one.row!.from < line.row!.to && line.row!.from < one.row!.to);
+      return (times === 1 ? lines : layOut(size * times).lines).filter((line) => line.row && seen(line)).map((line) => `${line.part}:${line.row!.from}:${Math.round(line.height)}`).join();
+    }, place);
+    return () => looksCell.set(null, place);
+  }, [lines, layOut, size, body, from, place]);
   React.useEffect(() => {
     const scroller = body.current;
     if (!scroller) return undefined;

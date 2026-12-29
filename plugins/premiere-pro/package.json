@@ -1,0 +1,15 @@
+{
+  "name": "@openfilm/premiere-pro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
+  "peerDependencies": {
+    "openfilm": "workspace:*"
+  },
+  "devDependencies": {
+    "@openfilm/film": "workspace:*",
+    "openfilm": "workspace:*"
+  }
+}

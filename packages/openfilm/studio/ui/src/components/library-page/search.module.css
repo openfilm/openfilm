@@ -13,6 +13,7 @@
 .line { flex: 1; min-width: 0; }
 .line b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 400; line-height: 20px; }
 .line em { color: var(--accent); font-style: normal; font-weight: 500; }
+.line .naming { font-size: 12px; line-height: 18px; }
 .line small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 
 /* under the search while nothing is typed: what is in one's own pictures, each a press */

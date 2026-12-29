@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/after-effects/skills/after-effects",
+  "order": 197,
+  "icon": "plug",
+  "title": {
+    "en": "After Effects",
+    "zh-CN": "After Effects",
+    "ja": "After Effects",
+    "ko": "After Effects",
+    "es": "After Effects"
+  },
+  "summary": {
+    "en": "Animate titles in After Effects, render video and inspect compositions.",
+    "zh-CN": "在 After Effects 中制作动画标题、渲染视频和检查合成。",
+    "ja": "After Effects でタイトルを動かし、動画をレンダリングしたりコンポジションを確認したりできます。",
+    "ko": "After Effects에서 제목에 애니메이션을 적용하고 영상을 렌더링하거나 컴포지션을 확인합니다.",
+    "es": "Anima títulos, renderiza vídeos y revisa composiciones en After Effects."
+  },
+  "requires": []
+}

@@ -22,37 +22,31 @@
   background: radial-gradient(ellipse at 85% 14%, #ad6841, transparent 50%),
               linear-gradient(120deg, #17354a 10%, #235564 63%, #394259);
 }
-.picture { position: absolute; inset: 0; background: center / cover no-repeat; }
+.slide img { width: 100%; height: 100%; object-fit: cover; }
+/* the picture goes softly out of focus and a little darker behind the words only, and stays as it is elsewhere */
+.slide::before, .slide::after { content: ''; position: absolute; inset: 0; }
+.slide::before { backdrop-filter: blur(10px); mask: radial-gradient(78% 74% at 0 100%, #000 34%, transparent); }
 .slide::after {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(130deg, rgb(4 12 23 / .36), transparent 52%),
-              linear-gradient(0deg, rgb(3 10 15 / .76), transparent 55%);
+  background: radial-gradient(72% 52% at 0 0, rgb(3 8 12 / .46), transparent),
+              radial-gradient(92% 96% at 0 100%, rgb(3 8 12 / .62), rgb(3 8 12 / .36) 44%, transparent),
+              linear-gradient(0deg, rgb(3 8 12 / .3), transparent 30%);
 }
-.tag, .copy { position: absolute; z-index: 1; left: 5.6%; text-shadow: 0 1px 6px rgb(0 0 0 / .35); }
-.tag {
-  top: 10%; display: flex; align-items: center; gap: 7px; letter-spacing: .09em;
-  font-weight: 600; font-size: clamp(11px, 3.2cqw, 13px); line-height: 1.35;
-}
-.tag::before { content: ''; width: 1.3em; height: 2px; background: currentColor; }
-.copy {
-  bottom: 8%; display: grid; gap: 5px; right: 72px;
-  font-size: clamp(11px, 3.45cqw, 14px); line-height: 1.4;
-}
-.copy strong { font-size: clamp(18px, 6.1cqw, 25px); font-weight: 600; line-height: 1.2; }
-.copy span { color: rgb(255 255 255 / .8); }
-.controls {
-  position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px;
-  pointer-events: none; opacity: 0;
-}
-.deck:hover .controls, .deck:has(:focus-visible) .controls { opacity: 1; pointer-events: auto; }
-.controls button {
-  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px;
-  background: rgb(0 0 0 / .2); backdrop-filter: blur(6px);
-}
-.controls button:hover { background: rgb(0 0 0 / .36); }
-.controls button:active { background: rgb(0 0 0 / .48); }
+.tag, .copy { position: absolute; z-index: 1; left: 5.4%; }
+/* whose it is and what it is: OpenFilm's mark and name, a hairline, and the words in the events' own lettering */
+.tag { top: 7.8%; display: flex; align-items: center; font-size: clamp(11px, 3.7cqw, 14px); line-height: 1.2; white-space: nowrap; }
+.tag > b { display: flex; align-items: center; gap: .3em; font-size: .93em; font-weight: 600; letter-spacing: -.01em; }
+.tag > b::after { content: ''; width: 1px; height: .85em; margin-inline: .45em .65em; background: rgb(255 255 255 / .42); }
+/* its name, and what is won under it, quieter by far */
+.copy { bottom: 6.8%; display: grid; gap: 4px; right: 5.4%; font-size: clamp(11px, 3.4cqw, 13px); line-height: 1.45; }
+.copy > strong { max-width: 86%; margin-inline-start: -.05em; font-size: clamp(18px, 6.1cqw, 25px); font-weight: 400; line-height: 1.27; }
+.copy > strong:has([data-long]) { font-size: clamp(15px, 4.9cqw, 20px); }
+/* clear of the arrows, which stand on its line */
+.copy > span { padding-inline-end: 56px; color: rgb(255 255 255 / .64); text-wrap: balance; }
+.controls { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; }
+.controls button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: rgb(0 0 0 / .12); }
+.controls button:hover { background: rgb(0 0 0 / .3); }
+.controls button:active { background: rgb(0 0 0 / .42); }
 @media (prefers-reduced-motion: no-preference) {
-  .controls { transition: opacity .16s ease-out; }
   .controls button { transition: background-color .16s; }
   .slide { transition: transform .48s cubic-bezier(.25,.78,.2,1); }
 }

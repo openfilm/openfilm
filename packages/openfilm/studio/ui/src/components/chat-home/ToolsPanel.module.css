@@ -16,6 +16,8 @@
 .panel > main > header { display: flex; flex: none; align-items: center; gap: 10px; height: 80px; padding: 6px 18px 0 28px; }
 .panel > main > header > h2 { flex: 1; overflow: hidden; min-width: 0; margin: 0; font-size: 25px; line-height: 34px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .search { display: flex; flex: 0 1 256px; align-items: center; gap: 8px; box-sizing: border-box; min-width: 120px; height: 36px; padding: 0 9px 0 13px; border-radius: 18px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--faint); }
+/* with no button to add by beside it, it goes on over its place and begins where it did */
+.search[data-alone] { flex-basis: 340px; }
 .search:focus-within { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .search > svg { flex: none; width: 15px; height: 15px; }
 .search > input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font-size: 13px; outline: 0; }

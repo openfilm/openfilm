@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PILL_NEIGHBOR, dropSpaceAfterRemoval, spacesAroundPill } from '../chat/src/components/prompt-editor/pill-spacing.ts';
+import { PILL_NEIGHBOR, dropSpaceAfterRemoval, saidAfter, spacesAroundPill } from '../chat/src/components/prompt-editor/pill-spacing.ts';
+import { promptReferenceToken } from '../../../packages/shared/src/prompt-reference.ts';
 import {
   attachmentPill,
   displayWithAttachments,
@@ -9,9 +10,11 @@ import {
   canResumeAttachments,
   foldersToRestore,
   isAttachmentPill,
+  liftHeld,
   newAttachmentPillId,
   projectFilePath,
   sentPill,
+  withHeld,
   withoutAttachmentTargets,
 } from '../chat/src/lib/attachment-pills.ts';
 
@@ -180,4 +183,29 @@ test('a path with a backtick in it is still one quotation', () => {
   assert.equal(attachmentWords({ path: 'C:\\My notes\\``clip.mp4' }), '``` C:\\My notes\\``clip.mp4 ```');
   assert.equal(attachmentWords({ path: 'clip`' }), '`` clip` ``');
   assert.equal(attachmentWords({ path: '/Users/me/plain/clip.mp4' }), '/Users/me/plain/clip.mp4');
+});
+
+test('what is said is apart from the word before it, in languages that part words', () => {
+  assert.equal(saidAfter('', 'Cut it.'), 'Cut it.');
+  assert.equal(saidAfter('First,', 'cut it.'), ' cut it.');
+  assert.equal(saidAfter('First, ', 'cut it.'), 'cut it.');
+  assert.equal(saidAfter('（', 'cut'), 'cut');
+  assert.equal(saidAfter('把开头剪短。', '再加音乐。'), '再加音乐。');
+  assert.equal(saidAfter('把', 'logo 放大'), 'logo 放大');
+  assert.equal(saidAfter('소리를', '크게'), ' 크게');
+  assert.equal(saidAfter('Cut', ', then'), ', then');
+});
+
+test('files over the words are the end of the message, and stand over them again when it is brought back', () => {
+  const one = newAttachmentPillId(), two = newAttachmentPillId(), clip = 'studio:clip:1', known = (id) => id === one || id === two;
+  const [a, b, c] = [one, two, clip].map(promptReferenceToken);
+  assert.equal(withHeld('Use these ', [one, two]), `Use these ${a} ${b}`);
+  assert.equal(withHeld('', [one]), a);
+  assert.equal(withHeld('As it is ', []), 'As it is ');
+  assert.deepEqual(liftHeld(`Use these ${a} ${b}`, known), { written: 'Use these', held: [one, two] });
+  assert.deepEqual(liftHeld(`${a} `, known), { written: '', held: [one] });
+  /* one between the words stays there, and so does a file that is no longer known, and anything else pointed at */
+  assert.deepEqual(liftHeld(`Put ${a} behind ${c} ${b}`, known), { written: `Put ${a} behind ${c}`, held: [two] });
+  assert.deepEqual(liftHeld(`Use ${b}`, () => false), { written: `Use ${b}`, held: [] });
+  assert.deepEqual(liftHeld('Two lines\n ', known), { written: 'Two lines\n ', held: [] });
 });

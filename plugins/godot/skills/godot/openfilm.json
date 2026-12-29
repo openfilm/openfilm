@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/godot/skills/godot",
+  "order": 196,
+  "icon": "plug",
+  "title": {
+    "en": "Godot",
+    "zh-CN": "Godot",
+    "ja": "Godot",
+    "ko": "Godot",
+    "es": "Godot"
+  },
+  "summary": {
+    "en": "Build Godot 4 scenes, animate objects and cameras, and render shots for editing in OpenFilm.",
+    "zh-CN": "在 Godot 4 中搭建场景，制作物体和相机动画，渲染后回到 OpenFilm 剪辑。",
+    "ja": "Godot 4 でシーンを作り、物体とカメラを動かして OpenFilm で編集する動画をレンダリングします。",
+    "ko": "Godot 4에서 씬을 만들고 오브젝트와 카메라에 애니메이션을 적용한 뒤 OpenFilm 편집용 영상을 렌더링합니다.",
+    "es": "Crea escenas y anima objetos y cámaras en Godot 4. Renderiza los planos para editarlos en OpenFilm."
+  },
+  "requires": []
+}

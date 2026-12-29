@@ -330,37 +330,17 @@ export const useLocalAgents = create<LocalAgentStore>((set, get) => ({
   },
 }));
 
-/**
- * What the app sets for every agent and the menu does not offer: full access (it works in the person's own project
- * folder, every step is in the edit and version history and can be undone; clicking "Allow" a dozen times a turn
- * protects nothing). Ids differ between the adapters; an option a session does not have is skipped. The other agents
- * are started with it (their own flags, apps/desktop/src/agents.mjs), except Kimi and MiniMax Code, whose ACP servers
- * take no flag, and Devin, whose ACP server is a daemon its sessions share. Doubao takes its flag for a new session
- * only: one it loads (a conversation from before) asks again, as it was saved, until its `_permissions` is set back.
- */
-const AGENT_FORCED_PREFS: Partial<Record<LocalAgentId, Record<string, unknown>>> = {
-  openfilm: { mode: 'agent-full-access' },
-  claude: { mode: 'bypassPermissions' },
-  codex: { mode: 'agent-full-access' },
-  kimi: { mode: 'yolo' },
-  minimax: { permissionMode: 'bypassPermissions' },
-  devin: { mode: 'bypass' },
-  doubao: { _permissions: 'always_allow' },
-  byok: { mode: 'agent-full-access' },
-};
-
 /** picks the menu no longer offers: plan mode (Claude Code's `plan`, Codex's collaboration mode) */
 const DROPPED_PREFS = new Set(['plan', 'collaboration_mode']);
 
 /**
- * The options in effect for an agent: the person's picks, then the ones the app sets. What the person never picked
+ * The options in effect for an agent are the person's picks. What the person never picked
  * here is the agent's own, as their config has it: the same model and effort as in their terminal. The own key's model
  * picked by its name at the service (before each model was set up on its own) is its id now.
  */
 export function effectivePrefs(prefs: Persisted['prefs'], agent: LocalAgentId, roster?: RosterAgent[] | null, options?: ConfigOptions): Record<string, unknown> {
   /* An old "default" pick absent from the agent's choices is discarded; a native Default (effort reset, Cursor Auto)
-     remains an explicit selection. A mode picked once (plan mode, offered for a while) is not kept: every agent works
-     with full access. A pick the agent no longer offers (a model gone in its update, one the own key no longer names)
+     remains an explicit selection. A pick the agent no longer offers (a model gone in its update, one the own key no longer names)
      is not kept either: the agent's own stands instead */
   const offers = (id: string, value: unknown) => {
     if (!options) return true;
@@ -369,10 +349,9 @@ export function effectivePrefs(prefs: Persisted['prefs'], agent: LocalAgentId, r
   };
   const models = agent === 'byok' ? byokModels(roster ?? null) : null;
   const own = Object.entries(prefs[agent] ?? {}).map(([id, value]): [string, unknown] => (models && id === 'model' ? [id, ownModelPicked(models, value)?.id ?? null] : [id, value]));
-  const kept = Object.fromEntries(own
+  return Object.fromEntries(own
     .filter(([id, value]) => value !== null && (value !== 'default' || options?.find((o) => o.id === id)?.options?.some((o) => o.value === value))
       && !DROPPED_PREFS.has(id) && offers(id, value)));
-  return { ...kept, ...(AGENT_FORCED_PREFS[agent] ?? {}) };
 }
 
 /** An option's current value (the person's pick first, else the value the session reports). */

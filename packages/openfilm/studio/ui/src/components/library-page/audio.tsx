@@ -11,6 +11,7 @@ import { Cover } from './Cover';
 import { useDesk, useStarred } from './desk';
 import { WaveOf } from './FileCell';
 import { usePlaying, type Playing } from './listen';
+import { NameField, useNaming } from './naming';
 import { ItemWave } from './sound';
 import css from './tiles.module.css';
 import { Standing } from './standing';
@@ -117,10 +118,12 @@ export const Recording = React.memo(function Recording({ thing, own }: { thing: 
   const lang = useLanguage();
   const { row, playing, starred } = useRow(thing);
   const { file } = thing;
+  const box = React.useRef<HTMLDivElement>(null);
+  const { naming, name } = useNaming(box, own ? bareName(file.name) : file.name);
   return (
-    <div className={css.row} {...row} aria-label={own ? bareName(file.name) : file.name}>
+    <div ref={box} className={css.row} {...row} draggable={!naming} aria-label={name}>
       <span className={css.cover}><Mark playing={playing} /></span>
-      <span className={css.words}><b>{own ? bareName(file.name) : file.name}</b>{own ? <Standing thing={thing} /> : <small>{[file.dir.split('/').at(-1), whenOf(file.takenMs, file.takenMs, lang)].filter(Boolean).join(' · ')}</small>}</span>
+      <span className={css.words}>{naming ? <NameField naming={naming} wide className={css.naming} /> : <b>{name}</b>}{own ? <Standing thing={thing} /> : <small>{[file.dir.split('/').at(-1), whenOf(file.takenMs, file.takenMs, lang)].filter(Boolean).join(' · ')}</small>}</span>
       <span className={css.wave}><WaveOf file={file} bars={48} /></span>
       <small className={css.when}>{file.durationMs ? clock(file.durationMs) : ''}</small>
       {own ? <Put thing={thing} /> : <Marks thing={thing} starred={starred} />}

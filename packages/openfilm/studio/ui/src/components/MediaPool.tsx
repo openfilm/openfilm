@@ -99,7 +99,7 @@ import { retryImage } from '@/lib/retry-image';
 import { boxBetween, boxHits, boxPick, moveTargets, pickItem, type Box } from '@/lib/media-selection';
 import { barLayout, type BarLayout, type BarWords } from '@/lib/media-bar';
 import { byName, folderFaces } from '@/lib/media-folders';
-import { isMediaFileDrop, mediaDropFiles } from '@/lib/media-drop';
+import { inNameOrder, isMediaFileDrop, mediaDropFiles } from '@/lib/media-drop';
 
 type Filter = 'all' | 'video' | 'image' | 'audio' | 'page' | 'other';
 type SortKey = 'name' | 'time' | 'duration' | 'type';
@@ -621,8 +621,9 @@ export function MediaPool({
   /** The folder an item is in ('' the top, where the pages are shown). */
   const hereOf = (key: string) => { const rel = relOf(key); return rel != null ? relDir(rel) : ''; };
 
-  const importFiles = async (list: File[], intoRel = at) => {
-    if (!list.length) return;
+  const importFiles = async (given: File[], intoRel = at) => {
+    if (!given.length) return;
+    const list = inNameOrder(given);
     if (browser?.protectedPath?.(folderPath(intoRel))) { setNotice(t('assetLibrary.externalReadOnly')); return; }
     const mode = browser?.prepareImport ? await browser.prepareImport(list.map(file => file.name)) : undefined;
     if (mode === null) return;
@@ -657,6 +658,7 @@ export function MediaPool({
     try { paths = await onPick(t(mediaPickerTitle(mode, folder)), folder); }
     catch (error) { setNotice(mediaImportError(t, error)); return; }
     if (paths === 'no-dialog') { if (mode === 'copy' && !folder) inputRef.current?.click(); else setNotice(t('media.noDialog')); return; }
+    paths = inNameOrder(paths);
     const batch: Upload[] = paths.map((path) => {
       const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
       return { id: `upload-${++uploadSeq}`, name, into: intoRel, kind: folder ? 'other' : resourceKindOf(name), ratio: -1 };
@@ -1016,6 +1018,8 @@ export function MediaPool({
   };
   /** What a drag of this item moves: every one picked when it is one of them. */
   const dragKeys = (key: string) => (chosen.length > 1 && chosen.includes(key) ? chosen : [key]);
+  /** As the pane shows them, whatever order they were picked in. */
+  const asShown = (keys: readonly string[]) => { if (keys.length < 2) return keys; const some = new Set(keys); return order.filter((key) => some.has(key)); };
   /* Chat belongs to the whole project. The same shared folder is assets/shots in the main edit and
      ../../assets/shots on another timeline. Use the project's spelling for the pill and agent alike.
      A project folder is one reference even if it contains thousands of files. */
@@ -1590,7 +1594,7 @@ export function MediaPool({
                 copyDrag={Boolean(browser?.transfer && dragKeys(item.file.path).some(entryProtected))}
                 fromProject={browser?.fromProject}
                 moving={() => dragKeys(item.file.path)}
-                dragFiles={() => inSaved || browser?.fromProject ? [] : dragKeys(item.file.path).flatMap(key => { const entry = itemByKey.get(key); return entry?.type === 'file' ? [entry.file] : []; })}
+                dragFiles={() => inSaved || browser?.fromProject ? [] : asShown(dragKeys(item.file.path)).flatMap(key => { const entry = itemByKey.get(key); return entry?.type === 'file' ? [entry.file] : []; })}
                 onPress={(e) => press(item, e)}
                 {...(putIn && canAdd(item.file) ? { put: { words: t('filmLibrary.put'), run: () => putIn(dragKeys(item.file.path)) } } : {})}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
@@ -1675,7 +1679,7 @@ function NameInput({ value, onDone, onCancel }: { value: string; onDone: (name: 
       onDoubleClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => { if (e.key === 'Enter') onDone(e.currentTarget.value); if (e.key === 'Escape') onCancel(); }}
       onBlur={(e) => onDone(e.currentTarget.value)}
-      className="w-full min-w-0 rounded bg-[var(--bg-hover)] px-1 text-[12px] text-[var(--text)] outline-none ring-1 ring-[var(--accent)]"
+      className="of-rename w-full min-w-0 text-[12px] text-[var(--text)]"
     />
   );
 }
@@ -1995,7 +1999,8 @@ function UploadTile({ upload, row }: { upload: Upload; row: boolean }) {
 
 /**
  * A web page's cover: its poster (the middle frame: a title that fades in is black on its first), else the scene
- * mark, on a checkerboard where the page leaves it clear. The mark shows until the poster has loaded, so a page whose poster can't be drawn (it throws) never shows the
+ * mark, on a checkerboard where the page leaves it clear. Whole and in its own shape, in the middle of the tile, as a
+ * video's is (MediaPreview): a 4:3 film's page has the tile's ground at both sides. The mark shows until the poster has loaded, so a page whose poster can't be drawn (it throws) never shows the
  * browser's broken picture while it is asked again.
  */
 function PagePoster({ file, sources }: { file: WorkspaceResource; sources: MediaSources }) {
@@ -2011,12 +2016,12 @@ function PagePoster({ file, sources }: { file: WorkspaceResource; sources: Media
   const src = turn && failed !== turn ? turn : null;
   const shown = src != null && loaded != null;
   return (
-    <span ref={nearRef} className="absolute inset-0">
+    <span ref={nearRef} className="absolute inset-0 flex items-center justify-center">
       {shown ? null : <span className="absolute inset-0 flex items-center justify-center"><Clapperboard size={20} className="text-[var(--text-muted)]" /></span>}
       {src ? (
         <img src={src} alt="" onLoad={() => setLoaded(src)}
           onError={(e) => { setLoaded(null); retryImage(e.currentTarget, () => setFailed(src)); }}
-          className={`absolute inset-0 h-full w-full object-cover ${shown ? '' : 'invisible'}`} style={CLEAR} />
+          className={`max-h-full min-w-0 max-w-full ${shown ? '' : 'invisible'}`} style={CLEAR} />
       ) : null}
     </span>
   );

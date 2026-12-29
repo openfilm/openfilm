@@ -33,3 +33,9 @@ export function spacesAroundPill(before: string, after: string): { before: boole
 export function dropSpaceAfterRemoval(before: string, after: string): boolean {
   return after === ' ' && (before === '' || /\s/u.test(before));
 }
+
+/** Words said, as they stand after `left`: a space first where two words would run together. */
+export function saidAfter(left: string, said: string): string {
+  const { before } = spacesAroundPill([...left].at(-1) ?? '', ''), { after } = spacesAroundPill('', [...said][0] ?? '');
+  return before && after ? ` ${said}` : said;
+}

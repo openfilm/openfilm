@@ -36,14 +36,7 @@
   "speedNormal": "Normal",
   "nothing": "Your film will play here",
   "making": "Making it. It will play here as soon as it is ready",
-  "exportVideo": "Export video",
-  "exporting": "Exporting {n}%",
-  "exportStart": "Getting ready…",
-  "exportWaiting": "Waiting to export…",
-  "exportCancel": "Stop exporting",
-  "exported": "Exported: {name}",
-  "exportFailed": "The video could not be exported. Say so in the chat and the agent will look into it.",
-  "exportFull": "This computer is out of space. Free some up, then export again.",
+  "export": "Export",
   "changedMeanwhile": "That part of the film was just changed, so this did not go in. The film shown is the current one: try again.",
   "notReadKept": "The film is being changed. This is how it was before",
   "footageMaking": "Getting this footage ready to play… {n}%",
@@ -57,5 +50,7 @@
   "wheel": "Wheel",
   "hintBar": "Drag an end to zoom, the middle to move",
   "position": "Position",
-  "backToFilm": "Back to the film"
+  "backToFilm": "Back to the film",
+  "timelineWriting": "AI is editing",
+  "timelineChanged": "Changed by AI, not seen yet"
 }

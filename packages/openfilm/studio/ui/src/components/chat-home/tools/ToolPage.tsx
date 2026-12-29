@@ -38,13 +38,18 @@ export function ToolPage({ thing, part, onPart, tools, doing, hearing, publish, 
     ...(connector ? [] : ['text' as const]),
   ];
   const at = part && parts.includes(part) ? part : parts[0];
-  const how = !service ? [] : state?.key || state?.asks?.length ? ['key_1', 'key_2', 'key_3'] : state?.open ? ['open_1', 'open_2'] : ['in_1', 'in_2'];
+  const local = state?.local || state?.here;
+  const login = !service ? 'here' : local ? 'open' : state?.key || state?.asks?.length ? 'key' : state?.open ? 'open' : 'in';
+  const how = !service ? [] : local
+    ? (state.here ? ['connectorHereStep1', 'connectorHereStep2'] : ['connectorLocalStep1', 'connectorLocalStep2']).map((key) => t(`assetDrawer.${key}`))
+    : (login === 'key' ? ['key_1', 'key_2', 'key_3'] : login === 'open' ? ['open_1', 'open_2'] : ['in_1', 'in_2']).map((key) => t(`homeTools.step_${key}`));
+  const localDetails = connector && local && (thing.plugin.details?.[language] ?? thing.plugin.details?.en);
   const facts: [string, string][] = ([
     ['maker', makerName(thing, t)],
-    ['version', who === 'openfilm' ? '' : skill?.version ?? ''],
+    ['version', state?.version ?? (who === 'openfilm' ? '' : skill?.version ?? '')],
     ['many', installs ? fillIn(t('homeTools.times'), { n: installs.toLocaleString(language) }) : ''],
     ['sort', connector ? t(`libraryPage.con_${tools.purposeOf(thing)}`) : t(`assetDrawer.skillCat_${tools.sortOf(thing)}`)],
-    connector ? ['login', service ? t(`homeTools.login_${how[0]?.startsWith('key') ? 'key' : how[0]?.startsWith('open') ? 'open' : 'in'}`) : t('homeTools.login_here')] : ['scripts', about?.scripts ? fillIn(t('homeTools.withScripts'), { n: about.scripts }) : t('homeTools.noScripts')],
+    connector ? ['login', t(`homeTools.login_${login}`)] : ['scripts', about?.scripts ? fillIn(t('homeTools.withScripts'), { n: about.scripts }) : t('homeTools.noScripts')],
   ] satisfies [string, string][]).filter(([, fact]) => fact);
   const tell = (lines: typeof said) => <div className={css.says}>{lines.slice(0, 4).map(({ say, does }) => <button key={say} type="button" data-say="" disabled={act.what !== 'use'} onClick={() => doing.use(thing, say)}>{say}{does ? <small>{does}</small> : null}</button>)}</div>;
   return (
@@ -64,9 +69,11 @@ export function ToolPage({ thing, part, onPart, tools, doing, hearing, publish, 
       <div className={css.top}>
         <div className={css.seen}><Preview key={thing.id} thing={thing} tools={tools} hearing={hearing} /></div>
         <div className={css.beside}>
-          {connector ? state?.connected ? (
+          {localDetails ? <section><h4>{t(state?.connected ? 'homeTools.isConnected' : 'assetDrawer.connectorHow')}</h4>
+            {localDetails.split(/\n+/).filter(Boolean).map((line) => <p key={line}>{line}</p>)}
+          </section> : connector ? state?.connected ? (
             <section><h4>{t('homeTools.isConnected')}</h4><p>{fillIn(t('homeTools.connectedNote'), { name: thing.name })}</p></section>
-          ) : how.length ? <section><h4>{t('homeTools.howTo')}</h4><ol>{how.map((step) => <li key={step}>{fillIn(t(`homeTools.step_${step}`), { name: thing.name })}</li>)}</ol></section>
+          ) : how.length ? <section><h4>{t(local ? 'assetDrawer.connectorHow' : 'homeTools.howTo')}</h4><ol>{how.map((step) => <li key={step}>{fillIn(step, { name: thing.name })}</li>)}</ol></section>
             : thing.kind === 'connector' && skill?.needs ? <section><h4>{t('homeTools.needs')}</h4><p>{skill.needs[language] ?? skill.needs.en}</p></section> : null
             : <>
               {thing.kind === 'scene' ? <section className={css.needs}><h4>{t('homeTools.needs')}</h4><Needs thing={thing} /></section> : skill?.needs ? <section><h4>{t('homeTools.needs')}</h4><p>{skill.needs[language] ?? skill.needs.en}</p></section> : null}

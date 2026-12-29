@@ -1,27 +1,27 @@
 /**
  * 整理: what the library found by itself that can be put in order, in one page. Files moved away and found again, what is
- * in no folder and what has only a number (Sort), photos nearly the same, files kept twice, what came out blurred, dark
- * or by mistake, and what takes the room. Each part says
- * what it is and has one button; nothing is done before it is pressed, and what is in a film is never among what goes.
+ * in no folder and what has only a number (Sort), photos nearly the same, files kept twice, and what came out blurred, dark
+ * or by mistake. Each part says what it is and has one button; nothing is done before it is pressed, and what is in a film
+ * is never among what goes. With nothing to do it says so, and no more: how much there is, and what of it no film has
+ * used, stands beside it as on the page of all files (InfoHere); what can be cleared is Settings › Storage's.
  */
 import * as React from 'react';
 import { Check, File as FileIcon, Film, Folder, Image as ImageIcon, Maximize2, Music } from 'lucide-react';
-import { api, type StorageUsage } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { TIDY } from '@/lib/library-kinds';
-import { conditionWord } from '@/lib/library-search';
 import { alikeKey, howMuch, lostKey, mayGo, poorKey, type Alike, type Lost, type Poor } from '@/lib/library-tidy';
-import { say, sayError } from '@/lib/library-undo';
+import { sayError } from '@/lib/library-undo';
 import { placeOf } from '@/lib/library-away';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { pickFromComputer } from '@/lib/saved';
 import { shapeOf } from '@/lib/wall-layout';
 import { Away } from './Away';
 import { Chore, letBe, Quiet, see } from './chore';
-import { searchIn, useDesk } from './desk';
+import { useDesk } from './desk';
 import { Small, WaveOf } from './FileCell';
 import { useFolders } from './folders';
 import { Blank, Frame } from './Frame';
+import { useHere } from './here';
 import { letLost, trashFiles } from './own-files';
 import { Grown } from './parted';
 import { Names, Places } from './Sort';
@@ -49,10 +49,11 @@ export function TidyPage() {
   const rest = React.useMemo(() => (homes.length && !sorting.left ? files.filter(loose).length - homes.reduce((sum, home) => sum + home.files.length, 0) : 0), [homes, sorting.left, files, loose]);
   const some = tidy.lost.length + howMuch(tidy) + homes.length + names.length > 0;
   const left = Math.max(tidy.left, sorting.left);
+  useHere(ready && !away ? { all: files, shown: files, kind: '', narrows: true, top: true } : null);
   return (
     <Frame at={`files:${TIDY}`} title={t('libraryPage.tidy')} order={NONE} say={left ? fillIn(t('libraryPage.tidyLooking'), { n: left.toLocaleString() }) : undefined}
       back={{ label: t('libraryKinds.files'), onBack: () => desk.go({ kind: 'files', at: from }) }}>
-      {away ? <Away at={away} /> : !ready || !tidy.ready || !sorting.ready ? null : (
+      {away ? <Away at={away} /> : !ready || !tidy.ready || !sorting.ready ? null : !some ? left ? null : <Blank title={t('libraryPage.tidyClean')}>{t('libraryPage.tidyCleanNote')}</Blank> : (
         <div className={css.chores} data-library-chores="">
           {tidy.lost.length ? <Missing lost={tidy.lost} /> : null}
           {homes.length ? <Places homes={homes} rest={rest} /> : null}
@@ -60,8 +61,6 @@ export function TidyPage() {
           {tidy.alike.length ? <Alikes groups={tidy.alike} byPath={byPath} /> : null}
           {tidy.same.length ? <Twice groups={tidy.same} byPath={byPath} /> : null}
           {tidy.poor.length ? <Spoiled poor={tidy.poor} byPath={byPath} /> : null}
-          {some || left ? null : <div className={css.clean}><Blank title={t('libraryPage.tidyClean')}>{t('libraryPage.tidyCleanNote')}</Blank></div>}
-          <Room byPath={byPath} />
         </div>
       )}
     </Frame>
@@ -205,36 +204,6 @@ function Spoiled({ poor, byPath }: { poor: readonly Poor[]; byPath: Files }) {
           </figure>
         );
       })}</div>} />
-    </Chore>
-  );
-}
-
-/* ── what takes the room ── */
-
-function Room({ byPath }: { byPath: Files }) {
-  const t = useT();
-  const lang = useLanguage();
-  const { links } = useLibraryWall();
-  const [usage, setUsage] = React.useState<StorageUsage | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  React.useEffect(() => { let live = true; void api.storage().then((next) => { if (live) setUsage(next); }, () => {}); return () => { live = false; }; }, []);
-  const [used, unused] = React.useMemo(() => { let a = 0; let b = 0; for (const file of byPath.values()) if (file.used?.length) a += file.size; else b += file.size; return [a, b]; }, [byPath]);
-  const cache = usage ? usage.clearable + (usage.savedCache?.clearable ?? 0) : 0;
-  const clear = async () => {
-    setBusy(true);
-    try { const { freed } = await api.clearForHint(); say(fillIn(t('libraryPage.cleared'), { size: bytes(freed) })); setUsage(await api.storage(true)); } catch { sayError(t('libraryPage.failed')); } finally { setBusy(false); }
-  };
-  if (!byPath.size) return null;
-  const lines = [
-    { id: 'used', name: t('libraryPage.spaceUsed'), size: used, action: null },
-    { id: 'unused', name: t('libraryPage.spaceNew'), size: unused, action: <Quiet onClick={() => searchIn('files', conditionWord('unused', lang))}>{t('libraryPage.seeWhich')}</Quiet> },
-    /* only once it is known, and worth a press */
-    ...(cache > 50e6 ? [{ id: 'cache', name: t('libraryPage.spaceCache'), size: cache, action: <Quiet disabled={busy} onClick={() => void clear()}>{t(busy ? 'libraryPage.clearing' : 'libraryPage.clearCache')}</Quiet> }] : []),
-  ].filter((line) => line.size > 0);
-  return (
-    <Chore id="room" title={fillIn(t('libraryPage.spaceAll'), { size: bytes(used + unused) })} {...(Object.keys(links).length ? { note: t('libraryPage.spaceNote') } : {})}>
-      <div className={css.bar} aria-hidden>{lines.map((line) => <i key={line.id} data-of={line.id} style={{ flexGrow: line.size }} />)}</div>
-      <ul className={css.parts}>{lines.map((line) => <li key={line.id}><i data-of={line.id} /><span>{line.name}</span><small>{bytes(line.size)}</small>{line.action}</li>)}</ul>
     </Chore>
   );
 }

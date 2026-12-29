@@ -4,7 +4,7 @@
  * its shadow falls. The inspector and the stage show and set these as they are seen; each function here turns one from
  * what is written to what is seen, and back, the same way.
  */
-import { flipWays, mirroredPath, type Fade, type Flip, type Mask, type Shadow } from '@openfilm/film/page';
+import { flipWays, mirroredPath, type Fade, type Flip, type Place, type Shadow } from '@openfilm/film/page';
 import type { LookRead } from './look.ts';
 
 export { flippedCrop as seenCrop, flippedFraming as seenFraming } from '@openfilm/film/page';
@@ -32,10 +32,10 @@ export function seenShadow<S extends Pick<Shadow, 'x' | 'y'>>(shadow: S, flip: F
 
 /**
  * Each of a mask's shapes is the same left and right of its own upright: turned over, it is that shape turned the other
- * way. One drawn by hand is not: it is mirrored too.
+ * way. One drawn by hand is not: it is mirrored too. (The people in a picture are found wherever they are.)
  */
-export function seenMask(mask: Mask, flip: Flip | null): Mask {
-  if (!flip) return mask;
+export function seenMask<M extends Place>(mask: M, flip: Flip | null): M {
+  if (!flip || mask.shape === 'person') return mask;
   const turned = flip.x === flip.y ? mask.rotate + 180 : flip.x ? -mask.rotate : 180 - mask.rotate;
   return {
     ...mask, x: flip.x ? 100 - mask.x : mask.x, y: flip.y ? 100 - mask.y : mask.y, rotate: ((((turned + 180) % 360) + 360) % 360) - 180 || 0,

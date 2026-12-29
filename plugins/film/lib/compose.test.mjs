@@ -662,9 +662,13 @@ test('dense cuts split by input count and preserve the source frame and repeatin
     assert.deepEqual(frames, Array.from({ length: end - from }, (_, i) => from + i));
     const settings = { size: film.stage, scale: 1, rate: { fps, num: fps, den: 1 }, pictures: new Map() };
     if (count > COMPOSE_INPUTS) assert.throws(() => composeGraph(composePlan(film, new Int32Array(end - from), from, from, end, fps, duration), film, settings), /inputs, the limit/);
-    const { inputs } = composeGraph(plain[0].plan, film, settings);
+    const { inputs, graph } = composeGraph(plain[0].plan, film, settings);
     assert.ok(inputs.includes('-filter_complex_threads'));
     assert.equal(inputs.filter((a) => a === '-threads:v').length, inputs.filter((a) => a === '-i').length);
+    // Where the memory holds its threads, the same graph runs with as many as it likes.
+    const free = composeGraph(plain[0].plan, film, { ...settings, roomy: true });
+    assert.equal(free.graph, graph);
+    assert.deepEqual(free.inputs, inputs.filter((a, i) => !/^-(filter_complex_threads|threads:v)$/.test(a) && !/^-(filter_complex_threads|threads:v)$/.test(inputs[i - 1])));
   }
 });
 

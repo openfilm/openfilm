@@ -28,11 +28,11 @@
         "es": "Documentos y chats en Feishu: el agente lee tus guiones e instrucciones, escribe documentos y encuentra lo que se dijo en tus grupos."
       },
       "details": {
-        "en": "When to use it: your team works in Feishu docs and chats.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a film from the launch script in our Feishu docs\". The agent asks you before it changes anything in Feishu.",
-        "zh-CN": "什么时候用：你的团队在飞书里写文档、聊工作。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把飞书里那份新品发布的脚本拿来做成片子」。智能体改动飞书里的东西前会先问你。",
-        "ja": "使うとき：チームが Feishu のドキュメントとチャットで仕事をしているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Feishu にある新製品発表の台本から映像を作って」。Feishu の中を変える前には確認されます。",
-        "ko": "언제: 팀이 Feishu 문서와 채팅으로 일할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Feishu에 있는 신제품 발표 대본으로 영상을 만들어 줘\". Feishu의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: tu equipo trabaja con documentos y chats de Feishu.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una película con el guion del lanzamiento que está en Feishu». El agente te pregunta antes de cambiar algo en Feishu."
+        "en": "When to use it: your team works in Feishu docs and chats.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a film from the launch script in our Feishu docs\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你的团队在飞书里写文档、聊工作。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把飞书里那份新品发布的脚本拿来做成片子」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：チームが Feishu のドキュメントとチャットで仕事をしているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Feishu にある新製品発表の台本から映像を作って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 팀이 Feishu 문서와 채팅으로 일할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Feishu에 있는 신제품 발표 대본으로 영상을 만들어 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tu equipo trabaja con documentos y chats de Feishu.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una película con el guion del lanzamiento que está en Feishu». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

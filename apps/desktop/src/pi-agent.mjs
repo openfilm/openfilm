@@ -38,7 +38,9 @@
  *
  * What Pi does goes to the chat as ACP session updates: its words and thinking as they stream, each tool call (its
  * kind, title and input) and its result, after each answer how full the context is, and a model service tried again.
+ * That it is still at work is not said there: the chat's status row, with its clock, says it (AgentActivityRow).
  */
+import { randomUUID } from 'node:crypto';
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -46,10 +48,11 @@ import * as acp from '@agentclientprotocol/sdk';
 import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, createWriteToolDefinition } from '@earendil-works/pi-coding-agent';
 import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici';
 import { agentSessionsDir, openLog } from './chat-store.mjs';
+import { piPermissions } from './pi-permissions.mjs';
 import { WRITE_DESCRIPTION, staleWrites } from './stale-writes.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
 import { videoTool, videoTurn } from './video-read-tool.mjs';
-import { canReadVideo, IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isBalanceError, isModelConnectionError, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { canReadVideo, IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isBalanceError, isModelConnectionError, modelOption, modelsJson, providerOf, rateLimitRetry, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /* stdout is the protocol's: anything else Pi or a library prints goes to stderr */
 console.log = console.info = console.warn = console.debug = (...args) => process.stderr.write(`${args.map(String).join(' ')}\n`);
@@ -57,7 +60,6 @@ console.log = console.info = console.warn = console.debug = (...args) => process
 /* some services think quietly for minutes before they answer: wait that long for a byte (Node's fetch stops at 5
    minutes), with fetch and its connections from one undici, as Pi's own command line sets them */
 const WAIT_MS = WAIT_MINUTES * 60_000;
-const PROGRESS_MS = 2 * 60_000;
 /* environment.mjs passes on the person's proxy; a plain Agent would silently bypass it. The connection to the model
    stays open a minute between requests, pinged every 15 s so a proxy or a router keeps it (undici closes one idle
    for 4 s): a request after a tool that ran longer (a look, a search, a render) needs no new connection first, which
@@ -78,6 +80,13 @@ process.env.OPENFILM_HOST_NOTES = '1';
 async function studioNote(/** @type {string} */ dir) {
   try { return await (await import('openfilm/plugin-command')).keptNote(dir, { host: true }); } catch { return null; }
 }
+
+/* what the model is told after an answer cut at its output limit (openfilm-cut-answers below) */
+const CUTS_IN_A_ROW = 2;
+const CUT_ANSWER = '<openfilm_note>Your last answer reached the output limit and was cut off. What you wrote in it is kept, the thinking is not. '
+  + 'Go on from there: do not repeat what is written nor think it all through again, take the next step now, and keep each step small.</openfilm_note>';
+const CUT_STEP = '<openfilm_note>Your last answer reached the output limit in the middle of a step, so the step was not run. '
+  + 'Do not send it again whole: make it in parts, for a long file its first part with write and the rest added with edit.</openfilm_note>';
 
 const config = JSON.parse(process.env.OPENFILM_PI ?? '{}');
 const VERSION = '1.1.0';
@@ -180,8 +189,16 @@ async function open(client, cwd, resumeId) {
   /* the request about to go: its whole context, for the turn's log */
   let pending = null;
   const transport = { host: null, attempt: null };
+  /* after a request refused as one too many: how long to wait and how often to try again (pi-config.mjs), else null */
+  let limited = null;
+  const retrySettings = settingsManager.getRetrySettings.bind(settingsManager);
+  settingsManager.getRetrySettings = () => ({ ...retrySettings(), ...limited });
   /* the session's id, once it has one: the questions `ask` puts are the session's */
   let sessionId = null;
+  const permissions = await piPermissions({
+    cwd,
+    cancelled: () => config.answerOnly || entry.cancelled || !entry.active,
+  });
   /* the pictures a request carries at most (pi-config.mjs IMAGE_BUDGET), and those the last one carried (bytes) */
   let imageBudget = IMAGE_BUDGET;
   const omittedImages = new Set();
@@ -199,10 +216,9 @@ async function open(client, cwd, resumeId) {
   let imagesPruned = 0;
   let imagePruneReason = null;
   let toldAboutImages = false;
-  let awaitingAnswer = false;
-  let lastVisible = Date.now();
+  /* answers in a row cut at the model's output limit (openfilm-cut-answers below) */
+  let cuts = 0;
   const send = (update) => {
-    if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'notice') lastVisible = Date.now();
     void client.sessionUpdate({ sessionId, update }).catch(() => {});
   };
   const resourceLoader = new DefaultResourceLoader({
@@ -237,12 +253,19 @@ async function open(client, cwd, resumeId) {
           return fitted.messages === event.messages ? undefined : { messages: fitted.messages };
         });
       } },
-      /* never a whole write over a change it has not seen: the person's, or another conversation's (stale-writes.mjs) */
-      { name: 'openfilm-stale-writes', hidden: true, factory: (pi) => {
+      /* One gate for Pi tool calls, followed by the existing whole-file conflict check. */
+      { name: 'openfilm-permissions', hidden: true, factory: (pi) => {
         /* Pi's own write, told the rule before it meets it (Pi's way to change a built-in tool: one of its name) */
         pi.registerTool({ ...createWriteToolDefinition(cwd), description: WRITE_DESCRIPTION });
         const guard = staleWrites();
         pi.on('tool_call', async (event, ctx) => {
+          // Permission must precede even the stale-write check, which can return the current bytes.
+          try {
+            const refusal = await permissions.check(event);
+            if (refusal) return refusal;
+          } catch {
+            return { block: true, reason: 'Unable to verify permission. The action was not run.' };
+          }
           if (event.toolName !== 'write' || typeof event.input?.path !== 'string') return undefined;
           const why = await guard.refuse(event.input.path, ctx?.cwd || cwd);
           return why ? { block: true, reason: why } : undefined;
@@ -273,6 +296,23 @@ async function open(client, cwd, resumeId) {
           return next;
         });
       } },
+      /* An answer cut at the output limit, which counts the thinking. All thought and no step, Pi would end the turn there
+         as if it were done, with nothing said; and the next request carries none of that thinking, so the model has to be
+         told, or it thinks it all through again. So the turn goes on, twice in a row at most. A step cut in the middle Pi
+         gives back unrun, and goes on by itself: the model is told to make it smaller. An answer cut below the limit is
+         Pi's to mend (no room left: it compacts). */
+      { name: 'openfilm-cut-answers', hidden: true, factory: (pi) => {
+        pi.on('turn_end', (event, ctx) => {
+          const { message } = event;
+          if (message?.role !== 'assistant' || message.stopReason !== 'length') { cuts = 0; return undefined; }
+          if ((message.usage?.output ?? 0) < (ctx.model?.maxTokens ?? Infinity)) return undefined;
+          cuts += 1;
+          const step = message.content.some((block) => block.type === 'toolCall');
+          if (!step && cuts > CUTS_IN_A_ROW) return undefined;
+          return { continue: true, entries: [...event.entries, { type: 'custom_message', customType: 'openfilm-cut-answer', display: false,
+            content: step ? CUT_STEP : CUT_ANSWER }] };
+        });
+      } },
       { name: 'openfilm-log', hidden: true, factory: (pi) => {
         pi.on('context_with_system', (event) => {
           const startedAt = Date.now();
@@ -293,13 +333,9 @@ async function open(client, cwd, resumeId) {
           const model = byId.get(entry?.model);
           return { model, key: model && keys[model.keyEnv], turn: entry?.videoTurn };
         },
-        confirm: async (params) => {
-          awaitingAnswer = true;
-          try { return await client.createElicitation({ sessionId, ...params }); }
-          finally { awaitingAnswer = false; }
-        },
+        confirm: (params) => client.createElicitation({ sessionId, ...params }),
       })) }] : []),
-      { name: 'openfilm-ask', hidden: true, factory: (pi) => pi.registerTool(askTool(client, () => sessionId, (waiting) => { awaitingAnswer = waiting; })) },
+      { name: 'openfilm-ask', hidden: true, factory: (pi) => pi.registerTool(askTool(client, () => sessionId)) },
     ],
   });
   await resourceLoader.reload();
@@ -309,7 +345,7 @@ async function open(client, cwd, resumeId) {
     ...(startEffort !== 'auto' ? { thinkingLevel: startEffort } : {}),
     resourceLoader, sessionManager, settingsManager,
     // Pi also uses this list as the allowlist for later model switches.
-    tools: agentTools(process.platform, videoModel),
+    ...(config.answerOnly ? { noTools: 'all' } : { tools: agentTools(process.platform, videoModel) }),
   });
   // Use Pi's retry loop so a retry starts after the last completed tool result.
   const retryable = session._isRetryableError.bind(session);
@@ -322,6 +358,7 @@ async function open(client, cwd, resumeId) {
       // A second answer could repeat text that was already streamed to the chat.
       return !message.content.some((block) => block.type === 'text' && block.text);
     }
+    if (limited) return retryable(message);
     if (session.retryAttempt > 0) return false;
     return TOO_LARGE.test(error) ? imagesSent > 0 : retryable(message);
   };
@@ -330,34 +367,57 @@ async function open(client, cwd, resumeId) {
   const onModel = now.id ?? startModel;
   const levels = byId.get(onModel)?.levels ?? ['auto'];
   const entry = { session, transport, log: null, answer: null, overflow: null, modelConnection: null, retries: 0, model: onModel,
+    active: false, cancelled: false, receipts: new Map(), inputIds: new WeakMap(),
     effort: now.thinking && levels.includes(session.thinkingLevel) ? session.thinkingLevel : !now.thinking && levels.includes('auto') ? 'auto' : byId.get(onModel)?.effort ?? 'auto' };
   /* a conversation taken up again on a model no longer set up: on the one a session starts on */
   if (!now.id) await use(entry, onModel, entry.effort);
   else if (videoModel) session.setActiveToolsByName(agentTools(process.platform, byId.get(onModel)));
   sessionId = session.sessionId;
-  entry.startProgress = () => {
-    lastVisible = Date.now();
+  entry.newTurn = (sources) => {
+    permissions.newTurn(sources);
     toldAboutImages = false;
-    return setInterval(() => {
-      if (!awaitingAnswer && Date.now() - lastVisible >= PROGRESS_MS) {
-        send({ sessionUpdate: 'notice', severity: 'info', title: 'Still working on this turn.' });
-      }
-    }, 15_000);
+    cuts = 0;
+    entry.active = true;
+    entry.cancelled = false;
+    entry.receipts.clear();
   };
 
+  let messageId, spoke;
   session.subscribe((event) => {
     switch (event.type) {
+      case 'agent_start':
+        // Stop can arrive while Pi is still preparing the first prompt.
+        if (entry.cancelled) void session.abort();
+        break;
+      case 'message_start': {
+        if (event.message.role === 'assistant') {
+          messageId = randomUUID();
+          spoke = false;
+        }
+        const { inputId, sources } = entry.inputIds.get(event.message) ?? {};
+        if (inputId) permissions.attach(sources);
+        if (inputId) send({ sessionUpdate: 'user_message_chunk', messageId: inputId, content: { type: 'text', text: '' },
+          _meta: { openfilm: { inputId } } });
+        break;
+      }
       case 'message_update': {
         const e = event.assistantMessageEvent;
-        if (e.type === 'text_delta') send({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: e.delta } });
-        else if (e.type === 'thinking_delta') send({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: e.delta } });
+        if (e.type === 'text_delta' && e.delta) {
+          spoke = true;
+          send({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text: e.delta } });
+        } else if (e.type === 'thinking_delta') send({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: e.delta } });
         break;
       }
       case 'message_end': {
         const message = event.message;
         if (message?.role !== 'assistant') break;
+        // Pi knows whether this answer led to a tool only once the stream closes.
+        const phase = message.stopReason === 'toolUse' ? 'commentary' : message.stopReason === 'stop' ? 'final_answer' : null;
+        if (spoke && phase) send({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text: '' },
+          _meta: { openfilm: { phase } } });
         /* the turn's last answer: Pi drops one too long for the model from the conversation as it tries to recover */
         entry.answer = message;
+        limited = message.stopReason === 'error' ? rateLimitRetry(message.errorMessage, transport.attempt?.wire?.retryAfterMs) : null;
         entry.modelConnection = message.stopReason === 'error' && isModelConnectionError(message.errorMessage)
           ? connectionDetails(transport, message, entry.retries) : null;
         /* refused as too large: the request tried again (see below) carries half of its pictures */
@@ -381,7 +441,10 @@ async function open(client, cwd, resumeId) {
         break;
       case 'tool_execution_update': {
         const content = toolContent(event.partialResult);
-        if (content.length) send({ sessionUpdate: 'tool_call_update', toolCallId: event.toolCallId, content });
+        const { progress, total } = event.partialResult?.details ?? {};
+        const meta = Number.isFinite(progress) ? { _meta: { openfilm: { progress: { progress, ...(Number.isFinite(total) ? { total } : {}) } } } } : {};
+        if (content.length || meta._meta) send({ sessionUpdate: 'tool_call_update', toolCallId: event.toolCallId, ...meta,
+          ...(content.length ? { content } : {}) });
         break;
       }
       case 'tool_execution_end':
@@ -419,7 +482,7 @@ async function open(client, cwd, resumeId) {
  * shape agents.mjs formQuestions reads: a field per question, a choice a `oneOf`, beside it a field for the person's own
  * words). Resolves with what they answered, or that they skipped it.
  */
-function askTool(client, sessionOf, setAwaitingAnswer) {
+function askTool(client, sessionOf) {
   return {
     name: 'ask',
     label: 'Ask',
@@ -457,11 +520,10 @@ function askTool(client, sessionOf, setAwaitingAnswer) {
           : { type: 'string', title: q.header ?? '', description: q.question, oneOf: choices };
         properties[`q${i}_own`] = { type: 'string', title: 'In your own words', _meta: { _askUserQuestionCustomAnswer: { questionId: `q${i}` } } };
       });
-      setAwaitingAnswer(true);
       const reply = await client.createElicitation({
         sessionId: sessionOf(), toolCallId, mode: 'form', message: questions[0]?.question ?? '',
         requestedSchema: { type: 'object', properties },
-      }).catch(() => ({ action: 'cancel' })).finally(() => setAwaitingAnswer(false));
+      }).catch(() => ({ action: 'cancel' }));
       const said = reply.action === 'accept' ? questions.map((q, i) => {
         const own = reply.content?.[`q${i}_own`];
         const chosen = reply.content?.[`q${i}`];
@@ -505,6 +567,63 @@ const said = (handler) => async (params) => {
 
 const TURN_CHECKPOINT = 'openfilm-turn';
 
+/**
+ * Pi owns the two queues. Its Agent accepts the user message object itself, so the delivery
+ * event can carry the host id without putting it into model text or matching identical prompts.
+ * The receipt acknowledges enqueueing only. message_start marks the actual delivery boundary.
+ */
+function steer(params) {
+  const entry = sessions.get(params.sessionId);
+  if (!entry) return { outcome: 'failed' };
+  const { behavior = 'steer', messageId } = params._meta?.steering ?? {};
+  if (messageId && entry.receipts.has(messageId)) return { outcome: entry.receipts.get(messageId) };
+  if (!entry.active) return { outcome: 'promptRequired' };
+  if (entry.cancelled || (behavior !== 'steer' && behavior !== 'followUp')) return { outcome: 'failed' };
+  const { text, images } = promptOf(params.prompt);
+  if (!text.trim() && !images.length) return { outcome: 'failed' };
+  const message = { role: 'user', content: [{ type: 'text', text }, ...images], timestamp: Date.now() };
+  const outcome = behavior === 'followUp' ? 'queued' : 'injected';
+  if (typeof messageId === 'string' && messageId) {
+    entry.inputIds.set(message, { inputId: messageId, sources: params._meta?.openfilm?.sources });
+    entry.receipts.set(messageId, outcome);
+  }
+  entry.session.agent[behavior](message);
+  return { outcome };
+}
+
+/** Remove a pending follow-up by id. Pi drains messages before message_start, so a
+ * delivery receipt alone cannot tell us whether a message can still be withdrawn. */
+function recall({ sessionId, messageId }) {
+  const entry = sessions.get(sessionId);
+  if (!entry?.active || entry.cancelled || entry.receipts.get(messageId) !== 'queued') return { ok: false };
+  const { agent } = entry.session;
+  const { steeringMode, followUpMode } = agent;
+  const idOf = message => entry.inputIds.get(message)?.inputId;
+  // Pi's public peek returns only the next batch, giving steering priority. Temporarily
+  // set aside that queue and restore the same objects and modes before yielding to Pi.
+  let steering = [];
+  try {
+    agent.steeringMode = agent.followUpMode = 'all';
+    const next = agent.peekQueuedMessages();
+    if (next.some(message => entry.receipts.get(idOf(message)) === 'injected')) {
+      steering = next;
+      agent.clearSteeringQueue();
+    }
+    const queue = steering.length ? agent.peekQueuedMessages() : next;
+    const target = queue.find(message => idOf(message) === messageId);
+    if (!target) return { ok: false };
+    agent.clearFollowUpQueue();
+    for (const message of queue) if (message !== target) agent.followUp(message);
+    entry.inputIds.delete(target);
+    entry.receipts.set(messageId, 'failed');
+    return { ok: true };
+  } finally {
+    for (const message of steering) agent.steer(message);
+    agent.steeringMode = steeringMode;
+    agent.followUpMode = followUpMode;
+  }
+}
+
 /** Resume from the last durable user/tool boundary in Pi's own transcript. */
 async function resumeTurn(session, id) {
   const branch = session.sessionManager.getBranch();
@@ -532,6 +651,7 @@ const connection = new acp.AgentSideConnection((client) => ({
   async initialize() {
     return {
       protocolVersion: acp.PROTOCOL_VERSION,
+      _meta: { steering: { supported: true, followUp: true } },
       /* no MCP servers: a connector is a command (`openfilm <connector> <tool>`), as for every agent */
       agentCapabilities: { loadSession: false, promptCapabilities: { image: true, embeddedContext: true }, mcpCapabilities: { http: false, sse: false }, sessionCapabilities: { resume: {} } },
       agentInfo: { name: 'pi', title: 'Pi', version: VERSION },
@@ -539,11 +659,17 @@ const connection = new acp.AgentSideConnection((client) => ({
     };
   },
   async authenticate() { return {}; },
+  async extMethod(method, params) {
+    if (method === '_session/steering') return steer(params);
+    if (method === '_session/recall') return recall(params);
+    throw new acp.RequestError(-32601, 'Method not found');
+  },
   newSession: said((params) => open(client, params.cwd, null)),
   resumeSession: said((params) => open(client, params.cwd, params.sessionId)),
   prompt: said(async (params) => {
     const entry = sessions.get(params.sessionId);
     if (!entry) throw new Error('This conversation has ended.');
+    if (entry.active) throw new Error('This conversation is still running.');
     const { session } = entry;
     const meta = params._meta?.openfilm ?? {};
     entry.log = typeof meta.turnId === 'string' && typeof meta.cwd === 'string' ? modelLog(meta.cwd, meta.turnId) : null;
@@ -551,8 +677,8 @@ const connection = new acp.AgentSideConnection((client) => ({
     entry.overflow = null;
     entry.modelConnection = null;
     entry.retries = 0;
+    entry.newTurn(meta.sources);
     if (videoModel) entry.videoTurn = videoTurn(params.prompt);
-    const progress = entry.startProgress();
     try {
       await observeModelTransport(session.model.baseUrl, entry.transport, async () => {
         if (meta.recover === true && typeof meta.turnId === 'string') await resumeTurn(session, meta.turnId);
@@ -565,8 +691,9 @@ const connection = new acp.AgentSideConnection((client) => ({
       const last = entry.answer ?? [...session.messages].reverse().find((m) => m.role === 'assistant');
       return { stopReason: stopReason(entry.overflow && last?.stopReason !== 'aborted' ? { stopReason: 'error', errorMessage: entry.overflow } : last, entry.overflow ? null : entry.modelConnection) };
     } finally {
-      clearInterval(progress);
       entry.videoTurn = null;
+      entry.active = false;
+      if (session.agent.hasQueuedMessages()) session.clearQueue();
       entry.log?.end();
       entry.log = null;
     }
@@ -587,7 +714,13 @@ const connection = new acp.AgentSideConnection((client) => ({
     } else throw new Error(`No option ${params.configId}.`);
     return { configOptions: optionsOf(entry) };
   }),
-  async cancel(params) { await sessions.get(params.sessionId)?.session.abort(); },
+  async cancel(params) {
+    const entry = sessions.get(params.sessionId);
+    if (!entry?.active) return;
+    entry.cancelled = true;
+    entry.session.clearQueue();
+    await entry.session.abort();
+  },
   async closeSession(params) {
     const entry = sessions.get(params.sessionId);
     entry?.session.dispose();

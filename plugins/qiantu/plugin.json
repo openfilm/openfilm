@@ -28,11 +28,11 @@
         "es": "Imágenes y plantillas de 58pic (Qiantu): el agente busca en su biblioteca con licencia y puede crear imágenes y clips con tus puntos."
       },
       "details": {
-        "en": "When to use it: you have a 58pic account and need pictures or templates in a Chinese style, such as for festivals and campaigns.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a few Chinese-style Mid-Autumn illustrations on 58pic for the opening\". Downloading and generating use your 58pic points; the agent asks you before it does either.",
-        "zh-CN": "什么时候用：你用千图的素材，比如节日、国风、电商活动这类图。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在千图找几张国风的中秋插画，做片头背景」。下载和生成会用你的千图点数；智能体做这些之前会先问你。",
-        "ja": "使うとき：58pic のアカウントがあり、中国の祝日やキャンペーン向けの画像やテンプレートが必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「58pic で中秋節の中国風イラストを何枚か探して、オープニングの背景に」。ダウンロードと生成にはあなたの 58pic のポイントを使います。その前には確認されます。",
-        "ko": "언제: 58pic 계정이 있고 중국 명절이나 행사에 맞는 이미지와 템플릿이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"58pic에서 중국풍 추석 일러스트를 몇 장 찾아 인트로 배경으로 써 줘\". 다운로드와 생성에는 내 58pic 포인트가 쓰입니다. 그 전에 먼저 묻습니다.",
-        "es": "Cuándo: tienes una cuenta de 58pic y necesitas imágenes o plantillas de estilo chino, por ejemplo para fiestas y campañas.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en 58pic unas ilustraciones chinas de la Fiesta del Medio Otoño para la apertura». Descargar y generar gasta tus puntos de 58pic; el agente te pregunta antes de hacerlo."
+        "en": "When to use it: you have a 58pic account and need pictures or templates in a Chinese style, such as for festivals and campaigns.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a few Chinese-style Mid-Autumn illustrations on 58pic for the opening\". Downloading and generating use your 58pic points. Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你用千图的素材，比如节日、国风、电商活动这类图。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在千图找几张国风的中秋插画，做片头背景」。下载和生成会用你的千图点数。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：58pic のアカウントがあり、中国の祝日やキャンペーン向けの画像やテンプレートが必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「58pic で中秋節の中国風イラストを何枚か探して、オープニングの背景に」。ダウンロードと生成にはあなたの 58pic のポイントを使います。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 58pic 계정이 있고 중국 명절이나 행사에 맞는 이미지와 템플릿이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"58pic에서 중국풍 추석 일러스트를 몇 장 찾아 인트로 배경으로 써 줘\". 다운로드와 생성에는 내 58pic 포인트가 쓰입니다. 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: tienes una cuenta de 58pic y necesitas imágenes o plantillas de estilo chino, por ejemplo para fiestas y campañas.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca en 58pic unas ilustraciones chinas de la Fiesta del Medio Otoño para la apertura». Descargar y generar gasta tus puntos de 58pic. Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

@@ -90,8 +90,8 @@ export function CardPair({ label, from, over: upward = false, tabs, tab, onTab, 
 
   const tabLine = React.useRef<HTMLDivElement>(null), sifts = tabs.some((one) => one.sifts);
 
-  /* ── where it stands: right under its button, its left edge the button's; higher up, and lower itself, in a low window.
-     Over it, its right edge the button's ── */
+  /* Align the card's left edge with its button whether it opens above or below.
+     Move it inward only when it would cross the window edge. */
   const [flip, setFlip] = React.useState(false);
   const stand = React.useCallback(() => {
     const button = from.current, box = root.current;
@@ -103,7 +103,7 @@ export function CardPair({ label, from, over: upward = false, tabs, tab, onTab, 
     const line = tabLine.current, first = line?.firstElementChild?.getBoundingClientRect(), last = line?.lastElementChild?.getBoundingClientRect();
     const need = line && first && last ? last.right - first.left - line.clientWidth + (sifts && !line.parentElement?.querySelector('[data-card-sift]') ? SIFT : 0) : 0;
     if (need > .5) box.style.setProperty('--wide', `${Math.min(Math.ceil(box.offsetWidth + need), innerWidth - EDGE * 2)}px`);
-    const wide = box.offsetWidth, x = Math.max(EDGE, Math.min(upward ? b.right - wide : b.left, innerWidth - wide - EDGE));
+    const wide = box.offsetWidth, x = Math.max(EDGE, Math.min(b.left, innerWidth - wide - EDGE));
     box.style.setProperty('--high', `${high}px`);
     box.style.left = `${x}px`;
     /* as low as what is listed lets it be: its foot stays by the button */

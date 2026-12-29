@@ -1,0 +1,52 @@
+/* the activities as they are listed (ActivityCards) */
+.card, .tile { --quiet: color-mix(in srgb, var(--text) 64%, transparent); --plate: color-mix(in srgb, var(--text) 5%, transparent); min-width: 0; color: var(--text); text-align: start; }
+.picture { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 12px; background: linear-gradient(145deg, #394757, #1b2230); }
+.picture > svg { color: rgb(255 255 255 / .5); }
+.picture > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.name { display: block; min-width: 0; font-weight: 600; text-wrap: balance; }
+.name small { margin-inline-start: 2px; color: var(--quiet); font-size: 13px; font-weight: 400; white-space: nowrap; }
+
+/* the events' own lettering: a face whose strokes swell, for Latin; the stems of every script a little heavier than what
+   lies across them, which the two shadows add; each line leaning from its own foot, so that the lines begin together */
+.lettering {
+  display: inline-block; font-family: Optima, Candara, var(--font-sans); font-weight: 400; letter-spacing: .02em;
+  text-shadow: .017em 0 currentColor, -.017em 0 currentColor;
+}
+.lettering:is(:lang(zh), :lang(ja)) { word-spacing: -.1em; }
+.lettering > span { display: block; width: fit-content; transform: skewX(-8deg); transform-origin: 0 82%; text-wrap: balance; }
+
+/* one that is on, across the page: its picture whole, inset as the tools' cards have theirs, what is said of it as high beside it */
+.one { min-width: 0; container: activity-card / inline-size; }
+.card { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); align-items: center; gap: 40px; width: 100%; padding: 16px; border-radius: 24px; background: var(--plate); }
+.card:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.said { display: flex; flex-direction: column; align-self: stretch; min-width: 0; padding: 12px 20px 12px 0; }
+.card .name { font-size: 28px; line-height: 38px; }
+.text { display: -webkit-box; overflow: hidden; margin-top: 8px; color: var(--quiet); font-size: 14px; line-height: 22px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.reward { margin-top: 16px; font-size: 14px; line-height: 22px; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 14px; }
+.when { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; color: var(--quiet); font-size: 13px; line-height: 20px; }
+.when > b { color: var(--text); font-weight: 500; }
+.go { flex: none; padding: 0 22px; border-radius: 19px; background: color-mix(in srgb, var(--text) 10%, transparent); font-size: 14px; font-weight: 500; line-height: 38px; white-space: nowrap; }
+.card:is(:hover, :focus-visible) .go { background: var(--primary); color: var(--on-primary); }
+.prizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 24px; }
+.prizes > span { display: grid; align-content: start; gap: 2px; min-width: 0; color: var(--quiet); font-size: 13px; line-height: 20px; }
+.prizes b { color: var(--text); font-size: 24px; font-weight: 600; line-height: 32px; font-variant-numeric: tabular-nums; }
+
+/* one as a tile */
+.tile { display: block; width: 100%; }
+.tile .picture { border-radius: 16px; }
+.tile .name { margin: 12px 4px 0; overflow: hidden; font-size: 14px; font-weight: 500; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.note { display: -webkit-box; margin: 2px 4px 0; overflow: hidden; color: var(--quiet); font-size: 13px; line-height: 20px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.stands { position: absolute; top: 10px; left: 10px; padding: 0 10px; border-radius: 12px; background: rgb(20 20 20 / .64); color: #fff; font-size: 12px; font-weight: 500; line-height: 24px; }
+.card:focus-visible, .tile:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.tile:focus-visible { border-radius: 16px; }
+
+/* the picture over the words, where they have no room beside it */
+@container activity-card (max-width: 960px) {
+  .card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 12px; border-radius: 20px; }
+  .said { padding: 6px 12px 6px 0; }
+  .card .name { font-size: 21px; line-height: 28px; }
+  .prizes { margin-top: 14px; }
+  .prizes b { font-size: 20px; line-height: 28px; }
+}
+@container activity-card (max-width: 640px) { .card { grid-template-columns: minmax(0, 1fr); gap: 8px; } }

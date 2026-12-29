@@ -1417,7 +1417,8 @@
         "wheels": "휠",
         "color": "색상",
         "voice": "음성 변조",
-        "scene": "장면"
+        "scene": "장면",
+        "board": "보드"
       }
     },
     "x": "X",
@@ -1493,7 +1494,44 @@
     "maskDrawing": "화면 위에 모양을 그리세요.",
     "maskDrawCancel": "취소",
     "maskLine": "모양",
-    "maskRedraw": "다시 그리기"
+    "maskRedraw": "다시 그리기",
+    "boardKinds": {
+      "color": "색상",
+      "saturation": "채도",
+      "exposure": "노출"
+    },
+    "boardAngle": "각도",
+    "boardAmount": "강도",
+    "colorLayers": "레이어",
+    "colorLayerOf": "레이어 {n}",
+    "colorLayerAdd": "레이어 하나 더 쌓기",
+    "colorLayerOff": "이 레이어 끄기",
+    "colorLayerOn": "이 레이어 켜기",
+    "colorLayerDrop": "이 레이어 삭제",
+    "colorLayerMove": "드래그하여 순서 바꾸기",
+    "colorPlace": {
+      "title": "적용 범위",
+      "all": "화면 전체",
+      "shape": "도형",
+      "person": "인물",
+      "oneColor": "한 가지 색",
+      "invert": "범위 바깥을 바꾸기",
+      "view": "적용 범위 보기",
+      "viewTip": "흰 부분은 바뀌고 검은 부분은 그대로입니다",
+      "noPeople": "이 프레임에는 사람이 없습니다.",
+      "finding": "화면에서 사람을 찾는 중…",
+      "key": {
+        "title": "한 가지 색만 바꾸기",
+        "any": "모든 색",
+        "pick": "색 추출",
+        "drop": "모든 색으로 되돌리기",
+        "hue": "색조 범위",
+        "saturation": "채도 범위",
+        "brightness": "밝기 범위",
+        "soft": "부드럽게",
+        "invert": "이 색 이외를 바꾸기"
+      }
+    }
   },
   "layers": {
     "collapse": "접기",
@@ -2325,13 +2363,10 @@
     "agoNow": "방금",
     "aimHeld": "이 대화는 이 타임라인을 수정합니다",
     "aimHeldHint": "타임라인을 바꿔도 미리보기만 바뀌고, 계속 이 타임라인을 수정합니다. 바꾸려면 다른 타임라인의 메뉴에서 「이 타임라인 수정」을 고르세요",
-    "all": "모든 타임라인",
     "away": "{agent}이(가) 수정 중인 타임라인은 이쪽에 있습니다",
-    "back": "「{from}」(으)로 돌아가기",
     "busySwap": "AI가 이 프로젝트를 수정하고 있어요. 이번 차례가 끝난 뒤에 첫 번째 타임라인을 바꿔 주세요.",
     "changedBy": "대화 {title}에서 이 타임라인을 변경함",
     "copyName": "{name} 사본",
-    "defaultName": "타임라인 {n}",
     "delete": "삭제",
     "deleteBody": "이 타임라인과 그 안의 모든 내용이 삭제돼요. 소재는 라이브러리에 남고, 다른 타임라인은 바뀌지 않아요.",
     "deleteConfirm": "삭제",
@@ -2343,7 +2378,6 @@
     "full": "프로젝트 하나에 타임라인은 20개까지예요.",
     "hold": "이 타임라인 수정",
     "holdBusy": "{agent}가 작업 중입니다. 끝난 뒤에 바꿀 수 있습니다",
-    "madeNew": "새로 만든 「{name}」이에요. 「{from}」은 그대로예요",
     "mention": "대화에서 참조",
     "menu": "타임라인 옵션",
     "nameLabel": "타임라인 이름",
@@ -2361,7 +2395,6 @@
     "spanHours": "{n}시간",
     "spanMinutes": "{n}분",
     "spanSeconds": "1분 미만",
-    "tabs": "타임라인",
     "undoChange": "이 변경 실행 취소",
     "unseen": "AI가 바꿈, 아직 안 봄",
     "untitled": "새 대화",

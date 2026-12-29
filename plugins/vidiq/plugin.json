@@ -28,11 +28,11 @@
         "es": "Investiga YouTube con vidIQ: el agente encuentra palabras clave, tendencias y vídeos destacados para planear vídeos que se vean."
       },
       "details": {
-        "en": "When to use it: you plan videos for YouTube, Instagram or TikTok and want to know what people watch.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find keywords and title ideas for a video about making espresso at home\". The agent asks you before it changes anything in vidIQ.",
-        "zh-CN": "什么时候用：你给 YouTube、Instagram 或 TikTok 策划视频，想知道大家在看什么。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给一条讲在家做意式咖啡的视频找关键词和标题」。智能体改动 vidIQ 里的东西前会先问你。",
-        "ja": "使うとき：YouTube・Instagram・TikTok 向けの動画を企画していて、何が見られているか知りたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「家でエスプレッソを淹れる動画のキーワードとタイトル案を探して」。vidIQ の中を変える前には確認されます。",
-        "ko": "언제: YouTube, Instagram, TikTok 영상을 기획하며 사람들이 무엇을 보는지 알고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"집에서 에스프레소 만드는 영상의 키워드와 제목 아이디어를 찾아 줘\". vidIQ의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: planeas vídeos para YouTube, Instagram o TikTok y quieres saber qué ve la gente.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca palabras clave e ideas de título para un vídeo sobre hacer espresso en casa». El agente te pregunta antes de cambiar algo en vidIQ."
+        "en": "When to use it: you plan videos for YouTube, Instagram or TikTok and want to know what people watch.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find keywords and title ideas for a video about making espresso at home\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：你给 YouTube、Instagram 或 TikTok 策划视频，想知道大家在看什么。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给一条讲在家做意式咖啡的视频找关键词和标题」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：YouTube・Instagram・TikTok 向けの動画を企画していて、何が見られているか知りたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「家でエスプレッソを淹れる動画のキーワードとタイトル案を探して」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: YouTube, Instagram, TikTok 영상을 기획하며 사람들이 무엇을 보는지 알고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"집에서 에스프레소 만드는 영상의 키워드와 제목 아이디어를 찾아 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: planeas vídeos para YouTube, Instagram o TikTok y quieres saber qué ve la gente.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca palabras clave e ideas de título para un vídeo sobre hacer espresso en casa». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [

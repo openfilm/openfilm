@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCtf } from './ctf.mjs';
 import { compile } from './ops.mjs';
-import { cdlXml, elementsOf, hueCurveXml, newCtf, primaryXml, rgbCurveXml, setOp, toneXml } from './edit.mjs';
-import { chainOf, ownLayer, partsOf, roleOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT } from './chain.mjs';
+import { cdlXml, elementsOf, hueCurveXml, isOff, newCtf, primaryXml, rgbCurveXml, setOp, toneXml, withOff } from './edit.mjs';
+import { chainOf, layerNumber, movingChain, ownIn, ownLayer, ownNumbers, partsOf, roleOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT } from './chain.mjs';
 
 test('a layer written operation by operation reads back as those operations, with only what differs from each default', () => {
   let t = newCtf('shot-s7', 'the shot');
@@ -85,4 +85,31 @@ test('a clip\'s grade in parts: input, layers, output, read from its style alone
   assert.deepEqual(withoutLayer(chain, 'looks/beach.ctf'), ['looks/in-sony-slog3.ctf', 'looks/out-rec709.ctf'], 'log footage keeps its conversion');
   assert.equal(withChain(style, []), 'left: 0');
   assert.equal(withChain('', ['looks/a.ctf']), '--of-lut: url(looks/a.ctf)');
+});
+
+test('several layers of a clip\'s own: in order whichever comes first, each found by its number', () => {
+  const [one, two, three] = [1, 2, 3].map((n) => ownLayer('s7', n));
+  assert.deepEqual([one, two, three], ['looks/shot-s7.ctf', 'looks/shot-s7~2.ctf', 'looks/shot-s7~3.ctf']);
+  assert.deepEqual([one, two, 'looks/shot-a~12.ctf'].map(layerNumber), [1, 2, 12]);
+  assert.equal(roleOf(two), 'layer');
+  const over = withLayer(withLayer([], three), two);
+  assert.deepEqual(over, [SDR_INPUT, two, three, OUTPUT]);
+  assert.deepEqual(withLayer(over, one), [SDR_INPUT, one, two, three, OUTPUT], 'the first goes under them');
+  assert.deepEqual(withLayer(over, 'looks/group.ctf'), [SDR_INPUT, two, three, 'looks/group.ctf', OUTPUT]);
+  assert.deepEqual(ownNumbers(withLayer(over, one)), [1, 2, 3]);
+  /* the first is not taken for one over it, nor of another clip */
+  assert.deepEqual([ownIn(over, 's7'), ownIn(over, 's7', 2), ownIn(over, 'copy'), ownIn(over, 'copy', 3)], [null, two, null, three]);
+  /* keyframes move the first, put in under the others where there is none */
+  assert.deepEqual(movingChain(over, 's7', ['exposure']).then.map((f) => [f.name, Boolean(f.own)]), [['in-rec709.ctf', false], ['shot-s7.ctf', true], ['shot-s7~2.ctf', false], ['shot-s7~3.ctf', false], ['out-rec709.ctf', false]]);
+  assert.deepEqual(movingChain(withLayer(over, one), 's7', ['exposure']).then.filter((f) => f.own).map((f) => f.url), [one]);
+});
+
+test('a layer put out does nothing, and is as it was once it is on again', () => {
+  const layer = setOp(newCtf('a', 'mine'), 'balance', cdlXml('balance', { offset: [0.1, 0, 0] }));
+  const out = withOff(layer, true);
+  assert.deepEqual([isOff(layer), isOff(out), isOff(null)], [false, true, false]);
+  assert.deepEqual(parseCtf(out), [], 'every reader passes over it');
+  assert.equal(withOff(out, false), layer);
+  assert.equal(withOff(out, true), out);
+  assert.equal(withOff(withOff(newCtf('b'), true), false), newCtf('b'), 'an empty one too');
 });

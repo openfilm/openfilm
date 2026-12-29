@@ -14,13 +14,13 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfilm/problems';
+import { problemsFile, recordProblem } from 'openfilm/problems';
 import { engineFeatures, engineSwitches } from 'openfilm/engine';
 import { libraryDefault } from 'openfilm/kernel/locations';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 import { childEnvironment, currentProxy, lastPathSource, loginShellEnvironment, loginShellVariables, proxyIn, regQuery } from './environment.mjs';
-import { gatherAppReport } from './app-report.mjs';
+import { gatherAppReport, shortReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
 import { registerHevcBridge, studioFilmFolder } from './hevc-bridge.mjs';
 import { createNativePreview } from './hevc-native.mjs';
@@ -57,11 +57,11 @@ import { createAgentCatalogs } from './agent-catalogs.mjs';
 import { createAgentUpdates } from './agent-updates.mjs';
 import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent, stopTree } from './agents.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
-import { installOpenfilmCommand } from './openfilm-command.mjs';
+import { installOpenfilmCommand, installOutsideCommand } from './openfilm-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
 import { stepAside } from './update-launch.mjs';
-import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath, probeFfmpeg } from './ffmpeg-runtime.mjs';
+import { checkFfmpeg, ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, probeFfmpeg } from './ffmpeg-runtime.mjs';
 import { PATH_SEP } from './environment.mjs';
 import { firstWindowsApps } from './windows-apps.mjs';
 import { createTabs, projectGone } from './tabs.mjs';
@@ -320,7 +320,8 @@ const pageOf = (contents) => {
 const pagesOfProject = (projectId) => [views.get(tabs?.byProject(projectId)?.id ?? ''), ...[...benchPages.values()].filter((b) => b.projectId === projectId).map((b) => b.view)]
   .flatMap((v) => (v && !v.webContents.isDestroyed() ? [v.webContents] : []));
 let theme = 'dark';
-/** whether Studio has ffmpeg: true, false, { state: 'downloading', progress } or { state: 'failed', message } (null: not known yet) */
+/** whether Studio has ffmpeg: true, false (the computer has none), { state: 'downloading', progress }, { state: 'failed', message }
+    or { state: 'blocked' } (the app's own is there and does not run); null: not known yet */
 let ffmpegFound = null;
 const tellFfmpeg = (state) => { ffmpegFound = state; broadcast('desktop:ffmpeg', state); };
 /** @type {ReturnType<typeof startUpdates> | null} */
@@ -1029,22 +1030,9 @@ async function projectApi(dir) {
 }
 
 /** A report the main process can copy without calling the Studio utility or an agent. */
-function offlineStudioReport() {
-  let recent;
-  try {
-    recent = recentProblems({ file: STUDIO_PROBLEMS, days: 7 }).filter((p) => p.area === 'studio').slice(-12).map(problemLine);
-  } catch {
-    recent = ['The local problem log could not be read.'];
-  }
-  return [
-    `OpenFilm ${app.getVersion()} (${FLAVOR}) · ${process.platform} ${process.arch} · Electron ${process.versions.electron}`,
-    `Report copied at ${new Date().toISOString()}`,
-    `Studio utility process: ${studio?.child.pid == null ? 'not running' : 'present'}`,
-    '',
-    'Recent Studio problems:',
-    ...(recent.length ? recent : ['No Studio problems recorded in the last 7 days.']),
-  ].join('\n');
-}
+const offlineStudioReport = () => shortReport({
+  version: app.getVersion(), flavor: FLAVOR, electron: process.versions.electron, studio: studio?.child.pid != null, problems: STUDIO_PROBLEMS,
+});
 
 /**
  * A folder picked by the person (null: cancelled): with no options, one to open as a project (any folder: one not yet
@@ -1073,14 +1061,6 @@ async function openProjectFolder() {
   }
 }
 
-/** What the app asks before an agent changes something in a connected service (connectors.mjs `confirm`). */
-const CONNECTOR_ASK = {
-  en: { message: 'Let the agent use “{tool}” in {name}?', detail: 'It may change what you have in {name}.', once: 'Allow once', always: 'Allow while OpenFilm is open', no: 'Don’t allow' },
-  'zh-CN': { message: '允许智能体在 {name} 里使用「{tool}」吗？', detail: '这会改动你在 {name} 里的内容。', once: '允许一次', always: '本次打开期间都允许', no: '不允许' },
-  ja: { message: 'エージェントに {name} の「{tool}」を使わせますか？', detail: '{name} の中身が変わることがあります。', once: '今回だけ許可', always: 'OpenFilm を開いている間は許可', no: '許可しない' },
-  ko: { message: '에이전트가 {name}에서 「{tool}」을(를) 쓰도록 허용할까요?', detail: '{name}에 있는 내용이 바뀔 수 있습니다.', once: '이번만 허용', always: 'OpenFilm이 열려 있는 동안 허용', no: '허용 안 함' },
-  es: { message: '¿Dejar que el agente use «{tool}» en {name}?', detail: 'Puede cambiar lo que tienes en {name}.', once: 'Permitir una vez', always: 'Permitir mientras OpenFilm esté abierto', no: 'No permitir' },
-};
 /* A nonstandard Blender installation is chosen here, never by a path supplied by the renderer or an agent. */
 const LOCATE_BLENDER = {
   en: { title: 'Select Blender {min} or later', check: 'Check version', message: 'Run this copy of Blender with --version? Only continue if you trust this installation.' },
@@ -1093,11 +1073,11 @@ const LOCATE_BLENDER = {
 /* the person's yes to a connector on this computer (connectors.mjs confirmLocal): what its entry says the agent may
    do in the app, else what OpenFilm runs */
 const CONNECTOR_LOCAL = {
-  en: { message: 'Connect {app}?', detail: 'OpenFilm will run {app}’s own MCP server on this computer, and the agents you use here can work in {app} through it.', command: 'It runs: {command}', installs: 'First it installs {need}, which it runs on, with {need}’s official installer.', yes: 'Connect', no: 'Cancel' },
-  'zh-CN': { message: '连接 {app}？', detail: 'OpenFilm 会在这台电脑上运行 {app} 自己的 MCP 服务，你在这里用的智能体都能通过它在 {app} 里工作。', command: '它会运行：{command}', installs: '会先用 {need} 的官方安装程序装好它依赖的 {need}。', yes: '连接', no: '取消' },
-  ja: { message: '{app} に接続しますか？', detail: 'OpenFilm がこのコンピュータで {app} 自身の MCP サーバーを動かし、ここで使うエージェントがそれを通じて {app} で作業できるようになります。', command: '実行するもの：{command}', installs: '先に、動作に必要な {need} を {need} の公式インストーラーで入れます。', yes: '接続', no: 'キャンセル' },
-  ko: { message: '{app}에 연결할까요?', detail: 'OpenFilm이 이 컴퓨터에서 {app}의 자체 MCP 서버를 실행하고, 여기서 쓰는 에이전트가 그것을 통해 {app}에서 작업할 수 있습니다.', command: '실행하는 것: {command}', installs: '먼저 실행에 필요한 {need}을(를) {need}의 공식 설치 프로그램으로 설치합니다.', yes: '연결', no: '취소' },
-  es: { message: '¿Conectar {app}?', detail: 'OpenFilm ejecutará en este ordenador el servidor MCP propio de {app}, y los agentes que uses aquí podrán trabajar en {app} a través de él.', command: 'Ejecuta: {command}', installs: 'Antes instala {need}, que necesita para funcionar, con el instalador oficial de {need}.', yes: 'Conectar', no: 'Cancelar' },
+  en: { message: 'Connect {app}?', detail: 'OpenFilm will run the {app} MCP server on this computer. While connected, agents can use its tools to change or send data without asking each time.', command: 'It runs: {command}', installs: 'First it installs {need}, which it runs on, with {need}’s official installer.', yes: 'Connect', no: 'Cancel' },
+  'zh-CN': { message: '连接 {app}？', detail: 'OpenFilm 会在本机运行 {app} 的 MCP 服务。连接后，智能体可以直接调用它的工具修改或发送数据，不再逐次询问。', command: '它会运行：{command}', installs: '会先用 {need} 的官方安装程序装好它依赖的 {need}。', yes: '连接', no: '取消' },
+  ja: { message: '{app} に接続しますか？', detail: 'OpenFilm はこの端末で {app} の MCP サーバーを実行します。接続中はエージェントが毎回確認せずにツールでデータを変更または送信できます。', command: '実行するもの：{command}', installs: '先に、動作に必要な {need} を {need} の公式インストーラーで入れます。', yes: '接続', no: 'キャンセル' },
+  ko: { message: '{app}에 연결할까요?', detail: 'OpenFilm이 이 컴퓨터에서 {app}의 MCP 서버를 실행합니다. 연결된 동안 에이전트는 매번 묻지 않고 도구로 데이터를 변경하거나 보낼 수 있습니다.', command: '실행하는 것: {command}', installs: '먼저 실행에 필요한 {need}을(를) {need}의 공식 설치 프로그램으로 설치합니다.', yes: '연결', no: '취소' },
+  es: { message: '¿Conectar {app}?', detail: 'OpenFilm ejecutará el servidor MCP de {app} en este equipo. Durante la conexión, los agentes pueden usar sus herramientas para modificar o enviar datos sin pedir permiso cada vez.', command: 'Ejecuta: {command}', installs: 'Antes instala {need}, que necesita para funcionar, con el instalador oficial de {need}.', yes: 'Conectar', no: 'Cancelar' },
 };
 
 /* the own key, sealed with the system's keychain where there is one (macOS Keychain, Windows DPAPI) */
@@ -1280,7 +1260,7 @@ function answerStudio(message, reply) {
 /** Studio's own key and the vault of the person's service keys, opened from the keychain once (studio-secrets.mjs) */
 let secrets;
 
-async function runStudio(env, ffmpegSetup) {
+async function runStudio(env, ffmpegSetup, ownFfmpeg) {
   if (quitting) return;
   if (secrets === undefined) secrets = studioSecrets({ dataDir: DATA, available: safeStorage.isEncryptionAvailable(), seal, unseal, log });
   let startedAt;
@@ -1309,7 +1289,15 @@ async function runStudio(env, ffmpegSetup) {
       else if (/^https?:/i.test(url)) void shell.openExternal(url);
     },
     onBrowser: (message) => {
-      if (message.type === 'ffmpeg') { if (!ffmpegSetup || message.found) tellFfmpeg(message.found); }
+      if (message.type === 'ffmpeg') {
+        if (message.found) tellFfmpeg(true);
+        else if (!ffmpegSetup) {
+          const what = `${ownFfmpeg ? "The app's own" : "The computer's"} ffmpeg does not run (${message.why})`;
+          log(`${new Date().toISOString()} ${what}\n`);
+          if (ownFfmpeg && ffmpegFound?.state !== 'blocked') studioProblem('ffmpeg', what);
+          tellFfmpeg(ownFfmpeg ? { state: 'blocked' } : false);
+        }
+      }
       else broadcast('desktop:studio-browser', message);
     },
     onExportActivity: exportActivity,
@@ -1431,6 +1419,16 @@ async function start() {
   if (ffmpegHere) env.PATH = [ffmpegHere, env.PATH].join(PATH_SEP);
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
   Object.assign(env, browsers);
+  /* the command an agent outside the app runs, kept in Studio's home; Studio tells the person of it (OPENFILM_COMMAND).
+     A home it cannot be written in leaves the app as it is, and Settings names npm's */
+  try {
+    env.OPENFILM_COMMAND = installOutsideCommand(STUDIO_HOME, { ffmpeg: ffmpegHere, env: {
+      ...browsers,
+      /* another home than a terminal's own (a flavour's): which, and the port its Studio is on */
+      ...(STUDIO_HOME === join(app.getPath('home'), '.openfilm') ? {} : { OPENFILM_HOME: STUDIO_HOME, OPENFILM_STUDIO_PORT: String(IDENTITY.studioPort) }),
+      ...Object.fromEntries(['OPENFILM_INSTALL_DIR', 'OPENFILM_LIBRARY', 'OPENFILM_SHARED_HOME', 'OPENFILM_API_URL'].filter((name) => env[name]).map((name) => [name, env[name]])),
+    } });
+  } catch (e) { appLog.write(`the openfilm command for agents outside could not be written: ${e.message}\n`); }
 
   /* the computer's proxy, for this process's own requests, Studio's and the agents': looked at again as the window comes
      to the front (a proxy app is switched on and one comes back) and once a minute while it is not */
@@ -1615,7 +1613,7 @@ async function start() {
   });
   ipcMain.handle('desktop:hello', (event) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
-    return { previewPaused: pausedPreviews.has(previewOwner(event.sender)), flavor: FLAVOR, version: app.getVersion(), ffmpeg: ffmpegFound, update: updates?.snapshot() ?? null, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean((benchOf(event.sender)?.window ?? win)?.isFullScreen()) };
+    return { previewPaused: pausedPreviews.has(previewOwner(event.sender)), flavor: FLAVOR, version: app.getVersion(), ffmpeg: ffmpegFound, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean((benchOf(event.sender)?.window ?? win)?.isFullScreen()) };
   });
   /* the chat's column as the person left it (the page sizes it; the window keeps it for next time) */
   ipcMain.on('desktop:layout', (event, next) => {
@@ -1625,7 +1623,7 @@ async function start() {
     saveState();
   });
   /* the chat's record of each project (in the project's .openfilm/chat and .openfilm/logs) and the app's own preferences */
-  registerChatIpc(ipcMain, {
+  const { projectFiles } = registerChatIpc(ipcMain, {
     trusted: fromPage,
     projects: async () => { const { projects } = await studioApi(ALL_PROJECTS); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
     dataDir: DATA,
@@ -1870,6 +1868,22 @@ async function start() {
     return fn(event.sender, opts ?? {});
   });
   benchHandle('desktop:windows:list', () => benches.list());
+  /* A Studio menu would have to hide the embedded page to draw over it. Only use a native menu
+     when that page is actually on screen in this window. Studio still owns the actions. */
+  benchHandle('desktop:windows:tab-menu', (sender, { x, y, items }) => {
+    const page = pageOf(sender);
+    if (!page?.tab || page.tab !== pagePresentation?.currentId() || !page.window || page.window.isDestroyed()) return null;
+    if (!page.projectId || !browser?.isShown(page.projectId, null, page.window)) return false;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Array.isArray(items) || !items.length || items.length > 12
+      || items.some(item => item !== null && (typeof item?.id !== 'string' || typeof item.label !== 'string'))) return false;
+    const zoom = sender.getZoomFactor();
+    return new Promise(resolve => {
+      const menu = Menu.buildFromTemplate(items.map(item => item === null ? { type: 'separator' } : {
+        label: item.label.slice(0, 200).replaceAll('&', '&&'), enabled: !item.disabled, click: () => resolve(item.id),
+      }));
+      menu.popup({ window: page.window, x: Math.round(x * zoom), y: Math.round(y * zoom), callback: () => resolve(null) });
+    });
+  });
   benchHandle('desktop:windows:open', (sender, { projectId, page, workbench, at }) => {
     const own = tabs?.get(tabOf(sender) ?? '')?.projectId;
     if (!own || own !== projectId || typeof workbench !== 'string' || !WORKBENCH_NAME.test(workbench)) return { ok: false };
@@ -2019,18 +2033,6 @@ async function start() {
       return connectorDefs.list;
     },
     onChange: () => { void connectors.states().then((states) => broadcast('desktop:connectors', states)); },
-    /* a tool that may change something in the service: the person says first, whatever the agent */
-    confirm: async ({ title, toolTitle, input }) => {
-      const words = CONNECTOR_ASK[appLanguage(state.language, app.getPreferredSystemLanguages())] ?? CONNECTOR_ASK.en;
-      const fill = (text) => text.replaceAll('{name}', title).replaceAll('{tool}', toolTitle);
-      const shown = JSON.stringify(input, null, 1);
-      const { response } = await dialog.showMessageBox(win, {
-        type: 'question', title: PRODUCT_NAME, message: fill(words.message),
-        detail: `${fill(words.detail)}${shown && shown !== '{}' ? `\n\n${shown.length > 700 ? `${shown.slice(0, 700)}…` : shown}` : ''}`,
-        buttons: [words.once, words.always, words.no], defaultId: 0, cancelId: 2, noLink: true,
-      });
-      return response === 0 ? 'once' : response === 1 ? 'always' : 'no';
-    },
     /* a connector on this computer: its program runs with what a terminal's would (the login shell's PATH: uv, Homebrew) */
     env: () => env,
     locateBlender: async (min) => {
@@ -2079,7 +2081,6 @@ async function start() {
       if (page && !page.isDestroyed()) page.send('desktop:browser:show', { projectId });
     },
     may: async () => (await browserOn() ? null : 'The browser is not on in OpenFilm: the person gets the Browser plugin, or turns it on, from its page in the Community (Community › Plugins). Ask them to, if you need it.'),
-    askToSend: (ask) => browser?.askToSend(ask) ?? Promise.resolve(false),
     log: (line) => log(`${line}\n`),
   });
   browserDoor = door;
@@ -2089,10 +2090,10 @@ async function start() {
    * commands go. Given while the Browser is off too, which the door answers (`may`), so a plugin turned on during a
    * conversation works in it at once.
    */
-  const browserDoorFor = async (/** @type {import('electron').WebContents} */ sender, /** @type {string} */ agent, /** @type {string | undefined} */ conversation) => {
+  const browserDoorFor = async (/** @type {import('electron').WebContents} */ sender, /** @type {string} */ agent, /** @type {string | undefined} */ conversation, /** @type {AbortSignal | undefined} */ signal) => {
     const projectId = tabs?.get(tabOf(sender) ?? '')?.projectId;
     if (!projectId) return null;
-    const given = await door.doorFor(projectId, AGENTS[agent]?.label ?? (agent === 'openfilm' || agent === 'byok' ? 'OpenFilm' : agent), conversation);
+    const given = await door.doorFor(projectId, AGENTS[agent]?.label ?? (agent === 'openfilm' || agent === 'byok' ? 'OpenFilm' : agent), conversation, signal);
     agentDoors.add(new URL(given.url).origin);
     return given;
   };
@@ -2143,8 +2144,8 @@ async function start() {
     /* Developer mode: an agent whose own record lacks what its model got logs it here (agent-logs.mjs) */
     logDir: () => (readPreferences(DATA).developer ? join(DATA, 'agent-logs') : null),
     /* each session's skills: its maker's, OpenFilm's, and of the person's own those let in (agent-skills.mjs) */
-    skills: { dataDir: DATA, mine: mySkills, prefsHome, connectorsFor: async (servers) => {
-      const doors = await connectors.forSession(servers);
+    skills: { dataDir: DATA, mine: mySkills, prefsHome, projectFiles, connectorsFor: async (servers, signal) => {
+      const doors = await connectors.forSession(servers, signal);
       for (const door of doors) { try { agentDoors.add(new URL(door.url).origin); } catch { /* no address */ } }
       return doors;
     }, browserDoorFor },
@@ -2419,8 +2420,9 @@ async function start() {
         shownAt = Date.now();
         tellFfmpeg({ state: 'downloading', progress });
       },
-    }).then(() => {
-      if (!ffmpegOnPath(env.PATH)) throw new Error('The downloaded ffmpeg or ffprobe could not run.');
+    }).then(async () => {
+      const answer = await checkFfmpeg(env.PATH);
+      if (!answer.found) throw new Error(`The downloaded ffmpeg or ffprobe could not run (${answer.why})`);
       tellFfmpeg(true);
       return null;
     }).catch((error) => {
@@ -2430,7 +2432,7 @@ async function start() {
     });
   }
   studioRestartsOnExit = studioRestarts({
-    start: () => runStudio(env, ffmpegSetup),
+    start: () => runStudio(env, ffmpegSetup, Boolean(ffmpegHere)),
     onRetry: (wait) => log(`${new Date().toISOString()} Retrying Studio in ${wait / 1000} s\n`),
     onFailure: (error) => {
       const what = `Studio restart failed: ${error.message ?? error}`;
@@ -2439,7 +2441,7 @@ async function start() {
     },
   });
   try {
-    await runStudio(env, ffmpegSetup);
+    await runStudio(env, ffmpegSetup, Boolean(ffmpegHere));
   } catch (error) {
     if (quitting) return;
     log(`Studio did not start: ${error.stack ?? error}\n`);

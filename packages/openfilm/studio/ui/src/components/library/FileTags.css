@@ -43,12 +43,7 @@
 .file-tag-row input {
   flex: 1;
   min-width: 0;
-  margin-inline-start: -5px;
-  padding: 0 5px;
   height: 24px;
-  border-radius: 4px;
-  background: var(--lf-surface);
-  outline: 1px solid var(--lf-accent);
 }
 .file-tags-empty {
   display: flex;

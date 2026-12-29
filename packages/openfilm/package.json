@@ -1,6 +1,6 @@
 {
   "name": "openfilm",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "The open source AI video agent: films as web pages, the skills that teach your coding agent to make them, the `openfilm` command, and Studio, the editor to change anything in them.",
   "license": "MIT",
   "homepage": "https://openfilm.dev",
@@ -32,6 +32,10 @@
     "./node-program": "./src/node-program.mjs",
     "./plugins": "./src/plugins.mjs",
     "./connectors": "./src/connector-list.mjs",
+    "./project-tools": "./src/project-tools.mjs",
+    "./project-studio": "./src/project-studio.mjs",
+    "./shot-schema": "./src/shot-schema.mjs",
+    "./project-xml": "./src/project-xml.mjs",
     "./user-config": "./src/user-config.mjs",
     "./skills": "./src/skills.mjs",
     "./skills-cli": "./src/skills-cli.mjs",
@@ -125,6 +129,7 @@
     "!plugins/*/test",
     "library",
     "!library/voices",
+    "!library/pairs",
     "!library/models",
     "!library/vectors.i8",
     "!library/vectors.json",
@@ -143,6 +148,8 @@
     "studio/plugin-command.mjs",
     "studio/ui/dist",
     "THIRD_PARTY_NOTICES.md",
+    "licenses/SOURCES.md",
+    "licenses/EDITOR_SOURCES.json",
     "product.json"
   ],
   "engines": {
@@ -152,7 +159,8 @@
     "@mediapipe/tasks-vision": "1.2.2",
     "@shiguredo/rnnoise-wasm": "2025.1.5",
     "onnxruntime-web": "1.31.1",
-    "playwright-core": "1.64.1"
+    "playwright-core": "1.64.1",
+    "sax": "1.6.1"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -161,6 +169,7 @@
     "build:ui": "vite build --config studio/ui/vite.config.ts",
     "build:native-preview": "node scripts/build-native-preview.mjs",
     "prepare": "npm run build:ui",
+    "prepublishOnly": "node ../../scripts/check-editor-sources.mjs && node ../../scripts/check-pack.mjs",
     "prepack": "node scripts/product.mjs official && node scripts/bundle-plugins.mjs",
     "postpack": "node scripts/product.mjs restore && node scripts/bundle-plugins.mjs --clean"
   },

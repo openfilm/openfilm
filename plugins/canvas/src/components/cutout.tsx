@@ -44,13 +44,15 @@ export function CutoutSetup({ onReady, onClose, onSettings }: {
     return () => window.removeEventListener('keydown', key, true);
   }, [onClose]);
 
+  const blocked = model && !model.installed && !model.installing && local.blockedReason(model);
   const start = () => {
+    if (blocked) { void local.refresh(); return; }
     setAsked(true);
     if (model && !model.installed && !model.installing) void local.install(MODEL);
   };
   const coming = model?.installing;
   const share = coming && model.bytes ? Math.min(1, coming.bytes / model.bytes) : asked && model?.installed ? 1 : 0;
-  const busy = asked && !model?.failed;
+  const busy = asked && !model?.failed && !local.problem && !blocked;
 
   return createPortal(
     <div className="cv-fade fixed inset-0 z-[2010] flex items-center justify-center bg-black/45 p-6" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -85,16 +87,16 @@ export function CutoutSetup({ onReady, onClose, onSettings }: {
               </div>
             </div>
           ) : null}
-          {model?.failed || local.problem ? (
+          {blocked ? <p role="alert" className="mt-3 text-[12px] leading-relaxed text-red-400">{blocked}</p> : model?.failed || local.problem ? (
             <p className="mt-3 text-[12px] leading-relaxed text-red-400">{t('plugin.canvas.canvas.cutout.failed').replace('{error}', model?.error ?? local.problem ?? '')}</p>
           ) : null}
         </div>
         <div className="flex items-center justify-end gap-2 border-t !border-[var(--cv-float-line)] px-5 py-3.5">
           <button type="button" onClick={onSettings}
             className="h-9 rounded-full px-3.5 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('plugin.canvas.canvas.cutout.other')}</button>
-          <button type="button" disabled={busy || !local.models} onClick={start}
+          <button type="button" disabled={busy || local.busy || !local.models} onClick={start}
             className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-40">
-            <Scissors size={13} />{t(model?.installed ? 'plugin.canvas.canvas.cutout.go' : model?.failed ? 'plugin.canvas.canvas.cutout.retry' : 'plugin.canvas.canvas.cutout.install')}
+            <Scissors size={13} />{t(model?.installed ? 'plugin.canvas.canvas.cutout.go' : model?.failed || blocked ? 'plugin.canvas.canvas.cutout.retry' : 'plugin.canvas.canvas.cutout.install')}
           </button>
         </div>
       </div>

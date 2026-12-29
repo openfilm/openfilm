@@ -11,7 +11,7 @@ import { LayoutGrid, Search } from 'lucide-react';
 import { useT } from '@/i18n';
 import { shortcutHint } from '@/lib/shortcut-hint';
 import { comesAndGoes, diskOf } from '@/lib/library-away';
-import { useBoards } from '@/lib/library-boards';
+import { boardActions, useBoards } from '@/lib/library-boards';
 import { foldPart, unfoldFolder, unfoldTo, useFolderColumn } from '@/lib/library-column';
 import type { FolderNode } from '@/lib/library-folders';
 import { boardOf, boardPlace, diskPlace, folderOf, folderPlace, BOARDS, RECENT, showLibrarySpot, SITES, STARRED, TAGS } from '@/lib/library-kinds';
@@ -33,6 +33,7 @@ import { folderEntries, FolderMark } from './folder-menu';
 import { awayWord, useFolders, type Folders } from './folders';
 import { jumpCell } from './jump';
 import { likeCell } from './moments';
+import { nameHere } from './naming';
 import { newFolderFor } from './own-files';
 import { useSpaceText } from '@/i18n/library-files';
 import { useDrops } from './use-drops';
@@ -121,7 +122,7 @@ export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOve
           /* its disk says that it is away itself */
           count: node.n, says: n, tail: away && !(link && diskOf(link.to)) ? t(away) : undefined, title: link ? `${name}\n${link.to}` : name,
           onGo: () => { if (at === lit && kids) turn(); else { goTo(at); if (kids && !open) turn(); } },
-          onAsk: (event) => ask(event, at, folderEntries(t, { path, link }, colors[path])),
+          onAsk: (event, of) => ask(event, at, folderEntries(t, { path, link }, colors[path], of)),
           onDragStart: (event) => dragFolder(event, { path, name, own: Boolean(own), link: Boolean(link) }),
         })}
         {kids ? <Unfold open={open} role="group" className={css.kids} onOpened={bring}>{node.kids.map((kid) => branch(kid, { path: `${SAVED}/${kid.dir}`, name: kid.name }, deepness + 1))}</Unfold> : null}
@@ -162,7 +163,7 @@ export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOve
           looks={boards.length > 1 ? { name: boardWords('seeAll'), run: () => goTo(BOARDS), mark: <LayoutGrid size={13} strokeWidth={1.7} aria-hidden /> } : undefined}>
           {boards.map((one) => row(boardPlace(one.id), {
             name: one.name, mark: <ColumnMark name="board" />, onGo: () => openBoard(one.id),
-            onAsk: (event) => ask(event, boardPlace(one.id), boardMenu(one, t, boardWords)),
+            onAsk: (event, of) => ask(event, boardPlace(one.id), boardMenu(one, t, boardWords, () => nameHere({ of, value: one.name, run: (name) => boardActions.about(one.id, { name }) }))),
           }))}
         </ColumnPart>
       </> : null}

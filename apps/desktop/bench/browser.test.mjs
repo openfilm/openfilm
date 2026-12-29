@@ -51,7 +51,7 @@ const { PATH } = await loginShellEnvironment();
 const app = await electron.launch({
   // Resolve the test server locally even on systems using a proxy. This only applies to this isolated bench.
   executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP web.test 127.0.0.1'], cwd: DESKTOP,
-  env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir, OPENFILM_SAVED: join(dir, 'library') },
+  env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir },
 });
 const until = async (what, find, ms = 15_000) => {
   const end = Date.now() + ms;
@@ -98,6 +98,12 @@ try {
   }, dir);
 
   /* the desktop's top bar: a tab for each workbench open, and `+` for the page that lists the others */
+  const workbenchTab = name => studio.locator(`[data-workbench-tab="${name}"]`);
+  await workbenchTab('cut').click({ button: 'right' });
+  await studio.locator('#ctxmenu-close').waitFor();
+  await studio.keyboard.press('Escape');
+  await studio.locator('#ctxmenu-close').waitFor({ state: 'detached' });
+  check('workbench tabs use the Studio menu when there is no web page to cover');
   await studio.locator('[data-workbench-tabs] [data-add-workbench]').click();
   await studio.locator('[data-mode-option="browser"]').click();
   const bench = studio.locator('[plugin="browser"]');
@@ -203,11 +209,42 @@ try {
   await until('the page to come back', async () => (await viewOf())?.visible);
   check('the page is drawn in the workbench\'s room, and steps aside while anything of Studio\'s lies over it');
 
+  /* Hold the native menu open across a paint, long enough for an overlapping Studio menu to hide the page. */
+  await app.evaluate(({ Menu }) => {
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function ({ callback }) {
+      globalThis.tabMenu = { items: this.items.filter(item => item.type !== 'separator'), callback };
+    };
+    globalThis.restoreTabMenu = () => { Menu.prototype.popup = popup; };
+  });
+  const openTabMenu = async name => {
+    await workbenchTab(name).click({ button: 'right' });
+    const enabled = await until('the native workbench menu', () => app.evaluate(() => globalThis.tabMenu?.items.map(item => item.enabled)), 5000);
+    await studio.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.deepEqual(await viewOf(), placed);
+    return enabled;
+  };
+  try {
+    // Open in window, close, close left, close right, close others.
+    assert.deepEqual(await openTabMenu('browser'), [true, true, true, false, true]);
+    await app.evaluate(() => { globalThis.tabMenu.callback(); globalThis.tabMenu = null; });
+    assert.equal(await workbenchTab('browser').getAttribute('aria-selected'), 'true');
+    assert.deepEqual(await openTabMenu('cut'), [true, true, false, true, true]);
+    await app.evaluate(() => { globalThis.tabMenu.items[1].click(); globalThis.tabMenu.callback(); });
+    await workbenchTab('cut').waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(await viewOf(), placed);
+  } finally {
+    await app.evaluate(() => globalThis.restoreTabMenu());
+  }
+  check('the web page stays visible while opening, dismissing and using workbench tab menus');
+
   /* ── something of a page kept in the Library: from the button beside the address, and from a picture ── */
   await go(`http://web.test:${port}/street`);
   const street = await webPage('/street');
   await until('the page to be there', async () => { const now = await tab(); return now?.keepable && !now.loading; });
-  const library = () => { try { return readdirSync(join(dir, 'library', 'OpenFilm Inspiration')).filter((name) => /\.(png|jpg)$/.test(name)).sort(); } catch { return []; } };
+  const saved = (await (await fetch(`${run.origin}/api/locations`, { headers: { 'x-studio-key': run.key } })).json()).saved.path;
+  assert.equal(saved, join(dir, 'Saved'));
+  const library = () => { try { return readdirSync(join(saved, 'My files')).filter((name) => /\.(png|jpg)$/.test(name)).sort(); } catch { return []; } };
   await bench.locator('.keep').click();
   await until('what there is to keep', async () => (await tab())?.keeping === 'asking');
   await street.keyboard.press('Alt+Digit3');

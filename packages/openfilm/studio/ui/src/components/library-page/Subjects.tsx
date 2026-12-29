@@ -6,7 +6,7 @@
  * ever empty. Beside a film, and while something is looked for, both stand on one page.
  */
 import * as React from 'react';
-import { ArrowDown, ArrowDownUp, ArrowUp, Minus, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, LayoutGrid } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { subjectWords, typeLabel } from '@/i18n/subjects';
 import { useLibraryIndex } from '@/lib/library';
@@ -15,13 +15,15 @@ import { setPicked, useIsPicked } from '@/lib/library-picked';
 import { SUBJECT_TYPES, subjectType, useRoles, type Role, type SubjectType } from '@/lib/library-roles';
 import { cardOf, looksOf } from '../../../../../src/role-parts.mjs';
 import { useFileDialog } from '../chat-home/HeldFiles';
-import { ContextMenu } from '../ContextMenu';
+import { Popover } from '../Popover';
+import { Zoom } from './Arrange';
 import arrange from './arrange.module.css';
 import { BrandCard } from './BrandCard';
 import { useColumn } from './column-here';
 import { queryCell, useDesk } from './desk';
 import { Frame, Section } from './Frame';
 import { newRole } from './new-role';
+import { NameField, useNaming } from './naming';
 import page from './page.module.css';
 import { PlusAct } from './PlusAct';
 import { partCell, showPart } from './parted';
@@ -67,8 +69,10 @@ export function SubjectCard({ role, eager, plus, ...data }: { role: Role; eager?
   const type = subjectIs(role);
   const { main, beside } = cardOf(role);
   const small = smallOf(role, words);
+  const box = React.useRef<HTMLDivElement>(null);
+  const { naming, name } = useNaming(box, role.name);
   return (
-    <div className={css.card} data-of={type} data-library-subject={type} aria-label={role.name} {...data}>
+    <div ref={box} className={css.card} data-of={type} data-library-subject={type} aria-label={role.name} {...data} {...(naming ? { draggable: false } : {})}>
       <span className={css.pic} data-beside={beside.length || undefined}>
         {main ? <Cell picture={main} subject={type} {...(eager ? { eager } : {})} /> : <span className={css.cell} />}
         {beside.length ? <span className={css.side}>{beside.map((one) => <Cell key={one.file} picture={one} subject={type} wide={480} {...(eager ? { eager } : {})} />)}</span> : null}
@@ -76,7 +80,7 @@ export function SubjectCard({ role, eager, plus, ...data }: { role: Role; eager?
         {type === 'avatar' || type === 'person' ? <HearVoice voice={role.voice} over /> : null}
         {plus ? <PlusAct thing={roleThing(role)} /> : null}
       </span>
-      <span className={css.label} data-take={role.ready ? '' : undefined}><span className={css.nm}>{role.name}</span>{small ? <small>{small}</small> : null}{role.ready ? <Take thing={roleThing(role)} /> : null}</span>
+      <span className={css.label} data-take={role.ready ? '' : undefined}>{naming ? <NameField naming={naming} className={css.naming} /> : <span className={css.nm}>{name}</span>}{small ? <small>{small}</small> : null}{role.ready ? <Take thing={roleThing(role)} /> : null}</span>
     </div>
   );
 }
@@ -87,6 +91,11 @@ export const RoleTile = React.memo(function RoleTile({ thing }: { thing: ThingOf
 /** Two beside each other in the narrow column beside a film. */
 const NARROW = 0.4;
 const gridSize = (size: number) => ({ '--size': size }) as React.CSSProperties;
+/** How many cards would stand side by side at a size: they fill the page, so only that makes them larger. */
+const sideBySide = (size: number): string => {
+  const grids = [...document.querySelectorAll<HTMLElement>(`[data-library-body] .${css.grid}`)];
+  return grids.map((el) => { const was = el.style.getPropertyValue('--size'); el.style.setProperty('--size', String(size)); const n = getComputedStyle(el).gridTemplateColumns.split(' ').length; el.style.setProperty('--size', was); return n; }).join() || String(size);
+};
 /** Several of them, those of a kind together. */
 export function RoleTiles({ things }: { things: readonly ThingOf<'role'>[] }) {
   const { size } = useSubjectView();
@@ -95,26 +104,33 @@ export function RoleTiles({ things }: { things: readonly ThingOf<'role'>[] }) {
 
 /* ── what is over the list ── */
 
-export function CardSize() {
-  const { words } = useSaid();
+function CardSize() {
   const { size } = useSubjectView();
-  return <label className={arrange.zoom} title={words('size')} data-library-size="">
-    <Minus size={14} strokeWidth={1.8} aria-hidden />
-    <input type="range" min={CARD.min} max={CARD.max} step={0.05} value={size} aria-label={words('size')} style={{ '--at': `${((size - CARD.min) / (CARD.max - CARD.min)) * 100}%` } as React.CSSProperties}
-      onChange={(event) => setSubjectView({ size: event.target.valueAsNumber })} onDoubleClick={() => setSubjectView({ size: 1 })} />
-    <Plus size={14} strokeWidth={1.8} aria-hidden />
-  </label>;
+  /* where no fewer can stand side by side, none is larger: read again as the page is another, or has another room */
+  roomCell.use();
+  const [ends, setEnds] = React.useState('');
+  React.useLayoutEffect(() => { const now = sideBySide(size); setEnds(`${sideBySide(CARD.min) === now ? 'least' : ''} ${sideBySide(CARD.max) === now ? 'most' : ''}`); });
+  return <Zoom size={size} of={CARD} onSize={(next) => setSubjectView({ size: next })} looks={sideBySide} least={ends.includes('least')} most={ends.includes('most')} />;
 }
-export function CardOrder() {
+/** How the cards are shown, behind the button the files have for it too: how large, and in what order. */
+export function CardView() {
+  const t = useT();
   const { words } = useSaid();
   const { order } = useSubjectView();
-  const trigger = React.useRef<HTMLButtonElement>(null);
-  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
-  return <>
-    <button ref={trigger} type="button" className={page.icon} aria-label={words('sort')} title={words('sort')} aria-haspopup="menu" aria-expanded={Boolean(at)} data-library-subject-order=""
-      onClick={() => { const box = trigger.current!.getBoundingClientRect(); setAt(at ? null : { x: box.right, y: box.bottom + 6 }); }}><ArrowDownUp size={16} strokeWidth={1.7} /></button>
-    {at ? <ContextMenu x={at.x} y={at.y} align="end" trigger={trigger} onClose={() => setAt(null)} items={(['new', 'name'] as const).map((one) => ({ id: one, label: words(one === 'new' ? 'byNew' : 'byName'), checked: order === one, onSelect: () => setSubjectView({ order: one }) }))} /> : null}
-  </>;
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen} align="end" clampToViewport trigger={
+      <button type="button" className={page.icon} aria-expanded={open} aria-haspopup="dialog" data-library-arrange="" title={t('libraryPage.arrange')} aria-label={t('libraryPage.arrange')}><LayoutGrid size={16} strokeWidth={1.8} aria-hidden /></button>
+    }>
+      <div className={arrange.panel} role="dialog" aria-label={t('libraryPage.arrange')} data-library-arrange-panel="">
+        <CardSize />
+        <hr />
+        <div role="radiogroup" aria-label={words('sort')}>
+          {(['new', 'name'] as const).map((one) => <button key={one} type="button" className={arrange.order} role="radio" aria-checked={order === one} data-sort={one} onClick={() => setSubjectView({ order: one })}><span>{words(one === 'new' ? 'byNew' : 'byName')}</span>{order === one ? <Check size={14} strokeWidth={2} aria-hidden /> : null}</button>)}
+        </div>
+      </div>
+    </Popover>
+  );
 }
 
 /* ── the pages ── */
@@ -192,7 +208,7 @@ function All({ roles, query }: { roles: readonly Role[] | null; query: string })
   const grid = (of: SubjectType | 'brand', children: React.ReactNode) => <div className={css.grid} data-of={of} style={gridSize(desktop ? size : NARROW)}>{children}</div>;
   const goTo = (id: SubjectType) => { if (!desktop) showPart('role', id); else if (id === type) showSide(id, ''); else { showSide(id, ''); sections.select(id); } };
   return (
-    <Frame at={`role:${part}:${desktop ? side : ''}`} title={kind} order={things} listed={desktop} chips={chips} chip={desktop ? side : part} onChip={(id) => { if (desktop) showSide(sections.current, id === 'mine' ? 'mine' : ''); else kindsOf.onChip(id); }} tools={desktop ? <><CardSize /><CardOrder /></> : undefined}>
+    <Frame at={`role:${part}:${desktop ? side : ''}`} title={kind} order={things} listed={desktop} chips={chips} chip={desktop ? side : part} onChip={(id) => { if (desktop) showSide(sections.current, id === 'mine' ? 'mine' : ''); else kindsOf.onChip(id); }} tools={desktop ? <CardView /> : undefined}>
       {!roles ? null : query && !things.length ? <p className={css.none}>{words('none', { q: query })}</p> : (
         <div data-role-kind={type ?? 'person'}>
           {!count && !query && (type || !marks.length) ? <Begin type={type} /> : null}

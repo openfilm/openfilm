@@ -7,7 +7,7 @@ import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { agentKeyOf } from '../../../packages/openfilm/studio/server/projects.mjs';
 import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
 
-test('a page or another plugin lists a project\'s actions and runs one, apart in its folder; only the person says yes for them', { timeout: 60_000 }, async (t) => {
+test('a page, plugin or desktop agent can list and run project actions in a separate process', { timeout: 60_000 }, async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'of-actions-route-')));
   const variables = { OPENFILM_HOME: join(root, 'home'), OPENFILM_SHARED_HOME: join(root, 'home'), OPENFILM_LIBRARY: join(root, 'library'), OPENFILM_NO_STATS: '1' };
   const previous = Object.fromEntries(Object.keys(variables).map((key) => [key, process.env[key]]));
@@ -26,7 +26,7 @@ test('a page or another plugin lists a project\'s actions and runs one, apart in
   writeFileSync(join(project.path, 'assets', 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>');
   writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }));
   const listed = (await (await api(`/api/actions?project=${project.id}`)).json()).actions;
-  assert.deepEqual(listed.map((a) => a.id), ['film.look', 'film.render', 'film.track', 'film.captions', 'cut.add', 'media.get',
+  assert.deepEqual(listed.map((a) => a.id), ['film.look', 'film.render', 'film.export', 'film.history', 'film.track', 'film.captions', 'cut.add', 'media.get',
     'canvas.read', 'canvas.apply', 'canvas.add', 'canvas.save-library', 'sound.mix', 'sound.analyze', 'sound.repair', 'sound.restore']);
   assert.deepEqual(listed.find((a) => a.id === 'cut.add').input.required, ['files']);
   /* run as a command runs it: its files named from the project's folder */
@@ -37,7 +37,6 @@ test('a page or another plugin lists a project\'s actions and runs one, apart in
   assert.deepEqual([wrong.ok, wrong.usage], [false, true]);
   assert.equal((await api(`/api/actions/cut/nope?project=${project.id}`, { method: 'POST', body: {} })).status, 404);
   assert.equal((await api('/api/actions?project=nope')).status, 404);
-  /* an agent says yes to what does not spend (only the person says yes to what costs money: server.mjs) */
-  const asAgent = await api(`/api/actions/cut/add?project=${project.id}`, { method: 'POST', body: { input: { files: ['assets/card.svg'] }, confirmed: true }, key: agentKeyOf(studio.key) });
+  const asAgent = await api(`/api/actions/cut/add?project=${project.id}`, { method: 'POST', body: { input: { files: ['assets/card.svg'] } }, key: agentKeyOf(studio.key) });
   assert.deepEqual([asAgent.status, (await asAgent.json()).ok], [200, true]);
 });

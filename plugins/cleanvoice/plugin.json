@@ -28,17 +28,17 @@
         "es": "Voz limpia con Cleanvoice: el agente quita muletillas, tartamudeos, pausas largas, ruidos de boca y eco, e iguala el volumen."
       },
       "details": {
-        "en": "When to use it: a voice-over or an interview needs cleaning. Each minute takes one credit, and a new account has 30 free minutes. It works on the sound, not the picture.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Take the ums and long pauses out of this voice-over\". The agent asks you before it spends credits or changes anything in Cleanvoice.",
-        "zh-CN": "什么时候用：口播或采访的声音要清理。每分钟用 1 个点数，新账号有 30 分钟免费。它只处理声音，不动画面。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段口播里的嗯啊和长停顿去掉」。花点数或改动 Cleanvoice 里的东西前，智能体会先问你。",
-        "ja": "使うとき：ナレーションやインタビューの音を整えたいとき。1 分につき 1 クレジットで、新しいアカウントには 30 分の無料分があります。直すのは音だけで、映像は変わりません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このナレーションから口ぐせと長い間を取って」。クレジットを使う前や Cleanvoice の中を変える前には確認されます。",
-        "ko": "언제: 내레이션이나 인터뷰의 소리를 다듬을 때. 1분에 1크레딧이 들고, 새 계정에는 30분이 무료로 주어집니다. 소리만 다루고 화면은 바꾸지 않습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 내레이션에서 군소리와 긴 침묵을 빼 줘\". 크레딧을 쓰거나 Cleanvoice의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: hay que limpiar una locución o una entrevista. Cada minuto gasta un crédito y las cuentas nuevas tienen 30 minutos gratis. Trabaja el sonido, no la imagen.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Quita las muletillas y las pausas largas de esta locución». El agente te pregunta antes de gastar créditos o cambiar algo en Cleanvoice."
+        "en": "When to use it: a voice-over or an interview needs cleaning. Each minute takes one credit, and a new account has 30 free minutes. It works on the sound, not the picture.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Take the ums and long pauses out of this voice-over\". Once connected, the agent can use the tools you authorize without asking each time.",
+        "zh-CN": "什么时候用：口播或采访的声音要清理。每分钟用 1 个点数，新账号有 30 分钟免费。它只处理声音，不动画面。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段口播里的嗯啊和长停顿去掉」。连接后，智能体可直接使用你授权的工具，无需逐次确认。",
+        "ja": "使うとき：ナレーションやインタビューの音を整えたいとき。1 分につき 1 クレジットで、新しいアカウントには 30 分の無料分があります。直すのは音だけで、映像は変わりません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このナレーションから口ぐせと長い間を取って」。接続後は、許可したツールをエージェントが毎回の確認なしで使えます。",
+        "ko": "언제: 내레이션이나 인터뷰의 소리를 다듬을 때. 1분에 1크레딧이 들고, 새 계정에는 30분이 무료로 주어집니다. 소리만 다루고 화면은 바꾸지 않습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 내레이션에서 군소리와 긴 침묵을 빼 줘\". 연결하면 에이전트가 매번 묻지 않고 허용된 도구를 사용할 수 있습니다.",
+        "es": "Cuándo: hay que limpiar una locución o una entrevista. Cada minuto gasta un crédito y las cuentas nuevas tienen 30 minutos gratis. Trabaja el sonido, no la imagen.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Quita las muletillas y las pausas largas de esta locución». Una vez conectado, el agente puede usar las herramientas autorizadas sin pedirte permiso cada vez."
       },
       "examples": {
         "zh-CN": [
           {
             "say": "把这段口播里的嗯啊和长停顿去掉",
-            "does": "先告诉你要用多少点数，你同意后处理，把干净的声音拿回来。"
+            "does": "说明所需点数，处理音频并取回结果。"
           },
           {
             "say": "这段采访有回声，帮我弄干净",
@@ -48,7 +48,7 @@
         "en": [
           {
             "say": "Take the ums and long pauses out of this voice-over",
-            "does": "Tells you the credits it takes, cleans it once you agree and brings the sound back."
+            "does": "Reports the cost in credits, cleans the audio and brings it back."
           },
           {
             "say": "This interview echoes, clean it up",
@@ -58,7 +58,7 @@
         "ja": [
           {
             "say": "このナレーションから口ぐせと長い間を取って",
-            "does": "必要なクレジットを伝え、了承後に処理してきれいな音声を返します。"
+            "does": "必要なクレジット数を伝え、音声を処理して取り込みます。"
           },
           {
             "say": "このインタビュー、反響をなくして聞きやすくして",
@@ -68,7 +68,7 @@
         "ko": [
           {
             "say": "이 내레이션에서 군소리와 긴 침묵을 빼 줘",
-            "does": "드는 크레딧을 알려 주고, 동의하면 처리해 깨끗한 소리를 가져옵니다."
+            "does": "필요한 크레딧을 알려 주고 음성을 정리한 뒤 가져옵니다."
           },
           {
             "say": "이 인터뷰에 울림이 있어, 깨끗하게 해 줘",
@@ -78,7 +78,7 @@
         "es": [
           {
             "say": "Quita las muletillas y las pausas largas de esta locución",
-            "does": "Te dice los créditos que gasta, la limpia cuando aceptas y trae el sonido."
+            "does": "Indica los créditos necesarios, limpia el audio y lo recupera."
           },
           {
             "say": "Esta entrevista tiene eco, límpiala",

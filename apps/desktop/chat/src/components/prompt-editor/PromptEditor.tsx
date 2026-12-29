@@ -38,7 +38,7 @@ import { MentionMenuPlugin, type MentionMenuConfig } from './MentionMenuPlugin';
 import type { HostAsks } from 'openfilm/studio-ui/lib/host.ts';
 import { matchMentionTrigger } from './mention-menu';
 import { $edgeCharacter, MovePillsPlugin, placeAtPoint } from './MovePillsPlugin';
-import { spacesAroundPill } from './pill-spacing';
+import { saidAfter, spacesAroundPill } from './pill-spacing';
 import type { PromptPillCard } from './PromptPill';
 import {
   collectPromptReferences,
@@ -68,6 +68,8 @@ export interface PromptEditorHandle {
   removeReference: (id: string) => void;
   /** Inserts ready-made text at the caret, or at the end if the editor was never focused. */
   insertText: (text: string) => void;
+  /** Inserts what was said, at the same place: apart from the word before it, in languages that part words. */
+  insertSpoken: (text: string) => void;
   /** Takes out the `/…` or `@…` being typed; the change is reported before this returns. */
   takeAsk: () => void;
   /** Replaces everything with this text (with markers); pass an empty string to clear. */
@@ -86,7 +88,7 @@ export interface PromptEditorProps {
   defaultValue: string;
   references: PromptReference[];
   onChange: (state: PromptEditorState) => void;
-  onSubmit?: () => void;
+  onSubmit?: (queue: boolean) => void;
   /**
    * Receives pasted files (a screenshot, a file copied in Finder); without it, a paste is
    * handled as usual.
@@ -319,8 +321,8 @@ function ChangePlugin({
   return null;
 }
 
-/** Enter sends, Shift+Enter breaks the line; during IME composition Enter is left alone, since it picks a candidate. */
-function SubmitPlugin({ onSubmit }: { onSubmit?: () => void }) {
+/** Enter sends, Shift+Enter breaks the line, and Alt+Enter queues or recalls. Leave IME selection alone. */
+function SubmitPlugin({ onSubmit }: { onSubmit?: (queue: boolean) => void }) {
   const [editor] = useLexicalComposerContext();
 
   React.useEffect(() => {
@@ -330,7 +332,8 @@ function SubmitPlugin({ onSubmit }: { onSubmit?: () => void }) {
       (event) => {
         if (!event || event.shiftKey || event.isComposing || editor.isComposing()) return false;
         event.preventDefault();
-        onSubmit();
+        // Holding the shortcut must not immediately undo the action.
+        if (!event.repeat) onSubmit(event.altKey);
         return true;
       },
       COMMAND_PRIORITY_HIGH,
@@ -524,6 +527,16 @@ const HandlePlugin = React.forwardRef<
           $insertNodes([$createTextNode(separate ? ` ${text}` : text)]);
         });
         editor.focus();
+      },
+      insertSpoken: (text) => {
+        editor.update(() => {
+          const selection = $getSelection();
+          /* its text comes later: words marked meanwhile are never written over */
+          const range = $isRangeSelection(selection) && selection.isCollapsed() ? selection : $getRoot().selectEnd();
+          const start = range.isBackward() ? range.focus : range.anchor;
+          const left = start.type === 'text' ? start.getNode().getTextContent().slice(0, start.offset) : '';
+          $insertNodes([$createTextNode(saidAfter(left, text))]);
+        });
       },
       takeAsk: () => takeAsk(editor),
     }), [editor, lookupRef]);
