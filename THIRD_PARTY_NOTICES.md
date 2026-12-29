@@ -104,6 +104,13 @@ pnpm sources:prepare --from /path/to/inputs --out /path/to/desktop-sources
 pnpm sources:check --from /path/to/desktop-sources
 ```
 
+When shipping macOS and Windows first, use `--later linux-x64` with
+`sources:prepare` to retain just those platforms. The same option on
+`sources:check` and the desktop upload command accepts either that archive or
+the complete archive. A complete archive is checked in full. A Linux package
+requires its feed, and adding Linux requires the complete archive even if the
+option is still present. Prepare it in a fresh directory before the second upload.
+
 The desktop upload command reads `OPENFILM_SOURCE_CACHE` before writing to
 the download bucket. Use an absolute path to the prepared desktop directory for
 manual releases. In GitHub Actions use the same name as an environment secret

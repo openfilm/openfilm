@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { sourceManifest, desktopTargets } from './source-manifest.mjs';
+import { sourceManifest, desktopTargets, serializeManifest } from './source-manifest.mjs';
 import { verifyDownload, verifyStored } from './source-download.mjs';
-import { prepareSources, checkRetained } from './release-sources.mjs';
+import { prepareSources, checkRetained, checkDesktopSources } from './release-sources.mjs';
 
 const bytes = Buffer.from('source archive');
 const item = {
@@ -99,4 +99,22 @@ test('HTTPS retention reads the same files and keeps the private token out of th
   assert.equal(await checkRetained('https://example.org/cache?access=' + token, sample), 1);
   assert.ok(calls.has('editor/sample.tgz') && calls.has('SHA256SUMS') && calls.has('SOURCE-MANIFEST.json'));
   await assert.rejects(checkRetained('https://?access=' + token, sample), err => !String(err).includes(token));
+});
+
+test('a partial archive must cover both shipped targets and cannot pass a full release', async t => {
+  const { base } = await fixture(t);
+  const header = join(base, 'SOURCE-MANIFEST.json');
+  const writeManifest = targets => writeFile(header, serializeManifest(sourceManifest(targets)));
+  // A matching header advances to the first required companion. Never accept
+  // a header alone, and never retry a different scope after that point.
+  await writeManifest(['darwin-arm64', 'win32-x64']);
+  await assert.rejects(checkDesktopSources(base), /SOURCE-MANIFEST/);
+  await assert.rejects(checkDesktopSources(base, true), /SOURCES\.md/);
+  for (const targets of [[], ['darwin-arm64'], ['win32-x64'], ['linux-x64']]) {
+    await writeManifest(targets);
+    await assert.rejects(checkDesktopSources(base, true), /SOURCE-MANIFEST/);
+  }
+  await writeManifest(undefined);
+  await assert.rejects(checkDesktopSources(base), /SOURCES\.md/);
+  await assert.rejects(checkDesktopSources(base, true), /SOURCES\.md/);
 });
