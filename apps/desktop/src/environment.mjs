@@ -497,7 +497,7 @@ export async function loginShellEnvironment(options = {}) {
 }
 
 /** What scripts/start.mjs passes on to Electron besides the OS identity: this app's own switches. */
-export const LAUNCHER_FLAGS = ['OPENFILM_DESKTOP_FLAVOR', 'OPENFILM_DEV_LANE', 'OPENFILM_DESKTOP_CAPTURE', 'OPENFILM_EXAMPLES_INDEX', 'OPENFILM_COMMUNITY_LIBRARY_URL', 'OPENFILM_API_URL', 'ELECTRON_ENABLE_LOGGING', 'ELECTRON_ENABLE_STACK_DUMPING', 'ELECTRON_OZONE_PLATFORM_HINT'];
+export const LAUNCHER_FLAGS = ['OPENFILM_DESKTOP_FLAVOR', 'OPENFILM_DEV_LANE', 'OPENFILM_DESKTOP_CAPTURE', 'OPENFILM_CUDA_COMPOSITE', 'OPENFILM_EXAMPLES_INDEX', 'OPENFILM_COMMUNITY_LIBRARY_URL', 'OPENFILM_API_URL', 'ELECTRON_ENABLE_LOGGING', 'ELECTRON_ENABLE_STACK_DUMPING', 'ELECTRON_OZONE_PLATFORM_HINT'];
 
 /** Electron's environment when run from source: the OS identity, the login shell's PATH, LAUNCHER_FLAGS. */
 export function launcherEnvironment(source, path) {

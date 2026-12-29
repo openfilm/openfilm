@@ -228,13 +228,14 @@ function works(encoder, { key, dimensions }) {
 }
 
 /** Try a moment of video. A probe occupies a real session just like a render.
- * @param {string[]} options @param {string} [size] @returns {Promise<Trial>} */
-function encoderTrial(options, size = '640x360') {
+ * @param {string[]} options @param {string} [size] @param {string} [inputFormat] @returns {Promise<Trial>} */
+function encoderTrial(options, size = '640x360', inputFormat = '') {
   const encoder = options[options.indexOf('-c:v') + 1];
   return withNvencSlot(encoder, () => new Promise((done) => {
     // Use a single frame for large dimensions. A hung driver needs SIGKILL.
     const frames = size.split('x').some(n => Number(n) > 2160) ? '1' : '10';
-    const proc = execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30`, '-frames:v', frames,
+    const source = `testsrc2=size=${size}:rate=30` + (inputFormat ? `,format=${inputFormat}` : '');
+    const proc = execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', source, '-frames:v', frames,
       ...options, '-f', 'null', '-'], { timeout: 20_000, killSignal: 'SIGKILL', windowsHide: true }, (error, _stdout, stderr) => {
         if (!error) done('ok');
         else if (nvencBusy(encoder, stderr || error)) done('busy');
@@ -242,6 +243,18 @@ function encoderTrial(options, size = '640x360') {
       });
     watchProbe(proc);
   }));
+}
+
+// An eight-bit HEVC session does not establish Main 10 support. Feed the encoder
+// ten-bit frames and forbid an implicit conversion back to eight bits.
+export async function nvencMain10() {
+  const key = 'hevc_nvenc:main10';
+  if (!tried.has(key)) {
+    rememberTrial(tried, key, encoderTrial([
+      ...hardwareOptions('hevc_nvenc', 2e6), '-profile:v', 'main10', '-pix_fmt', '+p010le',
+    ], undefined, 'p010le'));
+  }
+  return await tried.get(key) === 'ok';
 }
 
 /** Request a software-only Main 10 session with the VideoToolbox options tested on macOS. */

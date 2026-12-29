@@ -329,3 +329,9 @@ test('on Linux, osEnvironment keeps display, D-Bus and XDG session variables whi
     assert.equal(launched.CLAUDECODE, undefined);
   }
 });
+
+test('the desktop launcher can disable CUDA composition without inheriting program overrides', () => {
+  const env = launcherEnvironment({ OPENFILM_CUDA_COMPOSITE: '0', OPENFILM_COMPOSE_EXE: '/tmp/alternate' }, '/usr/bin');
+  assert.equal(env.OPENFILM_CUDA_COMPOSITE, '0');
+  assert.equal(env.OPENFILM_COMPOSE_EXE, undefined);
+});
