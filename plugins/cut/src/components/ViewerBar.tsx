@@ -68,11 +68,12 @@ export function ViewerBar({
   const heard = !sound || sound.muted ? 0 : sound.volume;
   const muteLabel = t(heard ? 'plugin.cut.timeline.menuMute' : 'plugin.cut.timeline.menuUnmute');
 
-  /* `minmax(0,1fr)` rather than `1fr`: a 1fr column will not shrink below its content, and two full timecodes are 25
-     characters — a narrow pane would push the play button over the timecode. These columns shrink and clip. */
+  /* Equal sides center Play while there is room. Reserve the film controls' full width even when zoom and
+     loop are on: the timecode can shrink, but those buttons must never reach across Play. The source viewer's
+     range label can truncate on the right as before. */
   return (
-    <div className="@container grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2">
-      <div className="flex min-w-0 items-center gap-2">
+    <div className="@container grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_1fr] items-center gap-2 px-2">
+      <div className="flex min-w-0 items-center gap-1 @xs:gap-2">
         {/* Both timecodes keep the hour field. The duration clips first in narrow panes. */}
         <span data-viewer-timecode="" onContextMenu={onTimecodeContextMenu}
           className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] tabular-nums text-[var(--text)]">
@@ -94,7 +95,7 @@ export function ViewerBar({
           <Icon d={playing ? PATH_PAUSE : PATH_PLAY} size={MEDIA_ICON} />
         </button>
       </Tooltip>
-      <div className="flex items-center justify-end gap-1">
+      <div className={`flex items-center justify-end ${sound ? 'min-w-max gap-0 @xs:gap-1' : 'min-w-0 gap-1'}`}>
         {extra}
         {sound ? <>
           <Tooltip label={muteLabel}>

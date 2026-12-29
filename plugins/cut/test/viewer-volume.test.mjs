@@ -98,3 +98,68 @@ test('the viewer\'s volume slider and mute set how loud every timeline reaches t
     await rm(scratch, { recursive: true, force: true });
   }
 });
+
+test('a narrow viewer keeps Play and Mute reachable with zoom, mark and loop showing', { timeout: 60_000 }, async (t) => {
+  const scratch = await mkdtemp(join(tmpdir(), 'of-narrow-viewer-'));
+  const saved = new Map();
+  for (const name of ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR']) {
+    const key = 'OPENFILM_' + name;
+    saved.set(key, process.env[key]);
+    process.env[key] = join(scratch, name);
+  }
+  let studio, browser;
+  t.after(async () => {
+    await browser?.close();
+    await studio?.close();
+    for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const root = join(process.env.OPENFILM_LIBRARY, 'Narrow');
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, 'card.html'), '<!doctype html><body><script>window.film={duration:30,width:320,height:180,frame(){}}</script>');
+  await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'card', src: 'card.html', time: [0, 30] }] }] }));
+  const project = await openProject(root);
+  studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
+  browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: 1080, height: 800 }, locale: 'en-US', reducedMotion: 'reduce' });
+  page.setDefaultTimeout(15_000);
+  await page.addInitScript(() => { window.openfilmHost = { version: 1, refer: () => {}, onCommand: () => {} }; });
+  await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
+  const picture = page.locator('[data-page-front] [data-viewer-picture]');
+  await picture.locator('iframe[title="film"]:not([data-loading])').waitFor();
+  const bar = page.locator('[data-page-front] [data-project-player]');
+  const button = (name) => bar.getByRole('button', { name, exact: true });
+  await bar.locator('[data-mark-picture]').waitFor();
+  await button('Playback').click();
+  await page.locator('[data-playback="loop"]').click();
+  await page.locator('[data-playback="speed"] [role="radio"]').first().click();
+  await page.keyboard.press('Escape');
+
+  const pic = await picture.boundingBox();
+  await page.mouse.move(pic.x + pic.width / 2, pic.y + pic.height / 2);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -250);
+  await page.keyboard.up('Control');
+  await bar.locator('[data-viewer-zoom-fit]').waitFor();
+  const seam = await page.getByRole('separator', { name: 'Resize viewer / inspector' }).boundingBox();
+  const y = seam.y + seam.height / 2;
+  await page.mouse.move(seam.x + seam.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(280, y, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('[data-page-front] [data-project-player]').clientWidth < 300);
+  assert.equal(await bar.getByRole('slider', { name: 'Volume' }).isVisible(), false);
+  const buttons = await bar.locator('button:visible').evaluateAll((els) => els.map((el) => {
+    const { left, right } = el.getBoundingClientRect();
+    return { left, right, name: el.getAttribute('aria-label') };
+  }));
+  for (let i = 1; i < buttons.length; i++) assert.ok(buttons[i].left >= buttons[i - 1].right, JSON.stringify(buttons));
+  await button('Play').click();
+  await button('Pause').waitFor();
+  await button('Mute').click();
+  await button('Unmute').press('Enter');
+  await button('Mute').waitFor();
+  await page.keyboard.press('Tab');
+  assert.ok(await button('Playback').evaluate((el) => el === document.activeElement), 'Tab skips the hidden slider');
+  assert.ok(await bar.locator('[data-viewer-zoom-fit]').isVisible(), 'playing did not reset the zoom');
+});
