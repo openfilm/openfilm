@@ -75,7 +75,8 @@ const linux = targetPlatform === 'linux';
 const mac = targetPlatform === 'mac';
 if (linux && arch !== 'x64') throw new Error(`Linux release builds only support --arch=x64 (got ${arch}).`);
 const askedTargets = process.argv.filter((a) => a.startsWith('--target=')).flatMap((a) => a.slice('--target='.length).split(',')).filter(Boolean);
-const linuxTargets = askedTargets.length ? askedTargets : ['deb', 'AppImage'];
+const supportedLinuxTargets = ['deb', 'AppImage'];
+const linuxTargets = askedTargets.length ? askedTargets : supportedLinuxTargets;
 const work = join(desktop, '.release', mac ? arch : `${targetPlatform}-${arch}`);
 const stage = join(work, 'app');
 const out = join(work, 'out');
@@ -93,6 +94,9 @@ const official = process.argv.includes('--official');
    folder, Studio home, port and projects (src/flavor.mjs `preview`, from the package's `openfilmFlavor`); no updates */
 const preview = process.argv.includes('--preview');
 if (preview && official) throw new Error('--preview is never the official build');
+if (official && askedTargets.some(target => !linux || !supportedLinuxTargets.includes(target))) {
+  throw new Error('--official only accepts --target on Linux for verified installers: ' + supportedLinuxTargets.join(', '));
+}
 // Keep the release command self-contained, including when run from a different workflow.
 if (official) {
   await checkEditorSources();
@@ -425,7 +429,7 @@ if (mac && !unsigned && FEED) {
   if (!readFileSync(feed, 'utf8').includes(sha512)) throw new Error('the feed does not list the signed .dmg');
 }
 /* Read the actual downloads, including the update archive. The Windows check runs inside installerPackageListing. */
-const downloads = mac ? ['dmg', 'zip'] : linux ? linuxTargets.filter((target) => ['deb', 'AppImage'].includes(target)) : [];
+const downloads = mac ? ['dmg', 'zip'] : linux ? linuxTargets.filter(target => supportedLinuxTargets.includes(target)) : [];
 for (const type of downloads) {
   const files = readdirSync(out).filter((name) => name.endsWith(`.${type}`));
   if (files.length !== 1) throw new Error(`Expected one .${type} package in ${out}, found ${files.length}`);

@@ -77,7 +77,7 @@ function desktopFiles(resources, stage, target, electron, editorDist) {
   if (!materials.equals(readFileSync(join(protocol, 'THIRD_PARTY_NOTICES.md')))) throw Error('Stale desktop notices');
   const shell = readFileSync(join(stage, 'shell/dist', noticesFile), 'utf8');
   const editor = readFileSync(join(studio, 'studio/ui/dist', noticesFile), 'utf8');
-  verifyStudioNotices(shell);
+  verifyStudioNotices(shell, protocol, 'shell');
   verifyStudioNotices(editor);
   const packages = packageLicenses(protocol, packagedPackages(resources, modules, editorDist));
   if (!packages.includes('\nelectron-updater@')) throw Error('Desktop dependency inventory is incomplete');

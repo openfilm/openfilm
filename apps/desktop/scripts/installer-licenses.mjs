@@ -8,11 +8,15 @@ import { createReadStream, lstatSync, mkdtempSync, readFileSync, readdirSync, rm
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join, relative } from 'node:path';
+import { packageNoticePaths } from '../../../scripts/package-notices.mjs';
+import { noticesFile } from '../../../scripts/third-party.mjs';
 import { ffmpegDownloadable } from '../src/ffmpeg-runtime.mjs';
 import { shellInfo } from './media-notices.mjs';
 
 const require = createRequire(import.meta.url);
-const { getPath7za } = createRequire(require.resolve('electron-builder'))('app-builder-lib/out/toolsets/7zip');
+const builder = createRequire(require.resolve('electron-builder'));
+const { getPath7za } = builder('app-builder-lib/out/toolsets/7zip');
+const { statFile, uncache } = createRequire(builder.resolve('app-builder-lib'))('@electron/asar');
 
 function requiredFiles(resources, platform, arch) {
   const suffix = platform === 'win32' ? '.exe' : '';
@@ -25,6 +29,16 @@ function requiredFiles(resources, platform, arch) {
     'runtime/node/LICENSE', 'runtime/ms-playwright/SOURCE', `runtime/node/node${suffix}`,
     `${browser}/ABOUT`, `${browser}/LICENSE.headless_shell`, `${browser}/chrome-headless-shell${suffix}`,
   ]);
+  // Hashing app.asar covers embedded notices, but only the header for external
+  // files. Follow the checked archive's actual layout for each entry.
+  const archive = join(resources, 'app.asar');
+  uncache(archive);
+  const notices = packageNoticePaths().map(file => 'node_modules/openfilm/' + file);
+  for (const file of [...notices, 'shell/dist/' + noticesFile]) {
+    const entry = statFile(archive, file, false);
+    if (!entry.size) throw Error('Expected a non-empty ASAR notice ' + file);
+    if (entry.unpacked) files.add('app.asar.unpacked/' + file);
+  }
   // Cross-builds must follow the target's availability, not the host's.
   if (ffmpegDownloadable(platform, arch)) {
     files.add('runtime/ffmpeg/SOURCE');

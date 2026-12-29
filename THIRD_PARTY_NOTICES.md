@@ -8,6 +8,7 @@ tools have their own terms. Thank you to the maintainers, designers, authors and
 | Distribution | Files and instructions |
 | --- | --- |
 | npm, `openfilm` | Read `THIRD_PARTY_NOTICES.md` at the package root, then `studio/ui/dist/THIRD_PARTY_LICENSES.txt` for the source guide, versioned package index and full texts. |
+| Studio in a browser | Keep Studio's local host and port, replace the path with `/THIRD_PARTY_LICENSES.txt` and omit the query string. No sign-in key is needed. |
 | macOS | In Finder, show package contents. Open `Contents/Resources/licenses` and `Contents/Resources/runtime`. |
 | Windows and Linux | In the installed application folder open `resources/licenses` and `resources/runtime`. For an AppImage use its extracted or mounted directory. |
 | Desktop menu | Help → Open Source Licenses and Notices opens the notices folder. Start with `THIRD_PARTY_NOTICES.md`. |
@@ -29,8 +30,15 @@ Check the applicable redistribution terms for each SDK and browser before sharin
 
 ## Supplemental material for earlier downloads
 
-[OpenFilm 0.6.0 supplemental license texts](docs/notices/0.6.0.txt) include the upstream notices for the
-listed components. The relevant texts also apply to earlier copies containing those same versions.
+[OpenFilm 0.6.0 supplemental license texts](docs/notices/0.6.0.txt) include Tiptap, ProseMirror and other
+components listed there. Match the component and version to the copy you have.
+
+| Download | How to use the supplement |
+| --- | --- |
+| [npm 0.6.0](https://registry.npmjs.org/openfilm/-/openfilm-0.6.0.tgz) | Read the original package's `THIRD_PARTY_NOTICES.md` with the [supplement](docs/notices/0.6.0.txt). |
+| macOS arm64 0.6.1 | The Studio asset identified in the supplement matches the same asset in npm 0.6.0. Find the original notices in `Contents/Resources/app.asar.unpacked/node_modules/openfilm/`. |
+| Other desktop builds, including Windows 0.6.1 and Linux 0.6.0 | Check the notices under `resources/app.asar.unpacked/node_modules/openfilm/` and the separate runtime files. Apply the supplement only to matching components. The installer version alone does not establish a match. |
+
 Use the [tag history](https://github.com/openfilm/openfilm/tags) and the original package to identify a version.
 A matching feature alone cannot establish which version was shipped.
 
@@ -59,7 +67,11 @@ or email support@openfilm.dev with the version, platform, component and file loc
 
 1. Install with the frozen pnpm lockfile. Run `pnpm build`, `pnpm check:notices` and `pnpm check:pack`.
    The last command opens an actual npm tarball. The first two build and check both Vite outputs.
-2. Vite collects package roots from emitted chunks and assets. The generated file includes dependencies required
+2. Vite collects package roots from included modules, emitted chunks and assets. Check changes against
+   [the reviewed UI inventory](scripts/ui-notices.tsv). Each row identifies the target, package version,
+   license and ordered SHA-256 digests of the upstream documents. For new or changed rows, verify the files
+   against the upstream package before recording the values reported by the build. For a missing row,
+   confirm the component actually left the bundle. Compare both targets before changing a shared row. The generated file includes dependencies required
    by the CLI, even if the user's package manager installs those separately. Identical license texts share a
    SHA-256 reference. Digests cover the displayed text normalized to LF without outer whitespace.
 3. Review newly added dependencies, embedded data, copied snippets and static artwork. Where a package omits its
@@ -119,6 +131,12 @@ The prefix can include a directory-scoped query token. Keep it private.
 Do not point this at a repository homepage or a ZIP file. The check reads
 each file and compares it to the release checkout. A missing or stale file
 stops the upload. Local builds and upload dry runs do not use the cache.
+
+Set `OPENFILM_PUBLIC_SOURCES` to a public HTTPS base directory without the version, credentials or
+query string. In GitHub Actions use the `desktop-release` environment variable of that name.
+The [media source guide](docs/media-sources.md) describes the public review file, evidence and downloads.
+Run `pnpm sources:check --release` before distribution. The official workflow checks before signing
+and the upload command checks again before writing to the bucket. A missing review blocks the release.
 
 The internal archive may contain alternative dependencies and other upstream
 files that are outside the corresponding source offer. Review the actual linked

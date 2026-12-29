@@ -132,7 +132,11 @@ Settings → Services, or each service's variable in the environment (`ELEVENLAB
 
 Review [the notices and source checklist](THIRD_PARTY_NOTICES.md#verifying-a-release) before publishing.
 [Prepare the source archive](THIRD_PARTY_NOTICES.md#retaining-and-verifying-the-reviewed-source-files)
-from the release checkout. Set `OPENFILM_SOURCE_CACHE` for the desktop upload step.
+from the release checkout. Set `OPENFILM_SOURCE_CACHE` to the retained directory and
+`OPENFILM_PUBLIC_SOURCES` to the public HTTPS base, without the version. Follow the
+[desktop source review](docs/media-sources.md) and run `pnpm sources:check --release`.
+Keep historical tags immutable. Use a new version with the current checks for a new build.
+Restrict the desktop release environment to reviewed release tags, including for manual reruns.
 The release checks test availability and file integrity. They cannot establish a right to redistribute
 a binary, verify the complete source of every linked library, or grant rights to demo material.
 Keep the notices and applicable source downloads accessible beside the binaries, including for older versions.

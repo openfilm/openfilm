@@ -72,15 +72,17 @@ jobs:
             echo "::notice::The desktop-release secrets are not set: the installers for v$VERSION are built and uploaded by hand"
           fi
           { echo "tag=v$VERSION"; echo "version=$VERSION"; echo "signing=$SIGNING"; echo "revision=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"
-      - name: Check source archive configuration before signing
+      - name: Verify retained inputs and public source materials before signing
         if: steps.plan.outputs.signing == 'true'
         env:
           OPENFILM_SOURCE_CACHE: ${{ secrets.OPENFILM_SOURCE_CACHE }}
+          OPENFILM_PUBLIC_SOURCES: ${{ vars.OPENFILM_PUBLIC_SOURCES }}
         run: |
           if [[ "$OPENFILM_SOURCE_CACHE" != https://* ]]; then
             echo "::error::Set OPENFILM_SOURCE_CACHE in desktop-release to the retained source directory's HTTPS prefix."
             exit 1
           fi
+          node scripts/release-sources.mjs --release
       - name: Check media source links and release digests
         run: |
           node scripts/check-editor-sources.mjs
@@ -268,6 +270,7 @@ jobs:
       - name: Into the downloads bucket (desktop/${{ needs.plan.outputs.version }}/)
         env:
           OPENFILM_SOURCE_CACHE: ${{ secrets.OPENFILM_SOURCE_CACHE }}
+          OPENFILM_PUBLIC_SOURCES: ${{ vars.OPENFILM_PUBLIC_SOURCES }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
