@@ -85,6 +85,7 @@
     "stepRemake": "字幕を作り直す",
     "stepRemove": "字幕を削除",
     "stepSplit": "字幕を分割",
+    "changedMeanwhile": "編集中に字幕が変更されました。最新の内容を確認してから、もう一度お試しください。",
     "stepText": "字幕の文字を編集",
     "stepTranslate": "字幕を翻訳",
     "style": "スタイル",

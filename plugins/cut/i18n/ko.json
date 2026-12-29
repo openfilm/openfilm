@@ -85,6 +85,7 @@
     "stepRemake": "자막 다시 만들기",
     "stepRemove": "자막 삭제",
     "stepSplit": "자막 나누기",
+    "changedMeanwhile": "편집 중에 자막이 변경되었습니다. 최신 내용을 확인하고 다시 시도하세요.",
     "stepText": "자막 글자 수정",
     "stepTranslate": "자막 번역",
     "style": "스타일",

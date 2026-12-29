@@ -1102,6 +1102,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const subs = useFilmSubtitles(projectId);
   /** Cues of a caption track picked (on its row, or on the picture): their look and words in the inspector. */
   const showCaptionLook = React.useCallback(() => {
+    // The second press can land on the picture after the inspector moves the cue.
+    // A late response from the picture must not take the selection back.
+    stageControl.current?.cancelPendingPick();
     setSelectedKeys((keys) => keys.filter((k) => isCueClip(k)));
     setStageElement(null);
     setInspectorContent('captions');
@@ -2884,8 +2887,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* caption tracks' edits are steps of the editor's history; a file written, the picture reads it again */
   React.useEffect(() => {
     if (!inFront) return undefined;
-    return configureCaptionTracks(projectId, { commit: film.commitOutside, written: readCaptions });
-  }, [projectId, film.commitOutside, inFront, readCaptions]);
+    return configureCaptionTracks(projectId, { commit: film.commitOutside, written: readCaptions, changedMeanwhile: t('plugin.cut.captionTrack.changedMeanwhile') });
+  }, [projectId, film.commitOutside, inFront, readCaptions, t]);
   /**
    * What is said in the film made a caption track (plugins/film/server/caption-tracks.mjs), on top: one undo step. False when
    * it was not (said why).
