@@ -79,6 +79,19 @@ test('a command\'s words are the action and its input: its args in order, --fiel
   for (const no of ['false', 'no', 'off', '0', 'False']) assert.deepEqual(inputFromWords(add, ['--loop', no, 'a.png']), { files: ['a.png'], loop: false }, no);
   assert.deepEqual(inputFromWords(add, ['--loop=no', 'a.png']), { files: ['a.png'], loop: false });
   assert.deepEqual(inputFromWords(add, ['--json', '{"files":["c.png"]}']), { files: ['c.png'] });
+  assert.deepEqual(inputFromWords(add, ['a,b.png']), { files: ['a,b.png'] });
+  const limit = { ...add, args: [], input: { properties: { max_chars: { type: 'integer' } } } };
+  assert.deepEqual(inputFromWords(limit, ['--max-chars', '6000']), { max_chars: 6000 });
+  const both = { ...limit, input: { properties: { ...limit.input.properties, maxChars: { type: 'integer' } } } };
+  assert.throws(() => inputFromWords(both, ['--max-chars', '5']), /Ambiguous/);
+  assert.deepEqual(inputFromWords(both, ['--maxChars=4', '--max_chars=5']), { maxChars: 4, max_chars: 5 });
+  const measure = { ...add, args: ['points'], input: { properties: { points: { type: 'array', items: { type: 'number' } } } } };
+  for (const words of [['--points', '0,3.5'], ['--points', '0', '--points', '3.5'], ['0', '3.5'], ['[0,3.5]']]) {
+    assert.deepEqual(inputFromWords(measure, words), { points: [0, 3.5] });
+  }
+  for (const invalid of ['2,', '1,,2', '0,NaN', '0,Infinity']) {
+    assert.throws(() => inputFromWords(measure, ['--points', invalid]), /needs numbers/);
+  }
   assert.throws(() => inputFromWords(add, ['a.png', '--at', 'soon']), /--at is a number, not soon/);
   assert.throws(() => inputFromWords(add, ['--nope', '1']), /it has no --nope/);
   /* a schema that takes other fields takes any other --name value, as text (the media's get: a service's own options) */

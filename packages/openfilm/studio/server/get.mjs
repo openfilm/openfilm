@@ -1300,8 +1300,9 @@ export async function quoteGet(verb, args, { via, model } = {}) {
  * @param {Req} req @param {Res} res @param {string[]} parts the path after /api/get @param {ReturnType<typeof createAsks>} asks
  * @param {'person' | 'agent'} caller authenticated by Studio
  * @param {(root: string) => void} [made] told once how the files a run landed were made is on record (media-made.mjs)
+ * @param {string} [project] the only folder a sandboxed session can work in
  */
-export async function getRoute(req, res, parts, asks, caller, made) {
+export async function getRoute(req, res, parts, asks, caller, made, project) {
   await servicesReady();
   if (!parts.length && req.method === 'GET') {
     const query = new URL(req.url ?? '', 'http://studio').searchParams;
@@ -1333,6 +1334,7 @@ export async function getRoute(req, res, parts, asks, caller, made) {
   if ((parts[0] === 'pending' || parts[0] === 'recover') && parts.length === 1 && req.method === 'POST') {
     const folder = /** @type {{ folder?: unknown }} */ (await readJson(req) ?? {}).folder;
     const root = resolve(String(folder ?? ''));
+    if (project && realpathSync(root) !== project) throw new HttpError(403, 'This command belongs to a different project.');
     if (!isProjectFolder(root)) throw new HttpError(400, 'folder: a project');
     return json(res, 200, parts[0] === 'pending' ? { runs: await pendingRuns(root) } : await recoverRuns(root, made ? { made } : {}));
   }
@@ -1343,6 +1345,7 @@ export async function getRoute(req, res, parts, asks, caller, made) {
   res.once('close', () => { if (!res.writableEnded) controller.abort(); });
   try {
     const root = resolve(String(body.folder ?? ''));
+    if (project && realpathSync(root) !== project) throw new HttpError(403, 'This command belongs to a different project.');
     /* a project, film or none (src/project-folder.mjs): media is made for one with no film yet too */
     if (!isProjectFolder(root)) throw usage(`${root} is not a project; \`openfilm open\` makes one`);
     const given = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? /** @type {Record<string, unknown>} */ (body.args) : {};

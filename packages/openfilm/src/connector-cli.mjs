@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
+import { flagField } from './actions.mjs';
 import { projectAround } from './project-folder.mjs';
 
 /** The variable a session's connectors are in. */
@@ -140,6 +141,17 @@ export async function toolsOf(client) {
   return tools.filter((t) => !Array.isArray(t?._meta?.ui?.visibility) || t._meta.ui.visibility.includes('model'));
 }
 
+// Use the live schema, including any restrictions applied by the connector host.
+/** @param {any} tool */
+function signature(tool) {
+  const keys = tool.inputSchema?.required;
+  const flags = Array.isArray(keys) ? keys.map((key) => {
+    const type = tool.inputSchema.properties?.[key]?.type;
+    return ` --${key} <${typeof type === 'string' ? type : 'value'}>`;
+  }).join('') : '';
+  return (tool.name + flags).padEnd(24);
+}
+
 /** A tool's input schema as `--field` lines. @param {any} tool */
 const optionsOf = (tool) => {
   const props = tool?.inputSchema?.properties ?? {};
@@ -159,7 +171,8 @@ export function toolInput(tool, words) {
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if (!word.startsWith('--')) throw new Error(`it takes its input as --field value, or --json '{…}': not ${word}`);
-    const [key, inline] = word.slice(2).split(/=(.*)/s);
+    const [flag, inline] = word.slice(2).split(/=(.*)/s);
+    const key = flagField(props, flag) ?? flag;
     if (key === 'json') {
       const value = JSON.parse(inline ?? words[++i] ?? 'null');
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('--json takes an object');
@@ -213,8 +226,8 @@ export async function runConnectorCommand(words, run, { cwd = process.cwd(), env
       out([
         `${run} ${first} <tool> …: ${connector.title ?? connector.plugin}, a service or app the person connected in OpenFilm. Its available tools run directly while connected.`,
         ...(client.instructions ? ['', client.instructions.trim()] : []),
-        '', ...tools.map((t) => `  ${String(t.name).padEnd(24)} ${String(t.description ?? t.title ?? '').replace(/\s+/g, ' ').slice(0, 140)}${t.annotations?.readOnlyHint ? '' : '  [may change]'}`),
-        '', `  \`${run} ${first} <tool> --help\` says what one takes.`,
+        '', ...tools.map((t) => `  ${signature(t)} ${String(t.description ?? t.title ?? '').replace(/\s+/g, ' ').slice(0, 140)}${t.annotations?.readOnlyHint ? '' : '  [may change]'}`),
+        '', `  \`${run} ${first} <tool> --help\` lists optional fields and the full schema.`,
       ].join('\n'));
       return 0;
     }

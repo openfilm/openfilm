@@ -1,6 +1,6 @@
 ---
 name: media
-description: Media for an OpenFilm film. Read it before you add music, a sound effect or a sticker, and before you make voice-over, pictures, video or transcripts, or search the web.
+description: Find or acquire media. Read before searching, importing library items, generating pictures, video, speech, music or effects, or transcribing. For footage and sounds already in the project, use the film guide.
 ---
 
 # Media

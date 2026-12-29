@@ -25,7 +25,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statS
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { _electron as electron } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { filmHtml, kindOf, readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
@@ -63,13 +63,13 @@ const TURN_MAX = 10 * 60_000;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** The bench app, started; `studio` is its Studio's origin and key, read from its run.json once it is up. */
-export async function startApp({ log = () => {} } = {}) {
+export async function startApp({ log = () => {}, args = [] } = {}) {
   if (!existsSync(join(APP_DIR, 'data'))) prepare(APP_DIR);
   const runFile = join(APP_DIR, 'home', 'run.json');
   const before = existsSync(runFile) ? readFileSync(runFile, 'utf8') : '';
   const { PATH } = await loginShellEnvironment();
   const app = await electron.launch({
-    executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP], cwd: DESKTOP,
+    executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, ...args], cwd: DESKTOP,
     env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: APP_DIR },
   });
   app.process().stderr?.on('data', (d) => log(String(d)));
@@ -222,17 +222,19 @@ export const turnLogs = (dir) => (existsSync(logsOf(dir)) ? readdirSync(logsOf(d
 export const lines = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
 
 /** The project's page in the app, with `pick.agent` on its model (and effort, fast mode) picked in its chat. */
-async function openProject({ app, studio }, dir, pick) {
-  await app.context().addInitScript(({ agent, prefs }) => {
+export async function openProject({ app, studio }, dir, pick) {
+  const selection = { agent: pick.agent, prefs: prefsFor(pick), origin: studio.origin };
+  await app.context().addInitScript(({ agent, prefs, origin }) => {
+    if (location.origin !== origin) return;
     localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: agent, prefs: { [agent]: prefs }, options: {} }));
-  }, { agent: pick.agent, prefs: prefsFor(pick) });
+  }, selection);
   const res = await fetch(`${studio.origin}/api/open`, { method: 'POST',
     headers: { 'content-type': 'application/json', 'x-studio-key': studio.key }, body: JSON.stringify({ path: dir, fallback: 0 }) });
   if (!res.ok) throw new Error(`could not open ${dir}: ${res.status} ${await res.text()}`);
   /* the app opens the project it had last when it starts: this project's page is the one at its own address */
   const { project } = await res.json();
   const to = `/projects/${encodeURIComponent(project.id)}`;
-  const here = (p) => new URL(p.url()).pathname === to;
+  const here = (p) => p.url().split(/[?#]/)[0] === studio.origin + to;
   let page = null;
   for (let i = 0; i < 300 && !page; i += 1) {
     page = app.context().pages().find(here) ?? null;
@@ -246,9 +248,16 @@ async function openProject({ app, studio }, dir, pick) {
     page = shown;
   }
   await page.waitForSelector('[data-prompt-editor]', { timeout: 60_000 });
-  /* the stored pick read before the chat's first state: the page loaded again once the script is in */
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('[data-prompt-editor]', { timeout: 60_000 });
+  // A newly opened project has already read the selection from the init script.
+  // Reloading during the shell's page handoff destroys the receiving WebFrame.
+  const selected = await page.evaluate(({ agent, prefs }) => {
+    const saved = JSON.parse(localStorage.getItem('openfilm.local-agents.v2') || '{}');
+    return saved.picked === agent && Object.entries(prefs).every(([key, value]) => saved.prefs?.[agent]?.[key] === value);
+  }, selection);
+  if (!selected) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-prompt-editor]', { timeout: 60_000 });
+  }
   if (!here(page)) throw new Error(`the page is at ${page.url()}, not ${to}`);
   return { page, id: project.id };
 }
@@ -257,14 +266,14 @@ async function openProject({ app, studio }, dir, pick) {
  * One message sent in the chat and its turn waited for: the turn's log file's name once it is done (its `done` line
  * written), or with `asked` when the agent put a question to the person (the bench answers none: a mark against it).
  */
-async function send(page, dir, text) {
+export async function send(page, dir, text, timeout = TURN_MAX) {
   const had = new Set(turnLogs(dir));
   const editor = page.locator('[data-prompt-editor]');
   await editor.click();
   await editor.fill(text);
   await editor.press('Enter');
   const started = Date.now();
-  while (Date.now() - started < TURN_MAX) {
+  while (Date.now() - started < timeout) {
     await sleep(500);
     const name = turnLogs(dir).find((n) => !had.has(n));
     /* a turn's log is there as it starts: none in this project's after a while, the message went elsewhere or nowhere */
@@ -275,7 +284,7 @@ async function send(page, dir, text) {
     if (asked) return { name, asked: asked.questions ?? asked.message ?? true };
     if (events.some((e) => e.kind === 'done' || e.kind === 'exit' || e.kind === 'start')) return { name };
   }
-  throw new Error(`no answer to "${text}" within ${TURN_MAX / 60_000} minutes`);
+  throw new Error(`no answer to "${text}" within ${timeout / 60_000} minutes`);
 }
 
 /* ── what a turn cost ───────────────────────────────────────────────────── */
@@ -293,9 +302,16 @@ function toolTime(events) {
     if (!u?.toolCallId) continue;
     const span = spans.get(u.toolCallId) ?? { from: e.t, to: null };
     if (u.sessionUpdate === 'tool_call') span.from = Math.min(span.from, e.t);
-    if (u.status === 'completed' || u.status === 'failed') span.to = e.t;
+    if (u.status === 'completed' || u.status === 'failed') {
+      span.to = e.t;
+      span.failed = u.status === 'failed';
+    }
     spans.set(u.toolCallId, span);
   }
+  return { toolMs: elapsed(spans), toolCalls: spans.size, failedToolCalls: [...spans.values()].filter((s) => s.failed).length };
+}
+
+function elapsed(spans) {
   const done = [...spans.values()].filter((s) => s.to != null).sort((a, b) => a.from - b.from);
   let ms = 0, end = -Infinity;
   for (const s of done) {
@@ -303,7 +319,26 @@ function toolTime(events) {
     ms += s.to - Math.max(s.from, end);
     end = s.to;
   }
-  return { toolMs: ms, toolCalls: spans.size };
+  return ms;
+}
+
+// Count cards shown to the person, once per request even when the page reconnects.
+// The time to answer is already part of wall time and can overlap a running tool.
+function interactions(events, end) {
+  const cards = new Map();
+  let confirmations = 0, questions = 0;
+  for (const { kind, requestId, t } of events) {
+    if (!requestId) continue;
+    if ((kind === 'access' || kind === 'question') && !cards.has(requestId)) {
+      cards.set(requestId, { from: t, to: end });
+      if (kind === 'access') confirmations++;
+      else questions++;
+    } else if (kind === 'access-answer' || kind === 'question-answer') {
+      const card = cards.get(requestId);
+      if (card) card.to = Math.min(card.to ?? t, t);
+    }
+  }
+  return { confirmations, questions, waitingMs: elapsed(cards) };
 }
 
 const CODEX_SESSIONS = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
@@ -364,11 +399,14 @@ export function turnFigures(dir, name) {
   const prompt = events.find((e) => e.kind === 'prompt');
   const common = {
     agent: prompt?.agent ?? null,
-    ok: done?.kind === 'done' ? Boolean(done.ok) : false,
+    // A successful ACP response can still be a cancellation, a length limit or a refusal.
+    // Some older logs omit the reason altogether.
+    ok: done?.kind === 'done' && Boolean(done.ok) && (done.stopReason == null || done.stopReason === 'end_turn'),
     stopReason: done?.stopReason ?? done?.error ?? done?.kind ?? null,
     firstTokenMs: sent && first ? first - sent : null,
     ms: sent && done ? done.t - sent : null,
     ...toolTime(events),
+    ...interactions(events, done?.t),
   };
   if (!calls.length && prompt?.agent === 'codex') {
     /* the tools an agent other than Pi called: its ACP tool calls, each by its title (a command, a file read) */
@@ -376,8 +414,24 @@ export function turnFigures(dir, name) {
       .map((e) => ({ name: e.update.kind ?? 'tool', title: e.update.title ?? '', input: e.update.rawInput }));
     return { ...common, ...codexFigures(prompt.session?.sessionId, sent ?? 0, done?.t ?? Date.now()), cost: null, tools, reply };
   }
-  const tools = calls.flatMap((c) => (c.answer?.content ?? []).filter((p) => p?.type === 'toolCall')
-    .map((p) => ({ name: p.name, title: p.name, input: p.arguments })));
+  const tools = [];
+  let repeatedInputs = 0, imagesToModel = 0;
+  // Pi logs a shared prefix of the previous request and only the messages after it.
+  // Keep cumulative image counts by message position, without reconstructing the transcript.
+  const imageTotals = [0];
+  for (const call of calls) {
+    imageTotals.splice((call.prefix ?? 0) + 1);
+    for (const m of call.messages ?? []) {
+      const images = m.role === 'toolResult' && Array.isArray(m.content) ? m.content.filter(p => p.type === 'image').length : 0;
+      imageTotals.push(imageTotals.at(-1) + images);
+    }
+    imagesToModel += imageTotals.at(-1);
+    const steps = (call.answer?.content ?? []).filter(p => p?.type === 'toolCall')
+      .map(p => ({ name: p.name, title: p.name, input: p.arguments }));
+    // Count repeats across model requests. A recheck after an edit can be necessary.
+    repeatedInputs += steps.filter(s => tools.some(t => t.name === s.name && isDeepStrictEqual(t.input, s.input))).length;
+    tools.push(...steps);
+  }
   const usage = calls.map((c) => c.answer?.usage ?? {});
   const sum = (key) => usage.reduce((s, u) => s + (Number(u[key]) || 0), 0);
   const firstCall = calls[0];
@@ -389,6 +443,12 @@ export function turnFigures(dir, name) {
     ...common,
     model, thinking: calls[0]?.answer?.thinkingLevel ?? null,
     requests: calls.length,
+    lengthHits: calls.filter(c => c.answer?.stopReason === 'length').length,
+    repeatedInputs, imagesToModel,
+    maxContext: usage.reduce((n, u) => Math.max(n, (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0)), 0),
+    // A failed request can lack usage. Keep it in latency and request counts without claiming it was free.
+    unmeteredRequests: usage.filter((u) => !(u.input || u.cacheRead || u.cacheWrite || u.output)).length,
+    modelMs: calls.reduce((ms, c) => ms + (Number(c.ms) || 0), 0),
     input: sum('input'), cached: sum('cacheRead'), cacheWrite: sum('cacheWrite'), output: sum('output'), reasoning: sum('reasoning'),
     cost: price ? Number(((sum('input') * price.input + sum('cacheRead') * price.cacheRead + sum('output') * price.output) / 1e6).toFixed(6)) : null,
     firstRequestInput: firstCall ? (Number(firstCall.answer?.usage?.input) || 0) + (Number(firstCall.answer?.usage?.cacheRead) || 0) : 0,
@@ -406,6 +466,8 @@ export function turnFigures(dir, name) {
 /** Whether a task was done, from the project its turns left (`filmBefore`: film.html as the task began). */
 function judge(task, { dir, turns, startedAt, filmBefore, agent = 'openfilm', model, effort }) {
   const last = turns.at(-1) ?? {};
+  if (turns.some(t => t.stopReason === 'cancelled')) return { pass: false, notes: ['任务中途停止'] };
+  if (turns.some(t => t.stopReason === 'max_tokens')) return { pass: false, notes: ['达到输出上限，任务中断'] };
   if (last.error) return { pass: false, notes: [`跑测出错：${String(last.error).split('\n')[0]}`] };
   const elsewhere = turns.find((t) => t.agent && t.agent !== agent);
   if (elsewhere) return { pass: false, invalid: true, notes: [`无效：消息给了 ${elsewhere.agent}，不是选的 ${agent}`] };
@@ -510,6 +572,8 @@ function table(results) {
     first: r.turns.map((t) => (t.firstTokenMs == null ? '—' : `${(t.firstTokenMs / 1000).toFixed(1)}s`)).join('/'),
     time: `${(total(r, 'ms') / 1000).toFixed(1)}s`,
     toolTime: `${(total(r, 'toolMs') / 1000).toFixed(1)}s`,
+    confirmations: total(r, 'confirmations'), questions: total(r, 'questions'),
+    waiting: `${(total(r, 'waitingMs') / 1000).toFixed(1)}s`,
     tools: r.turns.flatMap((t) => t.tools ?? []).map((t) => t.name).join(' ') || '—',
     notes: r.notes.join('；'),
   }));

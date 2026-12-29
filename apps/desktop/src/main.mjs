@@ -336,6 +336,8 @@ function markQuitting() {
 let cancelWindowClose = () => {};
 /** @type {ReturnType<typeof registerLocalAgentIpc> | null} */
 let localAgents = null;
+/** @type {((id: string) => void) | undefined} */
+let disableConnector;
 /** @type {ReturnType<typeof createRoster> | null} */
 let roster = null;
 let agentCatalogs = null;
@@ -1219,7 +1221,7 @@ const awake = keepAwake(powerSaveBlocker, (on) => log(`${new Date().toISOString(
 /** Tell Studio which folders the chat's agents are working in now. */
 function tellWorking(/** @type {string[]} */ folders) {
   awake.set(folders.length > 0);
-  if (studio?.child.pid != null) studio.child.postMessage({ type: 'working', folders });
+  if (studio?.child.pid != null) studio.child.postMessage({ type: 'working', folders, sessions: localAgents?.studioSessions() ?? [] });
   void tellTabsWorking({ working: folders });
 }
 
@@ -1259,6 +1261,7 @@ async function runStudio(env, ffmpegSetup, ownFfmpeg) {
   const next = await startWindowStudio({
     secrets, ffmpegSetup,
     onAsk: answerStudio,
+    onConnectorDisabled: id => disableConnector?.(id),
     onAccountRemoved: id => openfilmAgent?.dropCredential(id),
     onAccountChanged: () => {
       accountPages?.reset();
@@ -2027,6 +2030,8 @@ async function start() {
       return connectorDefs.list;
     },
     onChange: () => { void connectors.states().then((states) => broadcast('desktop:connectors', states)); },
+    confirmTarget: async (request) => localAgents?.confirmTarget(request) ?? 'no',
+    onTargetsChanged: () => broadcast('desktop:local-agents:targets-changed', null),
     /* a connector on this computer: its program runs with what a terminal's would (the login shell's PATH: uv, Homebrew) */
     env: () => env,
     locateBlender: async (min) => {
@@ -2058,7 +2063,12 @@ async function start() {
       return response === 0;
     },
   });
+  disableConnector = id => { connectorDefs.at = 0; connectors.disable(id); };
   app.on('will-quit', () => { void connectors.close(); });
+  ipcMain.handle('desktop:local-agents:targets', (event) => fromPage(event) ? connectors.targets(event.sender) : []);
+  ipcMain.handle('desktop:local-agents:control', (event, opts) =>
+    fromPage(event) && typeof opts?.handle === 'string' && ['pause', 'resume', 'revoke'].includes(opts.action)
+      && connectors.controlTarget(event.sender, opts.handle, opts.action));
   /* the agents' way to their project's tabs (browser-door.mjs): while the Browser plugin is on, as its workbench is */
   const browserOn = async () => {
     try {
@@ -2103,6 +2113,7 @@ async function start() {
     BrowserWindow, nativeImage, stopTree, language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
   });
   localAgents = registerLocalAgentIpc(ipcMain, {
+    studioAddress: () => studio && { origin: studio.origin, pagesOrigin: studio.pagesOrigin },
     trusted: fromPage,
     openSignIn: (id) => openAgentSignIn(id, { doubaoSignIn }),
     log,
@@ -2140,8 +2151,8 @@ async function start() {
     /* Developer mode: an agent whose own record lacks what its model got logs it here (agent-logs.mjs) */
     logDir: () => (readPreferences(DATA).developer ? join(DATA, 'agent-logs') : null),
     /* each session's skills: its maker's, OpenFilm's, and of the person's own those let in (agent-skills.mjs) */
-    skills: { dataDir: DATA, mine: mySkills, prefsHome, projectFiles, connectorsFor: async (servers, signal) => {
-      const doors = await connectors.forSession(servers, signal);
+    skills: { dataDir: DATA, mine: mySkills, prefsHome, projectFiles, connectorsFor: async (servers, signal, context) => {
+      const doors = await connectors.forSession(servers, signal, context);
       for (const door of doors) { try { agentDoors.add(new URL(door.url).origin); } catch { /* no address */ } }
       return doors;
     }, browserDoorFor },

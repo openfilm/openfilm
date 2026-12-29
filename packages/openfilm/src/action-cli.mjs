@@ -40,7 +40,7 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
     const said = words.slice(0, 'action' in off && words[1] === off.action.name ? 2 : 1).join(' ');
     say(plugin?.library
       ? `${run} ${said}: it is the ${plugin.id} library's, and no plugin on uses it now: the person turns one on under Mine in Community (Cut, for one), the button beside the chat's "+".`
-      : `${run} ${said}: the ${plugin?.id} plugin is off: the person turns it on under Mine in Community (the button beside the chat's "+").`);
+      : `${run} ${said}: the ${plugin?.id} plugin is off. Ask the person to enable it under Mine in Community (beside the chat's "+"). Do not retry or seek another interface until enabled.`);
     return 1;
   }
   /* `openfilm <plugin> --help`: the plugin's actions, its default's too (whose own help is `<plugin> <name> --help`) */

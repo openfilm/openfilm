@@ -113,15 +113,15 @@ async function writingReferences(root, paths) {
 /**
  * Words written by the person's own agent (an app with a chat, `askAgent`), for a canvas's text node or a prompt in the
  * library's generation pane: POST a project's `agent-write` { prompt, inputs: [the words given with it], model?,
- * attachments?: [project paths] or frames?: [small base64 JPEGs], stream? } → { text }. With `stream`, a line of JSON
- * for each piece as it comes, then the whole.
+ * attachments?: [project paths] or frames?: [small base64 JPEGs], stream?, light? } → { text }. With `stream`, a line of
+ * JSON for each piece as it comes, then the whole. `light`: quick work, at the model's lightest thinking.
  * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string} rest
  * @param {import('./get.mjs').AskAgent | undefined} askAgent
  * @param {string} [root]
  */
 export async function agentWriteRoute(req, res, rest, askAgent, root = '') {
   if (rest !== 'agent-write' || req.method !== 'POST') return false;
-  const body = /** @type {{ prompt?: unknown, inputs?: unknown, model?: unknown, attachments?: unknown, frames?: unknown, stream?: unknown }} */ (await readJson(req));
+  const body = /** @type {{ prompt?: unknown, inputs?: unknown, model?: unknown, attachments?: unknown, frames?: unknown, stream?: unknown, light?: unknown }} */ (await readJson(req));
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, TEXT_MAX) : '';
   const inputs = (Array.isArray(body.inputs) ? body.inputs : []).filter((i) => typeof i === 'string' && i.trim()).slice(0, 20).map((i) => /** @type {string} */ (i).slice(0, TEXT_MAX));
   const paths = body.attachments ?? [];
@@ -166,7 +166,7 @@ export async function agentWriteRoute(req, res, rest, askAgent, root = '') {
     return true;
   }
   try {
-    json(res, 200, { text: (await askAgent(ask, undefined, writingModel, images)).trim() });
+    json(res, 200, { text: (await askAgent(ask, undefined, writingModel, images, undefined, { light: body.light === true })).trim() });
   } catch (e) {
     if (/** @type {{ code?: unknown }} */ (e)?.code === 'no-agent') throw new HttpError(409, e instanceof Error ? e.message : String(e), { code: 'no-agent' });
     throw e;

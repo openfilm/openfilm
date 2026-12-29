@@ -5,6 +5,24 @@ const TRASH = typeof navigator !== 'undefined' && /^win/i.test(navigator.platfor
   : typeof navigator !== 'undefined' && /^mac/i.test(navigator.platform) ? 'la Papelera' : 'la papelera';
 
 export const es: Words = {
+  access: {
+    title: '¿Permitir el control de {app}?',
+    notice: 'El agente puede leer la pantalla, hacer clic y escribir en esta aplicación. El texto y las capturas pueden llegar al modelo. Puedes pausar o revocar el acceso en el chat.',
+    deny: 'Denegar',
+    once: 'Permitir una vez',
+    session: 'Permitir esta sesión',
+    outside: '¿Ejecutar fuera del entorno aislado?',
+    warning: 'El comando se ejecutará con los permisos de tu cuenta y podrá acceder a otros archivos, aplicaciones y a la red.',
+    run: 'Ejecutar una vez',
+    active: 'En uso',
+    paused: 'En pausa',
+    allowed: 'Autorizada',
+    pause: 'Pausar',
+    resume: 'Reanudar',
+    revoke: 'Revocar',
+    other: 'Otro chat',
+    failed: 'No se pudo actualizar el acceso. Inténtalo de nuevo.',
+  },
   conversationMenu: {
     attach: 'Añadir al contexto',
     copy: 'Copiar',

@@ -24,6 +24,7 @@ test('the whole context: the folder, the skills by uid, the connectors signed in
   assert.match(text, /- `openfilm\/cut` \(after `openfilm\/film`\): Cutting footage/);
   assert.match(text, /`openfilm notion` \(Notion\)/);
   assert.doesNotMatch(text, /off|turned/i, 'what is off is never named');
+  assert.match(text, /all enabled skills and connected tools/);
   assert.deepEqual(told.given, ['openfilm/film', 'openfilm/cut']);
   assert.deepEqual(told.listed.map((s) => s.name), ['openfilm/film', 'openfilm/cut']);
   assert.match(wholeContext(now({ skills: [] }), lib).text, /Skills: none, no OpenFilm plugin is on\./);

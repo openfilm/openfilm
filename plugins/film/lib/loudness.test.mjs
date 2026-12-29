@@ -15,6 +15,21 @@ const wav = (file, expr) => {
   return file;
 };
 
+test('the source envelope locates attacks and gaps without changing the delivery measurement', { skip: !hasFfmpeg }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-envelope-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = wav(join(dir, 'cue.wav'), 'between(t,11,12)*0.5*sin(2*PI*220*t)');
+  const full = await loudnessOf(file);
+  const cue = await loudnessOf(file, undefined, true);
+  assert.equal(cue.lufs, full.lufs);
+  assert.equal(cue.peak, full.peak);
+  assert.ok(cue.peakAt >= 10.9 && cue.peakAt <= 12.1);
+  assert.equal(cue.envelope.length, 8);
+  assert.equal(cue.envelope[4], full.peak);
+  assert.ok(cue.envelope[0] < -90 && cue.envelope[7] < -90);
+  assert.equal(full.envelope, undefined);
+});
+
 test('a loudness target is a number from -70 to -5 LUFS', () => {
   for (const ok of [-70, -23, -14, -5]) assert.equal(isLoudness(ok), true, String(ok));
   for (const bad of [-71, -4, 0, NaN, Infinity, '-14', null, undefined]) assert.equal(isLoudness(bad), false, String(bad));

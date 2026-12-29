@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { FilmPage, FrameError, launch, serve } from './host.mjs';
-import { FILM_FILE, readFilmFile } from './film-doc.mjs';
+import { FILM_FILE, kindOf, readFilmFile } from './film-doc.mjs';
 import { fileOf, readableFile } from 'openfilm/kernel/media-links';
 
 /* where an address the film asks for lives on disk (media-links.mjs), as what reads a film imports it from here */
@@ -117,6 +117,7 @@ export async function open(target, opts = {}) {
   const own = opts.root !== undefined ? base : located.isFilm && outerProject(located.dir) !== resolve(located.dir) ? located.dir : located.root;
   const loc = { ...located, main: encodeURI(relative(located.root, join(own, FILM_FILE)).split(sep).join('/')) };
   let frozenTimeline = opts.timeline;
+  let shotStarts;
   let pageObserver = opts.pageObserver;
   /** @type {string | undefined} the edit's text; a page has none */
   let text;
@@ -134,6 +135,9 @@ export async function open(target, opts = {}) {
     const { problems, doc } = readFilmFile(text);
     if (problems.length) throw new FrameError(problems.length === 1 ? problems[0] : `${FILM_FILE} has ${problems.length} problems:\n  ${problems.join('\n  ')}`);
     if (freeze) frozenTimeline = text;
+    // A delivery review samples the edit opened for this render, never a later read of film.html.
+    if (opts.review) shotStarts = doc?.tracks.filter(t => !t.hidden).flatMap(t =>
+      t.clips.filter(c => !c.disabled && kindOf(c) !== 'sound').map(c => c.at ?? 0));
     const snapshot = loc.entry === loc.main && !opts.clipView && frozenTimeline === text
       ? { root: loc.root, entry: loc.entry } : undefined;
     pageObserver = opts.onTimeline?.(text, snapshot, snapshot ? doc?.stage : undefined)?.pageObserver ?? pageObserver;
@@ -190,7 +194,7 @@ export async function open(target, opts = {}) {
   const end = async () => { if (lent) await film?.close().catch(() => {}); else await browser.close(); await site.close(); };
   try { film = await FilmPage.open(browser, site.url, opts.skipMissing ? `${loc.entry}?film-missing=skip` : loc.entry, { ...opts, pageObserver }); }
   catch (e) { await end(); throw e; }
-  return { ...loc, site, browser, film, frozenTimeline, close: end };
+  return { ...loc, site, browser, film, frozenTimeline, ...(shotStarts ? { shotStarts } : {}), close: end };
 }
 
 /**
@@ -330,3 +334,25 @@ export function shuffled(list, seed) {
 
 /** Above this (0–255, after 8×8 averaging) two renders of the same t are different pictures. */
 export const SAME_LIMIT = 32;
+
+/** A timeline with explicit trims can be checked without opening any media.
+ * Playback also supplies ends known only after loading. Ignore up to 1 ms of rounding. */
+export function overlapWarning(spans) {
+  const byTrack = new Map();
+  for (const s of spans) {
+    if (!Number.isFinite(s.at)) continue;
+    if (!byTrack.has(s.track)) byTrack.set(s.track, []);
+    byTrack.get(s.track).push(s);
+  }
+  const found = [];
+  for (const [track, list] of byTrack) {
+    let before;
+    for (const clip of list.sort((a, b) => a.at - b.at)) {
+      if (before && clip.at < before.end - 0.001) {
+        found.push(`track ${track}: ${clip.id} starts at ${fmt(clip.at)}, before ${before.id} ends (${fmt(before.end)})`);
+      }
+      if (Number.isFinite(clip.end) && (!before || clip.end > before.end)) before = clip;
+    }
+  }
+  return found.length ? `clips overlap on a track (clips on one track follow each other; move one, or put it on a track of its own): ${found.slice(0, 5).join('; ')}${found.length > 5 ? ` and ${found.length - 5} more` : ''}` : null;
+}

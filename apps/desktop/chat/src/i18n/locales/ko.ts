@@ -1,6 +1,24 @@
 import type { Words } from './words';
 
 export const ko: Words = {
+  access: {
+    title: '{app} 조작을 허용할까요?',
+    notice: '에이전트가 이 앱의 화면을 읽고 클릭하거나 입력할 수 있습니다. 텍스트와 스크린샷이 모델에 전송될 수 있습니다. 채팅에서 언제든지 일시 중지하거나 권한을 취소할 수 있습니다.',
+    deny: '거부',
+    once: '한 번만 허용',
+    session: '이번 세션 동안 허용',
+    outside: '샌드박스 밖에서 실행할까요?',
+    warning: '이 명령은 사용자 계정의 권한으로 실행되며 다른 파일, 앱 및 네트워크에 접근할 수 있습니다.',
+    run: '한 번만 실행',
+    active: '조작 중',
+    paused: '일시 중지됨',
+    allowed: '허용됨',
+    pause: '일시 중지',
+    resume: '재개',
+    revoke: '권한 취소',
+    other: '다른 채팅',
+    failed: '권한을 업데이트하지 못했습니다. 다시 시도하세요.',
+  },
   conversationMenu: {
     attach: '컨텍스트에 추가',
     copy: '복사',

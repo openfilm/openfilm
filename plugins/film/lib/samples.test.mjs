@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
+import { MOMENT_FRAMES, momentTimes, reviewFrames, sheetTimes } from './samples.mjs';
 
 test('a sheet takes both ends of the stretch, not one step short of the last', () => {
   const times = sheetTimes(0, 12, 12);
@@ -37,4 +37,18 @@ test('several moments are drawn in their order: a time once, a range its start, 
   assert.deepEqual(momentTimes([[8, 9], 26.5, [36, 37]]), [8, 8.5, 9, 26.5, 36, 36.5, 37]);
   assert.deepEqual(momentTimes([[8, 9], 26.5], 2), [8, 9, 26.5]);
   assert.deepEqual(momentTimes([4, 2]), [4, 2], 'as given, not sorted');
+});
+
+test('review samples are bounded, on the exported frame grid and local to the selected range', () => {
+  assert.deepEqual(reviewFrames(24, 1, 24, [1]), [0]);
+  assert.deepEqual(reviewFrames(0, 3, 24, [1 / 24]), [0, 1, 2]);
+  const part = reviewFrames(24, 96, 24, [0.5, 3, 3, 6]);
+  assert.equal(part[0], 0);
+  assert.equal(part.at(-1), 95);
+  assert.ok(part.includes(47) && part.includes(48));
+  const dense = reviewFrames(0, 86400, 24, Array.from({ length: 3600 }, (_, i) => i));
+  assert.ok(dense.length <= 24 && dense.length > part.length);
+  assert.deepEqual(dense, [...new Set(dense)].sort((a, b) => a - b));
+  assert.equal(dense[0], 0);
+  assert.equal(dense.at(-1), 86399);
 });

@@ -104,25 +104,26 @@ const stampsOf = (payload: string) => piecesOf(payload).flatMap((p) => {
 /**
  * The part of a cue's text from `from` to `to`, places in its words: the spans open at `from` (a look on some of the
  * words, `<c.em>`; a voice) opened again before it, those still open at `to` closed after it; the timestamp in effect
- * at its start kept where it stands at `stamps` or after it (a cut's, which times the words after the cut).
+ * at its start kept where it stands at `stamps` or after it (a cut's, which times the words after the cut), before or
+ * inside the spans as it was.
  */
 function textBetween(payload: string, from: number, to: number, stamps = 0): string {
   if (from >= to) return '';
   const open: { name: string; raw: string }[] = [];
-  let out = '', stamp = '', copied = -1, skipped = false;
+  let out = '', stamp = '', depth = 0, copied = -1, skipped = false;
   for (const p of piecesOf(payload)) {
     if (p.text == null) {
       const tag = tagOf(p.raw);
       if (tag.open) open.push({ name: tag.open, raw: p.raw });
-      else if (tag.close) { const k = open.map((o) => o.name).lastIndexOf(tag.close); if (k >= 0) open.length = k; }
-      else if (copied < 0 && tag.stamp != null && p.at >= stamps) stamp = p.raw;
+      else if (tag.close) { const k = open.map((o) => o.name).lastIndexOf(tag.close); if (k >= 0) { open.length = k; depth = Math.min(depth, k); } }
+      else if (copied < 0 && tag.stamp != null && p.at >= stamps) { stamp = p.raw; depth = open.length; }
       continue;
     }
     const end = p.at + p.text.length;
     if (end <= from) { skipped = true; continue; }
     /* its start: as written where nothing came before it, else its spans and time said again; then what lies between */
     if (copied >= 0) out += payload.slice(copied, p.index);
-    else out = !skipped && p.at >= from ? payload.slice(0, p.index) : open.map((o) => o.raw).join('') + stamp;
+    else out = !skipped && p.at >= from ? payload.slice(0, p.index) : [...open.slice(0, depth).map((o) => o.raw), stamp, ...open.slice(depth).map((o) => o.raw)].join('');
     out += p.at < from || end > to ? cueEscape(p.text.slice(Math.max(0, from - p.at), to - p.at)) : p.raw;
     copied = p.index + p.raw.length;
     if (end >= to) break;

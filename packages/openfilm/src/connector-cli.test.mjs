@@ -196,7 +196,8 @@ test("a session's connectors are commands: listed, each tool's help, called thro
     assert.equal(list.code, 0);
     assert.match(list.out, /Notion, a service or app the person connected in OpenFilm/);
     assert.match(list.out, /Notion: pages and databases\./);
-    assert.match(list.out, /search\s+Search the workspace\.\n/);
+    assert.match(list.out, /search --query <string>\s+Search the workspace\.\n/);
+    assert.doesNotMatch(list.out, /--limit/, 'the overview only lists required fields');
     assert.match(list.out, /create-page\s+Make a page\.\s+\[may change\]/);
     const help = await run(['notion', 'search', '--help'], env, cwd);
     assert.match(help.out, /--query\s+string, needed: Words\./);
@@ -283,4 +284,14 @@ test("a tool's input from words: --field value by its schema, --json whole", () 
   for (const value of ['2.5', 'oops', '']) assert.throws(() => toolInput(tool, ['--n', value]), /integer/);
   assert.throws(() => toolInput(tool, ['--n']), /takes a value/);
   for (const value of ['false', 'null', '[]']) assert.throws(() => toolInput(tool, ['--json', value]), /object/);
+});
+
+test('connector flags resolve published snake and camel case fields, with literal keys taking priority', () => {
+  const number = { type: 'integer' };
+  const tool = { inputSchema: { properties: { first_arg: number, secondArg: number } } };
+  assert.deepEqual(toolInput(tool, ['--first-arg', '5', '--second-arg=9']), { first_arg: 5, secondArg: 9 });
+  tool.inputSchema.properties.firstArg = number;
+  assert.throws(() => toolInput(tool, ['--first-arg', '5']), /Ambiguous/);
+  tool.inputSchema.properties['first-arg'] = number;
+  assert.deepEqual(toolInput(tool, ['--first-arg', '5']), { 'first-arg': 5 });
 });

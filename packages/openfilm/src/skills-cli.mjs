@@ -10,11 +10,11 @@
  * computer is looked at where it is (previewFolder) and copied in when kept (addSkills); a zip is opened beside the
  * person's skills as an address is fetched (previewArchive), and kept or let go as one.
  */
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { projectAround } from './project-folder.mjs';
-import { whereNow } from './system-prompt.mjs';
+import { forWhere, whereNow } from './system-prompt.mjs';
 import { addSkills, asRun, catalogueOrder, folderSize, skillsNamed, holdsSkills, migrateMySkills, mySkillsDir, offeredSkills, readSkill, removeSkill, skillText, skillUid, skillsIn, PROJECT_SKILLS } from './skills.mjs';
 import { unzip } from './unzip.mjs';
 
@@ -176,14 +176,30 @@ export async function addSkillFrom(from, { cwd = process.cwd(), mine = mySkillsD
   return commitSkills(staging, { mine });
 }
 
+/** Read only a named Markdown document of the enabled skill. No path arguments or links.
+ * @param {import('./skills.mjs').Skill} skill @param {string} topic */
+function reference(skill, topic) {
+  const dir = join(skill.folder, 'references');
+  const file = join(dir, `${topic}.md`);
+  try {
+    if (!lstatSync(skill.folder).isDirectory() || !lstatSync(dir).isDirectory() || !lstatSync(file).isFile()) return null;
+    const body = forWhere(readFileSync(file, 'utf8').trim(), whereNow());
+    return `<reference skill="${skill.uid}" name="${topic}">\n${body}\n</reference>`;
+  } catch { return null; }
+}
+
 /**
- * `openfilm skill <name>…`, or `openfilm skill add <address | folder>`, or `openfilm skill remove <name>`.
+ * `openfilm skill <name>…`, `openfilm skill <name> --reference <topic>…`, or `openfilm skill add <address | folder>`, or `openfilm skill remove <name>`.
  * @param {string[]} args @param {string} run @param {Parameters<typeof addSkillFrom>[1]} [opts]
  */
 export async function skillCommand(args, run, opts = {}) {
   migrateMySkills();
   const [first, second] = args;
   if (!first) return { ok: false, usage: true, lines: [`${run} skill <owner/name>… prints skills (a name alone when one skill has it), several at once; ${run} skill add <GitHub address or folder> adds one. ${run} skills lists them.`] };
+  const topics = second === '--reference' ? [...new Set(args.slice(2))] : null;
+  if (args.includes('--reference') && (['add', 'remove'].includes(first) || !topics?.length || topics.some((s) => !/^[a-z][a-z0-9-]{0,63}$/.test(s)))) {
+    return { ok: false, usage: true, lines: [`${run} skill <owner/name> --reference <topic>…  Use topic names without paths or extensions.`] };
+  }
   if (first === 'add') {
     if (!second) return { ok: false, usage: true, lines: [`${run} skill add <GitHub address or folder>`] };
     try {
@@ -215,7 +231,7 @@ export async function skillCommand(args, run, opts = {}) {
   const seen = new Set();
   /* only one given here: one turned off, or not installed, no agent reads */
   const given = new Set(offeredSkills(where).given.map((s) => s.uid));
-  for (const name of args) {
+  for (const name of topics ? [first] : args) {
     const named = skillsNamed(name, where).filter((s) => given.has(s.uid));
     if (named.length > 1) { wrong.push(`${run} skill: ${named.length} skills are named ${name}. Name one by its full name: ${named.map((s) => `\`${s.uid}\``).join(', ')}.`); continue; }
     const skill = named[0];
@@ -225,6 +241,14 @@ export async function skillCommand(args, run, opts = {}) {
     }
     if (seen.has(skill.uid)) continue;
     seen.add(skill.uid);
+    if (topics) {
+      for (const topic of topics) {
+        const text = reference(skill, topic);
+        if (text) texts.push(asRun(text, run));
+        else wrong.push(`${run} skill: ${skill.uid} has no readable reference named ${topic}.`);
+      }
+      continue;
+    }
     /* its commands as the agent can type them here, as the system prompt's are */
     texts.push(asRun(skillText(skill, whereNow()), run));
   }

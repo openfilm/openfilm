@@ -3,7 +3,7 @@
 // words; what it names is SPEC's and the reading's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { CLIP_ATTRIBUTES, DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, TRACK_FLAGS } from './film-doc.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -28,6 +28,22 @@ const KEPT = /^(alt|title|lang|dir|data-\*|aria-\*)$/;
 
 const SKILL_FILM = part(skill, '## film.html');
 const SPEC_FILM = part(spec, '## 1. The film: film.html');
+
+test('the short film guide keeps essential checks and links every detailed reference by its command name', () => {
+  assert.ok(Buffer.byteLength(skill) < 7 * 1024, 'keep feature details in references');
+  assert.match(skill, /openfilm skill openfilm\/film --reference pages motion/);
+  for (const command of ['history save', 'look --check', 'look --full', 'render [start-end]']) {
+    assert.ok(skill.includes(`openfilm film ${command}`), command);
+  }
+  const files = readdirSync(new URL('../skills/film/references/', import.meta.url)).filter((name) => name.endsWith('.md'));
+  const linked = [...skill.matchAll(/\[([a-z]+)\]\(references\/\1\.md\)/g)].map((m) => m[1] + '.md');
+  assert.deepEqual(linked.sort(), files.sort());
+  const details = { layout: '<!doctype html>', motion: 'data-link', mix: 'preservesPitch', pages: 'preserveDrawingBuffer',
+    captions: 'captions --lines', timelines: '../../assets/', track: 'cutouts/', review: 'look --full' };
+  for (const [name, example] of Object.entries(details)) {
+    assert.ok(read(`../skills/film/references/${name}.md`).includes(example), name);
+  }
+});
 
 test('every attribute a clip takes is said in SPEC §1 and in the film skill', () => {
   for (const name of CLIP_ATTRIBUTES) {

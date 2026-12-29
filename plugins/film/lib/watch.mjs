@@ -2,6 +2,7 @@
 // flashes, frames unlike those on both sides, stretches where the picture stands still, and near-black frames, each
 // with its time. One decode by ffmpeg at the film's rate, the picture at two small sizes, gray, in one stream.
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 
 /** The thresholds, in 8-bit luma (0–255): the mean over the picture, or the mean change of its pixels. */
 export const WATCH = {
@@ -23,35 +24,54 @@ export const WATCH = {
 const LOW = { w: 96, h: 54, fps: 10 };
 const FULL = { w: 64, h: 36 };
 
+/** @typedef {{ dir: string, frames: number[], thumbnail: string, wave?: string, meter?: (log: string) => void, onLevel?: (line: string) => void }} Preview */
 /** @typedef {{ kind: 'flash' | 'jump' | 'still' | 'dark', from: number, to: number, detail: string }} Finding */
 
 /**
  * What is wrong in a rendered film, by time: `file` from `from` for `length` seconds (all of it without), at its frame
  * rate `fps`. Findings are sorted by time, `from` and `to` in seconds of the file. `alpha`: a transparent film, read
  * with `decode` (look's libvpx), watched over gray and not judged for black.
- * @param {string} file @param {{ fps: number, from?: number, length?: number, decode?: string[], alpha?: boolean }} opts
+ * `onFrames` counts the pictures checked and, separately, the frames decoded before fps conversion.
+ * @param {string} file @param {{ fps: number, from?: number, length?: number, decode?: string[], alpha?: boolean, preview?: Preview, signal?: AbortSignal, onFrames?: (checked: number, decoded?: number) => void }} opts
  * @returns {Promise<Finding[]>}
  */
-export async function watch(file, { fps, from = 0, length, decode = [], alpha = false }) {
+export async function watch(file, { fps, from = 0, length, decode = [], alpha = false, preview, signal, onFrames }) {
   const low = lowRate(alpha);
   const full = fullRate();
   const span = [...(from > 0 ? ['-ss', String(from)] : []), ...(length != null ? ['-t', String(length)] : [])];
   /* a transparent film is watched over gray, as it is drawn */
   const pic = alpha
-    ? `color=c=0x808080:s=${LOW.w}x${LOW.h}:r=${fps}[bg];[0:v]fps=${fps},format=rgba,scale=${LOW.w}:${LOW.h}[fg];[bg][fg]overlay=shortest=1,split=2[a][b]`
-    : `[0:v]fps=${fps},scale=${LOW.w * 2}:${LOW.h * 2},split=2[a][b]`;
+    ? `color=c=0x808080:s=${LOW.w}x${LOW.h}:r=${fps}[bg];[src]fps=${fps},format=rgba,scale=${LOW.w}:${LOW.h}[fg];[bg][fg]overlay=shortest=1,split=2[a][b]`
+    : `[src]fps=${fps},scale=${LOW.w * 2}:${LOW.h * 2},split=2[a][b]`;
   /* each frame: the 10 fps size on top, the full-rate size under it */
   const small = Buffer.alloc(FULL.w * FULL.h);
   let n = 0, k = 0;
-  await frames(['-hide_banner', '-v', 'error', '-nostdin', ...span, ...decode, '-i', file, '-an', '-filter_complex',
-    `${pic};[a]scale=${LOW.w}:${LOW.h},format=gray[A];[b]scale=${FULL.w}:${FULL.h},format=gray,pad=${LOW.w}:${FULL.h}[B];[A][B]vstack`,
-    '-f', 'rawvideo', 'pipe:1'], LOW.w * (LOW.h + FULL.h), (f) => {
+  // -progress counts the first output. Split before fps, so dropped or duplicated samples never
+  // change the decoded count. The null output shares the decoder and writes no bytes to stdout.
+  const graph = [`[0:V:0]${preview ? 'split=3[raw][src][shots]' : 'split[raw][src]'}`, pic,
+    `[a]scale=${LOW.w}:${LOW.h},format=gray[A];[b]scale=${FULL.w}:${FULL.h},format=gray,pad=${LOW.w}:${FULL.h}[B];[A][B]vstack[check]`];
+  const outputs = ['-map', '[raw]', '-fps_mode', 'passthrough', '-f', 'null', '-', '-map', '[check]', '-f', 'rawvideo', 'pipe:1'];
+  if (preview) {
+    // Full-colour original pictures before the fps, gray and alpha-compositing filters.
+    graph.push(`[shots]select='${preview.frames.map(n => `eq(n,${n})`).join('+')}',${preview.thumbnail}[thumbs]`);
+    outputs.push('-map', '[thumbs]', '-fps_mode', 'passthrough', '-threads', '1', '-start_number', '0', '%d.png');
+    if (preview.wave) {
+      // Measure the delivered channels, before downmix and padding for the waveform.
+      graph.push(`[0:a:0]asplit[w][m];[w]${preview.wave}[wave];[m]silencedetect=n=-50dB:d=2,ebur128=peak=true[meter]`);
+      outputs.push('-map', '[meter]', '-f', 'null', '-', '-map', '[wave]', '-frames:v', '1', '-update', '1', 'wave.png');
+    }
+  }
+  const { decoded, log } = await frames(['-hide_banner', '-v', preview?.wave ? 'info' : 'error', '-nostdin', '-nostats', '-progress', 'pipe:2',
+    ...span, ...decode, '-i', file, '-filter_complex', graph.join(';'), ...outputs], LOW.w * (LOW.h + FULL.h), (f) => {
     /* 10 fps: the frame nearest each tenth of a second */
     for (; Math.round((k * fps) / LOW.fps) === n; k += 1) low.take(f.subarray(0, LOW.w * LOW.h));
     for (let y = 0; y < FULL.h; y += 1) f.copy(small, y * FULL.w, (LOW.h + y) * LOW.w, (LOW.h + y) * LOW.w + FULL.w);
     full.take(small);
     n += 1;
-  });
+  }, preview?.dir, signal, preview?.onLevel);
+  if (!n) throw new Error('No video frames could be checked in this interval.');
+  onFrames?.(n, decoded);
+  preview?.meter?.(log);
   const at = (/** @type {number} */ t) => Math.round((from + t) * 100) / 100;
   /* one fault seen at both rates (or in two runs that touch) is said once; a frame called a flash is not a jump too */
   const found = [...low.found(), ...full.found(fps)].sort((a, b) => a.from - b.from);
@@ -67,12 +87,16 @@ export async function watch(file, { fps, from = 0, length, decode = [], alpha = 
   return out.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
 }
 
-/** ffmpeg's stdout read in frames of `size`. @param {string[]} argv @param {number} size @param {(frame: Buffer) => void} take */
-function frames(argv, size, take) {
+/** ffmpeg's stdout read in frames of `size`. @param {string[]} argv @param {number} size @param {(frame: Buffer) => void} take @param {string} [cwd] @param {AbortSignal} [signal] @param {(line: string) => void} [onLevel] */
+function frames(argv, size, take, cwd, signal, onLevel) {
   return new Promise((done, fail) => {
-    const p = spawn('ffmpeg', argv, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const p = spawn('ffmpeg', argv, { cwd, signal, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let err = '';
-    p.stderr.on('data', (d) => { err += d; });
+    // Standard error works on Windows too. Keep only the tail, including the last progress report.
+    createInterface({ input: p.stderr, crlfDelay: Infinity }).on('line', line => {
+      if (onLevel && (line.includes('FTPK:') || line.includes('silence_'))) onLevel(line);
+      else err = (err + line + '\n').slice(-8192);
+    });
     let rest = Buffer.alloc(0);
     p.stdout.on('data', (/** @type {Buffer} */ d) => {
       const buf = rest.length ? Buffer.concat([rest, d]) : d;
@@ -81,7 +105,13 @@ function frames(argv, size, take) {
       rest = Buffer.from(buf.subarray(at));
     });
     p.on('error', fail);
-    p.on('close', (code) => (code === 0 ? done(undefined) : fail(new Error(`ffmpeg could not read the film: ${err.trim().split('\n').pop() ?? `exit ${code}`}`))));
+    p.on('close', (code) => {
+      const lines = err.trim().split(/\r?\n/);
+      if (code !== 0) return fail(new Error(`ffmpeg could not read the film: ${lines.findLast((l) => l && !/^\w+=/.test(l)) ?? `exit ${code}`}`));
+      const final = lines.slice(lines.lastIndexOf('progress=continue') + 1);
+      const frame = final.find((l) => /^frame=\d+$/.test(l));
+      done({ decoded: frame && final.includes('progress=end') ? Number(frame.slice(6)) : undefined, log: err });
+    });
   });
 }
 

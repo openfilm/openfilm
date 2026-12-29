@@ -36,7 +36,14 @@ test('the scopes show what is on the picture, as it is dragged, on every page of
   await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
   await page.mouse.down();
   await page.mouse.move(track.x + track.width * 0.66, track.y + track.height / 2, { steps: 12 });
-  const lit = await said((v) => v.every((one, i) => one > own[i] + 15), 'it goes up with the hand');
+  await said((v) => v.every((one, i) => one > own[i] + 15), 'it goes up with the hand');
+  /* the last of the hand's steps may still be on its way: read once it has stood still for a second */
+  let lit = await levels(), since = Date.now();
+  while (Date.now() - since < 1000) {
+    await page.waitForTimeout(100);
+    const v = await levels();
+    if (`${v}` !== `${lit}`) { lit = v; since = Date.now(); }
+  }
   await page.mouse.up();
   await said((v) => near(v, lit, 5), 'and stays there once it is written');
   /* the copy of it says the same of it */

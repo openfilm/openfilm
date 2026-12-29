@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { Loader2, Trash2 } from 'lucide-react';
-import { cuePlain, timedText, type Vtt } from '@openfilm/film/page';
+import { carryLooks, cuePlain, timedText, type Vtt } from '@openfilm/film/page';
 import { useT } from 'openfilm/studio/react';
 import { cutOfWords, transcriptWords } from '../lib/transcript-cut';
 import { WORD_COLOR, WORD_EFFECTS, wordEffectOf, withWordColor, withWordEffect, type WordEffect } from '../lib/word-effects';
@@ -135,7 +135,7 @@ export function WordEffects({ vtt, onWrite }: { vtt: Vtt; onWrite: (next: (curre
     const timed = current.cues.some((c) => /<\d+:\d{2}/.test(c.text));
     if (next === 'none' || timed) return withWordEffect(current, next, color);
     const cues = current.cues.map((c) => ({ ...c, text: timedText(cuePlain(c.text), c.start, c.end) }));
-    return withWordEffect({ ...current, cues }, next, color);
+    return withWordEffect({ ...current, cues: carryLooks(current.cues, cues) }, next, color);
   });
   return (
     <div data-word-effects="" className={fieldStyles.group}>

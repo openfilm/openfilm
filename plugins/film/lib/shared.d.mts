@@ -23,6 +23,7 @@ export interface OpenFilm {
   root: string; entry: string; dir: string; name: string;
   /** The exact text served at the project's main film URL, when frozen. */
   frozenTimeline?: string;
+  shotStarts?: number[];
   film: import('./host.mjs').FilmPage;
   browser: import('playwright-core').Browser;
   site: Awaited<ReturnType<typeof import('./host.mjs').serve>>;
@@ -32,6 +33,7 @@ export interface OpenFilm {
 export declare function open(target: string, opts?: {
   /** Freeze a file-backed film for this render, after resolving its entry and checking access. */
   freezeTimeline?: boolean;
+  review?: boolean;
   /** Called with the already validated edit before the browser launches. */
   onTimeline?: (text: string, snapshot?: { root: string, entry: string }, stage?: { w: number, h: number }) => { pageObserver?: () => void } | void;
   launch?: import('./host.mjs').LaunchOptions | ((edit?: string) => Promise<import('playwright-core').Browser>);
@@ -62,3 +64,5 @@ export declare function shown(path: string): string;
 /** Positional arguments in any order: a time, a range, or the film; `moments` every time and range, in their order. */
 export declare function rangeArgument(range: number[]): string;
 export declare function parseTarget(args: string[]): { film: string; at: number | null; range: [number, number] | null; moments: Array<number | [number, number]> };
+
+export declare function overlapWarning(spans: Array<{ track: number; id?: string; at: number; end?: number }>): string | null;

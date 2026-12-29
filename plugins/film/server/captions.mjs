@@ -33,6 +33,7 @@ import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { inProject } from 'openfilm/kernel/server/files';
 import { alignTranslation, segmentLine, subtitleEnd, umIsWord } from 'openfilm/kernel/server/subtitle-segments';
 import { readTranscript, setLine, transcriptIsCurrent, translationsOf, writeTranscript } from 'openfilm/kernel/server/transcripts';
+import { KEYWORD, keywordSpans } from '../lib/caption-keywords.mjs';
 import { cssRules, cuePlain, cueSettings, readVtt, regionBox } from '../lib/captions.mjs';
 
 export { spokenLines, stripAudioTags } from 'openfilm/kernel/server/transcripts';
@@ -642,6 +643,9 @@ async function captionTrackCues(root, timelineOnly, timeline) {
   return visible[0] ? captionFileCues(root, visible[0].src) : null;
 }
 
+/** The rule of a track's keywords, as Studio and as an agent may write it. */
+const KEYWORD_RULE = new RegExp(`^::cue\\(\\s*c?\\.${KEYWORD}\\s*\\)$`);
+
 /** @param {string} root @param {string} src @param {number} [track] Timeline track number for an editing-project delivery, which needs its text and style. */
 async function captionFileCues(root, src, track) {
   const file = inProject(root, src);
@@ -659,11 +663,14 @@ async function captionFileCues(root, src, track) {
   const withLook = track !== undefined;
   const vtt = readVtt(text);
   const base = new Map();
+  /* how the keywords in them look (lib/caption-keywords.mjs) */
+  const keyword = new Map();
   const regions = new Map(vtt.regions.map(regionBox).map(box => [box.id, box]));
   /** @type {Map<string, Map<string, string>>} */
   const overrides = new Map();
   if (withLook) for (const { prelude, block } of cssRules(vtt.styles.join('\n'))) {
     const selector = prelude.trim();
+    if (KEYWORD_RULE.test(selector)) { for (const [key, value] of declarations(block)) keyword.set(key, value); continue; }
     const id = /^::cue\(\s*#((?:\\.|[^\\\s)])+)\s*\)$/.exec(selector)?.[1]?.replace(/\\(.)/g, '$1');
     if (selector !== '::cue' && !id) continue;
     const rule = id ? overrides.get(id) ?? new Map() : base;
@@ -676,8 +683,9 @@ async function captionFileCues(root, src, track) {
     const own = overrides.get(c.id);
     const settings = cueSettings(c.settings);
     const region = regions.get(settings.region);
+    const keywords = withLook && keyword.size ? keywordSpans(c.text) : [];
     return { startMs: Math.round(c.start * 1000), durMs: Math.round((c.end - c.start) * 1000), text: cuePlain(c.text).trim(),
       ...(withLook ? { draftLook: { css: Object.fromEntries([...base, ...(own ?? [])]), align: settings.align,
-        settings: c.settings, ...(region ? { region } : {}), ...(cuePlain(c.text).trim() ? { nth: nth++ } : {}) } } : {}) };
+        settings: c.settings, ...(keywords.length ? { keywords: { css: Object.fromEntries(keyword), spans: keywords } } : {}), ...(region ? { region } : {}), ...(cuePlain(c.text).trim() ? { nth: nth++ } : {}) } } : {}) };
   });
 }

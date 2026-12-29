@@ -23,8 +23,8 @@
  * The door: a server on 127.0.0.1 that agents reach a connector through, `http://127.0.0.1:<port>/<secret>/<id>`, as a
  * Streamable HTTP MCP server. It forwards each request to the service with the person's token (refreshed, and once more
  * on a 401) and streams the answer back. `forSession` gives a session the connectors on and signed in, at their door.
- * Connecting authorizes the visible tools for reads and changes. The session's secret is bound to the connections
- * given to that session. Disconnecting or replacing a connection also revokes pending requests and old secrets.
+ * Connecting authorizes the visible tools. Application-scoped tools also need a grant for the running app, kept
+ * only in that agent session. Disconnecting or replacing a connection revokes pending requests and old secrets.
  *
  * A connector whose server takes a key in place of a sign-in (its mcp.json's headers put `${user_config.<name>}`:
  * openfilm/user-config, as GitHub's takes a personal access token and Epidemic Sound's its MCP key) is connected by the
@@ -61,7 +61,8 @@ import { headersWith, valuesFor } from 'openfilm/user-config';
 import { blenderExecutable, createPrograms, findApp, installNeed, runOf, setUp } from './local-programs.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { fetchPackage } from './npm-package.mjs';
-import { targetError, targetTools } from './connector-target.mjs';
+import { targetOf, targetPolicyValid } from './computer-target.mjs';
+import { applicationAccess, targetError, targetTools } from './connector-target.mjs';
 
 /**
  * @typedef {{ id: string, title?: string, on?: boolean, external?: true, url?: string, headers?: Record<string, string>,
@@ -71,7 +72,8 @@ import { targetError, targetTools } from './connector-target.mjs';
  *   its server offers when none are said; `document`: signed in to by OpenFilm's client document, though its service
  *   registers clients too; `here`: an app's own on this computer), or its program (`local`)
  * @typedef {{ name: string, title: string, description: string, readOnly: boolean }} ConnectorTool
- * @typedef {{ plugins: Map<string, AbortSignal>, programs: ReturnType<typeof createPrograms>, signal?: AbortSignal }} AgentDoor
+ * @typedef {{ plugins: Map<string, AbortSignal>, programs: ReturnType<typeof createPrograms>, signal?: AbortSignal,
+ *   access: ReturnType<typeof applicationAccess> }} AgentDoor
  * @typedef {{ name: string } & import('openfilm/user-config').Ask} ConnectorAsk
  * @typedef {{ id: string, connected: boolean, signingIn: boolean, expired: boolean, error?: string, download?: string,
  *   server?: string, tools: ConnectorTool[], connectedAt?: number, local?: true, version?: string, running?: boolean,
@@ -216,7 +218,7 @@ export async function inspectSignIn(def, signal, doFetch = fetch) {
  *   onChange?: () => void, log?: (line: string) => void, fetch?: typeof fetch, callbackHost?: string, documentPorts?: number[],
  *   env?: () => Record<string, string> | Promise<Record<string, string>>, idleMs?: number, platform?: string, node?: { command: string, env: Record<string, string> },
  *   locateBlender?: (min: string) => Promise<string | null>,
- *   confirmLocal?: (ask: { id: string, title: string, app: string, consent?: Record<string, string>, command: string, setup: boolean, installs?: string }) => Promise<boolean> }} o
+ *   confirmLocal?: (ask: { id: string, title: string, app: string, consent?: Record<string, string>, command: string, setup: boolean, installs?: string }) => Promise<boolean> } & import('./connector-target.mjs').TargetOptions} o
  */
 export function createConnectors(o) {
   const dir = join(o.dataDir, 'connectors');
@@ -250,7 +252,10 @@ export function createConnectors(o) {
     sessions.get(id)?.abort();
     sessions.delete(id);
     refreshing.delete(id);
-    for (const agent of doors.values()) void agent.programs.stop(id);
+    for (const agent of doors.values()) {
+      agent.access.forget(id);
+      void agent.programs.stop(id);
+    }
   };
   /** Keep the MCP transport's timeout as well as the person's cancellation. */
   const during = (signal) => (input, init) => doFetch(input, { ...init,
@@ -276,8 +281,8 @@ export function createConnectors(o) {
   const defOf = async (id) => (await o.defs()).find((d) => d.id === id) ?? (await o.defs({ fresh: true })).find((d) => d.id === id) ?? null;
   /** Whether a connector is connected by what the person puts in (a key), not a sign-in. @param {ConnectorDef} def */
   const keyed = (def) => Boolean(!def.local && def.asks && Object.keys(def.asks).length);
-  // A user-installed program cannot change its launch command or policy under an existing grant.
-  const localGrant = (def) => def.external ? createHash('sha256').update(JSON.stringify(def.local)).digest('hex') : undefined;
+  // User-installed and application-scoped programs cannot change policy under a saved grant.
+  const localGrant = (def) => def.external || def.local?.target?.scope === 'application' ? createHash('sha256').update(JSON.stringify(def.local) + (targetOf(def, o.platform)?.native?.name ?? '')).digest('hex') : undefined;
   /**
    * What is kept of a connector, for its server as it is now: a sign-in is kept with the address it was got for (`url`)
    * and is never sent anywhere else, so a connector whose address changed, or another that came to have its id, is
@@ -285,12 +290,13 @@ export function createConnectors(o) {
    * with its address always, and is no sign-in's (nor a sign-in a key's); so is a server connected as it is (`open`).
    */
   const keptFor = (def) => {
+    if (!targetPolicyValid(def, o.platform)) return null;
     const kept = read(def.id);
     if (!kept) return null;
     if (def.local) {
       if (!kept.local || kept.grant !== localGrant(def)) return null;
       if (def.local.tools || def.local.target) {
-        kept.list = targetTools(forAgents(kept.list ?? [], def.local.tools), def.local.target);
+        kept.list = targetTools(forAgents(kept.list ?? [], def.local.tools), targetOf(def, o.platform));
         kept.tools = kept.list.map(toolOf);
       }
       return kept;
@@ -513,7 +519,7 @@ export function createConnectors(o) {
     const agent = doors.get(key);
     if (!agent?.plugins.has(id) || !ID.test(id ?? '')) { res.writeHead(404).end(); return; }
     const def = await defOf(id);
-    if (!def || def.on === false) { res.writeHead(404).end(); return; }
+    if (!def || def.on === false || !targetPolicyValid(def, o.platform)) { forgetSession(id); res.writeHead(404).end(); return; }
     const session = agent.plugins.get(id);
     if (!session || session.aborted) {
       res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `Connect ${def.title ?? id} in OpenFilm first.` }));
@@ -658,7 +664,11 @@ export function createConnectors(o) {
     if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST, DELETE' }).end(); return; }
     if (!message || typeof message !== 'object') { json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: sent ? 'Parse error' : 'Empty request' } }); return; }
     const kept = keptFor(def);
-    if (!isConnected(def, kept)) { json(401, { error: `Connect ${def.title ?? def.id} in OpenFilm first.` }); return; }
+    if (!isConnected(def, kept)) {
+      if (def.local?.target?.scope === 'application') forgetSession(def.id);
+      json(401, { error: `Connect ${def.title ?? def.id} in OpenFilm first.` });
+      return;
+    }
     const asked = (Array.isArray(message) ? message : [message]).filter((m) => m && typeof m === 'object' && typeof m.method === 'string' && m.id !== undefined && m.id !== null);
     if (!asked.length) { res.writeHead(202).end(); return; }
     const token = message.params?._meta?.progressToken;
@@ -695,9 +705,9 @@ export function createConnectors(o) {
         if (typeof m.params?.name !== 'string') return { jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'Which tool?' } };
         // The app may have restarted or changed what it offers. Authorize against the running server's list.
         const beforeCall = async (tools) => {
-          const visible = targetTools(forAgents(tools, def.local?.tools), def.local?.target);
+          const visible = targetTools(forAgents(tools, def.local?.tools), targetOf(def, o.platform));
           signal.throwIfAborted();
-          if (def.external && (!isConnected(def, keptFor(def)) || !isDeepStrictEqual(visible, kept.list))) {
+          if ((def.external || def.local?.target?.scope === 'application') && (!isConnected(def, keptFor(def)) || !isDeepStrictEqual(visible, kept.list))) {
             throw new Error(`Reconnect ${name} in OpenFilm first.`);
           }
           const refusal = toolError(def, m, visible);
@@ -712,6 +722,33 @@ export function createConnectors(o) {
           if (def.here) return ok(await callHere(def, m.params.name, args, options));
           // Stateful tools (e.g. a desktop app's element references) must not cross the session boundary.
           const pool = def.local?.target ? agent.programs : programs;
+          const target = targetOf(def, o.platform);
+          if (target?.scope === 'application') {
+            const request = { id: def.id, title: name, tool: m.params.name, query: args[target.key], signal };
+            return ok(await agent.access.run(request, async (scoped, authorize) => {
+              const check = async () => {
+                const current = (await o.defs({ fresh: true })).find(d => d.id === def.id);
+                if (!current || current.on === false || !isDeepStrictEqual(current.local, def.local)) {
+                  forgetSession(def.id);
+                  throw new Error('The connector was disabled or changed.');
+                }
+              };
+              if (target.native) {
+                await beforeCall(target.native.tools);
+                const { application } = await authorize(check);
+                const text = await target.native.call(application, m.params.name, args, scoped);
+                return { content: [{ type: 'text', text }] };
+              }
+              const run = await runFor(/** @type {any} */ (def), scoped, pool);
+              const bound = { ...args };
+              return pool.call(def.id, run, m.params.name, bound, CALL_MS, {
+                signal: scoped, onProgress, beforeCall: async tools => {
+                  await beforeCall(tools);
+                  bound[target.key] = (await authorize(check)).canonical;
+                },
+              });
+            }));
+          }
           const run = await runFor(/** @type {any} */ (def), signal, pool);
           return ok(await pool.call(def.id, run, m.params.name, args, CALL_MS, options));
         } catch (e) {
@@ -726,10 +763,11 @@ export function createConnectors(o) {
   // Read-only annotations describe tools for display. Only the exposed list and target policy grant access.
   function toolError(def, call, tools) {
     const name = call.params?.name;
-    if (typeof name !== 'string' || !tools.some((t) => t.name === name)) {
+    const tool = tools.find((t) => t.name === name);
+    if (typeof name !== 'string' || !tool) {
       return 'This tool is not available to the agent. List the connector’s tools again.';
     }
-    return targetError(call.params.arguments, def.local?.target);
+    return targetError(call.params.arguments, targetOf(def, o.platform), tool);
   }
 
   /**
@@ -799,8 +837,19 @@ export function createConnectors(o) {
     /** @type {string | undefined} */
     let download;
     try {
-      const env = await envOf();
       const platform = o.platform ?? process.platform;
+      const target = targetOf(def, platform);
+      if (target?.native) {
+        const { name: app, command, probe, tools } = target.native;
+        const yes = await o.confirmLocal?.({ id, title: def.title ?? id, app, command, setup: false, consent: def.local.consent });
+        if (!yes) abort.abort();
+        abort.signal.throwIfAborted();
+        await probe(abort.signal);
+        const list = targetTools(forAgents(tools, def.local.tools), target);
+        saveConnection(id, abort, { local: true, grant: localGrant(def), list, tools: list.map(toolOf), server: app });
+        return { ok: true };
+      }
+      const env = await envOf();
       /** @type {string | undefined} */
       let selected;
       const lookup = () => findApp(def.local, { env, ...where, selected });
@@ -865,9 +914,14 @@ export function createConnectors(o) {
   return {
     /** Every connector with whether it is signed in, signing in, run out, or failed, and the tools it offers. */
     async states() {
-      return (await o.defs()).map((def) => {
+      const defs = await o.defs({ fresh: true });
+      for (const id of sessions.keys()) {
+        if (!defs.some(d => d.id === id && d.on !== false && targetPolicyValid(d, o.platform))) forgetSession(id);
+      }
+      return defs.map((def) => {
         const kept = keptFor(def);
         const connected = isConnected(def, kept);
+        if (!connected && def.local?.target?.scope === 'application' && sessions.has(def.id)) forgetSession(def.id);
         const failure = failed.get(def.id);
         return { id: def.id, connected, signingIn: signing.has(def.id), expired: Boolean(kept?.expired),
           ...(failure ?? {}), ...(kept?.server ? { server: kept.server } : {}),
@@ -898,6 +952,7 @@ export function createConnectors(o) {
         const def = await defOf(id);
         if (abort.signal.aborted) return { ok: false, error: 'cancelled', cancelled: true };
         if (!def) return { ok: false, error: `There is no connector "${id}".` };
+        if (!targetPolicyValid(def, o.platform)) return { ok: false, error: 'Update Computer Use to enable application permissions.' };
         if (def.local) return await connectLocal(/** @type {any} */ (def), abort);
         if (keyed(def)) {
           if (given.values === undefined) return { ok: false, error: `${def.title ?? id} needs its key.`, needsKey: true, title: def.title ?? id, asks: asksList(def) };
@@ -994,6 +1049,14 @@ export function createConnectors(o) {
     /** A sign-in waiting for the browser, given up. */
     cancel(id) { signing.get(id)?.abort(); },
 
+    /** Stop existing sessions while keeping the saved connection. */
+    disable: forgetSession,
+
+    targets(owner) { return [...doors.values()].flatMap(agent => agent.access.targets(owner)); },
+    controlTarget(owner, handle, action) {
+      return [...doors.values()].some(agent => agent.access.control(owner, handle, action));
+    },
+
     /** Signed out: what was kept of it let go (the service's own grant stays until revoked there); a local one's program stopped. */
     disconnect(id) {
       if (!ID.test(id)) return;
@@ -1009,9 +1072,10 @@ export function createConnectors(o) {
      * The connectors a session is given: of those on (openfilm/plugins connectorServers), the ones signed in, each at
      * its door here, as a remote MCP server with no credentials of its own.
      * @param {Array<{ name: string, plugin: string, type: string }>} servers @param {AbortSignal} [signal]
+     * @param {import('./connector-target.mjs').TargetContext} [context]
      */
-    async forSession(servers, signal) {
-      const defs = await o.defs();
+    async forSession(servers, signal, context = {}) {
+      const defs = await o.defs({ fresh: true });
       const on = servers.filter((s) => {
         const def = defs.find((d) => d.id === s.plugin);
         return def && def.on !== false && s.type === (def.local ? 'stdio' : 'http') && isConnected(def, keptFor(def));
@@ -1026,16 +1090,18 @@ export function createConnectors(o) {
       if (signal?.aborted) return [];
       const key = randomBytes(24).toString('base64url');
       const privatePrograms = newPrograms();
-      doors.set(key, { plugins, programs: privatePrograms, signal });
-      signal?.addEventListener('abort', () => { doors.delete(key); void privatePrograms.close(); }, { once: true });
+      const access = applicationAccess(o, context, (id) => { void privatePrograms.stop(id); });
+      doors.set(key, { plugins, programs: privatePrograms, signal, access });
+      signal?.addEventListener('abort', () => { access.forget(); doors.delete(key); void privatePrograms.close(); }, { once: true });
       return on.map((s) => ({ name: s.name, plugin: s.plugin, title: defs.find((d) => d.id === s.plugin)?.title ?? s.name, type: 'http', url: `${base}/${key}/${s.plugin}` }));
     },
 
     async close() {
-      const closing = [...doors.values()].map((agent) => agent.programs.close());
-      doors.clear();
       for (const s of signing.values()) s.abort();
-      for (const id of sessions.keys()) forgetSession(id);
+      for (const session of sessions.values()) session.abort();
+      sessions.clear();
+      const closing = [...doors.values()].map((agent) => { agent.access.forget(); return agent.programs.close(); });
+      doors.clear();
       server?.closeAllConnections();
       await Promise.all([...closing, programs.close()]);
       await new Promise((done) => (server ? server.close(() => done(undefined)) : done(undefined)));

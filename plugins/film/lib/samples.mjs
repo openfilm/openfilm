@@ -24,3 +24,21 @@ export const MOMENT_FRAMES = 3;
 export function momentTimes(moments, perRange = MOMENT_FRAMES) {
   return moments.flatMap((m) => (Array.isArray(m) ? sheetTimes(m[0], m[1], perRange) : [m]));
 }
+
+/**
+ * One sheet across the delivered frame grid, including both ends. Pair neighbours around
+ * visible shot starts in the rendered timeline. Keep room for the rest of the film even in a montage.
+ * @param {number} first @param {number} total @param {number} fps @param {number[]} [shots]
+ */
+export function reviewFrames(first, total, fps, shots = []) {
+  const cuts = shots.map(t => Math.ceil(t * fps - 1e-6) - first).filter(frame => frame > 0 && frame < total);
+  const starts = [...new Set(cuts)].sort((a, b) => a - b);
+  const budget = Math.min(total, 24, Math.max(12, Math.ceil(total / fps / 5), 3 * starts.length + 2));
+  const pairs = Math.min(starts.length, Math.max(0, Math.floor((budget - 2) / 3)));
+  const frames = new Set(sheetTimes(0, total - 1, budget - 2 * pairs).map(Math.round));
+  if (pairs) for (const i of sheetTimes(0, starts.length - 1, pairs)) {
+    const cut = starts[Math.round(i)];
+    frames.add(cut - 1).add(cut);
+  }
+  return [...frames].sort((a, b) => a - b);
+}

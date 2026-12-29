@@ -39,7 +39,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
 import { allocateLanes, ownLook } from './nle.mjs';
 import { draftCaptionTracks } from './draft-captions.mjs';
-import { casedAs, jianyingCaptionStyle } from './jianying-captions.mjs';
+import { casedAs, jianyingCaptionStyle, subtitleStyles } from './jianying-captions.mjs';
 
 /**
  * @typedef {import('./nle.mjs').NleTimeline} NleTimeline
@@ -509,7 +509,7 @@ export function jianyingDraft(timeline, opts) {
           subtitle_keywords: { range: [] }, typesetting: 0, line_spacing: 0.02, line_feed: 1,
           line_max_width: 0.82, force_apply_line_max_width: false, ...PLAIN_TEXT, global_alpha: 1, ...style,
           content: JSON.stringify({
-            styles: [{ range: [0, [...text].length], ...glyph }],
+            styles: subtitleStyles(cue.draftLook, text, glyph),
             text,
           }),
         });

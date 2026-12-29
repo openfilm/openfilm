@@ -658,11 +658,11 @@ export async function draftPictureMotion(film, clip) {
   if (look.clipPath !== 'none' && !rectangle) return { reason: 'a clip path' };
   /* the clip alone while it is read and compared: what is under or over it is no part of it */
   await film.page.evaluate(isolatePage, { shown: clip.id, settle: false });
-  try {
-    return await motionOf(film, clip, { look, opacity, rectangle });
-  } finally {
-    await film.page.evaluate(isolatePage, { shown: null, restore: true, settle: false });
-  }
+  const others = () => film.page.evaluate(isolatePage, { shown: null, restore: true, settle: false });
+  /* a page that is gone can't show them: what ended the reading is what is said */
+  const motion = await motionOf(film, clip, { look, opacity, rectangle }).catch(async (error) => { await others().catch(() => {}); throw error; });
+  await others();
+  return motion;
 }
 
 /** draftPictureMotion, every other clip hidden. @param {ProbeFilm} film @param {MotionAsk} clip

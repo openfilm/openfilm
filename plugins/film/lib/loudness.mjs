@@ -39,15 +39,35 @@ function run(args, signal) {
 
 /**
  * How loud a file's sound is: integrated loudness (LUFS) and true peak (dBTP), -Infinity for silence.
- * @param {string} file @param {AbortSignal} [signal] @returns {Promise<{ lufs: number, peak: number }>}
+ * @param {string} file @param {AbortSignal} [signal] @param {boolean} [timing] @returns {Promise<{ lufs: number, peak: number, peakAt?: number, envelope?: number[] }>}
  */
-export async function loudnessOf(file, signal) {
-  const log = await run(['-i', file, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-'], signal);
+export async function loudnessOf(file, signal, timing = false) {
+  const meter = timing ? 'ebur128=peak=true' : 'ebur128=peak=true:framelog=verbose';
+  const log = await run(['-i', file, '-vn', '-af', meter, '-f', 'null', '-'], signal);
   const summary = log.slice(log.lastIndexOf('Summary:'));
   const value = (/** @type {RegExp} */ re) => { const v = re.exec(summary)?.[1]; return v == null || v === '-inf' ? -Infinity : Number(v); };
   /* silence measures -70 LUFS, the gate's floor */
   const lufs = value(/I:\s+(-?[\d.]+|-inf) LUFS/);
-  return { lufs: lufs <= -70 ? -Infinity : lufs, peak: value(/Peak:\s+(-?[\d.]+|-inf) dBFS/) };
+  const result = { lufs: lufs <= -70 ? -Infinity : lufs, peak: value(/Peak:\s+(-?[\d.]+|-inf) dBFS/) };
+  // EBU R128 reports each channel's true peak per 100 ms block. A last partial
+  // block may only appear in the summary, in which case there is no time to give.
+  if (timing && Number.isFinite(result.peak)) {
+    let peakAt;
+    const blocks = [];
+    for (const [, end, levels] of log.matchAll(/\bt:\s*([\d.]+).*?FTPK:\s*(.+?) dBFS/g)) {
+      const level = Math.max(...levels.trim().split(/\s+/).map(v => v === '-inf' ? -Infinity : Number(v)));
+      if (level === result.peak) peakAt ??= Math.max(0, Number(end) - 0.05);
+      blocks.push(level);
+    }
+    // Keep a small profile of longer cues in the source index, using the same decode.
+    const envelope = blocks.length >= 40 ? Array(8).fill(-Infinity) : undefined;
+    if (envelope) blocks.forEach((level, i) => {
+      const bin = Math.floor(i * envelope.length / blocks.length);
+      envelope[bin] = Math.max(envelope[bin], level);
+    });
+    return { ...result, peakAt, envelope };
+  }
+  return result;
 }
 
 /**

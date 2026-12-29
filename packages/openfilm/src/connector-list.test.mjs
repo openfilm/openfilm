@@ -184,3 +184,10 @@ test('one of the person\'s own, added by its address: a plugin folder among thei
   assert.throws(() => addConnector({ url: 'https://me:secret@mcp.linear.app/mcp' }), /no name or password/);
   assert.throws(() => addConnector({ url: 'not an address' }), /not an address/);
 });
+
+test('only recognized target scopes can grant access to a local application', () => {
+  const parse = scope => localOf({ app: 'Editor', tools: ['read'], target: { scope, key: 'app' } }, scratch);
+  assert.deepEqual(parse('application').target, { scope: 'application', key: 'app', exclude: [] });
+  assert.deepEqual(parse(undefined).target, { key: 'app', exclude: [] });
+  for (const invalid of ['all', '', null, false]) assert.deepEqual(parse(invalid).tools, []);
+});

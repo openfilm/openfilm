@@ -96,7 +96,7 @@ import { usePageChanges } from './use-page-changes';
 import { CaptionInspector } from './CaptionInspector';
 import { CaptionStage } from './CaptionStage';
 import { CaptionsMaker } from './CaptionsMaker';
-import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '@openfilm/film/page';
+import { captionSelectionNow, captionTrackNow, carryLooks, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '@openfilm/film/page';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, isCueClip, withCueBlocks, type KeptCue } from '@openfilm/film/page';
 
 /** How long a clip graded on the color workbench is on the film, seconds. */
@@ -2910,7 +2910,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       const said = withIds(readVtt(got.text));
       if (!said.cues.length) { toast.show(t('plugin.cut.timeline.captionsNone')); return null; }
       /* its note says what its cues are now, so it follows the cuts again from here */
-      let next = { ...was, notes: said.notes, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) };
+      let next = { ...was, notes: said.notes, cues: carryLooks(was.cues, said.cues).map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) };
       for (const c of was.cues) next = setCueRule(next, `::cue(#${c.id})`, null);
       const why = await writeCaptionTrack(projectId, speechSrc, next, 'plugin.cut.captionTrack.stepRemake');
       if (why) { toast.show(why); return null; }

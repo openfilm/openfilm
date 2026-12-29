@@ -36,6 +36,8 @@ import { baseName, titleFile } from '@/lib/step-file';
 import { reduceTranscript, type TranscriptItem, type TranscriptPlanEntry } from '@/lib/agent-transcript';
 import {
   desktopBridge,
+  type AccessChoice,
+  type AccessRequest,
   type LocalAgentAnswer,
   type LiveInput,
   type LocalAgentEvent,
@@ -253,6 +255,7 @@ export interface LocalRunState {
   /** Goes up by one after each tool call: the film may have changed, so the picture should be re-evaluated. */
   revision: number;
   /** The question it asked the user (Claude Code's AskUserQuestion, Codex's request_user_input), waiting for an answer, or null. */
+  access?: AccessRequest | null;
   question: { requestId: string; callId: string; questions: LocalAgentQuestion[]; closed?: boolean } | null;
   error: string | null;
   /** live timeout state: drawn as one compact status row in place of StatusLine (not the big Notice card) */
@@ -548,7 +551,7 @@ export class LocalAgentTurn {
     const finalStall = stall && !this.interrupted
       ? { ...stall, phase: 'stopped' as const, manualStopped: this.state.stall?.manualStopped }
       : null;
-    this.state = { ...this.state, thinking: false, question: null, stall: finalStall };
+    this.state = { ...this.state, thinking: false, question: null, access: null, stall: finalStall };
     this.emit();
   }
 
@@ -727,6 +730,8 @@ function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind:
       turn.patch({ stall: wait ? { ...wait, phase: 'waiting' } : null });
     }
   }
+  else if (event.kind === 'access') turn.patch({ access: event as Extract<LocalAgentEvent, { kind: 'access' }> });
+  else if (event.kind === 'access-answer' && turn.state.access?.requestId === event.requestId) turn.patch({ access: null });
   else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as LocalAgentQuestion[]);
   else if (event.kind === 'question-answer') {
     const q = turn.state.question;
@@ -796,6 +801,7 @@ function listen(): void {
     }
     if (turn?.interrupted) {
       if (event.kind === 'input' && !event.state) turn.input(event.id, event.text);
+      else if (event.kind === 'access') void bridge.answerAccess?.(event.key, event.requestId, null);
       else if (event.kind === 'question') void bridge.answerQuestion?.(event.key, event.requestId, null);
       return;
     }
@@ -807,7 +813,7 @@ function listen(): void {
       /* The turn has ended or belongs to another window: dismiss a question left with no listener,
          unless it is a turn still running from before this page reloaded (the shell still holds it): then
          the question goes back into the conversation for the person to answer */
-      if (event.kind === 'question') void denyUnlessHeld(event);
+      if (event.kind === 'question' || event.kind === 'access') void denyUnlessHeld(event);
       return;
     }
     /* Match agents.mjs SPOKE for updates. Session metadata alone does not mean the prompt was accepted. */
@@ -816,12 +822,13 @@ function listen(): void {
   });
 }
 
-async function denyUnlessHeld(event: Extract<LocalAgentEvent, { kind: 'question' }>): Promise<void> {
+async function denyUnlessHeld(event: Extract<LocalAgentEvent, { kind: 'question' | 'access' }>): Promise<void> {
   const bridge = desktopBridge()?.localAgents;
   if (!bridge) return;
   const held = await bridge.running?.().then((list) => list.some((r) => r.key === event.key && !r.done), () => false);
   if (held) return;
-  void bridge.answerQuestion?.(event.key, event.requestId, null);
+  if (event.kind === 'access') void bridge.answerAccess?.(event.key, event.requestId, null);
+  else void bridge.answerQuestion?.(event.key, event.requestId, null);
 }
 
 export function localAgentTurn(turnId: string): LocalAgentTurn | null {
@@ -1199,6 +1206,16 @@ export async function answerLocalAgentQuestion(turnId: string, answers: Record<s
   if (turn.state.question?.requestId === pending.requestId) turn.answered(pending.callId, answerText(pending.questions, answers));
 }
 
+// Keep the card until the host acknowledges this exact request, including after a reload.
+export async function answerLocalAgentAccess(turnId: string, requestId: string, choice: AccessChoice): Promise<boolean> {
+  const turn = turns.get(turnId);
+  if (!turn || turn.state.access?.requestId !== requestId) return false;
+  for (const [key, current] of turnByKey) {
+    if (current === turn) return Boolean((await desktopBridge()?.localAgents?.answerAccess?.(key, requestId, choice))?.ok);
+  }
+  return false;
+}
+
 function answerText(questions: LocalAgentQuestion[], answers: Record<string, LocalAgentAnswer> | null): string | null {
   return questions
     .map(q => {
@@ -1379,7 +1396,7 @@ export function useRunningLocalTurns(): RunningLocalTurn[] {
  */
 export function useWaitingLocalTurns(list: readonly RunningLocalTurn[]): ReadonlySet<string> {
   const read = React.useCallback(() => list
-    .filter((r) => { const state = localAgentTurn(r.id)?.state; return Boolean(state?.question); })
+    .filter((r) => { const state = localAgentTurn(r.id)?.state; return Boolean(state?.question || state?.access); })
     .map((r) => r.sessionId).sort().join('\n'), [list]);
   const [key, setKey] = React.useState(read);
   React.useEffect(() => {

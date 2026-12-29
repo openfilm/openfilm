@@ -28,11 +28,11 @@
         "es": "Consulta y controla la aplicación de escritorio que indiques."
       },
       "details": {
-        "en": "When to use it: Read and operate a desktop app you name.\nHow: Connect on macOS 14 or later, Windows or Linux with AT-SPI2. Name the app and task. The agent can read controls, click, scroll, drag and type without asking each time. Disconnect to revoke access.",
-        "zh-CN": "什么时候用：查看和操作你指定的桌面应用。\n怎么用：在 macOS 14 及以上、Windows 或带 AT-SPI2 的 Linux 桌面上连接。说出应用名和任务，智能体就能查看控件、点击、滚动、拖动和输入，无需逐次确认。断开连接即可撤销访问。",
-        "ja": "使うとき：指定したデスクトップアプリの画面を読み取り、操作します。\n使い方：macOS 14 以降、Windows、AT-SPI2 対応の Linux で接続し、アプリ名と作業を伝えます。毎回の確認なしで、画面の読み取り、クリック、スクロール、ドラッグ、入力ができます。接続を解除するとアクセスを取り消せます。",
-        "ko": "언제: 지정한 데스크톱 앱의 화면을 읽고 조작합니다.\n사용법: macOS 14 이상, Windows 또는 AT-SPI2가 있는 Linux에서 연결하고 앱 이름과 작업을 알려 주세요. 에이전트는 매번 묻지 않고 컨트롤을 확인하거나 클릭, 스크롤, 드래그 및 입력할 수 있습니다. 연결을 해제하면 접근 권한이 취소됩니다.",
-        "es": "Cuándo: Consulta y controla la aplicación de escritorio que indiques.\nCómo: Conecta en macOS 14 o posterior, Windows o Linux con AT-SPI2. Indica la aplicación y la tarea. El agente puede leer controles, hacer clic, desplazarse, arrastrar y escribir sin pedirte permiso cada vez. Desconecta para revocar el acceso."
+        "en": "When to use it: Read and operate a desktop app you name.\nHow: Open the app and connect on macOS 14+, Windows or Linux (AT-SPI2 and Python 3 with PyGObject). Allow access to each app once or for this session. Pause or revoke it in chat.",
+        "zh-CN": "什么时候用：查看和操作你指定的桌面应用。\n怎么用：先打开应用并连接电脑操作。支持 macOS 14 及以上、Windows 和 Linux（需 AT-SPI2 和带 PyGObject 的 Python 3）。每个应用可仅允许一次，或允许本次会话使用。在对话里可随时暂停或撤销。",
+        "ja": "使うとき：指定したデスクトップアプリの画面を読み取り、操作します。\n使い方：アプリを開き、macOS 14 以降、Windows、Linux（AT-SPI2 と PyGObject 付き Python 3 が必要）で接続します。アプリごとに 1 回またはこのセッション中の操作を許可できます。チャットから一時停止や取り消しができます。",
+        "ko": "언제: 지정한 데스크톱 앱의 화면을 읽고 조작합니다.\n사용법: 먼저 앱을 열고 macOS 14 이상, Windows 또는 Linux(AT-SPI2와 PyGObject가 설치된 Python 3 필요)에서 연결하세요. 앱별로 한 번 또는 이번 세션 동안 허용하고 채팅에서 일시 중지하거나 권한을 취소할 수 있습니다.",
+        "es": "Cuándo: Consulta y controla la aplicación de escritorio que indiques.\nCómo: Abre la aplicación y conecta en macOS 14 o posterior, Windows o Linux (AT-SPI2 y Python 3 con PyGObject). Autoriza cada aplicación una vez o durante esta sesión. Puedes pausar o revocar el acceso en el chat."
       },
       "examples": {
         "en": [
@@ -89,11 +89,11 @@
         ],
         "integrity": "sha512-Akq+qnAUZIC/jg9AhHyxin6Gf9FAqzEVKHBssj8wjeUPXx8Jma64XQ1HwmrXx9qoS71k+drZX0IFmHptQL9Qwg==",
         "consent": {
-          "en": "OpenFilm downloads and runs Open Computer Use 1.3.0 locally. Connecting lets the agent read and control the app you name without asking each time. Screenshots and visible text can be shared with your model. Actions affect your real desktop. On macOS, grant Accessibility and Screen Recording only if you trust this tool.",
-          "zh-CN": "OpenFilm 将下载并在本机运行 Open Computer Use 1.3.0。连接即允许智能体查看和操作你指定的应用，无需逐次确认。截图和可见文字可能发送给你使用的模型。操作会影响真实桌面。macOS 需要辅助功能和屏幕录制权限，请仅在信任此工具时授予。",
-          "ja": "Open Computer Use 1.3.0 をダウンロードし、この端末で実行します。接続すると、指定したアプリの読み取りと操作を毎回の確認なしで許可します。スクリーンショットや文字がモデルに送られる場合があります。実際のデスクトップが操作されます。macOS では信頼できる場合のみアクセシビリティと画面収録を許可してください。",
-          "ko": "Open Computer Use 1.3.0을 내려받아 로컬에서 실행합니다. 연결하면 에이전트가 매번 묻지 않고 지정한 앱을 읽고 조작할 수 있습니다. 화면과 텍스트가 모델에 전송될 수 있습니다. 실제 데스크톱에 영향을 미칩니다. macOS에서는 도구를 신뢰하는 경우에만 손쉬운 사용과 화면 기록을 허용하세요.",
-          "es": "OpenFilm descarga y ejecuta Open Computer Use 1.3.0 localmente. Al conectar, autorizas al agente a leer y controlar la aplicación que indiques sin pedirte permiso cada vez. Las capturas y el texto pueden enviarse a tu modelo. Las acciones afectan al escritorio real. En macOS, concede acceso a Accesibilidad y Grabación de pantalla solo si confías en la herramienta."
+          "en": "On Linux, OpenFilm uses the system AT-SPI service. On macOS and Windows, it downloads and runs Open Computer Use 1.3.0 locally. You choose which running apps the agent may read and control. Clicks and typing affect your real desktop. Text and screenshots may reach the model. On macOS, grant Accessibility and Screen Recording only if you trust the tool.",
+          "zh-CN": "Linux 使用系统 AT-SPI 服务。macOS 和 Windows 会下载并在本机运行 Open Computer Use 1.3.0。哪些已打开的应用可以查看和操作，由你逐个授权。点击和输入会影响真实桌面，文字和截图可能发送给模型。仅在信任此工具时授予 macOS 辅助功能和录屏权限。",
+          "ja": "Linux ではシステムの AT-SPI を使います。macOS と Windows では Open Computer Use 1.3.0 をダウンロードし、この端末で実行します。読み取りや操作を許可する起動中のアプリを選びます。クリックや入力は実際の画面に反映され、文字や画像がモデルに送られる場合があります。macOS では信頼できる場合のみアクセシビリティと画面収録を許可してください。",
+          "ko": "Linux에서는 시스템 AT-SPI를 사용합니다. macOS와 Windows에서는 Open Computer Use 1.3.0을 내려받아 로컬에서 실행합니다. 에이전트가 읽고 조작할 앱을 직접 허용합니다. 클릭과 입력은 실제 데스크톱에 영향을 미치며 텍스트와 스크린샷이 모델에 전송될 수 있습니다. macOS에서는 도구를 신뢰하는 경우에만 손쉬운 사용과 화면 기록을 허용하세요.",
+          "es": "En Linux se usa el servicio AT-SPI del sistema. En macOS y Windows, OpenFilm descarga y ejecuta Open Computer Use 1.3.0 localmente. Tú decides qué aplicaciones abiertas puede leer y controlar el agente. Los clics y la escritura afectan al escritorio real. Las capturas y el texto pueden enviarse al modelo. En macOS, concede permisos de accesibilidad y grabación de pantalla solo si confías en la herramienta."
         },
         "target": {
           "key": "app",
@@ -101,7 +101,8 @@
             "window",
             "window_id",
             "click_method"
-          ]
+          ],
+          "scope": "application"
         },
         "tools": [
           "get_app_state",

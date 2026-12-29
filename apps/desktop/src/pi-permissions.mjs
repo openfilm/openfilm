@@ -1,4 +1,4 @@
-/** Tool checks for the built-in agent. Shell commands run as the user, without a project sandbox. */
+/** Tool checks for the built-in agent. Shell execution is isolated in pi-shell.mjs. */
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { resolveReadPathAsync, toolPath } from './pi-paths.mjs';
@@ -40,6 +40,11 @@ export async function piPermissions({ cwd, cancelled }) {
   return {
     newTurn(files) { sources = []; attach(files); },
     attach,
+    async readable() {
+      const files = await Promise.all(sources);
+      if (cancelled() || await realpath(cwd) !== root) throw new Error('Project access is no longer available.');
+      return files.filter(Boolean).map(file => file.path);
+    },
     async check(event) {
       if (cancelled()) return denied;
       const { toolName, input } = event;

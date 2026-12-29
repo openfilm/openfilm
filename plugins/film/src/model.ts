@@ -71,6 +71,8 @@ export * from '../lib/captions.mjs';
 export * from './lib/caption-edits.ts';
 export * from './lib/caption-blocks.ts';
 export * from './lib/caption-look.ts';
+export * from './lib/caption-keywords.ts';
+export { carryLooks } from '../lib/caption-keywords.mjs';
 export { FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS } from '../server/film-subtitle.mjs';
 
 /* the timeline */

@@ -357,7 +357,8 @@ is a WebVTT file relative to film.html; `srclang` and `label` say its language a
 time, 0 at the film's start, and a host draws each over the tracks below it while it is on, laid out by its settings
 (`line`, `position`, `size`, `align`, `region`) and the file's REGION blocks as WebVTT lays out cues over a video.
 How they look is the CSS of the file's STYLE blocks, by `::cue` and `::cue(…)`: a cue by its id (`::cue(#c3)`), its
-spans by tag, class and voice (`<c.em>`, `<v Ana>`), a cue's words after its timestamps by `:past` and `:future`.
+spans by tag, class and voice (`<c.em>`, `<v Ana>`), a cue's words after its timestamps by `:past` and `:future`. The
+words in `<c.em>` are the track's keywords: Studio's caption panel shows them and picks them, their look `::cue(.em)`.
 Every CSS property applies there, `@keyframes` included; an animation runs on the cue's own time, 0 at its start, or
 on an element after a timestamp from that timestamp. A caption track has no sound, can be `hidden` or `locked` like
 any track, and is not part of the film's length.
