@@ -3,7 +3,7 @@
   "mcpServers": {
     "kling": {
       "type": "streamable-http",
-      "url": "https://kling.ai/mcp"
+      "url": "https://kling.ai/mcp/plugin"
     }
   }
 }
