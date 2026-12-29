@@ -33,10 +33,17 @@ const AGENT_PREFIXES = /** @type {const} */ ([
  */
 export function tidy(path, home = homedir()) {
   if (!home || home.length < 2) return path;
-  const lower = platform() === 'win32';
-  const starts = lower ? path.toLowerCase().startsWith(home.toLowerCase()) : path.startsWith(home);
-  const rest = path.slice(home.length);
-  return starts && (rest === '' || /^[\\/]/.test(rest)) ? `~${rest}` : path;
+  const windows = platform() === 'win32' || /^(?:[a-z]:[\\/]|\\\\)/i.test(home);
+  const dir = home.replace(windows ? /[\\/]+$/ : /\/+$/, '');
+  if (!dir) return path;
+  const start = path.slice(0, dir.length);
+  const matches = windows
+    ? start.replaceAll('/', '\\').toLowerCase() === dir.replaceAll('/', '\\').toLowerCase()
+    : start === dir;
+  if (!matches) return path;
+  const rest = path.slice(dir.length);
+  if (!rest || (windows ? /^[\\/]+$/ : /^\/+$/).test(rest)) return '~';
+  return rest.startsWith('/') || (windows && rest.startsWith('\\')) ? `~${rest}` : path;
 }
 
 /**
