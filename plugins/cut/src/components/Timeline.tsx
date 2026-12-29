@@ -64,7 +64,7 @@ import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'openfilm/studio/
 import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, assetRunMs, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, MOVE_SNAP_PX, newTrackSpot, parseFilmDocLoc, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planTrimSubframeOverlaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, sourceMsAt, speedText, stepFrames, timeAtPx, TOUCH_MS, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type PasteTarget, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
 import { CLIP_LABELS, filmReference, isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, type ClipLabel, type FilmRange, type FilmRef, type Op } from '@openfilm/film/page';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '../lib/track-heights';
-import { scrubFrames } from '../lib/timeline-scrub';
+import { rulerTimeMs, scrubFrames } from '../lib/timeline-scrub';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
 import {
@@ -624,13 +624,15 @@ export interface TimelineProps {
    * playback started); the playhead reads the clock itself (see PlayheadTrack).
    */
   timeMs: number;
+  /** A ruler target beyond the film, separate from the playback and edit clock. */
+  parkedMs: number | null;
   /** The playback clock. With it, playing does not re-render the timeline: the playhead and follow-scroll read it. */
   clock?: PlaybackClock | null;
   playing: boolean;
   /** While dragging the playhead: move the picture, do not settle. */
   onScrubPreview: (ms: number) => void;
-  /** On release, once: settle. */
-  onScrubCommit: (ms: number) => void;
+  /** On release, settle within the film and optionally keep a later paste target. */
+  onScrubCommit: (ms: number, parkedMs?: number) => void;
   /** Silently preview a hovered frame without moving the playhead; null restores its picture. */
   onSkimPreview?: (ms: number | null) => void;
   /** A single seek: the keyboard. */
@@ -1066,6 +1068,7 @@ export const Timeline = React.memo(function Timeline({
   onPlayRange,
   totalMs,
   timeMs,
+  parkedMs,
   clock,
   playing,
   onScrubPreview,
@@ -1970,12 +1973,10 @@ export const Timeline = React.memo(function Timeline({
     if (!el) return;
     const r = el.getBoundingClientRect();
     const inside = clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
-    /* compared with where the playhead really settled: a seek past the end clamps to the end */
-    const settled = Math.max(0, Math.min(totalMs, atMs));
     const hot = inside && playable && hasLanes
-      && playheadGapPx(clientX, settled) <= PLAYHEAD_GRAB_PX;
+      && playheadGapPx(clientX, atMs) <= PLAYHEAD_GRAB_PX;
     el.classList.toggle('tl-playhead-hot', hot);
-  }, [playable, hasLanes, playheadGapPx, totalMs]);
+  }, [playable, hasLanes, playheadGapPx]);
 
   const movePlayheadAt = React.useCallback((ms: number) => {
     playheadMove.current?.(coverInset + ms * pxPerMs - (scrollRef.current?.scrollLeft ?? 0) + PLAYHEAD_BLEED);
@@ -2006,7 +2007,8 @@ export const Timeline = React.memo(function Timeline({
     const targets = snap ? snapTargetsFor(allBlocks, '', 0, undefined, snapPointsMs).filter((t) => t.kind !== 'playhead') : [];
     const timeAt = (clientX: number): number => {
       const raw = msAtClientX(clientX);
-      return Math.min(totalMs, dragged && targets.length ? snapMs(raw, targets, pxPerMs).ms : raw);
+      const at = dragged && targets.length ? snapMs(raw, targets, pxPerMs).ms : raw;
+      return rulerTimeMs(at, totalMs, prefsRef.current.magnet);
     };
     let atX = startX;
     let lastState = performance.now();
@@ -2015,9 +2017,9 @@ export const Timeline = React.memo(function Timeline({
       movePlayheadAt(at);
       const now = performance.now();
       if (now - lastState >= SCRUB_STATE_MS) { lastState = now; setScrubMs(at); }
-    }, onScrubPreview);
+    }, (at) => onScrubPreview(Math.min(at, totalMs)));
     setScrubMs(frames.initial);
-    onScrubPreview(frames.initial);
+    onScrubPreview(Math.min(frames.initial, totalMs));
     setScrubbing(true);
     movePlayheadAt(frames.initial);
     /* the scrub cursor holds for the whole drag (an !important class), or clips under the line take it */
@@ -2048,7 +2050,7 @@ export const Timeline = React.memo(function Timeline({
       cleanup();
       setScrubbing(false);
       setScrubMs(null);
-      onScrubCommit(at);
+      onScrubCommit(Math.min(at, totalMs), at > totalMs ? at : undefined);
       return at;
     };
     const up = (ev: PointerEvent) => {
@@ -2376,8 +2378,8 @@ export const Timeline = React.memo(function Timeline({
   /** Grab the playhead line throughout the track area, including above the first row. */
   const isPlayheadHit = React.useCallback((e: React.PointerEvent) => {
     if (!playable || !hasLanes || e.shiftKey || e.metaKey || e.ctrlKey || overTimelineItem(e)) return false;
-    return playheadGapPx(e.clientX, timeMsRef.current) <= PLAYHEAD_GRAB_PX;
-  }, [playable, hasLanes, playheadGapPx]);
+    return playheadGapPx(e.clientX, parkedMs ?? timeMsRef.current) <= PLAYHEAD_GRAB_PX;
+  }, [playable, hasLanes, playheadGapPx, parkedMs]);
 
   const grabPlayhead = React.useCallback((e: React.PointerEvent) => {
     if (e.button !== 0 || !isPlayheadHit(e)) return;
@@ -3139,12 +3141,12 @@ export const Timeline = React.memo(function Timeline({
   React.useEffect(() => {
     const el = scrollRef.current;
     if (playing || scrubMs != null || markerDragMs != null || !el || !(pxPerMs > 0)) return;
-    const x = coverInset + timeMs * pxPerMs;
+    const x = coverInset + (parkedMs ?? timeMs) * pxPerMs;
     /* past the edge only: a click near it is in view, and the view must not jump under the pointer */
     if (x > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, x - el.clientWidth * 0.1);
     else if (x < el.scrollLeft) el.scrollLeft = Math.max(0, x - el.clientWidth * 0.9);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeMs]);
+  }, [timeMs, parkedMs]);
 
   /** Reorder tracks by dragging their heads: changes film.html's order; spread rows go along. */
   const [laneOrder, setLaneOrder] = React.useState<{
@@ -4660,7 +4662,9 @@ export const Timeline = React.memo(function Timeline({
     );
   }), [ticks, pxPerMs, fps]);
 
-  const playheadX = (scrubMs ?? markerDragMs ?? timeMs) * pxPerMs;
+  const rulerMs = scrubMs ?? markerDragMs ?? parkedMs ?? timeMs;
+  const playheadX = rulerMs * pxPerMs;
+  const beyond = (scrubMs != null || parkedMs != null) && rulerMs > totalMs && !prefs.magnet;
   const shownRange = rangeDraft ?? range ?? null;
 
   /**
@@ -5587,9 +5591,9 @@ export const Timeline = React.memo(function Timeline({
               aria-label={t('plugin.cut.timeline.seek')}
               aria-disabled={!playable}
               aria-valuemin={0}
-              aria-valuemax={Math.round(totalMs)}
-              aria-valuenow={Math.round(timeMs)}
-              aria-valuetext={`${formatTimecode(timeMs)} / ${formatTimecode(totalMs)}`}
+              aria-valuemax={Math.round(beyond ? extentMs : totalMs)}
+              aria-valuenow={Math.round(rulerMs)}
+              aria-valuetext={`${formatTimecode(rulerMs)} / ${formatTimecode(totalMs)}`}
               onPointerDown={(e) => (e.shiftKey && onRangeChange ? startRange(e)
                 : referKeyHeld(e) && onReferRuler ? startRefer(e)
                   : startScrub(e))}
@@ -5766,7 +5770,15 @@ export const Timeline = React.memo(function Timeline({
             totalMs={totalMs}
             scrollRef={scrollRef}
           >
-            <div className="absolute inset-y-0 left-0 w-px -translate-x-1/2 bg-[var(--tl-playhead)]" />
+            {beyond ? (
+              <>
+                <div className="absolute inset-y-0 left-0 border-l border-dashed" style={{ borderColor: 'var(--tl-playhead)' }} />
+                <span data-zoom-keep="" className="absolute top-0 whitespace-nowrap rounded bg-[var(--bg-raised)] px-1 py-0.5 font-mono text-[11px] tabular-nums text-[var(--tl-playhead)]"
+                  style={playheadX - scrollLeft > laneW / 2 ? { right: 9 } : { left: 9 }}>
+                  {formatTimecode(rulerMs)}
+                </span>
+              </>
+            ) : <div className="absolute inset-y-0 left-0 w-px -translate-x-1/2 bg-[var(--tl-playhead)]" />}
             {/* The 24×20 hit area makes the knob easier to grab. */}
             <span
               role="presentation"
