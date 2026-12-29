@@ -67,6 +67,10 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
     createBrowser({ owner, accountId, platform, onClose }) {
       let open = false;
       const page = Object.assign(new EventEmitter(), { getURL: () => view.url, isDestroyed: () => !open });
+      if (platform === 'weixin') {
+        page.getZoomFactor = () => 1;
+        page.executeJavaScriptInIsolatedWorld = async () => ({ name: 'Channel' });
+      }
       const view = {
         owner, accountId, platform, page,
         async open(url, options) {
@@ -1323,7 +1327,8 @@ test('account setup uses only the registered destination and a fresh account par
       [finish] = await afterLogin;
     }
     await finish();
-    assert.deepEqual(await pending, { status: 'connected' });
+    const profile = platform === 'weixin' ? { profile: { name: 'Channel' } } : {};
+    assert.deepEqual(await pending, { status: 'connected', ...profile });
     assert.equal(opened.isOpen(), false);
   }
 });

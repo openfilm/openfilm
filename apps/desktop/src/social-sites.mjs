@@ -1,3 +1,5 @@
+import { channelGates } from './creator-profile-cn.mjs';
+
 // First-party full-window destinations. Being able to sign in is distinct from
 // being on a page that accepts a file or can provide a verified work ID.
 export const networks = new Map([
@@ -19,6 +21,7 @@ export const networks = new Map([
 // matching labels. If a site changes its editor, the user can finish by hand.
 export const controls = {
   weixin: {
+    gate: channelGates.login + ', ' + channelGates.choose,
     form: '.post-create, .post-edit-wrap, .finder-post-create, .post-container:has(.finder-uploader)',
     video: '.finder-uploader input[type=file], .video-uploader input[type=file], .upload-video input[type=file]',
     title: 'input[placeholder*="短标题"], input[placeholder*="视频标题"]',

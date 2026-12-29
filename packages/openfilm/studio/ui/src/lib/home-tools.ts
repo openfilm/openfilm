@@ -54,6 +54,7 @@ export const recentTools = kept<readonly ThingId[]>('openfilm.recent-tools', par
 /** Assets by their keys on the card of assets (components/chat-home/tools/assets). */
 export const recentAssets = kept<readonly string[]>('openfilm.recent-assets', listOf, JSON.stringify);
 export const usedTool = (id: ThingId): void => recentTools.set(withRecent(recentTools.get(), id));
+export const forgetRecentTool = (id: ThingId): void => recentTools.set(recentTools.get().filter((one) => one !== id));
 export const usedAsset = (key: string): void => recentAssets.set(withRecent(recentAssets.get(), key));
 
 /* ── looked for ── */

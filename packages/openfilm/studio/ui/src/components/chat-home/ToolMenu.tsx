@@ -6,10 +6,10 @@
  * pointer is on is seen beside it before it is used. At the foot, all the tools there are (ToolsPanel).
  */
 import * as React from 'react';
-import { AudioLines, ChevronRight, Loader2, Mic, Pause, Play, Plus, SquareSlash } from 'lucide-react';
+import { AudioLines, ChevronRight, Loader2, Mic, Pause, Play, Plus, SquareSlash, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { COMMON_SCENES, FIRST } from '@/lib/home-page';
-import { TOOL_KINDS, found, type ToolKind } from '@/lib/home-tools';
+import { TOOL_KINDS, forgetRecentTool, found, type ToolKind } from '@/lib/home-tools';
 import type { OwnSkill } from '@/lib/conversation-tools';
 import { mannersOf } from '@/lib/voice-words';
 import { CommunitySkillsButton } from '../CommunitySkillsButton';
@@ -57,6 +57,16 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
   const community = <CommunitySkillsButton className={bits.words} onLeave={() => { asking.onClose('away'); hearing.stop(); }} />;
   const by = new Map<string, Thing | OwnSkill>();
   const onClone = () => doing.make({ what: 'clone' });
+  const lately = tab === 'often' && !asked ? tools.recent.slice(0, LATELY) : [];
+  const forget = (thing: Thing) => {
+    if (hearing.now?.id === thing.id) hearing.stop();
+    forgetRecentTool(thing.id);
+  };
+  const openMenu = (event: React.MouseEvent, thing: Thing) => {
+    const entries = doing.more(thing);
+    if (lately.includes(thing)) entries.unshift({ id: 'forget', label: t('homeTools.removeRecent'), icon: <X size={15} />, onSelect: () => forget(thing) });
+    more.open(event, entries);
+  };
 
   const row = (thing: Thing, where = ''): CardRow => {
     by.set(thing.id, thing);
@@ -66,6 +76,8 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
       : where === 'often' ? (doing.tag(thing)?.tone ? <TagOf thing={thing} doing={doing} /> : t(`libraryKinds.${voice ? 'voice' : thing.kind === 'connector' ? 'connector' : 'skill'}`))
         : voice ? doing.tag(thing) ? <TagOf thing={thing} doing={doing} /> : [voice.gender === 'f' || voice.gender === 'm' ? t(`homeTools.sex_${voice.gender}`) : '', mannersOf(voice, language, 1)[0]].filter(Boolean).join(' · ')
           : <TagOf thing={thing} doing={doing} />;
+    const action = act.run && act.what !== 'use' && act.what !== 'install' ? <button type="button" className={bits.words} data-act={act.what} onClick={(event) => { event.stopPropagation(); act.run?.(); }}>{act.words}</button>
+      : keepable(thing, tools) ? <KeepButton thing={thing} tools={tools} doing={doing} small /> : undefined;
     return {
       key: thing.id, name: thing.name, use: act.run, word,
       icon: voice ? (
@@ -75,9 +87,11 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
           {sounds?.coming ? <Loader2 className="animate-spin" aria-hidden /> : sounds ? <Pause fill="currentColor" strokeWidth={0} aria-hidden /> : <Play fill="currentColor" strokeWidth={0} aria-hidden />}
         </button>
       ) : <ThingIcon thing={thing} size={24} />,
-      acts: act.run && act.what !== 'use' && act.what !== 'install' ? <button type="button" className={bits.words} data-act={act.what} onClick={(event) => { event.stopPropagation(); act.run?.(); }}>{act.words}</button>
-        : keepable(thing, tools) ? <KeepButton thing={thing} tools={tools} doing={doing} small /> : undefined,
-      onMenu: (event) => more.open(event, doing.more(thing)),
+      acts: lately.includes(thing) ? <>{action}
+        <button type="button" className={bits.icon} data-small="" data-remove-recent={thing.id} title={t('homeTools.removeRecent')} aria-label={t('homeTools.removeRecent') + ' ' + thing.name}
+          onClick={(event) => { event.stopPropagation(); forget(thing); }}><X aria-hidden /></button>
+      </> : action,
+      onMenu: (event) => openMenu(event, thing),
     };
   };
   const from1 = (skill: OwnSkill) => t(skill.ours ? 'homeTools.ofProject' : 'homeTools.agentOwn');
@@ -106,7 +120,7 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
       ];
     }
     if (tab === 'often') {
-      const lately = tools.recent.slice(0, LATELY), begin = COMMON_SCENES.flatMap((id) => all.find((thing) => thing.id === id && tools.on(thing)) ?? []).filter((thing) => !lately.includes(thing)).slice(0, BEGIN);
+      const begin = COMMON_SCENES.flatMap((id) => all.find((thing) => thing.id === id && tools.on(thing)) ?? []).filter((thing) => !lately.includes(thing)).slice(0, BEGIN);
       return [...group(t('homeTools.lately'), lately, 'often'), ...group(t('homeTools.recommended'), begin, 'often')];
     }
     if (tab !== 'voices') {
@@ -157,7 +171,7 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
           <div className={card.about}><div className={card.name}><h3>{t('homeTools.cloneVoice')}</h3></div><p>{t('homeTools.cloneNote')}</p></div>
           <footer><button type="button" className={bits.main} data-small="" data-clone="" onClick={onClone}>{t('homeTools.cloneStart')}</button><kbd>{t('homeTools.enter')}</kbd></footer>
         </> : null;
-        if ('kind' in one) return <ToolSide key={key} thing={one} tools={tools} doing={doing} hearing={hearing} onMore={(event, thing) => more.open(event, doing.more(thing))} />;
+        if ('kind' in one) return <ToolSide key={key} thing={one} tools={tools} doing={doing} hearing={hearing} onMore={openMenu} />;
         return <>
           <div className={card.about}><div><div className={card.name}><KindMark kind="skill" size={20} /><h3>{one.title ?? one.name}</h3></div><div className={card.by}><span>{from1(one)}</span></div></div><p>{one.description}</p></div>
           <footer><button type="button" className={bits.main} data-small="" onClick={() => onOwn(one)}>{t('homePage.use')}</button><kbd>{t('homeTools.enter')}</kbd></footer>

@@ -64,6 +64,16 @@ const fixtures = {
   },
 };
 
+test('Channels accepts the fixed work list but not login or challenge destinations', () => {
+  const site = adapters.get('weixin');
+  for (const mode of ['list', 'report']) {
+    assert.equal(site.canOperate(site.managementUrl + '?page=2', mode), true);
+    for (const query of ['?token=secret', '?callback=login', '?challenge=true', '#login']) {
+      assert.equal(site.canOperate(site.managementUrl + query, mode), false);
+    }
+  }
+});
+
 test('creator profiles separate accounts, login destinations, uploads and report paths', () => {
   const partitions = new Set();
   assert.deepEqual([...adapters.keys()].sort(), Object.keys(fixtures).sort());
@@ -204,6 +214,21 @@ test('offline Chromium handoff and verified report for each assisted site', { ti
       assert.deepEqual(dispatched, []);
     });
   }
+
+  await t.test('Channels does not read or prepare work behind login and operator overlays', async () => {
+    const site = adapters.get('weixin');
+    for (const gate of ['<div class="login-panel">Sign in</div>', '<div class="choose-finder-wrap">Choose</div>']) {
+      await load(site.managementUrl, manager(fixtures.weixin, site) + gate);
+      assert.deepEqual(await site.listPosts(common()), { status: 'unverified' });
+      assert.deepEqual(await site.readPost({ ...common(), postId: fixtures.weixin.id }), { status: 'unverified' });
+      await page.evaluate(() => { document.body.lastElementChild.style.display = 'none'; });
+      assert.equal((await site.listPosts(common())).status, 'listed');
+      await load(site.uploadUrl, editor(fixtures.weixin) + gate);
+      const result = await fill(site, true);
+      assert.equal(result.committed, false);
+      assert.deepEqual(dispatched, []);
+    }
+  });
 
   await t.test('login checks, ambiguous inputs, a prefilled post and an edit dialog block handoff', async () => {
     const site = adapters.get('instagram');

@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { connectCreator } from './creator-account.mjs';
 import { chromium } from 'playwright-core';
 import { biliProfile } from '../bench/fixtures/creator-profiles.mjs';
+import { channelHome } from '../bench/fixtures/creator-profiles-cn.mjs';
+import { adapters } from './social-adapters.mjs';
 import { profileBadge, profileRoute } from './creator-profile.mjs';
 
 const red = 'https://creator.xiaohongshu.com/';
@@ -11,6 +13,7 @@ const douyin = 'https://creator.douyin.com/';
 const member = 'https://member.bilibili.com/';
 const space = 'https://space.bilibili.com/';
 const passport = 'https://passport.bilibili.com/login';
+const weixin = adapters.get('weixin');
 const rect = { x: 8, y: 20, width: 64, height: 64 };
 
 test('automatic recognition has dedicated routes and excludes login, delegated and publishing pages', () => {
@@ -18,6 +21,12 @@ test('automatic recognition has dedicated routes and excludes login, delegated a
   assert.equal(profileRoute(douyin + 'creator-micro/home/'), 'douyin');
   assert.equal(profileRoute(member + 'platform/home'), 'bilibili');
   assert.equal(profileRoute(member), 'bilibili');
+  assert.equal(profileRoute(weixin.homeUrl), 'weixin');
+  assert.equal(profileRoute(weixin.homeUrl + 'platform/home?from=login'), 'weixin');
+  assert.equal(profileRoute(weixin.homeUrl + 'login.html'), 'blocked');
+  assert.equal(profileRoute(weixin.homeUrl + '?callback=secret'), 'blocked');
+  assert.equal(profileRoute(weixin.managementUrl), undefined);
+  assert.equal(profileRoute(weixin.uploadUrl), undefined);
   assert.equal(profileRoute(member + '?token=secret'), 'blocked');
   assert.equal(profileRoute(space + '123'), 'space');
   for (const path of ['login', 'new/home?token=sensitive', 'new/home#/verify', 'new/home?from=login&callback=1']) {
@@ -30,16 +39,17 @@ test('automatic recognition has dedicated routes and excludes login, delegated a
   }
 });
 
-async function setup(t, { homeUrl = red, address = red + 'new/home', update = false } = {}) {
+async function setup(t, { site, homeUrl = red, address = site?.homeUrl ?? red + 'new/home', update = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const task = Promise.withResolvers();
   const state = { address, captures: 0, reads: 0, spaces: 0, opens: 0, loading: false };
   const page = Object.assign(new EventEmitter(), {
     isDestroyed: () => false, getURL: () => state.address, getZoomFactor: () => 1,
     isLoadingMainFrame: () => state.loading,
-    async executeJavaScriptInIsolatedWorld(id) {
+    async executeJavaScriptInIsolatedWorld(id, [{ code }]) {
       assert.equal(id, 1249);
       state.reads++;
+      if (state.evaluate) return state.evaluate(code);
       return state.badge;
     },
     async capturePage() {
@@ -56,9 +66,10 @@ async function setup(t, { homeUrl = red, address = red + 'new/home', update = fa
       page.emit('did-navigate');
     },
     async recheckBilibili() { return state.recheck(); },
+    async recheckWeixin() { return state.recheck(); },
     toolbar: bar => { state.bar = bar; },
   };
-  const pending = connectCreator({ site: { homeUrl, login: url => url === homeUrl + 'login' || url === passport },
+  const pending = connectCreator({ site: site ?? { homeUrl, login: url => url === homeUrl + 'login' || url === passport },
     browser, task, language: 'en', live: () => true, update });
   state.visit = url => {
     state.address = url;
@@ -78,6 +89,105 @@ async function setup(t, { homeUrl = red, address = red + 'new/home', update = fa
   });
   return { page, state, pending, tick };
 }
+
+test('Channels waits at the homepage, resumes after account choice and rechecks before saving', async t => {
+  const { state, tick, pending } = await setup(t, { site: weixin });
+  state.badge = { waiting: true };
+  await tick(250);
+  assert.equal(state.reads, 1);
+  await tick(4500);
+  assert.equal(state.bar.action, 'Check again');
+  assert.equal(state.bar.pick, undefined);
+  state.badge = { waiting: true, choosing: true };
+  await tick(1500);
+  assert.match(state.bar.text, /Choose/);
+  state.badge = { name: 'First' };
+  await tick(1500);
+  assert.equal(state.bar.text, 'First');
+  state.badge = { name: 'Second' };
+  await state.bar.onAction();
+  assert.equal(state.bar.text, 'Second');
+  state.badge = { waiting: true, choosing: true };
+  await state.bar.onAction();
+  await tick(250);
+  assert.equal(state.bar.action, 'Check again');
+  state.badge = { name: 'Third' };
+  await state.bar.onAction();
+  await tick(250);
+  assert.equal(state.bar.text, 'Third');
+  assert.equal(state.bar.action, 'Finish adding');
+  await state.bar.onAction();
+  assert.deepEqual(await pending, { status: 'connected', profile: { name: 'Third' } });
+  assert.equal(state.opens, 1);
+});
+
+test('Channels never completes an unknown profile, including when a preview disappears', async t => {
+  const { state, tick, pending } = await setup(t, { site: weixin, update: true });
+  await tick(4500);
+  assert.equal(state.bar.action, 'Check again');
+  assert.equal(state.bar.pick, undefined);
+  state.badge = { name: 'Channel' };
+  await state.bar.onAction();
+  await tick(250);
+  assert.equal(state.bar.action, 'Save profile');
+  state.badge = undefined;
+  await state.bar.onAction();
+  await tick(4500);
+  assert.equal(state.bar.action, 'Check again');
+  state.visit(weixin.managementUrl);
+  state.badge = { name: 'Other' };
+  await tick(4500);
+  assert.notEqual(state.bar.action, 'Save profile');
+  state.visit(weixin.homeUrl + 'platform');
+  await tick(250);
+  await state.bar.onAction();
+  assert.deepEqual(await pending, { status: 'connected', profile: { name: 'Other' } });
+});
+
+test('Channels login recheck is explicit and does not read the login page', async t => {
+  const { state, tick } = await setup(t, { site: weixin, address: weixin.homeUrl + 'login.html' });
+  let attempts = 0;
+  state.recheck = async () => { attempts++; return false; };
+  await tick(9000);
+  assert.equal(attempts, 0);
+  assert.equal(state.bar.action, 'Check again');
+  await state.bar.onAction();
+  assert.equal(attempts, 1);
+  assert.equal(state.reads, 0);
+  assert.equal(state.bar.action, 'Check again');
+  assert.equal(state.opens, 1);
+});
+
+test('Channels isolated reader ignores the underlying account during sign-in and account selection', async t => {
+  const browser = await chromium.launch({ headless: true, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
+  await page.route('**/*', route => route.request().url() === weixin.homeUrl ?
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: channelHome }) : route.abort());
+  await page.goto(weixin.homeUrl);
+  assert.equal(page.url(), weixin.homeUrl);
+  const { state, tick } = await setup(t, { site: weixin });
+  state.evaluate = code => { state.code = code; };
+  await tick(250);
+  const read = () => page.evaluate(state.code);
+  assert.equal((await read()).name, '远山');
+  for (const [section, choosing] of [
+    ['<div class="login-panel">Sign in</div>', false],
+    ['<iframe src="https://open.weixin.qq.com/connect/qrconnect"></iframe>', false],
+    ['<div class="choose-finder-wrap">Choose</div>', true],
+    ['<div class="changeAccount-dialog"><div class="finder-list-wrap">Choose</div></div>', true],
+  ]) {
+    await page.evaluate(markup => document.body.insertAdjacentHTML('beforeend', markup), section);
+    const result = await read();
+    assert.equal(result.waiting, true);
+    assert.equal(Boolean(result.choosing), choosing);
+    assert.equal(result.name, undefined);
+    await page.evaluate(() => { document.body.lastElementChild.hidden = true; });
+    assert.equal((await read()).name, '远山');
+  }
+  await page.locator('#side-bar .name').evaluate(el => { el.innerText = 'Other'; });
+  assert.equal(await read(), null);
+});
 
 test('Bilibili recognizes a numeric self-space hint, never follows that URL and ignores login overlays and unrelated links', async t => {
   const browser = await chromium.launch({ headless: true });

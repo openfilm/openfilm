@@ -1,5 +1,5 @@
-import { ACCOUNT_PREVIEW, ADD_ACCOUNT, BILIBILI_SIGN_IN, UPDATE_ACCOUNT } from './i18n/creator-browser.mjs';
-import { profileBadge, profileRoute } from './creator-profile.mjs';
+import { ACCOUNT_PREVIEW, ADD_ACCOUNT, BILIBILI_SIGN_IN, CHANNELS_SIGN_IN, UPDATE_ACCOUNT } from './i18n/creator-browser.mjs';
+import { profileRoute, profileScript } from './creator-profile.mjs';
 import { domesticBadge } from './creator-profile-cn.mjs';
 import { metaBadge } from './creator-profile-meta.mjs';
 import { globalBadge } from './creator-profile-global.mjs';
@@ -35,15 +35,11 @@ async function readProfile(site, page, live, x, y, previous) {
   if (automatic && (!route || (site.platform && site.platform !== (route === 'space' ? 'bilibili' : route)))) return;
   const valid = () => live() && eligible(site, page) && page.getURL() === address && page.getZoomFactor() === 1;
   if (!valid()) return;
-  // Only fixed bundled code and a route identifier enter the isolated world.
-  // Re-evaluate the route there to catch a navigation during dispatch.
-  const reader = readers.get(route) ?? null;
-  const code = '(' + profileBadge + ').bind(null, ' + reader + ', ' + JSON.stringify(route) +
-    ', (' + profileRoute + ')(location.href))(' + (automatic ? '' : x + ',' + y) + ')';
+  const code = profileScript(readers.get(route) ?? null, route, x, y);
   const read = () => page.executeJavaScriptInIsolatedWorld(1249, [{ code }]);
-  const { name, rect, ownSpace, sameImage, waiting } = await read() ?? {};
+  const { name, rect, ownSpace, sameImage, waiting, choosing } = await read() ?? {};
   if (!valid()) return;
-  if (automatic && waiting === true) return { waiting: true };
+  if (automatic && waiting === true) return { waiting: true, choosing: choosing === true };
   if (automatic && route === 'bilibili') return ownSpace === true ? { ownSpace: true } : undefined;
   const selected = {};
   if (typeof name === 'string' && name.trim() && name.length <= 48 && !/[\p{Cc}\p{Cf}]/u.test(name)) selected.name = name.trim();
@@ -73,6 +69,8 @@ export async function connectCreator({ site, browser, task, language, live, upda
   const [intro, finish, notFound] = update ? UPDATE_ACCOUNT[language] ?? UPDATE_ACCOUNT.en : [start, add, retry];
   const [waiting, checking, opening, skip, missing, manual] = ACCOUNT_PREVIEW[language] ?? ACCOUNT_PREVIEW.en;
   const unavailable = update ? missing : skip;
+  const channels = site.platform === 'weixin';
+  const [scan, chooseChannel, noChannel, checkAgain] = CHANNELS_SIGN_IN[language] ?? CHANNELS_SIGN_IN.en;
   const page = await browser.open(site.homeUrl);
   if (!live()) return { status: 'cancelled' };
   const auto = site.platform !== 'youtube' && typeof page.executeJavaScriptInIsolatedWorld === 'function';
@@ -92,6 +90,40 @@ export async function connectCreator({ site, browser, task, language, live, upda
     return () => version === turn && live() && !page.isDestroyed();
   };
   const detect = (current, previous) => readProfile(site, page, current, undefined, undefined, previous).catch(() => undefined);
+
+  // The same document can show a QR code, the operator's account picker,
+  // then the actual channel. Never offer a generic account or manual pick
+  // in this flow. A retry stays in the existing account's window.
+  function channelHint(current, text) {
+    browser.toolbar({ text, action: checkAgain, async onAction() {
+      if (!current()) return;
+      if (!site.login(page.getURL()) || !browser.recheckWeixin) return discover();
+      const active = begin();
+      browser.toolbar({ text: checking });
+      await browser.recheckWeixin().catch(() => false);
+      if (active()) discover();
+    } });
+  }
+
+  function watchChannel(current) {
+    browser.toolbar({ text: checking });
+    let previous, remaining = 12;
+    const probe = async () => {
+      const found = await detect(current);
+      if (!current()) return;
+      clearTimeout(deadline);
+      // A visible name is enough even if the thumbnail cannot load.
+      if (found?.name) return prompt(intro, found, true);
+      const hint = found?.waiting ? (found.choosing ? chooseChannel : scan) : noChannel;
+      if (hint !== previous) channelHint(current, hint);
+      previous = hint;
+      // Keep watching a known gate until dismissed. An unrecognized layout
+      // gets a bounded grace period for a late SPA render, then manual retry.
+      if (found?.waiting || --remaining) timer = setTimeout(probe, 1500);
+    };
+    deadline = setTimeout(() => { if (current()) channelHint(current, noChannel); }, 4000);
+    timer = setTimeout(probe, 250);
+  }
 
   function waitForSignIn(current, retrying = false) {
     if (site.homeUrl !== member || !site.login(page.getURL()) || !browser.recheckBilibili) return browser.toolbar({ text: waiting });
@@ -113,8 +145,10 @@ export async function connectCreator({ site, browser, task, language, live, upda
   function prompt(text = intro, profile, preview = false, retryLate = false) {
     const current = begin();
     if (!current()) return;
+    if (channels && !profile?.name) return channelHint(current, noChannel);
     const onPick = () => {
       if (!current()) return;
+      if (channels) return discover();
       if (profile && (!preview || profile.avatar)) return prompt();
       if (!eligible(site, page)) return prompt(signIn);
       const active = begin();
@@ -141,7 +175,7 @@ export async function connectCreator({ site, browser, task, language, live, upda
     if (update && !profile) return browser.toolbar({ text, action: choose, onAction: onPick });
     browser.toolbar({
       text: profile?.name || (profile?.avatar ? photo : text), photo: profile?.avatar,
-      pick: profile && (!preview || profile.avatar) ? reset : choose, onPick,
+      pick: channels ? checkAgain : profile && (!preview || profile.avatar) ? reset : choose, onPick,
       action: finish,
       async onAction() {
         if (!current()) return;
@@ -224,6 +258,10 @@ export async function connectCreator({ site, browser, task, language, live, upda
     const address = page.getURL();
     const inSpace = address.startsWith(space);
     const route = URL.canParse(address) && profileRoute(address);
+    if (channels) {
+      if (route === 'weixin' && eligible(site, page)) return watchChannel(current);
+      return channelHint(current, site.login(address) ? scan : noChannel);
+    }
     if (!inSpace && !eligible(site, page)) return waitForSignIn(current);
     if (visitedSpace && !inSpace) return prompt(unavailable);
     if (!route && !inSpace && address !== site.homeUrl) return prompt();

@@ -1,9 +1,17 @@
+// Shared by the isolated profile and management readers. The underlying
+// dashboard can still be visible while the operator is choosing a channel.
+export const channelGates = {
+  choose: '.choose-finder-wrap, .changeAccount-dialog .finder-list-wrap',
+  login: '.login-panel, .login-container, .login-dialog, .login-wrap, .login-page, .login-box, ' +
+    'iframe[src*="//open.weixin.qq.com/"], iframe[src*="//captcha.qq.com/"], ' +
+    '[class*="captcha" i], [class*="qrcode" i], [class*="qr-code" i], [class*="qr_code" i]',
+};
+
 // Serialized into the isolated world on the two creator dashboards. Never use
 // the operator shown in a role/account picker as the posting identity.
 export function domesticBadge(route, { one, visible, label, photo, forbidden }) {
   const shown = selector => [...document.querySelectorAll(selector)].filter(visible);
   if (route === 'weixin') {
-    if (shown('.choose-finder-wrap, .changeAccount-dialog .finder-list-wrap').length) return null;
     const cards = shown('.finder-card.finder-info > .finder-info-container');
     const menus = shown('#side-bar .side-bar-footer .common-menu-item > .left-part > .account-info');
     if (cards.length > 1 || menus.length > 1) return null;

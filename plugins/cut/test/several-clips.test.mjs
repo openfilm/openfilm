@@ -104,6 +104,22 @@ const videos = () => [
   { id: 'three', src: 'wide.mp4', at: 3, time: [1, 3] },
 ];
 
+test('trim a subframe overlap in the timeline menu and undo the trim in one step', { timeout: 90_000, skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
+  const e = await editor(t, [
+    { id: 'one', src: 'wide.mp4', time: [0, 2.01] },
+    { id: 'two', src: 'tall.mp4', at: 2, time: [0, 2] },
+  ]);
+  const { page, clip, until } = e;
+  await e.pick(0, 1);
+  await page.locator('[data-timeline] [data-block-kind="video"]').first().click({ button: 'right', position: { x: 24, y: 10 } });
+  await page.getByText('Trim subframe overlaps', { exact: true }).click();
+  await until(async () => (await clip('one')).time[1] === 2, 'the outgoing shot ends at the cut');
+  assert.equal((await clip('two')).at, 2);
+  await e.undo();
+  await until(async () => (await clip('one')).time[1] === 2.01, 'undo restores the original trim');
+  assert.deepEqual(e.errors, []);
+});
+
 test('several clips take one mask, one motion each way and playing backwards, each step undone at once', { timeout: 240_000, skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
   const e = await editor(t, videos());
   const { page, inspector, style, clip, until, text } = e;

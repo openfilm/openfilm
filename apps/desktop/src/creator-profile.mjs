@@ -1,3 +1,5 @@
+import { channelGates } from './creator-profile-cn.mjs';
+
 // This predicate runs in both the main process and the page's isolated world.
 // Only explicitly supported pages qualify. On social home feeds the reader is
 // limited to the signed-in person's navigation or their own profile card.
@@ -13,7 +15,7 @@ export function profileRoute(address) {
   if (url.origin === 'https://member.bilibili.com' && (!path || path === '/platform/home')) return 'bilibili';
   switch (url.origin) {
     case 'https://channels.weixin.qq.com':
-      if (['/platform', '/platform/home', '/platform/index', '/index'].includes(path)) return 'weixin';
+      if (['', '/platform', '/platform/home', '/platform/index', '/index'].includes(path)) return 'weixin';
       break;
     case 'https://cp.kuaishou.com':
       if (path === '/profile') return 'kuaishou';
@@ -43,12 +45,25 @@ export function profileRoute(address) {
   if (/^https:\/\/space\.bilibili\.com\/[1-9]\d{0,19}\/?$/.test(address)) return 'space';
 }
 
+// Only bundled selectors, code and a route identifier enter the isolated
+// world. Re-evaluate the route there to catch a navigation during dispatch.
+export function profileScript(reader, route, x, y) {
+  const gates = route === 'weixin' ? channelGates : null;
+  return '(' + profileBadge + ').bind(null, ' + reader + ', ' + JSON.stringify(route) +
+    ', (' + profileRoute + ')(location.href), ' + JSON.stringify(gates) + ')(' + (x === undefined ? '' : x + ',' + y) + ')';
+}
+
 // Serialized into an isolated world. Only the name and bounds of a visible
 // thumbnail can leave the page. The Bilibili entry returns a boolean hint only.
-export function profileBadge(reader, expected, route, x, y) {
+export function profileBadge(reader, expected, route, gates, x, y) {
   if (route === 'blocked' || route !== expected) return null;
   const manual = x !== undefined;
   const visible = node => node instanceof HTMLElement && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  if (route === 'weixin') {
+    if (manual || !gates) return null;
+    if ([...document.querySelectorAll(gates.login)].some(visible)) return { waiting: true };
+    if ([...document.querySelectorAll(gates.choose)].some(visible)) return { waiting: true, choosing: true };
+  }
   const blocked = 'input,textarea,select,form,[contenteditable],[role=textbox],iframe,canvas,video,[class*="captcha" i],[class*="qrcode" i],[class*="qr-code" i],[class*="login" i],[class*="verify" i]';
   const challenge = 'input[type=password],input[autocomplete="one-time-code"],[class*="captcha" i],[class*="qrcode" i],[class*="qr-code" i]';
   const unrelated = 'article,[role=article],[role=feed],main li,[class*="comment" i],[class*="reply" i]';

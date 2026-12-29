@@ -4,7 +4,8 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { profileBadge, profileRoute } from './creator-profile.mjs';
+import { profileRoute, profileScript } from './creator-profile.mjs';
+import { domesticBadge } from './creator-profile-cn.mjs';
 import { networks } from './social-sites.mjs';
 import { CREATOR_WORDS, LEAVE_UPLOAD } from './i18n/creator-browser.mjs';
 import { isLocalHost, navigation, request, shownAddress } from './browser-policy.mjs';
@@ -82,6 +83,7 @@ function restrictPage(page, platform, allowSpace = () => false) {
 }
 
 const center = 'https://member.bilibili.com/';
+const channels = 'https://channels.weixin.qq.com/';
 const entries = new Set([center, center + 'platform/upload/video/frame', center + 'platform/upload-manager/article']);
 const loginPage = page => !page.isDestroyed() && /^https:\/\/passport\.bilibili\.com\/login\/?(?:[?#]|$)/.test(page.getURL());
 
@@ -109,16 +111,21 @@ async function reachedEntry(WebContentsView, site, target, signal) {
   const result = Promise.withResolvers();
   const cancel = () => result.resolve(false);
   const deadline = setTimeout(cancel, 10_000);
-  const matches = url => url === target || (target === center && /^https:\/\/member\.bilibili\.com\/platform\/home\/?(?:\?(?:from|source)=login)?$/.test(url));
+  const weixin = target === channels;
+  // The dashboard reader checks actual hit targets even in an unattached view.
+  if (weixin) view.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
+  const matches = url => weixin ? creatorPage(url, 'weixin') && profileRoute(url) === 'weixin' :
+    url === target || (target === center && /^https:\/\/member\.bilibili\.com\/platform\/home\/?(?:\?(?:from|source)=login)?$/.test(url));
   const arrived = () => !signal.aborted && !probe.isDestroyed() && !probe.isLoadingMainFrame() && matches(probe.getURL());
   let stable;
   // A logged-out SPA can keep the dashboard URL while showing its login dialog. Only a boolean
   // leaves the probe, and the real page keeps the person's SMS/QR flow until the header appears.
   const settle = async () => {
     if (!arrived()) return cancel();
-    if (target !== center) return result.resolve(true);
+    if (!weixin && target !== center) return result.resolve(true);
     try {
-      const code = '(' + profileBadge + ')(null, "bilibili", (' + profileRoute + ')(location.href))?.ownSpace === true';
+      const code = weixin ? '!!' + profileScript(domesticBadge, 'weixin') + '?.name' :
+        profileScript(null, 'bilibili') + '?.ownSpace === true';
       const ready = await probe.executeJavaScriptInIsolatedWorld(1249, [{ code }]);
       if (!arrived()) return cancel();
       if (ready === true) return result.resolve(true);
@@ -127,7 +134,7 @@ async function reachedEntry(WebContentsView, site, target, signal) {
   };
   try {
     signal.addEventListener('abort', cancel, { once: true });
-    restrictPage(probe);
+    restrictPage(probe, weixin ? 'weixin' : 'bilibili');
     probe.setWindowOpenHandler(() => ({ action: 'deny' }));
     probe.on('will-attach-webview', e => e.preventDefault());
     probe.on('will-redirect', (e, url, _inPlace, main) => {
@@ -137,7 +144,7 @@ async function reachedEntry(WebContentsView, site, target, signal) {
       if (e.isMainFrame && !matches(e.url)) { e.preventDefault(); cancel(); }
     });
     probe.on('did-start-navigation', e => {
-      if (e.isMainFrame && stable && !(target === center && e.isSameDocument && matches(e.url))) cancel();
+      if (e.isMainFrame && stable && !((weixin || target === center) && e.isSameDocument && matches(e.url))) cancel();
     });
     probe.once('destroyed', cancel);
     probe.once('render-process-gone', cancel);
@@ -260,16 +267,21 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     let watching;
     state.stopReturn = () => { watching?.abort(); watching = null; };
     const mayCheck = () => platform === 'bilibili' && state === current && !state.protected && loginPage(page);
-    state.recheckBilibili = async () => {
-      if (state.url !== center || !mayCheck() || page.isLoadingMainFrame()) return false;
+    const recheck = async (target, allowed) => {
+      if (state.url !== target || !allowed() || page.isLoadingMainFrame()) return false;
       state.stopReturn();
       watching = new AbortController();
       const { signal } = watching;
-      const ready = await reachedEntry(WebContentsView, site, center, signal);
-      if (!ready || signal.aborted || !mayCheck() || page.isLoadingMainFrame()) return false;
-      await page.loadURL(center);
+      const ready = await reachedEntry(WebContentsView, site, target, signal);
+      if (!ready || signal.aborted || !allowed() || page.isLoadingMainFrame()) return false;
+      await page.loadURL(target);
       return true;
     };
+    state.recheckBilibili = () => recheck(center, mayCheck);
+    // Only a user action can probe a stranded login document. SPA overlays
+    // and account selectors are handled in place, without a second page.
+    state.recheckWeixin = () => recheck(channels, () => platform === 'weixin' && state === current &&
+      !state.protected && !page.isDestroyed() && /^https:\/\/channels\.weixin\.qq\.com\/(?:platform\/)?login(?:\.html|\/)?(?:[?#]|$)/.test(page.getURL()));
     function watchLogin() {
       if (!state.canReturn || !mayCheck()) return;
       // At most one bounded check sequence per explicit opening, even when the site redirects
@@ -428,6 +440,9 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     },
     async recheckBilibili() {
       return current?.recheckBilibili() ?? false;
+    },
+    async recheckWeixin() {
+      return current?.recheckWeixin() ?? false;
     },
     async openOwnSpace() {
       const state = current;

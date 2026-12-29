@@ -21,6 +21,7 @@ export function uploadPage(site, _postIdOf, action, input, receipt) {
   if (shown('[id*=captcha i],iframe[src*=captcha i],input[autocomplete=one-time-code],input[placeholder*=验证码]').length)
     return { status: 'verification' };
   if (shown('input[type=password], [role=alertdialog]').length) return blocked;
+  if (site.gate && all(site.gate).some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return blocked;
   const dialogs = shown('[role=dialog],[aria-modal=true],dialog[open]');
   const usable = root => visible(root) && enabled(root) &&
     dialogs.every(el => el === root || el.contains(root) || root.contains(el));
