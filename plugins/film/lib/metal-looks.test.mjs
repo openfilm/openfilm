@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { metalExecutable } from 'openfilm/kernel/macos-metal';
+import { drawRaw, noCompositor } from './draw-raw.mjs';
+import { drawListFault } from './draw-list.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { launch } from './host.mjs';
 import { metalLayers, metalWindows } from './metal-layers.mjs';
@@ -15,17 +16,16 @@ import { AS_DRAWN, render } from './render.mjs';
 import { open } from './shared.mjs';
 import { WHITE_PAGE } from '../server/transition-pages.mjs';
 
-// The Mac's compositor against the browser, picture by picture and before any encoder: what a clip's look is, is what
-// the browser draws.
-const mac = process.platform === 'darwin' && process.arch === 'arm64'
-  && spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('xcrun', ['-f', 'swiftc']).status === 0;
-const native = { skip: !mac && 'the Mac compositor', timeout: 120_000 };
+// A compositor against the browser, picture by picture and before any encoder: what a clip's look is, is what the browser
+// draws. On a Mac its own, elsewhere the one for any graphics chip (draw-raw.mjs).
+const none = noCompositor(), mac = process.platform === 'darwin';
+const native = { skip: none ?? false, timeout: mac ? 120_000 : 600_000 };
 const stage = { w: 320, h: 180 }, fps = 8;
 let dir, browser;
 
 const ffmpeg = (args, input) => execFileSync('ffmpeg', ['-v', 'error', ...args], { input, maxBuffer: 2 ** 28 });
 before(async () => {
-  if (!mac) return;
+  if (none) return;
   dir = mkdtempSync(join(tmpdir(), 'of-metal-looks-'));
   // Footage said to be sRGB's: the browser shows its numbers as they are.
   const footage = (source, name, transfer = 'iec61966-2-1') => ffmpeg(['-f', 'lavfi', '-i', source, '-vf',
@@ -43,7 +43,7 @@ before(async () => {
   const jpeg = readFileSync(join(dir, 'upright.jpg'));
   const exif = Buffer.from('ffe1002245786966' + '00004d4d002a00000008' + '0001' + '0112000300000001' + '00060000' + '00000000', 'hex');
   writeFileSync(join(dir, 'sideways.jpg'), Buffer.concat([jpeg.subarray(0, 2), exif, jpeg.subarray(2)]));
-  execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', join(dir, 'photo.png'), '--out', join(dir, 'photo.heic')], { stdio: 'ignore' });
+  if (mac) execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', join(dir, 'photo.png'), '--out', join(dir, 'photo.heic')], { stdio: 'ignore' });
   // Sound that goes on after the pictures have ended, as it does a little in most footage.
   ffmpeg(['-f', 'lavfi', '-i', 'sine=d=2', '-t', '1', '-i', join(dir, 'chart.mp4'), '-map', '1:v', '-map', '0:a', '-c:v', 'copy', '-c:a', 'aac', join(dir, 'short.mp4')]);
   // Sound first, and the pictures a fifth of a second later.
@@ -55,22 +55,13 @@ after(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-const pictures = async plan => new Promise((resolve, reject) => {
-  metalExecutable().then(exe => {
-    const child = spawn(exe, []), out = [], errors = [];
-    child.stdout.on('data', data => out.push(data));
-    child.stderr.on('data', data => errors.push(data));
-    child.on('error', reject);
-    child.on('close', code => code ? reject(new Error(String(Buffer.concat(errors)))) : resolve(Buffer.concat(out)));
-    child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify(plan));
-  }, reject);
-});
-
 /** Each of the film's frames drawn both ways: how far apart at the most but for `strays` pixels, and on average, in
- * levels of 255.
+ * levels of 255. Away from a Mac another part of Chromium draws the browser's: its edges are a little sharper or softer,
+ * so a pixel there is as far off as it is from anything between those around it, and its blurs a little wider or
+ * narrower, `soft` levels at the most.
  * @param {{ tracks: any[], keyframes?: Record<string, string>, css?: string }} film `css`: rules of its own */
-async function drawnAlike(t, { css, ...film }, { most = 2, strays = 0, mean = 0.5, scale = 1, seconds = 1, frames, modes = ['metal'] } = {}) {
+async function drawnAlike(t, { css, ...film }, { most = 2, strays = 0, mean = 0.5, soft = most + 2, scale = 1, seconds = 1, frames, modes = ['metal'] } = {}) {
+  if (!mac) [most, mean, strays] = [soft, mean + 0.4, strays * 2 + 8];
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage, ...film }).replace('</head>', css ? `<style>${css}</style>\n</head>` : '$&'));
   const probe = await open(dir, { browser, scale });
   t.after(() => probe.close());
@@ -88,23 +79,36 @@ async function drawnAlike(t, { css, ...film }, { most = 2, strays = 0, mean = 0.
     assert.ok(layers, `frames ${c.a} to ${c.b} are read`);
     const ink = c.pages ? await pages.draw(c.a, c.b) : {};
     assert.ok(ink, `the pages of frames ${c.a} to ${c.b} are drawn`);
-    const raw = await pictures({ ...layers, ...ink });
+    assert.equal(drawListFault({ ...layers, ...ink }), null);
+    const raw = await drawRaw({ ...layers, ...ink });
     assert.equal(raw.length, bytes * (c.b - c.a));
     for (let f = 0; f < c.b - c.a; f++) drawn.push(raw.subarray(f * bytes, (f + 1) * bytes));
   }
+  const around = (seen, i, value) => {
+    const x = (i >> 2) % size.w, y = Math.floor((i >> 2) / size.w), all = [];
+    for (let v = Math.max(0, y - 1); v <= Math.min(size.h - 1, y + 1); v++) for (let u = Math.max(0, x - 1); u <= Math.min(size.w - 1, x + 1); u++) all.push(seen[(v * size.w + u) * 4 + i % 4]);
+    return Math.max(0, Math.min(...all) - value, value - Math.max(...all));
+  };
+  const wrong = [];
   for (const f of frames ?? Array.from({ length: total }, (_, i) => i)) {
     await probe.film.seek(f / fps);
-    const seen = ffmpeg(['-i', 'pipe:0', '-pix_fmt', 'bgra', '-f', 'rawvideo', '-'], await probe.film.capture({ format: 'png' }));
-    let worst = 0, sum = 0, at = 0, over = 0;
-    for (let i = 0; i < bytes; i += 4) {
-      const apart = [0, 1, 2].map(c => Math.abs(seen[i + c] - drawn[f][i + c])), far = Math.max(...apart);
-      sum += apart[0] + apart[1] + apart[2];
-      if (far > most) over++;
-      if (far > worst) { worst = far; at = i >> 2; }
+    // Footage that has just come into the picture keeps the frame it had for up to a second there: then once more.
+    for (let tries = mac ? 1 : 3, said = ''; tries > 0; tries--) {
+      const seen = ffmpeg(['-i', 'pipe:0', '-pix_fmt', 'bgra', '-f', 'rawvideo', '-'], await probe.film.capture({ format: 'png' }));
+      let worst = 0, sum = 0, at = 0, over = 0;
+      for (let i = 0; i < bytes; i += 4) {
+        const apart = [0, 1, 2].map(c => Math.abs(seen[i + c] - drawn[f][i + c]));
+        sum += apart[0] + apart[1] + apart[2];
+        const far = Math.max(...!mac && Math.max(...apart) > most ? [0, 1, 2].map(c => around(seen, i + c, drawn[f][i + c])) : apart);
+        if (far > most) over++;
+        if (far > worst) { worst = far; at = i >> 2; }
+      }
+      said = `frame ${f}: ${worst} apart at ${at % size.w},${Math.floor(at / size.w)}, ${over} pixels past ${most}, ${(sum / bytes / 0.75).toFixed(3)} on average`;
+      if (over <= strays && sum / bytes / 0.75 <= mean) break;
+      if (tries === 1) wrong.push(said); else await new Promise(r => setTimeout(r, 1000));
     }
-    const said = `frame ${f}: ${worst} apart at ${at % size.w},${Math.floor(at / size.w)}, ${over} pixels past ${most}, ${(sum / bytes / 0.75).toFixed(3)} on average`;
-    assert.ok(over <= strays && sum / bytes / 0.75 <= mean, said);
   }
+  assert.ok(!wrong.length, `at ${scale} the size\n` + wrong.join('\n'));
   return plan;
 }
 
@@ -144,7 +148,7 @@ test('photos lie as the browser lays them: any fit, size and format, see-through
       still('glass', 'glass.png', 0, 'opacity: .7', { box: { x: 30.5, y: 20.25, w: 100, h: 130 } }),
       still('sideways', 'sideways.jpg', 0.25, '', { box: { x: 150, y: 10, w: 130, h: 160 } }),
       still('part', 'photo.png', 0.5, 'object-fit: none; object-position: 20% 12px', { box: { x: 20, y: 20, w: 90, h: 90 } }),
-      still('heic', 'photo.heic', 0.75, 'object-fit: fill', { box: { x: 200, y: 60, w: 100, h: 100 } }),
+      still('phone', mac ? 'photo.heic' : 'photo.png', 0.75, 'object-fit: fill', { box: { x: 200, y: 60, w: 100, h: 100 } }),
     ] },
     { clips: [
       still('whole', 'photo.png', 0),
@@ -340,8 +344,8 @@ test('round corners, strokes and shadows are the browser\'s, on whole pixels or 
     ['chart.mp4', 'border-radius: 20px', between],
     ['photo.png', 'border-radius: 20px', { x: 60, y: 40, w: 200, h: 100, r: 20 }],
   ]);
-  await drawnAlike(t, { tracks }, { seconds, most: 6, strays: 3 });
-  await drawnAlike(t, { tracks }, { seconds, most: 6, strays: 6, scale: 2 });
+  await drawnAlike(t, { tracks }, { seconds, most: 6, strays: 3, soft: 10 });
+  await drawnAlike(t, { tracks }, { seconds, most: 6, strays: 6, soft: 10, scale: 2 });
 });
 
 test('blurs, drop shadows and cuts to a shape are the browser\'s', native, async t => {
@@ -384,11 +388,11 @@ test('what a clip fills the stage behind it with is the browser\'s: its picture 
   ]);
   const film = { tracks: [...tracks, { clips: [{ id: 'ground', src: 'chart.mp4', time: [0, seconds] }] }],
     keyframes: { small: 'from { scale: .7; } to { scale: .7; }', away: 'from { translate: 400px 0px; } to { translate: 400px 0px; }' } };
-  await Promise.all([1, 2].map(scale => drawnAlike(t, film, { seconds, most: 3, strays: 3, scale })));
+  await Promise.all([1, 2].map(scale => drawnAlike(t, film, { seconds, most: 3, strays: 3, soft: 16, scale })));
   await drawnAlike(t, { tracks: [
     { clips: [{ id: 'out', src: 'wash.mp4', time: [0, 1], style: 'object-fit: contain; --of-fill: blur; animation: near 1s linear both', overrides: [{ fade: [0.25, 0.5] }] }] },
     { clips: [{ id: 'in', src: 'chart.mp4', at: 0.5, time: [0, 0.5], style: '--of-fill: blur 30', box: tall }] },
-  ], keyframes: { near: 'from { scale: .6; } to { scale: .9; }' } });
+  ], keyframes: { near: 'from { scale: .6; } to { scale: .9; }' } }, { soft: 6 });
 
   // Read where the page has the two in a group of its own, which stays as it was.
   const probe = await open(dir, { browser });
@@ -403,7 +407,7 @@ test('what a clip fills the stage behind it with is the browser\'s: its picture 
   assert.ok((await metalWindows(probe.film.page, 0, fps, fps, 1) ?? []).every(w => w.blocked), 'other compositors keep to what they draw');
 });
 
-test('a turned, fading clip of a draft is cut out as in the browser, how much of it shows in its own coverage', native, async () => {
+test('a turned, fading clip of a draft is cut out as in the browser, how much of it shows in its own coverage', { ...native, skip: none ?? (!mac && 'a draft\'s layers are the Mac compositor\'s') }, async () => {
   const draw = async (name, how) => {
     const out = join(dir, name + '.mov');
     const timeline = filmHtml({ stage, tracks: [{ clips: [{ id: 'shot', src: 'camera.mp4', time: [0, 1], style: 'object-fit: cover; opacity: .9',
@@ -439,9 +443,10 @@ test('a photo with a clock, a filter of the page or a stranger\'s colors stays i
     assert.ok((await metalWindows(probe.film.page, 0, fps, fps, 1, false, true)).every(w => w.blocked), src);
     assert.equal(await metalLayers(probe.film.page, fps, fps, 1, 0, false, true), null, src);
   }
+  if (!mac) return;
   execFileSync('/usr/bin/sips', ['-s', 'format', 'jpeg', '-m', '/System/Library/ColorSync/Profiles/Generic CMYK Profile.icc', join(dir, 'photo.png'), '--out', join(dir, 'print.jpg')], { stdio: 'ignore' });
   const look = metalLook({ still: true, natural: [900, 500], box: [320, 180], matrix: [1, 0, 0, 1, 0, 0], fit: 'contain', position: '50% 50%', opacity: 1, blend: 'normal', filter: 'none' }, 1, [320, 180]);
-  await assert.rejects(pictures({ width: 320, height: 180, movies: [], stills: [{ file: join(dir, 'print.jpg'), size: [900, 500] }], looks: [look], frames: [[{ still: 0, look: 0 }]] }), /unsupported/);
+  await assert.rejects(drawRaw({ width: 320, height: 180, movies: [], stills: [{ file: join(dir, 'print.jpg'), size: [900, 500] }], looks: [look], frames: [[{ still: 0, look: 0 }]] }), /unsupported/);
 });
 
 test('a look is worked out in the picture\'s own pixels, and one not known is refused', () => {

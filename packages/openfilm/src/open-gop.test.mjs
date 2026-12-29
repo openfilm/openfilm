@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs, { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -212,6 +212,7 @@ test('a changed file is read again, and one that could not be opened is asked fo
   writeFileSync(file, movie({ types: groups(CLOSED, OWN) }));
   assert.equal(await played(file), null);
   writeFileSync(file, movie({ front: true }));
+  utimesSync(file, 1, 1); // Windows' clock may not have moved since the first
   const stat = statSync(file), sent = await asPlayed(file, stat);
   assert.ok(sent);
   const bytes = readFileSync(file), other = join(dir, 'late.mov');

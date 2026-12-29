@@ -1,27 +1,28 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { holdsQuality } from 'openfilm/kernel/encoders';
-import { metalExecutable, readable } from 'openfilm/kernel/macos-metal';
+import { readable } from 'openfilm/kernel/macos-metal';
+import { drawRaw, noCompositor } from './draw-raw.mjs';
 import { asIsCopies, gradeTables, metalFootage } from 'openfilm/kernel/seekable';
+import { drawListFault } from './draw-list.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { launch } from './host.mjs';
 import { planMetal, sampleMetal } from './metal-timeline.mjs';
 import { render } from './render.mjs';
 import { open } from './shared.mjs';
 
-// How the Mac's compositor makes colors of footage: by what the file says of itself, by what the browser takes a file
-// that says nothing for, through the tables of a grade, or through what the browser makes of HDR.
-const mac = process.platform === 'darwin' && process.arch === 'arm64'
-  && spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('xcrun', ['-f', 'swiftc']).status === 0;
-const native = { skip: !mac && 'the Mac compositor', timeout: 120_000 };
+// How a compositor makes colors of footage: by what the file says of itself, by what the browser takes a file that says
+// nothing for, through the tables of a grade, or, on a Mac, through what the browser makes of HDR.
+const none = noCompositor(), mac = !none && process.platform === 'darwin';
+const any = { skip: none ?? false, timeout: mac ? 120_000 : 600_000 }, native = { skip: !mac && 'the Mac compositor', timeout: 120_000 };
 const stage = { w: 320, h: 180 }, fps = 8, home = process.env.OPENFILM_SHARED_HOME;
 let dir, browser;
 
-const ffmpeg = (args, input) => execFileSync('ffmpeg', ['-v', 'error', ...args], { input, maxBuffer: 2 ** 28 });
+const ffmpeg = (args, input) => execFileSync('ffmpeg', ['-v', 'error', ...args], { input, maxBuffer: 2 ** 28, cwd: dir });
 /** A .cube of `n` a side, each color through `f`. */
 const cube = (name, n, f, head = '') => {
   const lines = [];
@@ -30,7 +31,7 @@ const cube = (name, n, f, head = '') => {
   writeFileSync(join(dir, name), `${head}LUT_3D_SIZE ${n}\n${lines.join('\n')}\n`);
 };
 before(async () => {
-  if (!mac) return;
+  if (none) return;
   dir = mkdtempSync(join(tmpdir(), 'of-metal-colors-'));
   process.env.OPENFILM_SHARED_HOME = join(dir, 'home');
   // Soft and dull: a table learned of the browser is coarse where a color leaves the screen's range.
@@ -43,8 +44,12 @@ before(async () => {
   footage('shot.mp4', 'colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1', h264);
   footage('silent.mp4', all('unknown'), h264);
   footage('full.mp4', all('bt709'), h264, { range: 'pc', pixels: 'yuvj420p' });
-  footage('ten.mp4', all('bt709'), hevc, { pixels: 'p010le' });
-  footage('hlg.mov', 'colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67', hevc, { matrix: 'bt2020', pixels: 'p010le' });
+  if (mac) {
+    footage('ten.mp4', all('bt709'), hevc, { pixels: 'p010le' });
+    footage('hlg.mov', 'colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67', hevc, { matrix: 'bt2020', pixels: 'p010le' });
+  }
+  footage('camera.mp4', all('bt709'), h264);
+  footage('larger.mp4', all('unknown'), h264, { size: '1280x720' });
   // As FFmpeg makes a film of photos: every level used, and only the matrix said.
   for (const [name, size] of [['photos.mp4', '1280x720'], ['half.mp4', '640x480']])
     footage(name, 'colorspace=bt470bg:color_primaries=unknown:color_trc=unknown', h264, { matrix: 'bt601', range: 'pc', pixels: 'yuvj420p', size });
@@ -68,18 +73,6 @@ after(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-const helper = async plan => {
-  const exe = await metalExecutable();
-  return new Promise((resolve, reject) => {
-    const child = spawn(exe, []), out = [], errors = [];
-    child.stdout.on('data', data => out.push(data));
-    child.stderr.on('data', data => errors.push(data));
-    child.on('error', reject);
-    child.on('close', code => code ? reject(new Error(String(Buffer.concat(errors)))) : resolve(Buffer.concat(out)));
-    child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify(plan));
-  });
-};
 const shot = (id, src, at, style = '') => ({ id, src, at, time: [at, at + 0.5], style: 'object-fit: cover; ' + style });
 /** A film of clips one after another, planned, and its pictures drawn by the chip. */
 async function drawn(t, clips, plain = []) {
@@ -93,7 +86,8 @@ async function drawn(t, clips, plain = []) {
   assert.ok(plan, 'planned');
   assert.deepEqual(plan.chunks.map(c => c.mode), ['metal'], JSON.stringify([...plan.colors]));
   const layers = await sampleMetal(plan, plan.chunks[0], new AbortController().signal);
-  const raw = await helper(layers), bytes = stage.w * stage.h * 4;
+  assert.equal(drawListFault(layers), null);
+  const raw = await drawRaw(layers), bytes = stage.w * stage.h * 4;
   assert.equal(raw.length, bytes * total);
   return { probe, plan, layers, raw, bytes };
 }
@@ -107,7 +101,7 @@ const apart = (a, b) => {
   return { most, mean: sum / a.length / 0.75 };
 };
 
-test('a graded clip goes through the tables of its grade in order, before anything its style does', native, async t => {
+test('a graded clip goes through the tables of its grade in order, before anything its style does', any, async t => {
   const lut = '--of-lut: url(warm.cube) url(faded.cube)', turned = 'rotate: 180deg';
   const plainly = await drawn(t, [shot('a', 'shot.mp4', 0), shot('b', 'shot.mp4', 0.5, turned), shot('c', 'shot.mp4', 1)], ['shot.mp4']);
   assert.equal(plainly.layers.grades, undefined);
@@ -115,7 +109,7 @@ test('a graded clip goes through the tables of its grade in order, before anythi
   assert.deepEqual(graded.layers.grades.map(files => files.length), [2]);
   assert.equal(graded.plan.luts.size, 2);
   const raw = ['-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', '320x180'];
-  const truth = ffmpeg([...raw, '-i', 'pipe:0', '-vf', `format=gbrp16le,lut3d=file=${join(dir, 'warm.cube')}:interp=tetrahedral,lut3d=file=${join(dir, 'faded.cube')}:interp=tetrahedral`,
+  const truth = ffmpeg([...raw, '-i', 'pipe:0', '-vf', `format=gbrp16le,lut3d=file=warm.cube:interp=tetrahedral,lut3d=file=faded.cube:interp=tetrahedral`,
     '-f', 'rawvideo', '-pix_fmt', 'bgra', '-'], plainly.raw);
   const dimmed = 8 * graded.bytes;
   for (let i = dimmed; i < truth.length; i++) if (i % 4 !== 3) truth[i] = Math.round(truth[i] / 2);
@@ -125,12 +119,13 @@ test('a graded clip goes through the tables of its grade in order, before anythi
   }
 });
 
-test('footage is shown in the colors the browser shows it in, whatever it says of them', native, async t => {
-  const files = ['silent.mp4', 'full.mp4', 'ten.mp4', 'hlg.mov', 'photos.mp4', 'small.mp4'];
+test('footage is shown in the colors the browser shows it in, whatever it says of them', any, async t => {
+  // On a Mac the browser lifts the middle tones of what says it is a camera's; elsewhere every number is shown as it is.
+  const files = mac ? ['silent.mp4', 'full.mp4', 'ten.mp4', 'hlg.mov', 'photos.mp4', 'small.mp4'] : ['silent.mp4', 'full.mp4', 'shot.mp4', 'camera.mp4', 'larger.mp4'];
   const { probe, plan, layers, raw, bytes } = await drawn(t, files.map((src, i) => shot('clip' + i, src, i / 2, i === 3 ? 'border-radius: 12px' : '')), files);
   assert.equal(plan.colors.get(join(dir, 'silent.mp4')).matrix, 601, 'a small H.264 that says nothing');
-  assert.equal(plan.colors.get(join(dir, 'hlg.mov')).matrix, 2020);
-  assert.deepEqual([layers.grades.length, plan.colors.size], [3, 4], 'only HDR, a matrix said alone and one of other colors go through a table');
+  if (mac) assert.equal(plan.colors.get(join(dir, 'hlg.mov')).matrix, 2020);
+  if (mac) assert.deepEqual([layers.grades.length, plan.colors.size], [3, 4], 'only HDR, a matrix said alone and one of other colors go through a table');
   for (const [i, src] of files.entries()) {
     const f = 4 * i + 2;
     await probe.film.seek(f / fps);
@@ -138,18 +133,19 @@ test('footage is shown in the colors the browser shows it in, whatever it says o
     const off = apart(raw.subarray(f * bytes, (f + 1) * bytes), seen);
     assert.ok(off.most <= 6 && off.mean < 1, `${src}: ${JSON.stringify(off)}`);
   }
+  if (!mac) return;
   // A draft's layer, drawn by itself.
   const one = layers.movies.findIndex(({ file }) => file.endsWith('full.mp4')), over = 4 * bytes;
-  const alone = await helper({ ...layers, draftLayer: true, movies: [layers.movies[one]], grades: [[(await gradeTables(join(dir, 'full.mp4'), [join(dir, 'warm.cube')], dir))[0]]],
+  const alone = await drawRaw({ ...layers, draftLayer: true, movies: [layers.movies[one]], grades: [[(await gradeTables(join(dir, 'full.mp4'), [join(dir, 'warm.cube')], dir))[0]]],
     frames: layers.frames.slice(4, 8).map(([layer]) => [{ ...layer, movie: 0, grade: 0 }]) });
-  const truth = ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', '320x180', '-i', 'pipe:0', '-vf', `format=gbrp16le,lut3d=file=${join(dir, 'warm.cube')}:interp=tetrahedral`,
+  const truth = ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', '320x180', '-i', 'pipe:0', '-vf', 'format=gbrp16le,lut3d=file=warm.cube:interp=tetrahedral',
     '-f', 'rawvideo', '-pix_fmt', 'bgra', '-'], raw.subarray(over, 2 * over));
   assert.ok(apart(alone, truth).most <= 2 && alone.every((v, i) => i % 4 !== 3 || v === 255), JSON.stringify(apart(alone, truth)));
   // The planner's word stands only where a file says nothing.
   const told = (index, matrix) => ({ width: 320, height: 180, movies: [layers.movies[index]], frames: [[{ movie: 0, params: layers.frames[0][0].params, ...matrix }]] });
   for (const bad of [told(0, {}), told(1, { matrix: 601 }), told(3, {}), told(3, { matrix: 2020 })]) {
     bad.movies = [{ ...bad.movies[0], times: bad.movies[0].times.slice(0, 1) }];
-    await assert.rejects(helper(bad), /plan/);
+    await assert.rejects(drawRaw(bad), /plan/);
   }
 });
 

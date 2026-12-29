@@ -3,9 +3,10 @@
 // overlay pixels and source readers exists at once, independent of film length.
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { composes } from 'openfilm/kernel/compose';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
 import { readable } from 'openfilm/kernel/macos-metal';
-import { gradeTables, metalFootage, metalSource } from 'openfilm/kernel/seekable';
+import { composeFootage, gradeTables, metalFootage, metalSource } from 'openfilm/kernel/seekable';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { learnedLook, lookKind, looksDir } from './browser-color.mjs';
 import { kindOf, readFilmFile, srcHref } from './film-doc.mjs';
@@ -162,8 +163,9 @@ const CODED = { bt709: 709, smpte170m: 601, bt470bg: 601, bt2020nc: 2020 };
 export async function planMetal(context, whole = false, cuda = false) {
   const { probe, plain, first, last, fps, end, signal } = context;
   const { film, site, root, entry } = probe;
-  const mac = process.platform === 'darwin' && process.arch === 'arm64';
-  const captions = whole || mac, looks = mac && !whole;
+  // Two compositors draw looks: the Mac's own, and the one for any graphics chip.
+  const portable = composes(), compositor = portable || (process.platform === 'darwin' && process.arch === 'arm64');
+  const captions = whole || compositor, looks = compositor && !whole;
   const found = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end, captions, looks, looks, context.live));
   signal?.throwIfAborted();
   if (!found || site.usedExternal() || film.problems.length || film.externalRequests.size) return null;
@@ -199,8 +201,9 @@ export async function planMetal(context, whole = false, cuda = false) {
     if (c.kind === 'sound' || c.kind === 'captions' || c.kind === 'flat') continue;
     if (looks && c.kind === 'still') {
       const file = fileOf(root, entry, srcHref(c.src));
-      if (!PHOTO.test(file)) c.blocked = true;
-      else if (/\.hei[cf]$/i.test(file)) heic.set(file, '');
+      const phone = /\.hei[cf]$/i.test(file);
+      if (!PHOTO.test(file) || (phone && process.platform !== 'darwin')) c.blocked = true;
+      else if (phone) heic.set(file, '');
       continue;
     }
     if (c.kind !== 'video' && c.kind !== 'page') { c.blocked = true; continue; }
@@ -219,7 +222,8 @@ export async function planMetal(context, whole = false, cuda = false) {
   let opens = null;
   if (looks) {
     const films = [...sources].filter(([, list]) => list[0].kind === 'video').map(([file]) => file);
-    try { opens = await encoderWait(readable(films, signal), { signal, timeoutMs: 120_000 }); }
+    // Only a Mac's own reader is asked before: any other computer's looks at each picture as it comes.
+    try { opens = process.platform === 'darwin' ? await encoderWait(readable(films, signal), { signal, timeoutMs: 120_000 }) : new Set(films); }
     catch { signal?.throwIfAborted(); return null; } // no compositor here
   }
   const iterator = sources.entries();
@@ -237,7 +241,7 @@ export async function planMetal(context, whole = false, cuda = false) {
   };
   /** Any other clip is shown as the browser shows it: as it is, by the matrix its as-is copy would say, or through what
    * the browser makes of its kind of footage.
-   * @param {NonNullable<Awaited<ReturnType<typeof metalFootage>>>} read */
+   * @param {NonNullable<Awaited<ReturnType<typeof composeFootage>>>} read */
   const shown = async ({ stream, copy }) => {
     if (copy && copy.primaries === copy.matrix && ['bt709', 'smpte170m'].includes(copy.matrix)) return { matrix: CODED[copy.matrix] };
     const kind = lookKind(stream), height = Number(stream.height);
@@ -253,8 +257,9 @@ export async function planMetal(context, whole = false, cuda = false) {
     return name ? { matrix: CODED[learned.matrix], tables: [join(looksDir(), name)] } : null;
   };
   const color = async (/** @type {string} */ file, /** @type {Clip[]} */ list) => {
-    const read = opens?.has(file) ? await metalFootage(file, signal) : null, begins = Math.round(Number(read?.stream.start_time) * 1e6);
-    if (begins > 0) late.set(file, begins);
+    const read = opens?.has(file) ? await (portable ? composeFootage : metalFootage)(file, signal) : null, begins = Math.round(Number(read?.stream.start_time) * 1e6);
+    // Only a Mac's page keeps what is under such footage until then: any other shows its first picture from the start.
+    if (begins > 0 && process.platform === 'darwin') late.set(file, begins);
     for (const c of list) {
       const key = colorKey(file, c.luts);
       if (read && !colors.has(key) && (c.luts || !read.own)) {

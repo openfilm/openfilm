@@ -1,0 +1,19 @@
+[package]
+name = "openfilm-compose"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[dependencies]
+bytemuck = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+moxcms = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "metal", "dx12", "vulkan"] }

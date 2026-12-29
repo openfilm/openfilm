@@ -55,6 +55,7 @@ import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
 import { ffmpeg, hash, kill, outDir, renameWithRetry } from './media-tools.mjs';
 import { gradeDevice, nativeGrade } from './native-grade.mjs';
+import { plainTrack } from './open-gop.mjs';
 export { gradeDevice, runNativeComposite } from './native-grade.mjs';
 import { orientation } from './native-grade-check.mjs';
 export { table as packDisplayCube } from './native-grade-check.mjs';
@@ -2108,9 +2109,10 @@ export async function canPrepareAhead(file, signal) {
 /** Whether a stream's display matrix is an exact quarter turn, or none. A mirrored, scaled or skewed picture is not.
  * @param {Record<string, any>} stream */
 function quarterTurned(stream) {
-  try { orientation({ ...stream, side_data_list: stream.side_data_list?.filter((/** @type {any} */ side) => side.side_data_type === 'Display Matrix') }); return true; }
-  catch { return false; }
+  try { turnOf(stream); return true; } catch { return false; }
 }
+/** @param {Record<string, any>} stream */
+const turnOf = (stream) => orientation({ ...stream, side_data_list: stream.side_data_list?.filter((/** @type {any} */ side) => side.side_data_type === 'Display Matrix') });
 
 /** Reuse the stream facts already read for the Dolby check. Reject a special
  * source at its edit boundaries, before it can disqualify neighboring shots.
@@ -2157,6 +2159,42 @@ export async function metalFootage(file, signal) {
     || (said(s.color_space) && !['bt709', 'smpte170m', 'bt470bg', 'bt2020nc'].includes(s.color_space))) return null;
   return { stream: s, own: stageColors(s) && !light, copy: shownAsIs(s) ? asIsColors(s) : null };
 }
+
+/** What the compositor for any graphics chip (rust/compose) draws of `file` itself, said as metalFootage says it. Away from a
+ * Mac a browser shows footage's numbers as they are, by the matrix the file says or, where it says nothing of its colors,
+ * the one the browser guesses (guessedColors); what shows otherwise there is left to it. HEVC it is given as a copy that
+ * says the same colors.
+ * @param {string} file @param {AbortSignal} [signal] @param {string} [platform] @returns {ReturnType<typeof metalFootage>} */
+export async function composeFootage(file, signal, platform = process.platform) {
+  if (platform === 'darwin') return metalFootage(file, signal);
+  if (!/\.(?:mp4|mov|m4v)$/i.test(file)) return null;
+  const s = await streamOf(file, signal);
+  const hevc = s?.codec_name === 'hevc';
+  if (!s || alphaOrLayers(s) || needsApertureCopy(s) || !readStraight(s, 1) || !(s.field_order === 'progressive' || (hevc && !said(s.field_order)))
+    || !(['yuv420p', 'yuvj420p'].includes(s.pix_fmt) ? s.codec_name === 'h264' || (hevc && s.profile === 'Main') : s.pix_fmt === 'yuv420p10le' && hevc && s.profile === 'Main 10')
+    || s.side_data_list?.some((/** @type {Record<string, any>} */ side) => /DOVI|Mastering display|Content light|Frame Cropping/i.test(String(side.side_data_type)))) return null;
+  const own = stageColors(s), bare = !hevc && ![s.color_space, s.color_primaries, s.color_transfer].some(said);
+  return (own || bare) && await plainTrack(file) ? { stream: s, own, copy: bare ? guessedColors(s, platform) : null } : null;
+}
+
+/** What the compositor for any graphics chip (rust/compose) is told of `file` beside its draw list: the size its pictures
+ * are coded in, the quarter turns clockwise they are shown at, how their numbers become colors, and when they come. Null
+ * for what is no footage of its kind.
+ * @param {string} file @param {AbortSignal} [signal] */
+export async function composeSource(file, signal) {
+  const s = await streamOf(file, signal);
+  if (!s || !(s.width > 0 && s.height > 0) || !quarterTurned(s)) return null;
+  const light = s.side_data_list?.some((/** @type {Record<string, any>} */ side) => /Mastering display|Content light/i.test(String(side.side_data_type)));
+  const pictures = Number(s.nb_frames), seconds = Number(s.duration), start = Number(s.containerStart), begins = Number(s.start_time);
+  return {
+    width: Number(s.width), height: Number(s.height), turn: turnOf(s) / 90, deep: s.pix_fmt === 'yuv420p10le',
+    full: s.color_range === 'pc' || s.pix_fmt === 'yuvj420p',
+    ...(MATRICES[s.color_space] ? { matrix: MATRICES[s.color_space] } : {}), display: stageColors(s) && !light,
+    start: Number.isFinite(start) ? start : 0, begins: Number.isFinite(begins) ? begins : 0, rate: pictures > 0 && seconds > 0 ? pictures / seconds : 30,
+  };
+}
+/** @type {Record<string, number>} */
+const MATRICES = { bt709: 709, smpte170m: 601, bt470bg: 601, bt2020nc: 2020 };
 
 /** The tables a graded copy of `file` is made through (makeGraded), as .cube files in `root`'s cache, in order: what a
  * compositor of its own takes the file's picture through instead of the copy's. Null when one can't be had, or is not a
