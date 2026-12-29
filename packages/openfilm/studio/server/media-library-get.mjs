@@ -102,7 +102,7 @@ const NO_FILE = new Set(['fade', 'motion']);
  */
 async function takeReady(asked, folder) {
   const { BUILT_IN, catalogNow, fetchItem, libraryIndex, resolveLibraryId } = await import('./library.mjs');
-  const { takeSaved } = await import('./saved.mjs');
+  const { creditTaken, takeSaved } = await import('./saved.mjs');
   await catalogNow();
   const id = resolveLibraryId(asked);
   const { items } = /** @type {{ items: { id: string, cat: string, kind: string, name: Record<string, string>, durationMs?: number, music?: string }[] }} */ (libraryIndex());
@@ -116,12 +116,17 @@ async function takeReady(asked, folder) {
   const landed = song && (await fetchItem(song.id).catch(() => false)) ? await takeSaved(folder, `${BUILT_IN}/${song.id}`).catch(() => null) : null;
   const tune = landed && 'path' in landed ? { path: landed.path, ...(song?.durationMs ? { duration: song.durationMs / 1000 } : {}) } : null;
   const head = `${JSON.stringify(item.name.en)}, from OpenFilm's library${taken ? ', is in the project' : ''}.`;
+  // Styles and animations reuse the text page or have no file. Credit the requested item on success.
+  const used = async (/** @type {string[]} */ lines) => {
+    if (from !== item.id) await creditTaken(folder, `${BUILT_IN}/${item.id}`);
+    return { code: 0, lines: [head, ...lines] };
+  };
   for (const { value: using } of await fromPlugins('using')) {
     const said = typeof using === 'function' ? await using(folder, taken, { music: item.cat === 'music', item, tune }) : null;
-    if (Array.isArray(said) && said.length) return { code: 0, lines: [head, ...said.map(String)] };
+    if (Array.isArray(said) && said.length) return used(said.map(String));
   }
   if (!taken) return { code: 1, lines: [`openfilm media get ${MY_MEDIA}: nothing on here says how a film uses ${item.name.en}.`] };
-  return { code: 0, lines: [head, 'path' in taken ? taken.path : 'clip' in taken ? taken.clip.src : taken.clips.map((c) => c.clip.src).join('\n')] };
+  return used(['path' in taken ? taken.path : 'clip' in taken ? taken.clip.src : taken.clips.map((c) => c.clip.src).join('\n')]);
 }
 
 const size = (/** @type {number} */ bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);

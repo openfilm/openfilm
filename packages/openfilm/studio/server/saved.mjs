@@ -434,7 +434,7 @@ export async function takeSaved(root, path, options = {}) {
  * Record changes separately when editing the work. An import alone tells us nothing about those changes.
  * @param {string} root @param {unknown} path
  */
-async function creditTaken(root, path) {
+export async function creditTaken(root, path) {
   if (typeof path !== 'string' || !path.startsWith(`${BUILT_IN}/community/`)) return;
   const rel = path.slice(BUILT_IN.length + 1);
   const { items, packs } = /** @type {Pick<import('./community-library.mjs').Catalog, 'items' | 'packs'>} */ (libraryIndex());
@@ -485,7 +485,7 @@ async function rememberCredit(path, item, pack) {
   const source = communityCredit(item, pack);
   if (!source) return;
   const { noteSource } = await import('./asset-library.mjs');
-  await noteSource(libraryPath(path), source);
+  await noteSource(libraryPath(path), { ...source, community: true });
 }
 
 /** Where a project keeps a sound that is said to be music, or an effect (film-doc.mjs soundRole reads it so). */
