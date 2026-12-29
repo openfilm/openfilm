@@ -1,7 +1,8 @@
 // How long an export takes as it is, and with the compositor for any graphics chip (openfilm/kernel/compose), and how
 // alike the two films are: node plugins/film/scripts/bench-compose.mjs [project] [pairs, 1 to 9]. Without a project it
-// makes a film of its own, half a minute with a little of everything an editor does. On Windows the program is built
-// first (packages/openfilm/scripts/build-native-compose.mjs). Nothing of a project is in results.json but how its export went.
+// makes a film of its own, half a minute with a little of everything an editor does. Windows x64 has the program in the
+// repository, elsewhere OPENFILM_COMPOSE_EXE says where one is. Nothing of a project is in results.json but how its export
+// went.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { render } from '../lib/render.mjs';
 
 const [, , project = '', pairs = '3'] = process.argv;
 assert.ok(/^[1-9]$/.test(pairs), 'Expected a project or nothing, then a number of pairs');
-if (!composeExecutable()) throw new Error('No compositor for this computer yet: node packages/openfilm/scripts/build-native-compose.mjs');
+if (!composeExecutable()) throw new Error('The compositor is for Windows x64. Elsewhere, say where one is: OPENFILM_COMPOSE_EXE');
 const fps = 30, scratch = mkdtempSync(join(tmpdir(), 'of-compose-bench-')), root = project ? resolve(project) : join(scratch, 'film');
 const ffmpeg = (...args) => execFileSync('ffmpeg', ['-v', 'error', ...args], { windowsHide: true, maxBuffer: 2 ** 26, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
