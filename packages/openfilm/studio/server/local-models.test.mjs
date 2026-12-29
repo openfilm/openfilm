@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os, { tmpdir } from 'node:os';
@@ -333,6 +333,56 @@ test('a download process exiting before fetching reports failure instead of leav
     if (options === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = options;
     await call('/whisper-small', 'DELETE');
+  }
+});
+
+test('a model file can be a link to the copy another app keeps, which is never thrown away', async () => {
+  const id = 'whisper-large-v3-turbo';
+  const cache = /** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE);
+  const folder = join(cache, 'models', id);
+  const theirs = mkdtempSync(join(tmpdir(), 'another-app-'));
+  const settled = async () => {
+    let { models } = await call(`/${id}/install`, 'POST');
+    for (let i = 0; i < 100 && models?.find((m) => m.id === id).installing; i++) {
+      await new Promise((done) => setTimeout(done, 50));
+      ({ models } = await call(''));
+    }
+    return models?.find((m) => m.id === id);
+  };
+  const [encoder] = Object.keys(files);
+  const copy = join(theirs, 'encoder.onnx');
+  const link = join(cache, encoder);
+  /* not published meanwhile: only the linked copy can make the model ready */
+  renameSync(join(host, encoder), join(host, 'away.onnx'));
+  try {
+    writeFileSync(copy, files[encoder]);
+    mkdirSync(folder, { recursive: true });
+    symlinkSync(copy, link);
+    assert.equal((await settled()).installed, true, 'the linked file is used');
+    assert.equal((await call(`/${id}`, 'DELETE')).status, 200);
+    assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined, 'the link is thrown away');
+    assert.equal(readFileSync(copy, 'utf8'), files[encoder], 'and what it pointed at stays');
+
+    writeFileSync(copy, 'other bytes');
+    symlinkSync(copy, link);
+    const wrong = await settled();
+    assert.equal(wrong.installed, false);
+    assert.match(wrong.error, /encoder\.onnx: SHA-256 checksum mismatch$/);
+    assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+    assert.equal(readFileSync(copy, 'utf8'), 'other bytes', 'another file is refused, not removed');
+
+    /* a linked folder would have its own files thrown away with the model */
+    writeFileSync(copy, files[encoder]);
+    rmSync(folder, { recursive: true });
+    symlinkSync(theirs, folder, 'junction');
+    assert.equal((await settled()).installed, false);
+    await call(`/${id}`, 'DELETE');
+    assert.equal(readFileSync(copy, 'utf8'), files[encoder]);
+  } finally {
+    renameSync(join(host, 'away.onnx'), join(host, encoder));
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(theirs, { recursive: true, force: true });
+    await call(`/${id}`, 'DELETE');
   }
 });
 
