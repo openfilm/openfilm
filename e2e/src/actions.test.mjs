@@ -46,6 +46,15 @@ test('an action is read as its manifest declares it, and one not as it must be i
   assert.deepEqual(read[1].input, { type: 'object', properties: {}, additionalProperties: false });
 });
 
+test('the caption action declares its lines as a project file for scoped dispatch', async () => {
+  const { root, home, film } = places();
+  try {
+    const actions = await actionTable({ home, project: film });
+    const captions = actions.find(a => a.id === 'film.captions');
+    assert.equal(captions.input.properties.lines.format, 'project-file');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('OpenFilm lists the actions of enabled plugins and their shared libraries', async () => {
   const { root, home, film } = places();
   try {
