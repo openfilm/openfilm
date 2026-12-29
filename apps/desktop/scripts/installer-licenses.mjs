@@ -11,6 +11,7 @@ import { extname, join, relative } from 'node:path';
 import { packageNoticePaths } from '../../../scripts/package-notices.mjs';
 import { noticesFile } from '../../../scripts/third-party.mjs';
 import { ffmpegDownloadable } from '../src/ffmpeg-runtime.mjs';
+import { WINDOWS_PROGRAMS } from './installer-files.mjs';
 import { shellInfo } from './media-notices.mjs';
 
 const require = createRequire(import.meta.url);
@@ -29,6 +30,7 @@ function requiredFiles(resources, platform, arch) {
     'runtime/node/LICENSE', 'runtime/ms-playwright/SOURCE', `runtime/node/node${suffix}`,
     `${browser}/ABOUT`, `${browser}/LICENSE.headless_shell`, `${browser}/chrome-headless-shell${suffix}`,
   ]);
+  if (platform === 'win32') for (const { resource } of WINDOWS_PROGRAMS) files.add(resource);
   // Hashing app.asar covers embedded notices, but only the header for external
   // files. Follow the checked archive's actual layout for each entry.
   const archive = join(resources, 'app.asar');

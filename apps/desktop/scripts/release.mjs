@@ -52,7 +52,7 @@ import { copyPackageInputs, verifyDesktopNotices, writeDesktopNotices } from './
 import { prepareMediaNotices, verifyBrowserRelease, verifyFfmpegRelease, verifyMediaNotices } from './media-notices.mjs';
 import { modelWeights } from '../../../scripts/model-weights.mjs';
 import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
-import { PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, WINDOWS_ONLY_EXCLUDE, addShaderCompiler, countPackageFiles, missingPrograms, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, WINDOWS_ONLY_EXCLUDE, addShaderCompiler, countPackageFiles, programFiles, undecodableFiles, unlistedProgramFiles, verifyWindowsPrograms, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
 import { USAGE, strictTransport } from './mac-info.mjs';
@@ -381,10 +381,9 @@ if (win) {
   const recorded = Number.parseInt(readFileSync(join(windowsApp, ...PACKAGE_RECORD.split('\\')), 'utf8'), 10);
   const counted = countPackageFiles(windowsApp);
   if (counted !== recorded) throw new Error(`${windowsApp} has ${counted} files where its ${PACKAGE_RECORD} says ${recorded}: the installer would refuse it`);
+  verifyWindowsPrograms(packedResources);
   /* and every file of the package in the installer is one the installer's 7-Zip plugin unpacks: one it cannot, it
      leaves out, and the count above then stops every installation */
-  const missing = missingPrograms(windowsApp);
-  if (missing.length) throw new Error(`${windowsApp} lacks ${missing.join(', ')}: what they do would be done a slower way, and nothing would say so`);
   const setup = join(out, `${NAME.replace(' ', '-')}-Setup-${arch}.exe`);
   const undecodable = undecodableFiles(await installerPackageListing(setup));
   if (undecodable.length) {

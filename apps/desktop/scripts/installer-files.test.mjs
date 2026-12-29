@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ownNode } from '../src/node-runtime.mjs';
 import { execFileSync } from 'node:child_process';
-import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, WINDOWS_ONLY_EXCLUDE, addShaderCompiler, countPackageFiles, missingPrograms, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, WINDOWS_ONLY_EXCLUDE, addShaderCompiler, countPackageFiles, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, verifyWindowsPrograms, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES } from './node-programs.mjs';
 
 const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8');
@@ -33,20 +33,25 @@ test('the programs that draw exports on a graphics chip are in the Windows packa
   assert.match(readFileSync(new URL('./release.mjs', import.meta.url), 'utf8'), /win \? \['build\/icon\.ico', WINDOWS_DEPENDENCY_EXCLUDE\] : \[WINDOWS_ONLY_EXCLUDE\]/);
 });
 
-test('a Windows package that lacks a program of OpenFilm\'s own is found', async (t) => {
+test('the unpacked Windows app must contain each original preview and export program', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'openfilm-programs-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const programs = missingPrograms(dir);
-  assert.deepEqual(programs, ['native-preview/openfilm-preview.exe', 'native-grade/openfilm-grade.exe', 'native-compose/openfilm-compose.exe']);
-  for (const program of programs) {
-    const file = join('packages/openfilm/src', program);
-    assert.ok(readFileSync(new URL('../../../' + file.replaceAll('\\', '/'), import.meta.url)).length, `${file} is in the repository`);
-    const packed = join(dir, 'resources/app.asar.unpacked/node_modules/openfilm/src', program);
+  const resources = join(dir, 'resources');
+  for (const program of ['native-preview/openfilm-preview.exe', 'native-grade/openfilm-grade.exe', 'native-compose/openfilm-compose.exe']) {
+    const original = readFileSync(new URL('../../../packages/openfilm/src/' + program, import.meta.url));
+    const packed = join(resources, 'app.asar.unpacked/node_modules/openfilm/src', program);
+    const rejected = () => assert.throws(() => verifyWindowsPrograms(resources), error => error.message.endsWith(packed));
+    rejected();
     await mkdir(dirname(packed), { recursive: true });
     await writeFile(packed, '');
-    assert.ok(!missingPrograms(dir).includes(program));
+    rejected();
+    const changed = Buffer.from(original);
+    changed[changed.length - 1] ^= 1;
+    await writeFile(packed, changed);
+    rejected();
+    await writeFile(packed, original);
   }
-  assert.deepEqual(missingPrograms(dir), []);
+  verifyWindowsPrograms(resources);
 });
 
 test('the Windows builder omits only third-party dependency declarations and source maps', () => {

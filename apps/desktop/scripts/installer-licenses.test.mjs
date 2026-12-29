@@ -31,6 +31,11 @@ async function fixture(t, prefix, platform, arch, unpackDir = join('node_modules
     if (platform === 'win32') media.push('runtime/ffmpeg/README');
   }
   const binaries = programs.map(file => platform === 'win32' ? file + '.exe' : file);
+  if (platform === 'win32') {
+    for (const kind of ['preview', 'grade', 'compose']) {
+      binaries.push(`app.asar.unpacked/node_modules/openfilm/src/native-${kind}/openfilm-${kind}.exe`);
+    }
+  }
   for (const file of [
     'licenses/LICENSE.OpenFilm.txt', 'licenses/LICENSE.electron.txt', 'licenses/LICENSES.chromium.html', 'licenses/ELECTRON-SOURCE.txt',
     'licenses/THIRD_PARTY_NOTICES.md', 'licenses/THIRD_PARTY_LICENSES.txt', 'licenses/STUDIO_LICENSES.txt', 'licenses/DESKTOP_DEPENDENCIES.txt',
@@ -108,7 +113,7 @@ test('a mixed ASAR must keep the exact external notice in the download', async t
   }
 });
 
-test('missing browser or media tools in both locations must still fail', async (t) => {
+test('missing Windows programs in both locations or only the installer must fail', async (t) => {
   const { dir, resources, binaries } = await fixture(t, 'resources', 'win32', 'x64');
   const program = await getPath7za();
   for (const path of binaries) {
@@ -117,6 +122,7 @@ test('missing browser or media tools in both locations must still fail', async (
     execFileSync(program, ['a', file, 'resources'], { cwd: dir });
     await assert.rejects(verifyInstallerLicenses(file, resources, name, 'x64'), error => error.message.endsWith(path));
     writeFileSync(join(resources, path), `original ${path}`);
+    await assert.rejects(verifyInstallerLicenses(file, resources, name, 'x64'), error => error.message.endsWith(path));
   }
 });
 

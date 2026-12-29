@@ -3,7 +3,7 @@
  * the installation folder where it is. A program file the lists miss would stay behind after every update and
  * uninstall, so the release reads the lists here and compares them with the app it packaged.
  */
-import { copyFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { windowsHeadlessShell } from '../../../packages/openfilm/src/windows-headless-shell.mjs';
 
@@ -26,13 +26,24 @@ export const WINDOWS_DEPENDENCY_EXCLUDE = '!node_modules/!(openfilm)/**/*.{d.mts
 /** The programs that draw exports on a graphics chip of a Windows computer: no other system's package carries their 7 MB. */
 export const WINDOWS_ONLY_EXCLUDE = '!node_modules/openfilm/src/native-{compose/**,grade/*.exe}';
 
-/**
- * The programs of OpenFilm's own that a packaged Windows app (`dir`, electron-builder's win-unpacked) lacks. What one of
- * them does is done a slower way without it, and nothing else says so: 0.5.8 to 0.6.1 came without NVIDIA's.
- * @param {string} dir @returns {string[]}
- */
-export const missingPrograms = (dir) => ['preview', 'grade', 'compose'].map((kind) => `native-${kind}/openfilm-${kind}.exe`)
-  .filter((program) => !existsSync(join(dir, 'resources/app.asar.unpacked/node_modules/openfilm/src', program)));
+/** These programs run outside app.asar. Check the same paths in win-unpacked and the installer's inner archive. */
+export const WINDOWS_PROGRAMS = ['preview', 'grade', 'compose'].map(kind => {
+  const program = `native-${kind}/openfilm-${kind}.exe`;
+  return { program, resource: `app.asar.unpacked/node_modules/openfilm/src/${program}` };
+});
+
+/** The Windows build edits the main executable only. Each helper must match the repository byte for byte.
+ * @param {string} resources */
+export function verifyWindowsPrograms(resources) {
+  for (const { program, resource } of WINDOWS_PROGRAMS) {
+    const file = join(resources, resource);
+    const entry = lstatSync(file, { throwIfNoEntry: false });
+    const expected = readFileSync(new URL(`../../../packages/openfilm/src/${program}`, import.meta.url));
+    if (!entry?.isFile() || !entry.size || entry.size !== expected.length || !readFileSync(file).equals(expected)) {
+      throw new Error(`Missing or changed Windows program: ${file}`);
+    }
+  }
+}
 
 /**
  * The methods the installer's 7-Zip plugin unpacks. electron-builder's NSIS brings Nsis7z 19.00, made from 7-Zip 19.00,
