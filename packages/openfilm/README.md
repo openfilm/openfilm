@@ -45,7 +45,8 @@ OpenFilm's own code is under the [MIT licence](LICENSE). The OpenFilm name and l
 ([TRADEMARK.md](TRADEMARK.md)).
 
 In the installed `openfilm` package, see `THIRD_PARTY_NOTICES.md` and the bundled editor's
-`studio/ui/dist/THIRD_PARTY_LICENSES.txt`. See also the
+`studio/ui/dist/THIRD_PARTY_LICENSES.txt`. In a running Studio, open `/THIRD_PARTY_LICENSES.txt` on
+the same local host and port to read the editor licenses in your browser. See also the
 [repository notices](https://github.com/openfilm/openfilm/blob/main/THIRD_PARTY_NOTICES.md) and
 [design references and media credits](https://github.com/openfilm/openfilm/blob/main/docs/provenance.md).
 Check each asset's licence and your project's `CREDITS.md` before publishing a film.

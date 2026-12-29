@@ -8,6 +8,7 @@ tools have their own terms. Thank you to the maintainers, designers, authors and
 | Distribution | Files and instructions |
 | --- | --- |
 | npm, `openfilm` | Read `THIRD_PARTY_NOTICES.md` at the package root, then `studio/ui/dist/THIRD_PARTY_LICENSES.txt` for the source guide, versioned package index and full texts. |
+| Studio in a browser | Keep Studio's local host and port, replace the path with `/THIRD_PARTY_LICENSES.txt` and omit the query string. No sign-in key is needed. |
 | macOS | In Finder, show package contents. Open `Contents/Resources/licenses` and `Contents/Resources/runtime`. |
 | Windows and Linux | In the installed application folder open `resources/licenses` and `resources/runtime`. For an AppImage use its extracted or mounted directory. |
 | Desktop menu | Help → Open Source Licenses and Notices opens the notices folder. Start with `THIRD_PARTY_NOTICES.md`. |

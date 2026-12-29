@@ -630,6 +630,17 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       at.searchParams.set('key', k);
       return at.pathname + at.search;
     };
+    // The exact public document belongs to this editor build. Serve it before
+    // the page fallback, without a sign-in redirect or a project key.
+    if (path === '/THIRD_PARTY_LICENSES.txt') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405, { allow: 'GET, HEAD' }).end();
+      const file = join(editorDir, 'THIRD_PARTY_LICENSES.txt');
+      if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return res.writeHead(404).end();
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff', 'content-length': body.length });
+      return res.end(body);
+    }
     /* Opened as localhost or [::1] (ownHost lets both in): go to Studio's own address, which its cookie, its writes'
        Origin and its projects' origin's CORS are all of. A key the caller showed travels along; one it did not is not added. */
     const canonical = new URL(origin);

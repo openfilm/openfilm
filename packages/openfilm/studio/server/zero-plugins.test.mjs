@@ -18,6 +18,30 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 const { PLUGINS } = await import('../../src/plugins.mjs');
 const { startStudio } = await import('./server.mjs');
 
+test('Studio serves only the public license text from the selected editor build', async t => {
+  const editorDir = join(scratch, 'editor');
+  mkdirSync(editorDir);
+  writeFileSync(join(editorDir, 'index.html'), '<p>Editor</p>');
+  writeFileSync(join(editorDir, 'private.txt'), 'unrelated');
+  const studio = await startStudio({ port: 0, editorDir, openBrowser: () => {} });
+  t.after(() => studio.close());
+  const url = studio.origin + '/THIRD_PARTY_LICENSES.txt';
+  assert.equal((await fetch(url)).status, 404);
+  const notice = 'Copyright © contributors\n<license>\n';
+  writeFileSync(join(editorDir, 'THIRD_PARTY_LICENSES.txt'), notice);
+  const response = await fetch(url, { redirect: 'error' });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('set-cookie'), null);
+  assert.equal(await response.text(), notice);
+  const head = await fetch(url, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal((await fetch(url, { method: 'POST' })).status, 405);
+  assert.equal(await (await fetch(studio.origin + '/private.txt')).text(), '<p>Editor</p>');
+});
+
 test('with no plugin, Studio keeps a folder: projects made and listed, versions kept, an agent\'s turn taken back', { timeout: 60_000 }, async (t) => {
   assert.deepEqual(PLUGINS, [], 'OpenFilm has no plugin of its own here');
   const studio = await startStudio({ port: 0, openBrowser: () => {} });
