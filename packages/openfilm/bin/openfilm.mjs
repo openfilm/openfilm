@@ -47,10 +47,12 @@ const COMMAND_HELP = {
   full name (owner/name), so two of a name are both there. Each a folder with a SKILL.md (its name, what it is for,
   how to work) and the files it brings. One turned off is not among them.`,
   skill: `openfilm skill <name>…
+openfilm skill <name> --reference <topic>…
 openfilm skill add <GitHub address | folder>
 openfilm skill remove <name>
 
   <name>   print the skill, or several at once: where its files are, and its SKILL.md whole
+  --reference   read just the named topics from that skill's references/ folder, without the .md extension
   add      add a skill (or a folder of skills) to yours: a folder on this computer, or a repository or a folder in one
            on github.com or gitlab.com, fetched without its git history. One of the same name goes to the trash.
   remove   move one of yours to the trash, where you can take it back
@@ -146,7 +148,7 @@ if (ofPlugin != null) {
   try {
     parsed = parseArgs({
       allowPositionals: true,
-      options: { help: { type: 'boolean', short: 'h' } },
+      options: { help: { type: 'boolean', short: 'h' }, ...(RAW[0] === 'skill' ? { reference: { type: 'boolean' } } : {}) },
     });
   } catch (e) {
     /* an option no command has: say which, and what there is, rather than Node's stack */
@@ -162,7 +164,7 @@ if (ofPlugin != null) {
     open: () => import('../src/open-command.mjs').then((m) => m.openCommand(args[0] ?? null, { run: RUN })),
     update: () => import('../studio/client.mjs').then((m) => m.updateOpenfilm((line) => console.error(line))),
     skills: () => import('../src/skills-cli.mjs').then((m) => m.skillsCommand(RUN, { words: args })),
-    skill: () => import('../src/skills-cli.mjs').then((m) => m.skillCommand(args, RUN)),
+    skill: () => import('../src/skills-cli.mjs').then((m) => m.skillCommand(o.reference ? RAW.slice(1) : args, RUN)),
     doctor: () => import('../src/doctor.mjs').then(async (m) => {
       const report = await m.doctor({ run: RUN });
       return { ok: report.ok, lines: [report.text] };

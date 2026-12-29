@@ -8,20 +8,33 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ownNode } from '../src/node-runtime.mjs';
 import { execFileSync } from 'node:child_process';
-import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, addShaderCompiler, countPackageFiles, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, WINDOWS_ONLY_EXCLUDE, addShaderCompiler, countPackageFiles, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES } from './node-programs.mjs';
 
 const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8');
 const words = readFileSync(new URL('../build/i18n/installer.nsh', import.meta.url), 'utf8');
 
-test('the Windows builder omits only third-party dependency declarations and source maps', () => {
+/** Whether a file of the app's packages goes in when release.mjs leaves these out, as electron-builder has it. */
+const packs = (/** @type {string} */ exclude) => {
   const require = createRequire(import.meta.url);
   const { getNodeModuleFileMatcher } = createRequire(require.resolve('electron-builder'))('app-builder-lib/out/fileMatcher');
   const root = join(tmpdir(), 'stage');
   const filter = getNodeModuleFileMatcher(root, '', s => s, {}, {
-    config: { files: ['node_modules/**/*', WINDOWS_DEPENDENCY_EXCLUDE] }, debugLogger: { isEnabled: false },
+    config: { files: ['node_modules/**/*', exclude] }, debugLogger: { isEnabled: false },
   }).createFilter();
-  const included = name => filter(join(root, 'node_modules', name), { isDirectory: () => false });
+  return (/** @type {string} */ name) => filter(join(root, 'node_modules', name), { isDirectory: () => false });
+};
+
+test('the program that draws exports on any graphics chip is in the Windows package alone, with its notices', () => {
+  const files = ['openfilm/src/native-compose/openfilm-compose.exe', 'openfilm/src/native-compose/NOTICE.txt'];
+  const windows = packs(WINDOWS_DEPENDENCY_EXCLUDE), others = packs(WINDOWS_ONLY_EXCLUDE);
+  for (const file of files) assert.deepEqual([windows(file), others(file)], [true, false], file);
+  for (const file of ['openfilm/src/compose.mjs', 'openfilm/src/native-grade/NOTICE.txt', 'x/src/native-compose/a.txt']) assert.equal(others(file), true, file);
+  assert.match(readFileSync(new URL('./release.mjs', import.meta.url), 'utf8'), /win \? \['build\/icon\.ico', WINDOWS_DEPENDENCY_EXCLUDE\] : \[WINDOWS_ONLY_EXCLUDE\]/);
+});
+
+test('the Windows builder omits only third-party dependency declarations and source maps', () => {
+  const included = packs(WINDOWS_DEPENDENCY_EXCLUDE);
   for (const file of ['openai/paging.js.map', '@scope/sdk/lib/schema.d.mts', 'sdk/node_modules/x/index.d.cts',
     'api/client.d.ts.map', 'api/index.d.mts.map', 'api/test.d.cts.map', 'api/main.cjs.map', 'api/module.mjs.map']) {
     assert.equal(included(file), false, file);

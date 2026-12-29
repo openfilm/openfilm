@@ -31,7 +31,7 @@ import { isOutputName } from './providers/common.mjs';
  *   it was then, and its fingerprint
  * @typedef {{ path: string, verb: string, at: number, via: string, by: string, model?: string,
  *   args: Record<string, string | number | boolean | (string | number)[]>, refs: Ref[], ask: string,
- *   credit?: string, page?: string, partial?: boolean }} Made
+ *   draft?: { id: string, expiresAt: number, seconds: number }, credit?: string, page?: string, partial?: boolean }} Made
  *   `path`: where it landed; `via`, `by`: the service's id and name; `args`: what was asked, less the name to give it
  *   and the files (`refs`); `ask`: the same for every file asked for with these words from these files;
  *   `credit`, `page`: whose it is and where it was found (something found on the web); `partial`: known only by
@@ -85,6 +85,26 @@ export function readMade(root) {
   if (kept.size >= 256) kept.delete(kept.keys().next().value ?? '');
   kept.set(file, { stamp, made });
   return made;
+}
+
+export const isKlingPreview = (/** @type {string} */ via, /** @type {unknown} */ model) =>
+  via === 'fal' && model === 'kling-4.5-preview' || via === 'openfilm' && model === 'fal/kling-4.5-preview';
+
+/** @param {Made | undefined} m */
+function draftOf(m) {
+  if (!m?.model || !isKlingPreview(m.via, m.model) || m.verb !== 'video' || m.args.resolution !== '480p') return null;
+  const draft = m.draft;
+  if (!draft || typeof draft.id !== 'string' || !draft.id || !Number.isFinite(draft.expiresAt)
+    || !Number.isInteger(draft.seconds) || draft.seconds < 3 || draft.seconds > 45) return null;
+  return { ...draft, via: m.via, model: m.model, prompt: wordsOf(m.args) };
+}
+
+/** Retrieve the provider's draft only for the unchanged project clip, including after a rename.
+ * @param {string} root @param {string} path */
+export async function videoDraft(root, path) {
+  const abs = inProject(root, path);
+  const fp = abs && await fingerprint(abs).catch(() => null);
+  return fp ? draftOf(readMade(root)[fp]) : null;
 }
 
 /**
@@ -187,6 +207,8 @@ export async function noteMade(root, { verb, args, paths, via, by, model, files,
       const row = /** @type {any} */ (index.find((r) => /** @type {any} */ (r)?.src === path))?.from;
       made[fp] = {
         path, verb, at: now + i, via, by, ...(model ? { model } : {}), args: asked, refs, ask,
+        ...(verb === 'video' && isKlingPreview(via, model) && asked.resolution === '480p' && typeof row?.draftId === 'string' && row.draftId
+          ? { draft: { id: row.draftId, seconds: row.sec, expiresAt: row.draftExpiresAt ?? now + 14 * 86400000 } } : {}),
         ...(typeof row?.credit === 'string' && row.credit ? { credit: row.credit.slice(0, 300) } : {}),
         ...(typeof row?.sourceUrl === 'string' && /^https?:\/\//.test(row.sourceUrl) ? { page: row.sourceUrl.slice(0, 2000) } : {}),
       };
@@ -203,7 +225,7 @@ export async function noteMade(root, { verb, args, paths, via, by, model, files,
 /**
  * @typedef {{ verb: string, found: boolean, words: string, by: string, model?: string, at: number,
  *   args: Record<string, string>, refs: { as: string, path: string | null, name: string }[], versions: string[],
- *   credit?: string, page?: string,
+ *   credit?: string, page?: string, finishDraft?: { out: string, expiresAt: number, via: string },
  *   again?: { verb: string, args: Record<string, string | true | string[]>, via: string, model?: string } }} MadeView
  *   as the inspector shows it. `found`: found on the web, not made by a model; `args`: the rest of what was asked,
  *   to read; `refs`: what it was made from, each where it is now (null: not in the project any more); `versions`:
@@ -284,11 +306,12 @@ export async function madeView(root) {
       return { as: r.as, path: now, name: basename(now ?? r.path) };
     });
     const versions = stacks.get(find(fp)) ?? [];
+    const draft = draftOf(m);
     for (const path of pathsOf.get(fp) ?? []) {
       /** @type {MadeView['again']} */
       let again;
       /* asked again only when all that was asked is known */
-      if (AGAIN.has(m.verb) && !m.partial && refs.every((r) => r.path)) {
+      if (AGAIN.has(m.verb) && !m.partial && !refs.some((r) => r.as === 'draft') && refs.every((r) => r.path)) {
         /** @type {Record<string, string | true | string[]>} */
         const args = { out: freeOut(root, path, taken), ...(m.verb === 'video' ? { force: true } : {}) };
         for (const [name, value] of Object.entries(m.args)) { if (value !== false) args[name] = value === true ? true : Array.isArray(value) ? value.map(String) : String(value); }
@@ -299,6 +322,7 @@ export async function madeView(root) {
         again = { verb: m.verb, args, via: m.via, ...(m.model ? { model: m.model } : {}) };
       }
       view[path] = {
+        ...(draft ? { finishDraft: { out: freeOut(root, path, taken), expiresAt: draft.expiresAt, via: draft.via } } : {}),
         verb: m.verb, found: FOUND.has(m.verb), words: wordsOf(m.args), by: m.by, ...(m.model ? { model: m.model } : {}), at: m.at,
         args: shown(m.args), refs, versions: versions.length > 1 && path === firstOf(fp) ? versions : [],
         ...(m.credit ? { credit: m.credit } : {}), ...(m.page ? { page: m.page } : {}), ...(again ? { again } : {}),

@@ -1136,3 +1136,62 @@ test('a paid video confirmation follows the requesting conversation across switc
     await card.getByRole('button', { name: 'Skip' }).click();
     assert.deepEqual(await page.evaluate(() => window.choice), ['ask-second', false]);
   }));
+
+test('app access stays visible across steps and shell escape offers one command only', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      window.hold = true;
+      window.answers = [];
+      const { localAgents } = window.openfilmDesktop;
+      const start = localAgents.start;
+      localAgents.start = (...args) => { window.chat = args[3].sessionId; return start(...args); };
+      let grant, changed;
+      localAgents.onTargetsChanged = fn => { changed = fn; return () => {}; };
+      localAgents.targets = async () => [
+        { target: 'Other editor', conversation: 'other', active: false, handle: 'other', session: true },
+        ...grant ? [grant] : [],
+      ];
+      localAgents.answerAccess = async (key, requestId, choice) => {
+        window.answers.push([key, requestId, choice]);
+        window.sendEvent({ key, kind: 'access-answer', requestId });
+        if (choice === 'session') {
+          grant = { target: 'Film Form', conversation: window.chat, handle: 'one', session: true, active: true };
+          changed();
+        }
+        return { ok: true };
+      };
+      localAgents.controlTarget = async (handle, action) => {
+        if (handle !== 'one') return false;
+        grant = action === 'revoke' ? null : { ...grant, paused: action === 'pause', active: false };
+        changed();
+        return true;
+      };
+    });
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Save my notes');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    const ask = fields => page.evaluate(fields =>
+      window.sendEvent({ kind: 'access', key: 'k0', ...fields }), fields);
+    const click = name => page.getByRole('button', { name, exact: true }).click();
+    await ask({ scope: 'application', requestId: 'a1', target: 'Film Form', path: '/apps/filmform', identity: 'org.example.form' });
+    await page.getByText('Allow control of Film Form?').waitFor();
+    await click('Allow this session');
+    await page.getByText('In use', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Other editor').count(), 0);
+    await click('Pause');
+    await page.getByText('Paused', { exact: true }).waitFor();
+    await click('Resume');
+    await page.getByText('Allowed', { exact: true }).waitFor();
+    await click('Revoke');
+    await page.getByText('Film Form', { exact: true }).waitFor({ state: 'hidden' });
+    await ask({ scope: 'unsandboxed', command: 'echo test', requestId: 'a2' });
+    await page.getByText('echo test').waitFor();
+    assert.equal(await page.getByText('Allow this session').count(), 0);
+    await click('Deny');
+    await ask({ scope: 'unsandboxed', command: 'pwd', requestId: 'a3' });
+    await click('Run once');
+    assert.deepEqual(await page.evaluate(() => window.answers), [['k0', 'a1', 'session'], ['k0', 'a2', null], ['k0', 'a3', 'once']]);
+    await page.evaluate(() => window.go());
+  }));

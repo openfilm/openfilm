@@ -90,11 +90,11 @@ async function takeOver(home, log) {
  * `secrets`: Studio's own key and its service keys' vault (studio-secrets.mjs), told to it when it asks, over this
  * private channel only; none: it keeps keys plain, as `npx openfilm` does.
  * @param {{ home: string, port: number, env: Record<string, string>, secrets?: { key: string, vault: string } | null, ffmpegSetup?: Promise<string | null>, onOpen: (url: string) => void,
- *           onBrowser: (state: { state: string, message?: string }) => void, onAsk?: AskHandler, onAccountChanged?: () => void, onAccountRemoved?: (id: string | null) => void,
+ *           onBrowser: (state: { state: string, message?: string }) => void, onAsk?: AskHandler, onConnectorDisabled?: (id: string) => void, onAccountChanged?: () => void, onAccountRemoved?: (id: string | null) => void,
  *           onRelease?: (folder: string) => Promise<void> | void, log: (line: string) => void }} options
  * @returns {Promise<{ origin: string, pagesOrigin: string, key: string, child: Electron.UtilityProcess, readAccount: (options?: { fresh?: boolean, overview?: boolean }) => Promise<any> }>}
  */
-function fork({ port, env, secrets = null, ffmpegSetup, onOpen, onBrowser, onAccountChanged, onAccountRemoved, onExportActivity, onExportCompleted, onAsk, onRelease, log }) {
+function fork({ port, env, secrets = null, ffmpegSetup, onOpen, onBrowser, onConnectorDisabled, onAccountChanged, onAccountRemoved, onExportActivity, onExportCompleted, onAsk, onRelease, log }) {
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(ENTRY, [], {
       serviceName: 'OpenFilm Studio',
@@ -126,6 +126,7 @@ function fork({ port, env, secrets = null, ffmpegSetup, onOpen, onBrowser, onAcc
           if (child.pid !== undefined) child.postMessage({ type: 'ffmpeg:setup', error });
         });
       } else if (message?.type === 'open') onOpen(message.url);
+      else if (message?.type === 'connector:disabled') onConnectorDisabled?.(message.id);
       else if (message?.type === 'account:changed') onAccountChanged?.();
       else if (message?.type === 'account:removed' && /^[a-f0-9]{16}$/.test(message.id)) onAccountRemoved?.(message.id);
       else if (message?.type === 'browser' || message?.type === 'ffmpeg') onBrowser(message);
@@ -160,7 +161,7 @@ function fork({ port, env, secrets = null, ffmpegSetup, onOpen, onBrowser, onAcc
  * `onAsk` answers Studio's questions for the person's agent (studio-process.mjs askAgent). `onRelease` stops what the
  * app runs in a project folder about to be renamed (studio-process.mjs release).
  * @param {{ home: string, port: number, env: Record<string, string>, secrets?: { key: string, vault: string } | null, ffmpegSetup?: Promise<string | null>, onOpen: (url: string) => void,
- *           onBrowser: (state: { state: string, message?: string }) => void, onExit: (code: number) => void, onAccountChanged?: () => void, onAccountRemoved?: (id: string | null) => void,
+ *           onBrowser: (state: { state: string, message?: string }) => void, onExit: (code: number) => void, onConnectorDisabled?: (id: string) => void, onAccountChanged?: () => void, onAccountRemoved?: (id: string | null) => void,
  *           onAsk?: AskHandler, onExportActivity?: (active: boolean) => void, onExportCompleted?: (project: string) => void, onRelease?: (folder: string) => Promise<void> | void, log: (line: string) => void }} options
  */
 export async function startWindowStudio(options) {

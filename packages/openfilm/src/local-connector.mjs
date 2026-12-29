@@ -26,7 +26,7 @@
  *   `setup`    what Connect runs first, once, each a command and its words (`${APP}`, `${PLUGIN_ROOT}`): its add-on put
  *              in, for one
  *   `consent`  what the person says yes to on Connect, by language (one string: English): what the agent may then do
- *              in the app and what connecting installs. The connection covers all exposed tools.
+ *              in the app and what connecting installs. An application target also needs the person’s grant.
  *   `tools`    the only tools exposed and callable through the connector, including after a server update
  *   `target`   a required string argument naming the target, and other argument names that could override it
  *
@@ -41,7 +41,7 @@ import { unpacked } from './node-program.mjs';
  * @typedef {{ app: string, find: Places, bundle?: { id: string, program: string }, version?: { args: string[], min: string },
  *   systems?: ('darwin' | 'win32' | 'linux')[], windowsShortcut?: { link: string, app: string, program: string, publisher: string },
  *   download?: string, needs?: Need[], integrity?: string, setup?: string[][], consent?: Record<string, string>,
- *   tools?: string[], target?: { key: string, exclude: string[] } }} LocalDecl
+ *   tools?: string[], target?: { key: string, exclude: string[], scope?: 'application' } }} LocalDecl
  * @typedef {{ name: string, version: string, integrity: string, args: string[] }} NpmPackage   an app's server as an npm
  *   package: its name, its exact version, that version's checksum, and the words it is run with
  */
@@ -112,10 +112,11 @@ export function localOf(raw, folder) {
   // A broken restriction must never give access to all tools.
   if ('tools' in r) out.tools = [...new Set(strings(r.tools, 128, 128).filter((t) => TOOL.test(t)))];
   if ('target' in r) {
-    const { key, exclude = [] } = r.target ?? {};
-    if (typeof key === 'string' && TOOL.test(key) && Array.isArray(exclude) && exclude.length <= 64 &&
+    const { key, exclude = [], scope } = r.target ?? {};
+    if ((scope === undefined || scope === 'application') && typeof key === 'string' && TOOL.test(key) && Array.isArray(exclude) && exclude.length <= 64 &&
         exclude.every((/** @type {unknown} */ k) => typeof k === 'string' && TOOL.test(k) && k !== key)) {
       out.target = { key, exclude: [...new Set(exclude)] };
+      if (scope === 'application') out.target.scope = scope;
     } else out.tools = [];
   }
   return out;

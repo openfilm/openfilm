@@ -526,16 +526,16 @@ test('connecting once authorizes agent reads and writes until disconnection', as
   assert.match((await after.json()).error, /Connect Fake in OpenFilm first/);
 });
 
-async function connectedApp(t, { server = SERVER, policy, definition } = {}) {
+async function connectedApp(t, { server = SERVER, policy, definition, ...options } = {}) {
   const { dir, local } = fakeApp();
   writeFileSync(join(dir, 'server.cjs'), server);
   const app = createConnectors({ dataDir: dir, seal, unseal, openExternal: () => assert.fail('no browser'),
     defs: () => [{ id: 'fake', ...definition, local: { ...local, ...policy } }], env: () => ({ PATH: process.env.PATH ?? '', HOME: dir }),
-    confirmLocal: async () => true });
+    confirmLocal: async () => true, ...options });
   t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
   assert.equal((await app.connect('fake')).ok, true);
-  const session = async (signal) => {
-    const doors = await app.forSession([{ name: 'fake', plugin: 'fake', type: 'stdio' }], signal);
+  const session = async (signal, context) => {
+    const doors = await app.forSession([{ name: 'fake', plugin: 'fake', type: 'stdio' }], signal, context);
     return { url: doors[0].url, env: { OPENFILM_CONNECTORS: JSON.stringify(doors) } };
   };
   return { app, session };
@@ -611,6 +611,180 @@ test('targeted tools require an explicit app on every call and keep their live s
   assert.equal((await app.states())[0].running, true);
   two.abort();
   assert.equal((await app.states())[0].running, false);
+});
+
+const preview = { name: 'Preview', path: '/apps/Preview', pid: 9876543, started: '1' };
+const applicationHost = (t, options) => connectedApp(t, {
+  server: SERVER.replaceAll("what: { type: 'string' }", "app: { type: 'string' }, what: { type: 'string' }")
+    .replace("if (m.params.name === 'crash')", "if (m.params.arguments.what === 'wait') return; if (m.params.name === 'crash')"),
+  policy: { tools: ['look', 'make'], target: { key: 'app', exclude: ['window'], scope: 'application' } },
+  resolveTarget: async query => [preview.name, String(preview.pid)].includes(query) ? preview : undefined,
+  ...options,
+});
+const nativeCall = (app = 'Preview', name = 'look', what) =>
+  ({ jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: { app, what } } });
+const desktop = async ({ url }, ...calls) => {
+  const replies = await (await fetch(url, { method: 'POST', body: JSON.stringify(calls) })).json();
+  return replies.map(reply => reply.result);
+};
+
+test('a session grant follows one running application across tools and aliases, only for its owner and conversation', async t => {
+  const owner = {}, other = {};
+  const asks = [], changes = [];
+  const { app, session } = await applicationHost(t, {
+    confirmTarget: async req => { asks.push(req); return 'session'; },
+    onTargetsChanged: () => changes.push(app.targets(owner)),
+  });
+  const context = { owner, conversation: 'first', key: 'private' };
+  const one = await session(undefined, context), two = await session(undefined, { owner: other });
+  const [look, make] = await desktop(one, nativeCall(), nativeCall(String(preview.pid), 'make'));
+  for (const result of [look, make]) assert.equal(JSON.parse(result.content[0].text).args.app, String(preview.pid));
+  assert.equal(asks.length, 1);
+  assert.equal(asks[0].owner, owner);
+  assert.equal(asks[0].key, 'private');
+  assert.equal(asks[0].conversation, 'first');
+  assert.ok(changes.some(list => list[0]?.active));
+  const [{ handle }] = app.targets(owner);
+  assert.deepEqual(app.targets(owner), [{ id: 'fake', handle, target: 'Preview', identity: 'PID 9876543',
+    path: preview.path, conversation: 'first', session: true, active: false, paused: false }]);
+  assert.deepEqual(app.targets(), []);
+  assert.deepEqual(app.targets(other), []);
+  assert.equal(app.controlTarget(other, handle, 'revoke'), false);
+  await desktop(two, nativeCall());
+  assert.equal(asks.length, 2);
+  assert.equal(app.controlTarget(owner, handle, 'pause'), true);
+  assert.match((await desktop(one, nativeCall()))[0].content[0].text, /paused/);
+  assert.equal(app.controlTarget(owner, handle, 'resume'), true);
+  assert.ok(!(await desktop(one, nativeCall()))[0].isError);
+  assert.equal(asks.length, 2);
+  assert.equal(app.controlTarget(owner, handle, 'revoke'), true);
+  assert.deepEqual(app.targets(owner), []);
+  assert.ok(!(await desktop(one, nativeCall()))[0].isError);
+  assert.equal(asks.length, 3);
+  app.disconnect('fake');
+  for (const who of [owner, other]) assert.deepEqual(app.targets(who), []);
+});
+
+test('reject unknown, host and changed targets, re-approve after restart, and expire one-shot grants', async t => {
+  let answer = 'once';
+  let started = 1;
+  const asks = [];
+  const { app, session } = await applicationHost(t, {
+    resolveTarget: async query => ({
+      Preview: { ...preview, started: String(started) },
+      Other: { ...preview, pid: 9876544, name: 'Other' },
+      Host: { ...preview, pid: process.pid },
+      Copy: { ...preview, bundle: 'dev.openfilm.desktop.preview' },
+    })[query],
+    confirmTarget: async req => {
+      asks.push(req.target);
+      if (asks.length === 1) started++;
+      return answer;
+    },
+  });
+  const door = await session();
+  for (const query of ['Pre', 'Host', 'Copy']) assert.ok((await desktop(door, nativeCall(query)))[0].isError);
+  assert.deepEqual(asks, []);
+  assert.match((await desktop(door, nativeCall()))[0].content[0].text, /changed while waiting/);
+  assert.ok(!(await desktop(door, nativeCall()))[0].isError);
+  assert.deepEqual(app.targets(), []);
+  answer = 'session';
+  await desktop(door, nativeCall());
+  started++;
+  await desktop(door, nativeCall());
+  assert.equal(app.targets().length, 1);
+  answer = 'no';
+  const refused = await desktop(door, nativeCall('Other'), nativeCall('Other', 'make'));
+  assert.ok(refused.every(r => r.isError));
+  assert.deepEqual(asks, ['Preview', 'Preview', 'Preview', 'Preview', 'Other']);
+  assert.equal(app.targets().length, 1);
+});
+
+test('stopping a turn or revoking interrupts native input and drops queued operations', { timeout: 8000 }, async t => {
+  let turn = new AbortController(), active = Promise.withResolvers(), asks = 0;
+  const { app, session } = await applicationHost(t, {
+    confirmTarget: async () => { asks++; return 'session'; },
+    onTargetsChanged: () => { const [target] = app.targets(); if (target?.active) active.resolve(target.handle); },
+  });
+  const door = await session(undefined, { turnSignal: () => turn.signal });
+  const batch = () => desktop(door, nativeCall('Preview', 'look', 'wait'), nativeCall('Preview', 'make'));
+  const first = batch();
+  const handle = await active.promise;
+  turn.abort();
+  assert.ok((await first).every(r => r.isError));
+  assert.equal(app.targets()[0].active, false);
+  assert.ok((await desktop(door, nativeCall()))[0].isError);
+  assert.equal(asks, 1);
+  turn = new AbortController();
+  active = Promise.withResolvers();
+  const second = batch();
+  assert.equal(await active.promise, handle);
+  assert.equal(app.controlTarget(undefined, handle, 'revoke'), true);
+  assert.ok((await second).every(r => r.isError));
+  assert.ok((await desktop(door, nativeCall(String(preview.pid))))[0].isError);
+  assert.equal(asks, 1);
+  assert.deepEqual(app.targets(), []);
+  turn.abort();
+  turn = new AbortController();
+  assert.ok(!(await desktop(door, nativeCall()))[0].isError);
+  assert.equal(asks, 2);
+});
+
+test('denying one tool also prevents a different tool from asking again this turn', async t => {
+  let asks = 0, turn = new AbortController();
+  const { session } = await applicationHost(t, { confirmTarget: async () => ++asks === 1 ? 'no' : 'once' });
+  const door = await session(undefined, { turnSignal: () => turn.signal });
+  assert.ok((await desktop(door, nativeCall()))[0].isError);
+  assert.ok((await desktop(door, nativeCall(String(preview.pid), 'make')))[0].isError);
+  assert.equal(asks, 1);
+  turn.abort();
+  turn = new AbortController();
+  assert.ok(!(await desktop(door, nativeCall()))[0].isError);
+  assert.equal(asks, 2);
+});
+
+test('disabled plugins lose idle grants even after the private MCP process has stopped', { timeout: 8000 }, async t => {
+  const idle = Promise.withResolvers();
+  const definition = { on: true };
+  const { app, session } = await applicationHost(t, { definition, idleMs: 40,
+    confirmTarget: async () => 'session', log: line => { if (line.includes('idle, stopped')) idle.resolve(); } });
+  const door = await session();
+  await desktop(door, nativeCall());
+  await idle.promise;
+  assert.equal((await app.states())[0].running, false);
+  assert.equal(app.targets().length, 1);
+  definition.on = false;
+  await app.states();
+  assert.deepEqual(app.targets(), []);
+  definition.on = true;
+  assert.equal((await fetch(door.url, { method: 'POST' })).status, 401);
+  assert.equal((await app.states())[0].connected, true);
+  const next = await session();
+  await desktop(next, nativeCall());
+  assert.equal(app.targets().length, 1);
+  app.disable('fake');
+  assert.deepEqual(app.targets(), []);
+});
+
+test('disabling a connector or closing its session cancels pending permission and ignores late approval', async t => {
+  let pending = Promise.withResolvers(), answer = Promise.withResolvers();
+  const definition = { on: true };
+  const { app, session } = await applicationHost(t, { definition,
+    confirmTarget: async req => { pending.resolve(req.signal); return answer.promise; } });
+  for (const close of [true, false]) {
+    const life = new AbortController();
+    const door = await session(life.signal);
+    const work = desktop(door, nativeCall());
+    const signal = await pending.promise;
+    if (close) life.abort();
+    else { definition.on = false; await app.states(); }
+    assert.equal(signal.aborted, true);
+    assert.ok((await work)[0].isError);
+    answer.resolve('session');
+    assert.deepEqual(app.targets(), []);
+    pending = Promise.withResolvers();
+    answer = Promise.withResolvers();
+  }
 });
 
 test('two sessions share one MCP program, while progress and cancellation stay with the individual call', { timeout: 8000 }, async (t) => {

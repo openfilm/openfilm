@@ -96,7 +96,7 @@ import { usePageChanges } from './use-page-changes';
 import { CaptionInspector } from './CaptionInspector';
 import { CaptionStage } from './CaptionStage';
 import { CaptionsMaker } from './CaptionsMaker';
-import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '@openfilm/film/page';
+import { captionSelectionNow, captionTrackNow, carryLooks, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '@openfilm/film/page';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, isCueClip, withCueBlocks, type KeptCue } from '@openfilm/film/page';
 
 /** How long a clip graded on the color workbench is on the film, seconds. */
@@ -2910,7 +2910,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       const said = withIds(readVtt(got.text));
       if (!said.cues.length) { toast.show(t('plugin.cut.timeline.captionsNone')); return null; }
       /* its note says what its cues are now, so it follows the cuts again from here */
-      let next = { ...was, notes: said.notes, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) };
+      let next = { ...was, notes: said.notes, cues: carryLooks(was.cues, said.cues).map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) };
       for (const c of was.cues) next = setCueRule(next, `::cue(#${c.id})`, null);
       const why = await writeCaptionTrack(projectId, speechSrc, next, 'plugin.cut.captionTrack.stepRemake');
       if (why) { toast.show(why); return null; }
@@ -3786,7 +3786,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     setMarkedRange(orderedRange(Math.min(...selectedBlocks.map((b) => b.startMs)), Math.max(...selectedBlocks.map((b) => b.endMs))));
   }, [selectedBlocks]);
   const [exportTarget, setExportTarget] = React.useState<{ kind: 'film'; range: FilmRange | null; snapshot?: ExportSnapshot | null } | { kind: 'clip'; id: string } | { kind: 'media'; ids: string[] } | null>(null);
-  const exportOpen = exportTarget != null;
+  // Keep the request until the saved frame rate is known. Opening sooner can submit the fallback rate.
+  const exportOpen = exportTarget != null && settings !== null;
   /* the export's window over the edit stops the film, as anything shown over it does (River, 2026-12-11: it played on) */
   React.useEffect(() => { if (exportOpen) pauseRef.current(); }, [exportOpen]);
   const openFilmExport = React.useCallback((snapshot: ExportSnapshot | null = null) => {
@@ -5028,11 +5029,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     pickMedia(file);
     setRevealMedia((cur) => ({ path: file.path, seq: (cur?.seq ?? 0) + 1, highlight: true }));
   }, [listing, pickWhenListed, pickMedia]);
-  const makeAgain = React.useCallback(async (made: MediaMade) => {
+  const makeAgain = React.useCallback(async (request: NonNullable<MediaMade['again']>) => {
     const folder = loaded?.project.path;
-    if (!folder || !made.again) return;
+    if (!folder) return;
     try {
-      const receipt = JSON.parse(await makeMedia(folder, made.again.verb, made.again.args, { via: made.again.via, ...(made.again.model ? { model: made.again.model } : {}) })) as { src?: string; images?: Array<{ src?: string }> };
+      const receipt = JSON.parse(await makeMedia(folder, request.verb, request.args, { via: request.via, ...(request.model ? { model: request.model } : {}) })) as { src?: string; images?: Array<{ src?: string }> };
       const path = receipt.src ?? receipt.images?.[0]?.src;
       if (!path) return;
       setPickWhenListed(path);
@@ -5047,7 +5048,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       made, sources: mediaSources,
       fileAt: (path) => listing?.files.find((f) => f.path === path),
       onShow: (path) => showFile(path),
-      onAgain: () => makeAgain(made),
+      onAgain: makeAgain,
     } : undefined;
   };
   reconnectedRef.current = (files) => showToast(t('plugin.cut.media.reconnected').replace('{n}', String(files)));

@@ -82,7 +82,7 @@ test('a page clip edited, or written by an agent, keeps its thumbnails until the
     const scale = film.width / 1080;
     await page.mouse.click(film.x + 200 * scale, film.y + 440 * scale);
     await page.waitForTimeout(400);
-    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('ControlOrMeta+Shift+ArrowRight');
     await until(async () => { const v = await versions(); return v.length === 1 && v[0] !== first; }, 'the moved layer\'s pictures take the old ones\' place', 300);
     assert.equal(await gaps(), 0, 'not one frame without a picture while the new ones were drawn');
     const [moved] = await versions();

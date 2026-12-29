@@ -62,7 +62,7 @@
           "input": {
             "type": "object",
             "properties": {
-              "src": { "type": "string", "description": "File relative to the project, such as assets/interview.wav." },
+              "src": { "format": "project-file", "type": "string", "description": "File relative to the project, such as assets/interview.wav." },
               "stream": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Audio stream number, starting at 1." },
               "from": { "type": "number", "minimum": 0, "description": "Start in file seconds, default 0." },
               "to": { "type": "number", "minimum": 0, "description": "End in file seconds, default the end of the recording." }

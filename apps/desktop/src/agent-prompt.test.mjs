@@ -15,7 +15,9 @@ test("the app's own agent's prompt is OpenFilm's system prompt for an agent in t
   assert.match(prompt, /Studio is open beside this chat/);
   assert.match(prompt, /paid video through other tools or websites.*wait for confirmation before submitting/);
   assert.match(prompt, /diagnostic copies.*OPENFILM_SCRATCH.*Never put them beside the project or open them in Studio/);
-  assert.match(prompt, /Read those a task needs, whole, before you start: `openfilm skill <name>…` prints them, several at once\./);
+  assert.match(prompt, /Read required guides together before acting\. `openfilm skill <name>…` prints them, several at once\./);
+  assert.match(prompt, /Group independent calls in one response/);
+  assert.match(prompt, /Inspect visual changes\. Check the final artifact after the last change/);
   for (const word of ['npx', 'openfilm open']) assert.ok(!prompt.includes(word), `nothing a desktop agent never runs: ${word}`);
 });
 

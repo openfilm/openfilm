@@ -17,11 +17,11 @@
     "es": "Consulta y controla la aplicación de escritorio que indiques."
   },
   "details": {
-    "en": "Connect on macOS 14 or later, Windows or Linux with AT-SPI2. Name the app and task. The agent can read controls, click, scroll, drag and type without asking each time. Disconnect to revoke access.",
-    "zh-CN": "在 macOS 14 及以上、Windows 或带 AT-SPI2 的 Linux 桌面上连接。说出应用名和任务，智能体就能查看控件、点击、滚动、拖动和输入，无需逐次确认。断开连接即可撤销访问。",
-    "ja": "macOS 14 以降、Windows、AT-SPI2 対応の Linux で接続し、アプリ名と作業を伝えます。毎回の確認なしで、画面の読み取り、クリック、スクロール、ドラッグ、入力ができます。接続を解除するとアクセスを取り消せます。",
-    "ko": "macOS 14 이상, Windows 또는 AT-SPI2가 있는 Linux에서 연결하고 앱 이름과 작업을 알려 주세요. 에이전트는 매번 묻지 않고 컨트롤을 확인하거나 클릭, 스크롤, 드래그 및 입력할 수 있습니다. 연결을 해제하면 접근 권한이 취소됩니다.",
-    "es": "Conecta en macOS 14 o posterior, Windows o Linux con AT-SPI2. Indica la aplicación y la tarea. El agente puede leer controles, hacer clic, desplazarse, arrastrar y escribir sin pedirte permiso cada vez. Desconecta para revocar el acceso."
+    "en": "Open the app and connect on macOS 14+, Windows or Linux (AT-SPI2 and Python 3 with PyGObject). Allow access to each app once or for this session. Pause or revoke it in chat.",
+    "zh-CN": "先打开应用并连接电脑操作。支持 macOS 14 及以上、Windows 和 Linux（需 AT-SPI2 和带 PyGObject 的 Python 3）。每个应用可仅允许一次，或允许本次会话使用。在对话里可随时暂停或撤销。",
+    "ja": "アプリを開き、macOS 14 以降、Windows、Linux（AT-SPI2 と PyGObject 付き Python 3 が必要）で接続します。アプリごとに 1 回またはこのセッション中の操作を許可できます。チャットから一時停止や取り消しができます。",
+    "ko": "먼저 앱을 열고 macOS 14 이상, Windows 또는 Linux(AT-SPI2와 PyGObject가 설치된 Python 3 필요)에서 연결하세요. 앱별로 한 번 또는 이번 세션 동안 허용하고 채팅에서 일시 중지하거나 권한을 취소할 수 있습니다.",
+    "es": "Abre la aplicación y conecta en macOS 14 o posterior, Windows o Linux (AT-SPI2 y Python 3 con PyGObject). Autoriza cada aplicación una vez o durante esta sesión. Puedes pausar o revocar el acceso en el chat."
   },
   "requires": []
 }

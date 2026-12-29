@@ -14,8 +14,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { nodeProgram } from 'openfilm/node-program';
 import { outerProject } from 'openfilm/kernel/project-folder';
-import { FILM_FILE, readFilmUtf8 } from './film-doc.mjs';
-import { UsageError } from './shared.mjs';
+import { clipEnd, clipSpan, FILM_FILE, kindOf, readFilmUtf8 } from './film-doc.mjs';
+import { overlapWarning, UsageError } from './shared.mjs';
 
 const FFMPEG_HELP = 'macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg';
 const noFfmpeg = () => ['ffmpeg', 'ffprobe'].some((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore', windowsHide: true }).error);
@@ -35,7 +35,7 @@ async function installChromium(say, run) {
 /**
  * Run the film's `look` or `render` with a command's words and options, as `openfilm film look` and `openfilm film render` do.
  * @param {'look' | 'render'} cmd @param {string[]} args its words (what, times, a range)
- * @param {Record<string, unknown>} opts its options (check, count, full, loudness; out, fps, 4k, scale, blur, samples, shutter, alpha, workers, subtitles)
+ * @param {Record<string, unknown>} opts its options (check, count, frames, full, loudness; out, fps, 4k, scale, blur, samples, shutter, alpha, workers, subtitles)
  * @param {{ run?: string, say?: (line: string) => void, cwd?: string, signal?: AbortSignal }} [o] `signal`: a render stops when it is aborted
  * @returns {Promise<{ ok?: boolean, lines: string[], usage?: boolean }>} (no `ok`: done, as an action's answer reads)
  */
@@ -45,13 +45,42 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
   const project = lookProject(args, cwd);
   if (!project) return { ok: false, usage: true, lines: [`${run} film ${cmd}: ${resolve(cwd)} is not in a project; \`${run} open\` makes one and shows it in Studio`] };
   if (cmd === 'look' && opts.check) {
-    if (args.length || opts.count != null || opts.full || opts.loudness != null || opts.apply) {
+    if (args.length || opts.count != null || opts.frames || opts.full || opts.loudness != null || opts.apply) {
       return { ok: false, usage: true, lines: [`Run ${run} film look --check on its own, without a target or rendering options.`] };
     }
     const { doc, problems, text, utf8 } = readFilmUtf8(await readFile(join(project, FILM_FILE)));
     // Match Studio's text-write guard even for a NUL inside a quoted attribute.
     if (utf8 && text.includes('\u0000')) return { ok: false, lines: [`${FILM_FILE} has NUL bytes (often UTF-16 written as UTF-8)`] };
-    if (doc) return { ok: true, lines: [`${FILM_FILE} passed the format check. Media and playback were not checked.`] };
+    if (doc) {
+      try {
+        const spans = doc.tracks.flatMap((lane, track) => lane.hidden ? [] : lane.clips.filter(c => !c.disabled).map(c => ({
+          track, id: c.id, kind: kindOf(c), at: c.at ?? 0,
+          end: c.time?.length === 2 ? clipEnd(c, clipSpan(c, undefined, c.id).length) : undefined,
+        })));
+        const conflict = overlapWarning(spans);
+        if (conflict) return { ok: false, lines: [conflict] };
+        // Reuse the parser's clocks. Never guess a duration for a page or an untrimmed file.
+        const end = spans.reduce((n, s) => Math.max(n, s.end ?? 0), 0);
+        const timing = spans.every(s => s.end != null) ? `explicit cut ends at ${Number(end.toFixed(6))}s` : 'end depends on source durations';
+        const counts = ['video', 'still', 'page', 'sound'].flatMap(kind => {
+          const n = spans.filter(s => s.kind === kind).length;
+          return n ? [`${kind} × ${n}`] : [];
+        });
+        // A recurring motif and a mechanical loop can share a source. Give the editor the counts, not a verdict.
+        const cues = new Map();
+        for (const lane of doc.tracks) {
+          if (lane.hidden || lane.muted) continue;
+          for (const c of lane.clips) {
+            if (!c.disabled && c.volume !== 0 && kindOf(c) === 'sound') cues.set(c.src, (cues.get(c.src) ?? 0) + 1);
+          }
+        }
+        const reused = [...cues].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 4);
+        return { ok: true, lines: [`${FILM_FILE} passed the format check. Media and playback were not checked.`,
+          spans.length ? `Enabled clips: ${counts.join(', ')} · ${timing}` : 'No enabled clips.',
+          ...(reused.length ? ['Recurring sound sources (including different trims): ' +
+            reused.map(([src, n]) => `${JSON.stringify(src)} × ${n}`).join(', ')] : [])] };
+      } catch (error) { return { ok: false, lines: [/** @type {Error} */ (error).message] }; }
+    }
     const lines = problems.slice(0, 8);
     if (problems.length > lines.length) lines.push(`${problems.length - lines.length} more problems.`);
     return { ok: false, lines };
@@ -87,14 +116,26 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
 async function answerOf(cmd, args, opts, { run, say, signal }) {
   if (noFfmpeg()) return { ok: false, usage: true, lines: [`${run} film ${cmd}: needs ffmpeg and ffprobe on the PATH (${FFMPEG_HELP})`] };
   const once = async () => {
-    if (cmd === 'look') return (await import('./look.mjs')).look(args, { ...opts, say });
+    if (cmd === 'look') return (await import('./look.mjs')).look(args, { ...opts, say, signal });
     /* below the person's own apps, with every browser and encoder it starts: a render takes the computer whole only
        while nothing else wants it */
     try { setPriority(10); } catch { /* not allowed here: as it is */ }
     const { memoryBack, render } = await import('./render.mjs');
     const { keepRendering } = await import('./render-retry.mjs');
-    return keepRendering((start, onKept, onWorkerLimit) => render(args, { ...opts, ...start, say, signal, onKept, onWorkerLimit }), { signal, room: memoryBack,
+    const result = await keepRendering((start, onKept, onWorkerLimit) => render(args, { ...opts, ...start, say, signal, onKept, onWorkerLimit }), { signal, room: memoryBack,
       onRetry: ({ memory, kept, error }) => say(`${run}: ${error.message.split('\n')[0]}: ${memory ? 'waiting for memory, then ' : ''}${kept ? `going on from the ${kept} frames finished` : 'drawn again'}`) });
+    // Review the exact output only after the renderer has released its resources. A failed
+    // inspection must never re-enter render retries or discard the person's new file.
+    if (!opts.review) return result;
+    const { review, ...made } = result;
+    try {
+      signal?.throwIfAborted();
+      say('Checking the delivered frames and audio…');
+      const checked = await (await import('./look.mjs')).look([made.out], { full: true, review, signal });
+      return { ...made, ok: checked.ok, lines: [...made.lines, ...checked.lines], pictures: checked.files };
+    } catch (error) {
+      return { ...made, ok: false, lines: [...made.lines, `! File rendered but review failed: ${/** @type {Error} */ (error).message}`] };
+    }
   };
   try {
     try { return await once(); } catch (e) {

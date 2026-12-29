@@ -6,10 +6,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
-import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
+import { LOUDNESS_SLACK, TRUE_PEAK, loudnessOf as measure } from './loudness.mjs';
 import { FILM_FILE, filmHtml, kindOf, readFilmFile } from './film-doc.mjs';
 import { hasAlpha, streamTag } from 'openfilm/kernel/seekable';
-import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, soundIndex, spread, UsageError } from './shared.mjs';
+import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, overlapWarning, parseTarget, SAME_LIMIT, shown, shuffled, soundIndex, spread, UsageError } from './shared.mjs';
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
 import { watch } from './watch.mjs';
 import { mediaRevision, sheetLayout, SHEET_BYTES, videoSheet } from './look-sheets.mjs';
@@ -29,6 +29,8 @@ const hasDecoder = (name) => {
 
 export async function look(args, opts = {}) {
   if (opts.apply && opts.loudness == null) throw new UsageError('--apply sets the volumes --loudness says: openfilm film look --loudness=-14 --apply');
+  if (opts.frames && (opts.full || MEDIA.test(args[0]))) throw new UsageError('--frames is for a timeline or page preview, without --full.');
+  if (args.length > 1 && args.every(a => MEDIA.test(a))) return lookSources(args, opts);
   const { film: target, at, range, moments } = parseTarget(args);
   const perRange = Math.max(1, Math.round(opts.count ?? (moments.length > 1 ? MOMENT_FRAMES : 12)));
   const count = moments.length > 1 ? moments.reduce((n, t) => n + (Array.isArray(t) ? perRange : 1), 0) : perRange;
@@ -166,6 +168,20 @@ export async function look(args, opts = {}) {
       writeFileSync(file, picture.data);
       files.push(file);
       sheetTimesOf.set(file, times);
+      // The overview already drew these twice. Leave the larger pictures on disk for selective
+      // inspection. Only the sheet goes into the action's pictures (and the model's context).
+      if (opts.frames) {
+        const details = [];
+        const folder = mkdtempSync(join(dir, 'frames-'));
+        for (const [i, shot] of shots.entries()) {
+          opts.signal?.throwIfAborted();
+          const frame = framePicture(shot.png, folder);
+          const name = String(i + 1) + '.' + frame.ext;
+          writeFileSync(join(folder, name), frame.data);
+          details.push(name);
+        }
+        passed.push('Larger frames in ' + rel(folder) + '/ (read only as needed): ' + details.join(' '));
+      }
     }
     heard = [];
     sounds.push(...listSounds(s, m, span, warnings, heard));
@@ -218,21 +234,10 @@ export async function look(args, opts = {}) {
     return [...pages];
   }
 
-  /* clips on one track follow each other: one that starts before the one before it ends (by more than the
-     millisecond rounding can make, SPEC) is a mistake in film.html, and what plays there is undefined */
   async function checkOverlaps() {
     const spans = await film.page.evaluate(() => window.__filmSpans?.() ?? []).catch(() => []);
-    const byTrack = new Map();
-    for (const s of spans) if (Number.isFinite(s.at) && Number.isFinite(s.end)) byTrack.set(s.track, [...(byTrack.get(s.track) ?? []), s]);
-    const found = [];
-    for (const [track, list] of byTrack) {
-      list.sort((a, b) => a.at - b.at);
-      for (let i = 1; i < list.length; i += 1) {
-        const before = list[i - 1], clip = list[i];
-        if (clip.at < before.end - 0.001) found.push(`track ${track}: ${clip.id} starts at ${fmt(clip.at)}, before ${before.id} ends (${fmt(before.end)})`);
-      }
-    }
-    if (found.length) warnings.push(`clips overlap on a track (clips on one track follow each other; move one, or put it on a track of its own): ${found.slice(0, 5).join('; ')}${found.length > 5 ? ` and ${found.length - 5} more` : ''}`);
+    const warning = overlapWarning(spans);
+    if (warning) warnings.push(warning);
   }
 
   /* where nothing is drawn, no picture clip there: black, between the film's pictures or after the last of them while
@@ -321,19 +326,28 @@ function joinPieces(list = []) {
 /** One line per sound that plays in [a, b]: where it starts, how long it plays, how loud it peaks. */
 function listSounds(s, m, [a, b], warnings, heard = []) {
   const lines = [];
+  const sources = new Map(), peaks = new Map();
   for (const c of joinPieces(m.sounds)) {
     checkSound(c);
     const file = c?.src ? fileOf(s.root, s.entry, c.src) : '';
     if (!c?.src || !existsSync(file)) continue;
     const at = c.at ?? 0;
-    const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
-    const facts = (() => { try { return parseFfprobeJson(probe.stdout); } catch { return {}; } })();
+    const revision = mediaRevision(file);
+    if (!sources.has(revision)) {
+      const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
+      let facts;
+      try { if (probe.status === 0) facts = parseFfprobeJson(probe.stdout); } catch { /* reported below */ }
+      if (!facts?.streams) warnings.push(`${shown(file)}: could not read audio streams`);
+      sources.set(revision, facts);
+    }
+    const facts = sources.get(revision);
+    if (!facts?.streams) continue;
     /* a video without a sound track is in the film's sounds too (the player cannot tell): it has nothing to hear */
-    const sounds = facts.streams?.filter((st) => st.codec_type === 'audio').length;
-    if (facts.streams && !sounds) continue;
+    const sounds = facts.streams.filter((st) => st.codec_type === 'audio').length;
+    if (!sounds) continue;
     /* as the file is called: its src has a name's spaces and Chinese in codes */
     const name = `${relative(s.root, file).replaceAll('\\', '/')}${c.stream > 1 ? ` #track=${c.stream}` : ''}`;
-    if (facts.streams && soundIndex(c.stream) >= sounds) {
+    if (soundIndex(c.stream) >= sounds) {
       warnings.push(`${name}: the file has ${sounds} sound${sounds === 1 ? '' : 's'}, so its sound ${c.stream} plays nothing`);
       continue;
     }
@@ -342,16 +356,19 @@ function listSounds(s, m, [a, b], warnings, heard = []) {
     const source = Number(facts.format?.duration) || 0;
     const length = Math.max(0, Math.min(c.to ?? source, source) - (c.from ?? 0)) / (c.speed ?? 1);
     if (at > b || at + length < a) continue;
-    /* seek to the used part and read only the sound: a minute from deep inside a long recording must not decode the
-       whole file (slow, and enough warnings on stderr to overflow the buffer, which read as silence) */
-    const from = c.from ?? 0;
-    const span = c.to != null ? ['-t', String(Math.max(0, c.to - from))] : [];
-    const stats = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-loglevel', 'info', '-ss', String(from), ...span, '-i', file, '-vn',
-      '-map', `0:a:${soundIndex(c.stream)}`, '-af', `volume=${c.volume ?? 1},astats=metadata=0`, '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20, windowsHide: true });
-    const peak = Number((/Overall[\s\S]*?Peak level dB:\s*(-?[\d.]+|-inf)/.exec(stats.stderr) ?? [])[1] ?? NaN);
-    const loud = Number.isFinite(peak) ? `peak ${peak.toFixed(0)} dB` : 'silent';
+    // Measure a source trim once. Its static gain is known, but audibility depends on the actual mix.
+    const from = c.from ?? 0, stream = soundIndex(c.stream);
+    const key = JSON.stringify([revision, stream, from, c.to]);
+    if (!peaks.has(key)) {
+      const span = c.to != null ? ['-t', String(Math.max(0, c.to - from))] : [];
+      const stats = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-loglevel', 'info', '-ss', String(from), ...span, '-i', file, '-vn',
+        '-map', `0:a:${stream}`, '-af', 'astats=metadata=0', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20, windowsHide: true });
+      const value = stats.status === 0 ? /Overall[\s\S]*?Peak level dB:\s*(-?[\d.]+|-inf)/.exec(stats.stderr)?.[1] : undefined;
+      peaks.set(key, value === '-inf' ? -Infinity : Number(value));
+    }
+    const peak = peaks.get(key) + 20 * Math.log10(c.volume ?? 1);
+    const loud = Number.isFinite(peak) ? `peak ${peak.toFixed(0)} dBFS before effects` : peak === -Infinity ? 'silent' : 'peak unavailable';
     lines.push(`♪ ${fmt(at).padEnd(7)} ${name}  ${fmt(length)}  ${loud}`);
-    if (!(peak > -30)) warnings.push(`${name} peaks at ${Number.isFinite(peak) ? `${peak.toFixed(0)} dB` : '-inf'}: too quiet to hear in the mix`);
   }
   return lines;
 }
@@ -451,12 +468,45 @@ export function applyVolumes(file, k, ids) {
 
 /** How loud a mix is as a whole (EBU R128): its integrated loudness and true peak, and as look says them. @param {string} wav */
 function loudnessOf(wav) {
-  const meter = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', windowsHide: true }).stderr ?? '';
+  const meter = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true:framelog=verbose', '-f', 'null', '-'], { encoding: 'utf8', windowsHide: true });
+  return meter.status === 0 ? loudnessSummary(meter.stderr) : null;
+}
+
+function loudnessSummary(meter) {
   const summary = meter.slice(meter.lastIndexOf('Summary'));
   const lufs = /I:\s*(-?[\d.]+) LUFS/.exec(summary)?.[1];
   const peak = /Peak:\s*(-?[\d.]+|-inf) dBFS/.exec(summary)?.[1];
   if (!lufs) return null;
-  return { lufs: Number(lufs), peak: peak && peak !== '-inf' ? Number(peak) : -Infinity, said: `${lufs} LUFS integrated${peak ? ` · true peak ${peak} dBTP` : ''}` };
+  const range = /LRA:\s*([\d.]+) LU\b/.exec(summary)?.[1];
+  return { range, lufs: Number(lufs), peak: peak && peak !== '-inf' ? Number(peak) : -Infinity, said: `${lufs} LUFS integrated${peak ? ` · true peak ${peak} dBTP` : ''}` };
+}
+
+// Fold the existing decode into a time map. R128 short-term loudness covers the preceding three seconds.
+// Report the loudest such window per interval and keep long silences separate, including deliberate pauses.
+function soundMap(duration) {
+  const span = 3 * Math.max(1, Math.ceil(duration / 72));
+  const levels = [];
+  const pauses = [];
+  let count = 0;
+  return {
+    onLevel(line) {
+      const pause = /silence_end:\s*([\d.]+).*silence_duration:\s*([\d.]+)/.exec(line);
+      if (pause) {
+        if (++count <= 12) pauses.push(`${fmt(Math.max(0, +pause[1] - +pause[2]))}–${fmt(+pause[1])}`);
+        return;
+      }
+      const sample = /\bt:\s*([\d.]+).*?\bS:\s*(-?[\d.]+)/.exec(line);
+      if (!sample || +sample[1] < 2.999) return;
+      const slot = Math.floor((+sample[1] - 0.001) / span);
+      if (slot < 24) levels[slot] = Math.max(levels[slot] ?? -Infinity, Math.round(+sample[2]));
+    },
+    lines() {
+      const result = [];
+      if (levels.length > 1) result.push(`♪ Max short-term LUFS per ${span}s from 0s: ${Array.from(levels, v => v ?? '–').join(' ')}`);
+      if (count) result.push(`♪ Below −50 dB for at least 2s (check intent): ${pauses.join(', ')}${count > pauses.length ? ` and ${count - pauses.length} more` : ''}`);
+      return result;
+    },
+  };
 }
 
 /**
@@ -630,35 +680,40 @@ const FAULT = { flash: 'white flash', jump: 'jumping frame', still: 'still pictu
  * Every frame of a video watched (watch.mjs), in [from, to), as look's lines: one per finding, or one saying there is
  * none. A still picture may be meant (an end card, a held frame): it is said, the person judges it. `decode`, `alpha`:
  * a transparent video, read by `decode` and watched over gray, is not judged for black.
- * @param {string} file @param {number} fps @param {number} from @param {number} to
- * @param {{ decode?: string[], alpha?: boolean }} [how]
+ * @param {string} file @param {number} fps @param {number} from @param {number | undefined} to Omit the end to read to EOF.
+ * @param {{ decode?: string[], alpha?: boolean, preview?: import('./watch.mjs').Preview, signal?: AbortSignal, onFrames?: (checked: number, decoded?: number) => void }} [how]
  */
-export async function watchLines(file, fps, from, to, { decode = [], alpha = false } = {}) {
-  if (!process.stderr.isTTY) process.stderr.write(`  watching every frame (${fmt(from)}–${fmt(to)})…\n`);
-  const found = await watch(file, { fps, from, length: to - from, decode, alpha });
-  if (!found.length) return [`✓ every frame watched at ${Number(fps.toFixed(3))} fps: no white flash, jumping frame, still picture${alpha ? ' (transparent: black not judged)' : ' or black'}`];
-  const lines = found.slice(0, 40).map((f) => `! ${FAULT[f.kind]} at ${f.to - f.from > 0.15 ? `${fmt(f.from)}–${fmt(f.to)}` : fmt(f.from)}: ${f.detail}${f.kind === 'still' ? ' (fine if meant: an end card, a held frame)' : ''}`);
-  if (found.length > 40) lines.push(`! … and ${found.length - 40} more`);
+export async function watchLines(file, fps, from, to, { decode = [], alpha = false, preview, signal, onFrames } = {}) {
+  if (!process.stderr.isTTY) process.stderr.write(`  watching every frame (${fmt(from)}–${to == null ? 'end' : fmt(to)})…\n`);
+  let resampled = false;
+  const found = await watch(file, { fps, from, length: to == null ? undefined : to - from, decode, alpha, preview, signal,
+    onFrames(checked, decoded) { resampled = checked !== decoded; onFrames?.(checked, decoded); } });
+  if (!found.length) return [`✓ ${resampled ? 'picture checked' : 'every frame watched'} at ${Number(fps.toFixed(3))} fps: no white flash, jumping frame, still picture${alpha ? ' (transparent: black not judged)' : ' or black'}`];
+  // Keep the same coverage in render --review and look --full. Group repeated findings instead of
+  // dropping timecodes that would require another full decode to retrieve.
+  const limit = 40;
+  const grouped = new Map();
+  for (const f of found.slice(0, limit)) {
+    const key = preview ? f.detail : f;
+    if (!grouped.has(key)) grouped.set(key, { kind: f.kind, detail: f.detail, times: [] });
+    grouped.get(key).times.push(f.to - f.from > 0.15 ? `${fmt(f.from)}–${fmt(f.to)}` : fmt(f.from));
+  }
+  const lines = [...grouped.values()].map(f => `! ${FAULT[f.kind]} at ${f.times.join(', ')}: ${f.detail}${f.kind === 'still' ? ' (fine if meant: an end card, a held frame)' : ''}`);
+  if (found.length > limit) lines.push(`! … and ${found.length - limit} more`);
   return lines;
 }
 
-/**
- * A media file on its own, to choose what to use from it: frames across the file (or a range, or one frame, as
- * framePicture writes it) and its own sound, from ffmpeg. Output goes to the project's .openfilm/cache/look (see homeFor).
- * `full`: a video's every frame is watched too (watchLines), as a rendered film is checked.
- */
-async function lookMedia(target, at, range, opts, moments = []) {
-  const several = moments.length > 1;
+function mediaSource(target) {
   const file = resolve(target);
   if (!existsSync(file) || !statSync(file).isFile()) throw new UsageError(`${target}: no such file`);
-  const dir = outDir(homeFor(dirname(file)), 'look');
   const revision = mediaRevision(file);
-  const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,duration,nb_frames:stream_disposition=attached_pic:stream_tags=alpha_mode', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
+  const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,duration,nb_frames,sample_rate,channels:stream_disposition=attached_pic:stream_tags=alpha_mode', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
   let info;
   try { info = parseFfprobeJson(probe.stdout); } catch { return { ok: false, lines: [`✗ ${target}: ffprobe cannot read it`], files: [] }; }
   /* a song's cover is no picture (host.mjs mediaFacts) */
   const video = (info.streams ?? []).find((x) => x.codec_type === 'video' && !x.disposition?.attached_pic);
-  const audio = (info.streams ?? []).some((x) => x.codec_type === 'audio');
+  const tracks = (info.streams ?? []).filter((x) => x.codec_type === 'audio');
+  const audio = tracks.length > 0;
   /* avg or r, whichever is a plausible rate: either can be a timebase (a WebM: avg 1000/1, r 30/1) */
   const rate = (v) => { const [a, b] = String(v ?? '').split('/').map(Number); const r = b ? a / b : a; return r > 0 && r <= 240 ? r : null; };
   /* a GIF of more than a frame moves: it is looked at by its times, as a video is */
@@ -668,10 +723,10 @@ async function lookMedia(target, at, range, opts, moments = []) {
   const [w, h] = video ? [video.width, video.height] : [0, 0];
   const fps = video ? rate(video.avg_frame_rate) ?? rate(video.r_frame_rate) : null;
   const name = basename(file, extname(file));
-  const head = `${basename(file)}  ${video ? `${w}×${h}` : 'sound only'}${dur ? ` · ${fmt(dur)}` : ''}${fps && !still ? ` · ${Number(fps.toFixed(3))} fps` : ''}${audio ? ' · with sound' : ''}`;
+  const summary = `${video ? `${w}×${h}` : 'sound only'}${dur ? ` · ${fmt(dur)}` : ''}${fps && !still ? ` · ${Number(fps.toFixed(3))} fps` : ''}`;
   const libvpx = streamTag(video, 'alpha_mode') === '1' && LIBVPX[video.codec_name];
   const decode = libvpx && hasDecoder(libvpx) ? ['-c:v', libvpx] : [];
-  const grab = (t, layout = null, work = dir) => {
+  const grab = (t, layout, work) => {
     const out = join(work, `.${name}-${fmt(t)}.png`);
     // Resize before base64 embedding: full-size high-bit-depth PNGs can exceed Node's string limit together. 8 bits, alpha kept.
     const seek = (at) => spawnSync('ffmpeg', ['-v', 'error', '-y', ...(still ? [] : ['-ss', String(at)]), ...decode, '-i', file,
@@ -690,64 +745,172 @@ async function lookMedia(target, at, range, opts, moments = []) {
     if (r.status !== 0 || !existsSync(out)) throw new Error(`ffmpeg could not take a frame at ${fmt(t)}`);
     const png = readFileSync(out); rmSync(out, { force: true }); return png;
   };
+  /* ffmpeg has no frame at the file's own end: the last one a sheet can draw is two frames before it */
+  /* the sheet must stop inside the PICTURE, not inside the container: an audio tail or an edit
+     list can make format duration longer than the video track, and then `dur - 2/fps` still
+     lands past the last frame, where ffmpeg exits 0 having written nothing. */
+  const vdur = Math.max(0, Number(video?.duration ?? 0)) || dur;
+  const lastFrame = Math.max(0, Math.min(dur, vdur) - (fps ? 2 / fps : 0.04));
+  return { file, revision, video, audio, tracks, still, dur, w, h, fps, name, summary, decode, grab, lastFrame };
+}
+
+// For selecting footage. A single bounded sheet, with the same frame numbers in the index
+// and on the picture. Full-resolution inspection and delivery checks use lookMedia.
+async function lookSources(args, opts) {
+  if (opts.full || opts.loudness != null) throw new UsageError('Use --full or --loudness on one target at a time.');
+  const count = opts.count ?? MOMENT_FRAMES;
+  if (args.length > 48 || !Number.isInteger(count) || count < 1 || count > 200) throw new UsageError('Give up to 48 files and 1–200 frames per video.');
+  const sources = args.map(mediaSource);
+  const failed = sources.find(s => s.ok === false);
+  if (failed) return failed;
+  const lines = [], shots = [];
+  for (const s of sources) {
+    const start = shots.length + 1;
+    if (s.video) {
+      const times = s.still ? [0] : count === 1 ? [s.lastFrame / 2] : sheetTimes(0, s.lastFrame, count);
+      for (const t of times) shots.push({ source: s, t });
+      if (shots.length > 200) throw new UsageError('One contact sheet holds up to 200 frames. Split the files or reduce --count.');
+    }
+    const index = !s.video ? '' : start === shots.length ? '#' + start : '#' + start + '–' + shots.length;
+    let sound = s.audio ? 'with sound' : s.still ? '' : 'silent';
+    if (s.audio && !s.video) {
+      const { lufs, peak, peakAt, envelope } = await measure(s.file, opts.signal, true);
+      const level = Number.isFinite(lufs) ? `${lufs} LUFS` : 'below loudness gate or too brief';
+      sound = Number.isFinite(peak) ? `${level} · ${peak} dBTP` : 'silent';
+      if (peakAt != null) sound += ` near ${fmt(peakAt)}`;
+      if (envelope) sound += ' · peaks in eighths (dBTP) ' + envelope.map(p => Number.isFinite(p) ? Math.round(p) : '–').join(' ');
+    }
+    lines.push([index, shown(s.file), s.summary, sound].filter(Boolean).join(' · '));
+  }
+  if (!shots.length) return { ok: true, lines, files: [] };
+  const dir = outDir(homeFor(dirname(shots[0].source.file)), 'look');
+  const videos = sources.filter(s => s.video);
+  const revisions = videos.map(s => s.revision).join('/');
+  const sample = { revision: revisions, times: shots.map(s => s.t), from: 0, to: 0, decoder: videos.flatMap(s => s.decode) };
+  const result = await videoSheet(dir, 'sources', sample, async () => {
+    const work = mkdtempSync(join(dir, '.sample-'));
+    const layout = sheetLayout(shots.length, { width: 16, height: 9 }, false);
+    try {
+      const frames = shots.map(({ source, t }) => {
+        opts.signal?.throwIfAborted();
+        return { t, png: source.grab(t, layout, work) };
+      });
+      const browser = await launch(opts.launch);
+      try { return await sheet(browser, frames, layout, 0, 1, null, []); }
+      finally { await browser.close(); }
+    } finally { rmSync(work, { recursive: true, force: true }); }
+  }, () => videos.map(s => mediaRevision(s.file)).join('/'));
+  if (result.reused) lines.push('Reused source frames. Use the sheet already in view if you have seen it.');
+  lines.push('→ ' + shown(result.file));
+  return { ok: true, lines, files: [result.file] };
+}
+
+/**
+ * A media file on its own, to choose what to use from it: frames across the file (or a range, or one frame, as
+ * framePicture writes it) and its own sound, from ffmpeg. Output goes to the project's .openfilm/cache/look (see homeFor).
+ * `full`: a video's every frame is watched too (watchLines), as a rendered film is checked.
+ */
+async function lookMedia(target, at, range, opts, moments = []) {
+  const several = moments.length > 1;
+  const source = mediaSource(target);
+  if (source.ok === false) return source;
+  const { file, revision, video, audio, tracks, still, dur, w, h, fps, name, summary, decode, grab, lastFrame } = source;
+  const dir = outDir(homeFor(dirname(file)), 'look');
+  const head = `${basename(file)}  ${summary}`;
+  let details = audio ? ' · with sound' : '';
   const files = [];
   /* the sheet's frame times, said under its path */
   let sheetFrames = null;
   const watched = [];
+  const review = opts.review;
+  if (review && (!video || still)) return { ok: false, lines: ['! No delivered video to review.'], files: [] };
+  let ok = true;
   if (opts.full && (!video || still)) watched.push(`! --full watches a video's frames; ${basename(file)} has none to watch`);
   if (video && ((at != null && !several) || still)) {
     if (opts.full && !still) watched.push('! --full watches a stretch of frames, not one: give a range (a-b) or none');
     const t = still ? 0 : Math.min(Math.max(0, at), Math.max(0, dur - 0.04));
-    const frame = framePicture(grab(t), dir);
+    const frame = framePicture(grab(t, null, dir), dir);
     const out = join(dir, still ? `${name}.${frame.ext}` : `${name}-${fmt(t)}.${frame.ext}`);
     writeFileSync(out, frame.data); files.push(out);
   } else {
-    /* ffmpeg has no frame at the file's own end: the last one a sheet can draw is two frames before it */
-    /* the sheet must stop inside the PICTURE, not inside the container: an audio tail or an edit
-       list can make format duration longer than the video track, and then `dur - 2/fps` still
-       lands past the last frame, where ffmpeg exits 0 having written nothing. */
-    const vdur = Math.max(0, Number(video?.duration ?? 0)) || dur;
-    const lastFrame = Math.max(0, Math.min(dur, vdur) - (fps ? 2 / fps : 0.04));
     /* several moments: each time once and each range MOMENT_FRAMES frames across it (--count frames), in their order */
     const picked = several ? momentTimes(moments, Math.max(1, Math.round(opts.count ?? MOMENT_FRAMES))).map((t) => Math.min(Math.max(0, t), lastFrame)) : [];
     const [from, to] = several ? [Math.min(...picked), Math.max(...picked, Math.min(...picked) + 0.04)]
       : range ? [Math.max(0, range[0]), Math.min(range[1], dur)] : [0, dur];
     const count = Math.max(1, Math.round(opts.count ?? 12));
     const last = Math.max(from, lastFrame);
-    const times = !video ? [] : several ? picked : sheetTimes(from, Math.min(to, last), count);
+    const times = review ? review.frames.map((n) => n / review.fps)
+      : !video ? [] : several ? picked : sheetTimes(from, Math.min(to, last), count);
     const stem = `${name}-${Number(from.toFixed(3))}-${fmt(to)}${several ? `-${times.length}-moments` : ''}`;
-    const draw = async () => {
-      const work = mkdtempSync(join(dir, '.sample-'));
-      try {
-        const layout = sheetLayout(times.length, { width: w || 1920, height: h || 1080 }, audio);
+    const layout = sheetLayout(times.length, { width: w || 1920, height: h || 1080 }, audio);
+    const waveform = `aformat=channel_layouts=mono,apad=whole_dur=${to - from},showwavespic=s=1920x${video ? 160 : 640}:colors=#ff8a4c:scale=sqrt`;
+    let work;
+    try {
+      if (review) work = mkdtempSync(join(dir, '.sample-'));
+      const map = review && audio ? soundMap(dur) : null;
+      const preview = review ? {
+        dir: work, frames: review.frames, thumbnail: thumbnail(layout),
+        ...(map ? { wave: waveform, onLevel: map.onLevel, meter(log) {
+          const levels = loudnessSummary(log);
+          if (!levels) ok = false;
+          const dynamics = dur > 3 && levels?.range && levels.lufs > -70 ? ` · LRA ${levels.range} LU` : '';
+          const { channels, sample_rate: rate } = tracks[0];
+          const format = channels && rate ? ` · ${channels} ch · ${rate} Hz` : '';
+          watched.push(levels ? `♪ delivered audio  ${levels.said}${dynamics}${format}` : '! Could not measure delivered audio.', ...map.lines());
+        } } : {}),
+      } : undefined;
+      const inspect = async () => {
+        // Only an explicit range limits the decode. The container duration can be wrong or include an audio tail.
+        const span = range || several ? ` (${fmt(from)}–${fmt(to)})` : '';
+        const sound = `${tracks.length} audio track${tracks.length === 1 ? '' : 's'}${audio ? ` (${tracks.map((s) => s.codec_name ?? 'unknown').join(', ')})` : ''}`;
+        watched.push(...await watchLines(file, fps ?? 30, from, span ? to : undefined, { decode, alpha: hasAlpha(video), preview, signal: opts.signal,
+          onFrames(checked, decoded) {
+            if (review && decoded !== review.total) {
+              ok = false;
+              watched.push(`! Expected ${review.total} frames from the render. Check the delivered file.`);
+              const missing = review.frames.findIndex(n => n >= decoded);
+              if (missing >= 0) times.splice(missing);
+            }
+            const frames = Number(video.nb_frames);
+            const metadata = Number.isSafeInteger(frames) && frames > 0 && (span || frames !== decoded) ? ` · ${frames} video frames (file metadata)` : '';
+            const count = decoded == null ? 'decoded count unavailable' : `${decoded} video frames decoded`;
+            const analysis = checked === decoded ? '' : ` · ${checked} frames checked after fps conversion`;
+            details = ` · ${video.codec_name ?? 'unknown codec'} · ${sound}${metadata} · ${count}${span}${analysis}${review ? ' · includes --full' : ''}`;
+          },
+        }));
+      };
+      if (preview) await inspect();
+      const draw = async () => {
+        work ??= mkdtempSync(join(dir, '.sample-'));
         let wave = null;
         if (audio) {
           const png = join(work, 'wave.png');
-          /* a sound on its own: the waveform is the whole sheet, so it gets the height to read beats in */
-          await ffmpeg(['-ss', String(from), '-t', String(to - from), '-i', file, '-filter_complex', `aformat=channel_layouts=mono,apad=whole_dur=${to - from},showwavespic=s=1920x${video ? 160 : 640}:colors=#ff8a4c:scale=sqrt`, '-frames:v', '1', png]).done;
+          if (!preview) await ffmpeg(['-ss', String(from), '-t', String(to - from), '-i', file, '-filter_complex', waveform, '-frames:v', '1', png]).done;
           wave = readFileSync(png);
         }
+        opts.signal?.throwIfAborted();
         const browser = await launch(opts.launch);
         try {
-          const shots = times.map((t) => ({ t, png: grab(t, layout, work) }));
+          const shots = times.map((t, i) => ({ t, png: preview ? readFileSync(join(work, `${i}.png`)) : grab(t, layout, work) }));
           return await sheet(browser, shots, layout, from, to, wave, [], 'its sound');
         } finally { await browser.close(); }
-      } finally { rmSync(work, { recursive: true, force: true }); }
-    };
-    if (video) {
-      const result = await videoSheet(dir, stem, { revision, times, from, to, decoder: decode }, draw, () => mediaRevision(file));
-      files.push(result.file);
-      sheetFrames = [result.file, times];
-      if (result.reused) watched.push('Reused the same source frames. If you already saw this sheet, use its timecodes without reading the image again.');
-    } else {
-      const picture = await draw();
-      const out = join(dir, `${stem}.${picture.ext}`);
-      writeFileSync(out, picture.data);
-      files.push(out);
-    }
-    if (opts.full && video && !still) watched.push(...await watchLines(file, fps ?? 30, from, to, { decode, alpha: hasAlpha(video) }));
+      };
+      if (video) {
+        const result = await videoSheet(dir, stem, { revision, times, from, to, decoder: decode }, draw, () => mediaRevision(file));
+        files.push(result.file);
+        sheetFrames = [result.file, times];
+        if (review && mediaRevision(file) !== revision) throw new Error('The video changed during review.');
+        if (result.reused) watched.push('Reused the same source frames. If you already saw this sheet, use its timecodes without reading the image again.');
+        if (opts.full && !preview) await inspect();
+      } else {
+        const picture = await draw();
+        const out = join(dir, `${stem}.${picture.ext}`);
+        writeFileSync(out, picture.data);
+        files.push(out);
+      }
+    } finally { if (work) rmSync(work, { recursive: true, force: true }); }
   }
-  return { ok: true, lines: [head, ...watched, ...wordsLine(file, { video: Boolean(video), audio, dur }), ...files.flatMap((f) => [`→ ${shown(f)}`, ...(sheetFrames?.[0] === f ? [framesLine(sheetFrames[1])] : [])])], files };
+  return { ok, lines: [head + details, ...watched, ...(review ? [] : wordsLine(file, { video: Boolean(video), audio, dur })), ...files.flatMap((f) => [`→ ${shown(f)}`, ...(sheetFrames?.[0] === f ? [framesLine(sheetFrames[1])] : [])])], files };
 }
 
 /** Footage this long with sound, and no transcript beside it, is pointed at its words. */

@@ -385,7 +385,7 @@ export { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';
 
 /**
  * Words written by the person's own agent, the one they talk to in the app's chat: `agentWrite(projectId, prompt,
- * inputs, model?, attachments?)` → `{ text }`, and `agentWriteStream(…, onDelta, signal?)` as it writes; refused (409,
+ * inputs, model?, attachments?, light?)` → `{ text }` (`light`: quick work, at its lightest thinking), and `agentWriteStream(…, onDelta, signal?)` as it writes; refused (409,
  * code `no-agent`) where there is none (a browser's Studio). What may go with it: WRITING_ATTACHMENT_ACCEPT,
  * WRITING_ATTACHMENT_LIMIT, writingAttachmentKind (src/writing-attachments.mjs).
  */

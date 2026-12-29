@@ -57,10 +57,11 @@
             "type": "object",
             "properties": {
               "target": {
-                "description": "What and when: a web page or a media file first (the project's film without one), then times (4.5) and stretches (3-6).",
+                "description": "A web page or media file first (the project's film without one), then times (4.5) or stretches (3-6). Or give up to 48 media files for one numbered sheet (three frames per video by default) and audio file levels.",
                 "type": "array",
-                "maxItems": 24,
+                "maxItems": 48,
                 "items": {
+                  "format": "project-file",
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 400
@@ -71,10 +72,14 @@
                 "type": "boolean"
               },
               "count": {
-                "description": "Frames in a sheet (12), or across each stretch of several (3). Up to 200 frames in total.",
+                "description": "Frames in a sheet (12), per video in a group (3), or per stretch of several (3). Up to 200 frames in total.",
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 200
+              },
+              "frames": {
+                "description": "Also keep individual pictures from a timeline or page sheet. Open only the details you need by number, without drawing them again.",
+                "type": "boolean"
               },
               "full": {
                 "description": "Watch every frame of the rendered film (what render wrote beside film.html), or of a video named: white flashes, frames unlike those on both sides, still pictures (6 s or more) and black, each with its time.",
@@ -123,9 +128,14 @@
               },
               "out": {
                 "description": "Another path for it; .webm or .mov with alpha.",
+                "format": "project-output",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 400
+              },
+              "review": {
+                "description": "After rendering, run look --full on the delivered file. Return a timecoded contact sheet, decoded frame count, picture checks and, when present, integrated loudness and true peak. Reads the full video once without changing it.",
+                "type": "boolean"
               },
               "hdr": {
                 "description": "HEVC Main 10 HLG delivery for supported BT.2020 HLG originals on Windows with NVIDIA hardware. Fails if unavailable.",
@@ -228,6 +238,7 @@
               },
               "folder": {
                 "description": "Where to, a full path or one from here; the person's exports folder without it.",
+                "format": "project-output",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1000
@@ -504,6 +515,7 @@
                 "type": "array",
                 "maxItems": 200,
                 "items": {
+                  "format": "project-file",
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 1000
@@ -531,6 +543,7 @@
             "type": "object",
             "properties": {
               "src": {
+                "format": "project-file",
                 "type": "string",
                 "description": "Project-relative video file."
               },
@@ -620,12 +633,14 @@
             "type": "object",
             "properties": {
               "src": {
+                "format": "project-file",
                 "type": "string",
                 "description": "The recording, a sound or a video of the project; not needed when the film has one that speaks.",
                 "minLength": 1,
                 "maxLength": 1000
               },
               "lines": {
+                "format": "project-file",
                 "type": "string",
                 "description": "A text file, one caption a line.",
                 "minLength": 1,

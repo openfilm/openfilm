@@ -99,17 +99,57 @@ const shown = (el) => {
   if (el.checkVisibility({ visibilityProperty: true })) return 'yes';
   return getComputedStyle(el).display === 'none' ? 'none' : 'inside';
 };
+/* An action in a table belongs to its row. Keep the visible, non-interactive words once per row,
+   so identically named controls can be told apart without reading every cell's ref. */
+const rowContext = (scope = null) => {
+  const labels = new Map(), printed = new Set();
+  let previous;
+  const within = (node) => node && (!scope || scope.contains(node));
+  const words = (node) => {
+    if (node.nodeType === 3) return node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ? clean(node.textContent) : '';
+    if (node.nodeType !== 1 || shown(node) === 'none' || acts(node, roleOf(node)) || node.localName === 'iframe') return '';
+    return kids(node).map(words).filter(Boolean).join(' ');
+  };
+  const label = (row) => {
+    if (!row) return '';
+    if (!labels.has(row)) labels.set(row, clean(kids(row).map(words).filter(Boolean).join(' | '), 240));
+    return labels.get(row);
+  };
+  const prefix = (row) => {
+    const adjacent = row === previous;
+    previous = row;
+    if (!label(row)) return '';
+    if (adjacent) return '  ';
+    const table = row.closest('table,[role="table"],[role="grid"],[role="treegrid"]');
+    let columns = '';
+    if (within(table) && !printed.has(table)) {
+      printed.add(table);
+      const head = table.tHead?.rows[0] ?? table.querySelector('[role="columnheader"],th[scope="col"]')?.closest('tr,[role="row"]');
+      if (head && head !== row && !head.closest('[aria-hidden="true"]')) columns = label(head);
+    }
+    return (columns ? '- columns ' + JSON.stringify(columns) + '\n' : '') + '- row ' + JSON.stringify(label(row)) + '\n  ';
+  };
+  const of = (node) => {
+    const row = node.closest('tr,[role="row"]');
+    return within(row) ? row : null;
+  };
+  return { of, label, prefix };
+};
+const lineOf = (node, role, name) => '- ' + role + (name ? ' ' + JSON.stringify(name) : '') + extras(node, role).map((x) => ' ' + x).join('') + ' [ref=' + refOf(node) + ']';
 /* the page as an outline: each element that means something on a line of its own, with its ref; text between them */
 const outline = ({ filter = 'all', ref = null, most = 30000 } = {}) => {
   const root = ref ? byRef(ref) : document.body ?? document.documentElement;
   if (!root) return { error: ref ? 'gone' : 'empty' };
-  const lines = [];
+  const lines = [], rows = rowContext(ref ? root : null);
   let size = 0, cut = false;
   const put = (line) => { if (size + line.length > most) { cut = true; return false; } lines.push(line); size += line.length + 1; return true; };
   const walk = (node, depth, inName) => {
     if (cut) return;
     if (node.nodeType === 3) {
-      if (filter !== 'all' || inName) return;
+      if (filter === 'interactive' || inName) return;
+      // Action feedback includes nearby text (e.g. status and validation errors).
+      // A row's words already appear beside its controls.
+      if (filter === 'compact' && rows.of(node.parentElement)) return;
       const t = clean(node.textContent, 300);
       if (t && node.parentElement?.checkVisibility({ visibilityProperty: true }) !== false) put('  '.repeat(depth) + '- text ' + JSON.stringify(t));
       return;
@@ -120,10 +160,15 @@ const outline = ({ filter = 'all', ref = null, most = 30000 } = {}) => {
     const own = seen === 'yes' ? roleOf(node) : null;
     const act = seen === 'yes' && acts(node, own ?? '');
     const role = own ?? (act ? 'clickable' : null);
+    // Include static rows too. prefix() emits each row once, even with several controls.
+    if (filter === 'compact' && !act && node.matches('tr,[role="row"]')) {
+      const row = rows.prefix(node).trimEnd();
+      if (row && !put(row)) return;
+    }
     let deeper = depth, named = inName;
     if (role && (filter === 'all' || act)) {
-      const name = nameOf(node, role);
-      if (!put((filter === 'all' ? '  '.repeat(depth) : '') + '- ' + role + (name ? ' ' + JSON.stringify(name) : '') + extras(node, role).map((x) => ' ' + x).join('') + ' [ref=' + refOf(node) + ']')) return;
+      const prefix = filter === 'all' ? '  '.repeat(depth) : rows.prefix(rows.of(node));
+      if (!put(prefix + lineOf(node, role, nameOf(node, role)))) return;
       if (filter === 'all') deeper = depth + 1;
       if (SAYS.has(role) || act) named = true;
     }
@@ -136,7 +181,7 @@ const outline = ({ filter = 'all', ref = null, most = 30000 } = {}) => {
 const find = ({ query, most = 20 }) => {
   const words = clean(query, 200).toLowerCase().split(' ').filter(Boolean);
   /* what can be acted on first, then what holds the words (a paragraph round a link that says them comes after it) */
-  const found = [];
+  const found = [], rows = rowContext();
   const walk = (node) => {
     if (found.length >= 400 || node.nodeType !== 1) return;
     const seen = shown(node);
@@ -146,17 +191,86 @@ const find = ({ query, most = 20 }) => {
     const role = own ?? (act ? 'clickable' : null);
     if (role) {
       const name = nameOf(node, role);
-      const hay = (role + ' ' + name + ' ' + (node.getAttribute('placeholder') ?? '') + ' ' + (node.getAttribute('href') ?? '') + ' ' + (node.id ?? '') + ' ' + (node.getAttribute('name') ?? '')).toLowerCase();
-      if (words.every((w) => hay.includes(w))) found.push({ act, line: '- ' + role + (name ? ' ' + JSON.stringify(name) : '') + extras(node, role).map((x) => ' ' + x).join('') + ' [ref=' + refOf(node) + ']' });
+      const row = act ? rows.of(node) : null;
+      const hay = [role, name, node.getAttribute('placeholder'), node.getAttribute('href'), node.id, node.getAttribute('name')].join(' ').toLowerCase();
+      /* Row words narrow a control search. A cell saying "Open" must not turn a "Close" button into a match. */
+      if (words.some((w) => hay.includes(w)) && words.every((w) => hay.includes(w) || rows.label(row).toLowerCase().includes(w))) {
+        // A matching cell needs the surrounding row to make its value meaningful.
+        // Keep this separate from matching so siblings never become click targets.
+        found.push({ act, row: row ?? rows.of(node), line: lineOf(node, role, name) });
+      }
     }
     for (const child of kids(node)) walk(child);
   };
   walk(document.body ?? document.documentElement);
   const ranked = [...found.filter((f) => f.act), ...found.filter((f) => !f.act)].slice(0, most);
-  return { text: ranked.map((f) => f.line).join('\n'), count: ranked.length };
+  return { text: ranked.map((f) => rows.prefix(f.row) + f.line).join('\n'), count: ranked.length };
 };
-const text = ({ most = 30000 } = {}) => {
+const text = ({ most = 30000, query } = {}) => {
   const t = String((document.body ?? document.documentElement).innerText ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (query) {
+    // Take turns across phrases that actually match. Only charge for new text:
+    // an absent term, or two phrases in one paragraph, leave room for other hits.
+    const phrases = Array.isArray(query) ? query : [query];
+    const searches = phrases.map((term) => {
+      const re = new RegExp(RegExp.escape(term), 'giu');
+      return { re, hit: re.exec(t) };
+    }).filter((s) => s.hit);
+    const gap = '\n…\n';
+    const ranges = [];
+    let size = 0, cut = false;
+    // A heading usually introduces the answer. Reserve at most half for the start
+    // of that section, leaving room for other phrases and distant matches.
+    if (t.length > most && searches.length) {
+      const terms = phrases.map((q) => q.toLowerCase()).sort((a, b) => b.length - a.length);
+      let best = 0;
+      for (const heading of document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')) {
+        if (shown(heading) !== 'yes') continue;
+        const title = heading.innerText?.trim();
+        const match = title && terms.find((q) => q.length > best && title.toLowerCase().includes(q));
+        if (!match) continue;
+        const start = t.indexOf(title);
+        if (start < 0) continue;
+        const reserve = searches.reduce((n, s) => n + s.hit[0].length + gap.length, 0);
+        size = Math.max(0, Math.min(t.length - start, Math.floor(most / 2), most - reserve));
+        if (!size) break;
+        ranges[0] = [start, start + size];
+        best = match.length;
+        if (best === terms[0].length) break;
+      }
+    }
+    const share = Math.floor((most - size + (size ? 0 : gap.length)) / Math.max(1, searches.length)) - gap.length;
+    while (searches.some((s) => s.hit)) {
+      for (const s of searches) {
+        if (!s.hit) continue;
+        const len = s.hit[0].length;
+        const around = Math.min(180, Math.max(0, Math.floor((share - len) / 2)));
+        let start = Math.max(0, s.hit.index - around);
+        let end = Math.min(t.length, s.hit.index + len + around);
+        let i = 0;
+        while (i < ranges.length && ranges[i][1] < start) i++;
+        let j = i, replaced = 0;
+        while (j < ranges.length && ranges[j][0] <= end) {
+          const [a, b] = ranges[j++];
+          start = Math.min(start, a);
+          end = Math.max(end, b);
+          replaced += b - a + gap.length;
+        }
+        const next = size - replaced + end - start + (ranges.length ? gap.length : 0);
+        if (next > most) {
+          cut = true;
+          s.hit = null;
+          continue;
+        }
+        ranges.splice(i, j - i, [start, end]);
+        size = next;
+        s.re.lastIndex = Math.max(s.re.lastIndex, end - len + 1);
+        s.hit = s.re.exec(t);
+      }
+    }
+    const body = ranges.map(([a, b]) => t.slice(a, b)).join(gap);
+    return { text: body.slice(0, most), cut: cut || body.length > most, title: document.title, address: location.href };
+  }
   return { text: t.length > most ? t.slice(0, most) : t, cut: t.length > most, title: document.title, address: location.href };
 };
 /* where an element is, brought into view first: the middle of its first box, and what lies over it there */
@@ -192,6 +306,31 @@ const focused = ({ ref, clear }) => {
   }
   return describe(el);
 };
+/* Page load does not include a view updated in place. Give that update a short turn,
+   then require a quiet DOM. An animated or busy page can never hold the queue. */
+const settleView = () => new Promise((resolve) => {
+  const visible = (el) => shown(el) === 'yes' && !el.closest('[aria-hidden="true"]');
+  const busy = () => [...document.querySelectorAll('[aria-busy="true"],progress:not([value]),[role="progressbar"]:not([aria-valuenow])')].some(visible);
+  const live = [...document.querySelectorAll('[role="status"],[aria-live="polite"],[aria-live="assertive"]')];
+  if (!busy() && !live.some((el) => visible(el) && el.innerText?.trim())) return resolve(true);
+  const finish = (stable) => {
+    observer.disconnect();
+    clearTimeout(deadline);
+    clearTimeout(quiet);
+    resolve(stable);
+  };
+  const check = () => {
+    if (!busy()) finish(true);
+  };
+  let quiet = setTimeout(check, 500);
+  const deadline = setTimeout(() => finish(false), 1500);
+  const observer = new MutationObserver(() => {
+    clearTimeout(quiet);
+    quiet = setTimeout(check, 120);
+  });
+  observer.observe(document, { subtree: true, childList: true, characterData: true,
+    attributes: true, attributeFilter: ['aria-busy', 'aria-checked', 'aria-expanded', 'hidden', 'disabled'] });
+});
 const view = () => ({ width: innerWidth, height: innerHeight, documentId, scrollX, scrollY, address: location.href });
 
 /* Keep a POST local until the door checks for cancellation and takeover. */
@@ -230,7 +369,7 @@ const send = () => {
   } finally { resuming = null; }
 };
 const drop = () => { held = null; return true; };
-globalThis.__openfilmDrive = { outline, find, text, point, at, focused, view, arm, disarm, heldForm, send, drop };
+globalThis.__openfilmDrive = { outline, find, text, point, at, focused, view, settleView, arm, disarm, heldForm, send, drop };
 })()`;
 
 /** Keys by the names an agent writes them: what the protocol needs of each. */
@@ -329,10 +468,11 @@ export function driverOf(contents) {
     /** The page as an outline with refs. */
     outline: (/** @type {{ filter?: string, ref?: string | null, most?: number }} */ o) => page('outline', o),
     find: (/** @type {{ query: string, most?: number }} */ o) => page('find', o),
-    text: (/** @type {{ most?: number }} */ o) => page('text', o),
+    text: (/** @type {{ most?: number, query?: string | string[] }} */ o) => page('text', o),
     point: (/** @type {string} */ ref) => page('point', { ref }),
     at: (/** @type {number} */ x, /** @type {number} */ y) => page('at', { x, y }),
     view: () => page('view'),
+    settleView: () => page('settleView'),
     focused: (/** @type {string | null} */ ref, clear = false) => page('focused', { ref, clear }),
 
     /**

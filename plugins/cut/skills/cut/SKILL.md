@@ -1,6 +1,6 @@
 ---
 name: cut
-description: Cut, the timeline beside the chat. Read it before you put the project's files into the film.
+description: Cut, the timeline beside the chat. Read for appending files with cut add or editing draggable keyframes. For arranging and trimming clips directly, use the film guide.
 ---
 
 # Cut

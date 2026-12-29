@@ -5,6 +5,24 @@ const TRASH = typeof navigator !== 'undefined' && /^win/i.test(navigator.platfor
   : typeof navigator !== 'undefined' && /^mac/i.test(navigator.platform) ? '废纸篓' : '回收站';
 
 export const zhCN: Words = {
+  access: {
+    title: '允许操作「{app}」吗？',
+    notice: '智能体可查看这个应用的界面、点击和输入。文字和截图可能发送给模型。你可以在对话里随时暂停或撤销授权。',
+    deny: '拒绝',
+    once: '仅允许一次',
+    session: '本次会话允许',
+    outside: '允许在沙箱外运行吗？',
+    warning: '这条命令将以你的系统账户权限运行，可访问其他文件、应用和网络。',
+    run: '仅运行一次',
+    active: '正在操作',
+    paused: '已暂停',
+    allowed: '已授权',
+    pause: '暂停',
+    resume: '恢复',
+    revoke: '撤销',
+    other: '其他对话',
+    failed: '未能更新权限，请重试。',
+  },
   conversationMenu: {
     attach: '添加到上下文',
     copy: '复制',

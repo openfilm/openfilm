@@ -190,6 +190,22 @@ function refreshed(updatedAt) {
 function days() {
   return [known.previous, known.usage].filter(Boolean).flatMap(({ month, daily }) => daily.map((value, i) => ({ value, date: new Date(month + '-' + String(i + 1).padStart(2, '0') + 'T12:00:00') })));
 }
+/** When each kind of credits runs out, in the order they are spent. Those of one kind and day are one line, and packs past the fourth are one together. */
+function validity(lots) {
+  const lines = [];
+  for (const { kind, credits, expiresAt } of lots) {
+    const date = expiresAt && new Date(expiresAt);
+    const day = date && dayOf(date, { month: 'short', day: 'numeric', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    const last = lines.at(-1);
+    const same = last?.kind === kind && last.day === day;
+    if (same || (kind === 'pack' && lines.filter(line => line.kind === kind).length > 4)) {
+      last.credits += credits;
+      last.more ||= !same;
+    } else lines.push({ kind, credits, day });
+  }
+  return el('span', 'tip lots', ...lines.map(({ kind, credits, day, more }) => el('span', 'lot', el('span', '', t[kind]),
+    el('b', '', number(credits)), el('span', '', day ? t[more ? 'expireFrom' : 'expires'].replace('{date}', day) : t.noExpiry))));
+}
 /** Five figures side by side; one not known yet is a dash, in its place from the start. */
 function figures() {
   const { summary, usage } = known;
@@ -200,15 +216,16 @@ function figures() {
   const spent = usage && Object.entries(usage.breakdown).filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1])
     .map(([key, value]) => t[key] + ' ' + number(value)).join(' · ');
   const cells = [
-    [t.left, summary && (summary.balance === null ? t.pending : number(summary.balance)), summary?.allowance > 0 && t.total.replace('{n}', number(summary.allowance))],
+    [t.left, summary && (summary.balance === null ? t.pending : number(summary.balance)), summary?.allowance > 0 && t.total.replace('{n}', number(summary.allowance)), summary?.lots?.length && validity(summary.lots)],
     [t.used, usage && number(usage.daily.reduce((sum, value) => sum + value, 0)), spent],
     [t.most, all.length ? number(most?.value ?? 0) : null, most && dayOf(most.date)],
     [t.run, all.length ? new Intl.NumberFormat(language, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(longest) : null],
     [t.renews, summary?.renewsAt && dayOf(new Date(summary.renewsAt))],
   ];
-  return el('dl', 'figures', ...cells.map(([label, value, hint]) => {
-    const cell = el('div', '', el('dt', '', label), el('dd', '', value || '–'));
-    if (hint) cell.title = hint;
+  return el('dl', 'figures', ...cells.map(([label, value, hint, more]) => {
+    const cell = el('div', '', el('dt', '', label), el('dd', '', value || '–', more || ''));
+    if (more) cell.tabIndex = 0;
+    else if (hint) cell.title = hint;
     return cell;
   }));
 }

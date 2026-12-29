@@ -1,8 +1,11 @@
 // @ts-check
-// Mac SDR compositor. Plan with the actual film DOM, then stream the original
-// footage through VideoToolbox and Metal to the requested delivery encoder.
+// The planner of the native compositors, and the Mac's. Plan with the actual film DOM, then stream the original
+// footage through VideoToolbox and Metal to the requested delivery encoder. Any other computer's is in draw-encode.mjs.
 import { spawn } from 'node:child_process';
+import { composes } from 'openfilm/kernel/compose';
 import { metalExecutable } from 'openfilm/kernel/macos-metal';
+import { encodeDrawn } from './draw-encode.mjs';
+import { drawListFault } from './draw-list.mjs';
 import { srcHref } from './film-doc.mjs';
 import { fileOf, kill } from './shared.mjs';
 import { framesIn } from './direct.mjs';
@@ -98,7 +101,7 @@ export function metalParams({ box, position, scale, opacity, blend, filter, clip
   return values;
 }
 
-/** The photos the Mac's compositor reads. */
+/** The photos a compositor reads: a HEIC on a Mac alone, as the PNG its page shows. */
 export const PHOTO = /\.(?:png|jpe?g|webp|gif|hei[cf])$/i;
 /** Whether the compositor can draw it. @param {import('./metal-layers.mjs').MetalLayer} layer @param {number} raster
  * @param {{ w: number, h: number }} size The delivery's. */
@@ -162,7 +165,7 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
     sources.set(src, file);
     return file;
   };
-  // Before a movie's first picture the browser shows none.
+  // Before a movie's first picture a Mac's browser shows none.
   const late = looks?.late?.size ? looks.late : null;
   /** @param {import('./metal-layers.mjs').MetalLayer} layer */
   const begun = (layer) => !late || !!layer.look?.still || layer.time >= (late.get(source(layer.src)) ?? 0);
@@ -274,6 +277,9 @@ export function layerCoverage(chunks, byChunk) {
  * @param {{rate: {fps:number,num:number,den:number}, format: {pix: string, video: string[], ceiling?: {bits:number, video:string[]}},
  * signal?: AbortSignal, onFrame: () => void, timeoutMs?:number, rateFile?:string, singlePart?:boolean}} options */
 export async function encodeMetal(plan, file, options) {
+  const fault = drawListFault(plan);
+  if (fault) throw new Error('plan: ' + fault);
+  if (composes() && !plan.draftLayer && !plan.live) return encodeDrawn(plan, file, options);
   const { signal, onFrame } = options;
   const exe = await encoderWait(metalExecutable(), { signal, timeoutMs: 120_000 });
   signal?.throwIfAborted();

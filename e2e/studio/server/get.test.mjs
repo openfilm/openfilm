@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { filmCaptions, translateFilmSubtitles } from '../../../plugins/film/server/captions.mjs';
+import { madeView } from '../../../packages/openfilm/studio/server/media-made.mjs';
 import { readTranscript } from '../../../packages/openfilm/studio/server/transcripts.mjs';
 import { VERBS, WEB_VERBS, WHERE_TO_CONNECT, catalog, flagHelp, pendingRuns, recoverRuns, runGet, services, subtitleTranslator } from '../../../packages/openfilm/studio/server/get.mjs';
 import { download, takenJob, wav } from '../../../packages/openfilm/studio/server/providers/common.mjs';
@@ -126,6 +127,27 @@ function connectAll() {
   });
 }
 beforeEach(async () => { calls.length = 0; refuse = null; rmSync(providersFile(), { force: true }); await connectAll(); });
+
+/* The provider deliberately keeps the last good catalog when offline. Restore its shared
+   objects in place so later tests see the same services as a fresh CLI process. */
+async function withOpenFilmCatalog(run) {
+  const { default: openfilm } = await import('../../../packages/openfilm/studio/server/providers/openfilm.mjs');
+  const original = process.env.OPENFILM_API_URL;
+  const verbs = [...openfilm.verbs];
+  const models = { ...openfilm.models };
+  try {
+    process.env.OPENFILM_API_URL = base;
+    await openfilm.refresh({ force: true });
+    await run();
+  } finally {
+    refuse = null;
+    if (original === undefined) delete process.env.OPENFILM_API_URL;
+    else process.env.OPENFILM_API_URL = original;
+    openfilm.verbs.splice(0, openfilm.verbs.length, ...verbs);
+    for (const kind of Object.keys(openfilm.models)) delete openfilm.models[kind];
+    Object.assign(openfilm.models, models);
+  }
+}
 
 test('audio generation stays off with a connected provider, and an uncertain submission cannot be repeated', async () => {
   const root = project();
@@ -337,6 +359,107 @@ test('video: the person confirms what will be made first, without amounts; no pa
   asked.length = 0;
   await runGet(root, 'video', args, { yes: true, ask: async (spend) => { asked.push(spend); return 'allow'; } });
   assert.deepEqual(asked, [], 'with --yes: no question');
+});
+
+test('Kling 4.5: a 45 s draft can be finished from its project file without resubmitting the prompt', async () => {
+  const root = project();
+  const asked = [];
+  const pick = { via: 'fal', model: 'kling-4.5-preview', ask: async (spend) => { asked.push(spend); return 'allow'; } };
+  let expiresAt = Date.now() + 60_000;
+  let finish = false;
+  refuse = (call) => {
+    if (call.path.startsWith('/kling/v4.5-preview/')) {
+      finish = call.path.endsWith('/draft-to-video');
+      return [200, { status_url: `${base}/queue/status`, response_url: `${base}/queue/result` }];
+    }
+    if (!finish && call.path === '/queue/result') return [200, { video: { url: `${base}/sample.mp4` }, draft_id: 'sample-id', draft_expires_at: expiresAt }];
+    if (call.path === '/sample.mp4') return [200, Buffer.from('sample-mp4')];
+    return answer(call);
+  };
+  const input = { out: 'sample', duration: '45', prompt: 'coast', 'aspect-ratio': '21:9' };
+  await assert.rejects(runGet(root, 'video', { ...input, duration: '46' }, pick), /to 45/);
+  await assert.rejects(runGet(root, 'video', { ...input, duration: '2' }, pick), /3 to 45/);
+  await assert.rejects(runGet(root, 'video', { ...input, resolution: '720p' }, pick), /480p or 1080p/);
+  await assert.rejects(runGet(root, 'video', input, { ...pick, model: 'kling-3.0-pro' }), /at most 30/);
+  assert.equal(asked.length, 0);
+  assert.equal(calls.length, 0);
+  const draft = JSON.parse(await runGet(root, 'video', input, pick));
+  assert.equal(calls[0].path, '/kling/v4.5-preview/text-to-video');
+  assert.deepEqual(JSON.parse(calls[0].body), { prompt: 'coast', duration: 45, resolution: '480p', aspect_ratio: '21:9' });
+  assert.equal(draft.draftId, undefined, 'the provider id stays in the project record');
+  assert.equal(draft.draftExpiresAt, expiresAt);
+  const entry = (await madeView(root))[draft.src];
+  assert.deepEqual(entry.finishDraft, { out: 'sample-2', expiresAt, via: 'fal' });
+  assert.ok(!JSON.stringify(entry).includes('sample-id'));
+  const finalArgs = { draft: draft.src, out: entry.finishDraft.out };
+  await assert.rejects(runGet(root, 'video', { ...finalArgs, prompt: 'other' }, pick), /only --draft/);
+  await assert.rejects(runGet(root, 'video', finalArgs, { ...pick, model: 'kling-3.0-pro' }), /--draft needs/);
+  await assert.rejects(runGet(root, 'video', { ...finalArgs, out: 'SAMPLE' }, pick), /different --out/);
+  await assert.rejects(runGet(root, 'video', finalArgs, { ask: async () => 'deny' }), /chose not to make/);
+  const final = JSON.parse(await runGet(root, 'video', finalArgs, { ask: pick.ask }));
+  const posts = calls.filter(c => c.method === 'POST');
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].path, '/kling/v4.5-preview/draft-to-video');
+  assert.deepEqual(JSON.parse(posts[1].body), { draft_id: 'sample-id' });
+  assert.deepEqual(asked.map(s => [s.seconds, s.resolution]), [[45, '480p'], [45, '1080p']]);
+  assert.equal(final.dur, 45);
+  assert.equal(final.resolution, '1080p');
+  assert.equal(final.src, 'assets/video/sample-2.mp4');
+  assert.equal((await madeView(root))[final.src].again, undefined, 'a final is not another draft request');
+  assert.equal(readFileSync(join(root, draft.src), 'utf8'), 'sample-mp4');
+  expiresAt = Date.now() - 1000;
+  const expired = JSON.parse(await runGet(root, 'video', { ...input, out: 'expired', prompt: 'sunrise' }, pick));
+  const previous = calls.length;
+  await assert.rejects(runGet(root, 'video', { ...finalArgs, draft: expired.src }, pick), /expired/);
+  assert.equal(calls.length, previous);
+  writeFileSync(join(root, draft.src), 'unrelated');
+  await assert.rejects(runGet(root, 'video', finalArgs, pick), /original Kling/);
+});
+
+test('Kling 4.5: a last frame alone is enough only on a model that supports it', async () => {
+  const root = project();
+  writeFileSync(join(root, 'end.png'), 'png');
+  const args = { out: 'finish', 'last-frame': 'end.png', resolution: '1080p' };
+  const pick = { via: 'fal', model: 'kling-4.5-preview', yes: true };
+  await assert.rejects(runGet(root, 'video', args, { ...pick, model: 'seedance-2.0' }), /needs --first-frame/);
+  await assert.rejects(runGet(root, 'video', { out: 'empty' }, pick), /needs --prompt/);
+  assert.equal(calls.length, 0);
+  refuse = (call) => call.path === '/kling/v4.5-preview/image-to-video'
+    ? [200, { status_url: base + '/queue/status', response_url: base + '/queue/result' }] : answer(call);
+  const done = JSON.parse(await runGet(root, 'video', args, pick));
+  assert.deepEqual(JSON.parse(calls[0].body), { duration: 5, resolution: '1080p', end_image_url: 'data:image/png;base64,' + b64('png') });
+  assert.equal((await madeView(root))[done.src].finishDraft, undefined);
+});
+
+test('OpenFilm finishes its own Kling draft without uploading the clip or sending the prompt again', async () => {
+  const root = project();
+  const model = 'fal/kling-4.5-preview';
+  const draft = { draftId: 'opaque-cloud-reference', draftExpiresAt: Date.now() + 600000 };
+  const runs = [];
+  refuse = (call) => {
+    if (call.path === '/v1/media/models') return [200, { models: { video: [{ id: model, name: 'Kling 4.5 Preview' }] } }];
+    if (call.path !== '/v1/media/run') return [404, {}];
+    const body = JSON.parse(call.body);
+    runs.push(body);
+    const src = 'assets/video/' + body.args.out + '.mp4';
+    const meta = body.args.draft ? {} : draft;
+    return [200, { files: [{ path: src, base64: b64('generated ' + src) }],
+      index: [{ src, kind: 'video', dur: 9, from: { sec: 9, ...meta } }], receipt: { src, dur: 9, ...meta } }];
+  };
+  await withOpenFilmCatalog(async () => {
+    await changeSettings((s) => { s.keys.openfilm = 'ofk_test0123456789'; });
+    const clip = JSON.parse(await runGet(root, 'video', { out: 'proof', prompt: 'rain', duration: '9' }, { via: 'openfilm', model, yes: true }));
+    assert.equal(clip.draftId, undefined);
+    const args = { draft: clip.src, out: 'final' };
+    await assert.rejects(runGet(root, 'video', args, { via: 'fal', yes: true }), /same Kling/);
+    const final = JSON.parse(await runGet(root, 'video', args, { yes: true }));
+    assert.equal(final.src, 'assets/video/final.mp4');
+    assert.equal(runs.length, 2);
+    assert.deepEqual(runs[1].args, { ...args, draftId: draft.draftId, resolution: '1080p', duration: 9 });
+    assert.equal(runs[1].model, model);
+    assert.deepEqual(runs[1].inputs, []);
+    assert.ok(!calls.some((call) => call.path === '/v1/media/uploads'));
+  });
 });
 
 test('video generation reads the selected linked reference pictures, including Windows metadata links', async (t) => {
@@ -888,8 +1011,6 @@ test('invalid output names fail before contacting a paid provider', async () => 
 });
 
 test('OpenFilm: a recording the lips follow (--audio) is refused before the person is asked, and nothing is sent', async () => {
-  const { default: openfilm } = await import('../../../packages/openfilm/studio/server/providers/openfilm.mjs');
-  const original = process.env.OPENFILM_API_URL;
   const root = project({ stage: { w: 1920, h: 1080 }, tracks: [] });
   mkdirSync(join(root, 'assets/audio/vo'), { recursive: true });
   writeFileSync(join(root, 'assets/audio/vo/line.wav'), 'wav');
@@ -899,25 +1020,15 @@ test('OpenFilm: a recording the lips follow (--audio) is refused before the pers
     sent.push(call.path);
     return [500, {}];
   };
-  try {
-    process.env.OPENFILM_API_URL = base;
-    await openfilm.refresh({ force: true });
+  await withOpenFilmCatalog(async () => {
     await changeSettings((s) => { s.keys.openfilm = 'ofk_test0123456789'; });
     await assert.rejects(runGet(root, 'video', { out: 'host', prompt: 'p', audio: 'assets/audio/vo/line.wav' }, { via: 'openfilm', ask: async (spend) => { asked.push(spend); return 'allow'; } }),
       /--audio: Seedance 2\.0 Fast cannot make lips follow a recording word for word\. No model of OpenFilm's service does: .*own fal key \(--via fal --model omnihuman-v2 or kling-avatar-v2\).*Nothing was made or charged/);
     assert.deepEqual([asked, sent], [[], []]);
-  } finally {
-    refuse = null;
-    if (original === undefined) delete process.env.OPENFILM_API_URL;
-    else process.env.OPENFILM_API_URL = original;
-    await openfilm.refresh({ force: true }).catch(() => {});
-    await changeSettings((s) => { delete s.keys.openfilm; });
-  }
+  });
 });
 
 test('a service chosen with the person\'s own key that makes the kind no more: the run stops, and no credits are used', async () => {
-  const { default: openfilm } = await import('../../../packages/openfilm/studio/server/providers/openfilm.mjs');
-  const original = process.env.OPENFILM_API_URL;
   const root = project();
   mkdirSync(join(root, 'assets'), { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', join(root, 'assets/talk.wav')]);
@@ -927,9 +1038,7 @@ test('a service chosen with the person\'s own key that makes the kind no more: t
     sent.push(call.path);
     return call.path === '/v1/media/uploads' ? [404, {}] : [500, {}];
   };
-  try {
-    process.env.OPENFILM_API_URL = base;
-    await openfilm.refresh({ force: true });
+  await withOpenFilmCatalog(async () => {
     /* as 0.5.8 kept it: OpenAI picked for transcripts in Settings, with a key; OpenFilm signed in to as well */
     await changeSettings((s) => { s.keys = { openai: 'sk-test0123456789', openfilm: 'ofk_test0123456789' }; s.use.asr = 'openai'; s.pin = ['asr']; });
     const error = await runGet(root, 'asr', { src: 'assets/talk.wav' }).then(() => null, (e) => e);
@@ -939,18 +1048,10 @@ test('a service chosen with the person\'s own key that makes the kind no more: t
     const { note } = await catalog();
     assert.match(String(note), /The person chose OpenAI for transcripts/);
     assert.doesNotMatch(String(note), /Not connected here:[^.]*\basr\b/);
-  } finally {
-    refuse = null;
-    if (original === undefined) delete process.env.OPENFILM_API_URL;
-    else process.env.OPENFILM_API_URL = original;
-    await openfilm.refresh({ force: true }).catch(() => {});
-    await changeSettings((s) => { delete s.keys.openfilm; delete s.keys.openai; delete s.use.asr; s.pin = []; });
-  }
+  });
 });
 
 test('OpenFilm video uploads real first and last frames unchanged and saves a result with special characters', async () => {
-  const { default: openfilm } = await import('../../../packages/openfilm/studio/server/providers/openfilm.mjs');
-  const original = process.env.OPENFILM_API_URL;
   const root = join(project(), '工程 🎬 #1 & 100%');
   mkdirSync(join(root, 'assets'), { recursive: true });
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] }));
@@ -972,18 +1073,13 @@ test('OpenFilm video uploads real first and last frames unchanged and saves a re
     assert.deepEqual(body.inputs, Object.entries(files).map(([path, bytes]) => ({ path, base64: bytes.toString('base64') })));
     return [200, { files: [{ path: src, base64: b64('generated mp4') }], index: [{ src, kind: 'video', dur: 5 }], receipt: { src, dur: 5 } }];
   };
-  try {
-    process.env.OPENFILM_API_URL = base;
-    await openfilm.refresh({ force: true });
+  await withOpenFilmCatalog(async () => {
     await changeSettings((s) => { s.keys.openfilm = 'ofk_test0123456789'; });
     const receipt = JSON.parse(await runGet(root, 'video', { out, prompt: '两人在长椅上相视而笑', 'first-frame': first, 'last-frame': last }, { via: 'openfilm', model, yes: true }));
     assert.equal(receipt.src, src);
     assert.equal(readFileSync(join(root, src), 'utf8'), 'generated mp4');
     assert.equal(calls.filter((call) => call.path === '/v1/media/run').length, 1);
-  } finally {
-    if (original === undefined) delete process.env.OPENFILM_API_URL;
-    else process.env.OPENFILM_API_URL = original;
-  }
+  });
 });
 
 test('a job on the person\'s own key cut off mid-run is waited for when the same run starts again; one over is let go', async (t) => {

@@ -78,20 +78,48 @@ export async function* readPlayed(file, { parts }, start, end) {
   }
 }
 
+/** The bytes of a file at a place in it, and its own box there, told from there.
+ * @param {import('node:fs/promises').FileHandle} handle @param {number} size */
+function reading(handle, size) {
+  const bytes = async (/** @type {number} */ at, /** @type {number} */ length) => {
+    const b = Buffer.allocUnsafe(Math.min(length, size - at));
+    return b.subarray(0, (await handle.read(b, 0, b.length, at)).bytesRead);
+  };
+  return { bytes, boxAt: async (/** @type {number} */ at) => (at < size ? boxOf(await bytes(at, 16), 0, size - at) : null) };
+}
+
+/** A file's index, and where in it that is. @param {ReturnType<typeof reading>} file */
+async function indexOf({ bytes, boxAt }) {
+  let at = 0, moov = await boxAt(at);
+  while (moov && moov.type !== 'moov') moov = await boxAt(at += moov.end);
+  return !moov || moov.end > LONGEST ? null : { at, moov, index: await bytes(at, moov.end) };
+}
+
+/** Whether an MP4 or a MOV has one video, whose pictures are all described alike and shown in one stretch, after nothing at
+ * most: what of it is shown when is then the same in every player.
+ * @param {string} file @returns {Promise<boolean>} */
+export async function plainTrack(file) {
+  const handle = await open(file);
+  try {
+    const found = await indexOf(reading(handle, (await handle.stat()).size));
+    if (!found) return false;
+    const { index, moov } = found, all = boxes(index, moov);
+    const [way, ...others] = all.filter((b) => b.type === 'trak').map((b) => wayTo(index, b)).filter((w) => w && kindOf(index, w) === 'vide');
+    const stsd = way && tablesOf(index, /** @type {Box} */ (way.at(-1)))('stsd');
+    // Not in pieces either (`mvex`): the index of such a file is not all here.
+    if (!way || !stsd || others.length || index.readUInt32BE(stsd.body + 4) !== 1 || all.some((b) => b.type === 'mvex')) return false;
+    const edits = editsOf(index, way[0]), shown = edits[0]?.from === -1 ? edits.slice(1) : edits;
+    return shown.length <= 1 && shown.every(({ from, rate }) => from >= 0 && rate === 1);
+  } catch { return false; } finally { await handle.close(); }
+}
+
 /** @param {string} file @param {number} size @returns {Promise<Played | null>} */
 async function read(file, size) {
   const handle = await open(file);
   try {
-    const bytes = async (/** @type {number} */ at, /** @type {number} */ length) => {
-      const b = Buffer.allocUnsafe(Math.min(length, size - at));
-      return b.subarray(0, (await handle.read(b, 0, b.length, at)).bytesRead);
-    };
-    /** The file's own box at a place in it, told from there. */
-    const boxAt = async (/** @type {number} */ at) => (at < size ? boxOf(await bytes(at, 16), 0, size - at) : null);
-    let at = 0, moov = await boxAt(at);
-    while (moov && moov.type !== 'moov') moov = await boxAt(at += moov.end);
-    if (!moov || moov.end > LONGEST) return null;
-    const index = await bytes(at, moov.end);
+    const { bytes, boxAt } = reading(handle, size), found = await indexOf({ bytes, boxAt });
+    if (!found) return null;
+    const { at, moov, index } = found;
     const ways = boxes(index, moov).filter((b) => b.type === 'trak').map((b) => wayTo(index, b));
     const way = ways.find((w) => w && HEVC.has(entryOf(index, w)?.type ?? ''));
     if (!way) return null;
@@ -152,6 +180,12 @@ function wayTo(b, trak) {
   return way;
 }
 
+/** What a track is of: `vide`, `soun`. @param {Buffer} b @param {Box[]} way */
+function kindOf(b, [, mdia]) {
+  const says = boxes(b, mdia).find((x) => x.type === 'hdlr');
+  return says ? b.toString('latin1', says.body + 8, says.body + 12) : '';
+}
+
 /** @param {Buffer} b @param {Box} stbl @returns {Tables} */
 function tablesOf(b, stbl) {
   const all = boxes(b, stbl);
@@ -176,6 +210,18 @@ function scaleOf(b, parent, type) {
   return header ? b.readUInt32BE(header.body + (b[header.body] === 1 ? 20 : 12)) : 0;
 }
 
+/** The first of a track's list of edits, three at most: how long each lasts, where in the track it begins (-1: nothing is
+ * shown) and how fast it goes. @param {Buffer} b @param {Box} trak */
+function editsOf(b, trak) {
+  const edts = boxes(b, trak).find((x) => x.type === 'edts'), elst = edts && boxes(b, edts).find((x) => x.type === 'elst');
+  const edits = [];
+  if (elst) for (let n = Math.min(3, b.readUInt32BE(elst.body + 4)), p = elst.body + 8, long = b[elst.body] === 1; n > 0; n--, p += long ? 20 : 12) {
+    edits.push({ ...(long ? { lasts: Number(b.readBigUInt64BE(p)), from: Number(b.readBigInt64BE(p + 8)) } : { lasts: b.readUInt32BE(p), from: b.readInt32BE(p + 4) }),
+      rate: b.readInt32BE(p + (long ? 16 : 8)) / 65536 });
+  }
+  return edits;
+}
+
 /**
  * How long a picture of a track lasts and the times `spans`, in seconds as a player counts them: from where the track's
  * list of edits starts to show it, after the nothing it may show first. No times where that list says more than this.
@@ -184,11 +230,7 @@ function scaleOf(b, parent, type) {
  */
 function onClock(b, moov, [trak, mdia], each, spans) {
   const scale = scaleOf(b, mdia, 'mdhd');
-  const edts = boxes(b, trak).find((x) => x.type === 'edts'), elst = edts && boxes(b, edts).find((x) => x.type === 'elst');
-  const edits = [];
-  if (elst) for (let n = Math.min(3, b.readUInt32BE(elst.body + 4)), p = elst.body + 8, long = b[elst.body] === 1; n > 0; n--, p += long ? 20 : 12) {
-    edits.push(long ? { lasts: Number(b.readBigUInt64BE(p)), from: Number(b.readBigInt64BE(p + 8)) } : { lasts: b.readUInt32BE(p), from: b.readInt32BE(p + 4) });
-  }
+  const edits = editsOf(b, trak);
   const nothing = edits[0]?.from === -1 ? /** @type {{ lasts: number }} */ (edits.shift()).lasts / scaleOf(b, moov, 'mvhd') : 0, from = edits[0]?.from ?? 0;
   if (!scale || !Number.isFinite(nothing) || edits.length > 1) return { each: 0, slow: [] };
   return { each: each / scale, slow: spans.map(([a, z]) => [(a - from) / scale + nothing, (z - from) / scale + nothing]) };

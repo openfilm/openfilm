@@ -522,9 +522,10 @@ test("a turn an agent gave up on is said in the agent's own words, not left as a
 
 test("CodeBuddy finds its account's site itself; a key, which does not tell its site, is the China one's; the person's shell goes first", () => {
   assert.deepEqual(agentDefaults('codebuddy', { PATH: '/bin' }), { CODEBUDDY_DISABLE_PRODUCT_CACHE: '1' });
-  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_API_KEY: 'k' }), { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' });
-  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_API_KEY: 'k', CODEBUDDY_INTERNET_ENVIRONMENT: 'external' }), {});
-  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa' }), {});
+  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_API_KEY: 'k' }), { CODEBUDDY_DISABLE_PRODUCT_CACHE: '1', CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' });
+  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_API_KEY: 'k', CODEBUDDY_INTERNET_ENVIRONMENT: 'external' }), { CODEBUDDY_DISABLE_PRODUCT_CACHE: '1' });
+  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_INTERNET_ENVIRONMENT: 'ioa' }), { CODEBUDDY_DISABLE_PRODUCT_CACHE: '1' }, 'its kept models are old ones');
+  assert.deepEqual(agentDefaults('codebuddy', { CODEBUDDY_DISABLE_PRODUCT_CACHE: '0' }), {});
   assert.deepEqual(agentDefaults('cursor', {}), {});
 });
 

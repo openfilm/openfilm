@@ -99,13 +99,17 @@ export const AGENTS = Object.freeze({
      the account's site itself, unless its cache names the site of the account before (2.168: after a switch from one
      site to the other every message was refused as signed out), so it runs without that cache. Given a site it asks no
      other, so none is written in, except for a key, which does not tell its site: the China one. What the person's
-     shell says goes first. */
+     shell says goes first.
+     The cache is off for everyone: a session lists the models kept there and never says when the site answers with
+     newer ones, and the menu's quiet session closes before they are kept, so models weeks old stayed in the menu. */
   codebuddy: { label: AGENT_DEFINITIONS.codebuddy.name, args: ['--acp'], login: [],
     /* no sign-out command: its account is switched in a session of its own, with /logout then its sign-in */
     switchIn: '/logout',
-    defaults: (shell) => (shell.CODEBUDDY_INTERNET_ENVIRONMENT ? {}
-      : shell.CODEBUDDY_API_KEY || shell.CODEBUDDY_AUTH_TOKEN ? { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' }
-        : { CODEBUDDY_DISABLE_PRODUCT_CACHE: '1' }) },
+    defaults: (shell) => ({
+      ...(shell.CODEBUDDY_DISABLE_PRODUCT_CACHE ? {} : { CODEBUDDY_DISABLE_PRODUCT_CACHE: '1' }),
+      ...(!shell.CODEBUDDY_INTERNET_ENVIRONMENT && (shell.CODEBUDDY_API_KEY || shell.CODEBUDDY_AUTH_TOKEN)
+        ? { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' } : {}),
+    }) },
   qwen: { label: AGENT_DEFINITIONS.qwen.name, args: ['--acp'], login: [] },
   kimi: { label: AGENT_DEFINITIONS.kimi.name, args: ['acp'], login: ['login'] },
   minimax: { label: AGENT_DEFINITIONS.minimax.name, args: ['acp'], login: ['login'], logout: ['logout'] },
@@ -1682,6 +1686,7 @@ export class AgentSession {
     if (harness) own.OPENFILM_PI = JSON.stringify({
       agentDir: harness.home, models: harness.models, model: harness.model, systemPrompt: guidance,
       answerOnly: this.opts.answerOnly === true,
+      sandbox: { binDir: this.opts.binDir, fallbackDir: this.opts.fallbackDir, mine: this.opts.skills?.mine },
     });
     /* the connectors in its environment, as its conversation is told them (prompt): fixed for the session, as its
        environment is; one signed in or out starts the session again (local-agents-ipc.mjs refreshSkills) */
@@ -1856,7 +1861,7 @@ export class AgentSession {
       /* the command line the agent's process was started with: its own program, or the app's Node running its adapter (or Pi) */
       command: native ? [native.cmd, ...native.args] : [node.command, ...asNode(/** @type {string} */ (script))],
       adapter: this.spec.adapter ?? null,
-      env: Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, /KEY|TOKEN|SECRET|PASSWORD/i.test(k) || k === BROWSER_DOOR_ENV || k === CONNECTORS_ENV ? '(hidden)' : k === 'OPENFILM_PI' ? JSON.parse(v) : v])),
+      env: Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, /KEY|TOKEN|SECRET|PASSWORD/i.test(k) || k === BROWSER_DOOR_ENV || k === CONNECTORS_ENV || k === 'OPENFILM_STUDIO_SESSION' ? '(hidden)' : k === 'OPENFILM_PI' ? JSON.parse(v) : v])),
       ...(env.CODEX_CONFIG ? { codexConfig: JSON.parse(env.CODEX_CONFIG) } : {}),
       path: { first: this.opts.binDir ?? null, last: this.opts.fallbackDir ?? null },
       fromShell: this.spec.fromShell ? Object.keys(shell).sort() : 'all',

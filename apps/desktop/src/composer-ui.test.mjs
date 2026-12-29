@@ -157,6 +157,22 @@ test('words that just fill the line, or just do not, keep still at every width',
   assert.match(shapes.join(','), /^(?:tall,)+one(?:,one)+$/);
 });
 
+test('with nothing written there is nothing to scroll, with the long hint or the short one', async (t) => {
+  const { page, editor } = await open(t);
+  const hints = new Set();
+  for (const width of [300, 340, 390, 460, 620, 900]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const box = await editor.evaluate((el) => {
+      const scroller = el.parentElement, hint = scroller.querySelector('.truncate');
+      return { over: scroller.scrollHeight - scroller.clientHeight, bar: scroller.offsetWidth - scroller.clientWidth, short: Boolean(hint.querySelector('.invisible')), hint: hint.getBoundingClientRect().height };
+    });
+    hints.add(box.short);
+    assert.ok(box.over === 0 && box.bar === 0 && box.hint === 22, `${width}: ${JSON.stringify(box)}`);
+  }
+  assert.equal(hints.size, 2, 'both hints were seen');
+});
+
 test('files stand over the words, are taken out there, go with the message after its words, and wait with a draft', async (t) => {
   const { page, editor, line, files, pick, send, at } = await open(t, 460, ['here', 'another-one']);
   await editor.fill('Use these');

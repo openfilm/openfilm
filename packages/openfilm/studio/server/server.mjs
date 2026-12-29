@@ -27,6 +27,7 @@ import { execFile, spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
 import { beginIn, beginning } from './begin.mjs';
 import { pagePicture } from './page-picture.mjs';
+import { checkActionPaths } from './project-paths.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { withLinksNow } from './library-links.mjs';
 import { bringIntoLibrary, dropEmptyFolder, elsewhere, importLibraryFile, keepFrame, moveLibraryFile, moveLibraryFiles, shownAt, trashLibraryFile } from './library-files.mjs';
@@ -250,9 +251,9 @@ const HIDDEN_SPREAD_MS = 30_000;
  * its memory only: run.json names the agents' key (projects.mjs agentKeyOf, `keyKind: 'agent'`), so no file holds a
  * key to the person's say. `release`: an app's own processes in a project folder (its agent between turns) let go of
  * it, before the folder is renamed. `openPath`: a project file opened in its app (`played`), or shown in the file manager. Resolves once both servers listen.
- * @param {{ port?: number, key?: string, openBrowser?: (url: string) => void, openPath?: (file: string, played: boolean) => void, advertise?: boolean, onQuit?: () => void, stays?: boolean, editorDir?: string, working?: () => string[], askAgent?: import('./get.mjs').AskAgent, indexMedia?: boolean, onPluginEvent?: (event: import('./watch.mjs').FolderEvent) => void, sealer?: import('./keys.mjs').Sealer, keepKey?: boolean, waitForFfmpeg?: (signal: AbortSignal) => Promise<void>, release?: (path: string) => Promise<void> }} [options]
+ * @param {{ agentSessions?: Map<string, { folder: string, conversation: string }>, port?: number, key?: string, openBrowser?: (url: string) => void, openPath?: (file: string, played: boolean) => void, advertise?: boolean, onQuit?: () => void, stays?: boolean, editorDir?: string, working?: () => string[], askAgent?: import('./get.mjs').AskAgent, indexMedia?: boolean, onPluginDisabled?: (uid: string) => void, onPluginEvent?: (event: import('./watch.mjs').FolderEvent) => void, sealer?: import('./keys.mjs').Sealer, keepKey?: boolean, waitForFfmpeg?: (signal: AbortSignal) => Promise<void>, release?: (path: string) => Promise<void> }} [options]
  */
-export async function startStudio({ port = 4747, key, openBrowser = systemBrowser, openPath = (/** @type {string} */ file, /** @type {boolean} */ played) => (played ? openFile : reveal)(file), advertise = false, onQuit, stays = false, editorDir = EDITOR_DIR, working = () => [], askAgent, indexMedia = false, onPluginEvent, sealer, keepKey = false, release, waitForFfmpeg } = {}) {
+export async function startStudio({ port = 4747, key, agentSessions, openBrowser = systemBrowser, openPath = (/** @type {string} */ file, /** @type {boolean} */ played) => (played ? openFile : reveal)(file), advertise = false, onQuit, stays = false, editorDir = EDITOR_DIR, working = () => [], askAgent, indexMedia = false, onPluginDisabled, onPluginEvent, sealer, keepKey = false, release, waitForFfmpeg } = {}) {
   void refreshCommunity();
   let COOKIE = cookieName(port);
   let FRAMED = framedCookieName(port);
@@ -276,7 +277,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     void followAgain(); pagesTold();
     /* one of OpenFilm's own whose code the plugin host runs, turned off: it is asked nothing more, as anyone's (a
        service is no plugin turned on or off: it is connected in Settings › Services) */
-    for (const p of pluginStates()) if (!p.on && p.program && !p.service) pluginHost.stop(`openfilm/${p.id}`);
+    for (const p of pluginStates()) {
+      if (p.on) continue;
+      if (p.program && !p.service) pluginHost.stop(`openfilm/${p.id}`);
+      if (p.mcpServers) onPluginDisabled?.(`openfilm/${p.id}`);
+    }
   };
   const watchers = createWatchers({ follows: () => follows, onChange: (root, e) => {
     if (e.type === 'files' || (e.type === 'followed' && !e.missing)) autoVersions.changed(root);
@@ -419,6 +424,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   const sameKey = (/** @type {string | null | undefined} */ given) => matches(given, key);
   /* the key an agent the app runs comes with (projects.mjs agentKeyOf): Studio's all but the person's own say */
   const agentKey = agentKeyOf(key);
+  // Sandboxed commands never receive run.json. The desktop publishes short-lived
+  // credentials over IPC for a single project's active conversation.
+  const scopeOf = (/** @type {Req} */ req) => agentSessions?.get(String(req.headers['x-studio-key'] ?? ''));
 
   /**
    * The caller holds the key; a browser write must also come from the editor's own origin. Says who it is: the
@@ -714,7 +722,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       pluginHost.stuck(/** @type {any} */ (await readJson(req, 64 << 10)));
       return json(res, 200, {});
     }
-    const caller = authorize(req);
+    const scope = scopeOf(req);
+    const caller = scope ? 'agent' : authorize(req);
     const parts = path.slice('/api/'.length).split('/').map(decodeURIComponent);
     /* the person's own say is theirs (their security and their money): an agent uses the services they connected, and
        does not change them */
@@ -722,6 +731,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       throw new HttpError(403, ONLY_THE_PERSON);
     }
     const [head, group, action] = parts;
+    if (scope && !['actions', 'get', 'kept', 'touched'].includes(head)) throw new HttpError(403, ONLY_THE_PERSON);
     const usesSaved = head === 'saved' || (head === 'locations' && group === 'saved' && req.method === 'POST')
       || (head === 'library' && ((group === 'packs' && action === 'save') || (group === 'stock' && req.method === 'POST')))
       || (head === 'projects' && (action === 'saved' || (action === 'library' && parts[3] === 'add')
@@ -734,15 +744,16 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (changes && head === 'plugins') { await assetsComing; while (movingStorage) await movingStorage.catch(() => {}); }
     /* answered as the request it is: a share it begins keeps it (http.mjs asking) */
     const asked = { req, method: req.method ?? 'GET', path: `${path}${url.search}` };
-    if (!usesSaved && !changesAssets) return asking.run(asked, () => apiRoute(req, res, url, parts, caller));
+    if (!usesSaved && !changesAssets) return asking.run(asked, () => apiRoute(req, res, url, parts, caller, scope));
     while (movingStorage) await movingStorage.catch(() => {});
-    const run = asking.run(asked, () => apiRoute(req, res, url, parts, caller));
+    const run = asking.run(asked, () => apiRoute(req, res, url, parts, caller, scope));
     savedRequests.add(run);
     try { return await run; } finally { savedRequests.delete(run); }
   }
 
-  /** @param {Req} req @param {Res} res @param {URL} url @param {string[]} parts @param {'person' | 'agent'} caller */
-  async function apiRoute(req, res, url, parts, caller) {
+  /** @param {Req} req @param {Res} res @param {URL} url @param {string[]} parts @param {'person' | 'agent'} caller
+   * @param {{ folder: string, conversation: string }} [scope] */
+  async function apiRoute(req, res, url, parts, caller, scope) {
     /* stop: another app is taking over this machine's Studio, or `openfilm open` starts it afresh (`whenIdle`: not
        while an export runs or media is made — it would be lost). `pages`: how many were open, to come back */
     if (parts[0] === 'quit' && parts.length === 1 && req.method === 'POST') {
@@ -866,7 +877,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* as projects are named: by the folder's real path */
       let root = resolve(folder);
       try { root = realpathSync(root); } catch { /* as given */ }
-      return json(res, 200, await noteFor(root, (url.searchParams.get('agent') || 'pid:unknown').slice(0, 200)) ?? { line: null });
+      if (scope && root !== scope.folder) throw new HttpError(403, ONLY_THE_PERSON);
+      return json(res, 200, await noteFor(root, scope ? 'app:' + scope.conversation : (url.searchParams.get('agent') || 'pid:unknown').slice(0, 200)) ?? { line: null });
     }
     if (parts[0] === 'kept' && parts[1] === 'said' && parts.length === 2 && req.method === 'POST') {
       const { id } = /** @type {{ id?: unknown }} */ (await readJson(req));
@@ -879,13 +891,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (typeof folder !== 'string' || !isAbsolute(folder) || typeof session !== 'string' || !/^[\w:.-]{1,120}$/.test(session) || !Array.isArray(paths)) return json(res, 400, { error: 'touched: { folder, session, paths }' });
       let root = resolve(folder);
       try { root = realpathSync(root); } catch { /* as given */ }
+      if (scope && (root !== scope.folder || session !== scope.conversation)) throw new HttpError(403, ONLY_THE_PERSON);
       turnJournal.touchSession(root, session, paths.filter((x) => typeof x === 'string').slice(0, 200).map((p) => (isAbsolute(p) ? p : join(root, p))));
       return json(res, 200, { ok: true });
     }
     /* ── `openfilm media get`: media from a provider, landed in the project; spending is asked here first (see get.mjs) ── */
     if (parts[0] === 'get') {
       making += req.method === 'POST' ? 1 : 0;
-      try { return await getRoute(req, res, parts.slice(1), asks, caller, (root) => watchers.emit(root, { type: 'files', made: true })); } finally { making -= req.method === 'POST' ? 1 : 0; }
+      try { return await getRoute(req, res, parts.slice(1), asks, caller, (root) => watchers.emit(root, { type: 'files', made: true }), scope?.folder); } finally { making -= req.method === 'POST' ? 1 : 0; }
     }
 
 
@@ -1364,6 +1377,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       const project = id || root ? (await listProjects()).find((p) => !p.missing && (id ? p.id === id : p.path === root)) ?? null : null;
       if ((id || folder) && !project) throw new HttpError(404, 'no such project');
+      if (scope && project?.path !== scope.folder) throw new HttpError(403, ONLY_THE_PERSON);
       const { input, confirmed } = /** @type {{ input?: unknown, confirmed?: unknown }} */ (req.method === 'POST' ? await readJson(req) ?? {} : {});
       const { actionTable, externalAction, inputProblems, runAction } = await import('../../src/actions.mjs');
       const table = (await actionTable({ project: project?.path ?? null })).filter(a => caller !== 'agent' || a.where !== 'terminal');
@@ -1377,16 +1391,21 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const stop = new AbortController();
       res.once('close', () => { if (!res.writableEnded) stop.abort(); });
       // The person already enabled the plugin. An agent still needs a registered project and valid input.
-      const inApp = caller === 'agent' && externalAction(action);
+      // Local third-party code stays inside Pi's sandbox. Only shipped actions and
+      // enabled external services use the host executor.
+      if (scope && !action.own && !externalAction(action)) throw new HttpError(403, ONLY_THE_PERSON);
+      const inApp = caller === 'agent' && (Boolean(scope) || externalAction(action));
       if (inApp) {
         if (!project) throw new HttpError(403, 'Open the project in OpenFilm to run this action.');
         const problems = inputProblems(action, input ?? {});
         if (problems.length) throw new HttpError(400, problems.join('\n'));
+        if (scope) checkActionPaths(project.path, input, action.input);
       }
       const said = /** @type {string[]} */ ([]);
       const { written, ...answer } = await runAction(action, input ?? {}, {
         project: project?.path ?? null, cwd: project?.path ?? studioHome(), run: 'openfilm', say: (line) => said.push(line),
         confirmed: inApp || confirmed === true, apart: true, signal: stop.signal,
+        agentSession: caller === 'agent' ? writingSession() : null,
       });
       /* run for an agent's conversation (`x-openfilm-session`): what it wrote is that conversation's turn's */
       const session = writingSession();
@@ -1596,7 +1615,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const revoked = revokedNow();
       const withheld = (/** @type {typeof skills[number]} */ k) => {
         const withdrawn = revocationOf(k, revoked);
-        if (withdrawn) pluginHost.stop(k.uid);
+        if (withdrawn) { pluginHost.stop(k.uid); onPluginDisabled?.(k.uid); }
         return withdrawn || waits(k)
           ? { ...k, page: undefined, element: undefined, program: undefined, tab: undefined, blocks: undefined, commands: undefined,
             start: undefined, view: undefined, kept: undefined, web: undefined, extends: undefined,
@@ -1775,7 +1794,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const skill = await skillAt(decodeURIComponent(parts[1]));
       if (!skill) throw new HttpError(404, 'no such skill');
       if (skill.source === 'official') throw new HttpError(400, 'An official skill is uninstalled, not removed.');
-      if (skill.source === 'mine') await removeSkill(skill.uid);
+      if (skill.source === 'mine') { await removeSkill(skill.uid); onPluginDisabled?.(skill.uid); }
       else await recycle(skill.folder, 'skill');
       return json(res, 200, {});
     }
@@ -2126,7 +2145,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         try { setPluginOn(plugin, on); pluginsTurned(); } catch (e) { throw new HttpError(409, /** @type {Error} */ (e).message); }
       } else {
         setSkillOn(skill.uid, on);
-        if (!on) pluginHost.stop(skill.uid);
+        if (!on) { pluginHost.stop(skill.uid); onPluginDisabled?.(skill.uid); }
       }
       return json(res, 200, { on, ...(plugin ? { plugin } : {}) });
     }
@@ -2932,7 +2951,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (!ownHost(req, /** @type {import('node:net').AddressInfo} */ (editor.address()).port)) { json(res, 403, { error: 'not this address' }); return; }
     /* a request an agent of the app's sent (`openfilm`, studio/client.mjs agentHeaders): what it writes is its
        conversation's, for the turn journal (atomic.mjs writingFor) */
-    const session = req.headers['x-openfilm-session'];
+    const session = scopeOf(req)?.conversation ?? req.headers['x-openfilm-session'];
     writingFor(typeof session === 'string' && /^[\w:.-]{1,120}$/.test(session) ? session : null, () => route(req, res)).catch((/** @type {unknown} */ e) => {
       const status = e instanceof HttpError || e instanceof ProjectError || e instanceof FileError || e instanceof HistoryError || e instanceof MediaError
         || e instanceof FetchError || e instanceof BrowseError ? e.status : 500;

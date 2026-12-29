@@ -8,6 +8,7 @@
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CLIPS_NOTE, SAID_NOTE, SPEECH_NOTE, SUBTITLE_LAYOUT_NOTE, subtitleLayout, subtitleLayoutNote, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, saidNote, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
+import { carryLooks } from '../lib/caption-keywords.mjs';
 import { followSpeech } from './caption-follow.mjs';
 import { holding, readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
@@ -282,7 +283,8 @@ export async function syncSpeechCaptions(root, { name, label }) {
        all (a cut took out a caption's words with its sound); else each caption, its words kept, goes with its speech */
     const words = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => v.cues.map((c) => cuePlain(c.text)).join('\n');
     if (!untouchedSpeech(was) && words(was) !== words(said)) {
-      const followed = followSpeech(was, said);
+      const there = followSpeech(was, said);
+      const followed = there && { ...there, cues: carryLooks(was.cues, there.cues) };
       const next = followed ? writeVtt(followed) : null;
       if (!followed || !next || next === writeVtt(was)) return {};
       await writeAtomic(captionFile(root, speech.src), next);
@@ -306,10 +308,12 @@ export async function syncSpeechCaptions(root, { name, label }) {
       studioWrote(root, `file\0${speech.src}`, `OpenFilm's automatic captions wrote ${speech.src} again to match what is said in the film now.`);
       return { updated: speech.src };
     }
-    /* the same words at the same times: a caption moved clear of something in the picture stays where it was put */
+    /* the same words at the same times: a caption moved clear of something in the picture stays where it was put; the
+       keywords picked in them, and any look on some of a caption's words, stay on those words */
     const spoken = (/** @type {import('../lib/captions.mjs').VttCue} */ c) => JSON.stringify([c.start, c.end, c.text]);
-    if (was.cues.map(spoken).join() === said.cues.map(spoken).join()) return {};
-    const placed = placedCues(was.cues, said.cues);
+    const again = carryLooks(was.cues, said.cues);
+    if (was.cues.map(spoken).join() === again.map(spoken).join()) return {};
+    const placed = placedCues(was.cues, again);
     const styles = was.styles.map((b) => b.replace(/::cue\(#[^)]*\)\s*\{[^}]*\}\s*/g, '')).filter((b) => b.replace(/^STYLE\s*/, '').trim());
     const next = writeVtt({ ...was, notes: said.notes.filter((n) => !n.startsWith(SUBTITLE_LAYOUT_NOTE)), styles, cues: placed });
     if (next === writeVtt(was)) return {};

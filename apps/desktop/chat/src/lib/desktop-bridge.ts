@@ -110,8 +110,20 @@ export type LiveInput = {
   sources?: LocalAgentTurnMeta['sources'];
 };
 
+export type AccessChoice = 'once' | 'session' | null;
+export type AccessRequest = { requestId: string } & (
+  | { scope: 'application'; title?: string; tool?: string; target: string; identity: string; path: string }
+  | { scope: 'unsandboxed'; command: string; reason?: string }
+);
+export type AppTarget = {
+  id: string; handle: string; conversation?: string; target: string; identity: string; path: string;
+  active: boolean; paused: boolean; session: boolean;
+};
+
 /** session/update as is (ACP's SessionUpdate); the UI picks what to draw by `sessionUpdate`. */
 export type LocalAgentEvent =
+  | ({ key: string; kind: 'access' } & AccessRequest)
+  | { key: string; kind: 'access-answer'; requestId: string }
   | { key: string; kind: 'input'; id: string; text: string; state?: LiveInput['behavior'] | 'unsent' | 'unknown'; draft?: unknown }
   | { key: string; kind: 'input-recalled'; id: string }
   | { key: string; kind: 'update'; update: { sessionUpdate: string } & Record<string, unknown> }
@@ -286,6 +298,10 @@ export interface DesktopBridge {
     cancel(key: string, turnId?: string): Promise<{ ok: true }>;
     setOption(key: string, configId: string, value: unknown): Promise<{ ok: boolean; error?: string; result?: { configOptions?: LocalAgentSessionInfo['configOptions'] } }>;
     /** Answers its question; null = skip. Older shells lack it (and never ask). */
+    answerAccess?(key: string, requestId: string, choice: AccessChoice): Promise<{ ok: boolean }>;
+    targets?(): Promise<AppTarget[]>;
+    controlTarget?(handle: string, action: 'pause' | 'resume' | 'revoke'): Promise<boolean>;
+    onTargetsChanged?(cb: () => void): () => void;
     answerQuestion?(key: string, requestId: string, answers: Record<string, LocalAgentAnswer> | null): Promise<{ ok: boolean }>;
     close(key: string): Promise<{ ok: true }>;
     onEvent(cb: (event: LocalAgentEvent) => void): () => void;

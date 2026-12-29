@@ -206,6 +206,7 @@ export declare class MediaTrimError extends RangeError {}
 export declare function lastMediaSeek(from: number, end: number): number;
 /** `clock`: a speed curve on the clip's own time, `[second into it, second of the file, speed there]` (speed-curve.mjs) */
 export type FilmClipSpan = { from: number; to: number; speed: number; length: number; clock?: [number, number, number][]; lastSeek?: number }
+export declare function clipEnd(clip: FilmClip, length: number): number;
 export declare function clipSpan(clip: { src: string; time?: FilmTimeSpan; speed?: unknown; speedCurve?: [number, number][] }, native: number | undefined, where?: string): FilmClipSpan;
 /** How far into its span on the film a clip shows a second of its file. */
 export declare function filmSecondOf(span: Pick<FilmClipSpan, 'from' | 'to' | 'speed' | 'clock'>, sourceSec: number, reverse?: boolean): number;

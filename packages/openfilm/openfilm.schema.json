@@ -688,7 +688,7 @@
           }
         },
         "consent": {
-          "description": "Describe each exposed capability and what connecting installs in the person's language. Connecting authorizes the agent to use all exposed tools without further prompts.",
+          "description": "Describe each exposed capability and what connecting installs in the person's language. A target scoped to an application also requires permission for the running app.",
           "$ref": "#/$defs/words"
         },
         "tools": {
@@ -704,6 +704,7 @@
           "required": ["key"],
           "properties": {
             "key": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$" },
+            "scope": { "type": "string", "enum": ["application"], "description": "Ask for access to the exact running application once or for this agent session." },
             "exclude": {
               "type": "array",
               "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$" },

@@ -189,6 +189,32 @@ test('the captions of what is said: put on top once something is said, written a
   } finally { other.close(); }
 });
 
+test('keywords picked in the captions of what is said stay on their words when the film is cut, whoever wrote the words', async () => {
+  const root = project([{ clips: [{ id: 'vo', src: 'assets/vo.mp3' }] }], {
+    'assets/vo.mp3': 'x', 'assets/vo.vtt': 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nA big deal\n\n00:00:02.000 --> 00:00:04.000\nNothing much\n',
+  });
+  const { base, close } = await serve(root);
+  const sync = () => fetch(`${base}/caption-tracks/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Captions' }) }).then((r) => r.json());
+  const path = join(root, 'captions', 'Captions.vtt');
+  const cues = () => readVtt(readFileSync(path, 'utf8')).cues.map((c) => [c.start, c.text]);
+  const edit = (from, to) => writeFileSync(path, readFileSync(path, 'utf8').replace(from, to));
+  const cut = (at) => writeFileSync(join(root, 'film.html'), readFileSync(join(root, 'film.html'), 'utf8').replace(/<audio id="vo"[^>]*>/, `<audio id="vo" src="assets/vo.mp3" at="${at}">`));
+  try {
+    await settleProjectFilm(root);
+    await sync();
+    edit('A big deal', 'A <c.em>big deal</c>');
+    assert.deepEqual(await sync(), {}, 'nothing said moved: nothing written');
+    cut(3);
+    assert.deepEqual(await sync(), { updated: 'captions/Captions.vtt' });
+    assert.deepEqual(cues(), [[3, 'A <c.em>big deal</c>'], [5, 'Nothing much']]);
+    /* a word corrected by the person: the captions followed, not written again */
+    edit('Nothing much', 'Nothing at all');
+    cut(4);
+    assert.deepEqual(await sync(), { updated: 'captions/Captions.vtt' });
+    assert.deepEqual(cues(), [[4, 'A <c.em>big deal</c>'], [6, 'Nothing at all']]);
+  } finally { close(); }
+});
+
 test('a voice-over cut into clips after a caption was corrected: each caption goes with its voice, the correction kept', async () => {
   /* three lines recorded, each word's time transcribed (Studio's library); the film's voice cut into a clip a line */
   const said = (...words) => `WEBVTT\n\n00:00:00.000 --> 00:00:02.500\n${words.map((w, i) => `<00:00:0${(i * 0.3).toFixed(3)}>${w}`).join('')}\n`;

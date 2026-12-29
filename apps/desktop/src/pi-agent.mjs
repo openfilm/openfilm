@@ -48,6 +48,7 @@ import * as acp from '@agentclientprotocol/sdk';
 import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, createWriteToolDefinition } from '@earendil-works/pi-coding-agent';
 import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici';
 import { agentSessionsDir, openLog } from './chat-store.mjs';
+import { piShell } from './pi-shell.mjs';
 import { piPermissions } from './pi-permissions.mjs';
 import { WRITE_DESCRIPTION, staleWrites } from './stale-writes.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
@@ -83,12 +84,14 @@ async function studioNote(/** @type {string} */ dir) {
 
 /* what the model is told after an answer cut at its output limit (openfilm-cut-answers below) */
 const CUTS_IN_A_ROW = 2;
-const CUT_ANSWER = '<openfilm_note>Your last answer reached the output limit and was cut off. What you wrote in it is kept, the thinking is not. '
-  + 'Go on from there: do not repeat what is written nor think it all through again, take the next step now, and keep each step small.</openfilm_note>';
+const CUT_ANSWER = 'Continue from the last visible text. Keep the next part short.';
+const CUT_EMPTY = 'No action or answer was recorded. Use the evidence already available. Do just the smallest useful part now, saving the result before tackling the rest.';
+const CUT_AGAIN = 'Still no action or answer. Change approach. State a single concrete decision briefly and act on it. If the work is already complete, deliver it now.';
 const CUT_STEP = '<openfilm_note>Your last answer reached the output limit in the middle of a step, so the step was not run. '
   + 'Do not send it again whole: make it in parts, for a long file its first part with write and the rest added with edit.</openfilm_note>';
 
 const config = JSON.parse(process.env.OPENFILM_PI ?? '{}');
+const shell = config.answerOnly ? null : piShell(config.sandbox);
 const VERSION = '1.1.0';
 /** @type {import('./pi-config.mjs').OwnModel[]} */
 const models = Array.isArray(config.models) ? config.models : [];
@@ -263,12 +266,12 @@ async function open(client, cwd, resumeId) {
           try {
             const refusal = await permissions.check(event);
             if (refusal) return refusal;
+            if (event.toolName !== 'write' || typeof event.input?.path !== 'string') return undefined;
+            const why = await guard.refuse(event.input.path, ctx?.cwd || cwd);
+            return why ? { block: true, reason: why } : undefined;
           } catch {
             return { block: true, reason: 'Unable to verify permission. The action was not run.' };
           }
-          if (event.toolName !== 'write' || typeof event.input?.path !== 'string') return undefined;
-          const why = await guard.refuse(event.input.path, ctx?.cwd || cwd);
-          return why ? { block: true, reason: why } : undefined;
         });
         pi.on('tool_result', async (event, ctx) => {
           if (event.isError || !['read', 'edit', 'write'].includes(event.toolName) || typeof event.input?.path !== 'string') return undefined;
@@ -296,6 +299,25 @@ async function open(client, cwd, resumeId) {
           return next;
         });
       } },
+      /* After a full answer's worth of new context, bring the goal back next to the evidence. Use growth, not
+         cumulative input (mostly the same history), so an old chat or a slow tool doesn't trigger it. Append
+         only at an existing tool boundary. No new round, change to prior messages, or limit on further work. */
+      { name: 'openfilm-progress', hidden: true, factory: (pi) => {
+        let baseline;
+        pi.on('before_agent_start', () => { baseline = undefined; });
+        pi.on('turn_end', (event, ctx) => {
+          const { message } = event;
+          if (message?.role !== 'assistant' || message.stopReason !== 'toolUse' || !event.toolResults.length) return;
+          const used = contextUsed(message, ctx.model)?.used;
+          if (!used || !ctx.model?.maxTokens) return;
+          if (baseline === undefined || used < baseline) baseline = used - (message.usage.output ?? 0);
+          const growth = used - baseline;
+          if (growth < ctx.model.maxTokens) return;
+          baseline = used;
+          return { entries: [...event.entries, { type: 'custom_message', customType: 'openfilm-progress', display: false,
+            content: `<openfilm_note>Context grew by ${growth} tokens. Focus on the next unmet requirement. Build a complete first version now if possible. If it exists, reuse evidence for unchanged parts. What specific defect or pending decision would another check resolve? When the actual result meets the request, deliver now.</openfilm_note>` }] };
+        });
+      } },
       /* An answer cut at the output limit, which counts the thinking. All thought and no step, Pi would end the turn there
          as if it were done, with nothing said; and the next request carries none of that thinking, so the model has to be
          told, or it thinks it all through again. So the turn goes on, twice in a row at most. A step cut in the middle Pi
@@ -309,8 +331,11 @@ async function open(client, cwd, resumeId) {
           cuts += 1;
           const step = message.content.some((block) => block.type === 'toolCall');
           if (!step && cuts > CUTS_IN_A_ROW) return undefined;
+          // Pi can resume visible text, but an empty answer leaves nothing to continue from.
+          const spoke = message.content.some(b => b.type === 'text' && b.text.trim());
+          const next = spoke ? CUT_ANSWER : cuts === 1 ? CUT_EMPTY : CUT_AGAIN;
           return { continue: true, entries: [...event.entries, { type: 'custom_message', customType: 'openfilm-cut-answer', display: false,
-            content: step ? CUT_STEP : CUT_ANSWER }] };
+            content: step ? CUT_STEP : `<openfilm_note>Your last answer reached the output limit and was cut off. ${next}</openfilm_note>` }] };
         });
       } },
       { name: 'openfilm-log', hidden: true, factory: (pi) => {
@@ -345,7 +370,10 @@ async function open(client, cwd, resumeId) {
     ...(startEffort !== 'auto' ? { thinkingLevel: startEffort } : {}),
     resourceLoader, sessionManager, settingsManager,
     // Pi also uses this list as the allowlist for later model switches.
-    ...(config.answerOnly ? { noTools: 'all' } : { tools: agentTools(process.platform, videoModel) }),
+    ...(shell ? {
+      tools: agentTools(process.platform, videoModel),
+      customTools: [shell.tool(cwd, permissions, request => client.requestPermission({ sessionId, ...request }))],
+    } : { noTools: 'all' }),
   });
   // Use Pi's retry loop so a retry starts after the last completed tool result.
   const retryable = session._isRetryableError.bind(session);
@@ -728,6 +756,11 @@ const connection = new acp.AgentSideConnection((client) => ({
   },
 }), acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
 
-await connection.closed;
+// The sandbox runtime also handles SIGTERM to clean up proxies. Still exit when the host stops the session.
+await Promise.race([connection.closed, new Promise(done => {
+  process.once('SIGTERM', done);
+  process.once('SIGINT', done);
+})]);
 for (const { session } of sessions.values()) session.dispose();
+await shell?.close();
 process.exit(0);

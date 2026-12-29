@@ -170,7 +170,7 @@ const brandsText = (brands) => {
 };
 
 /** The connectors, as told: each a command. @param {readonly Connector[]} connectors */
-const connectorsText = (connectors) => `The person's services and apps connected here (connectors), each a command: ${connectors.map((c) => `\`openfilm ${c.name}\` (${c.title})`).join(', ')}. Alone it lists what it does; \`openfilm <connector> <tool> --help\` says what a tool takes.`;
+const connectorsText = (connectors) => `The person's services and apps connected here (connectors), each a command: ${connectors.map((c) => `\`openfilm ${c.name}\` (${c.title})`).join(', ')}. Use a known command directly. For missing parameters use its --help.`;
 
 /** The project's own instructions, as told. @param {readonly Instructions[]} instructions */
 const instructionsText = (instructions) => instructions.map((f) => `The project's own instructions, from its ${f.path}:\n<project_instructions path="${f.path}">\n${f.content.trim()}\n</project_instructions>`);
@@ -225,6 +225,7 @@ export function wholeContext(now, { catalogueLines, head, mineLine }) {
       now.skills.length ? `${head}\n${catalogueLines(now.skills).join('\n')}` : 'Skills: none, no OpenFilm plugin is on.',
       now.mine && mineLine ? mineLine(now.mine) : '',
       now.connectors.length ? connectorsText(now.connectors) : '',
+      'These are all enabled skills and connected tools. For an unlisted integration check `openfilm actions` once, then ask the person to enable it if missing. Never probe internal interfaces.',
       now.roles?.length ? rolesText(now.roles) : '',
       now.brands?.length ? brandsText(now.brands) : '',
       now.linked?.length ? linkedText(now.linked) : '',

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installedFontFile, installedFonts } from 'openfilm/kernel/server/fonts';
+import { keywordSpans } from '../lib/caption-keywords.mjs';
 import { regionBox } from '../lib/captions.mjs';
-import { captionBlockHeight, captionPosition, captionsAsDrawn, casedAs, jianyingCaptionFonts, jianyingCaptionStyle } from './jianying-captions.mjs';
+import { captionBlockHeight, captionPosition, captionsAsDrawn, casedAs, jianyingCaptionFonts, jianyingCaptionStyle, subtitleStyles } from './jianying-captions.mjs';
 
 const square = { width: 1080, height: 1080 };
 const style = (css) => jianyingCaptionStyle({ css }, square, undefined, 'Caption');
@@ -143,4 +144,14 @@ test('what is drawn goes on its own cue only: by its track and its place in the 
   const out = captionsAsDrawn(cues, [1, 3], [[drawn('One long', 'line'), drawn('as it was'), null], [drawn('另一种', '语言')]]);
   assert.deepEqual(out.map((c) => c.draftLook?.drawn?.lines), [['One long', 'line'], undefined, undefined, ['另一种', '语言'], undefined, undefined]);
   assert.equal(out[1], cues[1]);
+});
+
+test('keywords of a subtitle are ranges of its characters in their own color and size, the lines broken as in the film', () => {
+  const glyph = /** @type {any} */ ({ size: 10, bold: false, italic: false, strokes: [] });
+  const look = (/** @type {string} */ words, /** @type {Record<string, string>} */ css) => ({ css: {}, keywords: { css, spans: keywordSpans(words) } });
+  const styles = subtitleStyles(look('五官看着都更<c.em>立体舒展</c>', { color: '#ffd400', 'font-size': '1.2em' }), '五官看着\n都更立体舒展', glyph);
+  assert.deepEqual(styles.map((s) => [s.range, s.size]), [[[0, 7], 10], [[7, 11], 12]]);
+  assert.deepEqual(/** @type {any} */ (styles[1]).fill.content.solid.color, [1, 212 / 255, 0]);
+  assert.deepEqual(subtitleStyles(look('A <c.em>big deal</c> 😀<c.em>ok</c>', { color: '#f00' }), 'A big deal 😀ok', glyph).map((s) => s.range), [[0, 2], [2, 10], [10, 12], [12, 14]]);
+  assert.deepEqual(subtitleStyles(undefined, 'ab', glyph).map((s) => s.range), [[0, 2]]);
 });

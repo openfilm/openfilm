@@ -85,6 +85,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "observe": {
+                "type": "boolean",
+                "description": "Include current controls and nearby page text after the action."
+              },
               "url": {
                 "type": "string",
                 "description": "An address (https://…, example.com) or words to search for. None: an empty tab."
@@ -111,6 +115,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "observe": {
+                "type": "boolean",
+                "description": "Include current controls and nearby page text after the action."
+              },
               "url": {
                 "type": "string",
                 "description": "An address, words to search for, back or forward."
@@ -236,6 +244,18 @@
                 "type": "string",
                 "description": "The tab's id (from tabs). Defaults to your last tab, then the active tab."
               },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Find a literal phrase in the full rendered text and return short excerpts (default 2400 characters)."
+              },
+              "queries": {
+                "type": "array",
+                "items": { "type": "string", "maxLength": 200 },
+                "minItems": 1,
+                "maxItems": 8,
+                "description": "Find several literal phrases in one read. Overlapping passages appear once."
+              },
               "max_chars": {
                 "type": "integer",
                 "minimum": 1,
@@ -269,9 +289,10 @@
                 "type": "string",
                 "enum": [
                   "all",
-                  "interactive"
+                  "interactive",
+                  "compact"
                 ],
-                "description": "all (default), or interactive: only what can be clicked or typed in."
+                "description": "all (default), or interactive: only controls. compact: controls and nearby text."
               },
               "ref": {
                 "type": "string",
@@ -361,6 +382,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "observe": {
+                "type": "boolean",
+                "description": "Include current controls and nearby page text after the action."
+              },
               "ref": {
                 "type": "string",
                 "description": "An element's ref, as read or find gave it (e12)."
@@ -413,6 +438,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "observe": {
+                "type": "boolean",
+                "description": "Include current controls and nearby page text after the action."
+              },
               "text": {
                 "type": "string"
               },
@@ -453,6 +482,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "observe": {
+                "type": "boolean",
+                "description": "Include current controls and nearby page text after the action."
+              },
               "key": {
                 "type": "string"
               },

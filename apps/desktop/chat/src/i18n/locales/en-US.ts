@@ -5,6 +5,24 @@ const TRASH = typeof navigator !== 'undefined' && /^win/i.test(navigator.platfor
   : typeof navigator !== 'undefined' && /^mac/i.test(navigator.platform) ? 'the Trash' : 'the trash';
 
 export const enUS = {
+  access: {
+    title: 'Allow control of {app}?',
+    notice: 'The agent can read the screen, click and type in this app. Text and screenshots may be shared with the model. You can pause or revoke access in chat.',
+    deny: 'Deny',
+    once: 'Allow once',
+    session: 'Allow this session',
+    outside: 'Run outside the sandbox?',
+    warning: 'This command will run with your account’s permissions. It can access other files, apps and the network.',
+    run: 'Run once',
+    active: 'In use',
+    paused: 'Paused',
+    allowed: 'Allowed',
+    pause: 'Pause',
+    resume: 'Resume',
+    revoke: 'Revoke',
+    other: 'Another chat',
+    failed: 'Couldn’t update access. Try again.',
+  },
   conversationMenu: {
     attach: 'Add to context',
     copy: 'Copy',

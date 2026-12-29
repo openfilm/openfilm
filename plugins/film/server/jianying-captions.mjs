@@ -6,7 +6,9 @@ import { cueFrameSpan, cueLayout } from '../lib/captions.mjs';
  *   A caption as the film draws it (timeline.mjs captionLayouts): its lines as they are broken there, the middle of its
  *   words and how wide they are, its type's size and how far apart its lines are, in parts of the picture */
 /** @typedef {{ css: Record<string, string>, align?: string, settings?: string, region?: ReturnType<typeof import('../lib/captions.mjs').regionBox>,
- *   nth?: number, drawn?: DrawnCaption }} CaptionLook `nth`: its cue's place among its track's with words; `drawn`: without it, its place is worked out from its settings */
+ *   nth?: number, drawn?: DrawnCaption, keywords?: { css: Record<string, string>, spans: { from: number, to: number }[] } }} CaptionLook
+ *   `nth`: its cue's place among its track's with words; `drawn`: without it, its place is worked out from its settings; `keywords`: which of its
+ *   characters are (no spaces counted) and their own CSS */
 /** @typedef {{ name: string, path: string, box?: number, lift?: number, cjk?: boolean }} DraftFont Its file, and how its letters stand on a line (typeBox) */
 /** @typedef {{ width: number, height: number }} Stage */
 
@@ -254,4 +256,35 @@ export function jianyingCaptionStyle(look, stage, fonts, text, words = text ?? '
     },
     drop: look?.drawn && px ? round((2 * lift * px) / stage.height) : 0,
   };
+}
+
+/**
+ * A subtitle's styles by ranges of its characters: its own look, and its keywords in theirs (their color, their size as
+ * a part of its own; bold and italic where they say so). A space between two keywords is one with them.
+ * @param {CaptionLook | undefined} look @param {string} text the subtitle as shown @param {ReturnType<typeof jianyingCaptionStyle>['glyph']} glyph its own look
+ */
+export function subtitleStyles(look, text, glyph) {
+  const chars = [...text];
+  const { css = {}, spans = [] } = look?.keywords ?? {};
+  if (!spans.length) return [{ range: [0, chars.length], ...glyph }];
+  const ink = colorOf(css.color), part = /^([\d.]+)(em|%)$/.exec(css['font-size'] ?? '');
+  const by = part ? Number(part[1]) / (part[2] === 'em' ? 1 : 100) : 1;
+  const own = {
+    ...glyph, ...(ink ? { fill: { alpha: 1, content: { render_type: 'solid', solid: ink } } } : {}), size: round(glyph.size * by),
+    ...(css['font-weight'] ? { bold: css['font-weight'] === 'bold' || Number(css['font-weight']) >= 600 } : {}), ...(css['font-style'] ? { italic: css['font-style'] === 'italic' } : {}),
+  };
+  let n = 0;
+  const places = chars.map((ch) => (ch.trim() ? n++ : null));
+  const spanOf = (/** @type {number | null} */ at) => (at === null ? -1 : spans.findIndex((s) => at >= s.from && at < s.to));
+  const keys = places.map((at, i) => {
+    if (at !== null) return spanOf(at) >= 0;
+    const before = places.slice(0, i).findLast((p) => p !== null) ?? null, after = places.slice(i).find((p) => p !== null) ?? null;
+    return spanOf(before) >= 0 && spanOf(before) === spanOf(after);
+  });
+  /** @type {({ range: number[] } & typeof glyph)[]} */
+  const styles = [];
+  keys.forEach((key, i) => {
+    if (i && key === keys[i - 1]) styles[styles.length - 1].range[1] = i + 1; else styles.push({ range: [i, i + 1], ...(key ? own : glyph) });
+  });
+  return styles;
 }

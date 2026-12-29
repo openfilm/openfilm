@@ -61,6 +61,34 @@ test('a hidden track\'s clips are still placed for an editor, but neither drawn 
   }
 });
 
+test('a graded picture or page an export leaves out does not stop the film from opening', { timeout: 120_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-graded-out-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'card.html'), page('card', 4));
+  writeFileSync(join(dir, 'photo.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  writeFileSync(join(dir, 'look.cube'), `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b / 2}`))).join('\n')}\n`);
+  const graded = { at: 4, time: [0, 2], style: "--of-lut: url('look.cube')" };
+  const photo = { id: 'out', src: 'photo.png', ...graded };
+  /* no ranges is the whole film, which leaves out hidden tracks and clips switched off */
+  for (const [what, clip, track, renderRanges, length] of [
+    ['a photo after the range', photo, {}, [[0, 3]], 6],
+    ['a page after the range', { id: 'out', src: 'card.html', ...graded }, {}, [[0, 3]], 6],
+    ['a photo on a hidden track', photo, { hidden: true }, [], 4],
+    ['a photo switched off', { ...photo, disabled: true }, {}, [], 6],
+  ]) {
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { clips: [{ id: 'base', src: 'card.html', time: [0, 4] }] }, { ...track, clips: [clip] },
+    ] }));
+    const s = await open(dir, { renderRanges }).catch((e) => assert.fail(`${what}: ${e.message}`));
+    try {
+      assert.equal(s.film.meta.duration, length, what);
+      await s.film.seek(1);
+      const shown = await s.film.page.evaluate(() => ['base', 'out'].map((id) => document.getElementById(id).style.visibility));
+      assert.deepEqual(shown, ['visible', 'hidden'], what);
+    } finally { await s.close(); }
+  }
+});
+
 test('a film in a film: its picture is a page\'s, and its sound is heard where the clip plays that part of it', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-nested-'));
   writeFileSync(join(dir, 'title.html'), page('title', 4));

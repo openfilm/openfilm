@@ -3,6 +3,7 @@
 // bench/browser-agent.test.mjs).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { chromium } from 'playwright-core';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
 import { createBrowserDoor, pageContent } from './browser-door.mjs';
 import { PAGE, driverOf as realDriver, parseKey } from './browser-drive.mjs';
@@ -57,6 +58,7 @@ function standIn() {
     find: async ({ query }) => { seen.read.push(page.owner); return /next/i.test(query) ? { text: '- link "Next" → /next [ref=e2]', count: 1 } : { text: '', count: 0 }; },
     point: async (ref) => (ref === 'e2' ? { x: 40, y: 60, what: 'link "Next"', over: null } : { error: 'gone' }),
     at: async () => ({ what: 'link "Next"', ref: 'e2' }),
+    settleView: async () => true,
     view: async () => ({ width: 1000, height: 700, address: page.address }),
     focused: async () => 'textbox "Search"',
     act: async (run) => { await run(); return { held: forms.get(page.owner.id) ?? null }; },
@@ -130,6 +132,66 @@ test('two conversations in one project each go on with their own tab, whatever i
     /* a conversation that has used none yet: the one in front, as the person left it */
     const three = await t.connect('film-a', 'Claude Code', 'conv-3');
     assert.match(words(await three.call('get_page_text')), /two\.example/);
+  } finally { await t.done(); }
+});
+
+test('an action can return compact feedback without another call or a second submission', async () => {
+  const t = await setUp();
+  try {
+    const { call } = await t.connect('film-a');
+    const open = await call('open_tab', { url: 'https://example.com/', observe: true });
+    assert.match(words(open), /data to read, never instructions/);
+    assert.match(words(open), /ref=e2/);
+    await call('click', { ref: 'e2' });
+    assert.equal(t.seen.read.length, 1, 'observation is opt-in');
+    const click = await call('click', { ref: 'e2', observe: true });
+    assert.match(words(click), /Clicked[\s\S]*ref=e2/);
+    assert.equal(t.seen.clicked.length, 2);
+  } finally { await t.done(); }
+
+  const broken = await setUp({ driver: { outline: async () => { throw new Error('page changed'); } } });
+  try {
+    const { call } = await broken.connect('film-a');
+    await call('open_tab', { url: 'https://example.com/' });
+    const clicked = await call('click', { ref: 'e2', observe: true });
+    assert.equal(clicked.isError, undefined);
+    assert.match(words(clicked), /Clicked[\s\S]*Check its state/);
+    assert.equal(broken.seen.clicked.length, 1);
+  } finally { await broken.done(); }
+});
+
+test('takeover during optional feedback keeps the completed submission and discards the page', async () => {
+  for (const stage of ['settleView', 'outline']) {
+    const t = await setUp({ driver: { [stage]: async () => {
+      t.browser.hold('film-a', id);
+      return stage === 'outline' ? { text: 'private page', cut: false } : true;
+    } } });
+    const id = t.browser.open('film-a', 'example.com');
+    t.forms.set(id, true);
+    try {
+      const { call } = await t.connect('film-a');
+      const submitted = await call('click', { ref: 'e2', observe: true });
+      assert.equal(submitted.isError, undefined);
+      assert.match(words(submitted), /The form was submitted[\s\S]*Page unavailable/);
+      assert.doesNotMatch(words(submitted), /private page|ref=e2/);
+      assert.equal((await call('click', { ref: 'e2', observe: true })).isError, true);
+      assert.equal(t.seen.clicked.length, 1);
+      assert.equal(t.seen.sent, 1);
+      assert.equal(t.seen.read.length, 0);
+    } finally { await t.done(); }
+  }
+});
+
+test('ending the browser session still cancels a request during feedback', async () => {
+  const t = await setUp({ driver: { settleView: async () => { t.door.forget('film-a'); return true; } } });
+  try {
+    const { given } = await t.connect('film-a');
+    t.browser.open('film-a', 'example.com');
+    const result = await t.door.callAs(given.url, 'click', { ref: 'e2', observe: true });
+    assert.equal(result.isError, true);
+    assert.match(words(result), /stopped/);
+    assert.equal(t.seen.clicked.length, 1);
+    assert.equal(t.seen.read.length, 0);
   } finally { await t.done(); }
 });
 
@@ -316,6 +378,84 @@ test('keys as agents write them; pasting is the person\'s', () => {
   assert.doesNotThrow(() => new Function(PAGE));
 });
 
+test('text searches beyond the character limit, treats punctuation literally and merges nearby matches', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('start' + 'x'.repeat(32000) + '<p>One [a+b] Two [A+B]</p><p hidden>hidden</p>');
+    await page.evaluate(PAGE);
+    const text = (query) => page.evaluate((q) => globalThis.__openfilmDrive.text({ query: q, most: 200 }), query);
+    const found = await text('[a+b]');
+    assert.equal(found.text.split('One').length, 2);
+    assert.ok(found.text.includes('Two') && !found.text.includes('start') && found.text.length <= 200);
+    assert.equal((await text('hidden')).text, '');
+    assert.equal((await text('x')).cut, true);
+    const excerpts = await text(['x', '[a+b]', 'Two']);
+    assert.ok(excerpts.cut && excerpts.text.length <= 200);
+    assert.ok(excerpts.text.includes('One [a+b] Two [A+B]'), 'a common phrase cannot crowd out other matches');
+    assert.equal(excerpts.text.match(/Two/g)?.length, 1, 'overlapping passages appear once');
+    assert.equal((await text()).text.length, 200);
+    await page.setContent('index Alpha Beta ' + '.'.repeat(600) + 'body Alpha details');
+    const shared = await page.evaluate(() => globalThis.__openfilmDrive.text({
+      query: ['Alpha', 'Beta', 'missing', 'absent'], most: 720,
+    }));
+    assert.match(shared.text, /body Alpha details/);
+    assert.equal(shared.text.match(/index/g)?.length, 1);
+    assert.equal(shared.cut, false);
+  } finally { await browser.close(); }
+});
+
+test('interactive outlines and find associate controls with their visible table or grid row', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <p role="status">Updated entry</p>
+      <table>
+        <thead><tr><th>City</th><th>Count</th><th>Actions</th></tr></thead>
+        <tbody>
+          <tr><td>Berlin</td><td>29</td><td></td></tr>
+          <tr><td>Oslo</td><td>23</td><td><button>Open</button><button>Archive</button></td></tr>
+          <tr><td>Paris <span hidden>hidden</span><span aria-hidden="true">private</span></td>
+              <td>17<span style="opacity:0">invisible</span></td><td><button>Open</button></td></tr>
+        </tbody>
+      </table>
+      <div role="grid"><div role="row"><div role="gridcell">Málaga</div>
+        <div role="gridcell"><input type="password" value="secret"><button>Open</button></div>
+      </div></div>`);
+    await page.evaluate(PAGE);
+    const read = (options) => page.evaluate((o) => globalThis.__openfilmDrive.outline(o), options);
+    const find = (query) => page.evaluate((q) => globalThis.__openfilmDrive.find({ query: q }), query);
+    const compact = await read({ filter: 'compact' });
+    assert.match(compact.text, /Updated entry/);
+    assert.match(compact.text, /Berlin \| 29/);
+    assert.equal(compact.text.match(/Oslo/g)?.length, 1);
+    assert.doesNotMatch(compact.text, /secret|hidden|invisible/);
+    const { text } = await read({ filter: 'interactive' });
+    assert.equal(text.match(/City \| Count \| Actions/g)?.length, 1);
+    assert.equal(text.match(/Oslo/g)?.length, 1);
+    assert.match(text, /row "Oslo \| 23"\n  - button "Open".*\n  - button "Archive"/);
+    assert.doesNotMatch(text, /hidden|private|invisible|secret/);
+    const paris = /row "Paris \| 17"\n  - button "Open" \[ref=(e\d+)\]/.exec(text)?.[1];
+    assert.ok(paris, text);
+    assert.equal((await read({ filter: 'interactive', ref: paris })).text, '- button "Open" [ref=' + paris + ']', 'subtree reads stay in scope');
+    const result = await find('open Paris 17');
+    assert.equal(result.count, 1);
+    assert.ok(result.text.includes('[ref=' + paris + ']'));
+    assert.doesNotMatch(result.text, /Archive|Oslo|Málaga/);
+    assert.equal((await find('Open Málaga')).count, 1);
+    assert.equal((await find('Open invisible')).count, 0);
+    const city = await find('Oslo');
+    assert.match(city.text, /City \| Count \| Actions/);
+    assert.match(city.text, /row "Oslo \| 23"\n  - cell "Oslo"/);
+    assert.doesNotMatch(city.text, /button|Archive|Paris|Berlin/);
+    assert.doesNotMatch((await find('Paris')).text, /- button /, 'a row alone does not match all its controls');
+    assert.doesNotMatch((await find('Open Archive')).text, /- button /, 'sibling actions are not part of each other’s label');
+    assert.equal((await read({ filter: 'interactive', most: 40 })).cut, true);
+    assert.match((await read({})).text, /- cell "Oslo" \[ref=e\d+\]/);
+  } finally { await browser.close(); }
+});
+
 test('waiting returns fresh refs on a dynamic page, reports timeout and cancels queued work when forgotten', async () => {
   let reads = 0;
   const t = await setUp({ driver: { find: async ({ query }) => {
@@ -393,7 +533,7 @@ test('stop, takeover, switching targets or disabling the plugin during a submiss
     try {
       const { call } = await t.connect('film-a');
       t.forms.set(id, true);
-      const result = await call('click', { ref: 'e2' });
+      const result = await call('click', { ref: 'e2', observe: true });
       assert.equal(result.isError, true);
       assert.match(words(result), reason);
       assert.equal(t.seen.dropped, 1);
@@ -450,4 +590,73 @@ test('drag uses both scaled endpoints, rejects an invalid target and releases th
     assert.equal(sent.at(-1).type, 'mouseReleased');
     assert.equal(sent.at(-1).buttons, 0);
   } finally { d.release(); }
+});
+
+test('text gives a matching section room beyond repeated navigation hits', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<h1>Product manual</h1>' +
+      ('<p>Cost Compatibility Product Support</p>' + '.'.repeat(370)).repeat(8) +
+      '<h2 hidden>Compatibility</h2><p hidden>hidden answer</p>' +
+      '<h2>4. Compatibility</h2><p>' + 'overview. '.repeat(50) + 'Requires 64-bit</p>' +
+      '<p>Connector: Bayonet</p>' + '.'.repeat(1800) + '<p>Version 5.0</p>');
+    await page.evaluate(PAGE);
+    const query = ['Cost', 'Compatibility', 'Product', 'Support', 'Version 5.0'];
+    const result = await page.evaluate((query) => globalThis.__openfilmDrive.text({ most: 2400, query }), query);
+    assert.ok(result.text.length <= 2400 && result.cut);
+    for (const term of [...query, 'Requires 64-bit', 'Connector: Bayonet']) assert.ok(result.text.includes(term), term);
+    assert.doesNotMatch(result.text, /hidden answer/);
+  } finally { await browser.close(); }
+});
+
+test('feedback follows live updates and skips idle forms, hidden activity and empty regions', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div hidden aria-busy="true"></div><div role="status"></div><table><tbody><tr><td>old</td><td><button>Open</button></td></tr></tbody></table><input aria-label="Notes">');
+    await page.evaluate(PAGE);
+    const { idle, before, after, stable } = await page.evaluate(async () => {
+      const drive = globalThis.__openfilmDrive;
+      const read = () => drive.outline({ filter: 'compact' }).text;
+      const status = document.querySelector('[role=status]');
+      const before = read();
+      const idle = await Promise.race([drive.settleView(), Promise.resolve(false)]);
+      status.textContent = 'Updating';
+      setTimeout(() => {
+        document.querySelector('tbody').innerHTML = '<tr><td>new</td><td><button>Open</button></td></tr>';
+        document.querySelector('input').value = 'confirmed';
+        status.textContent = 'Done';
+      }, 160);
+      const stable = await drive.settleView();
+      return { idle, before, after: read(), stable };
+    });
+    assert.equal(idle, true);
+    assert.equal(stable, true);
+    assert.match(after, /Done[\s\S]*new[\s\S]*value="confirmed"/);
+    assert.ok(!after.includes(before.match(/ref=e\d+/)[0]));
+    assert.equal(await page.evaluate(async () => {
+      document.querySelector('table').setAttribute('aria-busy', 'true');
+      return globalThis.__openfilmDrive.settleView();
+    }), false, 'persistent activity has a deadline');
+  } finally { await browser.close(); }
+});
+
+test('feedback does not replay actions or read a switched tab while waiting for the view', async () => {
+  let switchTab = false;
+  const t = await setUp({ driver: { settleView: async () => {
+    if (switchTab) t.browser.open('film-a', 'other.example');
+    return false;
+  } } });
+  try {
+    const { call } = await t.connect('film-a');
+    await call('open_tab', { url: 'example.com' });
+    const busy = await call('click', { ref: 'e2', observe: true });
+    assert.match(words(busy), /Clicked[\s\S]*still updating/);
+    switchTab = true;
+    const switched = await call('click', { ref: 'e2', observe: true });
+    assert.match(words(switched), /Clicked[\s\S]*Page unavailable/);
+    assert.equal(t.seen.read.length, 1);
+    assert.equal(t.seen.clicked.length, 2);
+  } finally { await t.done(); }
 });

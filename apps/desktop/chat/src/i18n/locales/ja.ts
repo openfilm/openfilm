@@ -5,6 +5,24 @@ const TRASH = typeof navigator !== 'undefined' && /^win/i.test(navigator.platfor
   : typeof navigator !== 'undefined' && /^mac/i.test(navigator.platform) ? 'ゴミ箱' : 'ゴミ箱';
 
 export const ja: Words = {
+  access: {
+    title: '「{app}」の操作を許可しますか？',
+    notice: 'エージェントはこのアプリの画面を読み取り、クリックや入力ができます。文字や画像がモデルに送られる場合があります。チャットでいつでも一時停止や取り消しができます。',
+    deny: '拒否',
+    once: '1 回だけ許可',
+    session: 'このセッション中は許可',
+    outside: 'サンドボックスの外で実行しますか？',
+    warning: 'このコマンドはあなたのアカウントの権限で実行され、他のファイル、アプリ、ネットワークにアクセスできます。',
+    run: '1 回だけ実行',
+    active: '操作中',
+    paused: '一時停止中',
+    allowed: '許可済み',
+    pause: '一時停止',
+    resume: '再開',
+    revoke: '取り消す',
+    other: '別のチャット',
+    failed: '権限を更新できませんでした。もう一度お試しください。',
+  },
   conversationMenu: {
     attach: 'コンテキストに追加',
     copy: 'コピー',

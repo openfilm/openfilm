@@ -26,8 +26,17 @@ npm run typecheck
 page is kept from (the app, Studio, this computer and its network), what it must ask the person for, and where it is drawn.
 
 `node bench/browser-agent.test.mjs` builds and checks the agents' door to it (src/browser-door.mjs) the same way: an MCP
-client opens a test page in its project's tabs, reads it, clicks a link, gets a screenshot, has a form held for the
-person, and is refused another project's tab.
+client opens a test page in its project's tabs, reads it, clicks a link, gets a screenshot, submits a test form,
+hands the page back to the user and is refused another project's tab.
+
+`node bench/computer-use.test.mjs` checks the shipped connector against GTK
+windows on a private Linux desktop. The test scripts the consent choices, fills and saves a form, and verifies both the
+file and the app's status. Pi runs the CLI inside the system sandbox. Use Node 24 or newer with Bash, bubblewrap
+with user namespaces, socat, ripgrep, Xvfb, dbus-run-session, AT-SPI2 and Python 3 with PyGObject and GTK 3.
+
+`node --test src/pi-shell.test.mjs` exercises command isolation and explicit one-time permission when the OS sandbox
+is unavailable. The sandbox uses macOS Seatbelt or Linux bubblewrap with seccomp, socat and ripgrep. See
+[agent permissions](../../docs/agent-tools.zh-CN.md) for the limits of isolation and the separate app grants.
 
 Run from source, the app is its own "OpenFilm Dev": its own name, data folder, Studio home and port, so it never
 shares anything with an installed OpenFilm. Its renamed copy of Electron lives in `.dev/` (git-ignored).

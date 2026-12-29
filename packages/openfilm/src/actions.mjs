@@ -131,6 +131,17 @@ export function actionNamed(table, words) {
 /** Why a command's words are not an input: said, a status 2. */
 export class InputError extends Error {}
 
+/** A CLI spelling refers to the exact published field first. Never guess between aliases.
+ * @param {Record<string, unknown>} props @param {string} key */
+export function flagField(props, key) {
+  if (Object.hasOwn(props, key)) return key;
+  if (!key.includes('-')) return undefined;
+  const names = [key.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), key.replaceAll('-', '_')];
+  const matched = names.filter((name) => Object.hasOwn(props, name));
+  if (matched.length > 1) throw new InputError(`Ambiguous --${key}. Use --${matched.join(' or --')}.`);
+  return matched[0];
+}
+
 /** The words a switch is turned on or off with (`--full false`); any other after it is not its value. */
 const YES = /^(true|yes|on|1)$/i, NO = /^(false|no|off|0)$/i;
 
@@ -138,7 +149,7 @@ const YES = /^(true|yes|on|1)$/i, NO = /^(false|no|off|0)$/i;
  * A command's words as the action's input: its `args` in order (an array takes the rest), `--field value` (`--field`
  * alone: true; a switch before a word that is no yes or no too), `--json '{…}'` the input whole. A field that is an
  * object or an array is given as JSON, a `.json` file's name, or `-` to read it from standard input. Checked by the
- * action's schema.
+ * action's schema. Numeric lists also accept repeated values or comma-separated numbers.
  * @param {Action} action @param {readonly string[]} words @param {{ cwd?: string, stdin?: () => string }} [o]
  * @returns {Record<string, unknown>}
  */
@@ -149,6 +160,17 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
   /** @type {string[]} */
   const positional = [];
   const typeOf = (/** @type {string} */ field) => /** @type {string} */ ([props[field]?.type ?? 'string'].flat()[0]);
+  const listSource = /^\s*\[|^-$|\.json$/i;
+  /** Only split numeric items. Commas in file names and other text are literal. @returns {(string | number)[]} */
+  const itemsOf = (/** @type {string} */ field, /** @type {string} */ text) => {
+    const type = props[field]?.items?.type;
+    if (type !== 'number' && type !== 'integer') return [text];
+    return text.split(',').map(word => {
+      const n = Number(word);
+      if (!word.trim() || !Number.isFinite(n)) throw new InputError(`--${field} needs numbers, got ${text}`);
+      return n;
+    });
+  };
   const valueOf = (/** @type {string} */ field, /** @type {string} */ text) => {
     const type = typeOf(field);
     if (type === 'number' || type === 'integer') {
@@ -162,7 +184,7 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
       return n;
     }
     if (type === 'boolean') return YES.test(text);
-    if (type === 'object' || (type === 'array' && /^\s*\[|^-$|\.json$/i.test(text))) {
+    if (type === 'object' || (type === 'array' && listSource.test(text))) {
       const json = text === '-' ? stdin() : /\.json$/i.test(text) && !/^\s*[[{]/.test(text) ? readFileSync(resolve(cwd, text), 'utf8') : text;
       try { return JSON.parse(json); } catch (e) { throw new InputError(`${field} is not JSON: ${/** @type {Error} */ (e).message}`); }
     }
@@ -180,7 +202,7 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
       continue;
     }
     /* a field it names; any other, as text, when its schema takes others (the media's get: a service's own options) */
-    const field = Object.keys(props).find((f) => f === key || f === key.replace(/-([a-z])/g, (_, c) => c.toUpperCase()))
+    const field = flagField(props, key)
       ?? (action.input.additionalProperties !== false && /^[a-z][\w-]*$/i.test(key) ? key : undefined);
     if (!field) throw new InputError(`it has no --${key}`);
     /* a switch: a boolean field (`--4k 3-6`: the word after it is the command's), or one its schema leaves open said
@@ -192,14 +214,15 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
     if (text === undefined) throw new InputError(`--${key} needs a value`);
     /* a field its schema leaves open, given twice or more: each, in a list (the media's get takes `--image` so) */
     if (!(field in props)) { input[field] = input[field] === undefined ? text : [...[input[field]].flat(), text]; continue; }
-    input[field] = typeOf(field) === 'array' && !/^\s*\[|^-$|\.json$/i.test(text) ? [...(/** @type {unknown[]} */ (input[field] ?? [])), text] : valueOf(field, text);
+    input[field] = typeOf(field) === 'array' && !listSource.test(text)
+      ? [...(/** @type {unknown[]} */ (input[field] ?? [])), ...itemsOf(field, text)] : valueOf(field, text);
   }
   action.args.forEach((field, i) => {
     if (!positional.length) return;
     const last = i === action.args.length - 1;
     if (typeOf(field) === 'array' && last) {
       const rest = positional.splice(0);
-      input[field] = rest.length === 1 && /^\s*\[|^-$|\.json$/i.test(rest[0]) ? valueOf(field, rest[0]) : rest;
+      input[field] = rest.length === 1 && listSource.test(rest[0]) ? valueOf(field, rest[0]) : rest.flatMap(text => itemsOf(field, text));
     } else input[field] = valueOf(field, /** @type {string} */ (positional.shift()));
   });
   if (positional.length) throw new InputError(`it takes no more words: ${positional.join(' ')}`);
@@ -239,22 +262,25 @@ async function requestAction(action, input, project, say, signal) {
  * Run an action with an input: checked by its schema, confirmed by manual callers when it spends or sends,
  * run as its plugin's code (OpenFilm's own here, anyone else's apart), its answer as it gives it.
  * @param {Action} action @param {unknown} input
- * @param {{ project?: string | null, cwd?: string, run?: string, say?: (line: string) => void, confirmed?: boolean, apart?: boolean, signal?: AbortSignal }} [context]
+ * @param {{ project?: string | null, cwd?: string, run?: string, say?: (line: string) => void, confirmed?: boolean, apart?: boolean, agentSession?: string | null, signal?: AbortSignal }} [context]
  *   `signal`: who asked for it asks it to stop
  *   `apart`: in a process of its own even when it is OpenFilm's own, in `cwd` (Studio runs them so: what works on the
  *   folder it runs in, the film's look, works on the project's)
  * @returns {Promise<Answer>}
  */
-export async function runAction(action, input, { project = null, cwd = process.cwd(), run = 'openfilm', say = (line) => console.error(line), confirmed = false, apart = false, signal } = {}) {
+export async function runAction(action, input, { project = null, cwd = process.cwd(), run = 'openfilm', say = (line) => console.error(line), confirmed = false, apart = false, agentSession, signal } = {}) {
   const problems = inputProblems(action, input ?? {});
   if (problems.length) return { ok: false, usage: true, lines: problems.map((p) => `${action.id}: ${p}`) };
-  if (externalAction(action) && !apart && whereNow() === 'app') return requestAction(action, input, project, say, signal);
+  // In an isolated shell, let Studio dispatch built-in project actions (including renderers
+  // that need a local server). App-only tools keep their own per-session door in the CLI.
+  const hosted = process.env.OPENFILM_STUDIO_SESSION && project && action.own && !action.where;
+  if (!apart && whereNow() === 'app' && (hosted || externalAction(action))) return requestAction(action, input, project, say, signal);
   if (externalAction(action) && !confirmed) {
     return { ok: false, usage: true, lines: [`${action.id} ${action.effects === 'spend' ? 'costs money: it runs once the person says so (confirmed).' : 'sends something out: it runs once that is said to be meant (confirmed).'}`] };
   }
   if (!existsSync(action.run.file)) return { ok: false, lines: [`${action.id}: its code is not there (${action.run.file})`] };
   const context = { project, folder: action.folder, cwd, run, say, signal };
-  if (!action.own || apart) return runApart(action, input ?? {}, context);
+  if (!action.own || apart) return runApart(action, input ?? {}, context, agentSession);
   const module = await import(pathToFileURL(action.run.file).href);
   const fn = module[action.run.export];
   if (typeof fn !== 'function') return { ok: false, lines: [`${action.id}: ${action.run.file} exports no function ${action.run.export}`] };
@@ -302,16 +328,23 @@ export async function tellWritten(answer, project) {
  * An action of a plugin someone made, run apart in a process of its own (src/action-run.mjs): its input on standard
  * input, its answer on standard output as JSON, what it says meanwhile on standard error.
  * @param {Action} action @param {unknown} input @param {{ project: string | null, folder: string, cwd: string, run: string, say: (line: string) => void, signal?: AbortSignal }} context
+ * @param {string | null} [agentSession] The desktop conversation Studio is running this action for.
  * @returns {Promise<Answer>}
  */
-function runApart(action, input, context) {
+function runApart(action, input, context, agentSession) {
   const runner = fileURLToPath(new URL('./action-run.mjs', import.meta.url));
   /* on OpenFilm's Node (node-program.mjs): in the desktop app Studio runs on Electron, which never runs as Node there */
   const node = nodeProgram();
+  // Electron sees built-in plugins inside app.asar. The separate Node process reads the unpacked copies.
+  const file = action.own ? node.file(action.run.file) : action.run.file;
+  const folder = action.own ? node.file(context.folder) : context.folder;
+  if (agentSession && action.own) {
+    Object.assign(node.env, { OPENFILM_AGENT: `app:${agentSession}`, OPENFILM_HOST_NOTES: '1', OPENFILM_GET_WEB: '1' });
+  }
   return new Promise((done) => {
-    const child = spawn(node.command, [node.file(runner), action.run.file, action.run.export], {
+    const child = spawn(node.command, [node.file(runner), file, action.run.export], {
       cwd: context.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, signal: context.signal,
-      env: { ...node.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: context.folder, OPENFILM_RUN: context.run },
+      env: { ...node.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: folder, OPENFILM_RUN: context.run },
     });
     let out = '';
     /* as text, not bytes: a long answer comes in pieces, and one may end in the middle of a character */
@@ -327,7 +360,7 @@ function runApart(action, input, context) {
         done(written.length ? { ...answer, written } : answer);
       } catch { done({ ok: false, lines: [`${action.id}: it answered no JSON`] }); }
     });
-    child.stdin.end(JSON.stringify({ input, context: { project: context.project, folder: context.folder, cwd: context.cwd, run: context.run } }));
+    child.stdin.end(JSON.stringify({ input, context: { project: context.project, folder, cwd: context.cwd, run: context.run } }));
   });
 }
 

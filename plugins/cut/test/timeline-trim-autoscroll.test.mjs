@@ -85,9 +85,10 @@ async function closeIsolated(h) {
 async function placeTailNearRightEdge(h, clipDurMs) {
   const { page, sel } = h;
   const readPx = async () => (await page.locator(sel).first().boundingBox()).width / clipDurMs;
+  const zoom = page.locator('[data-timeline]').getByRole('slider', { name: '缩放', exact: true });
   let pxPerMs = 0;
   for (const val of [0.45, 0.55, 0.35, 0.65, 0.25, 0.75]) {
-    await page.locator('.tl-zoom').evaluate((el, v) => {
+    await zoom.evaluate((el, v) => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, String(v));
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }, val);

@@ -223,7 +223,7 @@ export const PromptEditor = React.forwardRef<PromptEditorHandle, PromptEditorPro
                   style={{ minHeight }}
                   placeholder={
                     <div
-                      className={`pointer-events-none absolute left-0 top-0 w-full select-none ${multilinePlaceholder ? 'line-clamp-2 whitespace-normal' : 'truncate'} text-[var(--text-faint)] ${contentClassName}`}
+                      className={`pointer-events-none absolute left-0 top-0 max-h-full w-full select-none ${multilinePlaceholder ? 'line-clamp-2 whitespace-normal' : 'truncate'} text-[var(--text-faint)] ${contentClassName}`}
                     >
                       {placeholderContent ?? placeholder}
                     </div>

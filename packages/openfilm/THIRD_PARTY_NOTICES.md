@@ -69,6 +69,11 @@ Sound uses [RNNoise](https://github.com/xiph/rnnoise) (BSD-3-Clause, see `plugin
 [`@shiguredo/rnnoise-wasm`](https://github.com/shiguredo/rnnoise-wasm) (Apache-2.0, © 2021–2025 Takeru Ohta and Shiguredo Inc.).
 The WebAssembly build includes the speech denoising model and runs locally.
 
+On Windows, exports can be drawn by `src/native-compose/openfilm-compose.exe` (its source is `rust/compose` in OpenFilm's
+repository). It holds **wgpu** and **naga** (MIT OR Apache-2.0, © The gfx-rs developers), **image** (MIT OR Apache-2.0),
+**moxcms** and the libraries they need, under the MIT, Apache 2.0, BSD, ISC, Zlib and Unicode licenses:
+`src/native-compose/NOTICE.txt` names each of them and has their texts.
+
 Video background removal and face retouching use **MediaPipe Tasks Vision** (`@mediapipe/tasks-vision`, Apache
 License 2.0, © Google LLC). The Selfie Segmenter (landscape, float16, version 1) and Face Landmarker (float16,
 version 1) models download on first use. Their Apache-2.0 license ships in `models/vision/licenses`. Upstream distribution:

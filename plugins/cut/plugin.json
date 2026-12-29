@@ -356,6 +356,7 @@
                 "minItems": 1,
                 "maxItems": 200,
                 "items": {
+                  "format": "project-file",
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 400

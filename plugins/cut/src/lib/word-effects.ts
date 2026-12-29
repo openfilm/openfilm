@@ -7,7 +7,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { cueRule, setCueBlock, setCueRule, type Vtt } from '@openfilm/film/page';
+import { cueRule, keywordsInPlace, setCueBlock, setCueRule, type Vtt } from '@openfilm/film/page';
 
 export interface WordEffect {
   id: string;
@@ -66,7 +66,7 @@ export function withWordEffect(vtt: Vtt, id: string, color = WORD_COLOR): Vtt {
   if (fx.past || fx.color) out = setCueRule(out, PAST, { ...(fx.color ? { '--wfx-color': color } : {}), ...fx.past });
   if (fx.future) out = setCueRule(out, FUTURE, fx.future);
   if (fx.frames) out = setCueBlock(out, frameOf(fx.id), fx.frames);
-  return out;
+  return keywordsInPlace(out);
 }
 
 /** The color an effect lights with, changed. */

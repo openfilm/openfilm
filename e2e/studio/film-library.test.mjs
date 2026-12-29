@@ -173,11 +173,11 @@ async function carry(page, from, [x, y]) {
 }
 /** Let go of there: told of one more move before, as a hand does. */
 async function letGo(page, [x, y]) { await page.mouse.move(x, y); await page.mouse.up(); }
-/** A place on the film's picture, by its share of it, once the picture stands where it is. */
+/** A place on the film's picture, by its share of it, once the picture stands where it is (it has no size until it is laid out). */
 async function onPicture(page, x, y) {
   const measure = async () => JSON.stringify(await page.locator('.stage-box .stage').first().boundingBox());
   let was = '';
-  const box = JSON.parse(await until(async () => { const now = await measure(); const still = now === was && now !== 'null'; was = now; await page.waitForTimeout(80); return still && now; }, 'the picture stands'));
+  const box = JSON.parse(await until(async () => { const now = await measure(); const still = now === was && JSON.parse(now)?.width > 0; was = now; await page.waitForTimeout(80); return still && now; }, 'the picture stands'));
   return [box.x + box.width * x, box.y + box.height * y];
 }
 

@@ -46,7 +46,7 @@ import { keyOf, takesNoKey } from './providers/catalog.mjs';
 import { doorFor } from './providers/door.mjs';
 import { chooseProvider, chosenModel, freshProviders, listProviders, madeNowWith, providerSettings, runOfKey, servicesReady } from './providers/index.mjs';
 import { pluginsDir } from '../../src/plugins-dir.mjs';
-import { noteMade } from './media-made.mjs';
+import { isKlingPreview, noteMade, videoDraft } from './media-made.mjs';
 import { addedDir } from './providers/added.mjs';
 import { fitPcm, isOutputName, mediaSeconds, STS_SPEECH_RATE, translatedLines, translationAsk, wav } from './providers/common.mjs';
 import { CALL_TIMEOUT_SEC, callService, servicesHelp } from './custom-services.mjs';
@@ -153,9 +153,9 @@ export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
       frames: { value: 'n', min: 2, max: 16, integer: true, default: 9 }, 'frame-ms': { value: 'ms', min: 20, max: 2000, integer: true, default: 200 } },
   },
   video: {
-    help: 'Make one video clip. --resolution 480p to 4K, as the model makes them (720p, or its nearest, when not asked): a bigger one costs more. Returns src, dur, its size and preview frames. It spends a lot: the person confirms it in Studio first (--yes when they already agreed). The same request again returns the same clip; --force makes a new one. A person who speaks on screen speaks in the clip, the voice and the lips made together, never a voice laid over a clip made without it: write the words in the prompt, in quotes, and keep the clip\'s own sound (--voice gives a recording of whose voice it is, the same across clips); or give a recording with --audio and the lips follow it word for word (only at fal, with the person\'s own fal key, never with OpenFilm\'s service: omnihuman-v2 or kling-avatar-v2 from a picture of the person, --first-frame; sync-3 for a clip, --video). --video makes it from a clip in the project, trimmed to the part to make again (references/ is the place for another\'s footage); what it keeps is the model\'s way, chosen with --model: at fal, kling-o3-edit changes what the prompt names and keeps the rest; kling-o3-reference makes a new clip with its camera and motion; seedance-2.0 takes it as a reference (@Video1 in the prompt); luma-ray-3.2 redraws it, its performance kept; minimax-h3-max-recast puts the people of --input-reference in place of its own, one picture each; at OpenRouter, Seedance, HeyGen Video and Muse Video 2 take it as a reference too, given a web address (OpenFilm\'s service gives one; your own key cannot); at Google and OpenRouter, gemini-omni-1.2-flash edits it as the prompt says, or continues it when the prompt asks (a clip of 15 s at most to edit, 30 s in all once continued; --duration: the 3 to 10 s a continuation adds, else the clip\'s own length).',
+    help: 'Make one video clip. Give --prompt, or for Kling 4.5 Preview a first or last frame or both. Kling makes 3–45 s at 480p by default, or 1080p. To finish its 480p draft in 1080p on the same account, give only --draft <project clip> and a new --out. This costs another run. --resolution 480p to 4K, as the model makes them (720p, or its nearest, when not asked): a bigger one costs more. Returns src, dur, its size and preview frames. It spends a lot: the person confirms it in Studio first (--yes when they already agreed). The same request again returns the same clip; --force makes a new one. A person who speaks on screen speaks in the clip, the voice and the lips made together, never a voice laid over a clip made without it: write the words in the prompt, in quotes, and keep the clip\'s own sound (--voice gives a recording of whose voice it is, the same across clips); or give a recording with --audio and the lips follow it word for word (only at fal, with the person\'s own fal key, never with OpenFilm\'s service: omnihuman-v2 or kling-avatar-v2 from a picture of the person, --first-frame; sync-3 for a clip, --video). --video makes it from a clip in the project, trimmed to the part to make again (references/ is the place for another\'s footage); what it keeps is the model\'s way, chosen with --model: at fal, kling-o3-edit changes what the prompt names and keeps the rest; kling-o3-reference makes a new clip with its camera and motion; seedance-2.0 takes it as a reference (@Video1 in the prompt); luma-ray-3.2 redraws it, its performance kept; minimax-h3-max-recast puts the people of --input-reference in place of its own, one picture each; at OpenRouter, Seedance, HeyGen Video and Muse Video 2 take it as a reference too, given a web address (OpenFilm\'s service gives one; your own key cannot); at Google and OpenRouter, gemini-omni-1.2-flash edits it as the prompt says, or continues it when the prompt asks (a clip of 15 s at most to edit, 30 s in all once continued; --duration: the 3 to 10 s a continuation adds, else the clip\'s own length).',
     dir: 'assets/video', timeoutSec: 1200,
-    options: { out, prompt, force: {}, duration: { value: 'seconds', min: 1, max: 30, integer: true, default: 5 },
+    options: { out, prompt: { value: 'text' }, draft: { value: 'path', path: 'clip' }, force: {}, duration: { value: 'seconds', min: 1, max: 45, integer: true, default: 5 },
       resolution: { value: 'size', choices: ['360p', '480p', '720p', '768p', '1080p', '2K', '4K'] },
       'aspect-ratio': { value: 'ratio', choices: ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', '9:21', '3:2', '2:3', 'adaptive'] },
       'first-frame': { value: 'path', path: 'picture' }, 'last-frame': { value: 'path', path: 'picture' },
@@ -362,7 +362,10 @@ export async function checkArgs(root, verb, given, via) {
     for (const rel of /** @type {string[]} */ ([args[name]].flat())) await projectFile(root, verb, rel, name, option.path);
   }
   if (typeof args.from === 'number' && typeof args.to === 'number' && !(args.to - args.from >= STS_LEAST_S)) throw usage(`--to comes at least ${STS_LEAST_S} s after --from`);
-  if (args['last-frame'] && !args['first-frame']) throw usage('--last-frame needs --first-frame');
+  if (verb === 'video') {
+    if (args.draft && Object.keys(given).some((name) => name !== 'draft' && name !== 'out')) throw usage('Give only --draft and --out to finish a draft.');
+    if (!args.prompt && !args.draft && !args['first-frame'] && !args['last-frame']) throw usage('video needs --prompt <text>');
+  }
   if (args['first-frame'] && args['input-reference']) throw usage('--first-frame and --input-reference do not go together');
   return args;
 }
@@ -461,6 +464,25 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     sampleOf = join(voiceFolder(voice.uid), 'sample.wav');
     if (voice.language) args.language = voice.language;
   }
+  /* A provider draft belongs to the service that made it, even if the default has changed.
+     Only the provider gets the draft id. The public request and the inspector use the project path. */
+  let draft;
+  if (verb === 'video' && typeof args.draft === 'string') {
+    draft = await videoDraft(root, args.draft);
+    if (!draft) throw usage('--draft needs an original Kling 4.5 Preview 480p draft from this project.');
+    if ((via && via !== draft.via) || (model && model !== draft.model && !(via === undefined && model === 'fal/kling-4.5-preview'))) {
+      throw usage('--draft needs the same Kling 4.5 Preview service that made the clip.');
+    }
+    if (!recoverOnly && draft.expiresAt <= Date.now()) throw usage('This Kling draft has expired.');
+    if (String(args.out).normalize('NFC').toLowerCase() === outName(args.draft).normalize('NFC').toLowerCase()) {
+      throw usage('Give the final clip a different --out to keep the draft.');
+    }
+    via = draft.via;
+    model = draft.model;
+    args.duration = draft.seconds;
+    args.resolution = '1080p';
+    if (draft.prompt) args.prompt = draft.prompt;
+  }
   /* a model named by its key with no --via (`elevenlabs/eleven_v4`, as Studio's model tags name them): its first ready
      way, the person's own key before their credits (providers/catalog.mjs) */
   if (model !== undefined && via === undefined) {
@@ -536,6 +558,16 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   }
   const videoSpec = verb === 'video' ? (offered.find((m) => m.id === runModel) ?? offered[0])?.spec : undefined;
   if (verb === 'video') {
+    if (isKlingPreview(provider.id, runModel)) {
+      if (Number(args.duration) < 3) throw usage('Kling 4.5 Preview needs --duration 3 to 45.');
+      args.resolution ??= '480p';
+      if (args.resolution !== '480p' && args.resolution !== '1080p') throw usage('Kling 4.5 Preview needs --resolution 480p or 1080p.');
+      if (args.video || args.voice || args['input-reference']) throw usage('Kling 4.5 Preview takes a prompt, a first or last frame, or a draft.');
+    } else {
+      if (args['last-frame'] && !args['first-frame']) throw usage('--last-frame needs --first-frame');
+      if (!args.prompt) throw usage('video needs --prompt <text>');
+      if (Number(args.duration) > 30) throw usage('--duration for this model is at most 30 seconds.');
+    }
     for (const [flag, count] of /** @type {const} */ ([['video', videoSpec?.clip], ['voice', videoSpec?.voice]])) {
       const files = args[flag];
       const max = typeof count === 'number' ? count : 1;
@@ -631,7 +663,8 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
       }
     }
     submittedAudio = audio;
-    result = await provider.run(/** @type {Verb} */ (verb), args, ctx);
+    const request = draft ? { ...args, draftId: draft.id, prompt: undefined } : args;
+    result = await provider.run(/** @type {Verb} */ (verb), request, ctx);
     const files = await land(root, verb, args, result);
     if (verb === 'sts') await partTranscript(root, args, files);
     /* how each was made, kept with the project (media-made.mjs): a generated file's name says nothing of it */
@@ -1023,6 +1056,10 @@ function creditsOf(index, landed) {
  */
 async function receiptFor(root, verb, args, receipt) {
   const facts = Array.isArray(receipt) ? { results: receipt } : receipt ?? {};
+  if (verb === 'video' && 'draftId' in facts) {
+    const { draftId, ...visible } = facts;
+    return visible;
+  }
   if (verb !== 'tts' && verb !== 'asr') return facts;
   return speechReceipt(root, verb, String(verb === 'asr' ? args.src : facts.src ?? ''), facts);
 }
@@ -1300,8 +1337,9 @@ export async function quoteGet(verb, args, { via, model } = {}) {
  * @param {Req} req @param {Res} res @param {string[]} parts the path after /api/get @param {ReturnType<typeof createAsks>} asks
  * @param {'person' | 'agent'} caller authenticated by Studio
  * @param {(root: string) => void} [made] told once how the files a run landed were made is on record (media-made.mjs)
+ * @param {string} [project] the only folder a sandboxed session can work in
  */
-export async function getRoute(req, res, parts, asks, caller, made) {
+export async function getRoute(req, res, parts, asks, caller, made, project) {
   await servicesReady();
   if (!parts.length && req.method === 'GET') {
     const query = new URL(req.url ?? '', 'http://studio').searchParams;
@@ -1333,6 +1371,7 @@ export async function getRoute(req, res, parts, asks, caller, made) {
   if ((parts[0] === 'pending' || parts[0] === 'recover') && parts.length === 1 && req.method === 'POST') {
     const folder = /** @type {{ folder?: unknown }} */ (await readJson(req) ?? {}).folder;
     const root = resolve(String(folder ?? ''));
+    if (project && realpathSync(root) !== project) throw new HttpError(403, 'This command belongs to a different project.');
     if (!isProjectFolder(root)) throw new HttpError(400, 'folder: a project');
     return json(res, 200, parts[0] === 'pending' ? { runs: await pendingRuns(root) } : await recoverRuns(root, made ? { made } : {}));
   }
@@ -1343,6 +1382,7 @@ export async function getRoute(req, res, parts, asks, caller, made) {
   res.once('close', () => { if (!res.writableEnded) controller.abort(); });
   try {
     const root = resolve(String(body.folder ?? ''));
+    if (project && realpathSync(root) !== project) throw new HttpError(403, 'This command belongs to a different project.');
     /* a project, film or none (src/project-folder.mjs): media is made for one with no film yet too */
     if (!isProjectFolder(root)) throw usage(`${root} is not a project; \`openfilm open\` makes one`);
     const given = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? /** @type {Record<string, unknown>} */ (body.args) : {};

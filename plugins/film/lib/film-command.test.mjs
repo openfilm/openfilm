@@ -42,6 +42,21 @@ test('film look --check validates the current timeline in place without opening 
   assert.match(check().stdout, /UTF-8/);
   writeFileSync(file, '<section><img src="still.png#t=0,2" alt="\u0000"></section>');
   assert.match(check().stdout, /NUL bytes/);
+  // A speed change can create an overlap even with an untrimmed next source.
+  const cut = '<section><audio id="slow" src="a.wav#t=1,3" speed="0.5"></audio><audio id="next" src="b.wav" at="3"></audio></section>';
+  writeFileSync(file, cut);
+  const overlap = check();
+  assert.equal(overlap.status, 1);
+  assert.match(overlap.stdout, /next starts at 3s, before slow ends \(4s\)/);
+  writeFileSync(file, cut.replace('at="3"', 'at="3.999"'));
+  const partial = check();
+  assert.equal(partial.status, 0);
+  assert.match(partial.stdout, /sound × 2 · end depends on source durations/);
+  writeFileSync(file, cut.replace('at="3"', 'at="4"').replace('b.wav', 'b.wav#t=1,5'));
+  assert.match(check().stdout, /sound × 2 · explicit cut ends at 8s/);
+  writeFileSync(file, '<section><audio id="x" src="a.wav#t=0,1"></audio><audio id="y" src="a.wav#t=1,2" at="2"></audio>' +
+    '<audio id="z" src="a.wav#t=2,3" at="4" volume="0"></audio></section>');
+  assert.match(check().stdout, /Recurring sound sources .*"a.wav" × 2/);
   const good = '<section><img src="still.png#t=0,2"></img></section>';
   writeFileSync(file, good);
   const checked = check();
