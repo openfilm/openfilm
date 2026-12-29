@@ -1071,6 +1071,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const subs = useFilmSubtitles(projectId);
   /** Cues of a caption track picked (on its row, or on the picture): their look and words in the inspector. */
   const showCaptionLook = React.useCallback(() => {
+    // The second press can land on the picture after the inspector moves the cue.
+    // A late response from the picture must not take the selection back.
+    stageControl.current?.cancelPendingPick();
     setSelectedKeys((keys) => keys.filter((k) => isCueClip(k)));
     setStageElement(null);
     setInspectorContent('captions');

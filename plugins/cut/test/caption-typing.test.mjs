@@ -60,7 +60,7 @@ test('a double-click on a caption types in it on the picture, a duplicated one t
     const start = await cue('c1').boundingBox();
     const x = start.x + start.width / 2, y = start.y + start.height / 2;
     // Keep the browser's double-click even if processing the pair takes over half a second.
-    await page.mouse.dblclick(x, y, { delay: 280 });
+    await page.mouse.dblclick(x, y, { delay: 520 });
     await field.waitFor();
     const moved = await field.boundingBox();
     assert.ok(x > moved.x + moved.width, 'the first press moved the caption away from the pointer');

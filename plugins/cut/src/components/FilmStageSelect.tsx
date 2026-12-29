@@ -227,6 +227,8 @@ export interface FilmStageControl {
   openMenu(target: { clipLoc: string; loc?: string }, at: { x: number; y: number }): void;
   /** Write now what the arrow keys moved and is not written yet: before an undo, or any other edit. */
   flushPending(): void;
+  /** A selection outside the picture has superseded any pending hit test. */
+  cancelPendingPick(): void;
   /** These layers deleted: let go of them if they are in hand, so no frame stays on what is gone. */
   letGo(elements: readonly StageElement[]): void;
   /**
@@ -1737,6 +1739,7 @@ function FilmStageSelectImpl({
       picked: () => pickedItemsRef.current(),
       openMenu: (target, at) => openMenuForRef.current(target, at),
       flushPending: () => flushPendingRef.current(),
+      cancelPendingPick: () => { ++pressSeq.current; },
       placeLayers: (to) => placeLayersRef.current(to),
     };
     return () => { controlRef.current = null; };
