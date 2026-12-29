@@ -30,6 +30,16 @@ test('desktop checkouts use the dispatched commit through signing and upload', (
   }
 });
 
+test('desktop source approval is required before producing artifacts and when uploading', () => {
+  const upload = workflow.split('\n  downloads:')[1];
+  for (const job of [plan, upload]) {
+    assert.ok(job.includes('OPENFILM_PUBLIC_SOURCES: ${{ vars.OPENFILM_PUBLIC_SOURCES }}'));
+    assert.ok(job.includes('OPENFILM_SOURCE_CACHE: ${{ secrets.OPENFILM_SOURCE_CACHE }}'));
+  }
+  assert.match(plan, /node scripts\/release-sources\.mjs --release\n/);
+  assert.match(upload, /node apps\/desktop\/scripts\/upload-release\.mjs release /);
+});
+
 test('the full desktop suites use the Node version shipped in the app', () => {
   const suites = readFileSync(new URL('.github/workflows/test-os.yml', root), 'utf8');
   assert.equal(suites.match(/^ +node-version: '([\d.]+)'$/m)?.[1], NODE_VERSION);

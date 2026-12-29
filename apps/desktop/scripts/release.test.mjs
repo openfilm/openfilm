@@ -19,12 +19,24 @@ test('the Windows installer keeps the videos under node_modules', () => {
 
 test('Linux packaging configures deb, AppImage, desktop metadata, and disables unsupported ELF ASAR integrity', () => {
   const script = readFileSync(new URL('./release.mjs', import.meta.url), 'utf8');
-  assert.match(script, /linuxTargets = .*?\['deb', 'AppImage'\]/);
+  assert.match(script, /supportedLinuxTargets = \['deb', 'AppImage'\]/);
+  assert.match(script, /linuxTargets = .*? : supportedLinuxTargets/);
   assert.match(script, /toolsets: \{ appimage: '1\.0\.3' \}/);
   assert.match(script, /linux: \{[^}]*syncDesktopName: true/s);
   assert.match(script, /deb: \{[^}]*packageName: executableName[^}]*libgtk-3-0t64 \| libgtk-3-0/s);
   assert.match(script, /appImage: \{[^}]*artifactName:/s);
   assert.match(script, /enableEmbeddedAsarIntegrityValidation: !linux/);
+});
+
+test('official releases reject unverified targets before checking sources or building', () => {
+  const script = fileURLToPath(new URL('./release.mjs', import.meta.url));
+  for (const options of [['--platform=linux', '--target=deb,rpm'], ['--platform=linux', '--target=deb', '--target=tar.gz'],
+    ['--platform=win', '--target=deb']]) {
+    const result = spawnSync(process.execPath, [script, '--arch=x64', '--official', ...options], { encoding: 'utf8', timeout: 15_000 });
+    assert.ifError(result.error);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /--official only accepts --target/);
+  }
 });
 
 test('a Windows update replaces the program and keeps everything else in its folder, and one that fails changes nothing', {

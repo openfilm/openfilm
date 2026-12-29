@@ -98,3 +98,42 @@ copies. A new export may have different metadata even at the same source revisio
    Run `node apps/desktop/scripts/check-media-sources.mjs` online to check upstream links and release digests.
    Packaging checks the notices in the app resources before signing. These checks detect
    mismatched or missing files. They cannot certify source completeness or rights.
+
+## Public source review for a desktop release
+
+Link the version's public `REVIEW.json` beside the installer. It lists the decisions
+for the source files in the adjacent `SOURCE-MANIFEST.json`. Published paths are
+relative to that directory. Each item's supporting files are under `evidence/`.
+Check their byte sizes and SHA-256 values against the review. The uploader records
+the public URL and SHA-256 of the review itself in `release.json` under `sourceReview`.
+
+1. [Prepare a retained archive](https://github.com/openfilm/openfilm/blob/main/THIRD_PARTY_NOTICES.md#retaining-and-verifying-the-reviewed-source-files)
+   from the release checkout. Keep `OPENFILM_SOURCE_CACHE` private. Generate a draft
+   outside that checkout with `node scripts/release-sources.mjs --review-template > REVIEW.json`.
+   For a reduced Mac and Windows archive add `--later linux-x64` to the command
+   before redirection. When adding Linux, use the full archive and review its full
+   inventory again. Preserve each review and its files for earlier recipients.
+2. Keep `version`, `manifestSha256`, each issue and each source path unchanged.
+   For each item, resolve the issue with the actual supplier or build records.
+   Supply public evidence such as a redistribution basis, corresponding sources,
+   patches and build instructions. Record each file in that item's `evidence` array
+   with a unique basename `file`, byte count `size` and lowercase hexadecimal `sha256`.
+   Set `status` to `resolved` only after independent review. If anything remains
+   unresolved, hold the release or change the affected binary and regenerate the records.
+3. Under `sources`, set each `decision` to `publish` or `exclude`. All editor inputs
+   are required. Include a public `reason` for each excluded input, for example
+   which unused build alternative it belongs to or which evidence archive replaces it.
+   Keep secrets, personal details and restricted upstream materials out of public files.
+4. Set `OPENFILM_PUBLIC_SOURCES` to a public HTTPS directory without the version,
+   credentials, query or fragment. Serve the following under
+   `<OPENFILM_PUBLIC_SOURCES>/<version>/` without authentication or redirects.
+   - `REVIEW.json` (up to 256 KiB), `SOURCE-MANIFEST.json`, `SOURCES.md` and `EDITOR_SOURCES.json`.
+   - Each selected input at its listed path, and each supporting file at `evidence/<file>`.
+
+   Only use that same versioned directory as the retained archive when **all** its
+   files are cleared for publication. Otherwise keep the directories separate.
+5. Run `node scripts/release-sources.mjs --release` (add `--later linux-x64` if
+   applicable) before uploading. The uploader repeats the checks before any writes.
+   It verifies complete downloads from the runner and the retained files. Check
+   the links from a separate public network as well. A passing check cannot tell
+   whether a reviewer's conclusions are correct or a source offer is sufficient.

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { sourceManifest, desktopTargets, serializeManifest } from './source-manifest.mjs';
 import { verifyDownload, verifyStored } from './source-download.mjs';
-import { prepareSources, checkRetained, checkDesktopSources } from './release-sources.mjs';
+import { prepareSources, checkRetained, checkDesktopSources, checkReviewedSources, reviewTemplate } from './release-sources.mjs';
 
 const bytes = Buffer.from('source archive');
 const item = {
@@ -117,4 +117,113 @@ test('a partial archive must cover both shipped targets and cannot pass a full r
   await writeManifest(undefined);
   await assert.rejects(checkDesktopSources(base), /SOURCES\.md/);
   await assert.rejects(checkDesktopSources(base, true), /SOURCES\.md/);
+});
+
+async function reviewFixture(t) {
+  const { base, out } = await fixture(t);
+  const optional = { ...item, path: 'ff-inputs/sample.tgz' };
+  await mkdir(join(base, 'ff-inputs'));
+  await writeFile(join(base, optional.path), bytes);
+  const manifest = { files: [item, optional], browserReview: ['browser'], targets: { os: { review: ['media'] } } };
+  await prepareSources(base, out, manifest);
+  const review = reviewTemplate(manifest);
+  const prefix = 'https://downloads.example.org/sources';
+  const directory = prefix + '/' + review.version;
+  const calls = [];
+  const responses = new Map();
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.headers, undefined);
+    assert.ok(url.startsWith(directory + '/'));
+    const path = url.slice(directory.length + 1);
+    calls.push(path);
+    if (responses.has(path)) return responses.get(path);
+    const body = path === 'REVIEW.json' ? Buffer.from(JSON.stringify(review))
+      : path.startsWith('evidence/') ? bytes : await readFile(join(out, path));
+    return { url, status: 200, ok: true, body: [body] };
+  });
+  function complete() {
+    for (const entry of review.items) {
+      entry.status = 'resolved';
+      entry.evidence = [{ file: entry.issue + '.txt', size: bytes.length, sha256: item.sha256 }];
+    }
+    Object.assign(review.sources[1], { decision: 'exclude', reason: 'Unused alternative' });
+  }
+  return { out, manifest, review, prefix, directory, calls, responses, complete };
+}
+
+test('public downloads cover each resolution and each selected source, with private alternatives kept separate', async t => {
+  const { out, manifest, review, prefix, directory, calls, complete } = await reviewFixture(t);
+  const check = () => checkReviewedSources(out, prefix, manifest);
+  await assert.rejects(check(), /resolution/);
+  complete();
+  const result = await check();
+  assert.deepEqual(result, {
+    url: directory + '/REVIEW.json', sha256: createHash('sha256').update(JSON.stringify(review)).digest('hex'),
+  });
+  assert.deepEqual(new Set(calls), new Set(['REVIEW.json', 'SOURCE-MANIFEST.json', 'SOURCES.md', 'EDITOR_SOURCES.json',
+    'evidence/browser.txt', 'evidence/media.txt', item.path]));
+  await rm(join(out, manifest.files[1].path));
+  await assert.rejects(check(), /ENOENT/);
+});
+
+test('stale, unanswered or repeated issues and unknown, omitted or unjustified decisions block a release', async t => {
+  const { out, manifest, review, prefix, complete } = await reviewFixture(t);
+  const check = () => checkReviewedSources(out, prefix, manifest);
+  complete();
+  const original = structuredClone(review);
+  for (const [mutate, pattern] of [
+    [r => r.version += '-stale', /version/],
+    [r => r.manifestSha256 = '0'.repeat(64), /manifest/],
+    [r => r.items.pop(), /Unresolved/],
+    [r => r.items[0].issue = 'old', /resolution/],
+    [r => r.items[0].evidence = [], /resolution/],
+    [r => r.items[1] = r.items[0], /resolution/],
+    [r => r.items[0].evidence[0].file = '../other', /Invalid evidence/],
+    [r => r.sources.pop(), /Missing public source/],
+    [r => r.sources[1].path = 'unknown', /unknown source/],
+    [r => r.sources[1].reason = ' ', /justify/],
+    [r => Object.assign(r.sources[0], { decision: 'exclude', reason: 'skip editor' }), /editor/],
+  ]) {
+    Object.assign(review, structuredClone(original));
+    mutate(review);
+    await assert.rejects(check(), pattern);
+  }
+});
+
+test('public checks refuse credentials, redirects and changed evidence, without disclosing private values', async t => {
+  const { out, manifest, prefix, directory, calls, responses, complete } = await reviewFixture(t);
+  complete();
+  for (const url of ['', '/tmp', 'http://example.org', 'https://127.0.0.1', 'https://localhost',
+    'https://private@example.org/', prefix + '?token=private', prefix + '#private', prefix + '/../dir']) {
+    await assert.rejects(checkReviewedSources(out, url, manifest), err => /OPENFILM_PUBLIC_SOURCES/.test(err.message) && !err.message.includes('private'));
+  }
+  assert.deepEqual(calls, []);
+  responses.set('REVIEW.json', { url: 'https://example.org/?secret', redirected: true, status: 200, body: [bytes] });
+  await assert.rejects(checkReviewedSources(out, prefix, manifest), /Cannot read a public/);
+  responses.delete('REVIEW.json');
+  const path = 'evidence/browser.txt';
+  responses.set(path, { url: directory + '/' + path, status: 200, ok: true, body: [Buffer.alloc(bytes.length)] });
+  await assert.rejects(checkReviewedSources(out, prefix, manifest), /missing or changed: evidence\/browser/);
+});
+
+test('a shared archive requires all files to be distributable and reads them anonymously only once', async t => {
+  const { manifest, review, prefix, directory, calls, complete } = await reviewFixture(t);
+  complete();
+  const check = () => checkReviewedSources(directory + '/', prefix + '/', manifest);
+  await assert.rejects(check(), /separate private cache/);
+  review.sources[1].decision = 'publish';
+  calls.length = 0;
+  await check();
+  assert.equal(new Set(calls).size, calls.length);
+  assert.ok(calls.includes('SHA256SUMS') && calls.includes(item.path) && calls.includes('ff-inputs/sample.tgz'));
+});
+
+test('a partial review only matches the explicitly allowed smaller manifest', async t => {
+  const { out, manifest, prefix, complete } = await reviewFixture(t);
+  const full = { ...manifest, targets: { ...manifest.targets, linux: { review: ['Linux inputs'] } } };
+  complete();
+  await assert.rejects(checkReviewedSources(out, prefix, full), /does not match/);
+  await checkReviewedSources(out, prefix, full, manifest);
 });

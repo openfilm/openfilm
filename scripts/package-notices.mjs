@@ -34,6 +34,16 @@ export function modelNotices(models, files) {
   return [...names].sort().map((name) => folder + '/' + name);
 }
 
+export function packageNoticePaths() {
+  return [
+    'LICENSE', 'THIRD_PARTY_NOTICES.md', 'src/native-grade/NOTICE.txt', 'library/LICENSE.md',
+    'plugins/sound/RNNOISE-LICENSE.txt', 'licenses/SOURCES.md', 'licenses/EDITOR_SOURCES.json',
+    ...modelNotices(VISION_MODELS, readdirSync(join(pkg, folder))),
+    ...['SmileySans', 'ZCOOLKuaiLe'].map((font) => 'library/text/text/files/fonts/' + font + '-OFL.txt'),
+    editor,
+  ];
+}
+
 export function verifyPackageNotices(read, editorDist = join(pkg, 'studio/ui/dist')) {
   const packed = JSON.parse(read('package.json')?.toString('utf8') ?? 'null');
   const local = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
@@ -45,14 +55,7 @@ export function verifyPackageNotices(read, editorDist = join(pkg, 'studio/ui/dis
         .some(key => packed[key] === true || Object.keys(packed[key] ?? {}).length)) {
     throw Error('Review packaged dependency declarations and notices');
   }
-  const required = [
-    'LICENSE', 'THIRD_PARTY_NOTICES.md', 'src/native-grade/NOTICE.txt', 'library/LICENSE.md',
-    'plugins/sound/RNNOISE-LICENSE.txt', 'licenses/SOURCES.md', 'licenses/EDITOR_SOURCES.json',
-    ...modelNotices(VISION_MODELS, readdirSync(join(pkg, folder))),
-    ...['SmileySans', 'ZCOOLKuaiLe'].map((font) => 'library/text/text/files/fonts/' + font + '-OFL.txt'),
-    editor,
-  ];
-  for (const file of required) {
+  for (const file of packageNoticePaths()) {
     const source = file === 'LICENSE' || file.startsWith('plugins/') ? repo : pkg;
     const original = readFileSync(file === editor ? join(editorDist, noticesFile) : join(source, file));
     const bytes = read(file);

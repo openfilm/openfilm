@@ -5,10 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkRelease, readFeed, uploadRelease as upload } from './upload-release.mjs';
+import { reviewTemplate } from '../../../scripts/release-sources.mjs';
+import { sourceManifest } from '../../../scripts/source-manifest.mjs';
 
 // The in-memory bucket tests exercise the upload plan without reading release credentials.
+const review = { url: 'https://example.org/sources/0.4.2/REVIEW.json', sha256: 'a'.repeat(64) };
 const uploadRelease = (folder, version, bucket, options) =>
-  upload(folder, version, bucket, { verifySources: async () => {}, ...options });
+  upload(folder, version, bucket, { verifySources: async () => review, ...options });
 
 const sha = (text) => createHash('sha512').update(text).digest('base64');
 const feed = (version, files) => `version: ${version}\nfiles:\n${files.map(([name, text]) => `  - url: ${name}\n    sha512: ${sha(text)}\n    size: ${Buffer.byteLength(text)}\n`).join('')}path: ${files[0][0]}\nsha512: ${sha(files[0][1])}\nreleaseDate: '2026-11-20T00:42:29.025Z'\n`;
@@ -71,6 +74,7 @@ test('uploaded once, feeds and release.json last; the same bytes kept, other byt
   assert.deepEqual(order.slice(-4, -1), ['desktop/0.4.2/latest-linux-x64.yml', 'desktop/0.4.2/latest-mac-arm64.yml', 'desktop/0.4.2/latest-win-x64.yml']);
   const manifest = JSON.parse(bucket.objects.get('desktop/0.4.2/release.json').bytes);
   assert.equal(manifest.commit, 'abc');
+  assert.deepEqual(manifest.sourceReview, review);
   assert.equal(manifest.files.length, 9);
   assert.equal(bucket.objects.get('desktop/0.4.2/OpenFilm-arm64.dmg').sha512, sha('arm dmg'));
 
@@ -84,6 +88,31 @@ test('uploaded once, feeds and release.json last; the same bytes kept, other byt
   const dry = memoryBucket();
   await uploadRelease(releaseFolder('0.4.3'), '0.4.3', dry, { log: quiet, dryRun: true });
   assert.equal(dry.objects.size, 0);
+});
+
+test('the real source gate rejects a pending public review before any bucket access and leaves dry runs alone', async t => {
+  const template = reviewTemplate(sourceManifest());
+  const { version } = template;
+  const folder = releaseFolder(version);
+  const bucket = memoryBucket();
+  const head = t.mock.method(bucket, 'head');
+  const prefix = 'https://downloads.example.org/sources';
+  for (const [name, value] of Object.entries({ OPENFILM_SOURCE_CACHE: folder, OPENFILM_PUBLIC_SOURCES: prefix })) {
+    const previous = process.env[name];
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+    process.env[name] = value;
+  }
+  const request = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, prefix + '/' + version + '/REVIEW.json');
+    return { url, status: 200, body: [Buffer.from(JSON.stringify(template))] };
+  });
+  await assert.rejects(upload(folder, version, bucket), /resolution/);
+  await assert.rejects(upload(folder, version, bucket, { verifySources: async () => {} }), /Missing verified/);
+  await assert.rejects(upload(releaseFolder(version + '-stale'), version + '-stale', bucket), /checkout version/);
+  assert.equal(head.mock.callCount(), 0);
+  await upload(folder, version, bucket, { dryRun: true, log: () => {} });
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(bucket.objects.size, 0);
 });
 
 test('Linux comes later: the rest goes up without it, and the whole folder again adds it', async () => {

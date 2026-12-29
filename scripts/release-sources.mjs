@@ -4,15 +4,16 @@
  * timestamps. Release verification therefore reads the pinned copies directly.
  * Never extract archives, run upstream scripts or publish these files here.
  */
-import { constants } from 'node:fs';
+import { constants, readFileSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { sourceManifest, serializeManifest } from './source-manifest.mjs';
-import { verifyDownload, verifyStored } from './source-download.mjs';
+import { validateInput, verifyDownload, verifyStored } from './source-download.mjs';
 
 const root = new URL('../', import.meta.url);
+const desktopVersion = JSON.parse(readFileSync(new URL('apps/desktop/package.json', root))).version;
 
 function record(path, bytes) {
   return {
@@ -54,7 +55,7 @@ function expectedInputs(manifest) {
 
 // A private HTTPS cache may use a read-only, directory-scoped query token.
 // Do not put that token, or the cache address, into the public manifest.
-async function checkArchive(location, manifest, alternative) {
+async function checkArchive(location, manifest, alternative, request = fetch) {
   if (!location) throw Error('Provide OPENFILM_SOURCE_CACHE or --from with the retained source directory or HTTPS prefix before uploading.');
   const remote = location.includes('://');
   if (remote && (!location.startsWith('https://') || !URL.canParse(location))) {
@@ -65,7 +66,7 @@ async function checkArchive(location, manifest, alternative) {
       const url = new URL(location);
       url.pathname = url.pathname.replace(/\/$/, '') + '/' + item.path;
       try {
-        await verifyDownload({ ...item, url: url.href });
+        await verifyDownload({ ...item, url: url.href }, undefined, request);
       } catch {
         throw Error('Remote source file missing or changed: ' + item.path);
       }
@@ -138,21 +139,139 @@ export function sourceReview(manifest) {
   return [...new Set([...(manifest.browserReview ?? []), ...Object.values(manifest.targets ?? {}).flatMap(t => t.review)])];
 }
 
+const manifestDigest = manifest => record('SOURCE-MANIFEST.json', Buffer.from(serializeManifest(manifest))).sha256;
+
+// This is deliberately incomplete. Only a reviewer can decide what may be
+// distributed and provide the supporting records for each outstanding issue.
+export function reviewTemplate(manifest) {
+  return {
+    version: desktopVersion, manifestSha256: manifestDigest(manifest),
+    items: sourceReview(manifest).map(issue => ({ issue, status: 'pending', evidence: [] })),
+    sources: manifest.files.map(({ path }) => ({ path, decision: path.startsWith('editor/') ? 'publish' : 'pending' })),
+  };
+}
+
+async function anonymous(url, options) {
+  const response = await fetch(url, { ...options, credentials: 'omit', redirect: 'error' });
+  if (response.redirected || response.url !== url || response.status !== 200) throw Error('Expected a direct public download');
+  return response;
+}
+
+async function readReview(url) {
+  try {
+    const { body } = await anonymous(url, { signal: AbortSignal.timeout(30_000) });
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of body) {
+      if ((size += chunk.length) > 256 * 1024) throw Error('Oversize review');
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks);
+    return { review: JSON.parse(bytes.toString('utf8')), sha256: record('REVIEW.json', bytes).sha256 };
+  } catch {
+    throw Error('Cannot read a public REVIEW.json (direct HTTPS, valid JSON, 256 KiB maximum)');
+  }
+}
+
+function publicFiles(review, manifest, directory, shared) {
+  const files = new Map();
+  const issues = new Set(sourceReview(manifest));
+  if (!Array.isArray(review.items)) throw Error('Missing review items');
+  for (const item of review.items) {
+    if (!issues.delete(item?.issue) || item.status !== 'resolved' || !Array.isArray(item.evidence) || !item.evidence.length) {
+      throw Error('Expected a resolution and public evidence for each review item exactly once');
+    }
+    for (const evidence of item.evidence) {
+      const { file, size, sha256 } = evidence ?? {};
+      if (typeof file !== 'string' || typeof sha256 !== 'string') throw Error('Missing evidence filename or SHA-256');
+      const path = 'evidence/' + file;
+      try { validateInput({ file, size, sha256, url: directory + '/' + path }); }
+      catch { throw Error('Invalid evidence filename, size or SHA-256 in REVIEW.json'); }
+      if (files.has(path)) throw Error('Duplicate evidence filename in REVIEW.json');
+      files.set(path, { path, file, size, sha256 });
+    }
+  }
+  if (issues.size) throw Error('Unresolved source review: ' + [...issues].join('\n'));
+  const remaining = new Map(manifest.files.map(item => [item.path, item]));
+  if (!Array.isArray(review.sources)) throw Error('Missing source decisions');
+  for (const entry of review.sources) {
+    const file = remaining.get(entry?.path);
+    if (!file) throw Error('Duplicate or unknown source decision');
+    remaining.delete(file.path);
+    if (entry.decision === 'publish') {
+      if (!shared) files.set(file.path, file);
+    } else if (shared) throw Error('Use a separate private cache for excluded source inputs');
+    else if (file.path.startsWith('editor/') || entry.decision !== 'exclude' ||
+             typeof entry.reason !== 'string' || !entry.reason.trim()) {
+      throw Error('Publish all editor sources and justify each exclusion: ' + file.path);
+    }
+  }
+  if (remaining.size) throw Error('Missing public source decisions');
+  return files;
+}
+
+// The retained directory can be private and include alternative build inputs.
+// Check the public subset separately, without ever forwarding cache credentials.
+export async function checkReviewedSources(cache, prefix, manifest, alternative) {
+  if (!cache) throw Error('Provide OPENFILM_SOURCE_CACHE or --from for the retained archive');
+  if (!/^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[a-zA-Z0-9._~-]+)*\/?$/.test(prefix) ||
+      !URL.canParse(prefix) || /\.(?:localhost|local|internal)$/.test(new URL(prefix).hostname) ||
+      /\/\.{1,2}(?:\/|$)/.test(prefix)) {
+    throw Error('Provide OPENFILM_PUBLIC_SOURCES as a public HTTPS directory without credentials, query or fragment');
+  }
+  const directory = prefix.replace(/\/$/, '') + '/' + desktopVersion;
+  const url = directory + '/REVIEW.json';
+  const { review, sha256 } = await readReview(url);
+  if (review?.version !== desktopVersion) throw Error('REVIEW.json must match the desktop version');
+  if (alternative && review.manifestSha256 === manifestDigest(alternative)) manifest = alternative;
+  if (review.manifestSha256 !== manifestDigest(manifest)) throw Error('REVIEW.json does not match the source manifest');
+  const shared = cache.replace(/\/$/, '') === directory;
+  const files = publicFiles(review, manifest, directory, shared);
+  if (!shared) {
+    const companions = await companionFiles(manifest);
+    for (const path of ['SOURCE-MANIFEST.json', 'SOURCES.md', 'EDITOR_SOURCES.json']) {
+      files.set(path, record(path, companions.get(path)));
+    }
+  }
+  for (const item of files.values()) {
+    try {
+      await verifyDownload({ ...item, url: directory + '/' + item.path }, undefined, anonymous);
+    } catch {
+      throw Error('Public source or evidence missing or changed: ' + item.path);
+    }
+  }
+  await checkArchive(cache, manifest, undefined, shared ? anonymous : fetch);
+  return { url, sha256 };
+}
+
+export function checkDesktopRelease(cache, prefix, version, linuxLater = false) {
+  if (version !== desktopVersion) throw Error('The desktop release must match the checkout version ' + desktopVersion);
+  return checkReviewedSources(cache, prefix, sourceManifest(), linuxLater ? macAndWindows() : undefined);
+}
+
 if (import.meta.main) {
   const { values } = parseArgs({ options: {
     from: { type: 'string' }, out: { type: 'string' }, editor: { type: 'boolean' }, prepare: { type: 'boolean' },
-    later: { type: 'string' },
+    later: { type: 'string' }, release: { type: 'boolean' }, 'review-template': { type: 'boolean' },
   } });
   if (values.later !== undefined && (values.editor || values.later !== 'linux-x64')) {
     throw Error('Only desktop sources can use --later linux-x64');
   }
   let manifest = values.editor ? sourceManifest([]) : values.later ? macAndWindows() : sourceManifest();
   const location = values.from || process.env.OPENFILM_SOURCE_CACHE;
-  if (values.prepare) await prepareSources(values.from, values.out, manifest);
-  else if (values.later) manifest = await checkDesktopSources(location, true);
-  else await checkRetained(location, manifest);
-  console.log('Verified ' + manifest.files.length + ' retained source inputs and accompanying documents.');
-  for (const gap of sourceReview(manifest)) {
-    console.warn('Review: ' + gap);
+  if ((values.release || values['review-template']) && (values.prepare || values.editor || (values.release && values['review-template']))) {
+    throw Error('Use --release or --review-template alone for desktop sources');
+  }
+  if (values['review-template']) {
+    console.log(JSON.stringify(reviewTemplate(manifest), null, 2));
+  } else if (values.release) {
+    const { sha256 } = await checkDesktopRelease(location, process.env.OPENFILM_PUBLIC_SOURCES, desktopVersion, !!values.later);
+    console.log('Verified retained and public files. REVIEW.json SHA-256: ' + sha256);
+  } else {
+    if (values.prepare) await prepareSources(values.from, values.out, manifest);
+    else if (values.later) manifest = await checkDesktopSources(location, true);
+    else await checkRetained(location, manifest);
+    console.log('Verified ' + manifest.files.length + ' retained source inputs and accompanying documents.');
+    for (const gap of sourceReview(manifest)) console.warn('Review: ' + gap);
   }
 }

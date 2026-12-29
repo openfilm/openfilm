@@ -99,6 +99,18 @@ test('bundled scoped modules, CommonJS proxies and CSS font assets all receive t
   assert.throws(() => verifyStudioNotices(result.split('--- sha256:')[0]), /Missing indexed license/);
 });
 
+test('an included module absent from emitted maps still contributes its third-party license file', t => {
+  const { dir, pkg } = fixture(t);
+  const only = pkg('node_modules/reexport', 'reexport', {}, {
+    LICENSE: license, 'THIRD_PARTY_LICENSES.md': 'Upstream terms for the components this module re-exports. '.repeat(2),
+  });
+  const deps = bundlePackages(dir, {}, [join(only, 'model.js')]);
+  const result = packageLicenses(root, deps);
+  assert.match(result, /reexport@1\.0\.0/);
+  assert.match(result, /THIRD_PARTY_LICENSES\.md  sha256:/);
+  assert.match(result, /Upstream terms for the components/);
+});
+
 test('missing terms, truncated text, unknown license and unreviewed copyleft change fail the build', (t) => {
   const { pkg } = fixture(t);
   const check = (name, props, files) => packageLicenses(root, [pkg(name, name, props, files)]);

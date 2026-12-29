@@ -60,7 +60,7 @@ const scopeChat: PostcssPlugin = {
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
-  plugins: [twoTrees(), react(), tailwind(), workbenchImportMap(), thirdPartyNotices(fileURLToPath(new URL('.', import.meta.url)), join(STUDIO, '../../..'))],
+  plugins: [twoTrees(), react(), tailwind(), workbenchImportMap(), thirdPartyNotices(fileURLToPath(new URL('.', import.meta.url)), join(STUDIO, '../../..'), 'shell')],
   css: { postcss: { plugins: [scopeChat] } },
   /* one React for both trees (each would find its own package's otherwise) */
   resolve: { dedupe: ['react', 'react-dom', 'lucide-react'] },

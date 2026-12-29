@@ -1,19 +1,23 @@
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { packageNoticePaths } from '../../../scripts/package-notices.mjs';
+import { noticesFile } from '../../../scripts/third-party.mjs';
 import { verifyInstallerLicenses } from './installer-licenses.mjs';
 import { shellInfo } from './media-notices.mjs';
 
 const require = createRequire(import.meta.url);
-const { getPath7za } = createRequire(require.resolve('electron-builder'))('app-builder-lib/out/toolsets/7zip');
+const builder = createRequire(require.resolve('electron-builder'));
+const { getPath7za } = builder('app-builder-lib/out/toolsets/7zip');
+const { createPackageWithOptions } = createRequire(builder.resolve('app-builder-lib'))('@electron/asar');
 const name = 'OpenFilm Preview';
 const sourceFiles = ['EDITOR_SOURCES.json', 'SOURCES.md', 'SOURCE-MANIFEST.json', 'MEDIA-SOURCES.md'];
 
-function fixture(t, prefix, platform, arch) {
+async function fixture(t, prefix, platform, arch, unpackDir = join('node_modules', 'openfilm')) {
   const dir = mkdtempSync(join(tmpdir(), 'of-notice-files-'));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const resources = join(dir, prefix);
@@ -28,7 +32,7 @@ function fixture(t, prefix, platform, arch) {
   }
   const binaries = programs.map(file => platform === 'win32' ? file + '.exe' : file);
   for (const file of [
-    'app.asar', 'licenses/LICENSE.OpenFilm.txt', 'licenses/LICENSE.electron.txt', 'licenses/LICENSES.chromium.html', 'licenses/ELECTRON-SOURCE.txt',
+    'licenses/LICENSE.OpenFilm.txt', 'licenses/LICENSE.electron.txt', 'licenses/LICENSES.chromium.html', 'licenses/ELECTRON-SOURCE.txt',
     'licenses/THIRD_PARTY_NOTICES.md', 'licenses/THIRD_PARTY_LICENSES.txt', 'licenses/STUDIO_LICENSES.txt', 'licenses/DESKTOP_DEPENDENCIES.txt',
     ...sourceFiles.map(file => 'licenses/' + file), ...binaries, ...media,
     'runtime/node/LICENSE', 'runtime/ms-playwright/SOURCE', `${browser}/ABOUT`, `${browser}/LICENSE.headless_shell`,
@@ -37,6 +41,13 @@ function fixture(t, prefix, platform, arch) {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, `original ${file}`);
   }
+  const source = join(dir, 'stage');
+  for (const file of [...packageNoticePaths().map(path => 'node_modules/openfilm/' + path), 'shell/dist/' + noticesFile]) {
+    const path = join(source, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'original ' + file);
+  }
+  await createPackageWithOptions(source, join(resources, 'app.asar'), { unpackDir });
   return { dir, resources, browser, binaries };
 }
 
@@ -46,16 +57,19 @@ for (const [extension, prefix, platform, arch] of [
   ['zip', `${name}.app/Contents/Resources`, 'darwin', 'arm64'],
 ]) {
   test(`the ${extension} download for ${arch} preserves notices, ASAR and target binaries`, async (t) => {
-    const { dir, resources, browser, binaries } = fixture(t, prefix, platform, arch);
+    const { dir, resources, browser, binaries } = await fixture(t, prefix, platform, arch);
     const file = join(dir, `test.${extension}`);
     execFileSync(await getPath7za(), ['a', file, prefix], { cwd: dir });
     const verify = () => verifyInstallerLicenses(file, resources, name, arch);
     await verify();
     for (const path of [...binaries, 'app.asar', `${browser}/LICENSE.headless_shell`]) {
       // Equal lengths distinguish content hashing from a size check.
-      writeFileSync(join(resources, path), `tampered ${path}`);
+      const original = readFileSync(join(resources, path));
+      const changed = Buffer.from(original);
+      changed[changed.length - 1] ^= 1;
+      writeFileSync(join(resources, path), changed);
       await assert.rejects(verify(), error => error.message.endsWith(path));
-      writeFileSync(join(resources, path), `original ${path}`);
+      writeFileSync(join(resources, path), original);
     }
     for (const notice of [...sourceFiles, 'DESKTOP_DEPENDENCIES.txt']) {
       const path = join(resources, 'licenses', notice);
@@ -69,8 +83,33 @@ for (const [extension, prefix, platform, arch] of [
   });
 }
 
+test('embedded notices need no external copies', async t => {
+  const { dir, resources } = await fixture(t, 'resources', 'win32', 'x64', null);
+  const file = join(dir, 'embedded.7z');
+  execFileSync(await getPath7za(), ['a', file, 'resources'], { cwd: dir });
+  await verifyInstallerLicenses(file, resources, name, 'x64');
+});
+
+test('a mixed ASAR must keep the exact external notice in the download', async t => {
+  const { dir, resources } = await fixture(t, 'resources', 'win32', 'x64', join('node_modules', 'openfilm', 'plugins'));
+  const program = await getPath7za();
+  const notice = 'app.asar.unpacked/node_modules/openfilm/plugins/sound/RNNOISE-LICENSE.txt';
+  const path = join(resources, notice);
+  const original = readFileSync(path);
+  for (const kind of ['intact', 'missing', 'changed']) {
+    const file = join(dir, kind + '.7z');
+    if (kind === 'missing') rmSync(path);
+    if (kind === 'changed') writeFileSync(path, Buffer.alloc(original.length, 65));
+    execFileSync(program, ['a', file, 'resources'], { cwd: dir });
+    writeFileSync(path, original);
+    const checked = verifyInstallerLicenses(file, resources, name, 'x64');
+    if (kind === 'intact') await checked;
+    else await assert.rejects(checked, error => error.message.endsWith(notice));
+  }
+});
+
 test('missing browser or media tools in both locations must still fail', async (t) => {
-  const { dir, resources, binaries } = fixture(t, 'resources', 'win32', 'x64');
+  const { dir, resources, binaries } = await fixture(t, 'resources', 'win32', 'x64');
   const program = await getPath7za();
   for (const path of binaries) {
     rmSync(join(resources, path));
@@ -84,7 +123,7 @@ test('missing browser or media tools in both locations must still fail', async (
 test('a DEB must preserve both MIT metadata and notices', {
   skip: process.platform === 'win32' || !!spawnSync('ar', ['--version']).error,
 }, async (t) => {
-  const { dir, resources } = fixture(t, `opt/${name}/resources`, 'linux', 'x64');
+  const { dir, resources } = await fixture(t, `opt/${name}/resources`, 'linux', 'x64');
   const opts = { cwd: dir, env: { ...process.env, COPYFILE_DISABLE: '1' } };
   writeFileSync(join(dir, 'debian-binary'), '2.0\n');
   execFileSync('tar', ['-czf', 'data.tar.gz', './opt'], opts);
@@ -92,7 +131,7 @@ test('a DEB must preserve both MIT metadata and notices', {
     const file = join(dir, license + '.deb');
     writeFileSync(join(dir, 'control'), `Package: openfilm\nLicense: ${license}\n`);
     execFileSync('tar', ['-czf', 'control.tar.gz', './control'], opts);
-    execFileSync('ar', ['-qc', file, 'debian-binary', 'control.tar.gz', 'data.tar.gz'], opts);
+    execFileSync('ar', ['-qcS', file, 'debian-binary', 'control.tar.gz', 'data.tar.gz'], opts);
     const checked = verifyInstallerLicenses(file, resources, name, 'x64');
     if (license === 'MIT') await checked;
     else await assert.rejects(checked, /must declare MIT/);

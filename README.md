@@ -132,7 +132,8 @@ listed ([how sharing works](https://openfilm.dev/docs/community/)).
 Check the licence and credit for each item before publishing a film or sharing a project. Review `CREDITS.md`
 in your project and make required credits visible to viewers. See [design references and media credits](docs/provenance.md)
 for our timeline's OpenCut references and a publishing checklist. [Third-party notices](THIRD_PARTY_NOTICES.md)
-cover software and other materials distributed with OpenFilm.
+cover software and other materials distributed with OpenFilm. For older copies see the
+[0.6.0 supplement and version notes](THIRD_PARTY_NOTICES.md#supplemental-material-for-earlier-downloads).
 
 ### How it works
 

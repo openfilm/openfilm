@@ -139,11 +139,9 @@ export function bucketOf(env = process.env) {
 
 const human = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 1e3)} KB`);
 
-async function verifyReleaseSources(linuxLater) {
-  const { checkDesktopSources, sourceReview } = await import('../../../scripts/release-sources.mjs');
-  const manifest = await checkDesktopSources(process.env.OPENFILM_SOURCE_CACHE, linuxLater);
-  for (const gap of sourceReview(manifest)) console.warn('Review before distribution: ' + gap);
-  console.log('Verified ' + manifest.files.length + ' source inputs against the release checkout.');
+async function verifyReleaseSources(linuxLater, version) {
+  const { checkDesktopRelease } = await import('../../../scripts/release-sources.mjs');
+  return checkDesktopRelease(process.env.OPENFILM_SOURCE_CACHE, process.env.OPENFILM_PUBLIC_SOURCES, version, linuxLater);
 }
 
 /** Uploads a checked release; returns what was uploaded and what was there already. */
@@ -153,7 +151,15 @@ export async function uploadRelease(folder, version, bucket, {
   const { files, problems } = await checkRelease(folder, version, later);
   if (problems.length) throw new Error(`the release in ${folder} is not whole:\n  ${problems.join('\n  ')}`);
   // Use the same checked file list for the source gate and the subsequent upload.
-  if (!dryRun) await verifySources(later.includes('linux-x64') && !files.some(f => f.name === 'latest-linux-x64.yml'));
+  const linuxLater = later.includes('linux-x64') && !files.some(f => f.name === 'latest-linux-x64.yml');
+  let sourceReview;
+  if (!dryRun) {
+    const { url, sha256 } = await verifySources(linuxLater, version) ?? {};
+    if (!url?.endsWith('/' + version + '/REVIEW.json') || !/^[0-9a-f]{64}$/.test(sha256)) {
+      throw Error('Missing verified public source review for this version');
+    }
+    sourceReview = { url, sha256 };
+  }
   const at = (name) => `desktop/${version}/${name}`;
   const plan = files.map((f) => {
     const there = bucket.head(at(f.name));
@@ -171,7 +177,7 @@ export async function uploadRelease(folder, version, bucket, {
       if (!seen || seen.size !== f.size || seen.sha512 !== f.sha512) throw new Error(`${at(f.name)} is not what was sent`);
     }
   }
-  const manifest = { version, ...(commit ? { commit } : {}), uploadedAt: new Date().toISOString(), files: files.map(({ name, size, sha512 }) => ({ name, size, sha512 })) };
+  const manifest = { version, ...(commit ? { commit } : {}), sourceReview, uploadedAt: new Date().toISOString(), files: files.map(({ name, size, sha512 }) => ({ name, size, sha512 })) };
   if (!dryRun) {
     const local = join(tmpdir(), `openfilm-release-${version}-${process.pid}.json`);
     writeFileSync(local, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -191,6 +197,9 @@ async function main() {
   }
   if (!values['dry-run'] && !process.env.OPENFILM_SOURCE_CACHE) {
     throw Error('Provide OPENFILM_SOURCE_CACHE before uploading.');
+  }
+  if (!values['dry-run'] && !process.env.OPENFILM_PUBLIC_SOURCES) {
+    throw Error('Provide OPENFILM_PUBLIC_SOURCES before uploading.');
   }
   await uploadRelease(folder, values.version, bucketOf(), { dryRun: values['dry-run'], commit: values.commit ?? process.env.GITHUB_SHA ?? null, later: values.later ? [values.later] : [] });
 }
