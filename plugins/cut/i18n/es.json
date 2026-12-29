@@ -85,6 +85,7 @@
     "stepRemake": "Volver a crear subtítulos",
     "stepRemove": "Eliminar subtítulos",
     "stepSplit": "Dividir un subtítulo",
+    "changedMeanwhile": "Los subtítulos cambiaron mientras editabas. Revisa la última versión e inténtalo de nuevo.",
     "stepText": "Editar un subtítulo",
     "stepTranslate": "Traducir subtítulos",
     "style": "Estilo",

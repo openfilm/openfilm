@@ -130,8 +130,9 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   /* on the picture as it would be, nothing written; the file written, one step (as it was again where it is not) */
   const show = (next: Vtt) => onPreview(sel.src, writeVtt(next));
   const hide = () => onPreview(sel.src, null);
-  const put = (next: Vtt, step: string): Promise<void> => {
-    if (writeVtt(next) === writeVtt(vtt)) { hide(); return Promise.resolve(); }
+  // The same click may finish typing a caption. Apply the look to the track after that save.
+  const put = (next: (current: Vtt) => Vtt, step: string): Promise<void> => {
+    if (writeVtt(next(vtt)) === writeVtt(vtt)) { hide(); return Promise.resolve(); }
     return write(next, step).then((why) => { if (why) hide(); });
   };
   /**
@@ -139,14 +140,14 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
    * look from before given up for them). For all captions, every cue takes the track's (lib caption-look withLookOnAll).
    * Of picked ones all of it is said, also what is as captions are with nothing said: the track may say otherwise.
    */
-  const styled = (change: Change): Vtt => (scope === 'all' ? withLookOnAll(vtt, change(looks[0]!, 0)) : ids.reduce((out, id, i) => {
+  const styled = (change: Change) => (current: Vtt): Vtt => (scope === 'all' ? withLookOnAll(current, change(looks[0]!, 0)) : ids.reduce((out, id, i) => {
     const set = change(looks[i]!, i), rule = `::cue(#${id})`;
     return Object.keys(set).length ? setCueRule(out, rule, lookDecls(cueRule(out, rule), set)) : out;
-  }, vtt));
+  }, current));
   const model: WordsModel = {
     id: `${sel.src} ${scope} ${ids.join(' ')}`,
     all: looks,
-    preview: (change) => show(styled(change)),
+    preview: (change) => show(styled(change)(vtt)),
     revert: hide,
     commit: (change) => { void put(styled(change), 'plugin.cut.captionTrack.stepLook'); },
   };
@@ -165,9 +166,10 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const preset = (look: ReadyLookTile | null) => {
     if (look) { apply(captionPresetSet(look.vars)); return; }
     const off = Object.fromEntries([...LOOK_VARS, ...LOOK_CSS, ...PLAIN].map((k) => [k, null]));
-    let out: Vtt = vtt;
-    for (const rule of scope === 'all' ? ['::cue', ...ownCueRules(vtt)] : ids.map((id) => `::cue(#${id})`)) out = setCueRule(out, rule, off);
-    put(out, 'plugin.cut.captionTrack.stepLook');
+    void put((current) => {
+      const rules = scope === 'all' ? ['::cue', ...ownCueRules(current)] : ids.map((id) => `::cue(#${id})`);
+      return rules.reduce((out, rule) => setCueRule(out, rule, off), current);
+    }, 'plugin.cut.captionTrack.stepLook');
   };
   const savedTiles: ReadyLookTile[] = saved.map((s) => ({ id: s.id, name: t('plugin.cut.captionTrack.savedLook'), vars: s.vars, drop: () => dropLook(s.id) }));
   const presets: ReadyLookTile[] = PRESETS().map((p) => ({ ...p, name: t(`plugin.film.assetDrawer.captionLook_${p.id}`) }));
@@ -181,11 +183,11 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const line = first ? Number.parseFloat(cueSettings(first.settings).line ?? '') : Number.NaN;
   const align = first ? cueSettings(first.settings).align : undefined;
   const alignNow = align === 'start' || align === 'left' ? 'left' : align === 'end' || align === 'right' ? 'right' : 'center';
-  const targets = () => new Set(scope === 'all' ? vtt.cues.map((c) => c.id) : ids);
+  const targets = (current: Vtt) => new Set(scope === 'all' ? current.cues.map((c) => c.id) : ids);
   /* a place of its own: out of its region, its line where it was put, its text kept in the middle */
-  const placed = (pct: number) => setCueSettings(vtt, targets(), (s) => withSettings(s, { region: null, line: `${Math.round(pct)}%`, position: null }));
+  const placed = (pct: number) => (current: Vtt) => setCueSettings(current, targets(current), (s) => withSettings(s, { region: null, line: `${Math.round(pct)}%`, position: null }));
   const placeAt = (pct: number) => put(placed(pct), 'plugin.cut.captionTrack.stepPlace');
-  const alignTo = (a: string) => put(setCueSettings(vtt, targets(), (s) => withSettings(s, { align: a === 'left' ? 'start' : a === 'right' ? 'end' : 'center' })), 'plugin.cut.captionTrack.stepPlace');
+  const alignTo = (a: string) => put((current) => setCueSettings(current, targets(current), (s) => withSettings(s, { align: a === 'left' ? 'start' : a === 'right' ? 'end' : 'center' })), 'plugin.cut.captionTrack.stepPlace');
   const ownCount = ids.filter((id) => Object.keys(cueRule(vtt, `::cue(#${id})`)).length).length;
   const fontNow = common(looks, (v) => v['--font']!), weight = common(looks, (v) => String(v['--weight'] === 'bold' ? 700 : num(v['--weight'], 400)));
   const withFont = (f: string) => joinFontFamily(f, splitFontFamily(TEXT_DEFAULTS['--font']!)[1]);
@@ -207,7 +209,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
         <div data-caption-own="" className={fieldStyles.said}>
           <span>{t(ownCount === 1 && ids.length === 1 ? 'plugin.cut.captionTrack.ownOne' : 'plugin.cut.captionTrack.ownSome').replace('{n}', String(ownCount))}</span>
           <button type="button"
-            onClick={() => { let next = vtt; for (const cid of ids) next = setCueRule(next, `::cue(#${cid})`, null); put(next, 'plugin.cut.captionTrack.stepLook'); }}>
+            onClick={() => void put((current) => ids.reduce((out, id) => setCueRule(out, `::cue(#${id})`, null), current), 'plugin.cut.captionTrack.stepLook')}>
             {t('plugin.cut.captionTrack.useTrack')}
           </button>
         </div>
@@ -255,7 +257,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
       <Section id="caption-place" title={t('plugin.cut.captionTrack.place')}>
         <Segmented label={t('plugin.cut.captionTrack.place')} value={PLACES.find((p) => Math.abs(p.at - line) < 1)?.id ?? ''} onChange={(v) => placeAt(PLACES.find((p) => p.id === v)!.at)}
           options={PLACES.map((p) => ({ value: p.id, label: t(`plugin.cut.captionTrack.place_${p.id}`) }))} />
-        <SliderField label={t('plugin.cut.captionTrack.height')} value={Number.isFinite(line) ? line : 90} min={0} max={100} unit="%" onPreview={(n) => show(placed(n))} onRevert={hide} onCommit={placeAt} />
+        <SliderField label={t('plugin.cut.captionTrack.height')} value={Number.isFinite(line) ? line : 90} min={0} max={100} unit="%" onPreview={(n) => show(placed(n)(vtt))} onRevert={hide} onCommit={placeAt} />
       </Section>
       <Section id="text-edge" title={t('plugin.cut.wordsLook.around')} bare><PartsFields model={model} /></Section>
     </div>
@@ -278,8 +280,8 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
               {/* a text's inspector, its one part shown */}
               <InspectorWorkspaceContext.Provider value={tab === 'motion' ? MOTION_PART : WORDART_PART}>
                 <TextInspector key={model.id} texts={hosts.map((host) => ({ host }))} commit={commit} captions={{
-                  words: <WordEffects vtt={vtt} onWrite={(next, step) => {
-                    void put(next, step ?? 'plugin.cut.captionTrack.stepLook').then(() => { if (wordEffectOf(next).id !== 'none') showMotion('whole'); });
+                  words: <WordEffects vtt={vtt} onWrite={(next) => {
+                    void put(next, 'plugin.cut.captionTrack.stepLook').then(() => { if (wordEffectOf(next(vtt)).id !== 'none') showMotion('whole'); });
                   }} />,
                   hasWords: wordEffectOf(vtt).id !== 'none',
                   scope: scopeBar,

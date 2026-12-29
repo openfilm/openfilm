@@ -102,6 +102,23 @@ test('the routes: a caption track\'s file read and written whole, inside the pro
   } finally { close(); }
 });
 
+test('only one of two caption edits based on the same file wins, and a stale edit cannot undo it', async () => {
+  const src = 'captions.vtt', expected = 'WEBVTT\n\nc1\n00:00:00.000 --> 00:00:02.000\nOriginal\n';
+  const root = project([], { [src]: expected });
+  const { base, close } = await serve(root);
+  const put = (text) => fetch(`${base}/caption-tracks/file`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text, expected }),
+  });
+  try {
+    const edits = ['Studio', 'Other window'].map(word => expected.replace('Original', word));
+    const answers = await Promise.all(edits.map(put));
+    const statuses = answers.map(res => res.status);
+    assert.deepEqual([...statuses].sort(), [200, 409]);
+    assert.equal((await put(expected)).status, 409);
+    assert.equal(readFileSync(join(root, src), 'utf8'), edits[statuses.indexOf(200)]);
+  } finally { close(); }
+});
+
 test('a new caption track\'s file: none, a WebVTT file as it is, an SRT file\'s cues as WebVTT; text with no cue is refused', async () => {
   const root = project([]);
   const { base, close } = await serve(root);

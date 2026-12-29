@@ -2837,8 +2837,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* caption tracks' edits are steps of the editor's history; a file written, the picture reads it again */
   React.useEffect(() => {
     if (!inFront) return undefined;
-    return configureCaptionTracks(projectId, { commit: film.commitOutside, written: readCaptions });
-  }, [projectId, film.commitOutside, inFront, readCaptions]);
+    return configureCaptionTracks(projectId, { commit: film.commitOutside, written: readCaptions, changedMeanwhile: t('plugin.cut.captionTrack.changedMeanwhile') });
+  }, [projectId, film.commitOutside, inFront, readCaptions, t]);
   /**
    * What is said in the film made a caption track (plugins/film/server/caption-tracks.mjs), on top: one undo step. False when
    * it was not (said why).

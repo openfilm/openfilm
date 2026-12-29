@@ -11,7 +11,7 @@ import { readVtt, writeVtt } from '../../lib/captions.mjs';
 import { withIds, type Vtt } from './caption-edits.ts';
 import type { OutsideStep } from './undo.ts';
 
-type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: Promise<void> | null };
+type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: symbol | null };
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -19,7 +19,7 @@ let version = 0;
 const tell = () => { version += 1; for (const fn of listeners) fn(); };
 const keyOf = (projectId: string, src: string) => `${projectId}\0${src}`;
 
-type CaptionEditor = { commit: (label: string, step: OutsideStep) => Promise<string | null>; written: () => void };
+type CaptionEditor = { commit: (label: string, step: OutsideStep) => Promise<string | null>; written: () => void; changedMeanwhile?: string };
 const editors = new Map<string, CaptionEditor>();
 /** A response for one project must never enter the history or preview of a different editor. */
 export function configureCaptionTracks(projectId: string, editor: CaptionEditor): () => void {
@@ -40,8 +40,11 @@ async function load(projectId: string, src: string): Promise<void> {
   const key = keyOf(projectId, src);
   const entry = entries.get(key) ?? { vtt: null, text: null, error: null, loading: null };
   entries.set(key, entry);
+  const reading = Symbol();
+  entry.loading = reading;
   const res = await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`).catch(() => null);
   const body = res ? await res.json().catch(() => ({})) as { text?: string; error?: string } : {};
+  if (entry.loading !== reading) return; // a later refresh or a successful save superseded this read
   if (res?.ok && typeof body.text === 'string') {
     entry.text = body.text;
     entry.vtt = withIds(readVtt(body.text));
@@ -64,33 +67,52 @@ export function refreshCaptionTracks(projectId: string): void {
   }
 }
 
-async function put(projectId: string, src: string, text: string): Promise<string | null> {
-  const res = await fetch(`${base(projectId)}/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text }) }).catch(() => null);
+const conflict = (projectId: string) => editors.get(projectId)?.changedMeanwhile ?? 'The captions changed. Check the latest version and try again.';
+
+async function put(projectId: string, src: string, text: string, expected?: string): Promise<string | null> {
+  const res = await fetch(`${base(projectId)}/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text, expected }) }).catch(() => null);
+  if (res?.status === 409) {
+    await load(projectId, src);
+    return conflict(projectId);
+  }
   if (!res?.ok) return ((await res?.json().catch(() => ({})))?.error as string | undefined) ?? 'could not write the captions';
   const entry = entries.get(keyOf(projectId, src));
-  if (entry) { entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null; }
+  if (entry) { entry.loading = null; entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null; }
   tell();
   editors.get(projectId)?.written();
   for (const listener of [...writes]) listener(projectId);
   return null;
 }
 
+/** A change applied when it reaches the front of the queue. Null means the cue being edited changed elsewhere. */
+type CaptionEdit = Vtt | ((current: Vtt) => Vtt | null);
+
 /** A new version of a caption track's cues sent (one undo step, `label` naming it): null, or why it was not written. */
-export async function writeCaptionTrack(projectId: string, src: string, next: Vtt, label: string): Promise<string | null> {
+export async function writeCaptionTrack(projectId: string, src: string, next: CaptionEdit, label: string): Promise<string | null> {
   const entry = entries.get(keyOf(projectId, src));
-  const text = writeVtt(next);
-  if (text === entry?.text) return null;
   const editor = editors.get(projectId);
-  if (!editor) return put(projectId, src, text);
-  // Take the snapshot when this write reaches the front of the queue. A previous color
-  // change may still be saving when the next one is picked.
+  let apply = typeof next === 'function' ? next : null;
+  const conditional = !!apply;
+  let text = typeof next === 'function' ? '' : writeVtt(next);
+  if (!apply && text === entry?.text) return null;
+
+  // A press on a look can also commit the words being typed on the picture. Resolve both
+  // against the preceding save, then keep that exact pair of snapshots for undo and redo.
   let before: string | undefined;
+  const redo = async () => {
+    before ??= entry?.text ?? 'WEBVTT\n';
+    if (apply) {
+      const edited = entry?.vtt && entry.text != null ? apply(entry.vtt) : null;
+      if (!edited) return conflict(projectId);
+      text = writeVtt(edited);
+      apply = null; // history only needs the result, not the component's closure
+    }
+    return put(projectId, src, text, conditional ? before : undefined);
+  };
+  if (!editor) return redo();
   return editor.commit(label, {
-    undo: () => put(projectId, src, before ?? 'WEBVTT\n'),
-    redo: () => {
-      before ??= entry?.text ?? 'WEBVTT\n';
-      return put(projectId, src, text);
-    },
+    undo: () => put(projectId, src, before ?? 'WEBVTT\n', conditional ? text : undefined),
+    redo,
   });
 }
 
@@ -119,15 +141,15 @@ export async function writeCaptionTracksWith(projectId: string, files: readonly 
  * A caption track's cues, read once; `write` sends a new version of them (one undo step, `label` naming it). Null
  * while the file is first read.
  */
-export function useCaptionTrack(projectId: string, src: string): { vtt: Vtt | null; write: (next: Vtt, label: string) => Promise<string | null> } {
+export function useCaptionTrack(projectId: string, src: string): { vtt: Vtt | null; write: (next: CaptionEdit, label: string) => Promise<string | null> } {
   React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => version, () => version);
   const key = keyOf(projectId, src);
   const entry = entries.get(key);
   React.useEffect(() => {
     const e = entries.get(key);
-    if (!e) { const fresh: Entry = { vtt: null, text: null, error: null, loading: null }; entries.set(key, fresh); fresh.loading = load(projectId, src); }
+    if (!e) { const fresh: Entry = { vtt: null, text: null, error: null, loading: null }; entries.set(key, fresh); void load(projectId, src); }
   }, [key, projectId, src]);
-  const write = React.useCallback((next: Vtt, label: string) => writeCaptionTrack(projectId, src, next, label), [projectId, src]);
+  const write = React.useCallback((next: CaptionEdit, label: string) => writeCaptionTrack(projectId, src, next, label), [projectId, src]);
   return { vtt: entry?.vtt ?? null, write };
 }
 
@@ -146,7 +168,7 @@ export function useCaptionTracksOf(projectId: string, srcs: readonly string[]): 
       if (entries.has(k)) continue;
       const fresh: Entry = { vtt: null, text: null, error: null, loading: null };
       entries.set(k, fresh);
-      fresh.loading = load(projectId, src);
+      void load(projectId, src);
     }
   }, [projectId, key]);
   return React.useCallback((src: string) => entries.get(keyOf(projectId, src))?.vtt ?? null, [projectId, v]); // eslint-disable-line react-hooks/exhaustive-deps

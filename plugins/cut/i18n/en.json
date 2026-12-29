@@ -85,6 +85,7 @@
     "stepRemake": "Make captions again",
     "stepRemove": "Deleted captions",
     "stepSplit": "Split a caption",
+    "changedMeanwhile": "The captions changed while you were editing. Check the latest version and try again.",
     "stepText": "Edited a caption",
     "stepTranslate": "Translate captions",
     "style": "Style",

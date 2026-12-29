@@ -85,6 +85,7 @@
     "stepRemake": "重新生成字幕",
     "stepRemove": "删除字幕",
     "stepSplit": "拆分字幕",
+    "changedMeanwhile": "编辑期间字幕已被修改。请检查最新内容后重试。",
     "stepText": "修改字幕文字",
     "stepTranslate": "翻译字幕",
     "style": "样式",

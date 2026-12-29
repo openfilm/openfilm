@@ -62,7 +62,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
   /* the overlay's px per stage px: the frame is drawn in the overlay's px */
   const [scale, setScale] = React.useState(1);
   /* the cue whose words are being typed in, on the picture */
-  const [typing, setTyping] = React.useState<{ cue: ShownCue; words: string; size: number } | null>(null);
+  const [typing, setTyping] = React.useState<{ cue: ShownCue; original: string; size: number } | null>(null);
   /* the last presses on the picture, with the cue each one was on */
   const presses = React.useRef<(Press & { cue: ShownCue | null })[]>([]);
 
@@ -98,12 +98,13 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
     return () => watch.disconnect();
   }, [stage.w, hasCues]);
 
-  /* pressing anywhere else on the picture lets the cues go */
+  /* Capture both presses across the picture, including the layers beside the caption overlay.
+     Opening the inspector can move a cue out from under the pointer between the two. */
   React.useEffect(() => {
     const down = (e: PointerEvent) => {
-      const frame = box.current?.parentElement;
+      const frame = box.current?.closest('.stage-box');
       const el = e.target as Element | null;
-      if (!frame || !el?.closest || !frame.contains(el)) return;
+      if (!frame || box.current?.closest('[inert]') || !el?.closest || !frame.contains(el)) return;
       presses.current = keepPress(presses.current, { x: e.clientX, y: e.clientY, at: e.timeStamp, cue: null });
       if (el.closest('[data-caption-hit]')) return;
       if (captionSelectionNow()) setCaptionSelection(null);
@@ -117,8 +118,8 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
      crop what lies under the cue. */
   React.useEffect(() => {
     const twice = (e: MouseEvent) => {
-      const frame = box.current?.parentElement;
-      if (!frame || !frame.contains(e.target as Node | null) || (e.target as Element).closest('[data-caption-typing]')) return;
+      const frame = box.current?.closest('.stage-box');
+      if (!frame || box.current?.closest('[inert]') || !frame.contains(e.target as Node | null) || (e.target as Element).closest('[data-caption-typing]')) return;
       const cue = doubleClickAim(presses.current, e.timeStamp)?.cue;
       const vtt = cue && !cue.locked ? captionTrackNow(projectId, cue.src) : null;
       const now = cue && vtt?.cues.find((c) => c.id === cue.id);
@@ -127,7 +128,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
       e.stopPropagation();
       setCaptionSelection({ src: cue.src, ids: new Set([cue.id]) });
       onPick();
-      setTyping({ cue, words: cuePlain(now.text), size: sizeOf(cueRule(vtt, `::cue(#${cue.id})`)) ?? sizeOf(cueRule(vtt, '::cue')) ?? 5 });
+      setTyping({ cue, original: now.text, size: sizeOf(cueRule(vtt, `::cue(#${cue.id})`)) ?? sizeOf(cueRule(vtt, '::cue')) ?? 5 });
     };
     window.addEventListener('dblclick', twice, true);
     return () => window.removeEventListener('dblclick', twice, true);
@@ -135,12 +136,16 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
 
   /* the words typed are kept (null: given up); none left is given up too, as in the inspector */
   const typed = (words: string | null) => {
-    const cue = typing?.cue;
     setTyping(null);
-    const vtt = cue && words?.trim() ? captionTrackNow(projectId, cue.src) : null;
-    const next = cue && vtt ? setCueText(vtt, cue.id, words!.trim()) : null;
-    if (!cue || !next || next === vtt) return;
-    void writeCaptionTrack(projectId, cue.src, next, 'plugin.cut.captionTrack.stepText').finally(() => setAgain((n) => n + 1));
+    if (!typing || !words?.trim()) return;
+    const { cue, original } = typing;
+    const plain = cuePlain(original);
+    // Leaving an untouched field must not put old words back over a newer edit.
+    if (words === plain || words.trim() === plain) return;
+    void writeCaptionTrack(projectId, cue.src, (current) => {
+      const now = current.cues.find((c) => c.id === cue.id);
+      return now?.text === original ? setCueText(current, cue.id, words.trim()) : null;
+    }, 'plugin.cut.captionTrack.stepText').finally(() => setAgain((n) => n + 1));
   };
 
   const press = React.useCallback((e: React.PointerEvent, cue: ShownCue, gesture: Gesture) => {
@@ -214,11 +219,12 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
         setAgain((n) => n + 1);
       };
       if (!vtt) { setHeld(null); done(); return; }
-      let next: Vtt;
-      if (gesture === 'move') next = placeCues(vtt, all ? null : ids, (change.dx / stage.w) * 100, (change.dy / stage.h) * 100, drawn);
-      else if (gesture === 'scale') next = scaled(vtt, all ? null : ids, change.k);
-      else next = resizeCues(vtt, all ? null : ids, ((change.w ?? cue.box.w) / stage.w) * 100, drawn);
-      void writeCaptionTrack(projectId, cue.src, next, gesture === 'move' ? 'plugin.cut.captionTrack.stepPlace' : 'plugin.cut.captionTrack.stepLook').finally(done);
+      const apply = (current: Vtt) => {
+        if (gesture === 'move') return placeCues(current, all ? null : ids, (change.dx / stage.w) * 100, (change.dy / stage.h) * 100, drawn);
+        if (gesture === 'scale') return scaled(current, all ? null : ids, change.k);
+        return resizeCues(current, all ? null : ids, ((change.w ?? cue.box.w) / stage.w) * 100, drawn);
+      };
+      void writeCaptionTrack(projectId, cue.src, apply, gesture === 'move' ? 'plugin.cut.captionTrack.stepPlace' : 'plugin.cut.captionTrack.stepLook').finally(done);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -273,7 +279,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
         );
       })}
       {typing ? (
-        <CaptionTyping key={`${typing.cue.src}#${typing.cue.id}`} words={typing.words} onDone={typed}
+        <CaptionTyping key={`${typing.cue.src}#${typing.cue.id}`} words={cuePlain(typing.original)} onDone={typed}
           style={{
             left: `${((typing.cue.text.x + typing.cue.text.w / 2) / stage.w) * 100}%`, top: `${((typing.cue.text.y + typing.cue.text.h / 2) / stage.h) * 100}%`,
             minWidth: `${(typing.cue.text.w / stage.w) * 100}%`, minHeight: `${(typing.cue.text.h / stage.h) * 100}%`,

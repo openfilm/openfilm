@@ -9,7 +9,7 @@ import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CLIPS_NOTE, SAID_NOTE, SPEECH_NOTE, SUBTITLE_LAYOUT_NOTE, subtitleLayout, subtitleLayoutNote, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, saidNote, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
 import { followSpeech } from './caption-follow.mjs';
-import { writeAtomic } from 'openfilm/kernel/server/atomic';
+import { holding, readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
 import { isTextClipSrc } from './draft-texts.mjs';
 import { editProjectFilm, readProjectFilm } from './film.mjs';
@@ -63,7 +63,7 @@ function timedWords(line, words) {
 /**
  * The caption track routes under /api/projects/:id/ (`rest` is the part after it). Returns whether it answered.
  *   GET  caption-tracks/file?src=…   → { text } (404 when there is no such file)
- *   PUT  caption-tracks/file         { src, text } → { ok }: the file written whole
+ *   PUT  caption-tracks/file         { src, text, expected? } → { ok }: 409 if the file changed since expected
  *   POST caption-tracks/from-subtitles { name?, clips? } → { src, text }: what is said (by `clips` alone when given: the
  *                                    files they play, not their ids) as a new caption track's file (captions/<name>.vtt,
  *                                    a number added when taken)
@@ -86,11 +86,15 @@ export async function captionTrackRoutes(req, res, root, rest, url, { translate 
     return true;
   }
   if (rest === 'caption-tracks/file' && req.method === 'PUT') {
-    const { src, text } = /** @type {{ src?: unknown, text?: unknown }} */ (await readJson(req));
+    // Allow the previous version alongside the edited file for a conditional write.
+    const { src, text, expected } = /** @type {{ src?: unknown, text?: unknown, expected?: unknown }} */ (await readJson(req, 8 << 20));
     if (typeof text !== 'string') throw new HttpError(400, 'which text? { src, text }');
     const file = captionFile(root, src);
     await mkdir(dirname(file), { recursive: true });
-    await writeAtomic(file, text);
+    await holding(file, async () => {
+      if (expected !== undefined && await readStore(file) !== expected) throw new HttpError(409, 'The captions changed. Check the latest version and try again.');
+      await writeAtomic(file, text);
+    });
     json(res, 200, { ok: true });
     return true;
   }

@@ -35,9 +35,11 @@ test('a double-click on a caption types in it on the picture, a duplicated one t
     page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
       localStorage.setItem('openfilm.language', 'en');
-      localStorage.setItem('openfilm.workspace.current.v3', JSON.stringify({ version: 3, arrangements: { cut: { mode: 'cut', tree: null, assets: false, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420, blocks: { timeline: { open: true, edge: 'bottom', size: 400 } } } } }));
+      localStorage.setItem('openfilm.workspace.current.v3', JSON.stringify({ version: 3, arrangements: { cut: { mode: 'cut', tree: null, assets: false, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420, blocks: { inspector: { open: false, edge: 'right', size: 360 }, timeline: { open: true, edge: 'bottom', size: 400 } } } } }));
     });
-    const cues = async () => readVtt(await readFile(join(root, 'captions.vtt'), 'utf8')).cues;
+    const file = join(root, 'captions.vtt');
+    const track = async () => readVtt(await readFile(file, 'utf8'));
+    const cues = async () => (await track()).cues;
     const until = async (check, why) => {
       for (let i = 0; i < 200; i++) { if (await check()) return; await page.waitForTimeout(50); }
       assert.fail(why);
@@ -51,9 +53,16 @@ test('a double-click on a caption types in it on the picture, a duplicated one t
       await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2, { delay: 20 });
     };
 
-    /* its first press opens the inspector, which narrows the picture under the second */
-    await twice('c1');
+    /* Start with the inspector closed. Opening it moves the cue away from the original pointer. */
+    const inspector = page.locator('[data-caption-words]');
+    await page.locator('[data-block-id="cue:captions.vtt#c1"]').waitFor();
+    await cue('c1').waitFor();
+    const start = await cue('c1').boundingBox();
+    const x = start.x + start.width / 2, y = start.y + start.height / 2;
+    await page.mouse.dblclick(x, y, { delay: 60 });
     await field.waitFor();
+    const moved = await field.boundingBox();
+    assert.ok(x > moved.x + moved.width, 'the first press moved the caption away from the pointer');
     assert.equal(await field.inputValue(), 'Hello there');
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
     await page.keyboard.press('End');
@@ -68,11 +77,32 @@ test('a double-click on a caption types in it on the picture, a duplicated one t
     await page.keyboard.press('Escape');
     await field.waitFor({ state: 'detached' });
 
+    assert.equal((await cues())[0].text, '<b>Hello</b> there again', 'Escape gives up what was typed');
+
+    /* A single click commits the words and applies a look. Keep the text PUT pending through that click. */
+    await twice('c1');
+    await field.waitFor();
+    await page.keyboard.type('Revised');
+    const { promise, resolve } = Promise.withResolvers();
+    await page.route('**/caption-tracks/file', async route => { await promise; await route.continue(); }, { times: 1 });
+    try { await page.locator('[data-caption-looks] [data-look="yellow"]').click(); } finally { resolve(); }
+    await until(async () => (await track()).styles.length, 'the preset was applied');
+    assert.equal((await cues())[0].text, 'Revised', 'the style kept the words just typed');
+    const undo = () => page.keyboard.press('ControlOrMeta+z');
+    await undo();
+    await until(async () => !(await track()).styles.length, 'undo removes only the preset');
+    assert.equal((await cues())[0].text, 'Revised');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await until(async () => (await track()).styles.length, 'redo restores the preset');
+    assert.equal((await cues())[0].text, 'Revised');
+    await undo();
+    await undo();
+    await until(async () => (await cues())[0].text === '<b>Hello</b> there again', 'undo also restores the original markup');
+
     /* the locked one is not typed in */
     await twice('locked');
     await page.waitForTimeout(300);
     assert.equal(await field.count(), 0);
-    assert.equal((await cues())[0].text, '<b>Hello</b> there again', 'Escape gives up what was typed');
 
     /* the copy Duplicate makes, right after it */
     await page.locator('[data-block-id="cue:captions.vtt#c1"]').click();
@@ -91,6 +121,26 @@ test('a double-click on a caption types in it on the picture, a duplicated one t
     await page.mouse.click(stage.x + stage.width / 2, stage.y + stage.height / 2);
     await until(async () => (await cues())[1].text === 'The copy', 'a press elsewhere keeps the words');
     assert.equal((await cues())[0].text, '<b>Hello</b> there again', 'the caption copied is as it was');
+    /* The editor stays open when another writer updates this cue. Neither an untouched
+       field nor a competing edit should silently restore the old file. */
+    const writes = [];
+    page.on('request', req => {
+      if (req.method() === 'PUT' && req.url().endsWith('/caption-tracks/file')) writes.push(req.postDataJSON());
+    });
+    for (const edited of [false, true]) {
+      await twice(copy.id);
+      await field.waitFor();
+      if (edited) await page.keyboard.type('My revision');
+      const other = edited ? 'Another revision' : 'External';
+      const current = await readFile(file, 'utf8');
+      await writeFile(file, current.replace((await cues())[1].text, other));
+      await until(async () => (await inspector.inputValue()) === other, 'the inspector has the external revision');
+      await page.keyboard.press('Enter');
+      await field.waitFor({ state: 'detached' });
+      if (edited) await page.getByText('The captions changed while you were editing.', { exact: false }).first().waitFor();
+      assert.equal((await cues())[1].text, other);
+    }
+    assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
