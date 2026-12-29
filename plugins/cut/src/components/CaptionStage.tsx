@@ -20,7 +20,7 @@ import {
   captionApplyAllNow, captionSelectionNow, captionTrackNow, setCaptionSelection, useCaptionSelection, useCaptionTracksVersion, writeCaptionTrack,
 } from '@openfilm/film/page';
 import { useT } from 'openfilm/studio/react';
-import { doubleClickAim, keepPress, type Press } from '../lib/double-press';
+import { DOUBLE_PRESS_MS, keepPress, type Press } from '../lib/double-press';
 import { FRAME_COLOR, StageTransformFrame } from './StageTransformFrame';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -64,7 +64,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
   /* the cue whose words are being typed in, on the picture */
   const [typing, setTyping] = React.useState<{ cue: ShownCue; original: string; size: number } | null>(null);
   /* the last presses on the picture, with the cue each one was on */
-  const presses = React.useRef<(Press & { cue: ShownCue | null })[]>([]);
+  const presses = React.useRef<(Press & { cue: ShownCue | null; releasedAt?: number })[]>([]);
 
   /* where the cues are: asked once the film has drawn the moment (and read a file written, which takes a moment) */
   React.useEffect(() => {
@@ -104,9 +104,21 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
     const down = (e: PointerEvent) => {
       const frame = box.current?.closest('.stage-box');
       const el = e.target as Element | null;
-      if (!frame || box.current?.closest('[inert]') || !el?.closest || !frame.contains(el)) return;
+      if (!frame || box.current?.closest('[inert]') || !el?.closest || !frame.contains(el) || e.button !== 0 || !e.isPrimary) {
+        presses.current = [];
+        return;
+      }
+      const first = presses.current.at(-1);
       presses.current = keepPress(presses.current, { x: e.clientX, y: e.clientY, at: e.timeStamp, cue: null });
       if (el.closest('[data-caption-hit]')) return;
+      // The cue can move away when the inspector opens. Don't start a background
+      // selection at its old position that would take the inspector back after the double-click.
+      if (first?.cue && !first.cue.locked && first.releasedAt != null && e.timeStamp - first.releasedAt < DOUBLE_PRESS_MS
+        && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey
+        && Math.hypot(e.clientX - first.x, e.clientY - first.y) < DRAG_THRESHOLD_PX) {
+        e.stopPropagation();
+        return;
+      }
       if (captionSelectionNow()) setCaptionSelection(null);
     };
     window.addEventListener('pointerdown', down, true);
@@ -120,7 +132,10 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
     const twice = (e: MouseEvent) => {
       const frame = box.current?.closest('.stage-box');
       if (!frame || box.current?.closest('[inert]') || !frame.contains(e.target as Node | null) || (e.target as Element).closest('[data-caption-typing]')) return;
-      const cue = doubleClickAim(presses.current, e.timeStamp)?.cue;
+      // The browser has already identified the pair. Slow layout or the system's
+      // double-click setting can put its events more than 500 ms apart.
+      const cue = presses.current.at(-2)?.cue;
+      presses.current = [];
       const vtt = cue && !cue.locked ? captionTrackNow(projectId, cue.src) : null;
       const now = cue && vtt?.cues.find((c) => c.id === cue.id);
       if (!cue || !vtt || !now) return;
@@ -202,7 +217,11 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
       }
       if (!raf) raf = requestAnimationFrame(show);
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
+      if (last) {
+        if (dragging.current) last.cue = null;
+        else last.releasedAt = ev.timeStamp;
+      }
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       if (raf) cancelAnimationFrame(raf);

@@ -59,7 +59,8 @@ test('a double-click on a caption types in it on the picture, a duplicated one t
     await cue('c1').waitFor();
     const start = await cue('c1').boundingBox();
     const x = start.x + start.width / 2, y = start.y + start.height / 2;
-    await page.mouse.dblclick(x, y, { delay: 60 });
+    // Keep the browser's double-click even if processing the pair takes over half a second.
+    await page.mouse.dblclick(x, y, { delay: 280 });
     await field.waitFor();
     const moved = await field.boundingBox();
     assert.ok(x > moved.x + moved.width, 'the first press moved the caption away from the pointer');
@@ -70,6 +71,7 @@ test('a double-click on a caption types in it on the picture, a duplicated one t
     await page.keyboard.press('Enter');
     await until(async () => (await cues())[0].text === '<b>Hello</b> there again', 'Enter keeps the words, and their styling');
     await field.waitFor({ state: 'detached' });
+    await until(async () => (await inspector.inputValue()) === 'Hello there again', 'the second press did not select the picture below the caption');
 
     await twice('c1');
     await field.waitFor();
