@@ -3,4 +3,4 @@
 '@openfilm/desktop': patch
 ---
 
-File sizes move to the next unit when they round up to it: a project source, code source or skill of 1,048,064 bytes reads "1.0 MB" instead of "1024 KB", and a source just under 1 GB reads "1.0 GB" instead of "1024.0 MB".
+Project, skill and plugin sizes now advance to the next unit when rounded. A size of 1,048,064 bytes displays as "1.0 MB", and a size just below 1 GB displays as "1.0 GB".

@@ -18,6 +18,8 @@ import { heardTotals, withExtra } from './community-feed.ts';
 import { communityIndexEra } from './community-live.ts';
 import { preconnect, touchOrigin } from './film-stream.ts';
 
+export { formatBytes } from './byte-sizes.ts';
+
 /** A file a plugin keeps of an example (its board…): the plugin, its workbench, its path in the example, what it holds. */
 export interface ExampleKept { plugin: string; workbench: string; path: string; content: unknown }
 
@@ -512,16 +514,6 @@ export function warmCommunityMedia(): void {
 /** Whether what was pasted looks like a repository's address (the server checks it for real). */
 export function looksLikeRepoUrl(text: string): boolean {
   return /^(https:\/\/)?(www\.)?(github|gitlab)\.com\/[^/\s]+\/[^/\s]+/i.test(text.trim());
-}
-
-/** A size as people read it: "820 KB", "12.4 MB", "1.2 GB". */
-export function formatBytes(bytes: number): string {
-  // Pick the unit from the rounded value, so 1,048,063 bytes is "1.0 MB" and not "1024 KB"
-  const kb = Math.max(0, Math.round((Number.isFinite(bytes) ? bytes || 0 : 0) / 1024));
-  if (kb < 1024) return `${kb} KB`;
-  const mb = (bytes / 1024 ** 2).toFixed(1);
-  if (Number(mb) < 1024) return `${mb} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 
 /**
