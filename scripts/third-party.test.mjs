@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bundlePackages, checkStudioIndex, packageLicenses, runtimePackages, verifyStudioNotices } from './third-party.mjs';
 import { modelNotices, verifyPackageNotices } from './package-notices.mjs';
 import { VISION_MODELS } from '../packages/openfilm/src/vision-models.mjs';
-import { installedPackages } from '../apps/desktop/scripts/desktop-notices.mjs';
+import { copyPackageInputs, installedPackages } from '../apps/desktop/scripts/desktop-notices.mjs';
 
 const root = join(import.meta.dirname, '../packages/openfilm');
 const license = readFileSync(join(root, 'LICENSE'), 'utf8');
@@ -125,4 +125,30 @@ test('the CLI runtime tree has terms, including ONNX and Playwright notices', ()
     'playwright-core@', 'utilsBundle.js.LICENSE', '@mediapipe/tasks-vision@', 'Apache License']) {
     assert.ok(result.includes(marker), marker);
   }
+});
+
+test('a desktop release keeps the running editor and excludes its stale chunks and notices', (t) => {
+  const { dir, pkg } = fixture(t);
+  const source = pkg('checkout', 'openfilm');
+  const target = join(dir, 'release', 'package');
+  const live = join(source, 'studio/ui/dist');
+  const fresh = join(target, 'studio/ui/dist');
+  mkdirSync(live, { recursive: true });
+  mkdirSync(fresh, { recursive: true });
+  writeFileSync(join(live, 'old.js'), 'lazy chunk');
+  writeFileSync(join(live, 'index.html'), 'live');
+  writeFileSync(join(fresh, 'index.html'), 'built');
+  writeFileSync(join(fresh, 'THIRD_PARTY_LICENSES.txt'), 'release notices');
+  copyPackageInputs(source, target, [
+    { path: 'package.json' }, { path: 'studio/ui/dist/old.js' }, { path: 'studio\\ui\\dist\\index.html' },
+  ]);
+  assert.equal(readFileSync(join(live, 'old.js'), 'utf8'), 'lazy chunk');
+  assert.equal(readFileSync(join(live, 'index.html'), 'utf8'), 'live');
+  assert.equal(readFileSync(join(fresh, 'index.html'), 'utf8'), 'built');
+  assert.ok(!existsSync(join(fresh, 'old.js')));
+  assert.deepEqual(readFileSync(join(target, 'package.json')), readFileSync(join(source, 'package.json')));
+  assert.throws(() => copyPackageInputs(source, target, [{ path: '../unexpected' }]), /Unexpected package path/);
+  const read = file => file === 'studio/ui/dist/THIRD_PARTY_LICENSES.txt'
+    ? Buffer.from('stale notices') : readFileSync(join(root, file.startsWith('plugins/') ? '../..' : '.', file));
+  assert.throws(() => verifyPackageNotices(read, fresh), /Modified notice studio\/ui\/dist\/THIRD_PARTY_LICENSES/);
 });

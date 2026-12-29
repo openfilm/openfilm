@@ -34,7 +34,7 @@ export function modelNotices(models, files) {
   return [...names].sort().map((name) => folder + '/' + name);
 }
 
-export function verifyPackageNotices(read) {
+export function verifyPackageNotices(read, editorDist = join(pkg, 'studio/ui/dist')) {
   const packed = JSON.parse(read('package.json')?.toString('utf8') ?? 'null');
   const local = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
   if (packed?.name !== 'openfilm' || packed.license !== 'MIT' || packed.version !== local.version) {
@@ -54,7 +54,7 @@ export function verifyPackageNotices(read) {
   ];
   for (const file of required) {
     const source = file === 'LICENSE' || file.startsWith('plugins/') ? repo : pkg;
-    const original = readFileSync(join(source, file));
+    const original = readFileSync(file === editor ? join(editorDist, noticesFile) : join(source, file));
     const bytes = read(file);
     if (!bytes?.length) throw Error('Missing notice ' + file);
     if (!bytes.equals(original)) throw Error('Modified notice ' + file);

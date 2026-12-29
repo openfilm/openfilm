@@ -1,11 +1,26 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { noticesFile, packageLicenses, verifyStudioNotices } from '../../../scripts/third-party.mjs';
 import { verifyPackageNotices } from '../../../scripts/package-notices.mjs';
 import { sourceManifest, serializeManifest } from '../../../scripts/source-manifest.mjs';
 
 const protocol = join(import.meta.dirname, '../../../packages/openfilm');
+
+// The dry-run inventory may include chunks served by a running checkout. Do
+// not copy them into the release package or overwrite its fresh Vite output.
+export function copyPackageInputs(source, target, files) {
+  for (const { path } of files) {
+    const name = path.replaceAll('\\', '/');
+    if (isAbsolute(name) || name.split('/').some(part => !part || part === '.' || part === '..')) {
+      throw Error('Unexpected package path ' + path);
+    }
+    if (name.startsWith('studio/ui/dist/')) continue;
+    const destination = join(target, name);
+    mkdirSync(dirname(destination), { recursive: true });
+    copyFileSync(join(source, name), destination);
+  }
+}
 
 // npm's installed tree is different from pnpm's build tree (notably --omit=optional).
 // Collect nested versions as well as top-level and scoped packages before ASAR packaging.
@@ -29,12 +44,12 @@ export function installedPackages(dir) {
 
 // electron-builder can omit peer dependencies present in the npm staging tree.
 // Match its final manifests by name and version, even when it hoists packages.
-export function packagedPackages(resources, modules) {
+export function packagedPackages(resources, modules, editorDist) {
   const require = createRequire(import.meta.url);
   const builder = createRequire(require.resolve('electron-builder'));
   const { listPackage, extractFile } = createRequire(builder.resolve('app-builder-lib'))('@electron/asar');
   const file = join(resources, 'app.asar');
-  verifyPackageNotices((name) => extractFile(file, 'node_modules/openfilm/' + name));
+  verifyPackageNotices((name) => extractFile(file, 'node_modules/openfilm/' + name), editorDist);
   const shell = 'shell/dist/' + noticesFile;
   if (!extractFile(file, shell).equals(readFileSync(join(modules, '..', shell)))) throw Error('Changed ASAR notice ' + shell);
   const wanted = new Set();
@@ -55,7 +70,7 @@ export function packagedPackages(resources, modules) {
   return matches;
 }
 
-function desktopFiles(resources, stage, target, electron) {
+function desktopFiles(resources, stage, target, electron, editorDist) {
   const modules = join(stage, 'node_modules');
   const studio = join(modules, 'openfilm');
   const materials = readFileSync(join(studio, 'THIRD_PARTY_NOTICES.md'));
@@ -64,7 +79,7 @@ function desktopFiles(resources, stage, target, electron) {
   const editor = readFileSync(join(studio, 'studio/ui/dist', noticesFile), 'utf8');
   verifyStudioNotices(shell);
   verifyStudioNotices(editor);
-  const packages = packageLicenses(protocol, packagedPackages(resources, modules));
+  const packages = packageLicenses(protocol, packagedPackages(resources, modules, editorDist));
   if (!packages.includes('\nelectron-updater@')) throw Error('Desktop dependency inventory is incomplete');
   return {
     'THIRD_PARTY_NOTICES.md': materials,
@@ -78,14 +93,14 @@ function desktopFiles(resources, stage, target, electron) {
   };
 }
 
-export function writeDesktopNotices(resources, stage, target, electron) {
+export function writeDesktopNotices(resources, stage, target, electron, editorDist) {
   const folder = join(resources, 'licenses');
   mkdirSync(folder, { recursive: true });
-  for (const [name, data] of Object.entries(desktopFiles(resources, stage, target, electron))) writeFileSync(join(folder, name), data);
+  for (const [name, data] of Object.entries(desktopFiles(resources, stage, target, electron, editorDist))) writeFileSync(join(folder, name), data);
 }
 
-export function verifyDesktopNotices(resources, stage, target, electron) {
-  for (const [name, data] of Object.entries(desktopFiles(resources, stage, target, electron))) {
+export function verifyDesktopNotices(resources, stage, target, electron, editorDist) {
+  for (const [name, data] of Object.entries(desktopFiles(resources, stage, target, electron, editorDist))) {
     if (!readFileSync(join(resources, 'licenses', name)).equals(Buffer.from(data))) throw Error('Changed notice ' + name);
   }
   if (!readFileSync(join(resources, 'runtime/node/LICENSE'), 'utf8').includes('Node.js')) throw Error('Missing Node.js license');

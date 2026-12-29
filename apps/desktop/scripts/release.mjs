@@ -48,7 +48,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkSources } from './check-media-sources.mjs';
 import { checkEditorSources } from '../../../scripts/check-editor-sources.mjs';
-import { verifyDesktopNotices, writeDesktopNotices } from './desktop-notices.mjs';
+import { copyPackageInputs, verifyDesktopNotices, writeDesktopNotices } from './desktop-notices.mjs';
 import { prepareMediaNotices, verifyBrowserRelease, verifyFfmpegRelease, verifyMediaNotices } from './media-notices.mjs';
 import { modelWeights } from '../../../scripts/model-weights.mjs';
 import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
@@ -117,17 +117,18 @@ const packageManager = (cmd, args, opts) => {
 };
 const pkg = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
 
-/* 1. the window's page, and Studio's editor for the package */
-const vite = join(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js');
-run(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--logLevel', 'warn'], { cwd: desktop });
-/* Release bundles must not include stale assets from an earlier dependency graph. */
-run(process.execPath, [vite, 'build', '--config', 'studio/ui/vite.config.ts', '--logLevel', 'warn'], { cwd: protocol });
-
-/* 2. the stage */
+/* A running Studio may still need old lazy-loaded chunks. Build both pages
+   inside this target's work directory and never empty the checkout's dist. */
 rmSync(work, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
+const packageRoot = join(work, 'package');
+const editorDist = join(packageRoot, 'studio/ui/dist');
+const vite = join(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js');
+run(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--outDir', join(stage, 'shell/dist'), '--logLevel', 'warn'], { cwd: desktop });
+run(process.execPath, [vite, 'build', '--config', 'studio/ui/vite.config.ts', '--outDir', editorDist, '--logLevel', 'warn'], { cwd: protocol });
+
+/* 2. the stage */
 cpSync(join(desktop, 'src'), join(stage, 'src'), { recursive: true, filter: (from) => !from.endsWith('.test.mjs') });
-cpSync(join(desktop, 'shell/dist'), join(stage, 'shell/dist'), { recursive: true });
 if (linux) cpSync(join(desktop, 'build/icon.png'), join(stage, 'build/icon.png'));
 /* the mark OpenFilm shows in the notification area (main.mjs showTray): Windows' own icon of OpenFilm.exe, as Electron
    asks the shell for it, is the plain program icon every .exe without one gets, not the one resedit wrote */
@@ -136,8 +137,16 @@ const pack = (dir) => packageManager('npm', ['pack', '--ignore-scripts', '--pack
 /* the plugins that come with OpenFilm go in the package's own folder while it is packed (the release packs with
    --ignore-scripts, so the package's prepack does not), then away again */
 run(process.execPath, [join(protocol, 'scripts/bundle-plugins.mjs')], { cwd: protocol });
-let packed;
-try { packed = pack(protocol); } finally { run(process.execPath, [join(protocol, 'scripts/bundle-plugins.mjs'), '--clean'], { cwd: protocol }); }
+try {
+  // Let npm select the package files. Keep only this build's editor in the tarball.
+  const [listing] = JSON.parse(packageManager('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], {
+    cwd: protocol, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+  }));
+  copyPackageInputs(protocol, packageRoot, listing.files);
+} finally {
+  run(process.execPath, [join(protocol, 'scripts/bundle-plugins.mjs'), '--clean'], { cwd: protocol });
+}
+const packed = pack(packageRoot);
 const dependencies = { ...pkg.dependencies, openfilm: `file:../${packed}` };
 /* npm takes the versions pnpm's lockfile has (locked-versions.mjs): what the tests ran with, not the latest */
 const lockedTree = JSON.parse(packageManager('pnpm', ['list', '--prod', '--depth', 'Infinity', '--json'], { cwd: desktop, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }))[0];
@@ -221,7 +230,7 @@ await builder.build({
     afterPack: async (context) => {
       packedResources = context.packager.getResourcesDir(context.appOutDir);
       installElectronLicenses(packedResources, electronLicenses);
-      writeDesktopNotices(packedResources, stage, platform + '-' + arch, electronVersion);
+      writeDesktopNotices(packedResources, stage, platform + '-' + arch, electronVersion, editorDist);
       await verifyMediaNotices(join(packedResources, 'runtime'), platform, arch);
       await verifyFfmpegRelease(join(packedResources, 'runtime'), platform, arch);
       await verifyBrowserRelease(join(packedResources, 'runtime'), platform, arch);
@@ -361,7 +370,7 @@ await builder.build({
 });
 
 verifyElectronLicenses(packedResources, electronLicenses);
-verifyDesktopNotices(packedResources, stage, platform + '-' + arch, electronVersion);
+verifyDesktopNotices(packedResources, stage, platform + '-' + arch, electronVersion, editorDist);
 if (win) {
   /* the package as the installer holds it: a file electron-builder added after afterPack that the count does not leave
      out (installer-files.mjs ADDED_AFTER_PACK) would make every installation of this version stop as unpacked wrong */
