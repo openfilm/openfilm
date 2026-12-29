@@ -63,7 +63,8 @@ import { hugText } from '@openfilm/film/page';
 import { textPageDrawsArcs } from '../lib/text-page';
 import { latestOnly } from '../lib/latest-only';
 import { apartOnTracks, stackClipEdit, toggleClipEdits, type ClipEdit } from '../lib/film-clip-edits';
-import { readTimelinePrefs, switchesOf } from '../lib/timeline-prefs';
+import { readTimelinePrefs, switchesOf, useTimelinePrefs } from '../lib/timeline-prefs';
+import { pastedStartMs, tailPasteHistory } from '../lib/timeline-scrub';
 import { averageOf, sameShape, shownPoints, type SpeedPoint } from '../lib/speed-curve';
 import { filmSpeed, planRetime, planSpeeds, retimedLength, retimeRange, retimeVtt, slowestSpeeds } from '../lib/clip-retime';
 import { canChangeSpeed } from '../lib/clip-speed';
@@ -439,6 +440,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
 
   const reloadPicture = useReloadPicture(preview, () => Boolean(playPending.current || player.current.playing), playbackActive);
   const [timeMs, setTimeMs] = React.useState(0);
+  /* Never feed a position outside the film to the player, history, range or saved playhead. */
+  const [tailPaste, setTailPaste] = React.useState<{ atMs: number; clipId?: string } | null>(null);
+  const [tailHistory] = React.useState(tailPasteHistory);
+  const { magnet } = useTimelinePrefs();
+  React.useLayoutEffect(() => { setTailPaste(null); }, [projectId, inFront, magnet]);
   const timeRef = React.useRef(0);
   timeRef.current = timeMs;
   const listeners = React.useRef(new Set<() => void>());
@@ -524,6 +530,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const startPlayback = React.useCallback((from = player.current.time()) => {
     const p = player.current;
     if (previewPaused || !(p.duration > 0)) return;
+    setTailPaste(null);
     const playAt = from >= p.duration - 1e-3 ? 0 : Math.max(0, from);
     const request = {};
     playPending.current = request;
@@ -556,6 +563,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /** The step of the keys drawn last, and the one after it that waits for the screen's next frame (`due`). */
   const stepping = React.useRef<{ ms: number; due: boolean; frame: number } | null>(null);
   const seek = React.useCallback((ms: number) => {
+    setTailPaste(null);
     window.clearTimeout(playSoon.current);
     /* wherever the keys had stepped to, it goes there instead */
     if (stepping.current) { window.cancelAnimationFrame(stepping.current.frame); stepping.current = null; }
@@ -722,6 +730,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      editor, which renders whole each time, hears the time a few times a second, and once more as the scrub ends */
   const scrubTold = React.useRef(0);
   const scrubPreview = React.useCallback((ms: number) => {
+    setTailPaste(null);
     triedFromRef.current = null;
     const wasPlaying = stopPlayback();
     const seconds = snapToFrame(ms) / 1000;
@@ -737,6 +746,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     }
   }, [pictureAt, stopPlayback]);
   const scrubCommit = React.useCallback((ms: number) => { stopPlayback(); seek(ms); }, [stopPlayback, seek]);
+  const commitRuler = React.useCallback((ms: number, parkedMs?: number) => {
+    scrubCommit(ms);
+    if (parkedMs != null && !readTimelinePrefs().magnet) setTailPaste({ atMs: parkedMs });
+  }, [scrubCommit]);
   const fullscreenScrubResume = React.useRef<{ playing: boolean; stopAt: typeof stopAtRef.current } | null>(null);
   const fullscreenScrubPreview = React.useCallback((ms: number) => {
     fullscreenScrubResume.current ??= { playing: player.current.playing || Boolean(playPending.current), stopAt: stopAtRef.current };
@@ -808,9 +821,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (loaded) player.current.load(new URL(loaded.folder).origin, next.sounds, next.duration);
     cutHandRef.current?.here.told(next);
     if (trial) return;
+    const restored = tailHistory.restoredEndMs(next, player.current.time());
+    if (restored != null) seek(restored);
     const want = seekWhenLonger.current;
     if (want != null && next.duration * 1000 >= want - 1) { seekWhenLonger.current = null; seek(want); }
-  }, [loaded, seek, dropSpansSoon]);
+  }, [loaded, seek, dropSpansSoon, tailHistory]);
 
   /* ── the timeline: film.html + where the preview placed each clip ── */
   const spans = React.useMemo(() => info?.spans ?? [], [info]);
@@ -878,6 +893,20 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const durationBlocks = film.film ? blocksRef.current : baseTracks.flatMap((track) => track.blocks);
   const totalMs = info && !previewError ? drawnMs : cachedDuration > 0.001 ? Math.round(cachedDuration * 1000)
     : durationBlocks.reduce((end, b) => (b.noLength || b.cue ? end : Math.max(end, Math.round(b.endMs))), 0);
+  /* Only a saved paste may move the real clock. The preview may have drawn the optimistic edit already. */
+  React.useLayoutEffect(() => {
+    if (!tailPaste?.clipId || !inFront || magnet) return;
+    const { atMs, clipId } = tailPaste;
+    if (!film.film?.tracks.some((tr) => tr.clips.some((c) => c.id === clipId && Math.round((c.at ?? 0) * 1000) === atMs))) {
+      setTailPaste(null);
+      return;
+    }
+    const start = info && pastedStartMs({ atMs, clipId }, info);
+    if (start != null) {
+      tailHistory.landed(clipId);
+      seek(start);
+    }
+  }, [tailPaste, film.film, info, inFront, magnet, seek, tailHistory]);
   /** So many frames on (or back) from the frame the playhead is on, so stepping never drifts. */
   const stepBy = React.useCallback((frames: number) => {
     pause();
@@ -2108,7 +2137,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (missing > cut.length) toast.show(t('plugin.cut.timeline.pasteGone'));
     const all = [...items, ...cut].sort((a, b) => a.startMs - b.startMs);
     if (!all.length) return Promise.resolve(null);
-    const ops = pasteEdit(all, timelineTracks, editModel(), atMs, lane, { mode: 'place', pointed, sourceTracks, elsewhere: other, ...switchesOf(readTimelinePrefs()) });
+    const prefs = readTimelinePrefs();
+    const parked = 'hovered' in target && !prefs.magnet && !tailPaste?.clipId ? tailPaste : null;
+    const ops = pasteEdit(all, timelineTracks, editModel(), parked?.atMs ?? atMs, lane, { mode: 'place', pointed, sourceTracks, elsewhere: other, ...switchesOf(prefs) });
     if (!ops) return Promise.resolve(t('plugin.cut.timeline.trackLocked'));
     const gone = new Set(cut.map((item) => item.clipId));
     const pasted: Clip[] = [];
@@ -2125,8 +2156,21 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     });
     /* from another film: the keyframes its clips play, where this one has none of that name */
     const keys = other ? keyframesFor(pasted, board.keyframes, filmRef.current?.keyframes) : null;
-    return edit(keys ? [...written, keys] : written, 'plugin.cut.history.stepPaste');
-  }, [pasteHere, clipboard, timelineTracks, selectedClips, pasteLayers, editModel, edit, t, toast, projectId, timelineFolder]);
+    const before = filmRef.current;
+    const saved = edit(keys ? [...written, keys] : written, 'plugin.cut.history.stepPaste');
+    if (!parked) {
+      if ('lane' in target) setTailPaste(null);
+      return saved;
+    }
+    return saved.then((error) => {
+      if (error) return error;
+      const copy = filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) =>
+        Math.round((c.at ?? 0) * 1000) === parked.atMs && !before?.tracks.some((tr) => tr.clips.some((old) => old.id === c.id)));
+      /* A seek, undo or another click (even at the same frame) supersedes this request. */
+      if (copy) setTailPaste((now) => now === parked ? { atMs: parked.atMs, clipId: copy.id } : now);
+      return null;
+    });
+  }, [pasteHere, clipboard, timelineTracks, selectedClips, pasteLayers, editModel, edit, t, toast, projectId, timelineFolder, tailPaste]);
   /** Room for clips dropped onto a track (an insert pushes on, an overwrite cuts out): after the inserts, in one edit. */
   const roomFor = React.useCallback((spans: { track: number | { insert: number } | undefined; atSec: number; durMs: number }[], mode?: EditMode): Op[] => {
     const onTracks = spans.flatMap((s) => (typeof s.track === 'number' ? [{ track: s.track, startMs: Math.round(s.atSec * 1000), endMs: Math.round(s.atSec * 1000) + s.durMs }] : []));
@@ -4627,6 +4671,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* ── undo, redo and the edit history ── */
   /** Undo or redo, after what the arrow keys moved on the picture is written (so it is the step undone, not lost). */
   const stepHistory = React.useCallback((kind: 'undo' | 'redo') => {
+    setTailPaste(null);
     stageControl.current?.flushPending();
     if (kind === 'undo') film.undo(); else film.redo();
   }, [film.undo, film.redo]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -6545,12 +6590,13 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     clipLanes={clipLanes}
                     totalMs={totalMs}
                     timeMs={timeMs}
+                    parkedMs={tailPaste?.atMs ?? null}
                     clock={playing ? clock : null}
                     playing={playing}
                     onSeek={(ms) => seek(ms)}
                     onStep={stepBy}
                     onScrubPreview={scrubPreview}
-                    onScrubCommit={scrubCommit}
+                    onScrubCommit={commitRuler}
                     onSkimPreview={pickedMedia ? undefined : skimPreview}
                     onRemove={removeBlock}
                     onRemoveMany={removeBlocks}

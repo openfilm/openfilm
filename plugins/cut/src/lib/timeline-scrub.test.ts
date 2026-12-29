@@ -1,6 +1,38 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scrubFrames } from './timeline-scrub.ts';
+import { pastedStartMs, rulerTimeMs, scrubFrames, tailPasteHistory } from './timeline-scrub.ts';
+
+test('undoing successive tail pastes pulls an out-of-bounds clock back each time, without moving an in-film choice', () => {
+  const history = tailPasteHistory();
+  const first = { duration: 117.467, spans: [{ id: 'original' }, { id: 'first' }] };
+  const original = { duration: 108.267, spans: [{ id: 'original' }] };
+  history.landed('first');
+  history.landed('second');
+  assert.equal(history.restoredEndMs(first, 120), 117467);
+  assert.equal(history.restoredEndMs(original, 117.467), 108267);
+  history.landed('again');
+  assert.equal(history.restoredEndMs(original, 105), null);
+  assert.equal(history.restoredEndMs(original, 120), null, 'no paste removed on this update');
+});
+
+test('seek the first frame of the saved copy only when that copy has reached the player', () => {
+  const target = { atMs: 112467, clipId: 'copy' };
+  const copy = { id: 'copy', at: 112.467, end: 117.467 };
+  const other = { ...copy, id: 'other' };
+  assert.equal(pastedStartMs(target, { duration: 117.467, spans: [other] }), null);
+  assert.equal(pastedStartMs(target, { duration: 108.267, spans: [copy] }), null);
+  assert.equal(pastedStartMs(target, { duration: 117.467, spans: [{ ...copy, at: 112.5 }] }), null);
+  assert.equal(pastedStartMs(target, { duration: 117.467, spans: [other, copy] }), 112467);
+});
+
+test('only the unmagnetized ruler can park beyond the whole film, at the millisecond the clip will start', () => {
+  // 30 fps: end 01:48:08, target 01:52:14. A paste writes whole milliseconds.
+  const frame = 3374 * 1000 / 30;
+  assert.equal(rulerTimeMs(frame, 108267, false), 112467);
+  assert.equal(rulerTimeMs(frame, 108267, true), 108267);
+  assert.equal(rulerTimeMs(frame, 115000, false), frame, 'an audio track still runs here');
+  assert.equal(rulerTimeMs(1000 / 30, 33, false), 33, 'rounding at the end cannot create a gap');
+});
 
 function gesture() {
   const queued = new Map<number, FrameRequestCallback>();
