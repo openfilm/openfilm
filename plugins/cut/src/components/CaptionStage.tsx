@@ -4,7 +4,8 @@
  * frame every picked thing has (StageTransformFrame). Its middle moves it, a corner scales it (its words' size), a side
  * makes it wider or narrower (its words wrapping). With "Apply to all captions" on that is every cue of the track, off
  * the picked ones only (lib/caption-edits placeCues, resizeCues; lib/caption-look). While dragging the film shows the
- * change (stage `captionShift`) and the frame follows; on release the file is written once.
+ * change (stage `captionShift`) and the frame follows; on release the file is written once. A double-click types in its
+ * words where they are (CaptionTyping).
  *
  * The cues are drawn by the film, on its own origin: where each is is asked of its stage (plugins/film/server/stage.js
  * `captions`) when the moment shown or a caption file changes. Only the cues have a hit box, so the rest of the
@@ -12,12 +13,14 @@
  */
 import * as React from 'react';
 import {
-  cueRule, DRAG_THRESHOLD_PX, lookDecls, placeCues, resizeCues, setCueRule, sizeOf, type CueBox, type PreviewHandle,
+  cuePlain, cueRule, DRAG_THRESHOLD_PX, lookDecls, placeCues, resizeCues, setCueRule, setCueText, sizeOf, type CueBox, type PreviewHandle,
   type Vtt,
 } from '@openfilm/film/page';
 import {
   captionApplyAllNow, captionSelectionNow, captionTrackNow, setCaptionSelection, useCaptionSelection, useCaptionTracksVersion, writeCaptionTrack,
 } from '@openfilm/film/page';
+import { useT } from 'openfilm/studio/react';
+import { doubleClickAim, keepPress, type Press } from '../lib/double-press';
 import { FRAME_COLOR, StageTransformFrame } from './StageTransformFrame';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -58,6 +61,10 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
   const [again, setAgain] = React.useState(0);
   /* the overlay's px per stage px: the frame is drawn in the overlay's px */
   const [scale, setScale] = React.useState(1);
+  /* the cue whose words are being typed in, on the picture */
+  const [typing, setTyping] = React.useState<{ cue: ShownCue; words: string; size: number } | null>(null);
+  /* the last presses on the picture, with the cue each one was on */
+  const presses = React.useRef<(Press & { cue: ShownCue | null })[]>([]);
 
   /* where the cues are: asked once the film has drawn the moment (and read a file written, which takes a moment) */
   React.useEffect(() => {
@@ -96,18 +103,53 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
     const down = (e: PointerEvent) => {
       const frame = box.current?.parentElement;
       const el = e.target as Element | null;
-      if (!frame || !el?.closest || !frame.contains(el) || el.closest('[data-caption-hit]')) return;
+      if (!frame || !el?.closest || !frame.contains(el)) return;
+      presses.current = keepPress(presses.current, { x: e.clientX, y: e.clientY, at: e.timeStamp, cue: null });
+      if (el.closest('[data-caption-hit]')) return;
       if (captionSelectionNow()) setCaptionSelection(null);
     };
     window.addEventListener('pointerdown', down, true);
     return () => window.removeEventListener('pointerdown', down, true);
   }, []);
 
+  /* a double-click types in the cue its first press was on: that press opens the inspector, which narrows the picture,
+     so the second can land beside the cue (lib/double-press). Heard before the picture's own, which would type in or
+     crop what lies under the cue. */
+  React.useEffect(() => {
+    const twice = (e: MouseEvent) => {
+      const frame = box.current?.parentElement;
+      if (!frame || !frame.contains(e.target as Node | null) || (e.target as Element).closest('[data-caption-typing]')) return;
+      const cue = doubleClickAim(presses.current, e.timeStamp)?.cue;
+      const vtt = cue && !cue.locked ? captionTrackNow(projectId, cue.src) : null;
+      const now = cue && vtt?.cues.find((c) => c.id === cue.id);
+      if (!cue || !vtt || !now) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setCaptionSelection({ src: cue.src, ids: new Set([cue.id]) });
+      onPick();
+      setTyping({ cue, words: cuePlain(now.text), size: sizeOf(cueRule(vtt, `::cue(#${cue.id})`)) ?? sizeOf(cueRule(vtt, '::cue')) ?? 5 });
+    };
+    window.addEventListener('dblclick', twice, true);
+    return () => window.removeEventListener('dblclick', twice, true);
+  }, [projectId, onPick]);
+
+  /* the words typed are kept (null: given up); none left is given up too, as in the inspector */
+  const typed = (words: string | null) => {
+    const cue = typing?.cue;
+    setTyping(null);
+    const vtt = cue && words?.trim() ? captionTrackNow(projectId, cue.src) : null;
+    const next = cue && vtt ? setCueText(vtt, cue.id, words!.trim()) : null;
+    if (!cue || !next || next === vtt) return;
+    void writeCaptionTrack(projectId, cue.src, next, 'plugin.cut.captionTrack.stepText').finally(() => setAgain((n) => n + 1));
+  };
+
   const press = React.useCallback((e: React.PointerEvent, cue: ShownCue, gesture: Gesture) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     onPause?.();
+    const last = presses.current.at(-1);
+    if (last && gesture === 'move' && !e.shiftKey && !e.metaKey && !e.ctrlKey) last.cue = cue;
     const now = captionSelectionNow();
     let ids = new Set(now?.src === cue.src ? now.ids : []);
     if (gesture === 'move' && (e.shiftKey || e.metaKey || e.ctrlKey)) { if (ids.has(cue.id)) ids.delete(cue.id); else ids.add(cue.id); }
@@ -182,7 +224,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
     window.addEventListener('pointerup', up);
   }, [cues, onPick, onPause, previewRef, projectId, stage.w, stage.h]);
 
-  if (!cues.length) return null;
+  if (!cues.length && !typing) return null;
   const at = (r: Rect): React.CSSProperties => ({
     left: `${(r.x / stage.w) * 100}%`, top: `${(r.y / stage.h) * 100}%`, width: `${(r.w / stage.w) * 100}%`, height: `${(r.h / stage.h) * 100}%`,
   });
@@ -201,6 +243,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
         const picked = sel?.src === cue.src && sel.ids.has(cue.id);
         const key = `${cue.src}#${cue.id}`;
         const r = asHeld(cue);
+        if (typing?.cue.src === cue.src && typing.cue.id === cue.id) return null;
         return (
           <React.Fragment key={key}>
             <div data-caption-hit={cue.id} role="presentation"
@@ -229,7 +272,53 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onP
           </React.Fragment>
         );
       })}
+      {typing ? (
+        <CaptionTyping key={`${typing.cue.src}#${typing.cue.id}`} words={typing.words} onDone={typed}
+          style={{
+            left: `${((typing.cue.text.x + typing.cue.text.w / 2) / stage.w) * 100}%`, top: `${((typing.cue.text.y + typing.cue.text.h / 2) / stage.h) * 100}%`,
+            minWidth: `${(typing.cue.text.w / stage.w) * 100}%`, minHeight: `${(typing.cue.text.h / stage.h) * 100}%`,
+            fontSize: (typing.size / 100) * Math.min(stage.w, stage.h) * scale,
+          }} />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * A cue's words typed in on the picture, over the cue. Enter, or a press anywhere else, keeps them (`onDone`); Escape
+ * gives them up (null). Shift+Enter is a new line. An input method's keys are its own.
+ */
+function CaptionTyping({ words, style, onDone }: { words: string; style: React.CSSProperties; onDone: (words: string | null) => void }): React.ReactElement {
+  const t = useT();
+  const [draft, setDraft] = React.useState(words);
+  const el = React.useRef<HTMLTextAreaElement | null>(null);
+  const over = React.useRef(false);
+  const done = (kept: boolean) => {
+    if (over.current) return;
+    over.current = true;
+    onDone(kept ? el.current?.value ?? draft : null);
+  };
+  const doneRef = React.useRef(done);
+  doneRef.current = done;
+  React.useEffect(() => {
+    el.current?.focus();
+    el.current?.select();
+    /* the picture's own presses keep the focus where it is, so leaving the field is not enough */
+    const away = (e: PointerEvent) => { if (e.target !== el.current) doneRef.current(true); };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, []);
+  return (
+    <textarea ref={el} data-caption-hit="" data-caption-typing="" value={draft} rows={1} spellCheck={false} aria-label={t('plugin.cut.textInspector.wordsHint')}
+      className="pointer-events-auto absolute z-10 max-w-full -translate-x-1/2 -translate-y-1/2 resize-none overflow-hidden rounded-[3px] bg-black/85 px-[0.3em] text-center leading-[1.3] text-white outline-none"
+      style={{ ...style, fieldSizing: 'content', boxShadow: `0 0 0 1px ${FRAME_COLOR}` } as React.CSSProperties}
+      onChange={(e) => setDraft(e.target.value)} onBlur={() => done(true)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Escape') { e.preventDefault(); done(false); }
+        else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); done(true); }
+      }} />
   );
 }
 

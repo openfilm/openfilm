@@ -5,7 +5,7 @@ export interface Press { x: number; y: number; at: number }
 export const DOUBLE_PRESS_MS = 500;
 
 /** The presses kept: the last two, since a double-click is aimed by the first of its pair. */
-export function keepPress(presses: readonly Press[], press: Press): Press[] {
+export function keepPress<P extends Press>(presses: readonly P[], press: P): P[] {
   return [...presses.slice(-1), press];
 }
 
@@ -15,7 +15,7 @@ export function keepPress(presses: readonly Press[], press: Press): Press[] {
  * before the second one, not the first in a while: a click elsewhere a moment earlier was not aimed at it. Null when
  * the last two presses are not the double-click's (the double-click's own point is then the best there is).
  */
-export function doubleClickAim(presses: readonly Press[], now: number): Press | null {
+export function doubleClickAim<P extends Press>(presses: readonly P[], now: number): P | null {
   const [first, second] = presses.length >= 2 ? presses.slice(-2) : [];
   if (!first || !second) return null;
   return second.at - first.at < DOUBLE_PRESS_MS && now - second.at < DOUBLE_PRESS_MS ? first : null;
