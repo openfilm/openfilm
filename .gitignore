@@ -5,7 +5,6 @@ node_modules/
 # builds and their caches
 dist/
 .release/
-packages/openfilm/src/native-grade/openfilm-grade.exe
 *.tsbuildinfo
 
 # from-source runs: their own state, projects and exports (`pnpm dev`, `pnpm dev:desktop`)

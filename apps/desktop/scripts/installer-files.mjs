@@ -3,7 +3,7 @@
  * the installation folder where it is. A program file the lists miss would stay behind after every update and
  * uninstall, so the release reads the lists here and compares them with the app it packaged.
  */
-import { copyFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { windowsHeadlessShell } from '../../../packages/openfilm/src/windows-headless-shell.mjs';
 
@@ -23,8 +23,16 @@ export const ADDED_AFTER_PACK = ['resources\\elevate.exe', 'resources\\app-updat
  */
 export const WINDOWS_DEPENDENCY_EXCLUDE = '!node_modules/!(openfilm)/**/*.{d.mts,d.cts,d.ts.map,d.cts.map,d.mts.map,js.map,mjs.map,cjs.map}';
 
-/** The program that draws exports on any graphics chip is for Windows: no other system's package carries its 7 MB. */
-export const WINDOWS_ONLY_EXCLUDE = '!node_modules/openfilm/src/native-compose/**';
+/** The programs that draw exports on a graphics chip of a Windows computer: no other system's package carries their 7 MB. */
+export const WINDOWS_ONLY_EXCLUDE = '!node_modules/openfilm/src/native-{compose/**,grade/*.exe}';
+
+/**
+ * The programs of OpenFilm's own that a packaged Windows app (`dir`, electron-builder's win-unpacked) lacks. What one of
+ * them does is done a slower way without it, and nothing else says so: 0.5.8 to 0.6.1 came without NVIDIA's.
+ * @param {string} dir @returns {string[]}
+ */
+export const missingPrograms = (dir) => ['preview', 'grade', 'compose'].map((kind) => `native-${kind}/openfilm-${kind}.exe`)
+  .filter((program) => !existsSync(join(dir, 'resources/app.asar.unpacked/node_modules/openfilm/src', program)));
 
 /**
  * The methods the installer's 7-Zip plugin unpacks. electron-builder's NSIS brings Nsis7z 19.00, made from 7-Zip 19.00,

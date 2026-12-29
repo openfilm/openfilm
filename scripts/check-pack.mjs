@@ -126,10 +126,13 @@ try {
       const helper = 'src/native-preview/openfilm-preview.exe';
       if (manifest.exports?.['./kernel/native-preview'] !== `./${helper}`) problem(name, 'incorrect native preview export');
       if (!listed.has(helper) || !windowsX64Program(read(helper, null))) problem(name, `missing or invalid x64 helper ${helper}`);
-      // Never without what its libraries ask to be passed on.
-      const drawing = 'src/native-compose/openfilm-compose.exe', notices = 'src/native-compose/NOTICE.txt';
-      if (!listed.has(drawing) || !windowsX64Program(read(drawing, null))) problem(name, `missing or invalid x64 helper ${drawing}`);
-      if (!listed.has(notices)) problem(name, `missing ${notices}, the licenses of the libraries in ${drawing}`);
+      // Exports are made without these two as well, only slower: nothing else says that one is missing. Never without what
+      // the libraries in them ask to be passed on.
+      for (const kind of ['compose', 'grade']) {
+        const drawing = `src/native-${kind}/openfilm-${kind}.exe`, notices = `src/native-${kind}/NOTICE.txt`;
+        if (!listed.has(drawing) || !windowsX64Program(read(drawing, null))) problem(name, `missing or invalid x64 helper ${drawing}`);
+        if (!listed.has(notices)) problem(name, `missing ${notices}, the licenses of the libraries in ${drawing}`);
+      }
       const packed = JSON.parse(read('product.json'));
       const official = JSON.parse(readFileSync(join(pkgDir, 'product.official.json'), 'utf8'));
       if (!isDeepStrictEqual(packed, official)) problem(name, 'product.json in the package is not product.official.json');

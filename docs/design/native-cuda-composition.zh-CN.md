@@ -39,7 +39,7 @@
 - 在这条路径上，应用不把解码视频或成品未压缩视频帧下载到 CPU 再上传。对本工程而言，原先通过浏览器回读的 NV12 数据量为 4,105,728,000 字节。该数值是按分辨率和帧数计算的逻辑大小。CPU 仍负责压缩包、参数、音频和封装。HTML 标题和字幕由浏览器生成 PNG，在内容变化时经 WIC 解码并上传一张图层。没有使用硬件总线分析器测量驱动内部搬运。
 - [NVIDIA 解码接口说明](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvdec-video-decoder-api-prog-guide/index.html)描述了映射时的设备内处理和复制。[NVIDIA 编码接口说明](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html)描述了外部资源注册。这里的零拷贝限定为原始视频帧不往返主机内存。
 - 对于默认 BT.709 交付，不支持的滤镜及脚本、自定义编码参数、不同平台或不支持的驱动使用已有路径。遇到解码错误、改源、时钟异常、编码参数不一致或码率超限，整次原生合成退出并从原素材重新渲染。取消操作会直接终止。复用已完成片段也要验证编码配置、每帧的显示时间和解码时间。显式选择 HLG 后，无法保留 HDR 时会报错。
-- 运行结果中的 drawing.cudaCompositeFrames 记录原生合成帧数。drawing.cudaCompositeFallbacks 记录整片重试。环境变量 OPENFILM_CUDA_COMPOSITE=0 可单独关闭此路径。
+- 运行结果中的 drawing.cudaCompositeFrames 记录原生合成帧数。drawing.cudaCompositeFallbacks 记录整片重试。环境变量 OPENFILM_CUDA_COMPOSITE=0 关掉整个原生程序，单镜头调色和播放副本也不再用它。安装版用 `setx OPENFILM_CUDA_COMPOSITE 0`，完全退出后重开。
 
 ## 复测
 

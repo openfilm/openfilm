@@ -3,6 +3,7 @@ No compiler, CUDA redistributables or FFmpeg DLLs are shipped in the app.
 """
 import argparse
 import ctypes as ct
+import hashlib
 import json
 import os
 import pathlib
@@ -67,6 +68,13 @@ def compile_ptx(sdk):
         api.nvrtcDestroyProgram(ct.byref(program))
 
 
+def record():
+    # What the program in the repository was built from (grade-source.test.mjs).
+    files = sorted(path for path in SRC.iterdir() if path.suffix in ('.cpp', '.h', '.cu', '.exe'))
+    said = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+    (SRC / 'built.json').write_bytes((json.dumps(said, indent=2) + '\n').encode('ascii'))
+
+
 def build():
     parser = argparse.ArgumentParser()
     parser.add_argument('--sdk', type=Path, required=True)
@@ -98,6 +106,8 @@ def build():
                         '-lole32', '-lwindowscodecs', '-o', str(exe)], check=True)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_bytes(exe.read_bytes())
+    if args.output.resolve() == SRC / 'openfilm-grade.exe':
+        record()
 
 
 if __name__ == '__main__':
