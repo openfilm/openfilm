@@ -1376,6 +1376,14 @@ test('Antigravity pairs only its own optional answer and keeps independent quest
     { q1_other: 'Duet', q2: '2', q2_other: 'Sam' });
 });
 
+test('Antigravity keeps a required choice when the person also writes a note', () => {
+  const requestedSchema = { properties: antigravityVoice, required: ['q1'] };
+  const questions = formQuestions({ requestedSchema }, 'antigravity');
+  assert.deepEqual(questions.map((q) => [q.id, q.customId]), [['q1', null], ['q1_other', null]]);
+  assert.deepEqual(formContent(questions, { q1: { index: 0, label: 'Narration' }, q1_other: { text: 'Duet' } }),
+    { q1: '1', q1_other: 'Duet' });
+});
+
 test('Antigravity requires a usable choice and a matching optional free-text field', () => {
   const { q1, q1_other } = antigravityVoice;
   for (const requestedSchema of [

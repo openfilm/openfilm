@@ -1202,8 +1202,11 @@ export function formQuestions(params, agent) {
         Array.isArray(prop.oneOf) && prop.oneOf.some(isStringChoice)) {
       const freeId = `${id}_other`;
       const free = properties[freeId];
+      // The card returns one answer only. Never hide a field needed alongside it.
+      const required = params.requestedSchema.required ?? [];
+      if (!Array.isArray(required) || required.includes(id) || required.includes(freeId)) continue;
       if (free?.type === 'string' && free.title === 'Other' && free.description === `Optional free-form answer to: ${prop.title}` &&
-          !free._meta && !free.oneOf && !free.anyOf && !free.enum && !params.requestedSchema.required?.includes(freeId)) {
+          !free._meta && !free.oneOf && !free.anyOf && !free.enum) {
         customOf.set(id, freeId);
       }
     }
