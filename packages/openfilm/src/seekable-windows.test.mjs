@@ -426,6 +426,24 @@ test('a failed part stops the queue and preserves the first encoder error after 
   assert.deepEqual(started, ['0.ts', '1.ts']);
 });
 
+test('short transport streams reach the concat probe size using only null packets', async t => {
+  mockCutReads(t, (at, _signal, done) => done(null, String(at)));
+  const packet = Buffer.alloc(188, 0x47);
+  const short = Buffer.alloc(9 * 188, packet), full = Buffer.alloc(12 * 188, packet);
+  await writeParts('camera.mp4', 'unused.mp4', {
+    parts: [[10, 18]], coding: [],
+    async encode(_input, _coding, out, cwd) {
+      if (!cwd) return writeFile(out, basename(out) === '0.ts' ? short : full);
+      const first = await readFile(join(cwd, '0.ts'));
+      assert.deepEqual(first.subarray(0, short.length), short);
+      const padding = Buffer.alloc(188, 0xff);
+      padding.set([0x47, 0x1f, 0xff, 0x10]);
+      assert.deepEqual(first.subarray(short.length), Buffer.concat([padding, padding]));
+      assert.deepEqual(await readFile(join(cwd, '1.ts')), full);
+    },
+  });
+});
+
 test('partial copies bound packet probes and reuse the ordered cut times across encoder retries', async t => {
   const parts = Array.from({ length: 12 }, (_, i) => [i * 10, i * 10 + 1]);
   const controller = new AbortController();

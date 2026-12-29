@@ -953,6 +953,19 @@ export async function prepareParts(file, parts, seconds = Infinity, signal) {
   return (/** @type {string} */ target, /** @type {PartEncoding} */ how) => writeSegments(file, target, kept, how, signal);
 }
 
+// ffconcat probes each input separately on every OS. A short, still first frame can
+// leave too few 188-byte packets to distinguish MPEG-TS from an MPEG program stream.
+// Reach the 2 KiB probe size with null packets (PID 0x1fff), without adding frames or time.
+/** @param {string} segment */
+function padShortTransportStream(segment) {
+  const size = statSync(segment).size;
+  const packetSize = 188, probeSize = 2048;
+  if (!size || size >= probeSize || size % packetSize) return;
+  const packet = Buffer.alloc(packetSize, 0xff);
+  packet.set([0x47, 0x1f, 0xff, 0x10]);
+  appendFileSync(segment, Buffer.alloc(Math.ceil((probeSize - size) / packetSize) * packetSize, packet));
+}
+
 /** @param {string} file @param {string} target @param {{from: number, to: number}[]} kept
  * @param {PartEncoding} how @param {AbortSignal} [signal] */
 async function writeSegments(file, target, kept, { coding, decoding = [], together = 2, encode, onPart }, signal) {
@@ -966,16 +979,7 @@ async function writeSegments(file, target, kept, { coding, decoding = [], togeth
       signal?.throwIfAborted();
       const segment = join(work, `${i}.ts`);
       await encode([...decoding, '-ss', String(from), '-to', String(to), '-copyts', '-i', file], [...coding, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], segment);
-      if (process.platform === 'darwin') {
-        // The concat demuxer probes each part anew. Under 2 KiB, even a valid TS of a static
-        // first frame can be mistaken for a program stream. Null packets carry no media or timestamps.
-        const size = statSync(segment).size;
-        if (size > 0 && size < 2048 && size % 188 === 0) {
-          const packet = Buffer.alloc(188, 0xff);
-          packet.set([0x47, 0x1f, 0xff, 0x10]);
-          appendFileSync(segment, Buffer.alloc(Math.ceil((2048 - size) / 188) * 188, packet));
-        }
-      }
+      padShortTransportStream(segment);
       onPart?.(++written / kept.length);
     });
     signal?.throwIfAborted();
