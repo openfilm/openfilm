@@ -46,3 +46,16 @@ test('captions written again of the speech keep the looks their words had', () =
   const same = [cue('c1', '一样')];
   assert.deepEqual(carryLooks(same, same), same);
 });
+
+test('reflowing the same speech carries every keyword across joins and single-word splits', () => {
+  const cues = (lines) => lines.map((text, i) => ({ id: 'c' + i, start: i, end: i + 1, settings: '', text }));
+  const reflow = (was, now) => carryLooks(cues(was), cues(now)).map(c => c.text);
+  assert.deepEqual(reflow(['<c.em>红色</c>的车', '<c.em>绿色</c>的灯'], ['红色的车绿色的灯']),
+    ['<c.em>红色</c>的车<c.em>绿色</c>的灯']);
+  assert.deepEqual(reflow(['<c.em>Five</c> cars'], ['<00:00:00.100>Five', 'cars']),
+    ['<00:00:00.100><c.em>Five</c>', 'cars']);
+  assert.deepEqual(reflow(['<c.em>New York</c>', '🛩 <b>again</b>'], ['New\nYork 🛩', 'again']),
+    ['<c.em>New\nYork</c> 🛩', '<b>again</b>']);
+  assert.deepEqual(reflow(['<c.em>yes</c> yes <c.em>yes</c>'], ['<b>yes</b>', 'yes', 'yes']),
+    ['<b>yes</b>', 'yes', '<c.em>yes</c>']);
+});

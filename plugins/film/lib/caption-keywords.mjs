@@ -214,12 +214,30 @@ const LONG = 200;
  */
 export function carryLooks(was, now) {
   if (!was.some((c) => hasLooks(c.text))) return [...now];
+  /* Only the line breaks changed. Follow the words in order across cue boundaries, including a single
+     word split off on its own and repeated words. Keep the new file's times, voices and spacing. */
+  const before = was.map((c) => cuePlain(c.text)), after = now.map((c) => cuePlain(c.text));
+  if ((before.length !== after.length || before.some((line, i) => line !== after[i]))
+    && before.join('').replace(/\s/g, '') === after.join('').replace(/\s/g, '')) {
+    const ordered = was.flatMap((c, i) => looksOf(c.text).filter((_, j) => before[i][j].trim()));
+    let at = 0;
+    return now.map((c, i) => {
+      const looks = after[i].split('').map((ch) => ch.trim() ? ordered[at++] : []);
+      if (hasLooks(c.text) || !looks.some((l) => l.length)) return c;
+      for (const gap of after[i].matchAll(/\s+/g)) {
+        const start = gap.index, end = start + gap[0].length;
+        const left = looks[start - 1];
+        if (left?.length && left.join('\n') === looks[end]?.join('\n')) looks.fill(left, start, end);
+      }
+      return { ...c, text: withLooks(c.text, looks) };
+    });
+  }
   /** @type {Map<string, VttCue[]>} */
   const same = new Map();
-  for (const c of was) { const line = cuePlain(c.text); same.set(line, [...(same.get(line) ?? []), c]); }
+  for (const [i, c] of was.entries()) { const line = before[i]; same.set(line, [...(same.get(line) ?? []), c]); }
   const left = new Set(was);
-  const out = now.map((c) => {
-    const from = same.get(cuePlain(c.text))?.shift();
+  const out = now.map((c, i) => {
+    const from = same.get(after[i])?.shift();
     if (from) left.delete(from);
     if (hasLooks(c.text)) return c;
     if (!from) return null;
@@ -230,7 +248,7 @@ export function carryLooks(was, now) {
   return now.map((c, i) => {
     const done = out[i];
     if (done) return done;
-    const units = keywordUnits(cuePlain(c.text));
+    const units = keywordUnits(after[i]);
     if (!units.length || units.length > LONG) return c;
     let best = null;
     for (const m of marked) {
@@ -239,7 +257,7 @@ export function carryLooks(was, now) {
     }
     if (!best) return c;
     /** @type {string[][]} */
-    const looks = Array.from({ length: cuePlain(c.text).length }, () => []);
+    const looks = Array.from({ length: after[i].length }, () => []);
     const keyOf = (/** @type {readonly string[]} */ l) => l.join('\n');
     best.pairs.forEach(([a, b], k) => {
       const own = best.m.looks[best.m.units[a].from] ?? [];
