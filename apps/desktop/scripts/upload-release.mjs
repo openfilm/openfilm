@@ -172,6 +172,16 @@ async function main() {
     console.error('usage: node apps/desktop/scripts/upload-release.mjs <folder> --version <v> [--later linux-x64] [--dry-run] [--commit <sha>]');
     process.exit(2);
   }
+  // Check the retained source files before the first real write to the bucket.
+  // Keep dry runs independent of the release environment and network.
+  if (!values['dry-run']) {
+    const { checkRetained, sourceReview } = await import('../../../scripts/release-sources.mjs');
+    const { sourceManifest } = await import('../../../scripts/source-manifest.mjs');
+    const manifest = sourceManifest();
+    for (const gap of sourceReview(manifest)) console.warn('Review before distribution: ' + gap);
+    const count = await checkRetained(process.env.OPENFILM_SOURCE_CACHE, manifest);
+    console.log('Verified ' + count + ' source inputs against the release checkout.');
+  }
   await uploadRelease(folder, values.version, bucketOf(), { dryRun: values['dry-run'], commit: values.commit ?? process.env.GITHUB_SHA ?? null, later: values.later ? [values.later] : [] });
 }
 

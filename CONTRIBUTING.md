@@ -27,6 +27,7 @@ From the root:
 | `pnpm typecheck` | every package's types |
 | `pnpm build` | Studio's editor and the desktop app's window |
 | `pnpm audit:public` | what must not be in a public repository: secrets (gitleaks), home folders, paths out of the repository, prose in another language than English outside the translations, dependencies outside this workspace |
+| `pnpm check:notices` | after `pnpm build`, checks both editor license indexes, desktop packaging and runtime records |
 | `pnpm check:pack` | packs `openfilm` as npm would get it, lists its files and checks them |
 | `pnpm check:local` | local tests, type checks, public audit, Git history scan and package checks (requires gitleaks) |
 | `pnpm pr` | open a pull request using GitHub CLI |
@@ -125,6 +126,13 @@ publishes and the official desktop app carry it. Media services are connected wi
 Settings → Services, or each service's variable in the environment (`ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, …).
 
 ## Releases
+
+Review [the notices and source checklist](THIRD_PARTY_NOTICES.md#verifying-a-release) before publishing.
+[Prepare the source archive](THIRD_PARTY_NOTICES.md#retaining-and-verifying-the-reviewed-source-files)
+from the release checkout. Set `OPENFILM_SOURCE_CACHE` for the desktop upload step.
+The release checks test availability and file integrity. They cannot establish a right to redistribute
+a binary, verify the complete source of every linked library, or grant rights to demo material.
+Keep the notices and applicable source downloads accessible beside the binaries, including for older versions.
 
 Every pull request that changes what a package's users get carries a **changeset**: run `pnpm changeset`, pick the
 packages it changes (`openfilm`, `@openfilm/desktop`, `@openfilm/shared`) and how much (`patch` for a fix, `minor`
@@ -292,6 +300,13 @@ when the change ships (above, Releases).
 
 ## License
 
-What you contribute is under the [MIT license](LICENSE), like the rest of the code. There is no agreement to sign.
+Your original code contributions are under the [MIT license](LICENSE). There is no agreement to sign.
+
+If you drew on a design, mention the reference and what it informed. For third-party code, data, fonts, artwork
+or sample media, give the upstream URL and revision, creator, licence and modifications in the pull request.
+Keep the applicable copyright and licence text with the material, update the [notices](THIRD_PARTY_NOTICES.md)
+and check that recipients can get any required notices and corresponding source. Check what actually ships,
+including compiled assets. For demos, confirm rights to show the reference as well as the result. See
+[design references and media credits](docs/provenance.md).
 
 Be kind: see the [code of conduct](CODE_OF_CONDUCT.md). To report a security issue, see [SECURITY.md](SECURITY.md).

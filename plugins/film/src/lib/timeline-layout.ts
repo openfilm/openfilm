@@ -260,7 +260,7 @@ const MIN_LABEL_PX = 96;
 const MIN_FRAME_LABEL_PX = 150;
 const MIN_TICK_PX = 12;
 
-/** Steps coarser than a second: seconds, whole minutes, quarter hours. */
+/** Whole-second intervals also used by OpenCut Classic. See docs/provenance.md for the ruler design reference. */
 const SECOND_STEPS = [1, 2, 3, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 
 /** Whole frames a second at `fps`, as frames are numbered in it (30 at 29.97). */

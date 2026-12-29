@@ -8,14 +8,16 @@ import { createManualUpdateCheck } from './update-menu.mjs';
 
 function fixture(platform, packaged = true, updates = null) {
   let opened = 0;
+  let licensesShown = 0;
   const noop = () => {};
   const menu = applicationMenuTemplate({
     productName: 'OpenFilm', packaged, toggleChat: noop, openProject: noop,
     reload: noop, devTools: noop, openSettings: () => { opened++; },
+    showLicenses: () => { licensesShown++; },
     tabs: { open: noop, close: noop, reopen: noop, step: noop, pick: noop },
     updates,
   }, platform);
-  return { menu, opened: () => opened };
+  return { menu, opened: () => opened, licensesShown: () => licensesShown };
 }
 for (const platform of ['darwin', 'win32', 'linux']) {
   for (const packaged of [true, false]) {
@@ -55,7 +57,7 @@ for (const updates of [null, { check: async () => {}, beta: false, setBeta: () =
 
 const noop = () => {};
 const build = (language, platform, { packaged = false, updates = true } = {}) => applicationMenuTemplate({
-  productName: 'OpenFilm', packaged, language, toggleChat: noop, openProject: noop, reload: noop, devTools: noop, openSettings: noop,
+  productName: 'OpenFilm', packaged, language, toggleChat: noop, openProject: noop, reload: noop, devTools: noop, openSettings: noop, showLicenses: noop,
   tabs: { open: noop, close: noop, reopen: noop, step: noop, pick: noop },
   updates: updates ? { check: async () => {}, beta: false, setBeta: noop } : null,
 }, platform);
@@ -89,11 +91,13 @@ test('every language names every item, Electron\'s role items too, on macOS and 
     for (const key of keys) assert.ok(words[key].trim(), `${language} ${key}`);
     const named = new Map(Object.entries(words).map(([key, text]) => [text.replaceAll('{name}', 'OpenFilm'), key]));
     for (const platform of ['darwin', 'win32', 'linux']) {
-      const template = build(language, platform);
-      if (platform === 'darwin') assert.equal(template[0].label, 'OpenFilm');
-      for (const item of shown(platform === 'darwin' ? template.slice(1) : template).concat(platform === 'darwin' ? shown(template[0].submenu) : [])) {
-        assert.ok(named.has(item.label), `${language} ${platform}: "${item.label}" (${item.role ?? 'item'}) is not in its words`);
-        used.add(named.get(item.label));
+      for (const packaged of [true, false]) {
+        const template = build(language, platform, { packaged });
+        if (platform === 'darwin') assert.equal(template[0].label, 'OpenFilm');
+        for (const item of shown(platform === 'darwin' ? template.slice(1) : template).concat(platform === 'darwin' ? shown(template[0].submenu) : [])) {
+          assert.ok(named.has(item.label), `${language} ${platform}: "${item.label}" (${item.role ?? 'item'}) is not in its words`);
+          used.add(named.get(item.label));
+        }
       }
     }
   }
@@ -107,6 +111,19 @@ test('Check for Updates is in the app menu on macOS, in Help elsewhere, and only
   assert.ok(!labels(build('en', 'darwin', { updates: false })).includes('Check for Updates…'));
   assert.ok(!labels(build('en', 'win32', { updates: false })).includes('Help'));
   assert.ok(!labels(build('es', 'darwin', { packaged: true })).includes('Herramientas para desarrolladores'));
+});
+
+test('Help reveals the packaged notices, including in builds without updates', () => {
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    for (const updates of [null, { check: async () => {}, beta: false, setBeta: noop }]) {
+      const f = fixture(platform, true, updates);
+      const help = f.menu.find((item) => item.role === 'help');
+      const licenses = help.submenu.find((item) => item.label === MENU_WORDS.en.licenses);
+      licenses.click();
+      assert.equal(f.licensesShown(), 1);
+      assert.ok(!shown(fixture(platform, false, updates).menu).some((item) => item.label === MENU_WORDS.en.licenses));
+    }
+  }
 });
 
 test('the update dialogs have every line in every language', async () => {

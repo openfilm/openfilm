@@ -45,6 +45,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:quick HEAD^1
       - run: pnpm build
+      - run: pnpm check:notices
+      - run: pnpm check:pack
 
   full:
     if: github.event_name == 'workflow_dispatch'

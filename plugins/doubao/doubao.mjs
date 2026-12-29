@@ -70,7 +70,7 @@ const definition = {
   },
   /* the resource library's own: the podcast pairs, listed with the stock voices; where its official recordings are */
   libraryVoices: DOUBAO_PAIRS.map((p) => ({ provider: 'doubao', id: p.id, name: p.name, description: p.description,
-    gender: null, age: null, language: p.language, accent: null, tags: [], sample: p.sample, featured: true, uses: null, pair: true, members: p.members })),
+    gender: null, age: null, language: p.language, accent: null, tags: [], sample: null, featured: true, uses: null, pair: true, members: p.members })),
   samples: [...SAMPLE_FOLDERS],
 };
 

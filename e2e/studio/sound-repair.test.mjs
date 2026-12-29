@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dialogue } from './sound-made.mjs';
 import { chromium } from 'playwright-core';
 import { filmHtml, readFilmFile } from '@openfilm/film';
 import { openProject } from 'openfilm/kernel/server/projects';
@@ -24,11 +24,10 @@ test('audition a noisy take, adjust, compare, apply and restore without overwrit
     const root = join(process.env.OPENFILM_LIBRARY, '采访');
     const film = join(root, 'film.html'), src = 'assets/现场访谈.wav';
     await mkdir(join(root, 'assets'), { recursive: true });
-    const voice = fileURLToPath(new URL('../../packages/openfilm/library/pairs/mizai-dayi.mp3', import.meta.url));
-    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', voice, '-f', 'lavfi', '-i',
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', 'pipe:0', '-f', 'lavfi', '-i',
       'anoisesrc=r=48000:a=0.042:c=white:seed=100:d=7', '-filter_complex',
       '[0:a]adelay=480:all=1[words];[words][1:a]amix=inputs=2:normalize=0,aresample=48000',
-      '-ac', '1', join(root, src)], { windowsHide: true });
+      '-ac', '1', join(root, src)], { input: dialogue(6), windowsHide: true });
     const original = await readFile(join(root, src));
     await writeFile(film, filmHtml({ stage: { w: 640, h: 360 }, tracks: [
       { clips: [{ id: 'interview', src, time: [0, 7] }] },

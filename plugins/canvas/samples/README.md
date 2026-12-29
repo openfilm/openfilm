@@ -15,3 +15,8 @@ OpenFilm's own.
 
 A new one goes here with where it is from in this table, only under CC0, in the public domain or made by OpenFilm, and
 small: they come with every OpenFilm.
+
+The grants above cover the listed sample files. The MIT entry for `score.mp3` covers that excerpt alone. Retain
+the [copyright and permission notices](../../../LICENSE) when redistributing it. Check the
+[complete film's listing](https://openfilm.dev/community/openfilm/openfilm-intro/) separately before using the film
+or any other part of it. Record the creator, original source, changes and applicable terms for each new sample.

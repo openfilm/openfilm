@@ -1,0 +1,92 @@
+Electron 45.4.1
+===============
+
+OpenFilm packages the target platform's Electron distribution. See
+LICENSE.electron.txt and LICENSES.chromium.html in this directory for
+the original notices, including the FFmpeg entry in Chromium's credits.
+
+Upstream source and build inputs
+--------------------------------
+
+Electron release and binary checksums
+https://github.com/electron/electron/releases/tag/v45.4.1
+
+Electron source at the release commit
+https://github.com/electron/electron/tree/deaded07eebdfe9a3737884933b1acbe65971f64
+https://codeload.github.com/electron/electron/tar.gz/deaded07eebdfe9a3737884933b1acbe65971f64
+
+To obtain the sources, follow the build instructions below. Use the
+Electron revision above in src/electron before synchronizing dependencies
+with gclient. Keep the patch step enabled. The Electron DEPS file pins
+Chromium 156.0.8078.100 and Node.js v24.22.3.
+
+https://github.com/electron/electron/blob/deaded07eebdfe9a3737884933b1acbe65971f64/docs/development/build-instructions-gn.md
+https://github.com/electron/electron/blob/deaded07eebdfe9a3737884933b1acbe65971f64/DEPS
+https://github.com/electron/electron/blob/deaded07eebdfe9a3737884933b1acbe65971f64/patches/config.json
+https://github.com/electron/electron/tree/deaded07eebdfe9a3737884933b1acbe65971f64/patches/chromium
+https://github.com/electron/electron/blob/deaded07eebdfe9a3737884933b1acbe65971f64/build/args/release.gn
+https://github.com/electron/electron/blob/deaded07eebdfe9a3737884933b1acbe65971f64/build/args/all.gn
+
+Chromium source and dependency revisions
+https://chromium.googlesource.com/chromium/src/+/46876a0c2df3492ed67a8846950ba6d37170b58c/
+https://chromium.googlesource.com/chromium/src/+/46876a0c2df3492ed67a8846950ba6d37170b58c/DEPS
+
+Node.js source for the runtime embedded in Electron
+https://github.com/nodejs/node/tree/v24.22.3
+https://nodejs.org/dist/v24.22.3/node-v24.22.3.tar.gz
+
+Electron's shared FFmpeg library
+--------------------------------
+
+Chromium's DEPS file pins src/third_party/ffmpeg to the revision below.
+Apply Electron's FFmpeg patches in their listed order. Electron's release
+configuration selects the shared FFmpeg library.
+
+https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f/
+https://github.com/electron/electron/tree/deaded07eebdfe9a3737884933b1acbe65971f64/patches/ffmpeg
+https://github.com/electron/electron/blob/deaded07eebdfe9a3737884933b1acbe65971f64/patches/ffmpeg/.patches
+
+For the media library source, check out the FFmpeg revision above in
+src/third_party/ffmpeg. Keep its README.chromium, CREDITS.chromium,
+COPYING.LGPLv2.1, chromium/config and BUILD.gn together. Electron's DEPS
+and patch configuration describe the build, including five FFmpeg patches.
+Use the upstream Electron build instructions above for a complete checkout.
+Do not apply the patches a second time after the Electron patch step.
+
+Bundled Chrome Headless Shell
+-----------------------------
+
+The desktop package also contains Chrome Headless Shell 156.0.8078.4.
+Its public Chromium tag selects a different Chromium source tree but
+the same FFmpeg fork revision as Electron. Electron's patches are specific
+to Electron. See runtime/ms-playwright/SOURCE under the app's resources
+for the original browser distribution, terms and notices.
+
+https://chromium.googlesource.com/chromium/src/+/f842f52ef39fd97b449eb27cff414bf05a98ddce/
+https://chromium.googlesource.com/chromium/src/+/f842f52ef39fd97b449eb27cff414bf05a98ddce/DEPS
+https://chromium.googlesource.com/chromium/src/+/f842f52ef39fd97b449eb27cff414bf05a98ddce/headless/BUILD.gn
+
+Public source archives
+----------------------
+
+Electron's Chromium (main repository, additional projects in DEPS)
+https://codeload.github.com/chromium/chromium/tar.gz/46876a0c2df3492ed67a8846950ba6d37170b58c
+
+Chrome Headless Shell's public Chromium version
+https://commondatastorage.googleapis.com/chromium-browser-official/chromium-156.0.8078.4.tar.xz
+https://commondatastorage.googleapis.com/chromium-browser-official/chromium-156.0.8078.4.tar.xz.hashes
+
+SOURCE-MANIFEST.json lists the measured SHA-256 for each archive, including
+the upstream-confirmed checksum for Chromium 156.0.8078.4.
+
+For either public Chromium tree, start a Chromium source checkout, check
+out the matching revision in src, then use gclient sync in a clean
+checkout to obtain its pinned dependencies. For the public headless shell,
+the GN targets are //headless:headless_shell and
+//headless:generate_headless_shell_license_file. The public sources do
+not include any private build inputs used by Google.
+
+The standalone FFmpeg tools, headless browser and standalone Node.js runtime
+have separate notices under the adjacent runtime directory. This guide
+identifies upstream revisions and build inputs. It does not certify a
+byte-for-byte rebuild of the downloaded binaries.

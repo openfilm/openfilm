@@ -23,10 +23,25 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
 
 const SHAKA = 'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1';
-const BTBN = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45';
+const BTBN = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45';
 const GYAN = 'https://github.com/GyanD/codexffmpeg/releases/download/9.0.2';
-/** FFmpeg's own license text, for a build that publishes none beside it. */
-const GPL3 = (version) => `https://raw.githubusercontent.com/FFmpeg/FFmpeg/n${version}/COPYING.GPLv3`;
+// The release archives include GPLv3 on Windows and Linux. The standalone
+// Mac downloads do not. All three match this copy of FFmpeg's COPYING.GPLv3.
+const SHAKA_SCRIPTS = 'https://github.com/shaka-project/static-ffmpeg-binaries';
+const SHAKA_REVISION = '88caac417541f3bb678fa6670cb73f2d74c7aaf9';
+const BTBN_SCRIPTS = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds';
+const BTBN_REVISION = 'c749f2e6531ef8ff4b83c5babe7af739d5243aa6';
+const MAC_SOURCE = {
+  version: '8.1.2',
+  commit: '38b88335f99e76ed89ff3c93f877fdefce736c13',
+  by: "the Shaka project's static build n8.1.2-1",
+  release: SHAKA,
+  buildInfo: [
+    `Build scripts: ${SHAKA_SCRIPTS}/archive/${SHAKA_REVISION}.tar.gz`,
+    `Dependency versions: ${SHAKA_SCRIPTS}/blob/${SHAKA_REVISION}/versions.txt`,
+    `Source locations and build options: ${SHAKA_SCRIPTS}/tree/${SHAKA_REVISION}/build-scripts`,
+  ],
+};
 
 /**
  * The pinned builds: the FFmpeg version each is (as `ffmpeg -version` says), whose source goes beside it for its GPL,
@@ -34,14 +49,12 @@ const GPL3 = (version) => `https://raw.githubusercontent.com/FFmpeg/FFmpeg/n${ve
  */
 const BUILDS = Object.freeze({
   'darwin-arm64': {
-    version: '8.1.2',
-    by: `the Shaka project's static build n8.1.2-1 (${SHAKA}), made by its scripts at https://github.com/shaka-project/static-ffmpeg-binaries`,
+    ...MAC_SOURCE,
     ffmpeg: { url: `${SHAKA}/ffmpeg-osx-arm64`, sha256: 'e7b9fcd97f95f333512d6e8b8ac24d9dbc08f189f36047695499bd7b57214b22' },
     ffprobe: { url: `${SHAKA}/ffprobe-osx-arm64`, sha256: 'ded4c698b8ff38d0bc1fd30fcc5e768dc46f58bc15a8dfd61f98615ba49cde5c' },
   },
   'darwin-x64': {
-    version: '8.1.2',
-    by: `the Shaka project's static build n8.1.2-1 (${SHAKA}), made by its scripts at https://github.com/shaka-project/static-ffmpeg-binaries`,
+    ...MAC_SOURCE,
     ffmpeg: { url: `${SHAKA}/ffmpeg-osx-x64`, sha256: '62c87854d851f202fc4a29bdda0fe7b6ebcddd37b863482ce1bdc81151b03fe4' },
     ffprobe: { url: `${SHAKA}/ffprobe-osx-x64`, sha256: 'd530823f480a3c7eb6334f18a00197d1e9f1070e86172b9aa89c4bf4022bd879' },
   },
@@ -49,8 +62,14 @@ const BUILDS = Object.freeze({
     version: '8.1.3',
     /* not the 8.1.3 release: a build of FFmpeg's git, as `ffmpeg -version` says, so its source is that commit */
     shown: 'n8.1.3-1018-g945159fc5b',
-    by: `BtbN's static GPL build autobuild-2026-11-30-12-45 (${BTBN})`,
-    source: 'https://github.com/FFmpeg/FFmpeg/commit/945159fc5b, built by the scripts at https://github.com/BtbN/FFmpeg-Builds',
+    commit: '945159fc5ba05803b630b64bfe62ace6d50b85ad',
+    by: "BtbN's static GPL build autobuild-2026-11-30-12-45",
+    release: BTBN,
+    buildInfo: [
+      `Build scripts and patches: ${BTBN_SCRIPTS}/archive/${BTBN_REVISION}.tar.gz`,
+      `Library versions and source locations: ${BTBN_SCRIPTS}/tree/${BTBN_REVISION}/scripts.d`,
+      'Target: linux64 gpl 8.1. Use the FFmpeg commit above instead of the moving release/8.1 branch.',
+    ],
     tarXz: {
       url: `${BTBN}/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz`,
       sha256: '3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da',
@@ -59,7 +78,13 @@ const BUILDS = Object.freeze({
   },
   'win32-x64': {
     version: '9.0.2',
-    by: `gyan.dev's essentials build 9.0.2 (${GYAN})`,
+    commit: '946fcce07b6dcd0331c8cc609192aeff5e1924f8',
+    by: "gyan.dev's essentials build 9.0.2",
+    release: GYAN,
+    buildInfo: [
+      'See the accompanying upstream README for the included libraries.',
+      'The Gyan release links the FFmpeg commit but does not include a complete build recipe.',
+    ],
     zip: { url: `${GYAN}/ffmpeg-9.0.2-essentials_build.zip`, sha256: '60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba', folder: 'ffmpeg-9.0.2-essentials_build' },
   },
 });
@@ -187,12 +212,12 @@ export function ensureFfmpeg(dataDir, { onProgress = () => {}, fetch: fetchImpl 
 }
 
 /**
- * Download one platform's build into `dir`: both programs, and with `license`, its license, its readme when it has
+ * Download one platform's build into `dir`: both programs, and by default its license, its readme when it has
  * one, and where its source is (what the installer ships beside them). A download that stalls is tried again.
  * @param {string} dir
  * @param {{ platform?: string, arch?: string, license?: boolean, onProgress?: (fraction: number) => void, fetch?: typeof fetch, stallMs?: number }} [options]
  */
-export async function fetchFfmpeg(dir, { platform = process.platform, arch = process.arch, license = false, onProgress = () => {}, fetch: fetchImpl = fetch, stallMs = STALL_MS } = {}) {
+export async function fetchFfmpeg(dir, { platform = process.platform, arch = process.arch, license = true, onProgress = () => {}, fetch: fetchImpl = fetch, stallMs = STALL_MS } = {}) {
   const key = `${platform}-${arch}`;
   const build = BUILDS[key];
   if (!build) throw new Error(`There is no ffmpeg to download for ${key}: install it from ffmpeg.org.`);
@@ -246,7 +271,7 @@ export async function fetchFfmpeg(dir, { platform = process.platform, arch = pro
     } else if (tar) {
       writeFileSync(join(dir, 'LICENSE'), /** @type {Buffer} */ (tar.get(`${build.tarXz.folder}/LICENSE.txt`)));
     } else {
-      writeFileSync(join(dir, 'LICENSE'), await retried(() => download(GPL3(build.version), fetchImpl, stallMs)));
+      writeFileSync(join(dir, 'LICENSE'), readFileSync(new URL('./ffmpeg-GPLv3.txt', import.meta.url)));
     }
     writeFileSync(join(dir, 'SOURCE'), sourceNote(key));
   }
@@ -306,15 +331,37 @@ export function extractTarXz(archive, names) {
   }
 }
 
+// Used by the accompanying SOURCE record and the online release check.
+export function ffmpegAssets(key) {
+  const build = BUILDS[key];
+  if (!build) throw new Error(`Unknown FFmpeg target: ${key}`);
+  return 'zip' in build ? [build.zip] : 'tarXz' in build ? [build.tarXz] : [build.ffmpeg, build.ffprobe];
+}
+
 /**
- * What a build's SOURCE file says, for its GPL: the FFmpeg it is, as `ffmpeg -version` says (`shown`, else its
- * version), who built it, and where its source is: the release's tarball, or (`source`) what it was built from.
- * @param {string} key `<platform>-<arch>`
+ * List the exact inputs and distinguish upstream FFmpeg from the builders'
+ * library sources, patches and scripts. Keep release links separate from the
+ * download URLs, whose parent directories are not browsable.
+ * @param {string} key <platform>-<arch>
  */
 export function sourceNote(key) {
-  const build = /** @type {{ version: string, by: string, shown?: string, source?: string }} */ (BUILDS[key]);
-  return `FFmpeg ${build.shown ?? build.version}, ${build.by}.\n`
-    + `Its source: ${build.source ?? `https://ffmpeg.org/releases/ffmpeg-${build.version}.tar.xz`}\n`;
+  const build = BUILDS[key];
+  const assets = ffmpegAssets(key);
+  return [
+    `FFmpeg ${'shown' in build ? build.shown : build.version}, ${build.by}.`,
+    'OpenFilm invokes ffmpeg and ffprobe as separate programs. See LICENSE for GNU GPL version 3.',
+    `Upstream release: ${build.release.replace('/releases/download/', '/releases/tag/')}`,
+    `FFmpeg source: https://github.com/FFmpeg/FFmpeg/archive/${build.commit}.tar.gz`,
+    ...('shown' in build ? [] : [`Release tarball: https://ffmpeg.org/releases/ffmpeg-${build.version}.tar.xz`]),
+    ...build.buildInfo,
+    '',
+    `Original downloads for ${key} (SHA-256 before extraction and signing)`,
+    ...assets.map(({ sha256, url }) => `${sha256}  ${url}`),
+    '',
+    'For build details, source availability and reporting a missing file:',
+    'https://github.com/openfilm/openfilm/blob/main/docs/media-sources.md',
+    '',
+  ].join('\n');
 }
 
 /** One file's bytes; one that stops coming for `stallMs` is an error. */

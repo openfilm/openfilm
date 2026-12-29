@@ -53,20 +53,31 @@ test('the installer\'s copy has FFmpeg\'s license and where its source is', asyn
   const dir = mkdtempSync(join(tmpdir(), 'of-ffmpeg-'));
   writeFileSync(join(dir, 'ffmpeg'), '');
   writeFileSync(join(dir, 'ffprobe'), '');
-  const asked = [];
-  const fetch = async (url) => { asked.push(url); return answer(Buffer.from('GPL v3 text')); };
+  const fetch = async () => assert.fail('license installation should work offline');
   await fetchFfmpeg(dir, { platform: 'darwin', arch: 'arm64', license: true, fetch });
-  assert.deepEqual(asked, ['https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1.2/COPYING.GPLv3'], 'the license of the version it is, nothing else');
-  assert.equal(readFileSync(join(dir, 'LICENSE'), 'utf8'), 'GPL v3 text');
-  assert.match(readFileSync(join(dir, 'SOURCE'), 'utf8'), /^FFmpeg 8\.1\.2,[^]*ffmpeg-8\.1\.2\.tar\.xz/);
+  assert.deepEqual(readFileSync(join(dir, 'LICENSE')), readFileSync(new URL('./ffmpeg-GPLv3.txt', import.meta.url)));
+  assert.equal(readFileSync(join(dir, 'SOURCE'), 'utf8'), sourceNote('darwin-arm64'));
 });
 
-test('the Linux build says it is FFmpeg\'s git, built by BtbN, and where that source is', () => {
-  const note = sourceNote('linux-x64');
-  assert.match(note, /^FFmpeg n8\.1\.3-1018-g945159fc5b, BtbN's static GPL build/);
-  assert.match(note, /Its source: https:\/\/github\.com\/FFmpeg\/FFmpeg\/commit\/945159fc5b, built by the scripts at https:\/\/github\.com\/BtbN\/FFmpeg-Builds\n$/);
-  assert.doesNotMatch(note, /ffmpeg\.org\/releases/, 'not the release tarball it was not built from');
-  assert.match(sourceNote('darwin-arm64'), /Its source: https:\/\/ffmpeg\.org\/releases\/ffmpeg-8\.1\.2\.tar\.xz\n$/);
+test('FFmpeg notes identify original files and fixed sources, with browsable release URLs', () => {
+  for (const key of ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64']) {
+    const note = sourceNote(key);
+    assert.match(note, /Upstream release: https:\/\/github\.com\/[^\s]+\/releases\/tag\//);
+    assert.match(note, /FFmpeg source: https:\/\/github\.com\/FFmpeg\/FFmpeg\/archive\/[a-f0-9]{40}\.tar\.gz/);
+    for (const line of note.split('\n').filter(l => l.includes('/releases/download/'))) {
+      assert.match(line, /^[a-f0-9]{64}  https:\/\/github\.com\/\S+\/releases\/download\/[^/]+\/[^/]+$/);
+    }
+    assert.equal((note.match(/^[a-f0-9]{64}  /gm) ?? []).length, key.startsWith('darwin') ? 2 : 1);
+    if (!key.startsWith('win')) assert.match(note, /Build scripts.*\/archive\/[a-f0-9]{40}\.tar\.gz/);
+  }
+  const linux = sourceNote('linux-x64');
+  assert.match(linux, /^FFmpeg n8\.1\.3-1018-g945159fc5b, BtbN's static GPL build/);
+  assert.match(linux, /FFmpeg-Builds\/FFmpeg-Builds\/releases\/tag\/autobuild-2026-11-30-12-45/);
+  assert.match(linux, /945159fc5ba05803b630b64bfe62ace6d50b85ad/);
+  assert.doesNotMatch(linux, /ffmpeg\.org\/releases/, 'not the release tarball it was not built from');
+  assert.match(sourceNote('darwin-arm64'), /ffmpeg-8\.1\.2\.tar\.xz/);
+  assert.match(sourceNote('win32-x64'), /946fcce07b6dcd0331c8cc609192aeff5e1924f8/);
+  assert.throws(() => sourceNote('win32-arm64'), /Unknown FFmpeg target/);
 });
 
 test('a program comes out of a zip as it went in', async () => {

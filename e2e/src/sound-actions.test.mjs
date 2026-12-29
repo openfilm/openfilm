@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setPluginOn } from '../../packages/openfilm/src/plugins.mjs';
 import { audioRepairOf, clipAudio, clipVolumeKeys, filmHtml, readFilmFile } from '../../plugins/film/lib/film-doc.mjs';
-import { mono } from '../studio/sound-made.mjs';
+import { dialogue, mono } from '../studio/sound-made.mjs';
 
 const bin = fileURLToPath(new URL('../../packages/openfilm/bin/openfilm.mjs', import.meta.url));
 const available = ['ffmpeg', 'ffprobe'].every(cmd => spawnSync(cmd, ['-version'], { windowsHide: true }).status === 0);
@@ -152,9 +152,8 @@ test('openfilm sound mix brings the voices to one loudness and has the music giv
     mkdirSync(join(cwd, '.openfilm'), { recursive: true });
     writeFileSync(join(cwd, '.openfilm', 'opened'), '');
     /* names that say nothing: a loud voice, a low one, a long tone, a short one */
-    const speaker = fileURLToPath(new URL('../../packages/openfilm/library/pairs/mizai-dayi.mp3', import.meta.url));
-    ffmpeg(['-i', speaker, '-ac', '1', '-ar', '48000', join(cwd, 'one.wav')]);
-    ffmpeg(['-i', speaker, '-ac', '1', '-ar', '48000', '-af', 'volume=-12dB', join(cwd, 'two.wav')]);
+    writeFileSync(join(cwd, 'one.wav'), dialogue(6));
+    ffmpeg(['-i', join(cwd, 'one.wav'), '-ac', '1', '-ar', '48000', '-af', 'volume=-12dB', join(cwd, 'two.wav')]);
     writeFileSync(join(cwd, 'three.wav'), mono(20, (x) => 0.5 * Math.sin(2 * Math.PI * 277 * x)));
     writeFileSync(join(cwd, 'four.wav'), mono(2, (x) => 0.5 * Math.sin(2 * Math.PI * 880 * x)));
     const film = join(cwd, 'film.html');

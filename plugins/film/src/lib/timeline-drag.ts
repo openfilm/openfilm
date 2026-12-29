@@ -2,7 +2,7 @@
  * The arithmetic of dragging on the timeline: pixels to time, what to snap to, where to land.
  *
  * Kept apart because a drag is dozens of pointer moves and a wrong step in any of them only feels "a bit off"; as pure
- * functions they are easy to pin down:
+ * functions they are easy to pin down. OpenCut was a reference for these interactions (docs/provenance.md).
  *   · a 5 px threshold: without one, clicking a clip is a zero-length drag that writes the same value back;
  *   · snapping measured in screen pixels, not milliseconds, so it feels the same at every zoom;
  *   · a clip never snaps to itself, or it could not move at all.

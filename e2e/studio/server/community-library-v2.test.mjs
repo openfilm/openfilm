@@ -412,6 +412,47 @@ test('a thing whose licence asks for credit goes into a film with its credit in 
   assert.equal(credits, '# Credits\n\n- sticker/emoji-alien (sticker/emoji-alien): Fluent Emoji © Microsoft Corporation, MIT License — MIT\n');
 });
 
+test('CC BY imports keep the source and licence, falling back to the pack and maker without custom credit', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const base = { by: 'mika', src: 'emoji.html', w: 256, h: 256 };
+  const items = [
+    thing('sticker/star', { ...base, license: undefined }, EMOJI),
+    thing('sticker/moon', { ...base, license: 'CC-BY-4.0', source: { url: 'https://example.org/moon' }, credit: 'Moon by Mika Films' }, EMOJI),
+    thing('sticker/sun', { ...base, license: 'CC0-1.0' }, EMOJI),
+    thing('sticker/dusk', { ...base, license: 'CC-BY-4.0', source: { url: 'https://example.org/dusk?signature=private' } }, EMOJI),
+    thing('sticker/dawn', { ...base, license: 'CC-BY-4.0', source: { url: 'https://user@example.org/dawn' } }, EMOJI),
+  ];
+  const lone = thing('sticker/solo', { ...base, license: 'CC-BY-4.0', name: names('[Solo]'), credit: 'Mika <Studio>' }, EMOJI);
+  const pub = published([{ id: 'mika/sky', items, license: 'CC-BY-4.0' }, { id: 'mika/solo', items: [lone] }], ['mika/sky', 'mika/solo']);
+  const catalog = JSON.parse(pub.catalog);
+  catalog.packs[1].lone = true;
+  pub.catalog = JSON.stringify(catalog);
+  const url = await serving(t, { pub, files: EMOJI, down: false });
+  environment(t, { OPENFILM_COMMUNITY_LIBRARY_URL: url, OPENFILM_LIBRARY_CACHE: join(home, 'cache'), OPENFILM_SHARED_HOME: join(home, 'shared'), OPENFILM_SAVED: join(home, 'saved') });
+  t.mock.method(Date, 'now', () => Date.UTC(2033, 1, 1));
+  const lib = await import('../../../packages/openfilm/studio/server/library.mjs');
+  const { takeSaved } = await import('../../../packages/openfilm/studio/server/saved.mjs');
+  await lib.refreshCommunity();
+  const project = join(home, 'film');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'film.html'), '<!doctype html><title>x</title>');
+  for (const name of ['star', 'moon', 'sun', 'star', 'dusk', 'dawn', 'solo']) {
+    const id = lib.resolveLibraryId(`sticker/${name}`);
+    assert.ok(id);
+    await takeSaved(project, `openfilm/${id}`);
+  }
+  assert.equal(readFileSync(join(project, 'CREDITS.md'), 'utf8'), [
+    '# Credits', '',
+    '- sticker/star (sticker/star): @mika — CC-BY-4.0 https://openfilm.dev/packs/mika/sky https://creativecommons.org/licenses/by/4.0/',
+    '- sticker/moon (sticker/moon): Moon by Mika Films — CC-BY-4.0 https://example.org/moon https://creativecommons.org/licenses/by/4.0/',
+    '- sticker/dusk (sticker/dusk): @mika — CC-BY-4.0 https://openfilm.dev/packs/mika/sky https://creativecommons.org/licenses/by/4.0/',
+    '- sticker/dawn (sticker/dawn): @mika — CC-BY-4.0 https://openfilm.dev/packs/mika/sky https://creativecommons.org/licenses/by/4.0/',
+    '- \\[Solo\\] (sticker/solo): Mika \\<Studio\\> — CC-BY-4.0 https://openfilm.dev/packs/mika/solo https://creativecommons.org/licenses/by/4.0/',
+    '',
+  ].join('\n'));
+});
+
 test('v2: a piece of music with its cover; a template plays the music it names, found by its name in the Community', async () => {
   const { decodeV2ForTest } = await import('../../../packages/openfilm/studio/server/community-library.mjs');
   const tune = thing('music/calm-pads', { durationMs: 64000, energy: 3, bpm: 80, source: { kind: 'own' } }, { 'community-music-calm-pads.mp3': 'mp3', 'waves/community-music-calm-pads.png': 'wave', 'cover.jpg': 'cover' });

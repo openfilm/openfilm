@@ -19,7 +19,7 @@ test('a media pack of the Community is kept as a folder of the person\'s own, ea
     name: names(slug.replace('-', ' '), `素材 ${slug}`), about: 'For a test.', tags: ['test'], durationMs, media, files });
   const catalog = {
     version: 1,
-    packs: [{ id: 'city', version: 1, revision: 'c'.repeat(64), by: 'ana', name: names('City', '城市'), about: 'A city.', items: ['media/street', 'media/sky', 'media/rain'] }],
+    packs: [{ id: 'city', license: 'CC-BY-4.0', version: 1, revision: 'c'.repeat(64), by: 'ana', name: names('City', '城市'), about: 'A city.', items: ['media/street', 'media/sky', 'media/rain'] }],
     items: [
       item('street', 'video', { 'community-media-street.mp4': file(video), 'poster.jpg': file(poster) }, 4000),
       item('sky', 'image', { 'community-media-sky.jpg': file(picture) }, 0),
@@ -71,6 +71,12 @@ test('a media pack of the Community is kept as a folder of the person\'s own, ea
   const one = await (await api('/api/saved/files/from-library', { from: `openfilm/${sky.id}`, into: 'saved/City', name: 'Blue sky' })).json();
   assert.equal(one.path, 'saved/City/Blue sky.jpg');
   assert.ok(existsSync(join(root, 'saved', 'City', 'Blue sky.jpg')));
+  const { sourceLine } = await import('./asset-library.mjs');
+  for (const path of [one.path, 'saved/城市/素材 street.mp4']) {
+    assert.deepEqual(await sourceLine(path, 'assets/media'), [
+      { of: 'assets/media', says: '@ana — CC-BY-4.0. https://openfilm.dev/packs/ana/city https://creativecommons.org/licenses/by/4.0/' },
+    ]);
+  }
 });
 
 test('a media entry of the catalog is one file of its kind (footage with its poster), or the catalog is not read', async () => {

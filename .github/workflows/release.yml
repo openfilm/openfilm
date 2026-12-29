@@ -77,6 +77,8 @@ jobs:
           test -n "$EXPECTED" && test -s "$src" && test ! -e "$dst" || exit 1
           test "$(sha256sum "$src" | cut -d' ' -f1)" = "$EXPECTED"
           cp "$src" "$dst"
+      - name: Verify editor source downloads before packing
+        run: node scripts/check-editor-sources.mjs
       - name: What the package holds (the official product.json)
         shell: bash
         run: |

@@ -80,6 +80,7 @@ import { driverOf } from './browser-drive.mjs';
 import { createExtensionDoor } from './extension-door.mjs';
 import { EXTENSION_IDS, EXTENSION_PORTS } from './extension-known.mjs';
 import { EXTENSION_WORDS } from './i18n/extension.mjs';
+import { LOCATE_BLENDER } from './i18n/locate-blender.mjs';
 import { MIN_ZOOM_LEVEL, macButtonsAt, windowsButtonsHeight } from './titlebar.mjs';
 import { windowRect } from './page-zoom.mjs';
 
@@ -1060,15 +1061,6 @@ async function openProjectFolder() {
     void dialog.showMessageBox(win, { type: 'warning', message: 'This folder can’t be opened as a project.', detail: error.message });
   }
 }
-
-/* A nonstandard Blender installation is chosen here, never by a path supplied by the renderer or an agent. */
-const LOCATE_BLENDER = {
-  en: { title: 'Select Blender {min} or later', check: 'Check version', message: 'Run this copy of Blender with --version? Only continue if you trust this installation.' },
-  'zh-CN': { title: '选择 Blender {min} 或更高版本的应用程序', check: '检查版本', message: '将运行所选的 Blender 并传入 --version 检查版本。请确认这是你信任的安装。' },
-  ja: { title: 'Blender {min} 以降を選択', check: 'バージョンを確認', message: '選んだ Blender を --version 付きで実行します。信頼できる場合のみ続行してください。' },
-  ko: { title: 'Blender {min} 이상 선택', check: '버전 확인', message: '선택한 Blender를 --version 옵션으로 실행합니다. 신뢰할 수 있는 경우에만 계속하세요.' },
-  es: { title: 'Selecciona Blender {min} o posterior', check: 'Comprobar versión', message: 'Se ejecutará Blender con --version. Continúa solo si confías en esta instalación.' },
-};
 
 /* the person's yes to a connector on this computer (connectors.mjs confirmLocal): what its entry says the agent may
    do in the app, else what OpenFilm runs */
@@ -2386,6 +2378,7 @@ async function start() {
       toggleChat: () => activeView()?.webContents.send('desktop:toggle-chat'),
       openProject: () => void openProjectFolder(),
       openSettings: () => { focusWindow(); activeView()?.webContents.send('desktop:open-settings'); },
+      showLicenses: () => shell.showItemInFolder(join(process.resourcesPath, 'licenses', 'THIRD_PARTY_NOTICES.md')),
       /* an editor's own window in front: its page */
       reload: () => reloadPage(focusedBench()?.view ?? activeView()),
       devTools: () => (focusedBench()?.view ?? activeView())?.webContents.toggleDevTools(),

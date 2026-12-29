@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, Clapperboard, Flag, Quote, Ruler, Scale, Timer, X } from 'lucide-react';
 import { LibraryIcon } from '../LibraryIcon';
 import { useT, type Language } from '@/i18n';
+import { assetLicense } from '@/lib/asset-license';
 import { TEXT_COMPONENT, byOpenFilm, libraryBox, makerName, nameOf, pageUrl, posterUrl, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { ItemStage } from '../viewer/AssetViewer';
 import type { FeatureKind } from '../feature-kinds';
@@ -66,7 +67,7 @@ export function AssetDetail({ items, at, lang, onAt, onClose, packOf, packIn, pa
   /* its details as every work's page lists them (WorkPage SideRows): an icon, its words, what they mean under them */
   const rows = [
     { key: 'kind', icon: <KindIcon kind={item.cat as FeatureKind} size={16} />, text: kind, note: t('communityAssets.factKind') },
-    { key: 'license', icon: Scale, text: license ?? t('assetDrawer.licenseFree'), note: licenseNote(license, t) },
+    { key: 'license', icon: Scale, ...assetLicense(license, t) },
     item.w && item.h ? { key: 'size', icon: Ruler, text: `${item.w} × ${item.h}`, note: t('desktopNavigation.libDimensions') } : null,
     length ? { key: 'length', icon: Timer, text: length, note: t('desktopNavigation.libDuration') } : null,
     item.credit ? { key: 'credit', icon: Quote, text: item.credit, note: t(license === 'CC-BY-4.0' ? 'communityAssets.creditNeeded' : 'communityAssets.creditNote') } : null,
@@ -187,11 +188,6 @@ function Stage({ item, lang, ground }: { item: LibraryItem; lang: Language; grou
 
 /** A length as a clock says it: 0:03, 1:42. */
 const clock = (ms: number) => { const sec = Math.max(1, Math.round(ms / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
-
-/** What a licence lets one do, in a line: every licence the Community takes lets it be used in any work, sold ones too. */
-export function licenseNote(license: string | null | undefined, t: (path: string) => string): string {
-  return license === 'CC-BY-4.0' ? t('communityAssets.lic_ccby') : license === 'MIT' ? t('communityAssets.lic_mit') : license === 'OFL-1.1' ? t('communityAssets.lic_ofl') : t('work.licenseNote_assets');
-}
 
 /**
  * A sticker's picture while its page loads, where the page will draw it (`box`): its own picture fills the box; a poster
