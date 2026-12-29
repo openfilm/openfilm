@@ -335,13 +335,16 @@ function runApart(action, input, context, agentSession) {
   const runner = fileURLToPath(new URL('./action-run.mjs', import.meta.url));
   /* on OpenFilm's Node (node-program.mjs): in the desktop app Studio runs on Electron, which never runs as Node there */
   const node = nodeProgram();
+  // Electron sees built-in plugins inside app.asar. The separate Node process reads the unpacked copies.
+  const file = action.own ? node.file(action.run.file) : action.run.file;
+  const folder = action.own ? node.file(context.folder) : context.folder;
   if (agentSession && action.own) {
     Object.assign(node.env, { OPENFILM_AGENT: `app:${agentSession}`, OPENFILM_HOST_NOTES: '1', OPENFILM_GET_WEB: '1' });
   }
   return new Promise((done) => {
-    const child = spawn(node.command, [node.file(runner), action.run.file, action.run.export], {
+    const child = spawn(node.command, [node.file(runner), file, action.run.export], {
       cwd: context.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, signal: context.signal,
-      env: { ...node.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: context.folder, OPENFILM_RUN: context.run },
+      env: { ...node.env, OPENFILM_PROJECT: context.project ?? '', OPENFILM_PLUGIN: folder, OPENFILM_RUN: context.run },
     });
     let out = '';
     /* as text, not bytes: a long answer comes in pieces, and one may end in the middle of a character */
@@ -357,7 +360,7 @@ function runApart(action, input, context, agentSession) {
         done(written.length ? { ...answer, written } : answer);
       } catch { done({ ok: false, lines: [`${action.id}: it answered no JSON`] }); }
     });
-    child.stdin.end(JSON.stringify({ input, context: { project: context.project, folder: context.folder, cwd: context.cwd, run: context.run } }));
+    child.stdin.end(JSON.stringify({ input, context: { project: context.project, folder, cwd: context.cwd, run: context.run } }));
   });
 }
 

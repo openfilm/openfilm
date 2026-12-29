@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 const PROGRAM = new URL('./node-program.mjs', import.meta.url).href;
@@ -39,4 +42,30 @@ test('on Node, this Node, and nothing it starts runs Electron as Node', () => {
   const started = startedWith(false, { ELECTRON_RUN_AS_NODE: '1' });
   assert.equal(started.command, process.execPath);
   assert.equal(started.asNode, null);
+});
+
+test('the desktop sends built-in actions and their folder to its separate Node on disk', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-plugin-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const folder = join(root, 'app.asar', 'plugins', 'test');
+  const unpacked = join(root, 'app.asar.unpacked', 'plugins', 'test');
+  for (const path of [folder, unpacked]) {
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'action.mjs'), `export default (_, ctx) => ({
+      lines: [${JSON.stringify(path)}, ctx.folder, process.env.OPENFILM_PLUGIN],
+    });`);
+  }
+  const code = `
+    Object.defineProperty(process.versions, 'electron', { value: '44.0.0' });
+    const { runAction } = await import(${JSON.stringify(new URL('./actions.mjs', import.meta.url).href)});
+    const action = { input: { type: 'object' }, folder: ${JSON.stringify(folder)},
+      run: { file: ${JSON.stringify(join(folder, 'action.mjs'))}, export: 'default' } };
+    for (const own of [true, false]) {
+      const result = await runAction({ ...action, own }, {}, { apart: true });
+      console.log(JSON.stringify(result.lines));
+    }`;
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
+    env: { ...process.env, OPENFILM_NODE: process.execPath }, encoding: 'utf8',
+  });
+  assert.deepEqual(out.trim().split('\n').map(line => JSON.parse(line)), [[unpacked, unpacked, unpacked], [folder, folder, folder]]);
 });
