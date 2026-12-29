@@ -1,12 +1,66 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDrag, dragLifted, editsForMoves, groupLaneShift, moveDestFor, moveEditMode, snapTargetsFor, textTrimCompanions, trimCompanions, trimFence, type DropLane } from './timeline-drag.ts';
+import { applyDrag, dragLifted, editsForMoves, flushShiftMs, groupLaneShift, MOVE_SNAP_PX, moveDestFor, moveEditMode, snapTargetsFor, textTrimCompanions, trimCompanions, trimFence, videoCutIds, type DropLane } from './timeline-drag.ts';
+import { filmNow } from './film-now.ts';
+import { planMove } from './timeline-edit.ts';
+import { frameMs, setTimecodeFps, timecodeFps } from './timecode.ts';
 import type { TimelineBlock } from './timeline-layout.ts';
 
 /* Clips on one track do not overlap (SPEC): every gesture that writes a time keeps it that way. */
 
 const open = { id: 'open', startMs: 0, endMs: 4000 };
 const slow = { id: 'slow', startMs: 5000, endMs: 8000 };
+
+test('dropping at the playhead beside an off-grid video cut stays flush on one track at every zoom', () => {
+  for (const cut of [4.39, 4.41]) {
+    const { rows, model } = filmNow({ film: { tracks: [{ clips: [
+      { id: 'a', src: 'a.mp4', time: [0, cut] }, { id: 'b', src: 'b.mp4', time: [2, 6.4], at: 9 },
+    ] }] }, spans: [] });
+    const [a, b] = rows[0]!.blocks;
+    assert.ok(a && b);
+    for (const scale of [0.3, 1, 2, 4]) {
+      const out = applyDrag(b, 'move', -4600, snapTargetsFor([a, b], b.id, 4400), scale);
+      const flush = flushShiftMs({ ...out, clipId: b.clipId }, [a], MOVE_SNAP_PX / scale, videoCutIds(model));
+      assert.equal(flush?.edgeMs, a.endMs);
+      const plan = planMove(model, { ids: ['b'], deltaMs: out.startMs + flush!.shiftMs - b.startMs, mode: 'place', magnet: false, pointerMs: 5000 });
+      assert.deepEqual(plan?.ops, [{ op: 'props', edits: [{ clip: 'b', prop: 'at', value: cut }] }]);
+    }
+  }
+});
+
+test('video seam reach follows the project rate and preserves whole-frame spacing, larger overlaps and other cuts', () => {
+  const saved = timecodeFps();
+  const videos = new Set(['a', 'b']);
+  const shot = { clipId: 'a', startMs: 2000, endMs: 4000 };
+  const next = (delta: number) => ({ clipId: 'b', startMs: 4000 + delta, endMs: 6000 + delta });
+  try {
+    for (const fps of [23.976, 29.97, 30, 59.94, 120]) {
+      setTimecodeFps(fps);
+      const frame = Math.floor(frameMs(1));
+      for (const sign of [-1, 1]) {
+        const delta = sign * (frame - 1);
+        assert.deepEqual(flushShiftMs(shot, [next(delta)], 2, videos), { edgeMs: 4000 + delta, shiftMs: delta });
+        assert.equal(flushShiftMs(shot, [next(sign * frame)], 2, videos), null);
+      }
+    }
+  } finally { setTimecodeFps(saved); }
+  assert.equal(flushShiftMs(shot, [next(-200)], 2, videos), null, 'a deliberate overlap opens another track');
+  assert.equal(flushShiftMs(shot, [next(10), open], 2, videos), null, 'no room to land');
+  assert.equal(flushShiftMs(shot, [next(10), { clipId: 'music', startMs: 0, endMs: 2005 }], 2, videos), null, 'mixed-track sound');
+  assert.equal(flushShiftMs(shot, [next(10), { startMs: 0, endMs: 2000 }], 2, videos), null, 'already flush');
+  assert.equal(flushShiftMs(shot, [next(-10)], 2), null, 'without video cuts the pixel reach is unchanged');
+});
+
+test('a linked transition, a still and a sound do not acquire extra video snap reach', () => {
+  const { model } = filmNow({ spans: [], film: { tracks: [
+    { clips: [{ id: 'head', src: 'b.mp4', time: [0, 0.5], at: 1.5, attrs: { 'data-link': 'dissolve' } }] },
+    { clips: [{ id: 'a', src: 'a.mp4', time: [0, 2] }, { id: 'b', src: 'b.mp4', time: [0.5, 2], at: 2, attrs: { 'data-link': 'dissolve' } }] },
+    { clips: [{ id: 'still', src: 'c.png', time: [0, 2] }, { id: 'mixed', src: 'c.wav', time: [0, 2], at: 2 }] },
+    { clips: [{ id: 'music', src: 'd.wav', time: [0, 2] }] },
+    { locked: true, clips: [{ id: 'locked', src: 'e.mp4', time: [0, 2] }] },
+  ] } });
+  assert.deepEqual([...videoCutIds(model)], ['a']);
+});
 
 test('group landing checks unsorted ranges but keeps the requested order across tracks', () => {
   const lanes = [0, 1, 2].map((docIndex) => ({ docIndex, occupied: [] }));

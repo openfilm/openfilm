@@ -15,6 +15,7 @@ export function reportPage(site, postIdOf, expected) {
       .every(x => el.contains(document.elementFromPoint(x, center)));
   }
   if (window !== window.top || all('[role=dialog],[aria-modal=true],[id*=captcha i],input[type=password]').some(shown)) return unknown;
+  if (site.gate && all(site.gate).some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return unknown;
   const found = new Map();
   for (const row of all(site.rows)) {
     if (!shown(row) || row.querySelector(site.rows) || row.closest('[aria-busy=true]')) continue;

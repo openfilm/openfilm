@@ -319,18 +319,16 @@ export function assetRunInsert(
 ): { inserts: AssetRunInsert[] } | { error: 'not-clip' | 'locked' } {
   const usable = files.filter((f) => assetClipElement(f));
   if (!usable.length) return { error: 'not-clip' };
-  const lengths = usable.map(dropDurMsOf);
-  const whole = { path: usable[0]!.path, kind: usable[0]!.kind, durationMs: lengths.reduce((a, b) => a + b, 0) + lengths.length * frameMs(1) };
-  const first = assetDropInsert(usable[0]!, tracks, target ?? assetDropTargetOf(assetDropSpot(whole, tracks, hit, atMs, edit)), atMs, stage);
+  const { spans, durationMs } = runTiming(usable, atMs);
+  const whole = { path: usable[0]!.path, kind: usable[0]!.kind, durationMs };
+  const first = assetDropInsert(usable[0]!, tracks, target ?? assetDropTargetOf(assetDropSpot(whole, tracks, hit, spans[0]!.startMs, edit)), atMs, stage);
   if ('error' in first) return first;
   /* after the first: the track it went onto (a new one is at the index it was opened at) */
   const then = typeof first.track === 'object' ? first.track.insert : first.track;
-  const inserts: AssetRunInsert[] = [];
-  let startMs = Math.max(0, Math.round(atMs));
-  usable.forEach((file, i) => {
+  const inserts = usable.map((file, i) => {
     const track = i === 0 ? first.track : then;
-    inserts.push({ element: assetClipElement(file, stage)!, at: Math.round(startMs) / 1000, durMs: lengths[i]!, ...(track != null ? { track } : {}) });
-    startMs = nextRunStart(startMs + lengths[i]!);
+    const { startMs, durMs } = spans[i]!;
+    return { element: assetClipElement(file, stage)!, at: startMs / 1000, durMs, ...(track != null ? { track } : {}) };
   });
   return { inserts };
 }
@@ -346,21 +344,35 @@ export function soundLaneHit(tracks: readonly TimelineTrack[], atMs: number, dur
   return { lane: free >= 0 ? free : tracks.length, band: 'body' };
 }
 
-/** Start the next clip on the first whole frame past the previous end, never inside it. */
-function nextRunStart(endMs: number): number {
-  return frameMs(Math.ceil((endMs * exactRate(timecodeFps())) / 1000 - 1e-6));
+type RunItem = Pick<ResourceDragItem, 'path' | 'kind' | 'range' | 'durationMs' | 'endless'>;
+
+/** The preview, collision check and actual writes must all use the same millisecond positions. */
+function runTiming(files: readonly RunItem[], atMs?: number) {
+  const spans: { startMs: number; durMs: number }[] = [];
+  const start = Math.max(0, Math.round(atMs ?? 0));
+  let end = start;
+  let picture = false;
+  for (const file of files) {
+    const kind = assetClipKindOf(file);
+    if (!kind) continue;
+    let at = end;
+    if (atMs != null && spans.length) {
+      at = frameMs(Math.ceil((end * exactRate(timecodeFps())) / 1000 - 1e-6));
+      /* The first frame after a shot can be at 1066.667 ms. Writing 1067 leaves that frame blank.
+         Start the next picture on the near side of that sample, never inside the preceding shot. */
+      if (picture && kind === 'video') at = Math.max(Math.ceil(end), Math.floor(at + 1e-6));
+    }
+    const durMs = dropDurMsOf(file);
+    spans.push({ startMs: Math.round(at), durMs });
+    end = at + durMs;
+    picture = kind === 'video';
+  }
+  return { spans, durationMs: atMs == null ? end : Math.round(end) - start };
 }
 
 /** Combined length. At a known landing, include the frame alignment between clips used by assetRunInsert. */
-export function assetRunMs(files: readonly Pick<ResourceDragItem, 'path' | 'kind' | 'range' | 'durationMs' | 'endless'>[], atMs?: number): number {
-  const start = Math.max(0, Math.round(atMs ?? 0));
-  let end = start;
-  for (const file of files) {
-    if (!assetClipKindOf(file)) continue;
-    const at = atMs == null || end === start ? end : nextRunStart(end);
-    end = at + dropDurMsOf(file);
-  }
-  return atMs == null ? end : Math.round(end) - start;
+export function assetRunMs(files: readonly RunItem[], atMs?: number): number {
+  return runTiming(files, atMs).durationMs;
 }
 
 /**

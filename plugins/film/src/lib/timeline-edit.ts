@@ -26,7 +26,7 @@
 import { audioRepairOf, clipAudio, clipMix, clipFade, clipVolumeKeys } from '../../lib/film-doc.mjs';
 import type { Clip, Op, PropEdit, PropValue } from './records.ts';
 import type { TimelineTrack } from './timeline-layout';
-import { MIN_BLOCK_MS, newTrackSide } from './timeline-drag.ts';
+import { MIN_BLOCK_MS, newTrackSide, videoCutIds } from './timeline-drag.ts';
 import { frameMs } from './timecode.ts';
 import { curveAverage } from '../../lib/speed-curve.mjs';
 import { averageSpeed, curveSlid, localMsOf, partEndMs, sourceMsAt, type SpeedCurve } from './clip-clock.ts';
@@ -53,6 +53,8 @@ export interface EditClip {
   reverse?: boolean;
   /** How long its source is, in source ms; Infinity when it has no end (a page holds its last frame). */
   sourceMs: number;
+  /** Moving footage. A film.html track can also contain sounds, pages or stills. */
+  video?: true;
   /** A picture: no source to trim into, any length; its in point stays 0. */
   still?: boolean;
   /**
@@ -194,6 +196,7 @@ export function editModelOf(tracks: readonly TimelineTrack[], links?: ReadonlyMa
         id: b.clipId, startMs: b.startMs, endMs: b.endMs, inMs, speed, sourceMs,
         ...(b.curve && !still ? { curve: b.curve } : {}),
         ...(b.reverse ? { reverse: true } : {}),
+        ...(b.kind === 'video' && !still ? { video: true } : {}),
         ...(still ? { still: true } : {}),
         ...(paced ? { paced: true } : {}),
         ...(b.kind === 'mg' ? { page: true } : {}),
@@ -1397,6 +1400,30 @@ export function planFillGaps(model: EditModel, ids: readonly string[]): EditPlan
       if (!picked.has(clip.id) || !next || next.startMs - clip.endMs <= TOUCH_MS) return;
       setEnd(clip, clip.endMs + Math.min(next.startMs - clip.endMs, tailRoomOf(clip)));
     });
+  }
+  return planOf(d);
+}
+
+/**
+ * Two shots written on different tracks can be an accidental overlap or an intentional overlay.
+ * Only repair an explicit selection, keeping every start in place and trimming the outgoing tail.
+ * A full frame can be either 33 or 34 ms at 30 fps. Keep both, and leave linked transitions alone.
+ */
+export function planTrimSubframeOverlaps(model: EditModel, ids: readonly string[]): EditPlan {
+  if (ids.length < 2) return emptyPlan();
+  const videos = videoCutIds(model);
+  const d = draftOf(model);
+  const picked = new Set(ids);
+  const shots = d.tracks.flatMap((track) => track.clips.filter((c) => picked.has(c.id)))
+    .sort((a, b) => a.startMs - b.startMs);
+  const frame = Math.floor(frameMs(1));
+  for (let i = 1; i < shots.length; i++) {
+    const prev = shots[i - 1]!, next = shots[i]!;
+    if (!videos.has(prev.id) || !videos.has(next.id) || prev.curve || prev.speed !== 1) continue;
+    if (shots[i - 2]?.startMs === prev.startMs || shots[i + 1]?.startMs === next.startMs) continue;
+    const overlap = prev.endMs - next.startMs;
+    if (overlap <= 0 || overlap >= frame || next.startMs - prev.startMs < frame || next.endMs <= prev.endMs) continue;
+    setEnd(prev, next.startMs);
   }
   return planOf(d);
 }

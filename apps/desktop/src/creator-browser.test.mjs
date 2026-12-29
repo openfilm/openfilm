@@ -574,6 +574,59 @@ test('creator: the account home may settle on its known dashboard, and a main-fr
   b.close();
 });
 
+test('creator: explicit Channels retry preserves the login until a sandboxed check sees the actual channel', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { create, views } = fixture();
+  const b = create('one', 'weixin');
+  const root = 'https://channels.weixin.qq.com/';
+  const page = await b.open(root);
+  const address = root + 'login.html?callback=https://outside.test/&key=do-not-copy';
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await page.loadURL(address);
+  await tick(15_000);
+  assert.equal(views.length, 2);
+  assert.equal(await b.recheckBilibili(), false);
+  const failed = b.recheckWeixin();
+  await tick(0);
+  assert.ok(prevented(views[2], 'will-redirect', address, false, true));
+  assert.equal(await failed, false);
+  assert.ok(views[2].isDestroyed());
+  assert.deepEqual(page.history, [root, address]);
+  const check = b.recheckWeixin();
+  await tick(0);
+  const probe = views[3];
+  assert.equal(probe.prefs.session, page.prefs.session);
+  assert.ok(probe.prefs.sandbox && !probe.prefs.nodeIntegration && !probe.prefs.preload);
+  assert.equal(probe.popup({}).action, 'deny');
+  assert.deepEqual(probe.history, [root]);
+  let ready = false;
+  const scripts = [];
+  probe.executeJavaScriptInIsolatedWorld = async (world, [{ code }]) => { scripts.push({ world, code }); return ready; };
+  await tick(2000);
+  assert.equal(page.getURL(), address);
+  ready = true;
+  const dashboard = root + 'platform/home';
+  probe.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true, url: dashboard });
+  await probe.loadURL(dashboard);
+  await tick(750);
+  assert.equal(await check, true);
+  assert.ok(probe.isDestroyed());
+  assert.ok(scripts.every(({ world }) => world === 1249));
+  assert.equal(scripts.length, 2);
+  assert.doesNotMatch(JSON.stringify(scripts), /do-not-copy|outside\.test|cookie|fetch\(|\.click\(|localStorage|sessionStorage/i);
+  assert.deepEqual(page.history, [root, address, root]);
+  assert.equal(await b.recheckWeixin(), false);
+  await page.loadURL(address);
+  const stale = b.recheckWeixin();
+  await page.loadURL(dashboard);
+  assert.equal(await stale, false);
+  assert.equal(page.getURL(), dashboard);
+  b.close();
+});
+
 test('creator: Bilibili sign-in recheck uses the fixed account entry and requires the dashboard badge', async t => {
   const center = 'https://member.bilibili.com/';
   const { b, page, views, tick, address, checks } = await waitingAtLogin(t, center);

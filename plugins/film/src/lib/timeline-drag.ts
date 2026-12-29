@@ -7,8 +7,9 @@
  *   · snapping measured in screen pixels, not milliseconds, so it feels the same at every zoom;
  *   · a clip never snaps to itself, or it could not move at all.
  */
-import { snapToFrame } from './timecode.ts';
+import { frameMs, snapToFrame } from './timecode.ts';
 import { averageSpeed, sourceMsAt, type SpeedCurve } from './clip-clock.ts';
+import type { EditModel } from './timeline-edit.ts';
 import type { TimelineBlock } from './timeline-layout.ts';
 
 /** Past this many pixels a press is a drag; under it, a click. */
@@ -137,8 +138,8 @@ function busyRanges(
  * clip can look flush against its neighbor and overlap it by 20 ms — and an overwrite then cuts 20 ms off the
  * neighbor. The gesture was "against it", the result "a sliver gone".
  *
- * The push is at most the snap reach: within it, snapping was entitled to move the clip anyway. A bigger overlap is
- * meant, and the overwrite is then right. If the push still overlaps (no room between the neighbors), no push.
+ * The push is normally at most the snap reach. A plain video cut can also close a sub-frame seam at high zoom.
+ * If the push still overlaps (no room between the neighbors), no push.
  */
 export interface FlushShift {
   /** How far to shift, ms. */
@@ -150,27 +151,51 @@ export interface FlushShift {
   edgeMs: number;
 }
 
+/** Only independent footage: a dissolve's head and rest are linked and have their own placement rules. */
+export function videoCutIds(model: EditModel): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const track of model) {
+    if (track.locked || track.captions || track.role === 'audio') continue;
+    for (const c of track.clips) if (c.video && !c.link) ids.add(c.id);
+  }
+  return ids;
+}
+
+type DropRange = { startMs: number; endMs: number; clipId?: string };
+
 export function flushShiftMs(
-  range: { startMs: number; endMs: number },
-  occupied: readonly { startMs: number; endMs: number }[],
+  range: DropRange,
+  occupied: readonly DropRange[],
   tolMs: number,
+  videos?: ReadonlySet<string>,
 ): FlushShift | null {
   if (!(tolMs > 0) || !occupied.length) return null;
   const busy = busyRanges(occupied);
   const hits = busy.filter((r) => r.startMs < range.endMs && r.endMs > range.startMs);
-  if (!hits.length) return null;
 
   /* two candidates per neighbor in the way (after it / before it), nearest first */
   const tries: FlushShift[] = [];
   for (const r of hits) {
-    tries.push(
-      { shiftMs: r.endMs - range.startMs, edgeMs: r.endMs },
-      { shiftMs: r.startMs - range.endMs, edgeMs: r.startMs },
-    );
+    if (r.endMs - range.startMs <= tolMs) tries.push({ shiftMs: r.endMs - range.startMs, edgeMs: r.endMs });
+    if (range.endMs - r.startMs <= tolMs) tries.push({ shiftMs: r.startMs - range.endMs, edgeMs: r.startMs });
+  }
+  /* A film cut can be between frames. The playhead or the frame grid can win the snap by a few ms, leaving
+     a gap or pushing the shot onto a new track. Keep a flush opposite end and even the shortest whole frame
+     as written in integer ms (e.g. 33 or 34 at 30 fps). Only the destination track supplies these edges. */
+  if (range.clipId && videos?.has(range.clipId) && !occupied.some((r) =>
+    r.endMs === range.startMs || r.startMs === range.endMs ||
+    (r.startMs < range.endMs && r.endMs > range.startMs && (!r.clipId || !videos.has(r.clipId))))) {
+    const frame = Math.floor(frameMs(1));
+    for (const r of occupied) {
+      if (!r.clipId || !videos.has(r.clipId)) continue;
+      const head = r.endMs - range.startMs, tail = r.startMs - range.endMs;
+      if (Math.round(Math.abs(head)) < frame) tries.push({ shiftMs: head, edgeMs: r.endMs });
+      if (Math.round(Math.abs(tail)) < frame) tries.push({ shiftMs: tail, edgeMs: r.startMs });
+    }
   }
   const durMs = range.endMs - range.startMs;
   for (const one of tries.sort((a, b) => Math.abs(a.shiftMs) - Math.abs(b.shiftMs))) {
-    if (!one.shiftMs || Math.abs(one.shiftMs) > tolMs) continue;
+    if (!one.shiftMs) continue;
     const at = range.startMs + one.shiftMs;
     /* not before zero: that is out of bounds, not flush */
     if (at < 0) continue;
@@ -513,7 +538,7 @@ export interface DropLane {
   /** Caption cues move only between caption tracks. */
   captions?: boolean;
   /** What is taken on this film.html track besides the clips being dragged. Rows of one track share a docIndex. */
-  occupied?: readonly { startMs: number; endMs: number }[];
+  occupied?: readonly DropRange[];
 }
 
 /**

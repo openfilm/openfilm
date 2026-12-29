@@ -15,6 +15,14 @@ export const BILIBILI_SIGN_IN = {
   es: ['Entra por SMS o confirma el QR en el móvil. Si no avanzas, vuelve a comprobar.', 'Comprobar acceso', 'Comprobando el acceso a Bilibili…', 'Acceso sin confirmar. Completa la verificación en Bilibili y vuelve a intentarlo.'],
 };
 
+export const CHANNELS_SIGN_IN = {
+  'zh-CN': ['请用微信扫码并在手机上确认，登录后会自动检测。', '请在视频号助手中选择要关联的视频号。', '未识别到视频号。请在此窗口打开视频号助手首页后重试。', '重新检测'],
+  en: ['Scan with WeChat and confirm on your phone. We’ll check again after sign-in.', 'Choose a channel in WeChat Channels.', 'No channel found. Open the Channels dashboard in this window and try again.', 'Check again'],
+  ja: ['WeChat で QR コードを読み取り、スマホで確認してください。ログイン後に自動検出します。', '連携するチャンネルを選択してください。', 'チャンネルを確認できません。この画面でチャンネルの管理ホームを開き、再試行してください。', '再確認'],
+  ko: ['WeChat으로 QR 코드를 스캔하고 휴대폰에서 확인하세요. 로그인 후 자동으로 확인합니다.', 'WeChat 채널에서 연결할 채널을 선택하세요.', '채널을 찾지 못했습니다. 이 창에서 채널 관리 홈을 열고 다시 시도하세요.', '다시 확인'],
+  es: ['Escanea el QR con WeChat y confirma en el móvil. Se comprobará al iniciar sesión.', 'Elige el canal que quieres vincular en WeChat Channels.', 'No se detectó el canal. Abre el panel de Channels en esta ventana e inténtalo de nuevo.', 'Volver a comprobar'],
+};
+
 export const LEAVE_UPLOAD = {
   'zh-CN': ['要离开投稿页吗？', '离开可能中断上传，未保存的内容也可能丢失。已经上传的文件不会被撤回。', '继续留在此页', '离开'],
   en: ['Leave the upload page?', 'Leaving may interrupt the upload or lose unsaved changes. Files already sent cannot be recalled here.', 'Stay', 'Leave'],

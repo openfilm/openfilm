@@ -17,7 +17,7 @@
  */
 import * as React from 'react';
 
-import { applyDrag, dragCompanions, dragLifted, trimCompanions, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, MOVE_SNAP_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
+import { applyDrag, dragCompanions, dragLifted, trimCompanions, flushShiftMs, videoCutIds, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, MOVE_SNAP_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
 import { type Op } from '@openfilm/film/page';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '../lib/clip-speed';
 import { switchesOf, type TimelinePrefs } from '../lib/timeline-prefs';
@@ -38,11 +38,11 @@ const isSound = (b: { kind: string }) => b.kind === 'voice' || b.kind === 'sfx' 
 
 function dropLanesOf(lanes: readonly TimelineTrack[], except: readonly string[]): DropLane[] {
   const skip = new Set(except);
-  const occupied = new Map<number, { startMs: number; endMs: number }[]>();
+  const occupied = new Map<number, TimelineBlock[]>();
   for (const lane of lanes) {
     if (lane.docIndex == null) continue;
     const ranges = occupied.get(lane.docIndex) ?? [];
-    for (const b of lane.blocks) if (!skip.has(b.id)) ranges.push({ startMs: b.startMs, endMs: b.endMs });
+    for (const b of lane.blocks) if (!skip.has(b.id)) ranges.push(b);
     occupied.set(lane.docIndex, ranges);
   }
   return lanes.map((lane) => ({
@@ -318,6 +318,7 @@ export function useBlockDrag(opts: {
     const homeLaneIndex = lanes.findIndex((lane) => lane.blocks.some((b) => b.id === block.id));
     const homeLane = homeLaneIndex >= 0 ? lanes[homeLaneIndex] : undefined;
     const singleLanes = dropLanesOf(lanes, [block.id]);
+    const videos = mode === 'move' && !copy && !crowd.length && block.kind === 'video' ? videoCutIds(model) : undefined;
     const groupLanes = crowd.length ? dropLanesOf(lanes, [block.id, ...crowd.map((b) => b.id)]) : singleLanes;
     let indexedLanes: readonly TimelineTrack[] | undefined;
     const laneById = new Map<string, number>();
@@ -536,7 +537,8 @@ export function useBlockDrag(opts: {
        */
       const destLane = drop.action === 'move' ? singleLanes.find((l) => l.docIndex === drop.trackIndex) : singleLanes[homeLaneIndex];
       const flush = !beforeStart && !grouped && snapping && drop.action !== 'insert'
-        ? flushShiftMs({ startMs: out.startMs, endMs: out.endMs }, destLane?.occupied ?? [], MOVE_SNAP_PX / pxPerMs)
+        ? flushShiftMs({ startMs: out.startMs, endMs: out.endMs, clipId: block.clipId! }, destLane?.occupied ?? [], MOVE_SNAP_PX / pxPerMs,
+          out.snappedTo?.kind === 'marker' || out.snappedTo?.kind === 'zero' ? undefined : videos)
         : null;
       /* a copy (⌥ at the press, often still held) is always put down: ⌥ inserts only a move */
       const editMode: MoveMode = insertAtMs != null ? 'insert' : copy || explicit ? 'place' : moveEditMode(altNow);

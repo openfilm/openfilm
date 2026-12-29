@@ -65,7 +65,7 @@ import { cached, dropCached, readCached } from '@/lib/community-cache';
 import { ActivitiesPage } from './ActivitiesPage';
 import { ActivityPage } from './ActivityPage';
 import { BenchmarkPage } from './ModelBenchmark';
-import { ASSET_KINDS, COMMUNITY_ICON, isCodeKind, type FeatureKind } from '../feature-kinds';
+import { ASSET_KINDS, COMMUNITY_ICON, SKILL_ICON as SkillIcon, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byOpenFilm, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
 
 import { inLanguage, usePluginWords, useSkillWords } from '../PluginWords';
@@ -1200,7 +1200,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
                 {selected.render()}
               </div>
             </> : <Empty text={t('communityHome.searchNone').replace('{q}', query.trim())} action={onQuery ? { label: t('communityHome.searchClear'), run: () => onQuery('') } : undefined} />}
-          {result ? <p className={home.searchElsewhere}>{t('communityHome.toolsElsewhere')}<button type="button" onClick={() => { closePlugins(); sideHistory.open({ page: 'library', place: 'skill', at: '' }); }} data-search-library=""><LibraryIcon size={15} />{t('homePage.toLibrary')}</button></p> : null}
+          {result ? <p className={home.searchElsewhere}>{t('communityHome.toolsElsewhere')}<button type="button" onClick={() => { closePlugins(); sideHistory.open({ page: 'library', place: 'skill', at: '' }); }} data-search-library=""><SkillIcon size={15} aria-hidden />{t('libraryKinds.skill')}</button></p> : null}
         </div>
         {consent.dialog}
         {lightbox}

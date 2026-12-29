@@ -19,6 +19,7 @@ import {
   planCloseMainGaps,
   planCloseTrackGaps,
   planFillGaps,
+  planTrimSubframeOverlaps,
   planCutRange,
   planDetachAudio,
   planEdges,
@@ -42,6 +43,7 @@ import {
   type EditTrack,
 } from './timeline-edit.ts';
 import { layoutTracks, type TimelineTrack } from './timeline-layout.ts';
+import { setTimecodeFps, timecodeFps } from './timecode.ts';
 
 /*
  * Every plan is checked the way it will be written: its operations applied to film.html's value by the server's own
@@ -181,6 +183,43 @@ test('a gap closes whole on its track, however little room another track has', (
   const plan = planCloseGap(m, 0, gap);
   assert.equal(plan.shortMs, 0);
   assert.deepEqual(after(m, plan), [[['top', 0, 5]], [['title', 0, 5], ['cards', 5, 10]], [['bed', 0, 15]]]);
+});
+
+test('trim only the selected subframe overlaps, including shots split onto different tracks by an automatic edit', () => {
+  const video = { video: true } as const;
+  const m = model(
+    [['b', 4.4, 6.018, video]],
+    [['a', 0, 4.41, { ...video, inMs: 1000 }], ['c', 6, 8, video]],
+    { role: 'audio', clips: [['bed', 0, 4.415]] },
+  );
+  const plan = planTrimSubframeOverlaps(m, ['c', 'a', 'b']);
+  assert.deepEqual(after(m, plan), [[['b', 4.4, 6]], [['a', 0, 4.4], ['c', 6, 8]], [['bed', 0, 4.415]]]);
+  assert.deepEqual(timeOf(m, plan, 'a'), [1, 5.4]);
+  assert.deepEqual([...plan.placed.keys()].sort(), ['a', 'b']);
+  assert.deepEqual(planTrimSubframeOverlaps(m, ['a']).ops, []);
+  assert.deepEqual(after(m, planTrimSubframeOverlaps(m, ['a', 'b']))[0], [['b', 4.4, 6.018]]);
+  assert.equal(m[1]!.clips[0]!.endMs, 4410, 'planning never changes the project');
+});
+
+test('subframe repair respects the project rate, gaps, locks, linked transitions and non-video clips', () => {
+  const plain = { video: true } as const;
+  const repair = (end: number, extra: Partial<EditClip> = {}, locked = false) =>
+    planTrimSubframeOverlaps(model({ locked, clips: [['a', 0, end, { ...plain, ...extra }], ['b', 4.4, 8, plain]] }), ['a', 'b']).ops;
+  const fps = timecodeFps();
+  try {
+    setTimecodeFps(30);
+    assert.equal(repair(4.42).length, 1);
+    assert.deepEqual(repair(4.433), []);
+    assert.deepEqual(repair(4.39), []);
+    assert.deepEqual(repair(4.4), []);
+    assert.deepEqual(repair(4.41, {}, true), []);
+    assert.deepEqual(repair(4.41, { link: 'dissolve' }), []);
+    assert.deepEqual(repair(4.41, { video: undefined }), []);
+    assert.deepEqual(repair(4.41, { speed: 0.5 }), []);
+    setTimecodeFps(60);
+    assert.deepEqual(repair(4.42), []);
+    assert.equal(repair(4.41).length, 1);
+  } finally { setTimecodeFps(fps); }
 });
 
 test('all the gaps on a track closed at once, on that track', () => {

@@ -633,6 +633,37 @@ test('the composer has files, assets and tools at its left; the tools open a sma
   assert.deepEqual(errors, []);
 });
 
+test('remove one recent tool by its cross or menu while keeping the voice in the draft and the skill installed', async t => {
+  const { page, errors } = await home(t, undefined, () => localStorage.setItem('openfilm.recent-tools', JSON.stringify(['scene:follow-video'])));
+  const menu = page.locator('[data-home-tool-list]'), button = page.locator('[data-home-tool-menu]');
+  const recent = () => page.evaluate(() => JSON.parse(localStorage.getItem('openfilm.recent-tools')));
+  await button.click();
+  await menu.locator('[data-tool-kind="voices"]').click();
+  const voice = menu.locator('[data-pick-tool^="voice:"]').first();
+  const id = await voice.getAttribute('data-pick-tool');
+  await voice.locator('b').click();
+  await tab(page, id).waitFor();
+  await button.click();
+  await menu.locator('[data-tool-kind="often"]').click();
+  const row = menu.locator(`[data-pick-tool="${id}"]`);
+  await row.hover();
+  assert.deepEqual(await recent(), [id, 'scene:follow-video']);
+  assert.equal(await menu.locator('[data-remove-recent]').count(), 2);
+  await row.locator('[data-remove-recent]').click();
+  await row.waitFor({ state: 'detached' });
+  assert.deepEqual(await recent(), ['scene:follow-video']);
+  assert.equal(await tab(page, id).count(), 1);
+  await menu.locator('[data-pick-tool="scene:follow-video"]').click({ button: 'right' });
+  await page.getByText('Remove from recent', { exact: true }).click();
+  assert.deepEqual(await recent(), []);
+  await menu.locator('[aria-label="Recommended"] [data-pick-tool="scene:follow-video"]').waitFor();
+  assert.equal(await menu.locator('[data-remove-recent]').count(), 0);
+  await menu.locator('[data-tool-kind="voices"]').click();
+  await row.waitFor();
+  assert.equal(await begun(page), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('a slash or an at sign typed in the words asks the same cards, which take what follows them and the keys', async t => {
   const { page, errors } = await home(t);
   /* the app's composer, as far as it is asked anything: what it took out, wrote and named is kept */

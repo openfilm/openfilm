@@ -31,6 +31,7 @@ import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { useAppMode } from '@/lib/app-mode';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
+import { leaveLibraryPicker, OWN_SKILLS, showLibrarySpot, useLibrarySpot } from '@/lib/library-kinds';
 import { openProject } from '@/lib/navigate';
 import { onProjectCoverChange, onProjectRenamed, opensOnClick, posterUrl } from '@/lib/projects-page';
 import { warmCommunityMedia } from '@/lib/project-sources';
@@ -41,6 +42,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { InlineName } from './InlineName';
 import { LibraryHub, LibraryList } from './LibraryNavigation';
+import { KindMark } from './library-page/kind-mark';
 import { useHostTabs } from './ProjectCard';
 import { ProjectPoster } from './ProjectPoster';
 import { PublishingNotice } from './PublishingNotice';
@@ -59,7 +61,8 @@ type OpenChat = (project: string, session: string) => void;
 /** `chats`: a project's archived conversations (ArchivedChats), from its More; `home`: start a film or return to a project (ChatHome) */
 export type SidePage = 'home' | 'projects' | 'community' | 'library' | 'store' | 'profile' | 'studio' | 'chats';
 /* `owner`: the line it is of (kept lit, its … pressed, while it is open) */
-type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
+type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string; initialIndex?: number };
+const TOOLS = ['skill', 'plugin', 'connector'] as const;
 /** where the tree is scrolled, the same in every tab's page (each draws its own sidebar): going to another project never
     moves the list under the pointer */
 const SCROLL_KEY = 'openfilm.sidebar.scroll';
@@ -340,6 +343,23 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
   const [assetsOpen, setAssetsOpen] = React.useState(page === 'library');
   React.useLayoutEffect(() => setAssetsOpen(page === 'library'), [page, projectId]);
   const assetsId = React.useId();
+  const { kind } = useLibrarySpot('page');
+  const inTools = page === 'library' && TOOLS.some(tool => tool === kind);
+  const inAssets = page === 'library' && !inTools;
+  const toolsButton = React.useRef<HTMLButtonElement>(null);
+  const toolsOpen = menu?.owner === 'tools';
+  const openTools = (button: HTMLButtonElement, initialIndex = -1) => {
+    const items = TOOLS.map(tool => ({
+      id: tool, label: t('libraryKinds.' + tool), icon: <KindMark kind={tool} size={16} />,
+      checked: inTools && tool === kind,
+      onSelect: () => {
+        button.focus({ preventScroll: true });
+        showLibrarySpot({ kind: tool, at: tool === 'skill' ? OWN_SKILLS : '' }, 'page');
+        onPage('library');
+      },
+    }));
+    setMenu({ ...menuAt(button, items, 'tools'), initialIndex });
+  };
   const [collapsedSections, setSectionCollapsed] = useCollapsedSidebarSections();
   const pinnedOpen = !collapsedSections.includes('pinned');
   const projectsOpen = !collapsedSections.includes('projects');
@@ -575,13 +595,28 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
     <nav className={styles.places} aria-label={t('desktopNavigation.pages')}>
       {place('home', <SquarePen size={16} aria-hidden />, t('desktopNavigation.create'))}
       {place('projects', <Folders size={16} aria-hidden />, t('projects.sideProjects'))}
-      <LibraryHub shown={page === 'library'} lit={page === 'store'} listId={assetsId} open={assetsOpen} setOpen={setAssetsOpen} onShow={() => onPage('library')} />
+      <div className={styles.assetRow}>
+        <LibraryHub shown={inAssets} lit={page === 'store'} listId={assetsId} open={assetsOpen} setOpen={setAssetsOpen} onShow={() => {
+          if (inTools) { leaveLibraryPicker('page'); setAssetsOpen(true); }
+          onPage('library');
+        }} />
+        <button type="button" ref={toolsButton} className={`${styles.place} ${styles.tools}`} data-library-tools="" data-own-keys=""
+          aria-haspopup="menu" aria-expanded={toolsOpen} aria-current={inTools ? 'page' : undefined}
+          onClick={event => toolsOpen ? setMenu(null) : openTools(event.currentTarget, event.detail === 0 ? 0 : -1)}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            event.preventDefault();
+            openTools(event.currentTarget, event.key === 'ArrowDown' ? 0 : TOOLS.length - 1);
+          }}>
+          <span>{t('desktopNavigation.libToolsHead')}</span><ChevronDown size={13} aria-hidden />
+        </button>
+      </div>
     </nav>
     <div ref={tree} className={styles.tree} data-navigation-column
       /* over no place a drag can land (or out of the tree): no line */
       onDragOver={event => { if (!event.isDefaultPrevented()) aim(null); }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) aim(null); }}>
-      <LibraryList shown={page === 'library'} listId={assetsId} open={assetsOpen} onShow={() => onPage('library')} column={tree} />
+      <LibraryList shown={inAssets} listId={assetsId} open={assetsOpen} onShow={() => onPage('library')} column={tree} />
       <Unfold open={showPinned} rememberHeight>
         {showPinned && <section className={styles.pinnedSection} data-navigation-pinned aria-labelledby={pinnedHeadingId}
           onDragOver={event => dragOver(event, pinnedTarget(event))} onDrop={event => land(event, pinnedTarget(event))}>
@@ -704,6 +739,11 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
     <StorageNotice />
     <UpdateNotice />
     <footer data-navigation-footer className={styles.footer}>{footer}</footer>
-    {menu && <ContextMenu container={panel.current ?? undefined} x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} />}
+    {menu && <ContextMenu container={panel.current ?? undefined} x={menu.x} y={menu.y} align="end" items={menu.items}
+      trigger={toolsOpen ? toolsButton : undefined} initialIndex={menu.initialIndex}
+      onClose={escape => {
+        setMenu(null);
+        if (toolsOpen && escape) toolsButton.current?.focus({ preventScroll: true });
+      }} />}
   </section>;
 }

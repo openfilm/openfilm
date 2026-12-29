@@ -23,6 +23,15 @@
 .place:hover { background: var(--nav-hover); color: var(--text); }
 .place[aria-current] { background: var(--nav-selected); color: var(--nav-current); }
 .place[aria-current]:hover { background: var(--nav-selected-hover); }
+.assetRow { display: flex; min-width: 0; gap: 2px; container-type: inline-size; }
+.tools { flex: none; gap: 3px; padding: 0 6px; font-size: 13px; }
+.tools[aria-expanded='true'] { background: var(--nav-hover); color: var(--text); }
+.tools[aria-expanded='true'] svg { transform: rotate(180deg); }
+/* Keep Recursos and Herramientas on one line even at the sidebar's 200px minimum. */
+@container (width < 220px) {
+  .tools:lang(es) { gap: 1px; padding: 0 2px; font-size: 12px; }
+  .tools:lang(es) svg { width: 11px; }
+}
 
 .heading { display: flex; align-items: center; height: 28px; padding-left: 10px; border-radius: 8px; }
 .heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 12px; font-weight: 500; color: var(--text-muted); }

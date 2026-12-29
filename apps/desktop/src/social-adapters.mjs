@@ -1,6 +1,7 @@
 import { fillCreatorPost, listCreatorPosts, readCreatorPost } from './creator-page.mjs';
 import { postIdOf, profiles } from './social-profiles.mjs';
 import { controls } from './social-sites.mjs';
+import { profileRoute } from './creator-profile.mjs';
 import { composerTitles, metricNames } from './i18n/creator-labels.mjs';
 import { uploadPage } from './social-upload.mjs';
 import { reportPage } from './social-report.mjs';
@@ -22,6 +23,7 @@ function route(profile, address, mode) {
     return path.endsWith('/upload') && !url.searchParams.has('d');
   }
   if (path !== trim(entry.pathname)) return false;
+  if (profile.platform === 'weixin' && profileRoute(address) === 'blocked') return false;
   if (reporting) return true;
   if (profile.platform === 'facebook' && /^\?asset_id=\d{5,22}$/.test(url.search)) return true;
   return url.search === entry.search;

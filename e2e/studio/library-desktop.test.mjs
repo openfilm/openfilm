@@ -274,17 +274,19 @@ test('Assets in the sidebar: a tree of three levels, none cut in any language, t
         return {
           width: Math.round(document.querySelector('[data-project-navigator]').getBoundingClientRect().width),
           cut: [...nav.querySelectorAll('button span')].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent),
+          placesCut: [...document.querySelectorAll('[data-navigation-page="library"] span, [data-library-tools] span')].filter(one => one.scrollWidth > one.clientWidth).map(one => one.textContent),
           bare: [...nav.querySelectorAll('[data-asset-section], [data-asset-items] button:not([aria-haspopup], [data-rename-library])')].filter((one) => one.querySelectorAll('svg').length !== 1).length,
           levels: [middles(document.querySelectorAll('[data-navigation-page] svg')), middles(nav.querySelectorAll('[data-asset-section] svg')), middles(nav.querySelectorAll('[data-asset-items] button:not([aria-haspopup], [data-rename-library]) svg'))],
         };
       });
     };
+    assert.deepEqual((await show('es', 200)).placesCut, []);
     for (const [language, width] of [['zh-CN', 200], ['zh-CN', 224], ['en', 200], ['en', 224], ['ja', 224], ['ko', 200], ['es', 224]]) {
       const seen = await show(language, width);
       const said = `${language} at ${width}: ${JSON.stringify(seen)}`;
       /* its edge is a pixel of it */
       assert.equal(seen.width, width - 1, said);
-      assert.deepEqual([seen.cut, seen.bare], [[], 0], said);
+      assert.deepEqual([seen.cut, seen.placesCut, seen.bare], [[], [], 0], said);
       const [places, groups, things] = seen.levels;
       assert.deepEqual([places.length, groups.length, things.length], [1, 1, 1], said);
       assert.ok(places[0] + 16 < groups[0] && groups[0] + 16 < things[0], said);
@@ -434,6 +436,45 @@ test('what was saved to look at once is a folder among the others; free stock is
     await heading('Caption styles');
     await place(page, 'community').click();
     await page.locator('[data-library-captions]').waitFor({ state: 'detached' });
+  });
+});
+
+test('Tools beside Assets opens the three managers and preserves the last material (#907)', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({ asked: false }, async ({ page, row }) => {
+    const tools = page.locator('[data-library-tools]');
+    const menu = page.getByRole('menu');
+    assert.equal(await tools.innerText(), 'Tools');
+    await tools.press('ArrowDown');
+    await menu.waitFor();
+    assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Skills', 'Plugins', 'Connectors']);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    assert.ok(await tools.evaluate(button => button === document.activeElement));
+    await tools.press('ArrowUp');
+    await menu.waitFor();
+    assert.equal(await menu.getAttribute('aria-activedescendant'), await menu.getByRole('menuitem', { name: 'Connectors' }).getAttribute('id'));
+    await page.keyboard.press('Shift+Tab');
+    await menu.waitFor({ state: 'detached' });
+    assert.ok(await row.evaluate(button => button === document.activeElement));
+    await tools.press('Enter');
+    await menu.waitFor();
+    await page.keyboard.press('Enter');
+    await page.locator('[data-library-kind-shown="skill"] [data-library-pane="tools"]').waitFor();
+    await openCategory(page, 'music');
+    for (const [label, kind] of [['Plugins', 'plugin'], ['Connectors', 'connector']]) {
+      await tools.click();
+      await menu.getByRole('menuitem', { name: label }).click();
+      await page.locator(`[data-library-kind-shown="${kind}"]`).waitFor();
+      assert.equal(await tools.getAttribute('aria-current'), 'page');
+      assert.equal(await page.locator('[data-library-list] [aria-current]').count(), 0);
+    }
+    await row.click();
+    await page.locator('[data-library-kind-shown="music"]').waitFor();
+    assert.equal(await tools.getAttribute('aria-current'), null);
+    assert.equal(await category(page, 'music').getAttribute('aria-current'), 'page');
+    await page.keyboard.press('Meta+[');
+    await page.locator('[data-library-kind-shown="connector"]').waitFor();
+    assert.equal(await tools.getAttribute('aria-current'), 'page');
   });
 });
 

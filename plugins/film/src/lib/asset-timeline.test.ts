@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { straightPlan } from '../../lib/direct.mjs';
+import { filmHtml, readFilmFile } from '../../lib/film-doc.mjs';
+import { applyOps } from '../../server/ops.mjs';
 import { assetClipElement, assetClipKindOf, assetDropInsert, assetDropPreview, assetDropSpot, assetDropTargetOf, assetFitBox, assetPageFit, assetRunInsert, assetRunMs, pendingDropOf, soundLaneHit } from './asset-timeline.ts';
+import { exactRate, setTimecodeFps, timecodeFps } from './timecode.ts';
 import type { TimelineTrack } from './timeline-layout.ts';
 
 /* A file lands on a compatible row with room. A sound pointed at a picture gets its own track beside it. */
@@ -16,8 +20,8 @@ const row = (docIndex: number, role: TimelineTrack['role'], spans: [number, numb
 });
 /* V2 (pages) over V1 (footage) over A1 */
 const tracks = [row(0, 'mg', [[1000, 5000], [7500, 11_500]]), row(1, 'video', [[0, 10_000]]), row(2, 'audio', [[0, 10_000]])];
-const video = { path: 'assets/footage/product.mp4', kind: 'video', durationMs: 4000 };
-const sound = { path: 'assets/audio/bed.mp3', kind: 'audio', durationMs: 4000 };
+const video = { path: 'assets/footage/product.mp4', name: 'product.mp4', kind: 'video', durationMs: 4000 } as const;
+const sound = { path: 'assets/audio/bed.mp3', kind: 'audio', durationMs: 4000 } as const;
 
 test('footage dropped on a free stretch of a page track goes onto it', () => {
   const spot = assetDropSpot(video, tracks, { lane: 0, band: 'body' }, 12_000);
@@ -81,15 +85,15 @@ test('a locked row is refused, not swapped for another', () => {
 test('a still, or a page without a duration, is dropped with a length of its own; a page with one plays all of it', () => {
   const spot = assetDropSpot(video, tracks, { lane: 0, band: 'body' }, 12_000);
   const target = assetDropTargetOf(spot);
-  const drop = (file: { path: string; kind: string; durationMs?: number; endless?: boolean }) => (assetDropInsert(file, tracks, target, 12_000) as { element: unknown }).element;
+  const drop = (file: { path: string; kind: 'image' | 'mg'; durationMs?: number; endless?: boolean }) => (assetDropInsert(file, tracks, target, 12_000) as { element: unknown }).element;
   assert.deepEqual(drop({ path: 'assets/logo.png', kind: 'image' }), { src: 'assets/logo.png', time: [0, 4] });
   assert.deepEqual(drop({ path: 'title.html', kind: 'mg', endless: true }), { src: 'title.html', time: [0, 4] });
   assert.deepEqual(drop({ path: 'title.html', kind: 'mg', durationMs: 6000 }), { src: 'title.html' });
 });
 
 test('files dropped from the computer go one after another on one track, each from a frame', () => {
-  const clip = { path: 'assets/a.mp4', kind: 'video', durationMs: 1010 };
-  const still = { path: 'assets/b.png', kind: 'image' };
+  const clip = { path: 'assets/a.mp4', kind: 'video', durationMs: 1010 } as const;
+  const still = { path: 'assets/b.png', kind: 'image' } as const;
   /* onto the free end of the page track (at 12 s, the frame the timeline put the drop on): both there, the still
      right after the clip, on the frame past its end */
   assert.deepEqual(assetRunInsert([clip, still], tracks, { lane: 0, band: 'body' }, 12_000), {
@@ -108,6 +112,49 @@ test('files dropped from the computer go one after another on one track, each fr
   assert.deepEqual('inserts' in onto && onto.inserts.map((i) => i.track), [0, 0]);
   /* a document is not a clip */
   assert.deepEqual(assetRunInsert([{ path: 'assets/notes.txt', kind: 'other' }], tracks, null, 0), { error: 'not-clip' });
+});
+
+test('a batch of videos still cuts directly from one file to the next after film.html rounds to milliseconds', () => {
+  const saved = timecodeFps();
+  const stage = { w: 1920, h: 1080 };
+  try {
+    for (const [fps, durationMs] of [[23.976, 1010], [29.97, 1040], [30, 1040], [59.94, 1010], [60, 1010]] as const) {
+      setTimecodeFps(fps);
+      const rate = exactRate(fps);
+      const files = [{ ...video, path: 'a.mp4', durationMs }, { ...video, path: 'b.mp4', durationMs: 2000 }];
+      const run = assetRunInsert(files, [], null, 0);
+      assert.ok('inserts' in run);
+      const ops = run.inserts.map(({ element, track, at }) => ({ op: 'insert', clip: element, track, at }));
+      const { doc, problems } = readFilmFile(filmHtml(applyOps({ stage, tracks: [] }, ops as never)));
+      assert.deepEqual(problems, []);
+      const clips = doc!.tracks[0]!.clips;
+      const start = Number(clips[1]!.at);
+      assert.ok(start >= durationMs / 1000);
+      assert.equal(assetRunMs(files, 0), Math.round(start * 1000) + 2000);
+      const film: Parameters<typeof straightPlan>[0] = {
+        stage, ground: '0x000000', captions: { tracks: [], still: true },
+        layers: clips.map(({ id, src }, i) => ({
+          id, kind: 'video', track: 0, at: i ? start : 0, end: i ? start + 2 : durationMs / 1000,
+          from: 0, speed: 1, file: src, fit: 'contain', own: stage,
+          footage: { ...stage, codec: 'h264', pix: 'yuv420p', range: 'tv', matrix: 'bt709', srgb: false, tone: 'none' },
+        })),
+      };
+      const cut = Math.ceil(durationMs * rate / 1000);
+      const plan = straightPlan(film, cut - 1, cut + 1, rate, start + 2);
+      assert.deepEqual(plan?.segments.map((s) => 'gap' in s ? 'gap' : s.file), ['a.mp4', 'b.mp4'], String(fps));
+    }
+  } finally { setTimecodeFps(saved); }
+});
+
+test('a run that exactly fits its preview stays on the chosen track and audio keeps its own timing', () => {
+  const files = [{ ...video, durationMs: 1040 }, { ...video, durationMs: 1000 }];
+  const spot = { lane: 0, band: 'body' } as const;
+  const insert = (endMs: number) => assetRunInsert(files, [row(0, 'video', [[endMs, 5000]])], spot, 0);
+  const fit = insert(2066), taken = insert(2065);
+  assert.deepEqual('inserts' in fit && fit.inserts.map((i) => i.track), [0, 0]);
+  assert.deepEqual('inserts' in taken && taken.inserts.map((i) => i.track), [{ insert: 0 }, 0]);
+  const audio = assetRunInsert([{ ...sound, durationMs: 1040 }, sound], [], null, 0);
+  assert.equal('inserts' in audio && audio.inserts[1]!.at, 1.067);
 });
 
 test('a sound dropped on the picture goes on a free sound track, else a new one below every other', () => {
@@ -146,7 +193,7 @@ test('the clip written for a dropped file: a box for a still or video of another
   assert.deepEqual(assetClipElement({ path: 'assets/song.mp4', kind: 'audio' }, stage), { src: 'assets/song.mp4', sound: true });
   assert.equal(assetClipKindOf({ path: 'assets/song.mp4', kind: 'audio' }), 'audio');
   /* dragged onto the main video track (V1): a sound track of its own, as any sound pointed at a picture */
-  const song = { path: 'assets/song.mp4', kind: 'audio', durationMs: 30_000 };
+  const song = { path: 'assets/song.mp4', kind: 'audio', durationMs: 30_000 } as const;
   const spot = assetDropSpot(song, tracks, { lane: 1, band: 'body' }, 2000);
   assert.deepEqual(assetDropInsert(song, tracks, assetDropTargetOf(spot), 2000, stage), {
     element: { src: 'assets/song.mp4', sound: true }, kind: 'audio', at: 2, track: { insert: 1 },

@@ -91,6 +91,7 @@ export function ContextMenu({
   align = 'start',
   flipTo,
   trigger,
+  initialIndex,
   container,
 }: {
   /** Where it opens: the pointer, or the corner of the button it hangs from. */
@@ -114,6 +115,8 @@ export function ContextMenu({
   flipTo?: number;
   /** The button that opened it: a press on it is not an outside click (the button toggles the menu itself). */
   trigger?: React.RefObject<HTMLElement | null>;
+  /** Menu buttons can start on the first or last enabled item when opened with the keyboard. */
+  initialIndex?: number;
   /**
    * Where it is drawn when not on the page's body: the element shown full screen it was opened in (a film's player),
    * for nothing outside that element is drawn then.
@@ -131,7 +134,7 @@ export function ContextMenu({
   const [subPos, setSubPos] = React.useState<{ left: number; top: number } | null>(null);
   /* Which item the keyboard is on. -1 = the keyboard has not been used yet; no item should be
      highlighted then, or mouse users would think that item is selected. */
-  const [active, setActive] = React.useState(-1);
+  const [active, setActive] = React.useState(initialIndex ?? -1);
   /* The keyboard's item in the open submenu; -1 = focus is not in it (it was opened by the mouse, or not yet). */
   const [subActive, setSubActive] = React.useState(-1);
   /* `enter`: the keyboard opened it, so focus goes in, on its first item */
@@ -257,6 +260,11 @@ export function ContextMenu({
   }, [onClose]);
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Tab' && initialIndex !== undefined && trigger?.current) {
+      trigger.current.focus({ preventScroll: true });
+      onClose();
+      return;
+    }
     if (!usable.length) return;
     /* the letter written at a line's right runs it (lib/menu-keys) */
     const keyed = keyedLine(usable.filter((item) => !item.submenu), { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, isComposing: e.nativeEvent.isComposing });

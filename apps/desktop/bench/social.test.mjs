@@ -996,6 +996,7 @@ test('Creator Studio: automatic profile previews, owner checks and manual fallba
     return view?.toolbar.executeJavaScript(`({
       name: document.getElementById('status').textContent,
       photo: !document.getElementById('photo').hidden,
+      retry: document.getElementById('action').textContent === '重新检测',
       manual: !document.getElementById('pick').hidden
     })`);
   }, path);
@@ -1068,10 +1069,13 @@ test('Creator Studio: automatic profile previews, owner checks and manual fallba
     await open(site);
     const state = await until(async () => {
       const bar = await preview(site.path);
-      return (bar?.manual || bar?.photo) && bar;
+      return (bar?.manual || bar?.photo || bar?.retry) && bar;
     }, 9500);
     assert.equal(state.photo, false, site.platform);
-    assert.equal(state.name, '未能识别账号资料。可手动选取，也可直接添加。', site.platform);
+    if (site.platform === 'weixin') {
+      assert.equal(state.name, '请在视频号助手中选择要关联的视频号。');
+      assert.ok(state.retry && !state.manual);
+    } else assert.equal(state.name, '未能识别账号资料。可手动选取，也可直接添加。', site.platform);
     await pressStrip(app, site.path, 'close', 'autoFixture');
     await dialog.waitFor({ state: 'detached' });
     assert.deepEqual(await savedAccounts(home), before);
