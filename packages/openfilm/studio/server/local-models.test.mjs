@@ -438,6 +438,73 @@ for (const change of ['replace', 'edit', 'remove']) {
   });
 }
 
+test('a cache sharing the package folder’s name prefix still needs verification', async () => {
+  const { fetchModel, modelEntry, modelReady, removeModel } = await import('../../src/local-models.mjs');
+  const model = modelEntry('whisper-small');
+  assert.ok(model);
+  const cache = /** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE);
+  const sibling = mkdtempSync(pkg + '-cache-');
+  const link = join(sibling, model.files[0].path);
+  const other = join(sibling, 'other.json');
+  try {
+    process.env.OPENFILM_LIBRARY_CACHE = sibling;
+    mkdirSync(join(link, '..'), { recursive: true });
+    writeFileSync(other, '[]');
+    symlinkSync(other, link);
+    assert.equal(modelReady(model), false);
+    assert.equal(await fetchModel(model), false);
+    assert.equal(readFileSync(other, 'utf8'), '[]');
+    assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+  } finally {
+    removeModel(model);
+    process.env.OPENFILM_LIBRARY_CACHE = cache;
+    rmSync(sibling, { recursive: true, force: true });
+  }
+});
+
+test('install can replace a dangling model link with a verified download', async () => {
+  const { fetchModel, modelEntry, modelReady, removeModel } = await import('../../src/local-models.mjs');
+  const model = modelEntry('whisper-small');
+  assert.ok(model);
+  const link = join(/** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE), model.files[0].path);
+  const theirs = mkdtempSync(join(tmpdir(), 'gone-model-'));
+  try {
+    mkdirSync(join(link, '..'), { recursive: true });
+    symlinkSync(join(theirs, 'gone.json'), link);
+    assert.equal(await fetchModel(model), true);
+    assert.equal(modelReady(model), true);
+    assert.ok(lstatSync(link).isFile());
+    assert.equal(existsSync(join(theirs, 'gone.json')), false);
+  } finally {
+    removeModel(model);
+    rmSync(link, { force: true });
+    rmSync(theirs, { recursive: true, force: true });
+  }
+});
+
+test('install and cancellation leave missing files and unfinished downloads in another app’s folder alone', async () => {
+  const { fetchModel, modelEntry, removeModel } = await import('../../src/local-models.mjs');
+  const model = modelEntry('whisper-small');
+  assert.ok(model);
+  const folder = join(/** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE), 'models', model.id);
+  const theirs = mkdtempSync(join(tmpdir(), 'linked-model-dir-'));
+  try {
+    mkdirSync(join(folder, '..'), { recursive: true });
+    rmSync(folder, { recursive: true, force: true });
+    symlinkSync(theirs, folder, 'junction');
+    assert.equal(await fetchModel(model), false);
+    assert.equal(existsSync(join(theirs, 'config.json')), false);
+    const part = join(theirs, 'config.json.part');
+    writeFileSync(part, 'in progress');
+    removeModel(model);
+    assert.equal(readFileSync(part, 'utf8'), 'in progress');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(theirs, { recursive: true, force: true });
+    removeModel(model);
+  }
+});
+
 test('a corrupt file is rejected with a reason, and Install retries successfully', async () => {
   const file = join(host, 'models/whisper-small/config.json');
   const original = readFileSync(file);

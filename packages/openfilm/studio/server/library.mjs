@@ -91,11 +91,27 @@ const communityAt = (/** @type {string} */ rel) => { const place = communityPlac
  */
 function inside(root, rel) {
   if (!rel || rel.includes('\0')) throw new Error('which file?');
-  const at = resolve(root, normalize(rel.split('/').join(sep)));
+  const at = rel.startsWith('models/') && root === libraryCache()
+    ? modelCachePath(rel) : resolve(root, normalize(rel.split('/').join(sep)));
   const back = relative(root, at);
   const out = (/** @type {string} */ path) => !path || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path);
   if (out(back) || (existsSync(at) && out(relative(realpathSync(root), realpathSync(at))))) throw new Error(`${rel} is not in the library`);
   return at;
+}
+
+/** Check the parents even for a missing file. A download or its partial files
+ * must never be created or removed through another application's directory link.
+ * @param {string} rel
+ */
+export function modelCachePath(rel) {
+  const parts = rel.split('/');
+  if (!rel.startsWith('models/') || !SAFE_PLACE.test(rel) || parts.some((p) => p === '..' || p === '.')) throw new Error('Invalid model path');
+  let folder = resolve(libraryCache());
+  for (const part of parts.slice(0, -1)) {
+    folder = join(folder, part);
+    if (lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${rel} has a linked folder`);
+  }
+  return join(folder, basename(rel));
 }
 
 /** A model's cache entry may itself be a link, even a dangling one at uninstall.
@@ -104,10 +120,8 @@ function inside(root, rel) {
  * @param {string} rel
  */
 export function modelLink(rel) {
-  if (!rel.startsWith('models/') || !SAFE_PLACE.test(rel) || rel.split('/').some((p) => p === '..' || p === '.')) return null;
   try {
-    const folder = inside(libraryCache(), dirname(rel));
-    const file = join(folder, basename(rel));
+    const file = modelCachePath(rel);
     return lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? file : null;
   } catch { return null; }
 }
