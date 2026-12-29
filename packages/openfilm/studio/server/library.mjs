@@ -21,9 +21,9 @@
  * A thing is taken into a project as a thing of Saved is (saved.mjs takeSaved), by its path `openfilm/<id>`: copied,
  * a bundle's files to `saved/openfilm/<id as one name>/` there, a file into assets/. Nothing here is ever written.
  */
-import { createWriteStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createWriteStream, existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -87,26 +87,36 @@ const communityAt = (/** @type {string} */ rel) => { const place = communityPlac
 /**
  * A place under one of the library's folders, as a path: never one that leaves it (`..`, an absolute path, a link out
  * of it). Not files.mjs's `inside`, whose project rules (and what it loads) a search has no need of.
- * With `linked`, the file itself may be a link out of it; its folder may not, so throwing the file away only ever
- * takes the link.
- * @param {string} root @param {string} rel @param {boolean} [linked]
+ * @param {string} root @param {string} rel
  */
-function inside(root, rel, linked = false) {
+function inside(root, rel) {
   if (!rel || rel.includes('\0')) throw new Error('which file?');
   const at = resolve(root, normalize(rel.split('/').join(sep)));
   const back = relative(root, at);
   const out = (/** @type {string} */ path) => !path || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path);
-  const held = linked ? dirname(at) : at;
-  if (out(back) || (existsSync(held) && out(relative(realpathSync(root), realpathSync(held))))) throw new Error(`${rel} is not in the library`);
+  if (out(back) || (existsSync(at) && out(relative(realpathSync(root), realpathSync(at))))) throw new Error(`${rel} is not in the library`);
   return at;
+}
+
+/** A model's cache entry may itself be a link, even a dangling one at uninstall.
+ * Only the model installer and loader need this exception. Ordinary library lookups
+ * still refuse links out of the cache, and the containing folder must stay inside.
+ * @param {string} rel
+ */
+export function modelLink(rel) {
+  if (!rel.startsWith('models/') || !SAFE_PLACE.test(rel) || rel.split('/').some((p) => p === '..' || p === '.')) return null;
+  try {
+    const folder = inside(libraryCache(), dirname(rel));
+    const file = join(folder, basename(rel));
+    return lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? file : null;
+  } catch { return null; }
 }
 
 /** A place of the library on this computer: in the package, else among the fetched ones; null for neither. */
 function located(/** @type {string} */ rel) {
   for (const place of [{ root: builtInRoot(), rel }, isCommunity(rel) ? communityPlace(rel) : { root: libraryCache(), rel }]) {
     let at;
-    /* a model's file can be a link to a copy another app keeps: it is used once its checksum matches (src/local-models.mjs) */
-    try { at = inside(place.root, place.rel, place.root === libraryCache() && rel.startsWith('models/')); } catch { return null; }
+    try { at = inside(place.root, place.rel); } catch { return null; }
     if (existsSync(at)) {
       /* A failed bundle stays resumable, but is not offered as complete. Older complete caches need no marker. */
       if (place.root === libraryCache() && statSync(at).isDirectory() && existsSync(join(at, '.partial'))) continue;

@@ -386,6 +386,58 @@ test('a model file can be a link to the copy another app keeps, which is never t
   }
 });
 
+for (const change of ['replace', 'edit', 'remove']) {
+  test(`a linked model stops being ready when its owner changes the file (${change})`, async () => {
+    const { fetchModel, modelEntry, modelReady, modelFile, removeModel, modelBytesHere } = await import('../../src/local-models.mjs');
+    const { libraryFile } = await import('./library.mjs');
+    const model = modelEntry('whisper-small');
+    assert.ok(model);
+    const rel = model.files[0].path;
+    const link = join(/** @type {string} */ (process.env.OPENFILM_LIBRARY_CACHE), rel);
+    const theirs = mkdtempSync(join(tmpdir(), 'model-owner-'));
+    const copy = join(theirs, 'config.json');
+    try {
+      mkdirSync(join(link, '..'), { recursive: true });
+      writeFileSync(copy, '{}');
+      symlinkSync(copy, link);
+      assert.equal(modelBytesHere(model), model.files[0].bytes, 'the linked file needs no download space');
+      assert.equal(modelFile(rel), null, 'verify before first use');
+      assert.equal(await fetchModel(model), true);
+      assert.equal(modelReady(model), true);
+      assert.equal(modelFile(rel), link);
+      if (change === 'replace') {
+        writeFileSync(copy + '.new', '[]');
+        renameSync(copy + '.new', copy);
+      } else if (change === 'edit') {
+        writeFileSync(copy, 'edited in place');
+      } else {
+        rmSync(copy);
+      }
+      assert.equal(modelReady(model), false, 'the old mark no longer applies');
+      assert.equal(modelFile(rel), null, 'an unchecked target is not usable');
+      assert.equal(libraryFile(rel), null, 'the ordinary library never follows an external link');
+      if (change === 'remove') {
+        removeModel(model);
+        assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+        writeFileSync(copy, '{}');
+        assert.equal(modelReady(model), false, 'the removed model stays removed');
+      } else if (change === 'replace') {
+        assert.equal(await fetchModel(model), false, 'reinstall checks the new bytes');
+        assert.equal(readFileSync(copy, 'utf8'), '[]');
+        assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+      } else {
+        writeFileSync(copy, '{}');
+        assert.equal(await fetchModel(model), true);
+        assert.equal(modelReady(model), true, 'reinstall revalidates the repaired target');
+      }
+    } finally {
+      removeModel(model);
+      rmSync(link, { force: true });
+      rmSync(theirs, { recursive: true, force: true });
+    }
+  });
+}
+
 test('a corrupt file is rejected with a reason, and Install retries successfully', async () => {
   const file = join(host, 'models/whisper-small/config.json');
   const original = readFileSync(file);
