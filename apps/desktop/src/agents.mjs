@@ -1181,9 +1181,10 @@ function adapterLaunch(id, cliPath) {
 
 /** A choice's schema value (`const`) by its option object, so formContent answers with `const` even when its label is `title`. */
 const choiceValues = new WeakMap();
+const isStringChoice = (choice) => typeof choice?.const === 'string';
 
 /** A form, as questions; null when it is not one this chat can show. */
-export function formQuestions(params) {
+export function formQuestions(params, agent) {
   if (params?.mode !== undefined && params.mode !== 'form') return null;
   const properties = params?.requestedSchema?.properties;
   if (!properties || typeof properties !== 'object') return null;
@@ -1196,6 +1197,16 @@ export function formQuestions(params) {
     /* MiniMax Code pairs a choice with a text field by name, without _meta. */
     const other = `${id}__other`;
     if ((prop?.oneOf || prop?.anyOf || prop?.enum || prop?.items?.anyOf || prop?.items?.oneOf) && properties[other]?.type === 'string') customOf.set(id, other);
+    /* Antigravity marks its optional text field with the choice's title. The suffix alone can be another question. */
+    if (agent === 'antigravity' && !customOf.has(id) && prop?.type === 'string' && prop.title &&
+        Array.isArray(prop.oneOf) && prop.oneOf.some(isStringChoice)) {
+      const freeId = `${id}_other`;
+      const free = properties[freeId];
+      if (free?.type === 'string' && free.title === 'Other' && free.description === `Optional free-form answer to: ${prop.title}` &&
+          !free._meta && !free.oneOf && !free.anyOf && !free.enum && !params.requestedSchema.required?.includes(freeId)) {
+        customOf.set(id, freeId);
+      }
+    }
   }
   const custom = new Set(customOf.values());
   const fields = entries.filter(([id]) => !custom.has(id));
@@ -1205,7 +1216,7 @@ export function formQuestions(params) {
     const multi = prop?.type === 'array';
     const choices = multi ? (prop.items?.anyOf ?? prop.items?.oneOf) : (prop?.oneOf ?? prop?.anyOf);
     const options = Array.isArray(choices)
-      ? choices.filter((c) => typeof c?.const === 'string').map((c) => {
+      ? choices.filter(isStringChoice).map((c) => {
           /* title is the choice's text when the schema gives one (MiniMax puts option ids in const); const otherwise */
           const option = { label: typeof c.title === 'string' && c.title.trim() ? c.title : c.const, ...(c.description ? { description: String(c.description) } : {}) };
           choiceValues.set(option, c.const);
@@ -1219,7 +1230,8 @@ export function formQuestions(params) {
     const codex = Boolean(prop?._meta?.codex);
     const title = typeof prop?.title === 'string' && prop.title ? prop.title : null;
     const description = typeof prop?.description === 'string' && prop.description ? prop.description : null;
-    const question = codex
+    /* Antigravity's message just announces the number of questions. Keep the title even for a single choice card. */
+    const question = codex || (agent === 'antigravity' && customOf.get(id) === `${id}_other`)
       ? title ?? description ?? params.message ?? id
       : description ?? (fields.length === 1 && params.message ? params.message : title ?? params.message ?? id);
     const header = codex ? description : title;
@@ -1732,7 +1744,7 @@ export class AgentSession {
         this.clearModelWait();
         this.asking = (this.asking ?? 0) + 1;
         try {
-          const questions = formQuestions(ctx.params);
+          const questions = formQuestions(ctx.params, this.opts.agent);
           if (this.opts.answerOnly || !questions || !this.opts.onQuestion) return { action: 'decline' };
           const answers = await this.opts.onQuestion({ message: ctx.params.message ?? '', toolCallId: ctx.params.toolCallId ?? null, questions });
           return answers ? { action: 'accept', content: formContent(questions, answers) } : { action: 'decline' };
