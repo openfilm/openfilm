@@ -70,9 +70,19 @@ for (let i = 0; i < Number(pairs); i++) for (const way of i % 2 ? ['chip', 'now'
   console.log(way.padEnd(5), `${seconds} s`, JSON.stringify(drawing ?? {}));
 }
 const middle = way => { const all = runs.filter(r => r.way === way).map(r => r.seconds).sort((a, b) => a - b); return all[Math.floor(all.length / 2)]; };
-const said = ffmpeg('-i', join(scratch, 'now-0.mp4'), '-i', join(scratch, 'chip-0.mp4'), '-lavfi', '[0:v]settb=1/90000[a];[1:v]settb=1/90000[b];[a][b]ssim=stats_file=-', '-f', 'null', '-');
-const alike = said.trim().split(/\r?\n/).map(line => Number(line.split('All:')[1]?.split(' ')[0])).filter(Number.isFinite), least = Math.min(...alike);
-const summary = { now: middle('now'), chip: middle('chip'), faster: Number((middle('now') / middle('chip')).toFixed(2)),
-  ssim: { average: Number((alike.reduce((a, v) => a + v, 0) / alike.length).toFixed(5)), least: Number(least.toFixed(5)), at: alike.indexOf(least) } };
+// How far apart the films are, in levels of 255, by the average of every 16 by 16 pixels: two encodings of one noisy picture
+// are as good as the same by it, and a picture drawn wrong is not.
+const across = 120, down = 68, size = across * down * 3;
+const blocks = way => execFileSync('ffmpeg', ['-v', 'error', '-i', join(scratch, `${way}-0.mp4`), '-vf', `scale=${across}:${down}:flags=area,format=yuv444p`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], { windowsHide: true, maxBuffer: 2 ** 31 - 1 });
+const [before, after] = [blocks('now'), blocks('chip')];
+assert.ok(before.length && before.length === after.length, 'The two films are not of one length');
+const apart = { most: 0, atFrame: 0, average: 0 };
+for (let i = 0; i < before.length; i++) {
+  const off = Math.abs(before[i] - after[i]);
+  apart.average += off / before.length;
+  if (off > apart.most) Object.assign(apart, { most: off, atFrame: Math.floor(i / size) });
+}
+apart.average = Number(apart.average.toFixed(2));
+const summary = { now: middle('now'), chip: middle('chip'), faster: Number((middle('now') / middle('chip')).toFixed(2)), apart };
 writeFileSync(join(scratch, 'results.json'), JSON.stringify({ platform: process.platform, release: release(), cpu, chip, own: !project, summary, runs }, null, 2));
 console.log(summary, '\n' + join(scratch, 'results.json'));

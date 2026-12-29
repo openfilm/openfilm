@@ -47,8 +47,8 @@
 
 默认关闭，等真实显卡上有了数据再决定是否打开。程序已在仓库里（`packages/openfilm/src/native-compose/`），不用自己编译。
 
-- 测速：`node plugins/film/scripts/bench-compose.mjs`，轮流用两种办法导出同一条片，比较用时和画面。后面可以加工程目录和次数。结果写进 `results.json`，不含工程内容。
-- 平时导出也用它：设 `OPENFILM_COMPOSE=1`。装好的应用在 PowerShell 里运行 `setx OPENFILM_COMPOSE 1`，再重开应用，导出按钮就会用它；关掉用 `setx OPENFILM_COMPOSE 0`。
+- 测速：`node plugins/film/scripts/bench-compose.mjs`，轮流用两种办法导出同一条片，比较用时和画面。后面可以加工程目录和次数。结果写进 `results.json`，不含工程内容。`faster` 大于 1 是新引擎更快；`apart` 是两条片每 16×16 像素的平均值差几级（满分 255）：最多 10 级以内、平均 1 级上下都正常，画错了通常差几十级，去看 `atFrame` 那一帧。
+- 平时导出也用它：设 `OPENFILM_COMPOSE=1`。装好的应用在 PowerShell 里运行 `setx OPENFILM_COMPOSE 1`，完全退出应用再打开，导出按钮就会用它；关掉用 `setx OPENFILM_COMPOSE 0`，同样要重开。
 
 | 变量 | 作用 |
 | --- | --- |
