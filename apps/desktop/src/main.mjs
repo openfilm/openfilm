@@ -1386,6 +1386,8 @@ async function start() {
       ...(process.env.OPENFILM_PAGES ? { OPENFILM_PAGES: process.env.OPENFILM_PAGES } : {}),
       /* exports drawn on any graphics chip, for a computer to try until they have been timed (openfilm/kernel/compose) */
       ...(process.env.OPENFILM_COMPOSE ? { OPENFILM_COMPOSE: process.env.OPENFILM_COMPOSE } : {}),
+      /* 0: exports and playback copies made without the program for NVIDIA chips (openfilm/kernel/seekable) */
+      ...(process.env.OPENFILM_CUDA_COMPOSITE ? { OPENFILM_CUDA_COMPOSITE: process.env.OPENFILM_CUDA_COMPOSITE } : {}),
       ...(FLAVOR !== 'release' ? { OPENFILM_ACCOUNT_DEVICE: PRODUCT_NAME } : {}),
       ...((IDENTITY.library ?? process.env.OPENFILM_LIBRARY) ? { OPENFILM_LIBRARY: IDENTITY.library ?? process.env.OPENFILM_LIBRARY } : {}),
       /* a flavour with a home of its own still shares the person's library (src/locations.mjs) */

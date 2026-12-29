@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import files, { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import os, { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -44,8 +44,9 @@ test('Windows grades share a stream probe and a staged LUT while keeping separat
   for (const cut of cuts) assert.ok(copies.has(gradeKey(file, [lut], true, cut.range)));
 });
 
-test('independent preview and export caches publish one graded copy for the same cut', {
-  skip: process.platform !== 'win32' || ['ffmpeg', 'ffprobe'].some(tool => spawnSync(tool, ['-version'], { windowsHide: true }).status !== 0),
+for (const busy of [false, true]) test('independent preview and export caches publish one graded copy for the same cut'
+  + (busy ? ' when the marker is busy' : ''), {
+  skip: !['darwin', 'win32'].includes(process.platform) || ['ffmpeg', 'ffprobe'].some(tool => spawnSync(tool, ['-version'], { windowsHide: true }).status !== 0),
   timeout: 30_000,
 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'film-grade-shared-'));
@@ -54,6 +55,24 @@ test('independent preview and export caches publish one graded copy for the same
   await writeFile(lut, 'LUT_1D_SIZE 2\n0 0 0\n1 1 0.5\n');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=2', '-c:v', 'libx264', file], { windowsHide: true });
   const preview = await import('./seekable.mjs?isolated-preview');
+  // A Windows sharing violation can reject the exclusive open even while
+  // the file is visible. Keep both real producers and the real lock file.
+  if (busy) {
+    const open = files.open, contended = Promise.withResolvers();
+    let owner;
+    const marker = t.mock.method(files, 'open', async (...args) => {
+      if (args[1] !== 'wx' || !basename(args[0]).startsWith('openfilm-grade-')) return open(...args);
+      if (!owner) {
+        owner = open(...args);
+        await contended.promise;
+        return owner;
+      }
+      await owner;
+      contended.resolve();
+      throw Object.assign(new Error('sharing violation'), { code: 'EBUSY' });
+    });
+    t.after(() => { marker.mock.restore(); syncBuiltinESMExports(); });
+  }
   const run = t.mock.method(childProcess, 'spawn');
   syncBuiltinESMExports();
   t.after(() => { run.mock.restore(); syncBuiltinESMExports(); });
@@ -424,6 +443,24 @@ test('a failed part stops the queue and preserves the first encoder error after 
   await failure;
   assert.equal(early, false, 'no retry or cleanup before both encoders exit');
   assert.deepEqual(started, ['0.ts', '1.ts']);
+});
+
+test('short transport streams reach the concat probe size using only null packets', async t => {
+  mockCutReads(t, (at, _signal, done) => done(null, String(at)));
+  const packet = Buffer.alloc(188, 0x47);
+  const short = Buffer.alloc(9 * 188, packet), full = Buffer.alloc(12 * 188, packet);
+  await writeParts('camera.mp4', 'unused.mp4', {
+    parts: [[10, 18]], coding: [],
+    async encode(_input, _coding, out, cwd) {
+      if (!cwd) return writeFile(out, basename(out) === '0.ts' ? short : full);
+      const first = await readFile(join(cwd, '0.ts'));
+      assert.deepEqual(first.subarray(0, short.length), short);
+      const padding = Buffer.alloc(188, 0xff);
+      padding.set([0x47, 0x1f, 0xff, 0x10]);
+      assert.deepEqual(first.subarray(short.length), Buffer.concat([padding, padding]));
+      assert.deepEqual(await readFile(join(cwd, '1.ts')), full);
+    },
+  });
 });
 
 test('partial copies bound packet probes and reuse the ordered cut times across encoder retries', async t => {

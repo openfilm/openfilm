@@ -3,7 +3,7 @@
  * the installation folder where it is. A program file the lists miss would stay behind after every update and
  * uninstall, so the release reads the lists here and compares them with the app it packaged.
  */
-import { copyFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { windowsHeadlessShell } from '../../../packages/openfilm/src/windows-headless-shell.mjs';
 
@@ -23,8 +23,27 @@ export const ADDED_AFTER_PACK = ['resources\\elevate.exe', 'resources\\app-updat
  */
 export const WINDOWS_DEPENDENCY_EXCLUDE = '!node_modules/!(openfilm)/**/*.{d.mts,d.cts,d.ts.map,d.cts.map,d.mts.map,js.map,mjs.map,cjs.map}';
 
-/** The program that draws exports on any graphics chip is for Windows: no other system's package carries its 7 MB. */
-export const WINDOWS_ONLY_EXCLUDE = '!node_modules/openfilm/src/native-compose/**';
+/** The programs that draw exports on a graphics chip of a Windows computer: no other system's package carries their 7 MB. */
+export const WINDOWS_ONLY_EXCLUDE = '!node_modules/openfilm/src/native-{compose/**,grade/*.exe}';
+
+/** These programs run outside app.asar. Check the same paths in win-unpacked and the installer's inner archive. */
+export const WINDOWS_PROGRAMS = ['preview', 'grade', 'compose'].map(kind => {
+  const program = `native-${kind}/openfilm-${kind}.exe`;
+  return { program, resource: `app.asar.unpacked/node_modules/openfilm/src/${program}` };
+});
+
+/** The Windows build edits the main executable only. Each helper must match the repository byte for byte.
+ * @param {string} resources */
+export function verifyWindowsPrograms(resources) {
+  for (const { program, resource } of WINDOWS_PROGRAMS) {
+    const file = join(resources, resource);
+    const entry = lstatSync(file, { throwIfNoEntry: false });
+    const expected = readFileSync(new URL(`../../../packages/openfilm/src/${program}`, import.meta.url));
+    if (!entry?.isFile() || !entry.size || entry.size !== expected.length || !readFileSync(file).equals(expected)) {
+      throw new Error(`Missing or changed Windows program: ${file}`);
+    }
+  }
+}
 
 /**
  * The methods the installer's 7-Zip plugin unpacks. electron-builder's NSIS brings Nsis7z 19.00, made from 7-Zip 19.00,

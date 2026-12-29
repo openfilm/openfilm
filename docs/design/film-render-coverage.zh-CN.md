@@ -136,7 +136,7 @@ M5、16 GB，1080p30 H.264 高画质、带声音，每次都是冷缓存，新�
 
 ## 回归入口
 
-在仓库根目录运行。硬件专项需预先准备 [原生程序](../../packages/openfilm/scripts/native-grade.md)、FFmpeg 和项目使用的 Chromium。在有相应硬件的 Windows 开发机上设置以下测试变量，强制未命中硬件路径时报告失败。普通用户无需设置。
+在仓库根目录运行。硬件专项需预先准备 FFmpeg 和项目使用的 Chromium，[原生程序](../../packages/openfilm/scripts/native-grade.md)已在仓库里。在有相应硬件的 Windows 开发机上设置以下测试变量，强制未命中硬件路径时报告失败。普通用户无需设置。
 
 ```powershell
 $env:OPENFILM_REQUIRE_NATIVE_GRADE = '1'

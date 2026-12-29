@@ -10,10 +10,12 @@ import { fileURLToPath } from 'node:url';
 import { h264ColorTags, withNvencSlot } from './encoders.mjs';
 import { kill } from './media-tools.mjs';
 import { macExecutable } from './macos-helpers.mjs';
+import { unpacked } from './node-program.mjs';
 
 const windows = process.platform === 'win32' && process.arch === 'x64';
 const apple = process.platform === 'darwin' && process.arch === 'arm64';
-const executable = fileURLToPath(new URL('native-grade/openfilm-grade.exe', import.meta.url));
+// Studio in the installed app runs from the app's archive, and no program can be started inside it.
+const executable = unpacked(fileURLToPath(new URL('native-grade/openfilm-grade.exe', import.meta.url)));
 const tags = { color_primaries: 'bt709', color_transfer: 'iec61966-2-1', color_space: 'bt709', color_range: 'tv' };
 
 /** @typedef {import('./native-grade-check.mjs').Plan} Plan
@@ -22,7 +24,8 @@ const tags = { color_primaries: 'bt709', color_transfer: 'iec61966-2-1', color_s
 
 /** @param {string | null | undefined} encoder @returns {'cuda'|'metal'|null} */
 export function gradeDevice(encoder) {
-  if (windows && encoder === 'h264_nvenc' && existsSync(executable)) return 'cuda';
+  // OPENFILM_CUDA_COMPOSITE=0 turns the program off, for a computer it goes wrong on.
+  if (windows && encoder === 'h264_nvenc' && process.env.OPENFILM_CUDA_COMPOSITE !== '0' && existsSync(executable)) return 'cuda';
   if (apple && encoder === 'h264_videotoolbox') return 'metal';
   return null;
 }

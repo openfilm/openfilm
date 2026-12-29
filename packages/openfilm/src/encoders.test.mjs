@@ -76,6 +76,30 @@ test('which encoders can be held to a quality: H.264 and HEVC on a chip that tak
   assert.equal(await holdsQuality('hevc_videotoolbox'), false);
 });
 
+test('HEVC Main 10 needs its own ten-bit trial even when eight-bit NVENC works', async t => {
+  const calls = [];
+  const exec = t.mock.method(childProcess, 'execFile', (_file, args, _options, done) => {
+    calls.push(args);
+    done(args.includes('main10') ? new Error('10 bit encode not supported') : null);
+  });
+  syncBuiltinESMExports();
+  try {
+    const fresh = await import('./encoders.mjs?main10');
+    const ordinary = () => fresh.hardwareEncoder('hevc', new Set(['hevc_nvenc']), 'win32');
+    assert.equal(await ordinary(), 'hevc_nvenc');
+    assert.deepEqual(await Promise.all([fresh.nvencMain10(), fresh.nvencMain10()]), [false, false]);
+    assert.equal(await ordinary(), 'hevc_nvenc');
+    assert.equal(calls.length, 2);
+    const trial = calls[1];
+    assert.match(trial[trial.indexOf('-i') + 1], /,format=p010le$/);
+    assert.equal(trial[trial.indexOf('-pix_fmt') + 1], '+p010le');
+    assert.equal(trial[trial.indexOf('-c:v') + 1], 'hevc_nvenc');
+  } finally {
+    exec.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test('AMF quality trials and retries at small sizes leave full-size exports alone', async (t) => {
   const trials = [];
   const exec = t.mock.method(childProcess, 'execFile', (_file, args, _options, done) => {

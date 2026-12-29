@@ -21,7 +21,7 @@ test('only exact constant-rate clocks can reuse a zero-anchored drag window', ()
 });
 
 test('a finished playhead proxy preserves the full source clock and key frames at both joins',
-  { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 60_000 }, async t => {
+  { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async t => {
     const root = mkdtempSync(join(tmpdir(), 'of-join-'));
     t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
     const rel = 'assets/footage.mp4';
@@ -37,7 +37,7 @@ test('a finished playhead proxy preserves the full source clock and key frames a
       if (windows.length) early = true;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.ok(early);
+    assert.ok(early, 'the playhead window must be available before the full proxy');
     const probe = file => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
       '-show_data_hash', 'sha256', '-show_entries', 'packet=pts_time,flags,data_hash', '-of', 'json', file])).packets;
     const full = probe(readyProxy(root, rel, 540));

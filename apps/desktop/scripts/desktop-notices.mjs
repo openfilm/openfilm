@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, normalize } from 'node:path';
 import { noticesFile, packageLicenses, verifyStudioNotices } from '../../../scripts/third-party.mjs';
 import { verifyPackageNotices } from '../../../scripts/package-notices.mjs';
 import { sourceManifest, serializeManifest } from '../../../scripts/source-manifest.mjs';
@@ -42,24 +42,35 @@ export function installedPackages(dir) {
   return found;
 }
 
+// Keep notice and installer paths slash-separated. @electron/asar walks directories
+// with the build host's separator, including when the target is another platform.
+export function desktopArchive(resources) {
+  const require = createRequire(import.meta.url);
+  const builder = createRequire(require.resolve('electron-builder'));
+  const { listPackage, extractFile, statFile, uncache } = createRequire(builder.resolve('app-builder-lib'))('@electron/asar');
+  const file = join(resources, 'app.asar');
+  uncache(file);
+  return {
+    read: name => extractFile(file, normalize(name)),
+    stat: name => statFile(file, normalize(name), false),
+    entries: () => listPackage(file).map(path => path.replaceAll('\\', '/').replace(/^\//, '')),
+  };
+}
+
 // electron-builder can omit peer dependencies present in the npm staging tree.
 // Match its final manifests by name and version, even when it hoists packages.
 export function packagedPackages(resources, modules, editorDist) {
-  const require = createRequire(import.meta.url);
-  const builder = createRequire(require.resolve('electron-builder'));
-  const { listPackage, extractFile } = createRequire(builder.resolve('app-builder-lib'))('@electron/asar');
-  const file = join(resources, 'app.asar');
-  verifyPackageNotices((name) => extractFile(file, 'node_modules/openfilm/' + name), editorDist);
+  const archive = desktopArchive(resources);
+  verifyPackageNotices((name) => archive.read('node_modules/openfilm/' + name), editorDist);
   const shell = 'shell/dist/' + noticesFile;
-  if (!extractFile(file, shell).equals(readFileSync(join(modules, '..', shell)))) throw Error('Changed ASAR notice ' + shell);
+  if (!archive.read(shell).equals(readFileSync(join(modules, '..', shell)))) throw Error('Changed ASAR notice ' + shell);
   const wanted = new Set();
-  for (const path of listPackage(file)) {
-    const entry = path.replaceAll('\\', '/').replace(/^\//, '');
+  for (const entry of archive.entries()) {
     if (/^node_modules\/openfilm\/library\/(pairs|voices)\//.test(entry)) {
       throw Error('Unexpected voice recording in the desktop bundle: ' + entry);
     }
     if (!/^(?:node_modules\/(?:@[^/]+\/)?[^/]+\/)+package\.json$/.test(entry)) continue;
-    const { name, version } = JSON.parse(extractFile(file, entry));
+    const { name, version } = JSON.parse(archive.read(entry));
     if (name !== 'openfilm') wanted.add(name + '@' + version);
   }
   const matches = installedPackages(modules).filter((dir) => {

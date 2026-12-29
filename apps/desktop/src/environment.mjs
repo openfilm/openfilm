@@ -21,10 +21,11 @@ import { isAbsolute, join } from 'node:path';
 /* what the system gives every program the person starts, a terminal included: SSH_AUTH_SOCK (their keys' agent, for git
    over ssh) comes from it, not from the shell's files */
 const OS_KEYS = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'TZ', 'SSH_AUTH_SOCK'];
-/** what a Windows program needs to find its system, its profile and its temporary folder */
-const WIN_KEYS = ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'USERDOMAIN',
+/** Use one spelling for Windows system variables. Otherwise Node may pass the launcher's COMSPEC to a child
+ * ahead of the registry's current ComSpec when it sorts the keys before spawning. */
+const WIN_KEYS = new Map(['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'USERDOMAIN',
   'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ALLUSERSPROFILE', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432',
-  'CommonProgramFiles', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS'];
+  'CommonProgramFiles', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS'].map(key => [key.toLowerCase(), key]));
 /** what a Linux program needs to reach its display server, D-Bus session, audio server and XDG folders */
 const LINUX_KEYS = ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS',
   'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP', 'DESKTOP_SESSION',
@@ -115,9 +116,9 @@ export function osEnvironment(source = process.env, { home = homedir(), shell = 
   const linux = platform === 'linux';
   const env = {};
   for (const [key, value] of Object.entries(source)) {
-    if (typeof value === 'string' && value && (OS_KEYS.includes(key) || isLocaleKey(key)
-      || (win && WIN_KEYS.some((k) => k.toLowerCase() === key.toLowerCase()))
-      || (linux && LINUX_KEYS.includes(key)))) env[key] = value;
+    const systemKey = win && WIN_KEYS.get(key.toLowerCase());
+    if (typeof value === 'string' && value && (OS_KEYS.includes(key) || isLocaleKey(key) || systemKey
+      || (linux && LINUX_KEYS.includes(key)))) env[systemKey || key] = value;
   }
   if (win) return env;
   env.HOME ??= home;
@@ -497,7 +498,7 @@ export async function loginShellEnvironment(options = {}) {
 }
 
 /** What scripts/start.mjs passes on to Electron besides the OS identity: this app's own switches. */
-export const LAUNCHER_FLAGS = ['OPENFILM_DESKTOP_FLAVOR', 'OPENFILM_DEV_LANE', 'OPENFILM_DESKTOP_CAPTURE', 'OPENFILM_EXAMPLES_INDEX', 'OPENFILM_COMMUNITY_LIBRARY_URL', 'OPENFILM_API_URL', 'ELECTRON_ENABLE_LOGGING', 'ELECTRON_ENABLE_STACK_DUMPING', 'ELECTRON_OZONE_PLATFORM_HINT'];
+export const LAUNCHER_FLAGS = ['OPENFILM_DESKTOP_FLAVOR', 'OPENFILM_DEV_LANE', 'OPENFILM_DESKTOP_CAPTURE', 'OPENFILM_CUDA_COMPOSITE', 'OPENFILM_EXAMPLES_INDEX', 'OPENFILM_COMMUNITY_LIBRARY_URL', 'OPENFILM_API_URL', 'ELECTRON_ENABLE_LOGGING', 'ELECTRON_ENABLE_STACK_DUMPING', 'ELECTRON_OZONE_PLATFORM_HINT'];
 
 /** Electron's environment when run from source: the OS identity, the login shell's PATH, LAUNCHER_FLAGS. */
 export function launcherEnvironment(source, path) {
@@ -511,11 +512,11 @@ export function launcherEnvironment(source, path) {
  * A child's whole environment: the OS identity, the login shell's subset, and what the app sets on purpose (`extra`).
  * The locale of the app's own process wins over the shell's; PATH always comes from the shell.
  */
-export function childEnvironment({ source = process.env, shell = {}, extra = {}, home, userShell } = {}) {
-  const env = osEnvironment(source, { ...(home ? { home } : {}), ...(userShell !== undefined ? { shell: userShell } : {}) });
+export function childEnvironment({ source = process.env, shell = {}, extra = {}, home, userShell, platform = process.platform } = {}) {
+  const env = osEnvironment(source, { platform, ...(home ? { home } : {}), ...(userShell !== undefined ? { shell: userShell } : {}) });
   for (const [key, value] of Object.entries(shell)) {
     if (key === 'LANG' || isLocaleKey(key)) env[key] ??= value;
-    else env[key] = value;
+    else env[platform === 'win32' ? WIN_KEYS.get(key.toLowerCase()) ?? key : key] = value;
   }
   env.PATH = shell.PATH || mergePath('', env.HOME ?? env.USERPROFILE);
   return { ...env, ...extra };

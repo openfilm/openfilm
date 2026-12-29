@@ -74,7 +74,8 @@ jobs:
         run: |
           src="$RUNNER_TEMP/openfilm-grade-download/openfilm-grade.exe"
           dst=packages/openfilm/src/native-grade/openfilm-grade.exe
-          test -n "$EXPECTED" && test -s "$src" && test ! -e "$dst" || exit 1
+          # In the repository too, for a package made by hand: it has to be the one its source gives.
+          test -n "$EXPECTED" && cmp "$src" "$dst" || exit 1
           test "$(sha256sum "$src" | cut -d' ' -f1)" = "$EXPECTED"
           cp "$src" "$dst"
       - name: Verify editor source downloads before packing

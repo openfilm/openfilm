@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mp4ChipDelivery, FRAMES_709 } from 'openfilm/kernel/encoders';
+import { nvencMain10, mp4ChipDelivery, FRAMES_709 } from 'openfilm/kernel/encoders';
 import { gradeDevice } from 'openfilm/kernel/seekable';
 import { cameraStamps, hevcPrefix, main10Eligible, main10Session } from './hdr-compositor.mjs';
 import { cudaDelivery } from './cuda-compositor.mjs';
@@ -66,7 +66,9 @@ test('an explicit HDR request cannot silently take the SDR fallback', async () =
 });
 
 const required=process.env.OPENFILM_REQUIRE_CUDA_COMPOSITE==='1';
-const available=gradeDevice('h264_nvenc')==='cuda' && spawnSync('ffmpeg',['-hide_banner','-h','encoder=libx265'],{encoding:'utf8'}).stdout?.includes('yuv420p10le');
+// The program is on every Windows computer, an NVIDIA chip is not.
+const available=gradeDevice('h264_nvenc')==='cuda' && await nvencMain10()
+  && spawnSync('ffmpeg',['-hide_banner','-h','encoder=libx265'],{encoding:'utf8'}).stdout?.includes('yuv420p10le');
 test('two native 4K Main 10 sources retain HDR highlights and distinct halves through HEVC output',
   {skip:!required&&!available,timeout:60000},async t=>{
     const dir=mkdtempSync(join(tmpdir(),'openfilm-hlg-'));
