@@ -28,14 +28,15 @@ const AGENT_PREFIXES = /** @type {const} */ ([
 ]);
 
 /**
- * A path as the report shows it: the home folder as ~.
+ * A path as the report shows it: the home folder as ~. A folder beside it whose name only starts the same stays whole.
  * @param {string} path @param {string} [home]
  */
 export function tidy(path, home = homedir()) {
   if (!home || home.length < 2) return path;
   const lower = platform() === 'win32';
   const starts = lower ? path.toLowerCase().startsWith(home.toLowerCase()) : path.startsWith(home);
-  return starts ? `~${path.slice(home.length)}` : path;
+  const rest = path.slice(home.length);
+  return starts && (rest === '' || /^[\\/]/.test(rest)) ? `~${rest}` : path;
 }
 
 /**
