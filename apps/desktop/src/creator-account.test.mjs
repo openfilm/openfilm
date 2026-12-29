@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { connectCreator } from './creator-account.mjs';
 import { chromium } from 'playwright-core';
 import { biliProfile } from '../bench/fixtures/creator-profiles.mjs';
-import { domesticCases } from '../bench/fixtures/creator-profiles-cn.mjs';
+import { channelHome } from '../bench/fixtures/creator-profiles-cn.mjs';
 import { adapters } from './social-adapters.mjs';
 import { profileBadge, profileRoute } from './creator-profile.mjs';
 
@@ -162,10 +162,10 @@ test('Channels isolated reader ignores the underlying account during sign-in and
   const browser = await chromium.launch({ headless: true, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
   t.after(() => browser.close());
   const page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
-  const html = domesticCases.find(s => s.platform === 'weixin').pages['/'].replace(/<script>.*?<\/script>/, '');
   await page.route('**/*', route => route.request().url() === weixin.homeUrl ?
-    route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : route.abort());
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: channelHome }) : route.abort());
   await page.goto(weixin.homeUrl);
+  assert.equal(page.url(), weixin.homeUrl);
   const { state, tick } = await setup(t, { site: weixin });
   state.evaluate = code => { state.code = code; };
   await tick(250);

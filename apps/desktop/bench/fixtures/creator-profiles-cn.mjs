@@ -21,6 +21,9 @@ const channel = (sidebar = '远山') => `
     <div><h2 class="finder-nickname">远山</h2><div class="finder-uniq-id-wrap">视频号ID</div></div>
   </div></div>`;
 
+// The sign-in overlay can disappear on the original home page without navigating to /platform.
+export const channelHome = `<!doctype html><meta charset="utf-8"><body>${decoy}${channel()}`;
+
 const creator = (card = '微光') => `
   <div id="app"><div class="complete"><header class="el-header">
     <section class="header-bar"><div class="user-info"><div class="user-info-dpd">
