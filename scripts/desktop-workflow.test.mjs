@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { NODE_VERSION } from '../apps/desktop/scripts/bundled-node.mjs';
 
 const root = new URL('../', import.meta.url);
 const workflow = readFileSync(new URL('.github/workflows/desktop.yml', root), 'utf8');
@@ -27,6 +28,11 @@ test('desktop checkouts use the dispatched commit through signing and upload', (
     assert.ok(next > at, marker);
     at = next;
   }
+});
+
+test('the full desktop suites use the Node version shipped in the app', () => {
+  const suites = readFileSync(new URL('.github/workflows/test-os.yml', root), 'utf8');
+  assert.equal(suites.match(/^ +node-version: '([\d.]+)'$/m)?.[1], NODE_VERSION);
 });
 
 // Exercise the actual Bash guards without running any publishing or network steps.

@@ -33,7 +33,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Desktop proxy tests use http.setGlobalProxyFromEnv, as in the bundled Node.
+          node-version: '24.22.3'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # the headless browser, kept in the Actions cache by OS and lockfile (Windows took 3 minutes to download it)

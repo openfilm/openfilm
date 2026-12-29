@@ -5,8 +5,11 @@ nothing else is needed to run it, change it or test it.
 
 ## Quick start
 
-You need Node 22.18 or later (the tests run TypeScript directly), pnpm 9 (`corepack enable` gives you the version
-this repository names in package.json), ffmpeg on the PATH, and git.
+Use the version of Node bundled with the desktop app (see `NODE_VERSION` in
+`apps/desktop/scripts/bundled-node.mjs`) for the full suite. The desktop proxy tests need
+`http.setGlobalProxyFromEnv`. Node 22.18 or later works for Studio and the quick checks.
+You also need pnpm 9 (`corepack enable` gives you the version this repository names in package.json),
+ffmpeg on the PATH, and git.
 
 ```sh
 git clone https://github.com/openfilm/openfilm && cd openfilm
