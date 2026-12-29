@@ -85,6 +85,18 @@ test('only REG_EXPAND_SZ values are expanded, as Windows does: a REG_SZ one keep
   assert.match(env.PATH, /^%SystemRoot%\\system32;C:\\Tools;C:\\Users\\someone\\AppData\\Local\\Microsoft\\WindowsApps;/);
 });
 
+test('a Windows child gets one current ComSpec even when the launcher and registry use different cases', () => {
+  for (const [inherited, registered] of [['COMSPEC', 'ComSpec'], ['ComSpec', 'comspec']]) {
+    const source = { [inherited]: 'C:\\old\\cmd.exe', SYSTEMROOT: 'C:\\Windows', EXTRA_SECRET: 'omit' };
+    const shell = registryVariables({ machine: { [registered]: '%SystemRoot%\\system32\\cmd.exe' }, source });
+    const env = childEnvironment({ platform: 'win32', source, shell });
+    assert.deepEqual(Object.keys(env).filter(k => k.toLowerCase() === 'comspec'), ['ComSpec']);
+    assert.equal(env.ComSpec, 'C:\\Windows\\system32\\cmd.exe');
+    assert.equal(env.SystemRoot, source.SYSTEMROOT);
+    assert.equal(env.EXTRA_SECRET, undefined);
+  }
+});
+
 test("on Windows, an agent given this machine's registry environment starts cmd.exe through ComSpec", { skip: process.platform !== 'win32' }, async () => {
   const env = childEnvironment({ shell: await loginShellVariables({ maxAgeMs: 0 }) });
   assert.equal(lastPathSource(), 'registry');
