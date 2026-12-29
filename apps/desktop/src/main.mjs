@@ -1384,6 +1384,8 @@ async function start() {
       ...(app.isPackaged && mac ? { OPENFILM_INSTALL_DIR: dirname(dirname(process.resourcesPath)) } : {}),
       /* the program of an export's unseen windows, where this is run from source (scripts/start.mjs) */
       ...(process.env.OPENFILM_PAGES ? { OPENFILM_PAGES: process.env.OPENFILM_PAGES } : {}),
+      /* exports drawn on any graphics chip, for a computer to try until they have been timed (openfilm/kernel/compose) */
+      ...(process.env.OPENFILM_COMPOSE ? { OPENFILM_COMPOSE: process.env.OPENFILM_COMPOSE } : {}),
       ...(FLAVOR !== 'release' ? { OPENFILM_ACCOUNT_DEVICE: PRODUCT_NAME } : {}),
       ...((IDENTITY.library ?? process.env.OPENFILM_LIBRARY) ? { OPENFILM_LIBRARY: IDENTITY.library ?? process.env.OPENFILM_LIBRARY } : {}),
       /* a flavour with a home of its own still shares the person's library (src/locations.mjs) */

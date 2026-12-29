@@ -23,6 +23,9 @@ export const ADDED_AFTER_PACK = ['resources\\elevate.exe', 'resources\\app-updat
  */
 export const WINDOWS_DEPENDENCY_EXCLUDE = '!node_modules/!(openfilm)/**/*.{d.mts,d.cts,d.ts.map,d.cts.map,d.mts.map,js.map,mjs.map,cjs.map}';
 
+/** The program that draws exports on any graphics chip is for Windows: no other system's package carries its 7 MB. */
+export const WINDOWS_ONLY_EXCLUDE = '!node_modules/openfilm/src/native-compose/**';
+
 /**
  * The methods the installer's 7-Zip plugin unpacks. electron-builder's NSIS brings Nsis7z 19.00, made from 7-Zip 19.00,
  * and a file packed with a later method (ARM64, from 7-Zip 23) is left out without an error. electron-builder packs

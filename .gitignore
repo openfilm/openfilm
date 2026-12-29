@@ -6,7 +6,6 @@ node_modules/
 dist/
 .release/
 packages/openfilm/src/native-grade/openfilm-grade.exe
-packages/openfilm/src/native-compose/
 *.tsbuildinfo
 
 # from-source runs: their own state, projects and exports (`pnpm dev`, `pnpm dev:desktop`)

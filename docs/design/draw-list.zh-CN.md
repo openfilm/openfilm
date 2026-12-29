@@ -45,11 +45,10 @@
 
 ## 在 Windows 上试用
 
-默认关闭，等真实显卡上有了数据再决定是否打开。
+默认关闭，等真实显卡上有了数据再决定是否打开。程序已在仓库里（`packages/openfilm/src/native-compose/`），不用自己编译。
 
-1. 编译（需要 Rust 和 Visual Studio Build Tools）：`node packages/openfilm/scripts/build-native-compose.mjs`
-2. 比较两种导出：`node plugins/film/scripts/bench-compose.mjs`，后面可以加工程目录和次数。结果写进 `results.json`，不含工程内容。
-3. 平时导出要用它，先设 `OPENFILM_COMPOSE=1`。
+- 测速：`node plugins/film/scripts/bench-compose.mjs`，轮流用两种办法导出同一条片，比较用时和画面。后面可以加工程目录和次数。结果写进 `results.json`，不含工程内容。
+- 平时导出也用它：设 `OPENFILM_COMPOSE=1`。装好的应用在 PowerShell 里运行 `setx OPENFILM_COMPOSE 1`，再重开应用，导出按钮就会用它；关掉用 `setx OPENFILM_COMPOSE 0`。
 
 | 变量 | 作用 |
 | --- | --- |
@@ -58,9 +57,19 @@
 | `OPENFILM_COMPOSE_BACKEND` | 只用 `vulkan` 或 `dx12` |
 | `OPENFILM_COMPOSE_SOFTWARE=1` | 没有显卡时让处理器来画，只给测试机用 |
 
-这几项测试会在 Windows 上自己设好：打开引擎、允许处理器来画，浏览器走 Direct3D 11。
+这几项测试在 GitHub 的 Windows 机器上自动跑，并自己设好：打开引擎、允许处理器来画，浏览器走 Direct3D 11。自己的电脑上，浏览器用那台电脑的显卡画，结果各有出入，所以要先设 `OPENFILM_COMPOSE=1` 才跑。
 
 导出路线依次是：NVIDIA 全程硬件路线、浏览器内 WebGPU 路线、通用引擎、FFmpeg、浏览器。前两条要求整片都能画，通用引擎可以和浏览器各画一部分。
+
+## 改了引擎之后
+
+`rust/compose` 里的任何改动都要在 Windows x64 上重新编译（需要 Rust 和 Visual Studio Build Tools）：
+
+```powershell
+pnpm --filter openfilm build:native-compose
+```
+
+它写出程序、所用开源库的声明，和记着「由哪份源码编成」的 `rust/compose/built.json`，三样一起提交。源码改了而程序没有重新编译，`compose-source.test.mjs` 会报错。
 
 ## 还没有做的
 

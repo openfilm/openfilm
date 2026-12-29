@@ -126,9 +126,10 @@ try {
       const helper = 'src/native-preview/openfilm-preview.exe';
       if (manifest.exports?.['./kernel/native-preview'] !== `./${helper}`) problem(name, 'incorrect native preview export');
       if (!listed.has(helper) || !windowsX64Program(read(helper, null))) problem(name, `missing or invalid x64 helper ${helper}`);
-      // In the package once it is built (scripts/build-native-compose.mjs), and never without what its libraries ask for.
-      const drawing = 'src/native-compose/openfilm-compose.exe';
-      if (listed.has(drawing) && !(windowsX64Program(read(drawing, null)) && listed.has('src/native-compose/NOTICE.txt'))) problem(name, `invalid x64 helper ${drawing}, or no notices beside it`);
+      // Never without what its libraries ask to be passed on.
+      const drawing = 'src/native-compose/openfilm-compose.exe', notices = 'src/native-compose/NOTICE.txt';
+      if (!listed.has(drawing) || !windowsX64Program(read(drawing, null))) problem(name, `missing or invalid x64 helper ${drawing}`);
+      if (!listed.has(notices)) problem(name, `missing ${notices}, the licenses of the libraries in ${drawing}`);
       const packed = JSON.parse(read('product.json'));
       const official = JSON.parse(readFileSync(join(pkgDir, 'product.official.json'), 'utf8'));
       if (!isDeepStrictEqual(packed, official)) problem(name, 'product.json in the package is not product.official.json');

@@ -10,6 +10,8 @@ import { DRAW_LIST } from './draw-list.mjs';
 export function noCompositor() {
   if (spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status !== 0) return 'no FFmpeg';
   if (process.platform === 'darwin') return composes() || (process.arch === 'arm64' && spawnSync('xcrun', ['-f', 'swiftc']).status === 0) ? null : 'the Mac compositor';
+  // A browser draws by the chip of the computer it is on, each a little its own way: compared there when asked for.
+  if (process.platform === 'win32' && !process.env.CI && process.env.OPENFILM_COMPOSE !== '1') return "compared with this computer's browser when asked for: OPENFILM_COMPOSE=1";
   process.env.OPENFILM_COMPOSE ??= '1';
   process.env.OPENFILM_COMPOSE_SOFTWARE ??= '1';
   // A browser that finds no chip shows footage in the colors of the nearest pixels. By Direct3D it draws as everywhere else.

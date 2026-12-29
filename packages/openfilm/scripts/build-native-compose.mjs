@@ -1,19 +1,20 @@
 // The compositor for any graphics chip (rust/compose), for Windows x64, and the notices of the libraries in it. The one
-// shipped is built on Windows with Rust MSVC and Visual Studio Build Tools. Elsewhere Rust's own linker makes one to try
+// shipped is in the repository, built on Windows with Rust MSVC and Visual Studio Build Tools: build it again whenever
+// rust/compose changes, and commit it with rust/compose/built.json, which says what it was built from.
+// Use --out-dir DIR to verify a rebuild without replacing it. Elsewhere Rust's own linker makes one to try there
 // (rustup target add x86_64-pc-windows-gnullvm), with parts of the MinGW runtime in it whose notices are not here.
-// Use --out-dir DIR to verify a rebuild without replacing the program shipped with OpenFilm.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { built, crate, shipped, sourceHash, sha256 } from './compose-source.mjs';
 
 const { values } = parseArgs({ options: { 'out-dir': { type: 'string' } } });
-const root = join(import.meta.dirname, '..');
-const crate = join(root, 'rust', 'compose');
-const destination = resolve(values['out-dir'] ?? join(root, 'src', 'native-compose'));
+const destination = resolve(values['out-dir'] ?? shipped);
 const name = 'openfilm-compose.exe';
 const windows = process.platform === 'win32', target = windows ? 'x86_64-pc-windows-msvc' : 'x86_64-pc-windows-gnullvm';
+if (!windows && !values['out-dir']) throw new Error('The program shipped is built on Windows. Say where this one goes: --out-dir DIR');
 
 /** What the libraries in the program ask to be passed on with it: each text once, under the names of those it is of. */
 function notices() {
@@ -61,6 +62,11 @@ try {
   mkdirSync(destination, { recursive: true });
   copyFileSync(join(scratch, target, 'release', name), join(destination, name));
   writeFileSync(join(destination, 'NOTICE.txt'), notices());
+  if (!values['out-dir']) {
+    const of = file => sha256(readFileSync(join(destination, file)));
+    const rustc = execFileSync(process.env.RUSTC ?? 'rustc', ['--version'], { encoding: 'utf8', windowsHide: true }).trim();
+    writeFileSync(built, JSON.stringify({ rustc, source: sourceHash(), program: of(name), notices: of('NOTICE.txt') }, null, 2) + '\n');
+  }
   console.log(`Built ${join(destination, name)}`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
