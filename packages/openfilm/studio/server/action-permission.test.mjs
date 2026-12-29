@@ -27,6 +27,9 @@ actions.output = { ...actions.send, effects: 'write', input: { type: 'object', p
   destination: { type: 'string', format: 'project-output' },
 } } };
 actions.manual = { ...actions.send, where: 'terminal' };
+// Keep the shipped caption input schema. Record dispatch without transcribing any media.
+const film = JSON.parse(readFileSync(new URL('../../../../plugins/film/plugin.json', import.meta.url), 'utf8'));
+actions.captions = { ...film.extensions['dev.openfilm'].actions.captions, run: 'record.mjs' };
 writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({
   $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
   name: 'example', extensions: { 'dev.openfilm': { title: { en: 'Example' }, on: true, actions } },
@@ -34,7 +37,7 @@ writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({
 writeFileSync(join(plugin, 'record.mjs'), `
   import { appendFileSync } from 'node:fs';
   import { join } from 'node:path';
-  export default ({ label }, { project }) => {
+  export default ({ lines, label = lines }, { project }) => {
     appendFileSync(join(project, 'calls.txt'), label + '\\n');
     return { ok: true, lines: [label] };
   };
@@ -161,6 +164,24 @@ test('scoped host actions check declared paths including file lists and redirect
   assert.equal((await invoke({ files: ['clip.mp4'], destination: join(project.path, 'exports', 'video.mp4') })).status, 200);
   assert.deepEqual(calls(project), ['output']);
   agentSessions.clear();
+});
+
+test('a scoped film captions action only reads caption lines from the active project', async (t) => {
+  const project = await createProject('Caption lines');
+  const other = await createProject('Other lines');
+  const key = randomBytes(24).toString('hex');
+  agentSessions.set(key, { folder: project.path, conversation: 'captions' });
+  t.after(() => agentSessions.delete(key));
+  const invoke = lines => post(key, `/api/actions/example/captions?project=${encodeURIComponent(project.id)}`, { input: { lines } });
+  for (const folder of [project.path, other.path]) writeFileSync(join(folder, 'lines.txt'), 'A walk');
+  symlinkSync(other.path, join(project.path, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+  for (const lines of [join(other.path, 'lines.txt'), 'linked/lines.txt', '../lines.txt']) {
+    const response = await invoke(lines);
+    assert.ok([400, 403].includes(response.status), await response.text());
+  }
+  assert.deepEqual(calls(project), []);
+  assert.equal((await invoke('lines.txt')).status, 200);
+  assert.deepEqual(calls(project), ['lines.txt']);
 });
 
 test('desktop actions keep project, input, activation and terminal scopes, and the agent cannot approve video', async (t) => {

@@ -640,6 +640,7 @@
                 "maxLength": 1000
               },
               "lines": {
+                "format": "project-file",
                 "type": "string",
                 "description": "A text file, one caption a line.",
                 "minLength": 1,
