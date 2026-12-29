@@ -65,10 +65,11 @@ header { position: relative; padding-top: 185px; text-align: center }
 
 /* five figures side by side */
 .figures { display: flex; margin-top: 30px; padding: 12px 0; border: 1px solid var(--edge); border-radius: 15px }
-.figures div { display: flex; flex: 1; flex-direction: column-reverse; min-width: 0; padding: 0 6px; text-align: center; line-height: 19px }
+.figures div { position: relative; display: flex; flex: 1; flex-direction: column-reverse; min-width: 0; padding: 0 6px; text-align: center; line-height: 19px }
 .figures div + div { border-left: 1px solid var(--edge) }
 .figures dt { overflow: hidden; font-size: 13px; color: var(--muted); text-overflow: ellipsis; white-space: nowrap }
 .figures dd { font-size: 13.5px; font-weight: 500 }
+.figures div:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 8px }
 
 /* two months, a square a day */
 .activity { margin-top: 38px }
@@ -95,7 +96,11 @@ header { position: relative; padding-top: 185px; text-align: center }
   background: light-dark(#fff, #2e2e30); border: 1px solid var(--edge); box-shadow: 0 6px 20px light-dark(rgb(0 0 0 / .1), rgb(0 0 0 / .3));
 }
 .tip span { font-weight: 400; color: var(--muted) }
-.tip.on { opacity: 1 }
+.tip.on, .figures div:is(:hover, :focus-visible) .lots { opacity: 1 }
+/* when each kind of credits runs out: under its figure, from the strip's own left edge */
+.lots { z-index: 2; top: calc(100% + 20px); left: 0; display: grid; grid-template-columns: repeat(3, auto); gap: 5px 18px; padding: 10px 14px; text-align: left }
+.lot { display: contents }
+.lot b { font-weight: 500; text-align: right }
 .line { margin-top: 10px }
 .line .actions { margin: 0 }
 .line .actions button { height: 30px; padding: 0 12px; font-size: 13px }
@@ -115,6 +120,7 @@ button.row > svg { width: 14px; height: 14px; color: var(--faint) }
   .figures { flex-wrap: wrap; gap: 12px 0 }
   .figures div { flex: 1 0 33% }
   .figures div + div { border: 0 }
+  .lots { column-gap: 10px; padding: 10px }
   .month time { width: 34px }
   .days { gap: 2px }
   .days > * { border-radius: 2px }

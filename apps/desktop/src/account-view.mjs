@@ -10,11 +10,23 @@ const version = 'summary-v1';
 const views = new Set(['summary', 'usage', 'previous']);
 const websitePages = new Set(['overview', 'usage', 'account', 'invoices', 'billing']);
 const categories = ['video', 'image', 'audio', 'agent', 'other'];
+const lotKinds = new Set(['plan', 'pack', 'permanent']);
 const planSteps = { Free: 1, Starter: 1, Creator: 3, Studio: 4 };
 const denied = { error: 'locked' };
 const unavailable = { error: 'unavailable' };
 const site = 'https://openfilm.dev';
 const base = site + '/api/desktop/account';
+
+const isDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+
+// What the balance is made of and when each part runs out. An older service does not say,
+// and a part this version does not know leaves the whole list out, never the balance.
+function visibleLots(lots) {
+  if (!Array.isArray(lots) || lots.length > 1000 || !lots.every(lot => lotKinds.has(lot?.kind) &&
+      Number.isFinite(lot.credits) && lot.credits > 0 &&
+      (lot.kind === 'permanent' ? lot.expiresAt === null : isDate(lot.expiresAt)))) return null;
+  return lots.map(({ kind, credits, expiresAt }) => ({ kind, credits, expiresAt }));
+}
 
 // Never forward the whole service response. A new server field must not silently
 // expand what the account document can read.
@@ -29,8 +41,9 @@ function visibleData(view, body) {
         typeof annual !== 'boolean' || (annual && plan === 'Free')) return null;
     if (balance === null ? allowance !== null || renewsAt !== null : !Number.isFinite(balance)) return null;
     if (!(allowance === null || Number.isFinite(allowance)) ||
-        !(renewsAt === null || (typeof renewsAt === 'string' && Number.isFinite(Date.parse(renewsAt))))) return null;
-    return { view, plan, step, annual, balance, allowance, renewsAt };
+        !(renewsAt === null || isDate(renewsAt))) return null;
+    const lots = balance === null ? null : visibleLots(body.lots);
+    return { view, plan, step, annual, balance, allowance, renewsAt, ...(lots ? { lots } : {}) };
   }
   const { month, daily, breakdown } = body;
   if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||

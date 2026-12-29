@@ -176,6 +176,22 @@ test('a pending balance hides allowance and renewal until settlement', async () 
   }
 });
 
+test('the parts of a balance come with when they run out, and one that is not understood leaves only them out', async () => {
+  const f = fixture();
+  const lots = [{ kind: 'plan', credits: 400, expiresAt: '2027-01-12T04:00:00.000Z' }, { kind: 'pack', credits: 4000, expiresAt: '2027-06-01T00:00:00.000Z' },
+    { kind: 'permanent', credits: 600, expiresAt: null }];
+  const data = { ...summary, balance: 5000 };
+  f.setRead(() => Response.json({ ...data, lots: lots.map(lot => ({ ...lot, id: 'private', receiptUrl: 'private' })) }));
+  assert.deepEqual((await f.run('summary')).data, { ...data, lots });
+  for (const wrong of [undefined, null, 'x', [null], [{ ...lots[0], kind: 'constructor' }], [{ ...lots[0], credits: 0 }], [{ ...lots[0], credits: '4' }],
+    [{ ...lots[0], expiresAt: null }], [{ ...lots[0], expiresAt: 'soon' }], [lots[0], { ...lots[2], expiresAt: lots[0].expiresAt }]]) {
+    f.setRead(() => Response.json({ ...data, lots: wrong }));
+    assert.deepEqual((await f.run('summary')).data, data);
+  }
+  f.setRead(() => Response.json({ ...summary, balance: null, lots }));
+  assert.deepEqual((await f.run('summary')).data, { ...summary, balance: null });
+});
+
 test('a background or synthetic action cannot start a connection or launch a website', async () => {
   let reads = 0;
   const f = fixture({ beforeRead: () => { reads++; } });
