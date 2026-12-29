@@ -5,8 +5,11 @@ nothing else is needed to run it, change it or test it.
 
 ## Quick start
 
-You need Node 22.18 or later (the tests run TypeScript directly), pnpm 9 (`corepack enable` gives you the version
-this repository names in package.json), ffmpeg on the PATH, and git.
+Use the version of Node bundled with the desktop app (see `NODE_VERSION` in
+`apps/desktop/scripts/bundled-node.mjs`) for the full suite. The desktop proxy tests need
+`http.setGlobalProxyFromEnv`. Node 22.18 or later works for Studio and the quick checks.
+You also need pnpm 9 (`corepack enable` gives you the version this repository names in package.json),
+ffmpeg on the PATH, and git.
 
 ```sh
 git clone https://github.com/openfilm/openfilm && cd openfilm
@@ -27,6 +30,7 @@ From the root:
 | `pnpm typecheck` | every package's types |
 | `pnpm build` | Studio's editor and the desktop app's window |
 | `pnpm audit:public` | what must not be in a public repository: secrets (gitleaks), home folders, paths out of the repository, prose in another language than English outside the translations, dependencies outside this workspace |
+| `pnpm check:notices` | after `pnpm build`, checks both editor license indexes, desktop packaging and runtime records |
 | `pnpm check:pack` | packs `openfilm` as npm would get it, lists its files and checks them |
 | `pnpm check:local` | local tests, type checks, public audit, Git history scan and package checks (requires gitleaks) |
 | `pnpm pr` | open a pull request using GitHub CLI |
@@ -125,6 +129,13 @@ publishes and the official desktop app carry it. Media services are connected wi
 Settings → Services, or each service's variable in the environment (`ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, …).
 
 ## Releases
+
+Review [the notices and source checklist](THIRD_PARTY_NOTICES.md#verifying-a-release) before publishing.
+[Prepare the source archive](THIRD_PARTY_NOTICES.md#retaining-and-verifying-the-reviewed-source-files)
+from the release checkout. Set `OPENFILM_SOURCE_CACHE` for the desktop upload step.
+The release checks test availability and file integrity. They cannot establish a right to redistribute
+a binary, verify the complete source of every linked library, or grant rights to demo material.
+Keep the notices and applicable source downloads accessible beside the binaries, including for older versions.
 
 Every pull request that changes what a package's users get carries a **changeset**: run `pnpm changeset`, pick the
 packages it changes (`openfilm`, `@openfilm/desktop`, `@openfilm/shared`) and how much (`patch` for a fix, `minor`
@@ -282,8 +293,9 @@ the base branch. Shared tests and plugin manifest checks always run. [The test s
 adds groups for the modules changed by the whole PR. Shared code, package manifests, CI and unrecognized paths
 run all quick groups. Run `pnpm test` locally for full coverage.
 
-Use **Actions → ci → Run workflow** and choose Windows or macOS for the full suite, including browser, media and
-rendering tests. The **agents** compatibility check and **desktop** packaging are also manual. Merging into `main`
+Use **Actions → ci → Run workflow** on your branch and select **quick** to run all quick groups on Linux,
+including the build and package checks, while a PR is still a draft. Choose Windows or macOS for the full
+suite, including browser, media and rendering tests. The **agents** compatibility check and **desktop** packaging are also manual. Merging into `main`
 requires a PR and resolved conversations. Cloud tests are advisory.
 
 A maintainer reviews every pull request, and may ask for changes. It is squash-merged, so its title becomes the
@@ -292,6 +304,13 @@ when the change ships (above, Releases).
 
 ## License
 
-What you contribute is under the [MIT license](LICENSE), like the rest of the code. There is no agreement to sign.
+Your original code contributions are under the [MIT license](LICENSE). There is no agreement to sign.
+
+If you drew on a design, mention the reference and what it informed. For third-party code, data, fonts, artwork
+or sample media, give the upstream URL and revision, creator, licence and modifications in the pull request.
+Keep the applicable copyright and licence text with the material, update the [notices](THIRD_PARTY_NOTICES.md)
+and check that recipients can get any required notices and corresponding source. Check what actually ships,
+including compiled assets. For demos, confirm rights to show the reference as well as the result. See
+[design references and media credits](docs/provenance.md).
 
 Be kind: see the [code of conduct](CODE_OF_CONDUCT.md). To report a security issue, see [SECURITY.md](SECURITY.md).

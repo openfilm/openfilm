@@ -353,7 +353,13 @@ export async function copyFromLibrary(from, into, as) {
   const named = typeof as === 'string' && cleanName(as) && info.isFile() ? `${cleanName(as)}${posix.extname(at)}` : basename(at);
   const name = freeName(parent, named);
   await cp(at, join(parent, name), { recursive: true });
-  return into ? `${into}/${name}` : name;
+  const dest = into ? `${into}/${name}` : name;
+  if (info.isFile() && rel.startsWith('community/')) {
+    const { items, packs } = /** @type {Pick<import('./community-library.mjs').Catalog, 'items' | 'packs'>} */ (libraryIndex());
+    const item = items.find((it) => it.id === rel);
+    if (item) await rememberCredit(dest, item, packs.find((p) => p.id === item.group));
+  }
+  return dest;
 }
 
 /**
@@ -364,7 +370,7 @@ export async function copyFromLibrary(from, into, as) {
  * @param {unknown} packId @param {unknown} lang
  */
 export async function savePack(packId, lang) {
-  const index = /** @type {{ packs: { id: string, name: Record<string, string>, items?: string[] }[], items: { id: string, kind: string, name: Record<string, string> }[] }} */ (libraryIndex());
+  const index = /** @type {Pick<import('./community-library.mjs').Catalog, 'items' | 'packs'>} */ (libraryIndex());
   const pack = index.packs.find((p) => p.id === packId);
   if (!pack) throw new SavedError('There is no such pack.', 404);
   const said = (/** @type {Record<string, string>} */ words) => (typeof lang === 'string' && words[lang]) || words.en || Object.values(words)[0] || '';
@@ -380,7 +386,9 @@ export async function savePack(packId, lang) {
     const at = await fetchLibrary(item.id);
     if (!at) throw new SavedError('A file of that pack could not be fetched: check the connection and try again.', 502);
     const ext = posix.extname(item.id);
-    await copyFile(at, join(dir, freeName(dir, `${cleanName(said(item.name)) || 'Media'}${ext}`)));
+    const file = freeName(dir, `${cleanName(said(item.name)) || 'Media'}${ext}`);
+    await copyFile(at, join(dir, file));
+    await rememberCredit(`${name}/${file}`, item, pack);
   }
   return name;
 }
@@ -422,16 +430,62 @@ export async function takeSaved(root, path, options = {}) {
 }
 
 /**
- * A thing of the Community's whose licence asks to be credited (`credit`, an emoji's MIT notice): its line in the
- * project's CREDITS.md (credits.mjs). Its licence's text came with its files.
+ * Keep the supplied credit. For CC BY, include the source and licence even when the catalog has no custom credit.
+ * Record changes separately when editing the work. An import alone tells us nothing about those changes.
  * @param {string} root @param {unknown} path
  */
-async function creditTaken(root, path) {
+export async function creditTaken(root, path) {
   if (typeof path !== 'string' || !path.startsWith(`${BUILT_IN}/community/`)) return;
   const rel = path.slice(BUILT_IN.length + 1);
-  const item = /** @type {{ id: string, cid?: string, name?: Record<string, string>, credit?: string, license?: string }[]} */ (/** @type {{ items: unknown[] }} */ (libraryIndex()).items).find((it) => it.id === rel);
-  if (!item?.credit) return;
-  await addCredits(root, [{ of: `${item.name?.en ?? item.cid ?? rel} (${item.cid ?? rel})`, says: `${item.credit}${item.license ? ` — ${item.license}` : ''}` }]);
+  const { items, packs } = /** @type {Pick<import('./community-library.mjs').Catalog, 'items' | 'packs'>} */ (libraryIndex());
+  const item = items.find((it) => it.id === rel);
+  if (!item) return;
+  const pack = packs.find((p) => p.id === item.group);
+  const source = communityCredit(item, pack);
+  if (!source) return;
+  const of = `${creditText(item.name.en ?? item.cid ?? rel)} (${item.cid ?? rel})`;
+  let says = source.credit;
+  for (const link of [source.page, source.license === CC_BY ? CC_BY : null]) {
+    if (link && !says.split(/\s+/).includes(link)) says += ` ${link}`;
+  }
+  await addCredits(root, [{ of, says }]);
+}
+
+const CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
+/** Community metadata is text, not markup in a project's shared Markdown file. */
+const creditText = (/** @type {string} */ text) => text.replace(/\s+/g, ' ').trim().replace(/[\\`*\[\]<>~|]/g, '\\$&');
+
+/** Only copy public links to the credits, never a signed URL or one containing credentials. */
+function sourcePage(/** @type {unknown} */ url) {
+  if (typeof url !== 'string' || !/^https?:\/\/[^\s<>`\\\[\]]+$/i.test(url) || !URL.canParse(url)) return null;
+  const link = new URL(url);
+  if (link.username || link.password) return null;
+  for (const key of [...link.searchParams.keys(), ...new URLSearchParams(link.hash.slice(1)).keys()]) {
+    if (/(?:token|secret|password|credential|signature|api[-_]?key|^key$|^sig$|^auth$)/i.test(key)) return null;
+  }
+  return link.href;
+}
+
+/** @param {import('./community-library.mjs').Item} item @param {import('./community-library.mjs').Pack | undefined} pack */
+function communityCredit(item, pack) {
+  const license = item.license ?? pack?.license;
+  const credit = item.credit?.trim();
+  if (!credit && license !== 'CC-BY-4.0') return null;
+  const by = `@${item.by}`;
+  const line = creditText(`${credit || by}${license ? ` — ${license}` : ''}`);
+  if (license !== 'CC-BY-4.0') return { by, credit: line, license };
+  /* Share uses the same address for individual items and packs (work-links.ts). */
+  const page = sourcePage(item.source?.url) ?? (pack ? `https://openfilm.dev/packs/${pack.id.split('/').map(encodeURIComponent).join('/')}` : undefined);
+  return { by, credit: line, page, license: CC_BY };
+}
+
+/** Keep the credit on media saved to the personal library for later import (asset-library.mjs sourceLine).
+ * @param {string} path @param {import('./community-library.mjs').Item} item @param {import('./community-library.mjs').Pack | undefined} pack */
+async function rememberCredit(path, item, pack) {
+  const source = communityCredit(item, pack);
+  if (!source) return;
+  const { noteSource } = await import('./asset-library.mjs');
+  await noteSource(libraryPath(path), { ...source, community: true });
 }
 
 /** Where a project keeps a sound that is said to be music, or an effect (film-doc.mjs soundRole reads it so). */

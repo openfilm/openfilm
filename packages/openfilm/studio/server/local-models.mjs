@@ -30,7 +30,7 @@ import { localModelsChanged } from './providers/index.mjs';
 const ABOUT = {
   // For voice input only (local-voice.mjs): transcripts and subtitles need each word's time.
   'sensevoice-small': { kind: 'asr', name: 'SenseVoiceSmall', by: 'Alibaba', site: 'huggingface.co/FunAudioLLM/SenseVoiceSmall', license: 'FunASR Model License v1.1', memoryMb: 1600 },
-  'whisper-small': { kind: 'asr', name: 'Whisper Small', by: 'OpenAI', site: 'github.com/openai/whisper', license: 'MIT', memoryMb: 2500 },
+  'whisper-small': { kind: 'asr', name: 'Whisper Small', by: 'OpenAI', site: 'huggingface.co/openai/whisper-small', license: 'Apache-2.0 (OpenAI model card) · MIT (Whisper)', memoryMb: 2500 },
   'whisper-large-v3-turbo': { kind: 'asr', name: 'Whisper Large v3 Turbo', by: 'OpenAI', site: 'github.com/openai/whisper', license: 'MIT', memoryMb: 8000 },
   'birefnet-lite': { kind: 'cutout', name: 'BiRefNet Lite', by: 'Nankai University', site: 'github.com/ZhengPeng7/BiRefNet', license: 'MIT', memoryMb: 2600 },
 };

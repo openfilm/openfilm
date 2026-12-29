@@ -12,12 +12,12 @@ import { MENU_WORDS } from './i18n/menu.mjs';
  * `tabs`: a new tab (its launcher), the one in front closed, the one closed last opened again, the next or previous,
  * the nth (9: the last).
  * @param {{ productName: string, packaged: boolean, language?: string, toggleChat: () => void, openProject: () => void,
- *           reload: () => void, devTools: () => void, openSettings: () => void,
+ *           reload: () => void, devTools: () => void, openSettings: () => void, showLicenses: () => void,
  *           tabs: { open: () => void, close: () => void, reopen: () => void, step: (by: number) => void, pick: (n: number) => void },
  *           updates?: { check: () => Promise<void>, beta: boolean, setBeta: (on: boolean) => void } | null }} actions
  * @returns {Electron.MenuItemConstructorOptions[]}
  */
-export function applicationMenuTemplate({ productName, packaged, language = 'en', toggleChat, openProject, reload, devTools, openSettings, tabs, updates = null }, platform = process.platform) {
+export function applicationMenuTemplate({ productName, packaged, language = 'en', toggleChat, openProject, reload, devTools, openSettings, showLicenses, tabs, updates = null }, platform = process.platform) {
   const mac = platform === 'darwin';
   const words = MENU_WORDS[language] ?? MENU_WORDS.en;
   /** @param {keyof typeof MENU_WORDS.en} key */
@@ -36,6 +36,12 @@ export function applicationMenuTemplate({ productName, packaged, language = 'en'
     },
     { label: say('betaUpdates'), type: 'checkbox', checked: updates.beta, click: (item) => updates.setBeta(item.checked) },
   ] : [];
+  /** @type {Electron.MenuItemConstructorOptions[]} */
+  const helpItems = mac ? [] : [...updateItems];
+  if (packaged) {
+    if (helpItems.length) helpItems.push({ type: 'separator' });
+    helpItems.push({ label: say('licenses'), click: showLicenses });
+  }
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const editItems = [
     { role: 'undo', label: say('undo') },
@@ -137,7 +143,7 @@ export function applicationMenuTemplate({ productName, packaged, language = 'en'
         ...(mac ? [{ type: 'separator' }, { role: 'front', label: say('bringAllToFront') }] : []),
       ],
     },
-    ...(!mac && updateItems.length ? [{ role: 'help', label: say('help'), submenu: updateItems }] : []),
+    ...(helpItems.length ? [{ role: 'help', label: say('help'), submenu: helpItems }] : []),
   ];
   return template;
 }

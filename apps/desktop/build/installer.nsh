@@ -66,6 +66,7 @@
 !macro OpenFilmProgramFolders DO
   !insertmacro ${DO} "locales"
   !insertmacro ${DO} "resources\app.asar.unpacked"
+  !insertmacro ${DO} "resources\licenses"
   !insertmacro ${DO} "resources\runtime\ffmpeg"
   !insertmacro ${DO} "resources\runtime\ms-playwright"
   !insertmacro ${DO} "resources\runtime\node"

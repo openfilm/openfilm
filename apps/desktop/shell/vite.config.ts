@@ -1,3 +1,4 @@
+import { thirdPartyNotices } from '../../../scripts/third-party.mjs';
 import { defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
@@ -59,7 +60,7 @@ const scopeChat: PostcssPlugin = {
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
-  plugins: [twoTrees(), react(), tailwind(), workbenchImportMap()],
+  plugins: [twoTrees(), react(), tailwind(), workbenchImportMap(), thirdPartyNotices(fileURLToPath(new URL('.', import.meta.url)), join(STUDIO, '../../..'))],
   css: { postcss: { plugins: [scopeChat] } },
   /* one React for both trees (each would find its own package's otherwise) */
   resolve: { dedupe: ['react', 'react-dom', 'lucide-react'] },

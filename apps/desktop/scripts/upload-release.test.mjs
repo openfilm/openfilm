@@ -4,7 +4,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkRelease, readFeed, uploadRelease } from './upload-release.mjs';
+import { checkRelease, readFeed, uploadRelease as upload } from './upload-release.mjs';
+
+// The in-memory bucket tests exercise the upload plan without reading release credentials.
+const uploadRelease = (folder, version, bucket, options) =>
+  upload(folder, version, bucket, { verifySources: async () => {}, ...options });
 
 const sha = (text) => createHash('sha512').update(text).digest('base64');
 const feed = (version, files) => `version: ${version}\nfiles:\n${files.map(([name, text]) => `  - url: ${name}\n    sha512: ${sha(text)}\n    size: ${Buffer.byteLength(text)}\n`).join('')}path: ${files[0][0]}\nsha512: ${sha(files[0][1])}\nreleaseDate: '2026-11-20T00:42:29.025Z'\n`;
@@ -92,4 +96,28 @@ test('Linux comes later: the rest goes up without it, and the whole folder again
   const whole = await uploadRelease(releaseFolder('0.4.2'), '0.4.2', bucket, { log: quiet });
   assert.deepEqual(whole.uploaded.sort(), ['OpenFilm-x64.AppImage', 'OpenFilm-x64.deb', 'latest-linux-x64.yml']);
   assert.equal(JSON.parse(bucket.objects.get('desktop/0.4.2/release.json').bytes).files.length, 9);
+});
+
+test('a deferred Linux build permits a smaller source set only for a Mac and Windows release', async () => {
+  const bucket = memoryBucket();
+  const none = { 'latest-linux-x64.yml': null, 'OpenFilm-x64.AppImage': null, 'OpenFilm-x64.deb': null };
+  const decisions = [];
+  const verifySources = async linuxLater => {
+    decisions.push(linuxLater);
+    throw Error('blocked before upload');
+  };
+  const opts = { later: ['linux-x64'], log: () => {}, verifySources };
+  for (const name of ['unexpected.deb', 'unexpected.AppImage', 'unexpected.AppImage.blockmap', 'latest-linux.yml']) {
+    const dir = releaseFolder('0.4.2', { ...none, [name]: 'unexpected' });
+    await assert.rejects(upload(dir, '0.4.2', bucket, opts), /no latest-linux-x64/);
+  }
+  const partial = releaseFolder('0.4.2', none);
+  await assert.rejects(upload(partial, '0.4.2', bucket, { ...opts, later: [] }), /no latest-linux-x64/);
+  await upload(partial, '0.4.2', bucket, { ...opts, dryRun: true });
+  assert.deepEqual(decisions, []);
+  await assert.rejects(upload(partial, '0.4.2', bucket, opts), /blocked before upload/);
+  await assert.rejects(upload(releaseFolder('0.4.2'), '0.4.2', bucket, opts), /blocked before upload/);
+  await assert.rejects(upload(releaseFolder('0.4.2'), '0.4.2', bucket, { ...opts, later: [] }), /blocked before upload/);
+  assert.deepEqual(decisions, [true, false, false]);
+  assert.equal(bucket.objects.size, 0);
 });

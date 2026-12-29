@@ -130,6 +130,7 @@
     "!plugins/*/test",
     "library",
     "!library/voices",
+    "!library/pairs",
     "!library/models",
     "!library/vectors.i8",
     "!library/vectors.json",
@@ -148,6 +149,8 @@
     "studio/plugin-command.mjs",
     "studio/ui/dist",
     "THIRD_PARTY_NOTICES.md",
+    "licenses/SOURCES.md",
+    "licenses/EDITOR_SOURCES.json",
     "product.json"
   ],
   "engines": {
@@ -167,6 +170,7 @@
     "build:ui": "vite build --config studio/ui/vite.config.ts",
     "build:native-preview": "node scripts/build-native-preview.mjs",
     "prepare": "npm run build:ui",
+    "prepublishOnly": "node ../../scripts/check-editor-sources.mjs && node ../../scripts/check-pack.mjs",
     "prepack": "node scripts/product.mjs official && node scripts/bundle-plugins.mjs",
     "postpack": "node scripts/product.mjs restore && node scripts/bundle-plugins.mjs --clean"
   },

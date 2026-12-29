@@ -4,6 +4,7 @@
  */
 export const MENU_WORDS = {
   en: {
+    licenses: 'Open Source Licenses and Notices',
     about: 'About {name}', checkForUpdates: 'Check for Updates…', betaUpdates: 'Beta Updates', settings: 'Settings…', services: 'Services',
     hide: 'Hide {name}', hideOthers: 'Hide Others', showAll: 'Show All', quit: 'Quit {name}',
     file: 'File', newTab: 'New Tab', openProject: 'Open Project…', closeTab: 'Close Tab', reopenClosedTab: 'Reopen Closed Tab',
@@ -17,6 +18,7 @@ export const MENU_WORDS = {
     bringAllToFront: 'Bring All to Front', help: 'Help',
   },
   'zh-CN': {
+    licenses: '开源许可与声明',
     about: '关于 {name}', checkForUpdates: '检查更新…', betaUpdates: 'Beta 版更新', settings: '设置…', services: '服务',
     hide: '隐藏 {name}', hideOthers: '隐藏其他', showAll: '全部显示', quit: '退出 {name}',
     file: '文件', newTab: '新建标签页', openProject: '打开项目…', closeTab: '关闭标签页', reopenClosedTab: '重新打开关闭的标签页',
@@ -30,6 +32,7 @@ export const MENU_WORDS = {
     bringAllToFront: '前置全部窗口', help: '帮助',
   },
   ja: {
+    licenses: 'オープンソースライセンスと通知',
     about: '{name}について', checkForUpdates: 'アップデートを確認…', betaUpdates: 'ベータ版のアップデート', settings: '設定…', services: 'サービス',
     hide: '{name}を非表示', hideOthers: 'ほかを非表示', showAll: 'すべてを表示', quit: '{name}を終了',
     file: 'ファイル', newTab: '新規タブ', openProject: 'プロジェクトを開く…', closeTab: 'タブを閉じる', reopenClosedTab: '閉じたタブを開き直す',
@@ -43,6 +46,7 @@ export const MENU_WORDS = {
     bringAllToFront: 'すべてを手前に移動', help: 'ヘルプ',
   },
   ko: {
+    licenses: '오픈 소스 라이선스 및 고지',
     about: '{name}에 관하여', checkForUpdates: '업데이트 확인…', betaUpdates: '베타 업데이트', settings: '설정…', services: '서비스',
     hide: '{name} 가리기', hideOthers: '기타 가리기', showAll: '모두 보기', quit: '{name} 종료',
     file: '파일', newTab: '새로운 탭', openProject: '프로젝트 열기…', closeTab: '탭 닫기', reopenClosedTab: '닫은 탭 다시 열기',
@@ -56,6 +60,7 @@ export const MENU_WORDS = {
     bringAllToFront: '모두 앞으로 가져오기', help: '도움말',
   },
   es: {
+    licenses: 'Licencias y avisos de código abierto',
     about: 'Acerca de {name}', checkForUpdates: 'Buscar actualizaciones…', betaUpdates: 'Actualizaciones beta', settings: 'Ajustes…', services: 'Servicios',
     hide: 'Ocultar {name}', hideOthers: 'Ocultar otros', showAll: 'Mostrar todo', quit: 'Salir de {name}',
     file: 'Archivo', newTab: 'Nueva pestaña', openProject: 'Abrir proyecto…', closeTab: 'Cerrar pestaña', reopenClosedTab: 'Volver a abrir la pestaña cerrada',

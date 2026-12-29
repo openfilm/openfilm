@@ -88,6 +88,10 @@ npx skills add openfilm/openfilm
 
 每一樣都是一個普通資料夾。在 OpenFilm 的社群視窗裡加入，或者自己做：[做外掛](plugins/README.md)、[寫技能](https://openfilm.dev/docs/community/skills/)、[分享素材](https://openfilm.dev/docs/community/)，或把成片當作範例分享，然後提交到 [OpenFilm 社群](https://openfilm.dev/community/)。
 
+發布作品或分享專案前，請逐項核對素材授權，檢查專案中的 `CREDITS.md`，並讓觀眾能在片尾或發布說明中找到必要的署名。
+[設計參考與素材署名](docs/provenance.md)記錄了時間軸操作對 OpenCut 的參考，也列出了發布前的核對步驟。
+隨軟體散布的元件與相關授權見[第三方聲明](THIRD_PARTY_NOTICES.md)。
+
 ### 原理
 
 一部片子是一個帶有 `film.html` 的資料夾：一條條軌道上的片段，用 CSS 設定樣式。

@@ -41,4 +41,11 @@ building a player, renderer or editor. Settings, how it works and the source:
 
 ## License
 
-[MIT](LICENSE). The OpenFilm name and logo are trademarks: see [TRADEMARK.md](TRADEMARK.md).
+OpenFilm's own code is under the [MIT licence](LICENSE). The OpenFilm name and logo are trademarks
+([TRADEMARK.md](TRADEMARK.md)).
+
+In the installed `openfilm` package, see `THIRD_PARTY_NOTICES.md` and the bundled editor's
+`studio/ui/dist/THIRD_PARTY_LICENSES.txt`. See also the
+[repository notices](https://github.com/openfilm/openfilm/blob/main/THIRD_PARTY_NOTICES.md) and
+[design references and media credits](https://github.com/openfilm/openfilm/blob/main/docs/provenance.md).
+Check each asset's licence and your project's `CREDITS.md` before publishing a film.

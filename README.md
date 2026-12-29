@@ -129,6 +129,11 @@ Each is a plain folder. Add one from the Community window in OpenFilm, or build 
 share it, your assets or a finished film from OpenFilm's Community page; OpenFilm's reviewers read it before it is
 listed ([how sharing works](https://openfilm.dev/docs/community/)).
 
+Check the licence and credit for each item before publishing a film or sharing a project. Review `CREDITS.md`
+in your project and make required credits visible to viewers. See [design references and media credits](docs/provenance.md)
+for our timeline's OpenCut references and a publishing checklist. [Third-party notices](THIRD_PARTY_NOTICES.md)
+cover software and other materials distributed with OpenFilm.
+
 ### How it works
 
 A film is a folder with a `film.html`: tracks of clips, styled with CSS.

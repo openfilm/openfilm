@@ -14,10 +14,12 @@
  *   node scripts/check-pack.mjs
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
+import { verifyPackageNotices } from './package-notices.mjs';
 import { modelWeights } from './model-weights.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -27,6 +29,7 @@ const PACKAGES = [
 
 /** What a published package never holds. */
 const FORBIDDEN = [
+  [/^library\/(pairs|voices)\//, 'a voice sample without redistribution clearance'],
   [modelWeights, 'a model weight file'],
   [/^models\/(?!vision\/(?:README\.md|licenses\/[^/]+\.txt)$)/, 'model data outside the license notices'],
   [/(^|\/)(test|tests|fixtures?|__fixtures__)\//, 'a test folder'],
@@ -86,6 +89,7 @@ try {
     const tgz = join(dest, readdirSync(dest).find((f) => f.endsWith('.tgz')));
     // Windows bsdtar terminates each entry with CRLF. Keep file names
     // byte-for-byte intact apart from the line ending and package prefix.
+    console.log('Tarball SHA-256: ' + createHash('sha256').update(readFileSync(tgz)).digest('hex'));
     const files = tar(['-tzf', tgz]).split(/\r?\n/).filter(Boolean).map((f) => f.replace(/^package\//, ''));
     const read = (file, encoding = 'utf8') => tar(['-xzOf', tgz, `package/${file}`], encoding);
     const manifest = JSON.parse(read('package.json'));
@@ -106,6 +110,15 @@ try {
     for (const file of pointedAt(manifest)) if (!listed.has(file)) problem(name, `package.json points at ${file}, which is not in the package`);
 
     if (name === 'openfilm') {
+      const doubao = JSON.parse(read('plugins/doubao/plugin.json')).extensions['dev.openfilm'].service;
+      for (const voice of doubao.libraryVoices ?? []) {
+        if (voice.sample?.startsWith('pairs/') && !listed.has('library/' + voice.sample)) {
+          problem(name, 'missing local podcast preview advertised by Doubao: ' + voice.sample);
+        }
+      }
+      if (manifest.license !== 'MIT') problem(name, 'expected MIT for OpenFilm');
+      verifyPackageNotices((file) => listed.has(file) ? read(file, null) : null);
+
       // These are loaded dynamically. The JS fallback can mask a broken package.
       for (const file of ['src/hevc-index.wasm', 'src/hevc-index.win32-x64.node', 'plugins/film/lib/hevc-preview-surfaces.mjs']) {
         if (!listed.has(file)) problem(name, `missing HEVC preview dependency ${file}`);

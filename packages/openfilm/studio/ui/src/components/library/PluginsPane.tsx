@@ -99,7 +99,7 @@ import { SaidIn } from './CommunitySocial';
 import { CommentsSection } from './WorkComments';
 import { wordIn } from '@/lib/community-words';
 import { AddButton, ASSET_GRID, AssetCover, CoverPicture, KindCover, AssetTile, Badge, BenchGrid, GroupList, FoldedGroup, PackSheet, Shelf, shapeOf, StickerSheet, type BenchTileItem, type GroupItem } from './CommunityViews';
-import { licenseNote } from './AssetDetail';
+import { assetLicense } from '@/lib/asset-license';
 import { Toast, useToast } from '../Toast';
 import { useCommunityIndexEra } from '@/lib/community-live';
 
@@ -1903,7 +1903,7 @@ function PackPage({ pack, items, shape, view, lang, here, newer, own = false, on
             <SideRows rows={[
               { key: 'kind', icon: Boxes, text: kinds, note: t('assetDrawer.countItems').replace('{n}', items.length.toLocaleString()) },
               pack.version ? { key: 'version', icon: Tag, text: `${t('work.version')} ${pack.version}` } : null,
-              { key: 'license', icon: Scale, text: pack.license ?? t('assetDrawer.licenseFree'), note: licenseNote(pack.license, t) },
+              { key: 'license', icon: Scale, ...assetLicense(pack.license, t) },
               here ? { key: 'here', icon: Check, text: t('assetDrawer.stateGot'), note: t('communityAssets.syncNote') } : null,
             ]} />
           </SideBlock>

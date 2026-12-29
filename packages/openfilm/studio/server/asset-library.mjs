@@ -744,15 +744,19 @@ export async function existingLibraryAsset(/** @type {string} */ root, /** @type
  * web-finds.mjs): kept with the file wherever it is moved to, shown with it, and written in the CREDITS.md of a project
  * it is put into (`credit`). `file`: the address of the file itself, on a page with many; `video`: this is the cover of
  * the video at `page`, which lasts so long (ms; 0: not known); `shot`: it was taken of that page, as it was seen.
- * @typedef {{ credit: string, license?: string, page?: string, by?: string, file?: string, video?: number, shot?: true }} Source
+ * @typedef {{ credit: string, license?: string, page?: string, by?: string, file?: string, video?: number, shot?: true, community?: true }} Source
  */
 export async function noteSource(/** @type {string} */ path, /** @type {Source} */ from) {
   await update(async (catalog) => { (catalog.items[path] ??= { id: randomUUID(), path }).from = from; });
 }
 /** Its line for a project's CREDITS.md, or none: as `landed`, its path there. @param {unknown} path @param {string | undefined} landed */
-export async function sourceLine(path, landed) {
-  const from = typeof path === 'string' && landed ? (await readCatalog()).items[path]?.from : undefined;
-  return from?.credit && from.license ? [{ of: /** @type {string} */ (landed), says: [`${from.credit}.`, from.page, /^https?:/.test(from.license) ? from.license : ''].filter(Boolean).join(' ') }] : [];
+export async function sourceLine(path, landed, { communityOnly = false } = {}) {
+  if (typeof path !== 'string' || !landed) return [];
+  const from = (await readCatalog()).items[path]?.from;
+  // A Community author can supply a credit even without publishing a licence. A web bookmark is private.
+  if (!from?.credit || (!from.community && (communityOnly || !from.license))) return [];
+  const licence = from.license && /^https?:/.test(from.license) ? from.license : '';
+  return [{ of: landed, says: [`${from.credit}.`, from.page, licence].filter(Boolean).join(' ') }];
 }
 /** Add files and reusable bundles without inserting any timeline clips. Repeat additions reuse the project binding; `as`:
  * a sound said to be the film's music, or an effect, which one taken before as something else is taken again for. */

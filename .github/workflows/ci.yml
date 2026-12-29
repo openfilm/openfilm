@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: System to test
+        description: Quick checks on Linux or the full suite on Windows or macOS
         type: choice
-        options: [windows, macos]
+        options: [windows, macos, quick]
         default: windows
         required: true
 permissions:
@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   quick:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || (github.event_name == 'workflow_dispatch' && inputs.target == 'quick')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -43,11 +43,17 @@ jobs:
       # Skip Electron downloads and the prepare build. Build both UIs once below.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm typecheck
+      # A manual run can span multiple commits on an unmerged branch.
       - run: pnpm test:quick HEAD^1
+        if: github.event_name == 'pull_request'
+      - run: pnpm test:quick
+        if: github.event_name == 'workflow_dispatch'
       - run: pnpm build
+      - run: pnpm check:notices
+      - run: pnpm check:pack
 
   full:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.target != 'quick'
     uses: ./.github/workflows/test-os.yml
     with:
       os: ${{ inputs.target == 'macos' && 'macos-15' || 'windows-latest' }}

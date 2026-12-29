@@ -39,29 +39,52 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       signing: ${{ steps.plan.outputs.signing }}
     steps:
+      # The desktop-release environment approves the workflow ref. Never let a
+      # dispatch input choose a different checkout for the signing jobs.
+      - name: Require the dispatched release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          if [[ "$TAG" != v?* || "$GITHUB_REF" != "refs/tags/$TAG" ]]; then
+            echo "::error::Dispatch on the same v<version> tag supplied as the release input."
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - id: plan
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-          SIGN_IDENTITY: ${{ secrets.OPENFILM_SIGN_IDENTITY }}
+          SIGNING: ${{ secrets.OPENFILM_SIGN_IDENTITY != '' }}
+        shell: bash
         run: |
-          VERSION="${TAG#v}"
-          PACKAGE="$(node -p "require('./apps/desktop/package.json').version")"
-          if [ "$VERSION" != "$PACKAGE" ]; then
-            echo "::error::$TAG does not match apps/desktop/package.json ($PACKAGE)"
+          VERSION="$(node -p "require('./apps/desktop/package.json').version")"
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" || "$GITHUB_REF" != "refs/tags/v$VERSION" ]]; then
+            echo "::error::The checked-out revision and desktop version must match the dispatched release."
             exit 1
           fi
           # without the signing secrets there is no official build here: a maintainer builds it on a Mac (CONTRIBUTING.md)
-          if [ -z "$SIGN_IDENTITY" ]; then
-            echo "::notice::The desktop-release secrets are not set: the installers for $TAG are built and uploaded by hand"
-            SIGNING=false
-          else
-            SIGNING=true
+          if [ "$SIGNING" != true ]; then
+            echo "::notice::The desktop-release secrets are not set: the installers for v$VERSION are built and uploaded by hand"
           fi
-          { echo "tag=$TAG"; echo "version=$VERSION"; echo "signing=$SIGNING"; } >> "$GITHUB_OUTPUT"
-          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          { echo "tag=v$VERSION"; echo "version=$VERSION"; echo "signing=$SIGNING"; echo "revision=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"
+      - name: Check source archive configuration before signing
+        if: steps.plan.outputs.signing == 'true'
+        env:
+          OPENFILM_SOURCE_CACHE: ${{ secrets.OPENFILM_SOURCE_CACHE }}
+        run: |
+          if [[ "$OPENFILM_SOURCE_CACHE" != https://* ]]; then
+            echo "::error::Set OPENFILM_SOURCE_CACHE in desktop-release to the retained source directory's HTTPS prefix."
+            exit 1
+          fi
+      - name: Check media source links and release digests
+        run: |
+          node scripts/check-editor-sources.mjs
+          node apps/desktop/scripts/check-media-sources.mjs
 
   # NSIS runs on macOS. Build the Windows helper on an isolated Linux
   # runner, using exactly the revision checked by the release plan.
@@ -118,6 +141,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.revision }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -217,6 +241,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.revision }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -242,6 +267,7 @@ jobs:
           ls -l release
       - name: Into the downloads bucket (desktop/${{ needs.plan.outputs.version }}/)
         env:
+          OPENFILM_SOURCE_CACHE: ${{ secrets.OPENFILM_SOURCE_CACHE }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

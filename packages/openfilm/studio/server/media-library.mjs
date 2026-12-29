@@ -16,7 +16,9 @@ import { fingerprint } from '../../src/media-fingerprint.mjs';
 import { readableLink } from '../../src/media-links.mjs';
 import { bringIn, kindOf, readable } from './files.mjs';
 import { inAssetFolder } from '../../src/locations.mjs';
-import { libraryRoot as savedRoot } from './saved.mjs';
+import { libraryPath, libraryRoot as savedRoot } from './saved.mjs';
+import { addCredits } from './credits.mjs';
+import { sourceLine } from './asset-library.mjs';
 import { carryMade, wordsByFingerprint } from './media-made.mjs';
 import { projectRecordFile, readRecord, scanProject } from './media-index.mjs';
 import { TOOL_DIR } from './projects.mjs';
@@ -140,6 +142,11 @@ async function takeInto(root, abs) {
  * @param {string} fp @param {string} root
  */
 export async function takeByFingerprint(fp, root) {
-  for (const f of await savedFiles()) if (await fingerprint(f.abs).catch(() => null) === fp) return takeInto(root, f.abs);
+  for (const f of await savedFiles()) {
+    if (await fingerprint(f.abs).catch(() => null) !== fp) continue;
+    const landed = await takeInto(root, f.abs);
+    if (landed) await addCredits(root, await sourceLine(libraryPath(f.path), landed, { communityOnly: true }));
+    return landed;
+  }
   return Object.entries(readRecord(projectRecordFile(root)).files).find(([, e]) => e.fp === fp && !e.gone)?.[0] ?? null;
 }

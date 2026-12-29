@@ -246,7 +246,7 @@ test('the articles an index lists: those well formed, their words, sort, languag
   assert.deepEqual(readTutorials(raw), [
     { owner: 'mika', name: 'beat-cuts', title: 'Cutting on the beat', description: 'How to cut on the beat.', language: 'en', languages: ['en', 'ja'], type: 'lessons', cover: true, coverDrawn: true, tags: ['editing'], license: 'CC-BY-4.0', version: 2, length: 1200, pictures: 3, film: 'example:mika/rain-night', at: '2026-11-28T12:00:00.000Z' },
     /* one shared before articles had sorts and languages: a tutorial, in its one language, of words only (no cover) */
-    { owner: 'aki', name: 'first-cut', title: 'A first cut', description: '', language: 'ja', languages: ['ja'], type: 'tutorial', cover: false, tags: [], license: 'CC0-1.0', version: 1, length: 0, pictures: 0 },
+    { owner: 'aki', name: 'first-cut', title: 'A first cut', description: '', language: 'ja', languages: ['ja'], type: 'tutorial', cover: false, tags: [], license: '', version: 1, length: 0, pictures: 0 },
   ]);
   assert.deepEqual(readTutorials({}), []);
 });

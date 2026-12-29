@@ -1,3 +1,4 @@
+import { thirdPartyNotices } from '../../../../scripts/third-party.mjs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
@@ -10,7 +11,7 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
    workbenches of OpenFilm's own plugins as entries of their own (workbenches.ts) */
 export default defineConfig({
   root: __dirname,
-  plugins: [react(), tailwind(), workbenchImportMap()],
+  plugins: [react(), tailwind(), workbenchImportMap(), thirdPartyNotices(__dirname, at('../..'))],
   resolve: { alias: { '@': at('./src') } },
   build: {
     outDir: 'dist', emptyOutDir: true, target: 'es2022', sourcemap: false,

@@ -1,0 +1,1123 @@
+[
+  {
+    "assets": {
+      "darwin-arm64": [
+        "e7b9fcd97f95f333512d6e8b8ac24d9dbc08f189f36047695499bd7b57214b22",
+        "ded4c698b8ff38d0bc1fd30fcc5e768dc46f58bc15a8dfd61f98615ba49cde5c"
+      ],
+      "darwin-x64": [
+        "62c87854d851f202fc4a29bdda0fe7b6ebcddd37b863482ce1bdc81151b03fe4",
+        "d530823f480a3c7eb6334f18a00197d1e9f1070e86172b9aa89c4bf4022bd879"
+      ]
+    },
+    "files": [
+      {
+        "file": "FFmpeg-38b88335f99e76ed89ff3c93f877fdefce736c13.tar.gz",
+        "url": "https://github.com/FFmpeg/FFmpeg/archive/38b88335f99e76ed89ff3c93f877fdefce736c13.tar.gz",
+        "sha256": "2ae7e42343cfffb811d15cfe98b6d005f082595fcdf034d30a4ff90cfed9f9c6",
+        "size": 16894057,
+        "kind": "ffmpeg",
+        "revision": "38b88335f99e76ed89ff3c93f877fdefce736c13"
+      },
+      {
+        "file": "static-ffmpeg-binaries-88caac417541f3bb678fa6670cb73f2d74c7aaf9.tar.gz",
+        "url": "https://github.com/shaka-project/static-ffmpeg-binaries/archive/88caac417541f3bb678fa6670cb73f2d74c7aaf9.tar.gz",
+        "sha256": "6796e84d42ed147458351dc57364b66dc568c1d7808566536efd662ff24241f1",
+        "size": 23437,
+        "kind": "build",
+        "revision": "88caac417541f3bb678fa6670cb73f2d74c7aaf9"
+      },
+      {
+        "file": "shaka-lame-3.100.tar.gz",
+        "url": "https://sourceforge.net/projects/lame/files/lame/3.100/lame-3.100.tar.gz/download",
+        "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+        "size": 1524133,
+        "kind": "dependency",
+        "revision": "3.100"
+      },
+      {
+        "file": "shaka-libvpx-v1.16.0.tar.gz",
+        "url": "https://chromium.googlesource.com/webm/libvpx/+archive/refs/tags/v1.16.0.tar.gz",
+        "sha256": "208a98fed0a1d754aecaf5634bae57791d16ee4681d304564112556a4180fc31",
+        "size": 5683709,
+        "kind": "dependency",
+        "revision": "v1.16.0"
+      },
+      {
+        "file": "shaka-mbedtls-v3.4.1.tar.gz",
+        "url": "https://codeload.github.com/ARMmbed/mbedtls/tar.gz/v3.4.1",
+        "sha256": "a420fcf7103e54e775c383e3751729b8fb2dcd087f6165befd13f28315f754f5",
+        "size": 4949378,
+        "kind": "dependency",
+        "revision": "v3.4.1"
+      },
+      {
+        "file": "shaka-opus-v1.6.1.tar.gz",
+        "url": "https://codeload.github.com/xiph/opus/tar.gz/v1.6.1",
+        "sha256": "bf0b97ec7a65890b8db90ef94c4d6c18de12584c3085031953a10986f5917745",
+        "size": 4888071,
+        "kind": "dependency",
+        "revision": "v1.6.1"
+      },
+      {
+        "file": "shaka-svt-av1-v4.1.0.tar.gz",
+        "url": "https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.1.0/SVT-AV1-v4.1.0.tar.gz",
+        "sha256": "6c4c0c44ff0ba3d136d6f57f3a707f9de8e9c866f50f809c1d22a43f0d8c9583",
+        "size": 10904647,
+        "kind": "dependency",
+        "revision": "v4.1.0"
+      },
+      {
+        "file": "shaka-x264-0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.gz",
+        "url": "https://code.videolan.org/videolan/x264/-/archive/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee/x264-0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.gz",
+        "sha256": "d0967a1348c85dfde363bb52610403be898171493100561efa0dd05d5fd1ae50",
+        "size": 1040667,
+        "kind": "dependency",
+        "revision": "0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee"
+      },
+      {
+        "file": "shaka-x265-4.2.tar.gz",
+        "url": "https://bitbucket.org/multicoreware/x265_git/get/4.2.tar.gz",
+        "sha256": "0a3d41f6b4e2fe5a49d783d6631bd1a49c44cdf999074a3ff09e2cb71ac8ed33",
+        "size": 1836260,
+        "kind": "dependency",
+        "revision": "4.2"
+      }
+    ],
+    "gaps": [
+      "All seven dependencies listed in Shaka versions.txt are archived. The macOS builds and any additional transitive inputs still need independent verification."
+    ]
+  },
+  {
+    "assets": {
+      "linux-x64": [
+        "3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da"
+      ]
+    },
+    "files": [
+      {
+        "file": "FFmpeg-945159fc5ba05803b630b64bfe62ace6d50b85ad.tar.gz",
+        "url": "https://github.com/FFmpeg/FFmpeg/archive/945159fc5ba05803b630b64bfe62ace6d50b85ad.tar.gz",
+        "sha256": "5c7e577c1b820fb0f7f22354878e540cd08a025125b893e55bfc8d4dc200647a",
+        "size": 16980104,
+        "kind": "ffmpeg",
+        "revision": "945159fc5ba05803b630b64bfe62ace6d50b85ad"
+      },
+      {
+        "file": "FFmpeg-Builds-c749f2e6531ef8ff4b83c5babe7af739d5243aa6.tar.gz",
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/archive/c749f2e6531ef8ff4b83c5babe7af739d5243aa6.tar.gz",
+        "sha256": "ab069bc6e1e6929c1693620ce5c1d183994b3695ddfecb2709af214833486f17",
+        "size": 119602,
+        "kind": "build",
+        "revision": "c749f2e6531ef8ff4b83c5babe7af739d5243aa6"
+      },
+      {
+        "file": "btbn-amf-57ee0cfb0e1a08d9041f77435653794c1b012be0.tar.gz",
+        "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git",
+        "sha256": "ab9e9be90aebd19bf0e89f86fef64a4ed208563f75cd4467786ee3a536af4235",
+        "size": 84723,
+        "kind": "dependency",
+        "revision": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
+        "gitArchive": [
+          "LICENSE.txt",
+          "README.md",
+          "amf/public/include"
+        ]
+      },
+      {
+        "file": "btbn-aom-aac27b8f291ed449fac576bcce0ad0ca189be851.tar.gz",
+        "url": "https://aomedia.googlesource.com/aom/+archive/aac27b8f291ed449fac576bcce0ad0ca189be851.tar.gz",
+        "sha256": "44c43359dcb9a0c9777d16821cf6f85ddffeaf5a4c80b4bb8367e684abc2fc4f",
+        "size": 6898994,
+        "kind": "dependency",
+        "revision": "aac27b8f291ed449fac576bcce0ad0ca189be851"
+      },
+      {
+        "file": "btbn-avisynth-5da089a5889a69ebacc25139c7718b4ab12f3cfb.tar.gz",
+        "url": "https://codeload.github.com/AviSynth/AviSynthPlus/tar.gz/5da089a5889a69ebacc25139c7718b4ab12f3cfb",
+        "sha256": "f563b7d6dba24725a8fa4be5225c506536d849c26cc622e26acf7bc6b3e61752",
+        "size": 11096902,
+        "kind": "dependency",
+        "revision": "5da089a5889a69ebacc25139c7718b4ab12f3cfb"
+      },
+      {
+        "file": "btbn-brotli-3dce8720b74194027c7b4cf42dee5bd159786df5.tar.gz",
+        "url": "https://codeload.github.com/google/brotli/tar.gz/3dce8720b74194027c7b4cf42dee5bd159786df5",
+        "sha256": "fd56b2612ae2851529d7e3b4de34b45ed9abdf9ba3cb8d4fa7cf2a9218c645d7",
+        "size": 682054,
+        "kind": "dependency",
+        "revision": "3dce8720b74194027c7b4cf42dee5bd159786df5"
+      },
+      {
+        "file": "btbn-cairo-07adef44b00a9765e9bdb92c4e6f3772debc83c2.tar.gz",
+        "url": "https://gitlab.freedesktop.org/cairo/cairo/-/archive/07adef44b00a9765e9bdb92c4e6f3772debc83c2/cairo-07adef44b00a9765e9bdb92c4e6f3772debc83c2.tar.gz",
+        "sha256": "9f8f0b75d72bf725975192a43fa33ab379395eec26888492fce68ddaf79f78c8",
+        "size": 47858304,
+        "kind": "dependency",
+        "revision": "07adef44b00a9765e9bdb92c4e6f3772debc83c2"
+      },
+      {
+        "file": "btbn-chromaprint-3b38c100022bdfb49be7797c4828a476f1621d55.tar.gz",
+        "url": "https://codeload.github.com/acoustid/chromaprint/tar.gz/3b38c100022bdfb49be7797c4828a476f1621d55",
+        "sha256": "c68c77e11c9afe905117e3af24eb1bd802342d19b6d4629bae3bebc912df1dc6",
+        "size": 1587849,
+        "kind": "dependency",
+        "revision": "3b38c100022bdfb49be7797c4828a476f1621d55"
+      },
+      {
+        "file": "btbn-dav1d-6c7bee685677fd997a431302be4fea8ea4017606.tar.gz",
+        "url": "https://code.videolan.org/videolan/dav1d/-/archive/6c7bee685677fd997a431302be4fea8ea4017606/dav1d-6c7bee685677fd997a431302be4fea8ea4017606.tar.gz",
+        "sha256": "725d0ebe5bd19316aaaeee84a170b0f6f3930fc7cf53fa0c5bbe3c86ba1c2b15",
+        "size": 1773416,
+        "kind": "dependency",
+        "revision": "6c7bee685677fd997a431302be4fea8ea4017606"
+      },
+      {
+        "file": "btbn-davs2-b41cf117452e2d73d827f02d3e30aa20f1c721ac.tar.gz",
+        "url": "https://codeload.github.com/pkuvcl/davs2/tar.gz/b41cf117452e2d73d827f02d3e30aa20f1c721ac",
+        "sha256": "efa1d5080a42c6fe4a74177111bc20c82dd1cef7adfc5ed2ca997f4b03c8dd9c",
+        "size": 535215,
+        "kind": "dependency",
+        "revision": "b41cf117452e2d73d827f02d3e30aa20f1c721ac"
+      },
+      {
+        "file": "btbn-ffnvcodec-f2053071ea93137255b6dcf42e9b4c9e0965a44e.tar.gz",
+        "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/f2053071ea93137255b6dcf42e9b4c9e0965a44e",
+        "sha256": "84cefa55265740888a269625474eda5bd018955c2302b72cfe7473ddc82f741f",
+        "size": 87916,
+        "kind": "dependency",
+        "revision": "f2053071ea93137255b6dcf42e9b4c9e0965a44e"
+      },
+      {
+        "file": "btbn-ffnvcodec-sdk11-833faee5f7b8d3f56444347c587f4aed11ee213f.tar.gz",
+        "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/833faee5f7b8d3f56444347c587f4aed11ee213f",
+        "sha256": "1d1d8c3518b48fd11333895ce670f9f53c7f67c716e465547152ae455dd59f11",
+        "size": 71625,
+        "kind": "dependency",
+        "revision": "833faee5f7b8d3f56444347c587f4aed11ee213f"
+      },
+      {
+        "file": "btbn-ffnvcodec-sdk13-ced4f8eba3ba5dd431932cba17928f0dffdaeb2b.tar.gz",
+        "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/ced4f8eba3ba5dd431932cba17928f0dffdaeb2b",
+        "sha256": "625ddd8f2a603699fdba101bebcde0e7a97bcc7b8a82ec7f45a7d06d61336597",
+        "size": 84047,
+        "kind": "dependency",
+        "revision": "ced4f8eba3ba5dd431932cba17928f0dffdaeb2b"
+      },
+      {
+        "file": "btbn-fftw3-a7b679c528330cf6258253d6dcf5ec90552e6c93.tar.gz",
+        "url": "https://codeload.github.com/FFTW/fftw3/tar.gz/a7b679c528330cf6258253d6dcf5ec90552e6c93",
+        "sha256": "cb4c579c7d67b933b91eb37c0c18e929734ac8cbe7154f742a4a3dde139e18d7",
+        "size": 543592,
+        "kind": "dependency",
+        "revision": "a7b679c528330cf6258253d6dcf5ec90552e6c93"
+      },
+      {
+        "file": "btbn-fontconfig-bb21be622280981392c0335fc22202fbba46d247.tar.gz",
+        "url": "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/archive/bb21be622280981392c0335fc22202fbba46d247/fontconfig-bb21be622280981392c0335fc22202fbba46d247.tar.gz",
+        "sha256": "36389e1f51dae04abace72832a106e9eed746874539e12f34017789ecaa71b01",
+        "size": 680718,
+        "kind": "dependency",
+        "revision": "bb21be622280981392c0335fc22202fbba46d247"
+      },
+      {
+        "file": "btbn-freetype-dbb00e529e69a2be629a9ef98498e4f9b188aab1.tar.gz",
+        "url": "https://gitlab.freedesktop.org/freetype/freetype/-/archive/dbb00e529e69a2be629a9ef98498e4f9b188aab1/freetype-dbb00e529e69a2be629a9ef98498e4f9b188aab1.tar.gz",
+        "sha256": "213242cda8ea9e08e6c2abd159ba4c0fb3d884622e896e1546c8b9102f893a30",
+        "size": 2595127,
+        "kind": "dependency",
+        "revision": "dbb00e529e69a2be629a9ef98498e4f9b188aab1"
+      },
+      {
+        "file": "btbn-frei0r-f09dad3aeb8160244febac49589e47a1513549d4.tar.gz",
+        "url": "https://codeload.github.com/dyne/frei0r/tar.gz/f09dad3aeb8160244febac49589e47a1513549d4",
+        "sha256": "9f5986e842bc0195386b56c395e07e113a248b56e2f00d4e9e1cedb13c4d7a51",
+        "size": 4460542,
+        "kind": "dependency",
+        "revision": "f09dad3aeb8160244febac49589e47a1513549d4"
+      },
+      {
+        "file": "btbn-fribidi-15393e4937aa95bcf865d92143735746aeb654fa.tar.gz",
+        "url": "https://codeload.github.com/fribidi/fribidi/tar.gz/15393e4937aa95bcf865d92143735746aeb654fa",
+        "sha256": "3e8c03cf8182ff3570a3696c7efd3c456f1fcf288a509b588abe67fc2ff4f630",
+        "size": 2168509,
+        "kind": "dependency",
+        "revision": "15393e4937aa95bcf865d92143735746aeb654fa"
+      },
+      {
+        "file": "btbn-glib-5cf924587ed152260d85c6ca8733546bcad5ee42.tar.gz",
+        "url": "https://codeload.github.com/GNOME/glib/tar.gz/5cf924587ed152260d85c6ca8733546bcad5ee42",
+        "sha256": "ac4d8ca841b897b660927c0902ce8599597ca246e769864d30a4bda9bc92d4cb",
+        "size": 10314303,
+        "kind": "dependency",
+        "revision": "5cf924587ed152260d85c6ca8733546bcad5ee42"
+      },
+      {
+        "file": "btbn-gme-8238afd9503a59ffcec0e2685584d5ce819ad7c6.tar.gz",
+        "url": "https://codeload.github.com/libgme/game-music-emu/tar.gz/8238afd9503a59ffcec0e2685584d5ce819ad7c6",
+        "sha256": "b9c1cee28476bd374b3dae40e534e414547d66499524c2460a66e828263b752c",
+        "size": 352505,
+        "kind": "dependency",
+        "revision": "8238afd9503a59ffcec0e2685584d5ce819ad7c6"
+      },
+      {
+        "file": "btbn-gmp-f9095918ead819c0a2340232891b5acac24b8085.tar.gz",
+        "url": "https://codeload.github.com/BtbN/gmplib/tar.gz/f9095918ead819c0a2340232891b5acac24b8085",
+        "sha256": "7e03113bef806a1c57a059093ccc63bb76c5ebcd221829f78e49c54ec83fd9c9",
+        "size": 2549001,
+        "kind": "dependency",
+        "revision": "f9095918ead819c0a2340232891b5acac24b8085"
+      },
+      {
+        "file": "btbn-gnulib-f9e4c24e9bf3f878a11505a8d06bec965f0fca02.tar.gz",
+        "url": "https://codeload.github.com/coreutils/gnulib/tar.gz/f9e4c24e9bf3f878a11505a8d06bec965f0fca02",
+        "sha256": "adca046ba95c3e04486b95f01a270bb439ff2f988781212667c9927210f4da3e",
+        "size": 9612879,
+        "kind": "dependency",
+        "revision": "f9e4c24e9bf3f878a11505a8d06bec965f0fca02"
+      },
+      {
+        "file": "btbn-harfbuzz-8f1a4e0634a35182e5dd04401edcf57acf5eb12e.tar.gz",
+        "url": "https://codeload.github.com/harfbuzz/harfbuzz/tar.gz/8f1a4e0634a35182e5dd04401edcf57acf5eb12e",
+        "sha256": "0e39f541c2c6a266e951f63530c6c2f7652be65a9f3578092541abd00213a785",
+        "size": 39398186,
+        "kind": "dependency",
+        "revision": "8f1a4e0634a35182e5dd04401edcf57acf5eb12e"
+      },
+      {
+        "file": "btbn-kvazaar-ec7562da7f5971f9fa3f984db358371e74bf3c7d.tar.gz",
+        "url": "https://codeload.github.com/ultravideo/kvazaar/tar.gz/ec7562da7f5971f9fa3f984db358371e74bf3c7d",
+        "sha256": "47d3dbc11dee7d7fce04843c4a205bd21fa7f2fff074369680cc6ad91c001959",
+        "size": 818931,
+        "kind": "dependency",
+        "revision": "ec7562da7f5971f9fa3f984db358371e74bf3c7d"
+      },
+      {
+        "file": "btbn-lcevcdec-e295d8438ba554bc541fb269baa9cbd567b626a8.tar.gz",
+        "url": "https://codeload.github.com/v-novaltd/LCEVCdec/tar.gz/e295d8438ba554bc541fb269baa9cbd567b626a8",
+        "sha256": "737431483106a2c1d614940f28f1a21d060963057e15dceddefb7ac6c2ebca1b",
+        "size": 2485817,
+        "kind": "dependency",
+        "revision": "e295d8438ba554bc541fb269baa9cbd567b626a8"
+      },
+      {
+        "file": "btbn-lcms2-ed288c301bd85eaabcb9e1ae0f73540c5f129e1e.tar.gz",
+        "url": "https://codeload.github.com/mm2/Little-CMS/tar.gz/ed288c301bd85eaabcb9e1ae0f73540c5f129e1e",
+        "sha256": "a66ab9851e297389daafeb01bd407e650535cff5d182898cb691c36a55850eb4",
+        "size": 5481579,
+        "kind": "dependency",
+        "revision": "ed288c301bd85eaabcb9e1ae0f73540c5f129e1e"
+      },
+      {
+        "file": "btbn-libaribb24-5e9be272f96e00f15a2f3c5f8ba7e124862aec38.tar.gz",
+        "url": "https://codeload.github.com/nkoriyama/aribb24/tar.gz/5e9be272f96e00f15a2f3c5f8ba7e124862aec38",
+        "sha256": "651e88af3c8189d4faed538bee3affde360eb4698a70505765fc7e5653f5eb23",
+        "size": 47450,
+        "kind": "dependency",
+        "revision": "5e9be272f96e00f15a2f3c5f8ba7e124862aec38"
+      },
+      {
+        "file": "btbn-libaribcaption-d59c9d6403645dd7e8098b02b887a6723b15259b.tar.gz",
+        "url": "https://codeload.github.com/xqq/libaribcaption/tar.gz/d59c9d6403645dd7e8098b02b887a6723b15259b",
+        "sha256": "8e7d3b0f2254d5e35260a2b011243dfb0ef5f8d25608eb0f117fea45e19b3245",
+        "size": 259712,
+        "kind": "dependency",
+        "revision": "d59c9d6403645dd7e8098b02b887a6723b15259b"
+      },
+      {
+        "file": "btbn-libass-21b5a54fceff49c126c201d4b51c6445287a5072.tar.gz",
+        "url": "https://codeload.github.com/libass/libass/tar.gz/21b5a54fceff49c126c201d4b51c6445287a5072",
+        "sha256": "cc971ba7cb615f2276ef51ba8206e7eee8cd567d565255e923879bb7bab49032",
+        "size": 353119,
+        "kind": "dependency",
+        "revision": "21b5a54fceff49c126c201d4b51c6445287a5072"
+      },
+      {
+        "file": "btbn-libbluray-4613535451af402c6d72665e8cd88be1b29c9158.tar.gz",
+        "url": "https://code.videolan.org/videolan/libbluray/-/archive/4613535451af402c6d72665e8cd88be1b29c9158/libbluray-4613535451af402c6d72665e8cd88be1b29c9158.tar.gz",
+        "sha256": "50831fc66db7fdf315adff0d8bd3c2ec6fd00ae1ec2e860bf8127214956d4ce0",
+        "size": 616971,
+        "kind": "dependency",
+        "revision": "4613535451af402c6d72665e8cd88be1b29c9158"
+      },
+      {
+        "file": "btbn-libdrm-33fab8cbca7f7581e955a675597d14412702edc4.tar.gz",
+        "url": "https://chromium.googlesource.com/chromiumos/third_party/libdrm/+archive/33fab8cbca7f7581e955a675597d14412702edc4.tar.gz",
+        "sha256": "0c7de818cae261ce5ea50c55b1e69d9e9622c7b761753d8f2387b6546eb604d6",
+        "size": 584315,
+        "kind": "dependency",
+        "revision": "33fab8cbca7f7581e955a675597d14412702edc4"
+      },
+      {
+        "file": "btbn-libdvdcss-811ce97a1d4d1c9d936f4b2707f533a9ef768251.tar.gz",
+        "url": "https://code.videolan.org/videolan/libdvdcss/-/archive/811ce97a1d4d1c9d936f4b2707f533a9ef768251/libdvdcss-811ce97a1d4d1c9d936f4b2707f533a9ef768251.tar.gz",
+        "sha256": "14f97b4df1ec2aacaa84cca3806155fc85f3f2efa6abc51ea0007d423f374ed0",
+        "size": 102399,
+        "kind": "dependency",
+        "revision": "811ce97a1d4d1c9d936f4b2707f533a9ef768251"
+      },
+      {
+        "file": "btbn-libdvdnav-8147ccd35e5aae4afdd21171cf7b6b4d8f179d28.tar.gz",
+        "url": "https://code.videolan.org/videolan/libdvdnav/-/archive/8147ccd35e5aae4afdd21171cf7b6b4d8f179d28/libdvdnav-8147ccd35e5aae4afdd21171cf7b6b4d8f179d28.tar.gz",
+        "sha256": "c79e47e5fb0523a3a8d6a62d9ec2e5b734eecea20733cacb0d69a2731b29f63f",
+        "size": 104591,
+        "kind": "dependency",
+        "revision": "8147ccd35e5aae4afdd21171cf7b6b4d8f179d28"
+      },
+      {
+        "file": "btbn-libdvdread-0f30df53125b564ef45903714403ce0a1e6c5e9e.tar.gz",
+        "url": "https://code.videolan.org/videolan/libdvdread/-/archive/0f30df53125b564ef45903714403ce0a1e6c5e9e/libdvdread-0f30df53125b564ef45903714403ce0a1e6c5e9e.tar.gz",
+        "sha256": "51a8e9192363753e8aadee37de97a196200237ea7c35d232727cb82eadf5dc6e",
+        "size": 127168,
+        "kind": "dependency",
+        "revision": "0f30df53125b564ef45903714403ce0a1e6c5e9e"
+      },
+      {
+        "file": "btbn-libffi-de7afe7aa9e8ab7ac36429428a7222caae1e7988.tar.gz",
+        "url": "https://codeload.github.com/libffi/libffi/tar.gz/de7afe7aa9e8ab7ac36429428a7222caae1e7988",
+        "sha256": "d3c4bc7f807bd15f10c99ea3b2a3365bad27f47b3fd0621a329120af3fe87e9d",
+        "size": 687779,
+        "kind": "dependency",
+        "revision": "de7afe7aa9e8ab7ac36429428a7222caae1e7988"
+      },
+      {
+        "file": "btbn-libglvnd-8731041dbd78566bffafb5145aec8b8df8b5260e.tar.gz",
+        "url": "https://gitlab.freedesktop.org/glvnd/libglvnd/-/archive/8731041dbd78566bffafb5145aec8b8df8b5260e/libglvnd-8731041dbd78566bffafb5145aec8b8df8b5260e.tar.gz",
+        "sha256": "d810f1e315917b546d0e8ae099071c4de662a71eaf2bd3ac434b664e32bddfa4",
+        "size": 848492,
+        "kind": "dependency",
+        "revision": "8731041dbd78566bffafb5145aec8b8df8b5260e"
+      },
+      {
+        "file": "btbn-libiconv-baaba39736e3b498e1597bf0e5e899b1f753fb01.tar.gz",
+        "url": "https://codeload.github.com/arthenica/libiconv/tar.gz/baaba39736e3b498e1597bf0e5e899b1f753fb01",
+        "sha256": "d4b9396395981b9a022f354a297cf8608d9c0f05453815358f057e69d8e66467",
+        "size": 4729823,
+        "kind": "dependency",
+        "revision": "baaba39736e3b498e1597bf0e5e899b1f753fb01"
+      },
+      {
+        "file": "btbn-libjxl-a14f4e0ff32c07cbd19eae144c850e8bbfee2261.tar.gz",
+        "url": "https://codeload.github.com/libjxl/libjxl/tar.gz/a14f4e0ff32c07cbd19eae144c850e8bbfee2261",
+        "sha256": "0c191b8730782fe23a8adf50effdc06e234d8161d4750a2d08c51788fccd77bf",
+        "size": 1736321,
+        "kind": "dependency",
+        "revision": "a14f4e0ff32c07cbd19eae144c850e8bbfee2261"
+      },
+      {
+        "file": "btbn-libogg-06a5e0262cdc28aa4ae6797627a783b5010440f0.tar.gz",
+        "url": "https://codeload.github.com/xiph/ogg/tar.gz/06a5e0262cdc28aa4ae6797627a783b5010440f0",
+        "sha256": "fd7ab06f9fe9ace6b75d4223cf9034c9648cbe9f16120a344ec82f27c605ca11",
+        "size": 254527,
+        "kind": "dependency",
+        "revision": "06a5e0262cdc28aa4ae6797627a783b5010440f0"
+      },
+      {
+        "file": "btbn-libopus-f1afc4222aff7c5456d27581ec618ae64158fbe1.tar.gz",
+        "url": "https://codeload.github.com/xiph/opus/tar.gz/f1afc4222aff7c5456d27581ec618ae64158fbe1",
+        "sha256": "4d905fc26579de9a034bd6179422a7b87bdb5c0c8b579f45b8e83095ced7ce6d",
+        "size": 4965386,
+        "kind": "dependency",
+        "revision": "f1afc4222aff7c5456d27581ec618ae64158fbe1"
+      },
+      {
+        "file": "btbn-libpciaccess-e33aa5fd28f63b9842e36c1a8a954577eec042e3.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libpciaccess/-/archive/e33aa5fd28f63b9842e36c1a8a954577eec042e3/libpciaccess-e33aa5fd28f63b9842e36c1a8a954577eec042e3.tar.gz",
+        "sha256": "2ea4a0ddc2c38ca4b510b8053d1550cae2dbe0b6717b4c2cbf6891677bd7a5a8",
+        "size": 80163,
+        "kind": "dependency",
+        "revision": "e33aa5fd28f63b9842e36c1a8a954577eec042e3"
+      },
+      {
+        "file": "btbn-libplacebo-e608e5b799b6515af2689fddbbed66ffae7b724c.tar.gz",
+        "url": "https://code.videolan.org/videolan/libplacebo/-/archive/e608e5b799b6515af2689fddbbed66ffae7b724c/libplacebo-e608e5b799b6515af2689fddbbed66ffae7b724c.tar.gz",
+        "sha256": "c39c7c9ea738ab8ee56bcdcfb3110a90d6a3f2bb3257be4985511055a6701324",
+        "size": 1017087,
+        "kind": "dependency",
+        "revision": "e608e5b799b6515af2689fddbbed66ffae7b724c"
+      },
+      {
+        "file": "btbn-libpng-5408ee7a2e56555cc4b0acc4051ae241fee38cf3.tar.gz",
+        "url": "https://codeload.github.com/glennrp/libpng/tar.gz/5408ee7a2e56555cc4b0acc4051ae241fee38cf3",
+        "sha256": "57c27f62c21ad560b9474ab366fa06c95e7d1f074fbd6fec0aeb5c9848fc7403",
+        "size": 1171584,
+        "kind": "dependency",
+        "revision": "5408ee7a2e56555cc4b0acc4051ae241fee38cf3"
+      },
+      {
+        "file": "btbn-librist-a911bee8904d88beb1ccd3349ff9a3de1cadc1a6.tar.gz",
+        "url": "https://code.videolan.org/api/v4/projects/rist%2Flibrist/repository/archive.tar.gz?sha=a911bee8904d88beb1ccd3349ff9a3de1cadc1a6",
+        "sha256": "be3ac9b2e5c92795033c2a855efd5899af6d862181783ea7dfc3bb95c093e07e",
+        "size": 3512953,
+        "kind": "dependency",
+        "revision": "a911bee8904d88beb1ccd3349ff9a3de1cadc1a6"
+      },
+      {
+        "file": "btbn-librsvg-a6ab2529560de5e17551a9ca3ed9e8a9b9bc9a2e.tar.gz",
+        "url": "https://codeload.github.com/GNOME/librsvg/tar.gz/a6ab2529560de5e17551a9ca3ed9e8a9b9bc9a2e",
+        "sha256": "3a31f167e9de96e412b72aa5c89f4c9dd78e9f75768bff1c00950e3900697f9d",
+        "size": 7885974,
+        "kind": "dependency",
+        "revision": "a6ab2529560de5e17551a9ca3ed9e8a9b9bc9a2e"
+      },
+      {
+        "file": "btbn-libsamplerate-0844c208f683527c08ea8a80acc13b398aa9c8bf.tar.gz",
+        "url": "https://codeload.github.com/libsndfile/libsamplerate/tar.gz/0844c208f683527c08ea8a80acc13b398aa9c8bf",
+        "sha256": "c5b976c99196df8247dd429fcaa05f44e281ec15b48f185c9b60c979c468d4c6",
+        "size": 3955146,
+        "kind": "dependency",
+        "revision": "0844c208f683527c08ea8a80acc13b398aa9c8bf"
+      },
+      {
+        "file": "btbn-libssh-5138d46fd3b844d525b05938bf55a6d0d924c8d2.tar.gz",
+        "url": "https://gitlab.com/libssh/libssh-mirror/-/archive/5138d46fd3b844d525b05938bf55a6d0d924c8d2/libssh-mirror-5138d46fd3b844d525b05938bf55a6d0d924c8d2.tar.gz",
+        "sha256": "2b8af7aa87f9d3362f9d05619410c351c47d0f52b3fecbfd75cc0ca6be3672cb",
+        "size": 1227063,
+        "kind": "dependency",
+        "revision": "5138d46fd3b844d525b05938bf55a6d0d924c8d2"
+      },
+      {
+        "file": "btbn-libtheora-28fd5ec77f0ad0e07a371cef1047828116f6bd8a.tar.gz",
+        "url": "https://codeload.github.com/xiph/theora/tar.gz/28fd5ec77f0ad0e07a371cef1047828116f6bd8a",
+        "sha256": "b92c94380b3c86db5797e8f248373eecfc6230c8a0b374e64b4041645b0d2152",
+        "size": 1221487,
+        "kind": "dependency",
+        "revision": "28fd5ec77f0ad0e07a371cef1047828116f6bd8a"
+      },
+      {
+        "file": "btbn-libudfread-b0bc6957e7e07d5f35391f210596d9eb71cffdd9.tar.gz",
+        "url": "https://code.videolan.org/videolan/libudfread/-/archive/b0bc6957e7e07d5f35391f210596d9eb71cffdd9/libudfread-b0bc6957e7e07d5f35391f210596d9eb71cffdd9.tar.gz",
+        "sha256": "c04bb96b72dd0760030d880ad6c9ea2ae80abbdd648de127adb1b2e8555186aa",
+        "size": 112983,
+        "kind": "dependency",
+        "revision": "b0bc6957e7e07d5f35391f210596d9eb71cffdd9"
+      },
+      {
+        "file": "btbn-libunibreak-ff24f284a567a006c183b3507b6c650d6ec68b94.tar.gz",
+        "url": "https://codeload.github.com/adah1972/libunibreak/tar.gz/ff24f284a567a006c183b3507b6c650d6ec68b94",
+        "sha256": "af0578a41869495401fa65d7071216af969cc40005f8c599ef97ed8c9828b578",
+        "size": 351045,
+        "kind": "dependency",
+        "revision": "ff24f284a567a006c183b3507b6c650d6ec68b94"
+      },
+      {
+        "file": "btbn-libva-f052e984e0c8bf10784198cc311b23c567b1367f.tar.gz",
+        "url": "https://codeload.github.com/intel/libva/tar.gz/f052e984e0c8bf10784198cc311b23c567b1367f",
+        "sha256": "549d8b3984e7221572db3d4a9d45561d88197e553e067e09bc37352629278682",
+        "size": 307250,
+        "kind": "dependency",
+        "revision": "f052e984e0c8bf10784198cc311b23c567b1367f"
+      },
+      {
+        "file": "btbn-libvorbis-1b75110b5a2754ba1931d82dd83cb822b266a21d.tar.gz",
+        "url": "https://codeload.github.com/xiph/vorbis/tar.gz/1b75110b5a2754ba1931d82dd83cb822b266a21d",
+        "sha256": "bd0f08c8a63debdce27dd71de7d953f9c92e410d1cfe263220bcb49fff2ab749",
+        "size": 1243488,
+        "kind": "dependency",
+        "revision": "1b75110b5a2754ba1931d82dd83cb822b266a21d"
+      },
+      {
+        "file": "btbn-libvpx-7e000a41a7727d5b9477dbbe5727431560d6a16c.tar.gz",
+        "url": "https://chromium.googlesource.com/webm/libvpx/+archive/7e000a41a7727d5b9477dbbe5727431560d6a16c.tar.gz",
+        "sha256": "aa7c42b07cc3c30da6fceb4e9009b0712c643147e812aed9ce63754dc0e5951f",
+        "size": 5775262,
+        "kind": "dependency",
+        "revision": "7e000a41a7727d5b9477dbbe5727431560d6a16c"
+      },
+      {
+        "file": "btbn-libwebp-67b8354c37d21f36d6d5cdd027ca0bcf94d3243d.tar.gz",
+        "url": "https://chromium.googlesource.com/webm/libwebp/+archive/67b8354c37d21f36d6d5cdd027ca0bcf94d3243d.tar.gz",
+        "sha256": "6c6fff1cbb23cd54f87c5a68f4154c4a59724d293414338dfeb93fa04584c331",
+        "size": 3921861,
+        "kind": "dependency",
+        "revision": "67b8354c37d21f36d6d5cdd027ca0bcf94d3243d"
+      },
+      {
+        "file": "btbn-libx11-bf893321132251b17b5224fa8830787b45aec4f6.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libx11/-/archive/bf893321132251b17b5224fa8830787b45aec4f6/libx11-bf893321132251b17b5224fa8830787b45aec4f6.tar.gz",
+        "sha256": "23a00311a4e04713b8f45bd2b5e55bf00c9dd45c65e2bb6f3498abe9cea69b39",
+        "size": 2298361,
+        "kind": "dependency",
+        "revision": "bf893321132251b17b5224fa8830787b45aec4f6"
+      },
+      {
+        "file": "btbn-libxau-be1daeb909f1d678e7859ac1555e90b4e768d5c4.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxau/-/archive/be1daeb909f1d678e7859ac1555e90b4e768d5c4/libxau-be1daeb909f1d678e7859ac1555e90b4e768d5c4.tar.gz",
+        "sha256": "91c7a43930dee28fce9f3aa17181e61eeee385318ba94952990070fe05b27d35",
+        "size": 17569,
+        "kind": "dependency",
+        "revision": "be1daeb909f1d678e7859ac1555e90b4e768d5c4"
+      },
+      {
+        "file": "btbn-libxcb-aa7f3256060451ad65a38feeccf792f44181a4e0.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxcb/-/archive/aa7f3256060451ad65a38feeccf792f44181a4e0/libxcb-aa7f3256060451ad65a38feeccf792f44181a4e0.tar.gz",
+        "sha256": "33b66c2328060aff85b3d6690b37a43fd2a311924bb8070922db58226829fe9d",
+        "size": 148645,
+        "kind": "dependency",
+        "revision": "aa7f3256060451ad65a38feeccf792f44181a4e0"
+      },
+      {
+        "file": "btbn-libxcursor-15efad7ccd035f5d1ddc8d437e047569d1775fa7.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxcursor/-/archive/15efad7ccd035f5d1ddc8d437e047569d1775fa7/libxcursor-15efad7ccd035f5d1ddc8d437e047569d1775fa7.tar.gz",
+        "sha256": "b8d34bcb1959204f1b85df2c654eb3863012f488dbd0f22c98609982cfcfd3b8",
+        "size": 42976,
+        "kind": "dependency",
+        "revision": "15efad7ccd035f5d1ddc8d437e047569d1775fa7"
+      },
+      {
+        "file": "btbn-libxext-4770cdff013c036ba4f043b2c895d1b0bfeb0973.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxext/-/archive/4770cdff013c036ba4f043b2c895d1b0bfeb0973/libxext-4770cdff013c036ba4f043b2c895d1b0bfeb0973.tar.gz",
+        "sha256": "40cba75fb020d207a0c440c2652bbb20ee546f663973cfd7e02db3b6c094e0c6",
+        "size": 99832,
+        "kind": "dependency",
+        "revision": "4770cdff013c036ba4f043b2c895d1b0bfeb0973"
+      },
+      {
+        "file": "btbn-libxfixes-156e1e39c518f0443073e9c27071e4eceb02e3c0.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxfixes/-/archive/156e1e39c518f0443073e9c27071e4eceb02e3c0/libxfixes-156e1e39c518f0443073e9c27071e4eceb02e3c0.tar.gz",
+        "sha256": "d3b890b7f3a66060fb52c9fbd1c60f6d5258115c56e01489ef52d6badc7070e0",
+        "size": 14737,
+        "kind": "dependency",
+        "revision": "156e1e39c518f0443073e9c27071e4eceb02e3c0"
+      },
+      {
+        "file": "btbn-libxi-9584453906a144fb8b4dbe92d9bf79219391f8e1.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxi/-/archive/9584453906a144fb8b4dbe92d9bf79219391f8e1/libxi-9584453906a144fb8b4dbe92d9bf79219391f8e1.tar.gz",
+        "sha256": "ba08bd3a0e721a2d9724965ef66053b321836ad866a8313d31891e4f45d7bb39",
+        "size": 139727,
+        "kind": "dependency",
+        "revision": "9584453906a144fb8b4dbe92d9bf79219391f8e1"
+      },
+      {
+        "file": "btbn-libxinerama-92d8f35d672537721dcd3a071d04306aa065c29b.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxinerama/-/archive/92d8f35d672537721dcd3a071d04306aa065c29b/libxinerama-92d8f35d672537721dcd3a071d04306aa065c29b.tar.gz",
+        "sha256": "235578c4ffecdc7ab22126e2fd03c741369d7fd47ae66d6e06ec712f365a7598",
+        "size": 11105,
+        "kind": "dependency",
+        "revision": "92d8f35d672537721dcd3a071d04306aa065c29b"
+      },
+      {
+        "file": "btbn-libxml2-21c8223ac091b81d5914c52eb20b1b063e29cb92.tar.gz",
+        "url": "https://codeload.github.com/GNOME/libxml2/tar.gz/21c8223ac091b81d5914c52eb20b1b063e29cb92",
+        "sha256": "8f6ac2d07fcc87404494257cc726cefafed2796f7a7885700610d7255b9fc802",
+        "size": 2970856,
+        "kind": "dependency",
+        "revision": "21c8223ac091b81d5914c52eb20b1b063e29cb92"
+      },
+      {
+        "file": "btbn-libxrandr-cc7082d2af97458dbb6d7e4bbda7b8884030e05f.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxrandr/-/archive/cc7082d2af97458dbb6d7e4bbda7b8884030e05f/libxrandr-cc7082d2af97458dbb6d7e4bbda7b8884030e05f.tar.gz",
+        "sha256": "6dac1aa060a6b1694afae6c072241e9ad2a101d81b79035209cc726513e29967",
+        "size": 30888,
+        "kind": "dependency",
+        "revision": "cc7082d2af97458dbb6d7e4bbda7b8884030e05f"
+      },
+      {
+        "file": "btbn-libxrender-3aff9046bc91b31cc3dd6974876c29bc309a250a.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxrender/-/archive/3aff9046bc91b31cc3dd6974876c29bc309a250a/libxrender-3aff9046bc91b31cc3dd6974876c29bc309a250a.tar.gz",
+        "sha256": "e806ab687a7e116762ead839e4418cd7e32cc3c26c254cb95d0fb2602c8d71f3",
+        "size": 64770,
+        "kind": "dependency",
+        "revision": "3aff9046bc91b31cc3dd6974876c29bc309a250a"
+      },
+      {
+        "file": "btbn-libxscrnsaver-723953c9a8dba44bcb1866cf06a54be74fbb8089.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver/-/archive/723953c9a8dba44bcb1866cf06a54be74fbb8089/libxscrnsaver-723953c9a8dba44bcb1866cf06a54be74fbb8089.tar.gz",
+        "sha256": "12f97d52efefa0f613b21362fe026a498daa95a4842f4f2ab5b8a1d4ca8062ca",
+        "size": 15911,
+        "kind": "dependency",
+        "revision": "723953c9a8dba44bcb1866cf06a54be74fbb8089"
+      },
+      {
+        "file": "btbn-libxv-f315ec50fcad9bdbaed46c3e78dc5e7fe209f933.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxv/-/archive/f315ec50fcad9bdbaed46c3e78dc5e7fe209f933/libxv-f315ec50fcad9bdbaed46c3e78dc5e7fe209f933.tar.gz",
+        "sha256": "5f952681dfa38d36ea6af9e560d886d36d1cc8ef6b9161cbfafc9f18fba4ac6c",
+        "size": 28732,
+        "kind": "dependency",
+        "revision": "f315ec50fcad9bdbaed46c3e78dc5e7fe209f933"
+      },
+      {
+        "file": "btbn-libxxf86vm-cf0c73fe2d5847eec3fb966487769f460c722cc4.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxxf86vm/-/archive/cf0c73fe2d5847eec3fb966487769f460c722cc4/libxxf86vm-cf0c73fe2d5847eec3fb966487769f460c722cc4.tar.gz",
+        "sha256": "f1c5176628f863099cf49dddf75f2dd095c994df441093d5bdf04b33e1e8fc03",
+        "size": 17408,
+        "kind": "dependency",
+        "revision": "cf0c73fe2d5847eec3fb966487769f460c722cc4"
+      },
+      {
+        "file": "btbn-libzmq-46493370217ac135246617fa2f6ac819d8b61bfc.tar.gz",
+        "url": "https://codeload.github.com/zeromq/libzmq/tar.gz/46493370217ac135246617fa2f6ac819d8b61bfc",
+        "sha256": "a5219efcc1bd863f1e37c170ce05a04f0c11cce497ea52222dd8a1952a78c1b9",
+        "size": 872096,
+        "kind": "dependency",
+        "revision": "46493370217ac135246617fa2f6ac819d8b61bfc"
+      },
+      {
+        "file": "btbn-lilv-4b8f30055fa5cb4134a2eb45fc1555bc04289314.tar.gz",
+        "url": "https://codeload.github.com/lv2/lilv/tar.gz/4b8f30055fa5cb4134a2eb45fc1555bc04289314",
+        "sha256": "37c5df93860082273ab02104556b45625303a04a299d2914f5dd215f39a29409",
+        "size": 153394,
+        "kind": "dependency",
+        "revision": "4b8f30055fa5cb4134a2eb45fc1555bc04289314"
+      },
+      {
+        "file": "btbn-lv2-3c57dae600a5ad8d05acd53ee3490f7d91cb7be6.tar.gz",
+        "url": "https://codeload.github.com/lv2/lv2/tar.gz/3c57dae600a5ad8d05acd53ee3490f7d91cb7be6",
+        "sha256": "4769e649aabf1774aaf2cb4dede19ae2463ded0e94cd3cc3af81403992398457",
+        "size": 253878,
+        "kind": "dependency",
+        "revision": "3c57dae600a5ad8d05acd53ee3490f7d91cb7be6"
+      },
+      {
+        "file": "btbn-mbedtls-v4.3.0.tar.gz",
+        "url": "https://codeload.github.com/ARMmbed/mbedtls/tar.gz/v4.3.0",
+        "sha256": "7dbd6f714109be75e48523adb3005affc700d2e0f7dccfc04437cfe56103e02f",
+        "size": 1191139,
+        "kind": "dependency",
+        "revision": "v4.3.0"
+      },
+      {
+        "file": "btbn-onevpl-412c5cffe3022d5ebb8a955c3b30afe7bd2e3929.tar.gz",
+        "url": "https://codeload.github.com/intel/libvpl/tar.gz/412c5cffe3022d5ebb8a955c3b30afe7bd2e3929",
+        "sha256": "deb2641c23f4350f8dbe965be6e424e59fa6696c7b5528ceb9d77a29244cccc4",
+        "size": 12977142,
+        "kind": "dependency",
+        "revision": "412c5cffe3022d5ebb8a955c3b30afe7bd2e3929"
+      },
+      {
+        "file": "btbn-openal-0609c8df5848040a13d67d790ac65ed95fad265f.tar.gz",
+        "url": "https://codeload.github.com/kcat/openal-soft/tar.gz/0609c8df5848040a13d67d790ac65ed95fad265f",
+        "sha256": "8c352251c0103f76ab956674fcb0e87cb17a3eb3ec11643fd80de7c45cfed6a1",
+        "size": 1621150,
+        "kind": "dependency",
+        "revision": "0609c8df5848040a13d67d790ac65ed95fad265f"
+      },
+      {
+        "file": "btbn-openapv-3f0291391dbb1fbc27229b2543aad4ce778b0d72.tar.gz",
+        "url": "https://codeload.github.com/AcademySoftwareFoundation/openapv/tar.gz/3f0291391dbb1fbc27229b2543aad4ce778b0d72",
+        "sha256": "2ba3d8b0cdbf60cd95a98513d3d2dfc65a8571494fe6cfcffb727f5ef0abc200",
+        "size": 138596144,
+        "kind": "dependency",
+        "revision": "3f0291391dbb1fbc27229b2543aad4ce778b0d72"
+      },
+      {
+        "file": "btbn-opencl-82f60316cc142e7b21dc1d8983b26de18858fbd9.tar.gz",
+        "url": "https://codeload.github.com/KhronosGroup/OpenCL-Headers/tar.gz/82f60316cc142e7b21dc1d8983b26de18858fbd9",
+        "sha256": "7576bc8ba67af73ef30ae28096b4d19b953e7767960f24fba0e14d97e732f62d",
+        "size": 89772,
+        "kind": "dependency",
+        "revision": "82f60316cc142e7b21dc1d8983b26de18858fbd9"
+      },
+      {
+        "file": "btbn-opencl-loader-d0be526adb156de7f701024acc811182c984d4c5.tar.gz",
+        "url": "https://codeload.github.com/KhronosGroup/OpenCL-ICD-Loader/tar.gz/d0be526adb156de7f701024acc811182c984d4c5",
+        "sha256": "a144134837478ffc3d8d67c3d398ab8a2d3130ffc25a7d19bdedf8348c8cd864",
+        "size": 116482,
+        "kind": "dependency",
+        "revision": "d0be526adb156de7f701024acc811182c984d4c5"
+      },
+      {
+        "file": "btbn-opencore-amr-7dba8c32238418ce0b316a852b2224df586ca896.tar.gz",
+        "url": "https://git.code.sf.net/p/opencore-amr/code",
+        "sha256": "598f3af52f6d2ab742b162cc52442f9d4dfdfaa3e01d436bd63d4afcfdb0c85d",
+        "size": 528993,
+        "kind": "dependency",
+        "revision": "7dba8c32238418ce0b316a852b2224df586ca896",
+        "gitArchive": []
+      },
+      {
+        "file": "btbn-openh264-1bca62311e447fd9c39fc93de2c4b96cd5ce971c.tar.gz",
+        "url": "https://codeload.github.com/cisco/openh264/tar.gz/1bca62311e447fd9c39fc93de2c4b96cd5ce971c",
+        "sha256": "2238d3e5956ef0d288dd43842a0220015cf72c4327d98684e8bc47ffa7cf5308",
+        "size": 60334161,
+        "kind": "dependency",
+        "revision": "1bca62311e447fd9c39fc93de2c4b96cd5ce971c"
+      },
+      {
+        "file": "btbn-openjpeg-8314119b067c0fc77834731168daaebd379fdb12.tar.gz",
+        "url": "https://codeload.github.com/uclouvain/openjpeg/tar.gz/8314119b067c0fc77834731168daaebd379fdb12",
+        "sha256": "e723e8babb2188e8743308842bb1bfc9809f0375cd964cfeac2fb17285094321",
+        "size": 2165377,
+        "kind": "dependency",
+        "revision": "8314119b067c0fc77834731168daaebd379fdb12"
+      },
+      {
+        "file": "btbn-openmpt-ad7ba02b3fd1212e65cca02c41476af4368491ce.tar.gz",
+        "url": "https://codeload.github.com/OpenMPT/openmpt/tar.gz/ad7ba02b3fd1212e65cca02c41476af4368491ce",
+        "sha256": "144d28ff590db951df220f396cb6d5dbc49a55925b6748ed92223de8712dc3cd",
+        "size": 31922200,
+        "kind": "dependency",
+        "revision": "ad7ba02b3fd1212e65cca02c41476af4368491ce"
+      },
+      {
+        "file": "btbn-openssl-openssl-3.6.5.tar.gz",
+        "url": "https://codeload.github.com/openssl/openssl/tar.gz/openssl-3.6.5",
+        "sha256": "f3091b7ccb41a11d877b7406b7afc9dd9c5003d299c6bb33cff882127bc06c91",
+        "size": 55261814,
+        "kind": "dependency",
+        "revision": "openssl-3.6.5"
+      },
+      {
+        "file": "btbn-pango-6bd640fdbdfe4d751cc17e0fff25caa6a372d303.tar.gz",
+        "url": "https://codeload.github.com/GNOME/pango/tar.gz/6bd640fdbdfe4d751cc17e0fff25caa6a372d303",
+        "sha256": "65df71b867b4fd3346e62477f17266ea765e6b94300f7945709427f41d791741",
+        "size": 2588871,
+        "kind": "dependency",
+        "revision": "6bd640fdbdfe4d751cc17e0fff25caa6a372d303"
+      },
+      {
+        "file": "btbn-pcre2-49d26bca00694ae940adde6d8bd056d8bfc168fa.tar.gz",
+        "url": "https://codeload.github.com/PCRE2Project/pcre2/tar.gz/49d26bca00694ae940adde6d8bd056d8bfc168fa",
+        "sha256": "62c34aa3104806a35afc6604cbf05bcb009fdbdb90f4aefaef5ced147c9531a2",
+        "size": 5728668,
+        "kind": "dependency",
+        "revision": "49d26bca00694ae940adde6d8bd056d8bfc168fa"
+      },
+      {
+        "file": "btbn-pixman-b88b92e512a33a222e08352e87ff90a57d33c7b5.tar.gz",
+        "url": "https://gitlab.freedesktop.org/pixman/pixman/-/archive/b88b92e512a33a222e08352e87ff90a57d33c7b5/pixman-b88b92e512a33a222e08352e87ff90a57d33c7b5.tar.gz",
+        "sha256": "c6b9a69394274ca090a392889d4ac81da9a4a1453bf7f97fc9bf8c1e9c789bf4",
+        "size": 849729,
+        "kind": "dependency",
+        "revision": "b88b92e512a33a222e08352e87ff90a57d33c7b5"
+      },
+      {
+        "file": "btbn-pulseaudio-819f2c06ccdc105739e1c714de968f2af1d3e205.tar.gz",
+        "url": "https://gitlab.freedesktop.org/pulseaudio/pulseaudio/-/archive/819f2c06ccdc105739e1c714de968f2af1d3e205/pulseaudio-819f2c06ccdc105739e1c714de968f2af1d3e205.tar.gz",
+        "sha256": "7f755548d2d38a416af422d0577c4458d9a050b586901a6efc8a7cbfe7893385",
+        "size": 3030478,
+        "kind": "dependency",
+        "revision": "819f2c06ccdc105739e1c714de968f2af1d3e205"
+      },
+      {
+        "file": "btbn-rav1e-31435de9d76fddd38f6dcc31d4014574cebb2092.tar.gz",
+        "url": "https://codeload.github.com/xiph/rav1e/tar.gz/31435de9d76fddd38f6dcc31d4014574cebb2092",
+        "sha256": "ac56fef82e5f41b53d2c6088f4b0693380c389a55665a698ba768908ee17f073",
+        "size": 3043374,
+        "kind": "dependency",
+        "revision": "31435de9d76fddd38f6dcc31d4014574cebb2092"
+      },
+      {
+        "file": "btbn-rubberband-e4296ac80b1170018a110bc326fd0d45a0eb27d6.tar.gz",
+        "url": "https://codeload.github.com/breakfastquay/rubberband/tar.gz/e4296ac80b1170018a110bc326fd0d45a0eb27d6",
+        "sha256": "32770ab6a395badb6a5ee3443bf5a0cfd5cac07f332af8e03fd6dcd61f5b3759",
+        "size": 290620,
+        "kind": "dependency",
+        "revision": "e4296ac80b1170018a110bc326fd0d45a0eb27d6"
+      },
+      {
+        "file": "btbn-sdl-fe30456e94e89ef2cab50172121bffb7f7f50830.tar.gz",
+        "url": "https://codeload.github.com/libsdl-org/SDL/tar.gz/fe30456e94e89ef2cab50172121bffb7f7f50830",
+        "sha256": "d188f3fd4611824c4aff0ce1c38737ba56af6d4c904fb443a9eba1ef8a114bba",
+        "size": 7913084,
+        "kind": "dependency",
+        "revision": "fe30456e94e89ef2cab50172121bffb7f7f50830"
+      },
+      {
+        "file": "btbn-serd-b621b0bc790d1e8102d3138ead16b974ddda8432.tar.gz",
+        "url": "https://codeload.github.com/drobilla/serd/tar.gz/b621b0bc790d1e8102d3138ead16b974ddda8432",
+        "sha256": "67575636d233332ae137ac086e6dd193f1f8a10fd7ede8ef4dff539c8e784cbc",
+        "size": 382947,
+        "kind": "dependency",
+        "revision": "b621b0bc790d1e8102d3138ead16b974ddda8432"
+      },
+      {
+        "file": "btbn-shaderc-05814952134d09f8b54ae925afe578fc341cf6c1.tar.gz",
+        "url": "https://codeload.github.com/google/shaderc/tar.gz/05814952134d09f8b54ae925afe578fc341cf6c1",
+        "sha256": "8e4c6994dfe6451be2665f186ba9c721f486fb23e6aaa026bb4a1ec98625135e",
+        "size": 240634,
+        "kind": "dependency",
+        "revision": "05814952134d09f8b54ae925afe578fc341cf6c1"
+      },
+      {
+        "file": "btbn-snappy-946606459314e55d029c85f9a8c46f8809467f0f.tar.gz",
+        "url": "https://codeload.github.com/google/snappy/tar.gz/946606459314e55d029c85f9a8c46f8809467f0f",
+        "sha256": "78767c8f8d9ac0eb26a7ab04ed33ed9b33b9de7f80434bc66d4792fb55c83cb8",
+        "size": 1117103,
+        "kind": "dependency",
+        "revision": "946606459314e55d029c85f9a8c46f8809467f0f"
+      },
+      {
+        "file": "btbn-sord-4b5232bb91e7f2f1b84df384494d073fabbcd312.tar.gz",
+        "url": "https://codeload.github.com/drobilla/sord/tar.gz/4b5232bb91e7f2f1b84df384494d073fabbcd312",
+        "sha256": "b5a1d3a34d7b177fd33f4ac7f96c3904861b2c6cf9b3039cb6856f6cb9abb995",
+        "size": 287345,
+        "kind": "dependency",
+        "revision": "4b5232bb91e7f2f1b84df384494d073fabbcd312"
+      },
+      {
+        "file": "btbn-soxr-945b592b70470e29f917f4de89b4281fbbd540c0.tar.gz",
+        "url": "https://codeload.github.com/chirlu/soxr/tar.gz/945b592b70470e29f917f4de89b4281fbbd540c0",
+        "sha256": "ae970b44833c7dd2b088d5928b27c7f1796198ff5bc5386b90393aaf33e53d51",
+        "size": 144522,
+        "kind": "dependency",
+        "revision": "945b592b70470e29f917f4de89b4281fbbd540c0"
+      },
+      {
+        "file": "btbn-spirv-cross-57e4efcc84112abcd426dc5ec248b5339bee04f2.tar.gz",
+        "url": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/57e4efcc84112abcd426dc5ec248b5339bee04f2",
+        "sha256": "59f15a74725f96a1e15f0fa708d54a217ab659eeef894c4d7e44cc67837d3e3a",
+        "size": 2054609,
+        "kind": "dependency",
+        "revision": "57e4efcc84112abcd426dc5ec248b5339bee04f2"
+      },
+      {
+        "file": "btbn-spirv-headers-5c6004e758e0c80185ef2cee93ae5c10fa342a5b.tar.gz",
+        "url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/5c6004e758e0c80185ef2cee93ae5c10fa342a5b",
+        "sha256": "cc1bdb9d3ecee75c00eab4e60387909d27152ec5f13ac928ee984ae952b6f70c",
+        "size": 597021,
+        "kind": "dependency",
+        "revision": "5c6004e758e0c80185ef2cee93ae5c10fa342a5b"
+      },
+      {
+        "file": "btbn-sratom-9e8ee84eed502e6030ce8bb49694fd28542b08fc.tar.gz",
+        "url": "https://codeload.github.com/lv2/sratom/tar.gz/9e8ee84eed502e6030ce8bb49694fd28542b08fc",
+        "sha256": "7a1785d825e6d1d60f11c7371a0a5fc8a6d66f407eddf9d37eb50dd87afe274f",
+        "size": 25290,
+        "kind": "dependency",
+        "revision": "9e8ee84eed502e6030ce8bb49694fd28542b08fc"
+      },
+      {
+        "file": "btbn-srt-23af65f7dafb0f65b80312b859f80aeece557924.tar.gz",
+        "url": "https://codeload.github.com/Haivision/srt/tar.gz/23af65f7dafb0f65b80312b859f80aeece557924",
+        "sha256": "f07139fa40ab6e48ae99e9a6652dd17f9d4e4262b0c10fb924064bfcb51477b4",
+        "size": 1829825,
+        "kind": "dependency",
+        "revision": "23af65f7dafb0f65b80312b859f80aeece557924"
+      },
+      {
+        "file": "btbn-svtav1-5fdf6b2f373bd96256bb6b45f892077b1b4431d9.tar.gz",
+        "url": "https://codeload.github.com/AOMediaCodec/SVT-AV1/tar.gz/5fdf6b2f373bd96256bb6b45f892077b1b4431d9",
+        "sha256": "f60536d3b8d434c606febcf58682341897bfd1eaa9b607cabd535a9ace4087b5",
+        "size": 11291713,
+        "kind": "dependency",
+        "revision": "5fdf6b2f373bd96256bb6b45f892077b1b4431d9"
+      },
+      {
+        "file": "btbn-twolame-6fced852d4d5cfad58cf9dbe3ea619b08e87d398.tar.gz",
+        "url": "https://codeload.github.com/njh/twolame/tar.gz/6fced852d4d5cfad58cf9dbe3ea619b08e87d398",
+        "sha256": "6fd32a3d16a57ceacd5a64c4b6c54d6118b213fe8c63bc2900045200e2012000",
+        "size": 432902,
+        "kind": "dependency",
+        "revision": "6fced852d4d5cfad58cf9dbe3ea619b08e87d398"
+      },
+      {
+        "file": "btbn-uavs3d-0e20d2c291853f196c68922a264bcd8471d75b68.tar.gz",
+        "url": "https://codeload.github.com/uavs3/uavs3d/tar.gz/0e20d2c291853f196c68922a264bcd8471d75b68",
+        "sha256": "1c1eb778b6080bc01493180ea7ae671c6444ce3aa760b5d021ba882eb0f9e3a0",
+        "size": 629567,
+        "kind": "dependency",
+        "revision": "0e20d2c291853f196c68922a264bcd8471d75b68"
+      },
+      {
+        "file": "btbn-vapoursynth-R82.tar.gz",
+        "url": "https://codeload.github.com/vapoursynth/vapoursynth/tar.gz/R82",
+        "sha256": "8994fbcfa2fcaa5dc94109e547060521f60829a0899747e98e351bed72bd9611",
+        "size": 1138823,
+        "kind": "dependency",
+        "revision": "R82"
+      },
+      {
+        "file": "btbn-vidstab-e2445c4081658318223762a696eb1c645c2d7168.tar.gz",
+        "url": "https://codeload.github.com/georgmartius/vid.stab/tar.gz/e2445c4081658318223762a696eb1c645c2d7168",
+        "sha256": "39506541c073b2be1e376b59fc90e6a79ba4d16cbf4a4a2a58a6badc3a4ce1c3",
+        "size": 316810,
+        "kind": "dependency",
+        "revision": "e2445c4081658318223762a696eb1c645c2d7168"
+      },
+      {
+        "file": "btbn-vmaf-cf677baaa039723876fff8c2677164f25102e684.tar.gz",
+        "url": "https://codeload.github.com/Netflix/vmaf/tar.gz/cf677baaa039723876fff8c2677164f25102e684",
+        "sha256": "877997d8d63d9a0f757daac788f319248ef82416aad366cd992a238e204c0955",
+        "size": 18666999,
+        "kind": "dependency",
+        "revision": "cf677baaa039723876fff8c2677164f25102e684"
+      },
+      {
+        "file": "btbn-vulkan-headers-v1.4.368.tar.gz",
+        "url": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/v1.4.368",
+        "sha256": "5c5c6f64fcce28a24cc934143a048707af036a858e4ed11d7f71fe016006ecda",
+        "size": 3456609,
+        "kind": "dependency",
+        "revision": "v1.4.368"
+      },
+      {
+        "file": "btbn-vulkan-loader-65b3936528cd92eb4ea3de485d03f858a3850484.tar.gz",
+        "url": "https://codeload.github.com/BtbN/Vulkan-Shim-Loader/tar.gz/65b3936528cd92eb4ea3de485d03f858a3850484",
+        "sha256": "1cea0208588bd9d30379e7b83800dd7a32ca68d43c118642693be57782f8633d",
+        "size": 3657,
+        "kind": "dependency",
+        "revision": "65b3936528cd92eb4ea3de485d03f858a3850484"
+      },
+      {
+        "file": "btbn-vvenc-7804c92e133983e5d81c88d0ae642201d73ee457.tar.gz",
+        "url": "https://codeload.github.com/fraunhoferhhi/vvenc/tar.gz/7804c92e133983e5d81c88d0ae642201d73ee457",
+        "sha256": "d2e543507f18c5072521a9350756c18c8653fe28666bdee7f5298355bdce33e4",
+        "size": 2720389,
+        "kind": "dependency",
+        "revision": "7804c92e133983e5d81c88d0ae642201d73ee457"
+      },
+      {
+        "file": "btbn-x265-217c4f9b88a06513afb7ea44d55b832d6618f80c.tar.gz",
+        "url": "https://codeload.github.com/Multicorewareinc/x265/tar.gz/217c4f9b88a06513afb7ea44d55b832d6618f80c",
+        "sha256": "2a1891ecaf5e09b1019d8637b9baa763a64a6879a9dea27ed1d56be9931f2e73",
+        "size": 2102401,
+        "kind": "dependency",
+        "revision": "217c4f9b88a06513afb7ea44d55b832d6618f80c"
+      },
+      {
+        "file": "btbn-xavs2-eae1e8b9d12468059bdd7dee893508e470fa83d8.tar.gz",
+        "url": "https://codeload.github.com/pkuvcl/xavs2/tar.gz/eae1e8b9d12468059bdd7dee893508e470fa83d8",
+        "sha256": "48d69abb070e6326b8894fd88f61d696eb6d4626cd052fecfeb36b4d528c270c",
+        "size": 836207,
+        "kind": "dependency",
+        "revision": "eae1e8b9d12468059bdd7dee893508e470fa83d8"
+      },
+      {
+        "file": "btbn-xcbproto-dea37a7033abfdef3376dc9ad5e8756e9fee959b.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/archive/dea37a7033abfdef3376dc9ad5e8756e9fee959b/xcbproto-dea37a7033abfdef3376dc9ad5e8756e9fee959b.tar.gz",
+        "sha256": "95c513c2364bdeba4d51ceb4dacf969a6b8506fe917c169b9341cfb13f31300d",
+        "size": 135162,
+        "kind": "dependency",
+        "revision": "dea37a7033abfdef3376dc9ad5e8756e9fee959b"
+      },
+      {
+        "file": "btbn-xorg-macros-ea1e15a4909ac8b03b2c5a08ac3810b385985157.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/util/macros/-/archive/ea1e15a4909ac8b03b2c5a08ac3810b385985157/macros-ea1e15a4909ac8b03b2c5a08ac3810b385985157.tar.gz",
+        "sha256": "3935374832603b1c593eb44b7166be02b7c44398f812a74c08f2c9af15251c42",
+        "size": 26281,
+        "kind": "dependency",
+        "revision": "ea1e15a4909ac8b03b2c5a08ac3810b385985157"
+      },
+      {
+        "file": "btbn-xproto-6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/archive/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/xorgproto-6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b.tar.gz",
+        "sha256": "2f41108995a0e85fc3f8bb8ca2e5649b827052d3d18135766ad50e248fb142b3",
+        "size": 991800,
+        "kind": "dependency",
+        "revision": "6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b"
+      },
+      {
+        "file": "btbn-xtrans-79f6b0bfe2170496e8c37626043d009f4cd3f1e1.tar.gz",
+        "url": "https://gitlab.freedesktop.org/xorg/lib/libxtrans/-/archive/79f6b0bfe2170496e8c37626043d009f4cd3f1e1/libxtrans-79f6b0bfe2170496e8c37626043d009f4cd3f1e1.tar.gz",
+        "sha256": "6b1027b212c31d8b6867eea3f20a192b6323c417c20a83a37c940197f832e541",
+        "size": 54956,
+        "kind": "dependency",
+        "revision": "79f6b0bfe2170496e8c37626043d009f4cd3f1e1"
+      },
+      {
+        "file": "btbn-xxhash-2ec67caeb18ec15ae60c0853174331089acddfc0.tar.gz",
+        "url": "https://codeload.github.com/Cyan4973/xxHash/tar.gz/2ec67caeb18ec15ae60c0853174331089acddfc0",
+        "sha256": "3af288291460ab006ed582312d3fd8e140fadc08a538c97bc1917c49a46bb935",
+        "size": 1234956,
+        "kind": "dependency",
+        "revision": "2ec67caeb18ec15ae60c0853174331089acddfc0"
+      },
+      {
+        "file": "btbn-xz-f54febc540607b3bdee0a0e6793355df2a7e9f61.tar.gz",
+        "url": "https://codeload.github.com/tukaani-project/xz/tar.gz/f54febc540607b3bdee0a0e6793355df2a7e9f61",
+        "sha256": "ba9015d70fd478711f09124697c59eec155e87af02efa965e6a3875e04306a24",
+        "size": 1847209,
+        "kind": "dependency",
+        "revision": "f54febc540607b3bdee0a0e6793355df2a7e9f61"
+      },
+      {
+        "file": "btbn-zimg-67e0603271c080e22c8429856dd4a8a56587e61e.tar.gz",
+        "url": "https://codeload.github.com/sekrit-twc/zimg/tar.gz/67e0603271c080e22c8429856dd4a8a56587e61e",
+        "sha256": "539495d51fcd8c7ef9b89a611454e0c1173d18e8d4e743efdef67c4aa7e40d4f",
+        "size": 294243,
+        "kind": "dependency",
+        "revision": "67e0603271c080e22c8429856dd4a8a56587e61e"
+      },
+      {
+        "file": "btbn-zix-17d632393f5addb6fa24dda2927b96515407cca7.tar.gz",
+        "url": "https://codeload.github.com/drobilla/zix/tar.gz/17d632393f5addb6fa24dda2927b96515407cca7",
+        "sha256": "a1b95d6eb32a00f881f620edcab9d27335250e37c6ad879feb0c29a7fc2c02e5",
+        "size": 104423,
+        "kind": "dependency",
+        "revision": "17d632393f5addb6fa24dda2927b96515407cca7"
+      },
+      {
+        "file": "btbn-zlib-99623ef7097352da7993ba614161fd6a311e046e.tar.gz",
+        "url": "https://codeload.github.com/madler/zlib/tar.gz/99623ef7097352da7993ba614161fd6a311e046e",
+        "sha256": "f0d590dd90243a12f551ee13359bf6c634249c55b316fa2b7dbecabe7ae9a904",
+        "size": 1569285,
+        "kind": "dependency",
+        "revision": "99623ef7097352da7993ba614161fd6a311e046e"
+      },
+      {
+        "file": "btbn-zstd-de6359d7ea2949afa1407ed2fc2423777ebf1e23.tar.gz",
+        "url": "https://codeload.github.com/facebook/zstd/tar.gz/de6359d7ea2949afa1407ed2fc2423777ebf1e23",
+        "sha256": "865e80e792fc4462c375d6850617b6bd9adf03284072dd6797e842abbec78b9f",
+        "size": 2544631,
+        "kind": "dependency",
+        "revision": "de6359d7ea2949afa1407ed2fc2423777ebf1e23"
+      },
+      {
+        "file": "shaka-x264-0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.gz",
+        "url": "https://code.videolan.org/videolan/x264/-/archive/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee/x264-0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.gz",
+        "sha256": "d0967a1348c85dfde363bb52610403be898171493100561efa0dd05d5fd1ae50",
+        "size": 1040667,
+        "kind": "dependency",
+        "revision": "0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee"
+      },
+      {
+        "file": "btbn-lame-r7153.tar.gz",
+        "url": "https://svn.code.sf.net/p/lame/svn/trunk/lame",
+        "sha256": "2038a64d120796820225e6fff0960e060a3ea85f0685f3d4892e317cd6d60470",
+        "size": 2301036,
+        "kind": "dependency",
+        "revision": "7153",
+        "svnUuid": "981c7233-bbb0-e711-95a9-001517a2e1a4",
+        "svnRoot": "https://svn.code.sf.net/p/lame/svn/!svn/rvr/7153/trunk/lame/",
+        "treeLastChanged": 7152,
+        "fileCount": 481
+      },
+      {
+        "file": "btbn-xvid-r2204.tar.gz",
+        "url": "https://svn.xvid.org/trunk/xvidcore",
+        "sha256": "91cce48876cce8f6dba0f76ac7ce3005724c1b849dc9ac3e38cb195ffd7263ee",
+        "size": 727680,
+        "kind": "dependency",
+        "revision": "2204",
+        "svnUuid": "060a26f8-e6a2-0410-8959-474133d486e0",
+        "svnRoot": "https://svn.xvid.org/!svn/rvr/2204/trunk/xvidcore/",
+        "treeLastChanged": 2203,
+        "fileCount": 234
+      }
+    ],
+    "gaps": [
+      "These are snapshots referenced by the build scripts, including alternative inputs. Verify submodules, Rust crates, other transitive downloads, distribution terms and the exact linked set for linux64 gpl 8.1 before publication."
+    ]
+  },
+  {
+    "assets": {
+      "win32-x64": [
+        "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+      ]
+    },
+    "files": [
+      {
+        "file": "FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8.tar.gz",
+        "url": "https://github.com/FFmpeg/FFmpeg/archive/946fcce07b6dcd0331c8cc609192aeff5e1924f8.tar.gz",
+        "sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+        "size": 17333895,
+        "kind": "ffmpeg",
+        "revision": "946fcce07b6dcd0331c8cc609192aeff5e1924f8"
+      },
+      {
+        "file": "Gyan-9.0.2-README.txt",
+        "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip",
+        "sha256": "0342de6bb39dd421cbec2c00d89ad274b640d75ad3f2cab09ffd647ce2d8f949",
+        "size": 41577,
+        "kind": "notice",
+        "revision": "9.0.2",
+        "member": "ffmpeg-9.0.2-essentials_build/README.txt",
+        "archiveSha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+      }
+    ],
+    "gaps": [
+      "Gyan 9.0.2 supplies configuration and library names in README.txt. The exact static library sources, build scripts and applicable patches still need to be obtained and verified."
+    ]
+  }
+]

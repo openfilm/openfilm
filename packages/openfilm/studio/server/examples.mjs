@@ -427,7 +427,7 @@ export function readTutorials(raw) {
       language: typeof t.language === 'string' ? t.language : 'en',
       languages: Array.isArray(t.languages) ? t.languages.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [typeof t.language === 'string' ? t.language : 'en'],
       type: POST_BOARDS.includes(t.type) ? t.type : 'tutorial', cover: Boolean(t.cover), ...(t.cover && t.coverDrawn === true ? { coverDrawn: true } : {}), tags: Array.isArray(t.tags) ? t.tags.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 8) : [],
-      license: typeof t.license === 'string' ? t.license : 'CC0-1.0', version: Number.isInteger(t.version) ? t.version : 1,
+      license: typeof t.license === 'string' ? t.license.trim() : '', version: Number.isInteger(t.version) ? t.version : 1,
       length: Number.isInteger(t.length) ? t.length : 0, pictures: Number.isInteger(t.pictures) ? t.pictures : 0,
       ...(typeof t.film === 'string' && /^example:/.test(t.film) ? { film: t.film } : {}),
       ...(t.cover && indexLook(t.cover.look) ? { look: indexLook(t.cover.look) } : {}),
