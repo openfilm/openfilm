@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { packageNoticePaths } from '../../../scripts/package-notices.mjs';
 import { noticesFile } from '../../../scripts/third-party.mjs';
+import { desktopArchive } from './desktop-notices.mjs';
 import { verifyInstallerLicenses } from './installer-licenses.mjs';
 import { shellInfo } from './media-notices.mjs';
 
@@ -93,6 +94,17 @@ test('embedded notices need no external copies', async t => {
   const file = join(dir, 'embedded.7z');
   execFileSync(await getPath7za(), ['a', file, 'resources'], { cwd: dir });
   await verifyInstallerLicenses(file, resources, name, 'x64');
+});
+
+test('desktop notices can be read by their listed paths inside and outside app.asar', async t => {
+  const { resources } = await fixture(t, 'resources', 'win32', 'x64', join('node_modules', 'openfilm', 'plugins'));
+  const archive = desktopArchive(resources);
+  const entries = archive.entries();
+  for (const file of ['node_modules/openfilm/LICENSE', 'node_modules/openfilm/plugins/sound/RNNOISE-LICENSE.txt', 'shell/dist/' + noticesFile]) {
+    assert.ok(entries.includes(file), file);
+    assert.equal(Boolean(archive.stat(file).unpacked), file.includes('/plugins/'));
+    assert.equal(archive.read(file).toString(), 'original ' + file);
+  }
 });
 
 test('a mixed ASAR must keep the exact external notice in the download', async t => {
