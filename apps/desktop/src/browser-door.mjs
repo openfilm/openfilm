@@ -474,6 +474,7 @@ export function createBrowserDoor(o) {
       let args = given && typeof given === 'object' ? given : {};
       const mine = door.tab && stateOf(door.projectId).tabs.some((t) => t.id === door.tab) ? door.tab : null;
       if (mine && OWN_TAB.has(name) && !(typeof args.tab === 'string' && args.tab)) args = { ...args, tab: mine };
+      const requestSignal = signal;
       if (ACTS.has(name)) {
         const s = stateOf(door.projectId);
         const id = typeof args?.tab === 'string' && args.tab ? args.tab : s.active;
@@ -496,15 +497,20 @@ export function createBrowserDoor(o) {
           const { t, driver } = tabOf(door.projectId, tab);
           const stable = !t.held && await driver.settleView();
           const refused = await o.may?.(door.projectId);
-          const current = now(door.projectId, tab);
-          if (!refused && current && !current.held && current.address.text === t.address.text && stateOf(door.projectId).active === tab) {
-            signal.throwIfAborted();
-            feedback = await tools.read_page(context, { tab, filter: 'compact', max_chars: 4000 });
-            if (!stable) feedback = 'The page is still updating. Wait for the intended control before acting.\n' + feedback;
+          const available = () => {
+            const current = now(door.projectId, tab);
+            return !signal.aborted && current && !current.held && current.address.text === t.address.text && stateOf(door.projectId).active === tab;
+          };
+          if (!refused && available()) {
+            const outline = await tools.read_page(context, { tab, filter: 'compact', max_chars: 4000 });
+            if (available()) feedback = stable ? outline : 'The page is still updating. Wait for the intended control before acting.\n' + outline;
           }
         } catch { /* The action already succeeded. Do not report it as failed. */ }
-        signal.throwIfAborted();
-        content.push({ type: 'text', text: feedback ?? 'Page unavailable. Check its state before taking another action.' });
+        // A closed tab or takeover stops observation only. Still honor cancellation of the request itself.
+        requestSignal.throwIfAborted();
+        content.push({ type: 'text', text: signal.aborted
+          ? 'Page unavailable. The tab closed or the person took it over. Do not repeat the action.'
+          : feedback ?? 'Page unavailable. Check its state before taking another action.' });
       }
       return { content };
     };

@@ -160,6 +160,41 @@ test('an action can return compact feedback without another call or a second sub
   } finally { await broken.done(); }
 });
 
+test('takeover during optional feedback keeps the completed submission and discards the page', async () => {
+  for (const stage of ['settleView', 'outline']) {
+    const t = await setUp({ driver: { [stage]: async () => {
+      t.browser.hold('film-a', id);
+      return stage === 'outline' ? { text: 'private page', cut: false } : true;
+    } } });
+    const id = t.browser.open('film-a', 'example.com');
+    t.forms.set(id, true);
+    try {
+      const { call } = await t.connect('film-a');
+      const submitted = await call('click', { ref: 'e2', observe: true });
+      assert.equal(submitted.isError, undefined);
+      assert.match(words(submitted), /The form was submitted[\s\S]*Page unavailable/);
+      assert.doesNotMatch(words(submitted), /private page|ref=e2/);
+      assert.equal((await call('click', { ref: 'e2', observe: true })).isError, true);
+      assert.equal(t.seen.clicked.length, 1);
+      assert.equal(t.seen.sent, 1);
+      assert.equal(t.seen.read.length, 0);
+    } finally { await t.done(); }
+  }
+});
+
+test('ending the browser session still cancels a request during feedback', async () => {
+  const t = await setUp({ driver: { settleView: async () => { t.door.forget('film-a'); return true; } } });
+  try {
+    const { given } = await t.connect('film-a');
+    t.browser.open('film-a', 'example.com');
+    const result = await t.door.callAs(given.url, 'click', { ref: 'e2', observe: true });
+    assert.equal(result.isError, true);
+    assert.match(words(result), /stopped/);
+    assert.equal(t.seen.clicked.length, 1);
+    assert.equal(t.seen.read.length, 0);
+  } finally { await t.done(); }
+});
+
 test('what is read from a page comes between marks of its own, said to be the page\'s', async () => {
   const t = await setUp();
   try {
@@ -498,7 +533,7 @@ test('stop, takeover, switching targets or disabling the plugin during a submiss
     try {
       const { call } = await t.connect('film-a');
       t.forms.set(id, true);
-      const result = await call('click', { ref: 'e2' });
+      const result = await call('click', { ref: 'e2', observe: true });
       assert.equal(result.isError, true);
       assert.match(words(result), reason);
       assert.equal(t.seen.dropped, 1);
