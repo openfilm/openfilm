@@ -201,10 +201,19 @@ test('a slow program is not said to be missing before its deadline', async () =>
   assert.deepEqual(told, [{ found: true }]);
 });
 
-test('a check that failed is made again until one is good, then no more', async () => {
+test('a check that failed is made again until one is good, then no more', async t => {
   const answers = [{ found: false, why: 'ffmpeg: EACCES' }, { found: true }, { found: true }];
   const told = [];
-  await followFfmpeg('fixture', (answer) => told.push(answer), { waits: [1, 1, 1], check: async () => answers.shift() });
+  // The retry timer is unref'ed so it cannot keep a quitting app alive. In
+  // this test there is no Electron window to keep Node 22 running until then.
+  const deadline = new Promise((_, reject) => {
+    const timer = setTimeout(() => reject(Error('FFmpeg retry did not finish')), 5000);
+    t.after(() => clearTimeout(timer));
+  });
+  await Promise.race([
+    followFfmpeg('fixture', (answer) => told.push(answer), { waits: [1, 1, 1], check: async () => answers.shift() }),
+    deadline,
+  ]);
   assert.deepEqual(told, [{ found: false, why: 'ffmpeg: EACCES' }, { found: true }]);
   assert.equal(answers.length, 1);
 });

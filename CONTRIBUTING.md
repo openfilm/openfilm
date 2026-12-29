@@ -290,8 +290,9 @@ the base branch. Shared tests and plugin manifest checks always run. [The test s
 adds groups for the modules changed by the whole PR. Shared code, package manifests, CI and unrecognized paths
 run all quick groups. Run `pnpm test` locally for full coverage.
 
-Use **Actions → ci → Run workflow** and choose Windows or macOS for the full suite, including browser, media and
-rendering tests. The **agents** compatibility check and **desktop** packaging are also manual. Merging into `main`
+Use **Actions → ci → Run workflow** on your branch and select **quick** to run all quick groups on Linux,
+including the build and package checks, while a PR is still a draft. Choose Windows or macOS for the full
+suite, including browser, media and rendering tests. The **agents** compatibility check and **desktop** packaging are also manual. Merging into `main`
 requires a PR and resolved conversations. Cloud tests are advisory.
 
 A maintainer reviews every pull request, and may ask for changes. It is squash-merged, so its title becomes the
