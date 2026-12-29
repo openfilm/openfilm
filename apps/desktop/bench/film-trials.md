@@ -1,12 +1,14 @@
-# 长片实测
+# Long-form film trials
 
-从 `apps/desktop` 运行。预先用 `node bench/agent-loop.mjs sign-in` 登录隔离的评测应用。每次试验通过桌面聊天提交一次委托，调用真实模型，产生模型费用。每轮都复制原素材到新项目，不把前一轮的作品或检查结果喂给下一轮。
+[Chinese](film-trials.zh-CN.md)
 
-准备一份 `brief.json`，同级 `assets/` 只放可授权使用的普通文件，包括可选的素材说明。每个任务要求在项目根目录导出 `master.mp4`，保留 `film.html`。比如
+Run these commands from `apps/desktop`. Sign in to the isolated benchmark app with `node bench/agent-loop.mjs sign-in`. Each trial sends a single brief to the desktop chat and incurs real model charges. Each project gets a fresh copy of the source media. Keep earlier edits and review results out of subsequent trials.
+
+Place a `brief.json` beside an `assets/` directory containing only regular files you have permission to use, including any notes. Ask for an editable `film.html` and a final `master.mp4` in the project root.
 
 ```json
 {
-  "prompt": "只用 assets 中的原片和环境声，剪一条 120 秒的中文纪录片。让一个声音细节在前后呼应。保留可编辑时间线。检查并导出项目根目录的 master.mp4，1280×720、24 fps、带声音。",
+  "prompt": "Edit a 120-second documentary using only footage and ambient sound from assets. Bring a sound detail from the opening back at the end. Keep the timeline editable. Check the result and export master.mp4 with sound at 1280×720, 24 fps in the project root.",
   "width": 1280, "height": 720, "fps": 24, "duration": 120
 }
 ```
@@ -16,16 +18,16 @@ node bench/film-trials.mjs /path/to/brief.json --rounds 2 --minutes 30 --effort 
 node bench/film-evidence.mjs /project/film.html /project/master.mp4 --width 1280 --height 720 --fps 24 --duration 120
 ```
 
-两版固定素材、提示、模型（可用 `--model` 指定）、推理档位和时间预算。建议同一机器串行，记录并发、外部负载、重试和缓存。先核对实际模型和档位。超时保留已计量的调用，标记未返回用量的请求。限时内未交付的试验保留在分母中。若单独渲染遗留工程看剪辑，记录为补充审片，不能计为自主交付。
+Keep media, prompt, model (`--model`), reasoning effort and time budget constant across versions. Verify the actual model and effort. Run serially on the same machine and record other load, retries and cache use. Count timed-out trials in the denominator and flag calls with missing usage. Record any manual render of an unfinished project separately from autonomous delivery.
 
-可以用 `--min-duration` 和 `--max-duration` 替代 `--duration`。动态页面未写明时长时，单独验收可信项目可加 `--load-pages`，会打开离线播放器执行项目中的页面。真实试验会在检查时加载这些页面。
+For a duration range use `--min-duration` and `--max-duration`. For a trusted project with dynamically timed pages, `--load-pages` runs project code in the offline player to measure their duration. Live trials already load those pages during review.
 
-## 怎么判断
+## Review
 
-逐次看 `usage.repeatedInputs`（和此前请求中工具名称及参数完全相同的调用）、`imagesToModel`（各次请求携带的工具结果图片数之和，含重复历史）和 `maxContext`（单次最大输入，含缓存）。命令不同也可能在重复找同一个信息。修改后的原样复验也会被计入，需结合改动判断。
+Inspect `usage.repeatedInputs` (identical tool names and arguments), `imagesToModel` (tool images in all requests, including history) and `maxContext` (peak input including cached tokens). Identify equivalent searches with different arguments and distinguish checks after edits from duplicates.
 
-`usage.ok` 只表示本轮正常结束。达到输出上限的次数记在 `usage.lengthHits`。自动续写后仍以 `max_tokens` 结束的试验算中断。`technicalPass` 只检查正常结束、模型与档位、文件和媒体规格。看 `evidence.review.timelineNewerThanMovie` 识别导出后改过时间线的可能，复制文件也可能改变时间。验收前核对版本，并另行判断简报和创作质量。
+`usage.ok` records normal completion. `usage.lengthHits` counts output limits. A trial ending in `max_tokens` even after continuation counts as interrupted. `technicalPass` covers completion, model, effort and media specifications. Check the actual version delivered when `evidence.review.timelineNewerThanMovie` is set. Copies can change timestamps.
 
-1. 核对成片规格、时钟、缺失素材和画面空档。响度按交付规格判断。黑场、静默、冻结和剪点匹配是复核线索。叠化、片尾留白和暗部换镜会影响检测。
-2. 隐去组别和消耗后，按同一简报逐条审看。记录叙事是否成立、剪点与节奏、构图和字卡可读性、声音的层次与衔接。每项保留时间码和理由。片源数、切点数和视频可解码都不能代替审片。
-3. 先比较交付率与质量，再比较总耗时、模型请求、缓存读写、非缓存输入和输出。技术验收和主观评审分列。样本很少或结果分歧时保留逐次数据。
+1. Check timing, media, gaps and delivery loudness. Investigate detected black frames, silence, freezes and mismatched cuts in context, including dissolves, dark scenes and deliberate pauses.
+2. Hide the group and costs. Score narrative, pacing, cuts, composition, title legibility, sound layers and transitions against the brief. Record timecodes and reasons.
+3. Compare delivery rate and creative quality first, then elapsed time, requests, cache reads and writes, uncached input and output. Separate technical results from human review. Keep each result visible for small samples or mixed outcomes.

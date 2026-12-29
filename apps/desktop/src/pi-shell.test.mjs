@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { openfilmCli } from './openfilm-command.mjs';
@@ -129,9 +129,10 @@ test('only the conversation key reaches Studio and a rejected project action is 
     OPENFILM_STUDIO_SESSION: JSON.stringify({ origin, key: 'scoped', keyKind: 'agent' }),
   });
   mkdirSync(join(root, 'home'));
-  writeFileSync(join(root, 'home', 'run.json'), JSON.stringify({ origin, key: 'machine' }));
+  const machineKey = join(root, 'home', 'run.json');
+  writeFileSync(machineKey, JSON.stringify({ origin, key: 'machine' }));
   writeFileSync(join(cwd, 'film.html'), '<html><body><section></section></body></html>');
-  const result = await run(`if cat ../home/run.json; then exit 1; fi
+  const result = await run(`if cat "${relative(cwd, machineKey)}"; then exit 1; fi
 "${process.execPath}" "${openfilmCli()}" film look --check`);
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /revoked/);
