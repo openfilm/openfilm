@@ -57,8 +57,9 @@ test('default video audio stays at 0 dB; a muted video keeps its waveform and ca
     const video = videos.first();
     await video.click({ position: { x: 20, y: 10 } });
     await page.getByRole('tab', { name: 'Sound', exact: true }).click();
-    const level = page.getByRole('textbox', { name: 'Volume', exact: true });
-    const gain = page.getByRole('slider', { name: 'Volume', exact: true });
+    const sound = page.getByRole('tabpanel', { name: 'Sound', exact: true });
+    const level = sound.getByRole('textbox', { name: 'Volume', exact: true });
+    const gain = sound.getByRole('slider', { name: 'Volume', exact: true });
     const position = () => gain.evaluate(el => (Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min)));
     assert.equal(await position(), 0.5, '0 dB is centered');
     await gain.press('ArrowRight');
