@@ -64,7 +64,7 @@ import { textPageDrawsArcs } from '../lib/text-page';
 import { latestOnly } from '../lib/latest-only';
 import { apartOnTracks, stackClipEdit, toggleClipEdits, type ClipEdit } from '../lib/film-clip-edits';
 import { readTimelinePrefs, switchesOf, useTimelinePrefs } from '../lib/timeline-prefs';
-import { pastedStartMs, tailPasteHistory } from '../lib/timeline-scrub';
+import { pastedStartMs, savedTailPaste, type TailPaste } from '../lib/timeline-scrub';
 import { averageOf, sameShape, shownPoints, type SpeedPoint } from '../lib/speed-curve';
 import { filmSpeed, planRetime, planSpeeds, retimedLength, retimeRange, retimeVtt, slowestSpeeds } from '../lib/clip-retime';
 import { canChangeSpeed } from '../lib/clip-speed';
@@ -441,8 +441,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const reloadPicture = useReloadPicture(preview, () => Boolean(playPending.current || player.current.playing), playbackActive);
   const [timeMs, setTimeMs] = React.useState(0);
   /* Never feed a position outside the film to the player, history, range or saved playhead. */
-  const [tailPaste, setTailPaste] = React.useState<{ atMs: number; clipId?: string } | null>(null);
-  const [tailHistory] = React.useState(tailPasteHistory);
+  const [tailPaste, setTailPaste] = React.useState<TailPaste | null>(null);
   const { magnet } = useTimelinePrefs();
   React.useLayoutEffect(() => { setTailPaste(null); }, [projectId, inFront, magnet]);
   const timeRef = React.useRef(0);
@@ -748,7 +747,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const scrubCommit = React.useCallback((ms: number) => { stopPlayback(); seek(ms); }, [stopPlayback, seek]);
   const commitRuler = React.useCallback((ms: number, parkedMs?: number) => {
     scrubCommit(ms);
-    if (parkedMs != null && !readTimelinePrefs().magnet) setTailPaste({ atMs: parkedMs });
+    if (parkedMs != null && !readTimelinePrefs().magnet) setTailPaste({ state: 'parked', atMs: parkedMs });
   }, [scrubCommit]);
   const fullscreenScrubResume = React.useRef<{ playing: boolean; stopAt: typeof stopAtRef.current } | null>(null);
   const fullscreenScrubPreview = React.useCallback((ms: number) => {
@@ -821,11 +820,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (loaded) player.current.load(new URL(loaded.folder).origin, next.sounds, next.duration);
     cutHandRef.current?.here.told(next);
     if (trial) return;
-    const restored = tailHistory.restoredEndMs(next, player.current.time());
-    if (restored != null) seek(restored);
     const want = seekWhenLonger.current;
     if (want != null && next.duration * 1000 >= want - 1) { seekWhenLonger.current = null; seek(want); }
-  }, [loaded, seek, dropSpansSoon, tailHistory]);
+    /* Loading a shorter film keeps the paused clock where it was, even on the second undo after a redo. */
+    else if (loaded && player.current.time() > next.duration) seek(next.duration * 1000);
+  }, [loaded, seek, dropSpansSoon]);
 
   /* ── the timeline: film.html + where the preview placed each clip ── */
   const spans = React.useMemo(() => info?.spans ?? [], [info]);
@@ -893,20 +892,22 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const durationBlocks = film.film ? blocksRef.current : baseTracks.flatMap((track) => track.blocks);
   const totalMs = info && !previewError ? drawnMs : cachedDuration > 0.001 ? Math.round(cachedDuration * 1000)
     : durationBlocks.reduce((end, b) => (b.noLength || b.cue ? end : Math.max(end, Math.round(b.endMs))), 0);
-  /* Only a saved paste may move the real clock. The preview may have drawn the optimistic edit already. */
+  /* Only a saved paste may move the clock. An unrelated edit can extend the film past a parked choice,
+     and our own preview can reach it while the paste is still being saved. */
   React.useLayoutEffect(() => {
-    if (!tailPaste?.clipId || !inFront || magnet) return;
-    const { atMs, clipId } = tailPaste;
-    if (!film.film?.tracks.some((tr) => tr.clips.some((c) => c.id === clipId && Math.round((c.at ?? 0) * 1000) === atMs))) {
+    if (!tailPaste || !inFront || magnet) return;
+    if (tailPaste.state !== 'saved') {
+      if (tailPaste.state === 'parked' && tailPaste.atMs <= totalMs) setTailPaste(null);
+      return;
+    }
+    const { clipAtMs, clipId } = tailPaste;
+    if (!film.film?.tracks.some((tr) => !tr.hidden && tr.clips.some((c) => !c.disabled && c.id === clipId && Math.round((c.at ?? 0) * 1000) === clipAtMs))) {
       setTailPaste(null);
       return;
     }
-    const start = info && pastedStartMs({ atMs, clipId }, info);
-    if (start != null) {
-      tailHistory.landed(clipId);
-      seek(start);
-    }
-  }, [tailPaste, film.film, info, inFront, magnet, seek, tailHistory]);
+    const start = info && pastedStartMs(tailPaste, info);
+    if (start != null) seek(start);
+  }, [tailPaste, film.film, info, totalMs, inFront, magnet, seek]);
   /** So many frames on (or back) from the frame the playhead is on, so stepping never drifts. */
   const stepBy = React.useCallback((frames: number) => {
     pause();
@@ -2138,7 +2139,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const all = [...items, ...cut].sort((a, b) => a.startMs - b.startMs);
     if (!all.length) return Promise.resolve(null);
     const prefs = readTimelinePrefs();
-    const parked = 'hovered' in target && !prefs.magnet && !tailPaste?.clipId ? tailPaste : null;
+    const parked = 'hovered' in target && !prefs.magnet && tailPaste?.state !== 'saved' ? tailPaste : null;
     const ops = pasteEdit(all, timelineTracks, editModel(), parked?.atMs ?? atMs, lane, { mode: 'place', pointed, sourceTracks, elsewhere: other, ...switchesOf(prefs) });
     if (!ops) return Promise.resolve(t('plugin.cut.timeline.trackLocked'));
     const gone = new Set(cut.map((item) => item.clipId));
@@ -2157,18 +2158,19 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     /* from another film: the keyframes its clips play, where this one has none of that name */
     const keys = other ? keyframesFor(pasted, board.keyframes, filmRef.current?.keyframes) : null;
     const before = filmRef.current;
+    const writing = parked && { state: 'writing' as const, atMs: parked.atMs };
+    if (writing) setTailPaste(writing);
+    else if ('lane' in target) setTailPaste(null);
     const saved = edit(keys ? [...written, keys] : written, 'plugin.cut.history.stepPaste');
-    if (!parked) {
-      if ('lane' in target) setTailPaste(null);
-      return saved;
-    }
+    if (!writing) return saved;
+    const mediaStarts = new Set(ops.flatMap((op) =>
+      op.op === 'insert' && op.at != null && !isCueClip(op.from) ? [Math.round(op.at * 1000)] : []));
     return saved.then((error) => {
-      if (error) return error;
-      const copy = filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) =>
-        Math.round((c.at ?? 0) * 1000) === parked.atMs && !before?.tracks.some((tr) => tr.clips.some((old) => old.id === c.id)));
+      const next = error ? { state: 'parked' as const, atMs: writing.atMs }
+        : savedTailPaste(writing.atMs, before, filmRef.current, mediaStarts);
       /* A seek, undo or another click (even at the same frame) supersedes this request. */
-      if (copy) setTailPaste((now) => now === parked ? { atMs: parked.atMs, clipId: copy.id } : now);
-      return null;
+      setTailPaste((now) => now === writing ? next : now);
+      return error;
     });
   }, [pasteHere, clipboard, timelineTracks, selectedClips, pasteLayers, editModel, edit, t, toast, projectId, timelineFolder, tailPaste]);
   /** Room for clips dropped onto a track (an insert pushes on, an overwrite cuts out): after the inserts, in one edit. */
@@ -6590,7 +6592,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     clipLanes={clipLanes}
                     totalMs={totalMs}
                     timeMs={timeMs}
-                    parkedMs={tailPaste?.atMs ?? null}
+                    parkedMs={tailPaste && tailPaste.atMs > totalMs ? tailPaste.atMs : null}
                     clock={playing ? clock : null}
                     playing={playing}
                     onSeek={(ms) => seek(ms)}

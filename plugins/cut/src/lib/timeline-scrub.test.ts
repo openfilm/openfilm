@@ -1,22 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pastedStartMs, rulerTimeMs, scrubFrames, tailPasteHistory } from './timeline-scrub.ts';
+import { pastedStartMs, rulerTimeMs, savedTailPaste, scrubFrames } from './timeline-scrub.ts';
 
-test('undoing successive tail pastes pulls an out-of-bounds clock back each time, without moving an in-film choice', () => {
-  const history = tailPasteHistory();
-  const first = { duration: 117.467, spans: [{ id: 'original' }, { id: 'first' }] };
-  const original = { duration: 108.267, spans: [{ id: 'original' }] };
-  history.landed('first');
-  history.landed('second');
-  assert.equal(history.restoredEndMs(first, 120), 117467);
-  assert.equal(history.restoredEndMs(original, 117.467), 108267);
-  history.landed('again');
-  assert.equal(history.restoredEndMs(original, 105), null);
-  assert.equal(history.restoredEndMs(original, 120), null, 'no paste removed on this update');
+test('the group start and the first copied media can differ, and captions alone have no media to wait for', () => {
+  const clip = (id: string, at: number) => ({ id, src: 'card.svg', at });
+  const before = { tracks: [{ clips: [clip('old', 5)] }] };
+  const after = { tracks: [
+    { hidden: true, clips: [clip('hidden', 5)] },
+    { clips: [clip('unrelated', 4.5), { ...clip('off', 5), disabled: true as const }, clip('later', 7), clip('copy', 5.5)] },
+    ...before.tracks,
+  ] };
+  const target = savedTailPaste(4500, before, after, new Set([5000, 5500, 7000]));
+  assert.deepEqual(target, { state: 'saved', atMs: 4500, clipId: 'copy', clipAtMs: 5500 });
+  assert.ok(target?.state === 'saved');
+  assert.equal(pastedStartMs(target, { duration: 8, spans: [{ id: 'copy', at: 5.5, end: 7 }] }), 4500);
+  assert.equal(savedTailPaste(4500, before, after, new Set()), null);
+  assert.equal(savedTailPaste(4500, before, after, new Set([5000])), null);
 });
 
 test('seek the first frame of the saved copy only when that copy has reached the player', () => {
-  const target = { atMs: 112467, clipId: 'copy' };
+  const target = { state: 'saved' as const, atMs: 112467, clipId: 'copy', clipAtMs: 112467 };
   const copy = { id: 'copy', at: 112.467, end: 117.467 };
   const other = { ...copy, id: 'other' };
   assert.equal(pastedStartMs(target, { duration: 117.467, spans: [other] }), null);
