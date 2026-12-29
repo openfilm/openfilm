@@ -43,12 +43,26 @@ test('an export starts at its project\'s rate; one picked is kept for that proje
         queued.push(route.request().postDataJSON().jobs[0]);
         await route.fulfill({ json: { exports: [] } });
       });
+      // A fast click must not open an export at the fallback rate while the saved rate is in flight.
+      const pending = id === pal.id && !dest ? Promise.withResolvers() : null;
+      if (pending) await page.route(`**/api/plugins/film/projects/${id}/settings`, async route => {
+        if (route.request().method() === 'GET') await pending.promise;
+        await route.fallback();
+      });
       await page.goto(`${studio.origin}/projects/${id}?key=${studio.key}`);
       await page.locator('[data-block-id]').first().waitFor({ state: 'visible' });
       if (dest) await page.evaluate((to) => { const key = 'openfilm.exportCenter.v1'; localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), dest: to })); }, dest);
       const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
-      const open = async () => { await page.getByRole('button', { name: 'Export', exact: true }).click(); await dialog.waitFor({ state: 'visible' }); };
-      await open();
+      const open = async (loading = null) => {
+        await page.getByRole('button', { name: 'Export', exact: true }).click();
+        if (loading) {
+          const visible = await dialog.isVisible();
+          loading.resolve();
+          assert.equal(visible, false, 'export waits for project settings');
+        }
+        await dialog.waitFor({ state: 'visible' });
+      };
+      await open(pending);
       const rate = dialog.getByRole('button', { name: 'Frame rate', exact: true });
       return {
         open, shown: () => rate.innerText(),

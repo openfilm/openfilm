@@ -3786,7 +3786,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     setMarkedRange(orderedRange(Math.min(...selectedBlocks.map((b) => b.startMs)), Math.max(...selectedBlocks.map((b) => b.endMs))));
   }, [selectedBlocks]);
   const [exportTarget, setExportTarget] = React.useState<{ kind: 'film'; range: FilmRange | null; snapshot?: ExportSnapshot | null } | { kind: 'clip'; id: string } | { kind: 'media'; ids: string[] } | null>(null);
-  const exportOpen = exportTarget != null;
+  // Keep the request until the saved frame rate is known. Opening sooner can submit the fallback rate.
+  const exportOpen = exportTarget != null && settings !== null;
   /* the export's window over the edit stops the film, as anything shown over it does (River, 2026-12-11: it played on) */
   React.useEffect(() => { if (exportOpen) pauseRef.current(); }, [exportOpen]);
   const openFilmExport = React.useCallback((snapshot: ExportSnapshot | null = null) => {
