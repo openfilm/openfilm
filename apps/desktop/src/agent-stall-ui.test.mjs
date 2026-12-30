@@ -1195,3 +1195,34 @@ test('app access stays visible across steps and shell escape offers one command 
     assert.deepEqual(await page.evaluate(() => window.answers), [['k0', 'a1', 'session'], ['k0', 'a2', null], ['k0', 'a3', 'once']]);
     await page.evaluate(() => window.go());
   }));
+
+test('Free DeepSeek pause keeps the chat, shows when to resume and requires consent after expiry', { timeout: 90_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.clock.install({ time: new Date('2027-01-10T21:00:00+08:00') });
+    await page.evaluate(async () => {
+      (await import('/chat/src/i18n/index.ts')).setLanguage('zh-CN');
+      localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: {} }));
+      const app = window.openfilmDesktop;
+      app.agents.list = async () => [{ id: 'openfilm', name: 'OpenFilm', shown: true, status: 'ready' }];
+      app.localAgents.prompt = async (key, text) => {
+        window.calls.push({ key, text });
+        return { ok: false, error: 'Free DeepSeek: hourly limit reached. Try again in 60 seconds. No credits were charged. (429)' };
+      };
+    });
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Finish my short film');
+    await editor.press('Enter');
+    await page.getByText('DeepSeek 已达到每小时免费用量上限').waitFor();
+    await page.getByText('本次请求未扣积分，对话已保留。请在当地时间').waitFor();
+    await page.getByText('Finish my short film').first().waitFor();
+    await page.evaluate(async () => (await import('/chat/src/i18n/index.ts')).setLanguage('en'));
+    await page.getByText('Hourly free DeepSeek limit reached').waitFor();
+    await page.getByRole('link', { name: 'Report an issue' }).waitFor();
+    await page.clock.fastForward(4 * 60 * 60 * 1000);
+    await page.locator('[data-composer-action]').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Continue at standard rates?').waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await page.evaluate(() => window.calls.length), 1);
+  }));

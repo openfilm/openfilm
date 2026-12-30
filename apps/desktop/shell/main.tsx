@@ -20,6 +20,15 @@ import './shell.css';
 import '../chat/src/chat.css';
 
 host.composer = HomeComposer;
+host.chooseFestivalChat = () => {
+  const state = useLocalAgents.getState();
+  const agent = state.roster?.find(a => a.id === 'openfilm' && a.shown && a.status === 'ready');
+  const model = agent?.openfilm?.models.find(m => m.id === 'deepseek/deepseek-v4.1-flash-1214' && m.shown && m.available);
+  if (!model) return false;
+  state.setPref('openfilm', 'model', model.id);
+  state.pick('openfilm');
+  return true;
+};
 host.canvasWriting = {
   Picker: CanvasModelPicker,
   selection: canvasWritingModel,

@@ -1,0 +1,31 @@
+.invitation, .reward, .tabs, .hint, .paper header, .film { display:flex; align-items:center; }
+.invitation { margin-top: 22px; gap: 9px; flex-wrap:wrap; }
+.invitation button { display:inline-flex; align-items:center; gap:7px; padding: 11px 16px; border-radius:24px; font-size:14px; font-weight:600; color:inherit; background:color-mix(in srgb,currentColor 8%, transparent); }
+.invitation button:first-child { background:#ffefcf; color:#212327; }
+.invitation button:last-child:not(:first-child) { padding-inline: 10px; background:transparent; }
+.invitation button:hover { box-shadow:inset 0 0 0 1px currentColor; }
+.reward { gap:2px 14px; margin-top:12px; flex-wrap:wrap; color:var(--subtle); font-size:12.5px; line-height:1.55; }
+.reward b { color:var(--bronze); }
+.tabs { gap:24px; border-bottom:1px solid #faeccc2b; }
+.tabs button { position:relative; padding:6px 0 12px; color:#e5eaf2b8; font-size:14px; }
+.tabs button:is([aria-pressed=true],:hover) { color:#fff0dc; }
+.tabs button[aria-pressed=true]::after {content:'';height:2px; border-radius:4px; background:#f6ca8f; position:absolute; inset:auto 0 -1px;}
+.paper {
+  display:grid; position: relative; gap:16px; overflow:hidden; background:url('./art/grain.svg'),#fff2d8;
+  color:#262c36; padding:23px; border-radius:6px; box-shadow:0 9px 20px #0002;
+}
+.paper::before { content:''; height:5px; position:absolute; inset:0 0 auto; background:repeating-linear-gradient(-50deg,#bd472e 0 10px,transparent 10px 17px,#315565 17px 27px,transparent 27px 34px); }
+.paper header { justify-content:space-between; letter-spacing:.04em; font-size:13px; opacity:.87; }
+.paper header span { font:italic 19px Georgia, serif; color:#b53624; }
+.paper blockquote, .paper textarea { font: 600 20px/1.7 'Songti SC',Georgia,serif; margin:0; min-height:80px; overflow-wrap:anywhere; }
+.paper textarea { width:100%; resize:vertical; color:#262c36; color-scheme:light; background:transparent; border:0; outline:none; }
+.paper textarea::placeholder { color:#807464; }
+.paper footer { text-align:right; color:#776657; font-size:12px; }
+.hint { justify-content:space-between; gap:10px; }
+.back, .hint button { font-size:13px; color:#f5d19c; white-space:nowrap; }
+.unopened { display:flex; flex-direction:column; align-items:center; padding:26px 6px; gap:22px; }
+.film { gap:8px; padding:10px; background:#fff1; border-radius:8px; }
+@media (prefers-reduced-motion:no-preference) {
+  .paper { animation: unfold .42s cubic-bezier(.2,.7,.2,1); transform-origin:center bottom; }
+  @keyframes unfold { from { opacity:.1; transform:perspective(700px) translateY(10px) rotateX(-25deg); } }
+}

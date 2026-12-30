@@ -42,6 +42,8 @@ import { createHomeMode } from './home-mode';
 import { ModeSwitch, Stage } from './HomeStage';
 import { FilmTrain } from './FilmTrain';
 import { NewYear } from './NewYear';
+import { festivalEnabled } from '../festival/campaign';
+import { FestivalBanner, FestivalPerks } from '../festival/FestivalPerks';
 import { OpenSource } from './OpenSource';
 import { Inspiration } from './Inspiration';
 import { isKeptThing, isTemplate, pageOf, triesOf, useThings, type Thing } from './things';
@@ -146,7 +148,7 @@ export function ChatHome({ onOpenProject }: {
   const sheets = { 'data-tone': look.sheet, ...(ground ? { 'data-theme': look.sheet } : {}), ...(bare && look.glass === 'solid' ? {} : { 'data-glass': look.glass }) };
   const toast = useToast();
   /* the parts of the home this person has put away; with no activity to tell of there is none to put away */
-  const shown = (part: HomePart) => !hides.includes(part), told = Boolean(useActivities()?.length);
+  const shown = (part: HomePart) => !hides.includes(part), told = Boolean(useActivities()?.length) || festivalEnabled;
   const there = React.useMemo(() => PARTS.filter((part) => part !== 'activities' || told), [told]);
   /* where one is in the window of all the tools; none: it is put away */
   const [place, setPlace] = React.useState<Place | null>(null);
@@ -349,8 +351,6 @@ export function ChatHome({ onOpenProject }: {
       <div className={home.page} style={measuresOf(now)} data-tinted={now.tint ? '' : undefined}>
         <HomeWall look={now} photo={look.photo} veil={ground?.veil ?? 'transparent'} />
         <div className="side-page-drag" />
-        <OpenSource dressed={look} />
-        <HomeStyle dressed={look} there={there} season={newYear !== null} />
         <div className={`${styles.body} ${home.over}`} data-scroller="" data-over={over || undefined}
           data-tone={look.tone} data-theme={ground ? look.tone : undefined} data-walled={ground ? '' : undefined}
           onDragOver={(event) => { if (!holdsFiles(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setOver(true); }}
@@ -364,7 +364,12 @@ export function ChatHome({ onOpenProject }: {
             mode.set('chat');
             take(given, folders.map(({ file }) => pathOf(file)).filter(Boolean));
           }}>
+          {/* Keep only the window drag region pinned. The three actions scroll with the heading. */}
+          {festivalEnabled && <FestivalPerks dressed={look} />}
+          <OpenSource dressed={look} />
+          <HomeStyle dressed={look} there={there} season={newYear !== null} />
           <div className={styles.home} lang={language} data-chat-home-page="" data-bare={PARTS.every((part) => !shown(part) || !there.includes(part)) || undefined}>
+            {festivalEnabled && <FestivalBanner dressed={look} />}
             {now.wall === 'default' ? <HomeAir snowing={snow !== null || now.scene === 'none'} /> : null}
             <div className={styles.hero} data-top={now.top} data-font={now.font} data-weight={now.weight}>
               <HomeTop top={now.top} words={now.words} halves={now.halves} />

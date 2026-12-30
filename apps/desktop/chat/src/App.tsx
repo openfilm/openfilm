@@ -83,6 +83,8 @@ import { referencePictures } from '@/lib/ref-pictures';
 import type { TurnFileChanges } from '@/lib/file-changes';
 import { readBalance, type TurnBalance } from '@/lib/balance';
 import { BalanceNotice } from '@/components/BalanceNotice';
+import { deepSeekPause } from '../../src/deepseek-offer.mjs';
+import { DeepSeekPause, ResumeAfterOffer } from '@/components/DeepSeekPause';
 import { CopyDiagnostics } from '@/components/CopyDiagnostics';
 import { Notice, type NoticeTone } from '@/components/NoticeCard';
 import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
@@ -488,6 +490,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
 
   /* why the last turn failed: as it happened, or, the chat opened again on it (the app restarted), as it was kept */
   const turnError = localTurn ? localTurn.state.error : asset?.status === 'error' && !(asset as Turn & TurnBalance).balance ? asset.error ?? null : null;
+  const offerPause = React.useMemo(() => asset?.localAgent?.id === 'openfilm' && turnError
+    ? deepSeekPause(turnError, Date.parse(asset.updatedAt) || Date.now()) : null,
+  [asset?.localAgent?.id, asset?.updatedAt, turnError]);
+  const [paidResume, setPaidResume] = React.useState<string | null>(null);
   const modelConnection = asset?.modelConnection;
   const oldConnectionError = (asset?.localAgent?.id === 'openfilm' || asset?.localAgent?.id === 'byok')
     && (turnError === 'Connection error.' || turnError === 'terminated'
@@ -1623,8 +1629,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       setVideoAsk(current => current === videoAsk ? { ...videoAsk, ready: true } : current);
     });
   }, [videoAsk, running, sessionId]);
-  const continueTask = () => {
+  const continueTask = (confirmed = false) => {
     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
+    if (offerPause && Date.now() >= offerPause.end && !confirmed) { setPaidResume(errorNoticeKey); return; }
     if (videoLimit) { setVideoAsk({ id: asset.id, ready: false }); return; }
     const restart = () => {
       const comparison = firstHandoff && fileComparisons.current.get(asset.id);
@@ -2043,7 +2050,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
             <VoiceButton voice={voice}>
               {stopping || continuing || followUpFilled || !voice.available ? (
                 <ComposerAction label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'} look={stopping ? 'stop' : 'send'} data-composer-action=""
-                  onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
+                  onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? () => continueTask() : submitFollowUp}
                   disabled={!stopping && (continuing ? !canContinue : !canSend)}>
                   {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <ArrowUp size={17} strokeWidth={2.2} />}
                 </ComposerAction>
@@ -2102,6 +2109,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       <PromptPillHoverContext.Provider value={pillHover.hover}>
         <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.access || spendAsk)}>
           <StickToBottomContext.Provider value={thread}>
+            {offerPause && canContinue && paidResume === errorNoticeKey ? (
+              <ResumeAfterOffer onCancel={() => setPaidResume(null)}
+                onConfirm={() => { setPaidResume(null); continueTask(true); }} />
+            ) : null}
             <ConfirmDialog open={Boolean(videoAsk && videoAsk.id === asset?.id && videoLimit && canContinue)}
               title={t('composer.videoLimit')} initialFocus="cancel" confirmDisabled={!videoAsk?.ready || running.has(sessionId)}
               cancelLabel={t('projectMenu.cancel')} confirmLabel={t('composer.continueInNewChat')}
@@ -2226,7 +2237,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                       {t('undo.description')}
                     </Notice>
                   ) : null}
-                  {turnError && !closed.has(errorNoticeKey) ? (
+                  {turnError && !closed.has(errorNoticeKey) ? offerPause ? (
+                    <DeepSeekPause pause={offerPause} onClose={() => close(errorNoticeKey)} />
+                  ) : (
                     <Notice tone="error" below onClose={() => close(errorNoticeKey)}
                       actions={<>
                         {/* what to send when it keeps failing */}

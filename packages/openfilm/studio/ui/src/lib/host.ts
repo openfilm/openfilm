@@ -408,6 +408,8 @@ export interface StudioHost {
    * buttons and its menus are those of a project's conversation.
    */
   composer?: React.ComponentType<HostComposerProps>;
+  /** An explicit account-checked choice for new conversations. Does not send a message. */
+  chooseFestivalChat?: () => boolean;
   /**
    * The app shows someone new round as it first opens (lib/first-time), with the agent its chat works with read and
    * chosen there. Without this nothing of the kind is shown.

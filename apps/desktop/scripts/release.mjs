@@ -126,6 +126,12 @@ const pkg = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
 rmSync(work, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 const packageRoot = join(work, 'package');
+// Ship the live festival in official desktop builds only. Never embed the mock catalog by accident.
+const festival2027 = official && process.env.OPENFILM_FESTIVAL_2027 !== '0';
+if (official) {
+  process.env.VITE_OPENFILM_FESTIVAL_2027 = festival2027 ? '1' : '0';
+  process.env.VITE_OPENFILM_FESTIVAL_PREVIEW = '0';
+}
 const editorDist = join(packageRoot, 'studio/ui/dist');
 const vite = join(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js');
 run(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--outDir', join(stage, 'shell/dist'), '--logLevel', 'warn'], { cwd: desktop });
@@ -177,7 +183,12 @@ if (offLock.length) {
   throw new Error(`The installer's packages are not the lockfile's:\n${offLock.map((p) => `  ${p.name} ${p.version} (locked: ${p.locked.join(', ')})`).join('\n')}`);
 }
 /* the build's product file */
-cpSync(productFile, join(stage, 'node_modules/openfilm/product.json'));
+if (festival2027) {
+  product.desktop = { ...product.desktop, festival2027: true };
+  writeFileSync(join(stage, 'node_modules/openfilm/product.json'), JSON.stringify(product));
+} else {
+  cpSync(productFile, join(stage, 'node_modules/openfilm/product.json'));
+}
 
 /* 2b. ffmpeg, the headless browser, Node and macOS helpers for the target platform and chip */
 const runtime = join(work, 'runtime');

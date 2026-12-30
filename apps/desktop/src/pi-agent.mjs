@@ -51,6 +51,7 @@ import { agentSessionsDir, openLog } from './chat-store.mjs';
 import { piShell } from './pi-shell.mjs';
 import { piPermissions } from './pi-permissions.mjs';
 import { WRITE_DESCRIPTION, staleWrites } from './stale-writes.mjs';
+import { deepSeekPause, freeDeepSeekTurn } from './deepseek-offer.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
 import { videoTool, videoTurn } from './video-read-tool.mjs';
 import { canReadVideo, IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isBalanceError, isModelConnectionError, modelOption, modelsJson, providerOf, rateLimitRetry, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
@@ -339,6 +340,9 @@ async function open(client, cwd, resumeId) {
         });
       } },
       { name: 'openfilm-log', hidden: true, factory: (pi) => {
+        pi.on('before_provider_headers', (event) => {
+          if (entry.freeDeepSeek) event.headers['x-openfilm-free-offer'] = 'ny27';
+        });
         pi.on('context_with_system', (event) => {
           const startedAt = Date.now();
           transport.attempt = { startedAt, wire: null };
@@ -382,6 +386,7 @@ async function open(client, cwd, resumeId) {
     const error = String(message.errorMessage ?? '');
     /* Never retry balance/budget refusals even if a numeric credit count in the JSON body looks like 500/429. */
     if (isBalanceError(error)) return false;
+    if (byId.get(entry.model)?.keyEnv === 'OPENFILM_ACCOUNT_KEY' && deepSeekPause(error)) return false;
     if (isModelConnectionError(error)) {
       // A second answer could repeat text that was already streamed to the chat.
       return !message.content.some((block) => block.type === 'text' && block.text);
@@ -402,6 +407,8 @@ async function open(client, cwd, resumeId) {
   else if (videoModel) session.setActiveToolsByName(agentTools(process.platform, byId.get(onModel)));
   sessionId = session.sessionId;
   entry.newTurn = (sources) => {
+    // Keep the offer through tool calls and network retries, even across midnight.
+    entry.freeDeepSeek = freeDeepSeekTurn(byId.get(entry.model));
     permissions.newTurn(sources);
     toldAboutImages = false;
     cuts = 0;

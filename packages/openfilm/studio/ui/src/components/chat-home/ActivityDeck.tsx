@@ -8,6 +8,9 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { activityPicture, inLanguage, openActivity, type Activity } from '@/lib/activities';
 import { loadActivityCover } from '@/lib/activity-cover';
+import { useFestival, showFestival } from '../festival/campaign';
+import { contestIds } from '../festival/prizes';
+import { FestivalSlide } from '../festival/FestivalArt';
 import { BrandLogo } from '../BrandLogo';
 import { ActivityTitle, Lettered } from '../library/ActivityCards';
 import styles from './ActivityDeck.module.css';
@@ -24,7 +27,12 @@ export const onHome = (all: readonly Activity[], order: readonly string[] | null
 export function ActivityDeck({ activities: cards }: { activities: readonly Activity[] }) {
   const t = useT(), language = useLanguage();
   const deck = React.useRef<HTMLElement>(null);
-  const count = cards.length;
+  const { visible, phase } = useFestival();
+  const festival = visible ? (['review', 'payout', 'ended'].includes(phase)
+    ? contestIds : ['film', 'whale', 'free', 'sale', 'contribute', 'invite']) : null;
+  // Lead with the festival, then keep the regular community cards in console order.
+  const slides = festival ? [...festival, ...cards] : cards;
+  const count = slides.length;
   // The parent rebuilds the array on render. Only restart loading if the actual set of picture URLs changes.
   const sources = cards.filter(card => card.picture).map(activityPicture).join(' ');
   const [covers, setCovers] = React.useState<Record<string, string>>({});
@@ -35,7 +43,7 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
   }, [sources]);
   // Consecutive keys keep both neighbours in place across the last-to-first transition.
   const [position, move] = React.useState(0);
-  const cardAt = (offset: number) => cards[((position + offset) % count + count) % count];
+  const index = (offset: number) => ((position + offset) % count + count) % count;
   const turn = (by: number) => move(n => n + by);
 
   React.useEffect(() => {
@@ -102,7 +110,8 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
   }, [count]);
 
   if (!count) return null;
-  const active = cardAt(0)!;
+  const active = slides[index(0)];
+  const activeId = typeof active === 'string' ? active : active.id;
   return (
     <section ref={deck} className={styles.deck} aria-label={t('activity.creative')}
       onKeyDown={event => {
@@ -111,9 +120,16 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
         event.preventDefault();
         turn(event.key === 'ArrowLeft' ? -1 : 1);
       }}>
-      <button type="button" className={styles.poster} data-home-activity={active.id} onClick={() => openActivity(active.id, true)}>
+      <button type="button" className={styles.poster} data-home-activity={activeId} onClick={() => typeof active === 'string' ? showFestival(active) : openActivity(active.id, true)}>
         {(count > 1 ? [-1, 0, 1] : [0]).map(offset => {
-          const card = cardAt(offset)!, note = inLanguage(card.reward, language) || inLanguage(card.text, language);
+          const card = slides[index(offset)];
+          if (typeof card === 'string') return (
+            <span key={position + offset} aria-hidden={offset !== 0} className={styles.slide}
+              style={{ transform: `translateX(${offset * 100}%)` }}>
+              <FestivalSlide id={card} phase={phase} />
+            </span>
+          );
+          const note = inLanguage(card.reward, language) || inLanguage(card.text, language);
           const cover = card.picture && covers[activityPicture(card)];
           return (
             <span key={position + offset} aria-hidden={offset !== 0} className={styles.slide} data-over={card.running ? undefined : ''}

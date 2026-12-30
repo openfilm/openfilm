@@ -15,6 +15,8 @@ import { pickEntry, picksFirst, useFeatured } from '@/lib/film-picks';
 import { streamConfig } from '@/lib/film-stream';
 import { filmTags } from '@/lib/film-tags';
 import { openExample, openPlugins, openTutorial } from '@/lib/plugins-window';
+import { festivalEnabled } from '../festival/campaign';
+import { FestivalHub } from '../festival/FestivalHub';
 import { ActivityTile } from '../library/ActivityCards';
 import { CardPicture } from '../library/CardPicture';
 import { FilmKinds } from '../library/FilmKinds';
@@ -229,6 +231,7 @@ function CommunityPicks({ tab, words, limit, videos, featured, waiting }: {
 /** What one takes part in: those that are on, then the latest that closed, as large as the films under the other tabs. The rest are on their own page. */
 function Activities({ columns }: { columns: number }) {
   const t = useT(), all = useActivities();
+  if (festivalEnabled) return <FestivalHub all={all} fromHome />;
   if (!all) return <div aria-busy="true" />;
   if (!all.length) return <p role="status" className={styles.none}>{t('activity.none')}</p>;
   const on = all.filter(({ running }) => running), closed = all.filter(({ running }) => !running);
@@ -248,6 +251,8 @@ export function Inspiration() {
   const [columns, setColumns] = React.useState(4);
   const search = React.useRef<HTMLInputElement>(null);
   const grid = React.useRef<HTMLDivElement>(null);
+  const tabs = React.useRef<HTMLDivElement>(null);
+  const heading = React.useRef<HTMLDivElement>(null);
   const returnTo = React.useRef<HTMLButtonElement | null>(null);
   const { remix, dialog } = useRemix();
   /* a group of films, or the styles', and what is chosen in it (lib/film-kinds), kept in the tab's own word */
@@ -274,11 +279,36 @@ export function Inspiration() {
     const el = grid.current;
     if (!el) return;
     const read = () => setColumns(Number(getComputedStyle(el).getPropertyValue('--columns')) || 4);
-    read();
-    const observer = new ResizeObserver(read);
+    const row = tabs.current, head = heading.current, scroller = el.closest('[data-scroller]');
+    if (!row || !head || !scroller) return;
+    // Sticky handles layout. Only paint the full-width backing once the heading has passed the row.
+    const pin = () => row.toggleAttribute('data-pinned', head.getBoundingClientRect().bottom < row.getBoundingClientRect().top);
+    const measure = () => {
+      read();
+      el.parentElement?.style.setProperty('--tab-height', row.offsetHeight + 'px');
+      pin();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
+    observer.observe(row);
+    observer.observe(scroller);
+    scroller.addEventListener('scroll', pin, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', pin);
+    };
   }, []);
+
+  // When switching deep in the grid, start the new collection just below the sticky row.
+  const choose = (id: string) => {
+    const row = tabs.current, head = heading.current;
+    if (row && head) {
+      const offset = head.getBoundingClientRect().bottom - row.getBoundingClientRect().top;
+      if (offset < -1) row.closest('[data-scroller]')?.scrollBy({ top: offset, behavior: 'instant' });
+    }
+    setTab(id);
+  };
 
   const browse = (event: React.MouseEvent<HTMLButtonElement>) => {
     returnTo.current = event.currentTarget;
@@ -294,7 +324,7 @@ export function Inspiration() {
   const board = tab === 'benchmark' || tab === 'activities';
   return (
     <section className={styles.feed} data-home-inspiration="" aria-label={title}>
-      <div className={styles.heading}>
+      <div ref={heading} className={styles.heading}>
         <h2>{title}</h2>
         {!board && <div className={styles.search}>
           <Search size={16} aria-hidden />
@@ -308,10 +338,10 @@ export function Inspiration() {
           {query && <button type="button" aria-label={t('communityHome.searchClear')} onClick={() => { setQuery(''); search.current?.focus(); }}><X size={14} /></button>}
         </div>}
       </div>
-      <div className={styles.categories}>
+      <div ref={tabs} className={styles.categories}>
         <div className={styles.filters} role="group" aria-label={t('communityHome.featuredCategories')}>
           {filters.map(({ id, label }) => <button key={id} type="button" data-inspiration-filter={id} data-label={label} aria-pressed={tab === id || 'category:' + pick.group === id}
-            onClick={() => setTab(id)}>{label}</button>)}
+            onClick={() => choose(id)}>{label}</button>)}
         </div>
         {tab === 'benchmark'
           ? <span className={styles.browse} aria-hidden="true">{t('homePage.more')}</span>

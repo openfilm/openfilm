@@ -64,6 +64,9 @@ import { indexCurrent, indexIs } from './community-index.mjs';
 import { communityActivities, pictureKind } from './community-activities.mjs';
 import { homeCards } from './home-cards.mjs';
 import { activityJoin } from './community-share.mjs';
+import { festivalRequest } from './festival.mjs';
+import { festivalBadges } from './festival-badges.mjs';
+import { festivalKey } from './festival-account.mjs';
 import { desktopEvents } from './community-events.mjs';
 import { signInState } from './sign-in.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
@@ -213,6 +216,7 @@ const SKILL_SAY = new Set(['installed', 'update', 'replace', 'rollback', 'auto-u
  * @param {string[]} parts the path after /api/ @param {string} method @returns {boolean}
  */
 export function personsSay(parts, method) {
+  if (parts[0] === 'festival') return true;
   if (parts[0] === 'plugins' && parts[1] === 'film' && parts[2] === 'community' && parts[3] === 'preview') return true;
   if (method === 'GET' || method === 'HEAD') return false;
   const [head, second] = parts;
@@ -1527,6 +1531,22 @@ export async function startStudio({ port = 4747, key, agentSessions, openBrowser
       }
     }
     /* what one takes part in in the Community (community-activities.mjs), and a picture of one */
+    if (parts[0] === 'festival' && !url.search) {
+      res.setHeader('cache-control', 'private, no-store');
+      const body = req.method === 'POST' ? await readJson(req, 24 << 10) : undefined;
+      const owner = req.headers['x-openfilm-account'];
+      const identify = () => owner ? festivalKey(owner) : Promise.resolve(null);
+      if (parts[1] === 'badges') {
+        const result = await festivalBadges(parts.slice(2), req.method ?? '', identify);
+        if (result.data) {
+          res.writeHead(200, { 'content-type': result.type, 'content-length': result.data.length,
+            'x-content-type-options': 'nosniff', 'content-disposition': 'attachment; filename="' + result.file + '"' });
+          return res.end(result.data);
+        }
+        return json(res, 200, result);
+      }
+      return json(res, 200, await festivalRequest(parts.slice(1), req.method ?? '', body, identify));
+    }
     if (parts[0] === 'activities' && parts.length === 1 && req.method === 'GET') return json(res, 200, { activities: await activities.list() });
     if (parts[0] === 'activities' && parts[2] === 'join' && parts.length === 3 && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) {
       res.setHeader('cache-control', 'no-store');

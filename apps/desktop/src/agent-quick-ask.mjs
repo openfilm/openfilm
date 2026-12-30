@@ -6,6 +6,7 @@
  *
  *   const text = await quickAsk({ harness, options, text, signal, onText, light: true });   // null: ask the agent
  */
+import { freeDeepSeekTurn } from './deepseek-offer.mjs';
 import { lightestEffort } from './effort-levels.mjs';
 
 /**
@@ -29,6 +30,7 @@ export function quickRequest(harness, options, light) {
   return {
     url: `${model.baseUrl.replace(/\/+$/, '')}/chat/completions`,
     key,
+    freeDeepSeek: freeDeepSeekTurn(model),
     body: { model: model.model, stream: true, ...(effort === 'auto' ? {} : { reasoning: { effort: effort === 'off' ? 'none' : effort } }) },
   };
 }
@@ -49,7 +51,10 @@ export async function quickAsk({ harness, options = {}, text, signal, onText, li
   }
   const res = await fetchImpl(request.url, {
     method: 'POST',
-    headers: { authorization: `Bearer ${request.key}`, 'content-type': 'application/json', accept: 'text/event-stream' },
+    headers: {
+      authorization: `Bearer ${request.key}`, 'content-type': 'application/json', accept: 'text/event-stream',
+      ...(request.freeDeepSeek ? { 'x-openfilm-free-offer': 'ny27' } : {}),
+    },
     body: JSON.stringify({ ...request.body, messages: [{ role: 'user', content: text }] }),
     signal,
   });

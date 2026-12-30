@@ -1,0 +1,38 @@
+const issues: Record<string, [string, string]> = {
+  not_found: ['活动暂未开放。', 'This activity isn’t available yet.'],
+  forbidden: ['当前账号没有权限，请核对登录账号。', 'Check that you’re signed in with the right account.'],
+  closed: ['活动已截止，无法再提交。', 'Submissions have closed.'],
+  invalid_fields: ['请检查投稿内容后重新提交。', 'Check your entry before resubmitting.'],
+  invalid_card: ['请选择可领取的礼品卡。', 'Choose an available gift card.'],
+  inactive_account: ['当前账号不可用，请检查账号状态。', 'This account is inactive. Check your account status.'],
+  invalid_title: ['请检查作品名称和长度。', 'Check the title and its length.'],
+  invalid_description: ['请检查作品说明和长度。', 'Check the description and its length.'],
+  rights_required: ['请确认作品授权。', 'Confirm the rights to your work.'],
+  already_claimed: ['已记录礼品卡选择，刷新查看。', 'Your selection has been saved. Refresh for details.'],
+  too_early: ['尚未到领取时间。', 'Claims are not open yet.'],
+  not_awarded: ['当前投稿没有待领取的奖励。', 'No award is available for this entry.'],
+  already_awarded: ['已获奖的投稿不能修改。', 'Awarded entries can’t be changed.'],
+  invalid_screening: ['请检查称呼和寄语。', 'Check the name and message.'],
+  invalid_video: ['请使用可直接播放的 HTTPS MP4 或 WebM 链接。', 'Use a direct HTTPS link to an MP4 or WebM video.'],
+  screening_limit: ['最多保留 30 份有效放映链接。', 'You can keep up to 30 active screenings.'],
+  invalid_wish: ['请写 4 到 140 个字，去掉网址和联系方式。', 'Write 4–140 characters without URLs or contact details.'],
+  rate_limited: ['操作太快了，请稍后再试。', 'Please wait a moment before trying again.'],
+  already_posted: ['已经寄出一封心愿。刷新查看收件箱。', 'Your wish has been sent. Refresh your mailbox.'],
+  wish_changed: ['这封心愿已变化，请重新抽取。', 'That wish has changed. Draw again.'],
+  invalid_film: ['请选择你在活动期间已公开的原创影片。', 'Pick your own film published during this event.'],
+  duplicate_film: ['这部影片已经寄出过了，请换一部。', 'This film was already sent. Choose another.'],
+  invalid_work: ['请核对作品链接、署名、发布时间和公开状态。', 'Check the link, ownership, publication date and visibility.'],
+  invalid_link: ['请填写 OpenFilm 以外平台的公开 HTTPS 帖子链接。', 'Enter a public HTTPS post URL from a platform outside OpenFilm.'],
+  invalid_proof: ['请填写创作过程图的 HTTPS 链接，需与成片链接不同。', 'Enter an HTTPS URL for your process image, separate from the film link.'],
+  not_open: ['当前不在参与时间内。', 'This event is not open.'],
+  invalid_author: ['请填写单行署名，请勿包含网址。', 'Enter a single line for your credit without a URL.'],
+  'sign-in': ['请重新登录后继续。', 'Sign in again to continue.'],
+  desktop_sign_in_required: ['请重新登录桌面版。', 'Please sign in to OpenFilm Desktop again.'],
+  festival_unavailable: ['暂时无法确认免费资格，请稍后重试。未扣积分。', 'Free DeepSeek is unavailable. Try again later. No credits were charged.'],
+  festival_model_unavailable: ['请先在模型设置中启用内置 DeepSeek V4.1 Flash。', 'Enable built-in DeepSeek V4.1 Flash in model settings first.'],
+  disabled: ['活动服务尚未开放。', 'The festival service is not open yet.'],
+};
+export function explain(error: unknown, en: boolean) {
+  const code = (error as {code?: string})?.code ?? '';
+  return issues[code]?.[en ? 1 : 0] ?? (en ? 'Could not confirm this request. Refresh to check its status.' : '暂时无法确认，请刷新查看最新状态。');
+}
