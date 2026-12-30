@@ -436,12 +436,12 @@ export async function filmCaptions(root, options = {}) {
  * heard, those its trim leaves. Every word that is said, an "um" too (the subtitles, filmCaptions, leave those out):
  * they are read to cut by. `untranscribed`: the speech that has no transcript yet.
  * @param {string} root @param {import('../lib/film-doc.d.mts').FilmDoc} doc
- * @returns {Promise<{ words: (import('./caption-lines.mjs').HeardWord & { src: string })[], untranscribed: string[] }>}
+ * @returns {Promise<{ words: (import('./caption-lines.mjs').HeardWord & { src: string, clip: string })[], untranscribed: string[] }>}
  */
 export async function filmWords(root, doc) {
   /** @type {Map<string, import('./caption-lines.mjs').HeardWord[] | null>} */
   const said = new Map();
-  /** @type {(import('./caption-lines.mjs').HeardWord & { src: string })[]} */
+  /** @type {(import('./caption-lines.mjs').HeardWord & { src: string, clip: string })[]} */
   const words = [];
   const untranscribed = new Set();
   for (const clip of heardClips(root, doc)) {
@@ -459,7 +459,11 @@ export async function filmWords(root, doc) {
     const { from, to } = span;
     const film = (/** @type {number} */ ms) => Math.round(((clip.at ?? 0) + filmSecondOf(span, Math.min(to, Math.max(from, ms / 1000)))) * 1000);
     /* a word is a clip's when it starts inside the trim, as a subtitle's is (clipCues) */
-    for (const w of heard) if (w.startMs >= from * 1000 - SLACK_MS && w.startMs < to * 1000 - SLACK_MS) words.push({ ...w, startMs: film(w.startMs), endMs: film(w.endMs), src: clip.src });
+    for (const w of heard) {
+      if (w.startMs < from * 1000 - SLACK_MS || w.startMs >= to * 1000 - SLACK_MS) continue;
+      const startMs = film(w.startMs), endMs = film(w.endMs);
+      if (endMs > startMs) words.push({ ...w, startMs, endMs, src: clip.src, clip: clip.id });
+    }
   }
   return { words: words.sort((a, b) => a.startMs - b.startMs), untranscribed: [...untranscribed] };
 }

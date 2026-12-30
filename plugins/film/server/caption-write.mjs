@@ -33,7 +33,16 @@ export async function captionsOf(root, input, cwd) {
     if (typeof input.lines === 'string') return no('--timeline reads what the film says, --lines writes captions of a recording: one at a time.');
     if (!film || !doc) return no('film.html cannot be read: openfilm film look --check says why.');
     const { words, untranscribed } = await filmWords(root, doc);
-    const rows = wordRows(named === null ? words : words.filter((w) => w.src === named));
+    /* Concurrent voices must not form one sentence or cut one another short. */
+    /** @type {Map<string, typeof words>} */
+    const byClip = new Map();
+    for (const w of words) {
+      if (named !== null && w.src !== named) continue;
+      const group = byClip.get(w.clip);
+      if (group) group.push(w);
+      else byClip.set(w.clip, [w]);
+    }
+    const rows = [...byClip.values()].flatMap(wordRows).sort((a, b) => a.startMs - b.startMs);
     const nested = nestedTimelines(film.text, relative(timelineOuter(root), resolve(root)).replaceAll('\\', '/'));
     const notes = [
       ...untranscribed.filter((s) => named === null || s === named).map((s) => `No transcript yet: openfilm media get asr --src ${s}`),

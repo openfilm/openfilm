@@ -70,3 +70,52 @@ test('markers in a timeline\'s folder are that timeline\'s alone, and none is sa
   assert.equal(plain.ok, true);
   assert.match(plain.lines[0], /no markers on this timeline/);
 });
+
+test('place a marker without running a page whose duration is determined at runtime', async () => {
+  const cwd = join(root, 'pages');
+  put('pages/title.html', '<script>window.film={width:640,height:360,duration:6,frame(){}}</script>');
+  put('pages/film.html', film([{ clips: [
+    { id: 'title', src: 'title.html', at: 2 },
+    { id: 'excerpt', src: 'title.html', at: 10, time: [2], speed: 2 },
+  ] }]));
+  put('pages/.openfilm/markers.json', [
+    { id: 'title-mark', t: 1, clip: 'title' },
+    { id: 'excerpt-mark', t: 4, clip: 'excerpt' },
+    { id: 'trimmed', t: 1, clip: 'excerpt' },
+  ]);
+  const { data, lines } = await markers({}, { cwd });
+  const [title, excerpt, trimmed] = data.timelines[0].markers;
+  assert.equal(title.t, 3);
+  assert.equal(excerpt.t, 11);
+  assert.equal(title.durationUnknown, true);
+  assert.equal(trimmed.t, null);
+  assert.equal(trimmed.durationUnknown, undefined);
+  assert.match(lines.find((l) => l.includes('title-mark')), /duration unknown/);
+  assert.match(lines.find((l) => l.includes('trimmed')), /not on the film/);
+});
+
+test('overlapping speech keeps each clip in its own row for its full duration', async () => {
+  const cwd = join(root, 'voices');
+  put('voices/film.html', film(['a', 'b'].map((id) => ({ clips: [{ id, src: id + '.mp3', time: [0, 3] }] }))));
+  put('voices/a.mp3', '');
+  put('voices/b.mp3', '');
+  put('voices/a.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nsupermarket\n');
+  put('voices/b.vtt', 'WEBVTT\n\n00:00:00.200 --> 00:00:00.400\nbye\n');
+  const { data } = await captions({ timeline: true }, { cwd });
+  assert.deepEqual(data.rows, [
+    { startMs: 0, endMs: 2000, text: 'supermarket' },
+    { startMs: 200, endMs: 400, text: 'bye' },
+  ]);
+});
+
+test('a word wholly before a trim, even within rounding tolerance, is absent from both actions', async () => {
+  const cwd = join(root, 'trim');
+  put('trim/film.html', film([{ clips: [{ id: 'vo', src: 'vo.mp3', time: [1, 2] }] }]));
+  put('trim/vo.mp3', '');
+  put('trim/vo.vtt', 'WEBVTT\n\n00:00:00.970 --> 00:00:00.995\n我\n\n00:00:01.100 --> 00:00:01.500\n好\n');
+  put('trim/.openfilm/markers.json', [{ id: 'start', t: 0 }]);
+  const { data } = await captions({ timeline: true }, { cwd });
+  assert.deepEqual(data.rows.map((r) => r.text), ['好']);
+  const placed = await markers({}, { cwd });
+  assert.equal(placed.data.timelines[0].markers[0].said.after, '好');
+});

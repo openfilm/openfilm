@@ -6,7 +6,7 @@
  */
 import { join, relative, resolve } from 'node:path';
 import { probe } from 'openfilm/kernel/server/derived';
-import { clipSpan, filmSecondOf, playedAt } from '../lib/film-doc.mjs';
+import { clipSpan, clipSpeed, filmSecondOf, playedAt } from '../lib/film-doc.mjs';
 import { clipKind } from '../lib/media-kind.mjs';
 import { readMarkers } from '../markers.mjs';
 import { clock } from './caption-lines.mjs';
@@ -63,18 +63,34 @@ async function markersIn(root) {
   if (!markers.length) return null;
   const doc = /** @type {FilmDoc | null} */ ((await readProjectFilm(root)).doc);
   const { words, untranscribed } = doc ? await filmWords(root, doc) : { words: [], untranscribed: [] };
+  const clips = new Map(doc?.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip])));
   const placed = await Promise.all(markers.map(async (m) => {
     /** @type {number | null} */
     let t = m.t;
+    let durationUnknown = false;
     if (m.clip) {
       /* its time is a second of the clip's file: on the film while the clip plays that second */
-      const clip = doc?.tracks.flatMap((track) => track.clips).find((c) => c.id === m.clip);
-      const span = clip && await spanOf(root, clip);
-      const local = span ? filmSecondOf(span, m.t, clip.reverse) : -1;
-      t = span && local >= -EPS && local <= span.length + EPS ? sec((clip.at ?? 0) + local) : null;
+      const clip = clips.get(m.clip);
+      t = null;
+      if (clip) {
+        const span = await spanOf(root, clip);
+        if (span) {
+          const local = filmSecondOf(span, m.t, clip.reverse);
+          if (local >= -EPS && local <= span.length + EPS) t = sec((clip.at ?? 0) + local);
+        } else if (m.t >= (clip.time?.[0] ?? 0)) {
+          /* A page may supply its duration at runtime. A forward, constant rate gives the marker's
+             time without running it, though we cannot confirm the page still lasts that long. */
+          durationUnknown = true;
+          if (!clip.reverse && !clip.speedCurve) t = sec((clip.at ?? 0) + (m.t - (clip.time?.[0] ?? 0)) / clipSpeed(clip));
+        }
+      } else if (!doc) durationUnknown = true;
     }
     const { t: own, ...rest } = m;
-    return { ...rest, t, ...(m.clip ? { clipSecond: own } : {}), clips: doc && t !== null ? await clipsAt(root, doc, t) : [], said: t === null ? null : saidAround(words, t * 1000) };
+    return {
+      ...rest, t, ...(durationUnknown ? { durationUnknown } : {}), ...(m.clip ? { clipSecond: own } : {}),
+      clips: doc && t !== null ? await clipsAt(root, doc, t) : [],
+      said: t === null ? null : saidAround(words, t * 1000),
+    };
   }));
   return { readable: Boolean(doc), untranscribed, markers: placed.sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity)) };
 }
@@ -94,7 +110,8 @@ export async function markersOf(root) {
     if (!found.readable) lines.push('film.html cannot be read (openfilm film look --check says why): only the markers\' own times are known.');
     for (const m of found.markers) {
       lines.push([
-        m.t === null ? 'not on the film now' : `${m.t} s (${clock(m.t * 1000)})`, m.color, m.id, ...(m.name ? [`"${m.name}"`] : []),
+        m.t === null ? (m.durationUnknown ? 'time unknown' : 'not on the film now') : `${m.t} s (${clock(m.t * 1000)})`,
+        ...(m.durationUnknown ? ['clip duration unknown'] : []), m.color, m.id, ...(m.name ? [`"${m.name}"`] : []),
         ...(m.clip ? [`on clip ${m.clip} at ${m.clipSecond} s of its file`] : []),
       ].join('  '));
       for (const c of m.clips) lines.push(`    ${c.clip}  ${c.src}${c.at === null ? ', if it is still playing: it does not say how long it is' : ` at ${c.at} s`}`);
