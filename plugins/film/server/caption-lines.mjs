@@ -59,9 +59,11 @@ export function clock(ms) {
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s).padStart(2, '0')}.${tenths % 10}`;
 }
 
+/** @typedef {{ text: string, tail: string, startMs: number, endMs: number }} HeardWord a word, and what stands between it and the next */
+
 /** Every word of a transcript with its time, and its line's end after the last. @param {readonly SpokenLine[]} lines */
-function heardWords(lines) {
-  /** @type {{ text: string, tail: string, startMs: number, endMs: number }[]} */
+export function heardWords(lines) {
+  /** @type {HeardWord[]} */
   const out = [];
   for (const line of lines) {
     const marks = line.marks?.length ? line.marks : [{ index: 0, startMs: line.startMs }];
@@ -87,9 +89,11 @@ function heardWords(lines) {
  * What was heard as rows to read: one for each breath or sentence, with when it starts. @param {readonly SpokenLine[]} lines
  * @returns {{ startMs: number, text: string }[]}
  */
-export function heardRows(lines) {
-  const words = heardWords(lines);
-  /** @type {{ startMs: number, text: string }[]} */
+export const heardRows = (lines) => wordRows(heardWords(lines)).map(({ startMs, text }) => ({ startMs, text }));
+
+/** Words in order as those rows, each with when it ends too. @param {readonly HeardWord[]} words */
+export function wordRows(words) {
+  /** @type {{ startMs: number, endMs: number, text: string }[]} */
   const rows = [];
   let row = '';
   let at = 0;
@@ -100,7 +104,7 @@ export function heardRows(lines) {
     const pause = next ? next.startMs - w.endMs : Infinity;
     const sentence = /[。！？!?]\s*$/u.test(w.tail) || (/^\.\s*$/.test(w.tail) && !SHORT.test(w.text));
     if (!next || pause >= R.pauseMs || sentence || (cellsOf(row) >= R.rowCells && (pause > 60 || w.tail.trim()))) {
-      rows.push({ startMs: at, text: row.trim() });
+      rows.push({ startMs: at, endMs: w.endMs, text: row.trim() });
       row = '';
     }
   });
