@@ -2500,7 +2500,9 @@ async function renderPicture(args, opts, requestSurface, app) {
       ...(mixed ? { ...(drawingChip ? { composeChip: drawingChip.name, composeFrames: composedFrames, composeFallbacks: gpuFallbacks }
         : { metalFrames: composedFrames, metalFallbacks: gpuFallbacks }), browserFrames } : {}),
     } } : {}),
-    ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
+    // Sidecars follow the frames drawn, including a single range rounded to frames and cut at the film's end.
+    ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) }
+      : range ? { ranges: [[f0 / fps, f1 / fps]] } : {}),
     ...(clearFormat ? { clear } : {}),
     ...(opts.dependencies ? { dependencies: [...used.keys()].filter((file) => !file.startsWith(work)),
       dependencySignatures: [...used].filter(([file]) => !file.startsWith(work)),

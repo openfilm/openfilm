@@ -2790,6 +2790,21 @@ test('standalone bilingual subtitles use the same timeline cues without a movie 
   assert.ok(!phases.includes('rendering'));
 });
 
+test('a single-range sidecar starts and ends on the frames the movie actually exports', ffmpeg, async () => {
+  const q = createExports();
+  // At 25 fps the movie covers [0.2, 0.6). The first greeting ends at the cut.
+  const done = await ended(q, q.start(sidecarProject(), {
+    kind: 'video', fps: 25, hardware: false, audio: false, captions: false,
+    range: [0.185, 0.615], sidecar: 'srt', sidecarTracks: 'visible',
+  }));
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(frameCount(done.out), 10);
+  assert.equal(readFileSync(done.outputs[1], 'utf8'), [
+    '1\n00:00:00,000 --> 00:00:00,200\nHello',
+    '2\n00:00:00,200 --> 00:00:00,400\nHello\n午安',
+  ].join('\n\n') + '\n');
+});
+
 test('a TXT sidecar uses the exported clock and keeps plain text as the default', ffmpeg, async () => {
   const q = createExports();
   const pj = sidecarProject();

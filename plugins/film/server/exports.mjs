@@ -2498,7 +2498,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           phase(job, 'subtitles');
           const cues = sidecarCues ?? (await subtitlesOf(root, false, timeline)).cues;
           const selected = selectedRanges?.map(([from, to]) => /** @type {[number, number]} */ ([from * 1000, to * 1000]));
-          const visible = selected ? filmSubtitleCuesInRanges(cues, selected) : ask.range ? filmSubtitleCuesInRange(cues, ask.range[0] * 1000, ask.range[1] * 1000) : cues;
+          const visible = selected ? filmSubtitleCuesInRanges(cues, selected) : cues;
           const text = ask.sidecar === 'vtt' ? filmSubtitleVtt(visible) : ask.sidecar === 'txt' ? filmSubtitleTranscript(visible, ask.timecodes) : filmSubtitleSrt(visible);
           if (text) {
             const file = `${part.slice(0, -CODEC_EXT[codec].length)}.${ask.sidecar}`;
