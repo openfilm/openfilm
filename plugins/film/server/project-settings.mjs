@@ -17,7 +17,7 @@
  */
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
+import { holding, readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { HttpError } from 'openfilm/kernel/server/http';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 
@@ -106,34 +106,37 @@ async function keptSettings(root) {
  * @param {string} root @param {Record<string, unknown>} patch @returns {Promise<ProjectSettings>}
  */
 export async function patchProjectSettings(root, patch) {
-  const now = await keptSettings(root);
-  /** @type {Record<string, unknown>} */
-  const next = { ...now };
-  if ('fps' in patch) {
-    if (patch.fps === null) delete next.fps;
-    else if (frameRateOf(patch.fps) == null) throw new HttpError(400, `fps: one of ${FRAME_RATES.join(', ')}`);
-    else next.fps = frameRateOf(patch.fps);
-  }
-  if ('trackNames' in patch) {
-    if (patch.trackNames === null) delete next.trackNames;
-    else if (!Array.isArray(patch.trackNames)) throw new HttpError(400, 'trackNames: a list of { name, index, clips }');
-    else next.trackNames = patch.trackNames;
-  }
-  if ('trackHeights' in patch) {
-    if (patch.trackHeights === null) delete next.trackHeights;
-    else if (!Array.isArray(patch.trackHeights)) throw new HttpError(400, 'trackHeights: a list of { height, index, clips }');
-    else next.trackHeights = patch.trackHeights;
-  }
-  if ('motionBlur' in patch) {
-    if (patch.motionBlur === null) delete next.motionBlur;
-    else {
-      const value = motionBlurOf(patch.motionBlur);
-      if (!value) throw new HttpError(400, 'motionBlur: enabled, 2 to 64 samples, shutter from 0 to 1');
-      next.motionBlur = value;
+  const at = join(root, PROJECT_SETTINGS_FILE);
+  await mkdir(dirname(at), { recursive: true });
+  return holding(at, async () => {
+    const now = await keptSettings(root);
+    /** @type {Record<string, unknown>} */
+    const next = { ...now };
+    if ('fps' in patch) {
+      if (patch.fps === null) delete next.fps;
+      else if (frameRateOf(patch.fps) == null) throw new HttpError(400, `fps: one of ${FRAME_RATES.join(', ')}`);
+      else next.fps = frameRateOf(patch.fps);
     }
-  }
-  const kept = parseProjectSettings(next);
-  await mkdir(dirname(join(root, PROJECT_SETTINGS_FILE)), { recursive: true });
-  await writeAtomic(join(root, PROJECT_SETTINGS_FILE), `${JSON.stringify(kept, null, 2)}\n`);
-  return kept;
+    if ('trackNames' in patch) {
+      if (patch.trackNames === null) delete next.trackNames;
+      else if (!Array.isArray(patch.trackNames)) throw new HttpError(400, 'trackNames: a list of { name, index, clips }');
+      else next.trackNames = patch.trackNames;
+    }
+    if ('trackHeights' in patch) {
+      if (patch.trackHeights === null) delete next.trackHeights;
+      else if (!Array.isArray(patch.trackHeights)) throw new HttpError(400, 'trackHeights: a list of { height, index, clips }');
+      else next.trackHeights = patch.trackHeights;
+    }
+    if ('motionBlur' in patch) {
+      if (patch.motionBlur === null) delete next.motionBlur;
+      else {
+        const value = motionBlurOf(patch.motionBlur);
+        if (!value) throw new HttpError(400, 'motionBlur: enabled, 2 to 64 samples, shutter from 0 to 1');
+        next.motionBlur = value;
+      }
+    }
+    const kept = parseProjectSettings(next);
+    await writeAtomic(at, `${JSON.stringify(kept, null, 2)}\n`);
+    return kept;
+  });
 }
