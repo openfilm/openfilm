@@ -5,10 +5,11 @@
  * cropped portrait thumbnail data URL.
  */
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HttpError } from './http.mjs';
 import { studioHome } from './projects.mjs';
+import { readStoreSync } from '../../src/store-file.mjs';
 
 /**
  * @typedef {{
@@ -88,8 +89,10 @@ const file = () => join(studioHome(), 'beauty-presets.json');
 
 /** @returns {BeautyPreset[]} */
 export function readBeautyPresets() {
+  const text = readStoreSync(file());
+  if (text === null) return [];
   try {
-    const raw = JSON.parse(readFileSync(file(), 'utf8'));
+    const raw = JSON.parse(text);
     return beautyPresetsOf(Array.isArray(raw) ? raw : raw?.presets);
   } catch {
     return [];

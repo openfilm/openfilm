@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import fs, { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -76,5 +77,29 @@ test('save, read, rename and delete beauty presets persist in Studio home', () =
     if (prevHome === undefined) delete process.env.OPENFILM_HOME;
     else process.env.OPENFILM_HOME = prevHome;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('a beauty preset list that cannot be read keeps every preset and fails the save', (t) => {
+  const other = mkdtempSync(join(tmpdir(), 'openfilm-beauty-presets-'));
+  const had = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = other;
+  try {
+    saveBeautyPreset({ name: 'Original preset', vars: { '--of-beauty-smooth': '0.4' } });
+    const at = join(other, 'beauty-presets.json');
+    const read = fs.readFileSync;
+    const before = read(at, 'utf8');
+    t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+      if (String(file) === at) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+      return read(file, ...rest);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    assert.throws(() => saveBeautyPreset({ name: 'New preset', vars: { '--of-beauty-smooth': '0.2' } }), (e) => e.code === 'EBUSY');
+    assert.equal(read(at, 'utf8'), before);
+  } finally {
+    if (had === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = had;
+    rmSync(other, { recursive: true, force: true });
   }
 });

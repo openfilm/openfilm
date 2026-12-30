@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import { HttpError } from './http.mjs';
 import { studioHome } from './projects.mjs';
+import { readStoreSync } from '../../src/store-file.mjs';
 
 /**
  * @typedef {{ path: string, file: string }} PresetFile `path` its place in a project; `file` its name in the store
@@ -85,7 +86,9 @@ export function colorPresetsOf(raw) {
 
 /** @returns {ColorPreset[]} */
 export function readColorPresets() {
-  try { return colorPresetsOf(JSON.parse(readFileSync(listFile(), 'utf8'))?.presets); } catch { return []; }
+  const text = readStoreSync(listFile());
+  if (text === null) return [];
+  try { return colorPresetsOf(JSON.parse(text)?.presets); } catch { return []; }
 }
 
 /** The list written, and the files no preset names any more taken away. @param {ColorPreset[]} presets */

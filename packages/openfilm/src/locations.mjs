@@ -16,6 +16,7 @@ import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { isProjectFolder } from './project-folder.mjs';
+import { readStoreSync } from './store-file.mjs';
 
 /** Studio's own home (its settings and keys, not the person's work): OPENFILM_HOME, else ~/.openfilm. */
 export const studioHomeDir = () => process.env.OPENFILM_HOME || join(homedir(), '.openfilm');
@@ -48,7 +49,10 @@ export function setSharedPref(key, value, home = sharedHome()) {
 export function setSharedPrefs(patch, home = sharedHome()) {
   const at = join(home, 'prefs.json');
   let kept = {};
-  try { const raw = JSON.parse(readFileSync(at, 'utf8')); if (raw && typeof raw === 'object' && !Array.isArray(raw)) kept = raw; } catch { /* none yet */ }
+  const text = readStoreSync(at);
+  if (text !== null) {
+    try { const raw = JSON.parse(text); if (raw && typeof raw === 'object' && !Array.isArray(raw)) kept = raw; } catch { /* damaged */ }
+  }
   mkdirSync(home, { recursive: true });
   writeFileSync(`${at}.${process.pid}.tmp`, `${JSON.stringify({ ...kept, ...patch }, null, 2)}\n`);
   renameSync(`${at}.${process.pid}.tmp`, at);
