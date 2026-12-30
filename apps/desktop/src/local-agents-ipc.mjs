@@ -52,6 +52,7 @@ import { realpathSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { recordProblem, problemsFile } from 'openfilm/problems';
+import { freeOnlyRequested } from './festival-status.mjs';
 import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { videoUpdate } from './codex-video-log.mjs';
@@ -525,7 +526,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     let raw = null;
     try {
       const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
-      const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, sources: meta?.sources, recover, isStopped: () => turn?.stopRequested });
+      const freeOnly = entry.agent === 'openfilm' && freeOnlyRequested(meta?.offer ?? { submittedAt: meta?.startedAt });
+      const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, sources: meta?.sources, recover, freeOnly, isStopped: () => turn?.stopRequested });
       result = { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
     } catch (e) {
       if (turn?.stopRequested) {
@@ -624,6 +626,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     if (!entry || turn?.stopRequested || (turn && turn.meta.turnId !== turnId)
       || typeof id !== 'string' || !id || typeof label !== 'string' || !label
       || (behavior !== 'steer' && behavior !== 'followUp')) return { outcome: 'failed' };
+    const freeOnly = entry.agent === 'openfilm' && freeOnlyRequested(opts.offer);
     if (turn?.dispatch && !await turn.dispatch.promise) return { outcome: 'failed' };
     if (turn?.stopRequested || entry.turn !== turn) return { outcome: 'failed' };
     if (!turn || turn.done || !(entry.running > 0)) return { outcome: 'promptRequired' };
@@ -634,7 +637,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     const inputs = turn.inputs ??= new Map();
     inputs.set(id, { label, behavior, draft: behavior === 'followUp' ? opts.draft : undefined });
     noted(opts, 'steer', { messageId: id, behavior, text, images: images.length, prompt: loggedBlocks(entry.cwd, blocks) });
-    const outcome = await entry.session.steer(blocks, { behavior, messageId: id, sources: opts.sources });
+    const outcome = await entry.session.steer(blocks, { behavior, messageId: id, sources: opts.sources, freeOnly });
     if (entry.turn !== turn || turn.done) return { outcome };
     noted(opts, 'steer-answer', { messageId: id, outcome });
     if (inputs.has(id) && outcome !== 'promptRequired') {
@@ -799,9 +802,10 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
      */
     ask: async (agent, text, signal, options = {}, images = [], onText, { light = false } = {}) => {
       if (!isChatAgent(agent)) throw new Error(`Unknown agent: ${String(agent)}`);
+      const freeOnly = agent === 'openfilm' && freeOnlyRequested();
       /* quick work of words alone for OpenFilm's own agent: its model asked straight, without starting the agent */
       if (light && agent === 'openfilm' && !images.length) {
-        const answer = await quickAsk({ harness: await harnessFor(agent), options, text, signal, onText, light });
+        const answer = await quickAsk({ harness: await harnessFor(agent), options, text, signal, onText, light, freeOnly });
         if (answer !== null) return answer;
       }
       let said = '';
@@ -847,7 +851,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
           }
         }
         signal?.throwIfAborted();
-        await session.prompt([{ type: 'text', text }, ...pictures]);
+        await session.prompt([{ type: 'text', text }, ...pictures], { freeOnly });
         return said;
       } finally {
         signal?.removeEventListener('abort', stop);

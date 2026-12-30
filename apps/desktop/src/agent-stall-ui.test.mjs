@@ -1204,8 +1204,8 @@ test('Free DeepSeek pause keeps the chat, shows when to resume and requires cons
       localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: {} }));
       const app = window.openfilmDesktop;
       app.agents.list = async () => [{ id: 'openfilm', name: 'OpenFilm', shown: true, status: 'ready' }];
-      app.localAgents.prompt = async (key, text) => {
-        window.calls.push({ key, text });
+      app.localAgents.prompt = async (key, text, meta) => {
+        window.calls.push({ key, text, offer: meta.offer });
         return { ok: false, error: 'Free DeepSeek: hourly limit reached. Try again in 60 seconds. No credits were charged. (429)' };
       };
     });
@@ -1225,4 +1225,11 @@ test('Free DeepSeek pause keeps the chat, shows when to resume and requires cons
     await dialog.getByText('Continue at standard rates?').waitFor();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     assert.equal(await page.evaluate(() => window.calls.length), 1);
+    await page.locator('[data-composer-action]').click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await page.waitForFunction(() => window.calls.length === 2);
+    const [before, after] = await page.evaluate(() => window.calls.map(c => c.offer));
+    assert.ok(before.submittedAt < Date.parse('2027-01-11T00:00:00+08:00'));
+    assert.equal(after.paidResume, true);
+    assert.equal(after.freeOnly, undefined);
   }));

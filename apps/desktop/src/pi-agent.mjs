@@ -622,6 +622,8 @@ function steer(params) {
     entry.inputIds.set(message, { inputId: messageId, sources: params._meta?.openfilm?.sources });
     entry.receipts.set(messageId, outcome);
   }
+  // A queued follow-up may add a free-only requirement to a running turn, never remove one.
+  entry.freeDeepSeek ||= freeDeepSeekTurn(byId.get(entry.model), params._meta?.openfilm?.freeOnly);
   entry.session.agent[behavior](message);
   return { outcome };
 }

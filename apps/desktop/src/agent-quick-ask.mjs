@@ -20,7 +20,7 @@ import { lightestEffort } from './effort-levels.mjs';
  * is not one asked this way (another API than Chat Completions, no key): then the agent is asked.
  * @param {QuickHarness} harness @param {Record<string, string | number | boolean>} options @param {boolean} light
  */
-export function quickRequest(harness, options, light) {
+export function quickRequest(harness, options, light, freeOnly = freeOnlyRequested()) {
   const id = typeof options.model === 'string' ? options.model : harness.model;
   const model = harness.models.find((m) => m.id === id);
   const key = model ? harness.env?.[model.keyEnv] : null;
@@ -31,7 +31,7 @@ export function quickRequest(harness, options, light) {
   return {
     url: `${model.baseUrl.replace(/\/+$/, '')}/chat/completions`,
     key,
-    freeDeepSeek: freeDeepSeekTurn(model, freeOnlyRequested()),
+    freeDeepSeek: freeDeepSeekTurn(model, freeOnly),
     body: { model: model.model, stream: true, ...(effort === 'auto' ? {} : { reasoning: { effort: effort === 'off' ? 'none' : effort } }) },
   };
 }
@@ -40,11 +40,11 @@ export function quickRequest(harness, options, light) {
  * The model's answer to `text`, whole, and each piece as it comes to `onText`; null when the agent must be asked
  * instead (quickRequest). A refusal is thrown with the service's own words and `status`.
  * @param {{ harness: QuickHarness, options?: Record<string, string | number | boolean>, text: string, signal?: AbortSignal,
- *   onText?: (piece: string) => void, light?: boolean, fetch?: typeof fetch }} o
+ *   onText?: (piece: string) => void, light?: boolean, freeOnly?: boolean, fetch?: typeof fetch }} o
  * @returns {Promise<string | null>}
  */
-export async function quickAsk({ harness, options = {}, text, signal, onText, light = false, fetch: fetchImpl = fetch }) {
-  const request = quickRequest(harness, options, light);
+export async function quickAsk({ harness, options = {}, text, signal, onText, light = false, freeOnly, fetch: fetchImpl = fetch }) {
+  const request = quickRequest(harness, options, light, freeOnly);
   if (!request) return null;
   if (harness.disconnected) {
     harness.disconnected.throwIfAborted();

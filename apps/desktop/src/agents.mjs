@@ -2032,13 +2032,17 @@ export class AgentSession {
   }
 
   /** Only an explicit promptRequired means the agent did not take the message. */
-  async steer(blocks, { behavior, messageId, sources }) {
+  async steer(blocks, { behavior, messageId, sources, freeOnly }) {
     if (!this.sessionId || !this.info?.steering || (behavior === 'followUp' && !this.info.followUp)) return 'failed';
     const language = this.opts.skills ? replyLanguageNote(blocks) : '';
+    const protect = freeOnly === true && this.opts.agent === 'openfilm';
     const result = await this.conn.agent.request('_session/steering', {
       sessionId: this.sessionId,
       prompt: language ? [...blocks, { type: 'text', text: language }] : blocks,
-      _meta: { steering: { behavior, messageId, idleBehavior: 'promptRequired' }, ...(this.opts.harness && sources?.length ? { openfilm: { sources } } : {}) },
+      _meta: { steering: { behavior, messageId, idleBehavior: 'promptRequired' },
+        ...(this.opts.harness && (sources?.length || protect) ? { openfilm: {
+          ...(sources?.length ? { sources } : {}), ...(protect ? { freeOnly: true } : {}),
+        } } : {}) },
     }).catch(() => null);
     return typeof result?.outcome === 'string' ? result.outcome : 'unknown';
   }

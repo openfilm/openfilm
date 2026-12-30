@@ -148,7 +148,9 @@ export function ChatHome({ onOpenProject }: {
   const sheets = { 'data-tone': look.sheet, ...(ground ? { 'data-theme': look.sheet } : {}), ...(bare && look.glass === 'solid' ? {} : { 'data-glass': look.glass }) };
   const toast = useToast();
   /* the parts of the home this person has put away; with no activity to tell of there is none to put away */
-  const { visible: festivalEnabled } = useFestival();
+  const { visible: festivalEnabled, freeChat, preview } = useFestival();
+  // Snapshot the promise shown on this render before connectors, uploads or project creation can wait.
+  const offer = freeChat && !preview ? { freeOnly: true as const } : {};
   const shown = (part: HomePart) => !hides.includes(part), told = Boolean(useActivities()?.length) || festivalEnabled;
   const there = React.useMemo(() => PARTS.filter((part) => part !== 'activities' || told), [told]);
   /* where one is in the window of all the tools; none: it is put away */
@@ -273,7 +275,7 @@ export function ChatHome({ onOpenProject }: {
   const send = (written: HostDraft) => {
     if (!used.length) {
       const { text, words, skills, refs } = written;
-      begin({ name: projectNameFrom(words || (skills[0]?.title ?? ''), t('project.untitled')), text: text.trim(), skills, refs, files }, done);
+      begin({ ...offer, name: projectNameFrom(words || (skills[0]?.title ?? ''), t('project.untitled')), text: text.trim(), skills, refs, files }, done);
       return;
     }
     const [first] = lacking, missing = missingOf(used, files, written.words, t);
@@ -302,7 +304,7 @@ export function ChatHome({ onOpenProject }: {
       const laid = used.find(isTemplate), scene = laid?.kind === 'scene' ? laid.scene : undefined, item = scene?.template ? itemByCid(`template/${scene.template}`) : null;
       const over = item && placesOf(item) ? files.filter(({ kind }) => kind === 'image' || kind === 'video').length > placesOf(item) : false;
       const template = laid && item ? { item, title: laid.name, music: item.music ? undefined : scene?.music, shape: picked[laid.id]?.frame } : undefined;
-      return () => begin({ ...first, text: over ? [first.text, t('chatHome.addTheRest')].join(joined(language) ? '' : ' ') : first.text, template, ...(watched ? { name: projectOfWatched(watched, t), refs: [...first.refs, referenceOfWatched(watched, t)] } : {}), files }, done);
+      return () => begin({ ...first, ...offer, text: over ? [first.text, t('chatHome.addTheRest')].join(joined(language) ? '' : ' ') : first.text, template, ...(watched ? { name: projectOfWatched(watched, t), refs: [...first.refs, referenceOfWatched(watched, t)] } : {}), files }, done);
     });
     /* each that is not on this computer yet is asked about before it is got */
     used.reduceRight((next, thing) => (thing.kind === 'skill' && thing.skill.installed === false ? () => consent.ask(thing.skill, next) : next), go)();
@@ -406,7 +408,7 @@ export function ChatHome({ onOpenProject }: {
         </div>
       </div>
       {place ? <ToolsPanel tools={tools} doing={doing} hearing={hearing} place={place} onPlace={setPlace} toast={toast} making={{ busy, failed }}
-        onStart={(text, name, begun) => begin({ name: projectNameFrom(name, t('project.untitled')), text, skills: [], refs: [], files: [] }, () => { begun(); setPlace(null); })}
+        onStart={(text, name, begun) => begin({ ...offer, name: projectNameFrom(name, t('project.untitled')), text, skills: [], refs: [], files: [] }, () => { begun(); setPlace(null); })}
         onGive={(file) => aside(() => { take([file]); write(); })} onClose={() => { hearing.stop(); setPlace(null); }} /> : null}
       {doing.dialogs}
       {dialog.input}

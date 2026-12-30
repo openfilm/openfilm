@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { desktopFestival, freeOnlyRequested } from './festival-status.mjs';
 import { quickAsk } from './agent-quick-ask.mjs';
 import { AgentSession } from './agents.mjs';
+import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
+import { firstMessageOf } from './first-message.mjs';
 import { agentOffer } from './openfilm-agent.mjs';
 import { deepSeekPause, freeDeepSeekTurn, offerEndsAt } from './deepseek-offer.mjs';
 
@@ -53,6 +55,53 @@ test('No guard without confirmation. A confirmed guard survives revocation, rest
   assert.equal(freeOnlyRequested(), true);
   t.mock.timers.tick(offerEndsAt - live.now + 70000);
   assert.equal(freeOnlyRequested(), false);
+});
+
+test('A click before sleep, a queued input and a resumed attempt keep free-only through launch delays', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: offerEndsAt - 1000 });
+  const { status, path } = statusFixture(t, async () => ({ ...live, now: Date.now() }));
+  await status();
+  const clicked = { submittedAt: Date.now() };
+  const home = firstMessageOf({ text: 'Hi', freeOnly: true, paidResume: true });
+  assert.deepEqual(home, { text: 'Hi', freeOnly: true });
+  assert.deepEqual(firstMessageOf({ text: 'Hi', freeOnly: 'true' }), { text: 'Hi' });
+  t.mock.timers.tick(1500);
+  assert.equal(freeOnlyRequested(), true);
+  assert.equal(freeOnlyRequested({ paidResume: true }), false);
+  t.mock.timers.tick(3_600_000);
+  desktopFestival(path, async () => null);
+  assert.equal(freeOnlyRequested(), false);
+  assert.equal(freeOnlyRequested({ submittedAt: start - 1 }), false);
+
+  const handlers = new Map();
+  const ipc = registerLocalAgentIpc({ handle: (key, fn) => handlers.set(key, fn) }, { trusted: () => true, harness: async () => ({}) });
+  t.after(() => ipc.closeAll());
+  const sender = { once() {}, send() {}, isDestroyed: () => false };
+  const call = (name, opts) => handlers.get('desktop:local-agents:' + name)({ sender }, opts);
+  const sent = [];
+  const pending = Promise.withResolvers();
+  t.mock.method(AgentSession.prototype, 'start', async () => ({ sessionId: 's', followUp: true }));
+  t.mock.method(AgentSession.prototype, 'prompt', async function (_, { freeOnly, turnId }) {
+    sent.push(freeOnly);
+    this.opts.onSend({ prompt: [] });
+    if (turnId === 'first') await pending.promise;
+    return 'end_turn';
+  });
+  t.mock.method(AgentSession.prototype, 'steer', async (_, { freeOnly }) => { sent.push(freeOnly); return 'queued'; });
+  const cwd = join(path, '..');
+  const { key } = await call('start', { agent: 'openfilm', cwd });
+  const first = call('prompt', { key, text: 'Hello', meta: { turnId: 'first', offer: clicked } });
+  const queued = await call('steer', { key, turnId: 'first', messageId: 'second', label: 'Later', text: 'Later', behavior: 'followUp', offer: clicked });
+  pending.resolve();
+  assert.equal((await first).ok, true);
+  assert.equal(queued.outcome, 'queued');
+  for (const [turnId, offer] of [['retry', clicked], ['home', home], ['confirmed', { paidResume: true }], ['new', { submittedAt: Date.now() }]]) {
+    const reply = await call('prompt', { key, text: 'Hi', meta: { turnId, offer, recovery: turnId === 'retry' } });
+    assert.equal(reply.ok, true, reply.error);
+  }
+  const own = await call('start', { agent: 'byok', cwd });
+  await call('prompt', { key: own.key, text: 'Hi', meta: { turnId: 'own', offer: clicked } });
+  assert.deepEqual(sent, [true, true, true, true, false, false, false]);
 });
 
 const busy = 'Free DeepSeek: hourly limit reached. Try again in 1 second. No credits were charged.';

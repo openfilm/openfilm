@@ -50,7 +50,7 @@ const zh = {
     instructions: [
       ['通过专属链接邀请', '新用户需在活动期内通过你的链接注册，每人仅绑定一位邀请人。自邀、重复注册和虚假账号不计入。'],
       ['两笔积分分开计算', '每位有效新用户注册后，你得 100 积分。对方在注册后 7 天内首次订阅，你再得 100 积分。两项各上限 10,000 活动积分，永久有效，与排名奖励另计。'],
-      ['帮朋友完成第一次创作', '截至 1 月 10 日 23:59，新朋友可登录领取 100 永久积分，用内置 DeepSeek 免费写剧本。和朋友一起把第一个想法做成可以预览的作品。'],
+      ['帮朋友完成第一次创作', '新朋友可在北京时间 1 月 10 日 23:59 前登录领取 100 永久积分。和朋友一起选一个镜头，保存项目，再看看第一次预览的效果。'],
       ['按完成首次创作的人数排名', '受邀人注册后 7 天内保存首个项目并生成预览，计入推荐榜。每人只计一次，无需订阅或公开发布。同分先看有效注册人数，再看谁更早达到该成绩。'],
       ['最佳推荐官徽章', '固定奖项获奖者可获得专属永久徽章。所有人都能查看，只有获奖者本人可以下载模型和高清原图。'],
     ],
@@ -199,7 +199,7 @@ const english: Record<keyof typeof zh, Omit<Brief, 'related'>> = {
     instructions: [
       ['Use your personal link', 'New users must sign up through your link during the event. Each person can have only one referrer. Self-referrals, duplicate registrations, and fake accounts do not count.'],
       ['Earn two separate bonuses', 'Each valid signup earns you 100 credits. A first subscription within 7 days of signup earns another 100. Each bonus has its own 10,000-credit cap. These credits never expire and are separate from ranking prizes.'],
-      ['Get your friend started', 'Through Jan 10 at 23:59 (UTC+8), friends can sign in to claim 100 credits that never expire and use built-in DeepSeek for free. Help them turn an idea into a project they can preview.'],
+      ['Get your friend started', 'Friends can sign in by Jan 10 at 23:59 (UTC+8) to claim 100 credits that never expire. Help them choose a shot, save the project and watch their first preview.'],
       ['How rankings work', 'Each friend who saves a first project and generates a preview within 7 days of signup counts once. No subscription or public post is required. Ties go to the referrer with more valid signups, then to the one who reached the score first.'],
       ['An exclusive badge', 'Winners of the four ranked prize tiers get a permanent Top Referrer badge. Anyone can view it. Only the recipient can download the model and high-resolution image.'],
     ],

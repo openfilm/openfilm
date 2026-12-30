@@ -19,6 +19,15 @@ test('each event has a title, subtitle, brief and a valid related link in both f
   }
 });
 
+test('referral messages and instructions do not promise a separate model offer that can pause', () => {
+  for (const en of [true, false]) {
+    const draft = festivalLabels(en).inviteDraft;
+    const brief = briefFor('invite', en);
+    assert.match(draft, /23:59/);
+    assert.doesNotMatch([draft, brief.intro, ...brief.instructions.flat(), ...brief.answer].join(' '), /DeepSeek|免费|\bfree\b|unlimited/i);
+  }
+});
+
 test('edition-specific offer labels and prize totals stay paired', () => {
   assert.equal(festivalLabels(true).annualDiscount + festivalLabels(true).discountUnit, '25%OFF');
   assert.equal(festivalLabels(false).annualDiscount + festivalLabels(false).discountUnit, '75折');

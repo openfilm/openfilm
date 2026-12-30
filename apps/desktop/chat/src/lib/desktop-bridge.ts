@@ -99,6 +99,7 @@ export interface LocalStall {
 export type LocalAgentFailure = { ok: false; error: string; code?: string; balance?: Balance; modelConnection?: ModelConnectionFailure; stall?: LocalStall; sessionClosed?: boolean };
 
 export type LiveInput = {
+  offer?: LocalAgentTurnMeta['offer'];
   turnId: string;
   messageId: string;
   behavior: 'steer' | 'followUp';
@@ -141,6 +142,8 @@ export interface PromptImage { data: string; mimeType: string }
 
 /** What the page hands the shell with a prompt, so a reloaded page can put the running turn back. */
 export interface LocalAgentTurnMeta {
+  /** Time of the original send, before waiting for attachments, another turn or an agent connection. */
+  offer?: { submittedAt: number; freeOnly?: true; paidResume?: true };
   /** Explicit attachments only, outside the prompt text. Read access lasts for this turn. */
   sources?: Array<{ kind: 'file' | 'folder'; path: string }>;
   turnId: string;

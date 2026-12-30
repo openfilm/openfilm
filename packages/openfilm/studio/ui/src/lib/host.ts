@@ -148,7 +148,7 @@ export interface NamedSkill { name: string; description: string; title?: string 
  * A new conversation's first message: what it says, the skills named in it (the pills of its text), the things it points
  * at, and the files and folders of this computer it brings, each by its path (these after its words, as pills).
  */
-export interface FirstMessage { text: string; skills?: NamedSkill[]; refs?: Reference[]; paths?: string[] }
+export interface FirstMessage { text: string; freeOnly?: true; skills?: NamedSkill[]; refs?: Reference[]; paths?: string[] }
 
 /** What is written in the app's composer (`composer`): as a conversation is sent it, and its words alone. */
 export interface HostDraft { text: string; words: string; skills: NamedSkill[]; refs?: Reference[] | undefined }

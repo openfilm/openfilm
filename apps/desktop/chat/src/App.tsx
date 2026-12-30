@@ -179,6 +179,7 @@ function QueuedInputs({ turn, disabled, onRecall }: {
 }
 
 interface ChatMessage {
+  offer?: LocalAgentTurnMeta['offer'];
   id: string;
   sessionId: string;
   agent: LocalAgentId;
@@ -195,7 +196,7 @@ interface ChatMessage {
 }
 
 /** A stop during preparation leaves the original message ready to send when the task is continued. */
-type ChatTurn = Turn & TurnChatQuotes & { unsent?: ChatMessage; retryHandoff?: { text: string; digest: string }; modelConnection?: ModelConnectionFailure };
+type ChatTurn = Turn & TurnChatQuotes & { offer?: LocalAgentTurnMeta['offer']; unsent?: ChatMessage; retryHandoff?: { text: string; digest: string }; modelConnection?: ModelConnectionFailure };
 
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
@@ -1112,6 +1113,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       localAgent,
       ...(origin ? { origin } : {}),
     } as Turn;
+    const offer = message?.offer ?? recovery?.offer;
+    if (offer) started.offer = offer;
     if (shown) {
       setChatStart(null);
       setTurns((list) => mergeAssetLists([started], list));
@@ -1128,7 +1131,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     }));
     const meta: LocalAgentTurnMeta = {
       turnId: id, projectId: projectKey, projectTitle: project.name, sessionId, agent, prompt: instruction,
-      turnNo, startedAt: Date.now(), turn: started,
+      turnNo, startedAt: Date.now(), turn: started, ...(offer ? { offer } : {}),
       ...(recovery && !recovery.unsent ? { recovery: true, recoveryItems: prior?.length ?? 0 } : {}),
       ...(resumedWith ? { resumedWith } : {}),
       ...(handoff ? { handoff: true } : {}),
@@ -1446,7 +1449,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         }
         turn.onDelivery.set(id, () => { queuedDrafts.current.delete(id); data.sent(); data.said(); });
         outcome = await steerLocalAgentTurn({
-          turnId: turn.turnId, messageId: id, behavior, label,
+          turnId: turn.turnId, messageId: id, behavior, label, ...(message.offer ? { offer: message.offer } : {}),
           ...(input.draft ? { draft: storeDraft(input.draft, files) } : {}),
           text: withLocalReferences(data.text, localSources), images: data.images, sources,
         });
@@ -1512,7 +1515,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   }
 
   /** False when the message could not enter the send queue and the comment must stay in the composer. */
-  function submitWithQuotes(quoteDraftItems: readonly ChatQuoteDraftItem[], queue = false): boolean {
+  function submitWithQuotes(quoteDraftItems: readonly ChatQuoteDraftItem[], queue = false, freeOnly = false): boolean {
     if (starting || live?.state.preparingInput) return false;
     const chatQuotes = toChatQuoteItems(quoteDraftItems);
     const draftText = latestDraft.current;
@@ -1549,6 +1552,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const meant = partsMeant(parts, chatMode);
     const message: ChatMessage = {
       id: makeLocalAgentTurnId(), sessionId, agent, instruction,
+      ...(agent === 'openfilm' ? { offer: { submittedAt: Date.now(), ...(freeOnly ? { freeOnly: true as const } : {}) } } : {}),
       display: instruction ? buildPromptDisplay(draftText, followUpRefs.map((pill) => {
         const file = attachedById.get(pill.id);
         return file ? sentPill(attachmentPill(file)) : pill;
@@ -1633,6 +1637,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
     if (offerPause && Date.now() >= offerPause.end && !confirmed) { setPaidResume(errorNoticeKey); return; }
     if (videoLimit) { setVideoAsk({ id: asset.id, ready: false }); return; }
+    const submittedAt = Date.now();
     const restart = () => {
       const comparison = firstHandoff && fileComparisons.current.get(asset.id);
       if (comparison) {
@@ -1650,11 +1655,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       if (firstHandoff && history.length !== 1) return;
       const saved = history.find(({ turn }) => turn.id === asset.id);
       if (!saved || (saved.turn.status !== 'cancelled' && saved.turn.status !== 'error')) return;
-      const stopped: ChatTurn = saved.turn;
+      const prior: ChatTurn = saved.turn;
+      // Only a positive response to the standard-rate dialog releases a previous free-only request.
+      const offer: ChatTurn['offer'] = confirmed ? { submittedAt, paidResume: true }
+        : offerPause ? { submittedAt, freeOnly: true }
+        : prior.offer ?? (agent === 'openfilm' ? { submittedAt } : undefined);
+      const stopped: ChatTurn = { ...prior, ...(offer ? { offer } : {}) };
       const unsent = stopped.unsent;
       if (unsent) {
         void checkAttachments(stopped, unsent).then(ok => {
-          if (ok && !latestDraft.current.trim()) void sendMessage({ ...unsent, agent }, unsent.files, { recovery: stopped });
+          if (ok && !latestDraft.current.trim()) void sendMessage({ ...unsent, agent, offer }, unsent.files, { recovery: stopped });
         });
         return;
       }
@@ -1707,7 +1717,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (saved?.turn.id !== asset.id || saved.turn.status !== 'error' || runningLocalTurns(projectKey).some(r => r.sessionId === sessionId)) return;
     const next = newSession().id;
     continueConversationView(project.id, sessionId, next);
-    void sendMessage({ id: makeLocalAgentTurnId(), sessionId: next, agent, continuedFromTurn: asset.id,
+    void sendMessage({ id: makeLocalAgentTurnId(), sessionId: next, agent, continuedFromTurn: asset.id, offer: asset.offer,
       instruction: videoHandoff(history, t('composer.videoHandoff')), display: null,
       refs: [], skills: [], files: [], parts: parts?.tabs.filter(tab => tab.aim).map(tab => tab.id) });
     switchSession(next);
@@ -1858,7 +1868,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     /* as this render has it: what is put in the composer reaches it a moment later, its files once they are looked at */
     if (!followUpFilled || attachmentsInText(composerFiles.files, followUpRefs).some((file) => file.state === 'pending')) return;
     setFirstMessage(null);
-    if (firstPlaced.current?.id === sessionId && latestDraft.current === firstPlaced.current.text && !quoteDrafts.length) submitFollowUp();
+    if (firstPlaced.current?.id === sessionId && latestDraft.current === firstPlaced.current.text && !quoteDrafts.length) {
+      submitWithQuotes(quoteDrafts, false, firstMessage.message.freeOnly);
+    }
   });
   /* the sidebar renames, pins, archives or deletes one of these conversations (it asked the person before a delete);
      one that is working is not archived or deleted */
