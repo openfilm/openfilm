@@ -9,6 +9,24 @@ import { inverse } from './undo.ts';
 
 const film = (...tracks: object[][]): Film => ({ stage: { w: 1920, h: 1080 }, tracks: tracks.map((clips) => ({ clips })) as Film['tracks'] });
 const apply = (f: Film, ops: Op[]) => applyOps(structuredClone(f), ops) as Film;
+test('batch edits and undo locate a shared track once, with exact redo and unrelated fields intact', () => {
+  const before = film(Array.from({ length: 600 }, (_, i) => ({ id: `c${i}`, src: 'a.mp4', at: i, time: [0, 1] })));
+  const edits: Op[] = [{ op: 'props', edits: Array.from({ length: 150 }, (_, i) => ({ clip: `c${599 - i}`, prop: 'volume', value: 0.5 })) }];
+  const after = structuredClone(before);
+  let reads = 0;
+  for (const doc of [before, after]) for (const c of doc.tracks[0]!.clips) {
+    const id = c.id;
+    Object.defineProperty(c, 'id', { enumerable: true, get() { reads++; return id; } });
+  }
+  applyOps(after, edits);
+  const back = inverse(before, after, edits);
+  const restored = apply(after, back);
+  assert.ok(reads < 600 * 20, `read clip ids ${reads} times`);
+  assert.equal(after.tracks[0]!.clips.filter((c) => c.volume === 0.5).length, 150);
+  assert.deepEqual(restored, before);
+  assert.deepEqual(apply(restored, edits), after);
+});
+
 const roundTrip = (f: Film, ops: Op[]) => {
   const after = apply(f, ops);
   assert.deepEqual(apply(after, inverse(f, after, ops)), f, 'undo puts the film back');

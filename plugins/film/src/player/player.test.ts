@@ -126,6 +126,81 @@ test('edits keep a shared recording, drop removed audio and never fetch obsolete
   assert.equal(player['buffers'].size, 0);
 });
 
+test('players share a decode but only the last owner can cancel it; versions and streams stay apart', async (t) => {
+  const players = [new Player(), new Player()];
+  const [a, b] = players;
+  const calls: AbortSignal[] = [];
+  t.mock.method(globalThis, 'fetch', (_url: string, { signal }: { signal: AbortSignal }) => new Promise((_, reject) => {
+    calls.push(signal);
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const clip = { src: 'take.mp4', at: 0, from: 0, to: 1, volume: 1, speed: 1 };
+  for (const p of players) {
+    p['decoder'] = {} as BaseAudioContext;
+    p.setVersions(() => 1);
+    p.load('https://shared.test', [clip], 2);
+  }
+  await Promise.resolve();
+  assert.equal(calls.length, 1);
+  a!.setVersions(() => 2);
+  await Promise.resolve();
+  assert.deepEqual(calls.map((c) => c.aborted), [false, false]);
+  b!.load('https://shared.test', [{ ...clip, stream: 2 }], 2);
+  await Promise.resolve();
+  assert.deepEqual(calls.map((c) => c.aborted), [true, false, false]);
+  a!.load('https://shared.test', [], 2);
+  b!.load('https://shared.test', [], 2);
+  assert.ok(calls.every((c) => c.aborted));
+});
+
+test('an idle player lets go of pending work and refills only the latest mix on return', async (t) => {
+  const p = new Player();
+  p['decoder'] = {} as BaseAudioContext;
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', (url: string, { signal }: { signal: AbortSignal }) => new Promise((_, reject) => {
+    calls.push(new URL(url).pathname);
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const clip = { src: 'old.mp3', at: 0, from: 0, to: 1, volume: 1, speed: 1 };
+  p.load('https://idle.test', [clip], 2);
+  await Promise.resolve();
+  p.setForeground(false);
+  p.load('https://idle.test', [{ ...clip, src: 'new.mp3' }], 2);
+  await Promise.resolve();
+  assert.equal(p['buffers'].size, 0);
+  assert.deepEqual(calls, ['/old.mp3']);
+  p.setForeground(true);
+  await Promise.resolve();
+  assert.deepEqual(calls, ['/old.mp3', '/new.mp3']);
+  p.load('https://idle.test', [], 2);
+});
+
+test('idle trimming keeps the opening cue but releases distant and oversized audio', async (t) => {
+  const player = new Player();
+  const calls: string[] = [];
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    calls.push(new URL(url).pathname);
+    return new Response(new Uint8Array([url.includes('large') ? 180 : 2]), { headers: { 'x-sound-length': '180' } });
+  });
+  player['decoder'] = { decodeAudioData: async (data: ArrayBuffer) => ({ length: new Uint8Array(data)[0]! * 48000, numberOfChannels: 2 }) } as unknown as BaseAudioContext;
+  const sounds = ['here', 'large', 'later'].map((name, i) => ({ src: `${name}.wav`, at: i === 2 ? 12 : 0, from: 0, to: 2, speed: 1, volume: 1 }));
+  player.load('https://trim.test/', sounds, 20);
+  const buffers = player['buffers'];
+  await Promise.all([...buffers.values()].map((v) => v.buffer));
+  try {
+    player.setForeground(false);
+    t.mock.timers.tick(29_999);
+    assert.equal(buffers.size, 3);
+    t.mock.timers.tick(1);
+    assert.deepEqual([...buffers.keys()], ['here.wav']);
+    player.setForeground(true);
+    await Promise.all([...buffers.values()].map((v) => v.buffer));
+    assert.equal(buffers.size, 3);
+    assert.deepEqual(calls.sort(), ['/here.wav', '/large.wav', '/large.wav', '/later.wav', '/later.wav']);
+  } finally { player.load('https://trim.test/', [], 20); }
+});
+
 test('changing file versions and switching origins abort in-flight reads of the previous bytes', async (t) => {
   const player = new Player();
   player['decoder'] = {} as BaseAudioContext;
@@ -387,6 +462,45 @@ function audioClock(t: TestContext) {
   };
   return { set, scheduled, levels, changeState };
 }
+
+test('undo can reuse a just removed sound, but never another version, stream or project', async (t) => {
+  const { set, scheduled } = audioClock(t);
+  const reads: string[] = [];
+  set('fetch', async (url: string) => {
+    reads.push(url);
+    return new Response(new Uint8Array([1]), { headers: { 'x-sound-length': '0.4' } });
+  });
+  const player = new Player();
+  const clip = { src: 'take.wav', at: 0, from: 0, to: 0.4, speed: 1, volume: 1 };
+  const restore = async (origin = 'https://edits.test', stream = 1) => {
+    player.load(origin, [{ ...clip, stream }], 1);
+    await player.cue(0);
+    player.play(0);
+    player.pause();
+    player.load(origin, [], 1);
+  };
+  try {
+    player.setVersions(() => 1);
+    await restore();
+    await restore();
+    assert.equal(reads.length, 1);
+    assert.equal(scheduled.length, 2);
+    player.setForeground(false);
+    player.setForeground(true);
+    await restore();
+    assert.equal(reads.length, 2, 'leaving the project clears the undo hint');
+    player.setVersions(() => 2);
+    await restore();
+    await restore(undefined, 2);
+    await restore('https://other.test', 2);
+    assert.equal(reads.length, 5);
+    player.setVersions(() => undefined);
+    await restore();
+    await restore();
+    assert.equal(reads.length, 7, 'a recording with no known version is read again');
+    assert.equal(scheduled.length, 8);
+  } finally { player.close(); }
+});
 
 test('a slow bed cannot block a short voice. Replay and mid-word seeks schedule once on the audio clock', async (t) => {
   const { set, scheduled } = audioClock(t);

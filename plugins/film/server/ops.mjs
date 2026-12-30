@@ -60,6 +60,15 @@ function find(/** @type {FilmValue} */ value, /** @type {string} */ id) {
   throw new EditError(`clip "${id}" is not in ${FILM_FILE} any more`, 'conflict');
 }
 
+/** Within a batch that has not yet moved or removed any clips, look them up once, keeping find's first match. */
+function batchFind(/** @type {FilmValue} */ value, /** @type {number} */ count) {
+  const index = new Map();
+  if (count >= 8) value.tracks.forEach((track, t) => track.clips.forEach((clip, c) => {
+    if (!index.has(clip.id)) index.set(clip.id, { t, c, clip });
+  }));
+  return (/** @type {string} */ id) => index.get(id) ?? find(value, id);
+}
+
 const usedIds = (/** @type {FilmValue} */ value) => value.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
 
 /** A track index the edit may write to: an existing one, or `newTrack` (a new empty track inserted at that place). */
@@ -116,6 +125,7 @@ export function applyOps(value, ops, { keepEmpty = false } = {}) {
   if (!Array.isArray(ops) || !ops.length) throw new EditError('an edit needs at least one operation', 'invalid');
   /* a film that had no keyframes keeps none said when the edit leaves it none (an empty set says: take them away) */
   const hadKeyframes = value.keyframes !== undefined;
+  const restored = ops.length >= 8 && ops.every((op) => op.op === 'fields') ? batchFind(value, ops.length) : null;
   for (const op of ops) {
     switch (op.op) {
       case 'set': {
@@ -268,7 +278,7 @@ export function applyOps(value, ops, { keepEmpty = false } = {}) {
         break;
       case 'fields': {
         /* a clip's fields exactly as given (null removes one): what undo writes back, unrounded and unnormalised */
-        const { clip } = find(value, op.clip);
+        const { clip } = restored ? restored(op.clip) : find(value, op.clip);
         for (const [key, v] of Object.entries(op.fields ?? {})) {
           if (key === 'id') continue;
           if (v === null || v === undefined) delete (/** @type {Record<string, unknown>} */ (clip))[key];
@@ -618,11 +628,12 @@ function setReverse(/** @type {Clip} */ clip, /** @type {unknown} */ value) {
  */
 function applyProps(/** @type {FilmValue} */ value, /** @type {PropEdit[]} */ edits) {
   if (!Array.isArray(edits) || !edits.length) throw new EditError('props needs edits', 'invalid');
+  const locate = batchFind(value, edits.length);
   const fields = edits.filter((e) => e.prop !== 'track' && e.prop !== 'trackOrder' && !TRACK_FLAGS.has(e.prop));
   /** the tracks whose clips moved in time or took a clip: put back in the order they play */
   const resort = new Set(/** @type {Track[]} */ ([]));
   for (const e of fields) {
-    const at = find(value, e.clip);
+    const at = locate(e.clip);
     /* its keyframes (plugins/film/lib/clip-motion.mjs), each property's at seconds of the clip: written as its animations and the
        film's @keyframes of its name */
     if (e.prop === 'motion') {
@@ -637,14 +648,14 @@ function applyProps(/** @type {FilmValue} */ value, /** @type {PropEdit[]} */ ed
     if (e.prop === 'at') resort.add(value.tracks[at.t]);
   }
   for (const e of edits.filter((x) => TRACK_FLAGS.has(x.prop))) {
-    const track = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (value.tracks[find(value, e.clip).t]));
+    const track = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (value.tracks[locate(e.clip).t]));
     if (e.value === true) track[e.prop] = true;
     else delete track[e.prop];
   }
   /** @type {{ clip: Clip, from: Track, to?: Track, before?: Track, insert: boolean }[]} */
   const plan = [];
   for (const e of edits.filter((x) => x.prop === 'track')) {
-    const { t, clip } = find(value, e.clip);
+    const { t, clip } = locate(e.clip);
     const dest = e.value;
     const insertAt = dest && typeof dest === 'object' && !Array.isArray(dest) && typeof (/** @type {{ insert?: unknown }} */ (dest)).insert === 'number'
       ? /** @type {number} */ ((/** @type {{ insert: number }} */ (dest)).insert) : null;

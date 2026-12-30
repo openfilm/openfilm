@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHead, filmHtml, readFilmFile } from '../lib/film-doc.mjs';
-import { ensurePreviews, isPreviewKey, previewDir, previewKey, projectPrint } from './preview-cache.mjs';
+import { ensurePreviews, retryPreviews, cancelPreviews, isPreviewKey, previewDir, previewKey, previewProgress, projectPrint } from './preview-cache.mjs';
 import { startPages } from 'openfilm/kernel/server/pages';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
 
@@ -46,6 +47,52 @@ test('a render is named by all its picture depends on: film.html and the pages c
   assert.equal(previewKey(dir, 0, 1, 30, 540), previewKey(dir, 0, 1, 30, 540));
 });
 
+test('progress polls do not walk the project, but a finished render is rechecked beyond the first 20,000 files', async (t) => {
+  const dir = project();
+  const tail = join(dir, 'z.png');
+  writeFileSync(tail, 'before');
+  // Simulate a long frame sequence without creating thousands of files in CI.
+  const prefix = join(dir, 'frame-');
+  const frames = Array.from({ length: 20_001 }, (_, i) => ({ name: `frame-${i}.png`, isDirectory: () => false }));
+  const { readdirSync, statSync: stat } = fs;
+  const frame = stat(tail, { bigint: true });
+  let walks = 0;
+  t.mock.method(fs, 'readdirSync', (path, options) => {
+    const files = readdirSync(path, options);
+    if (path !== dir) return files;
+    walks++;
+    return files.concat(frames);
+  });
+  t.mock.method(fs, 'statSync', (path, options) => String(path).startsWith(prefix) ? frame : stat(path, options));
+  syncBuiltinESMExports();
+  try {
+    let finish;
+    const make = (_root, _a, _b, _fps, _height, part, signal, progress) => new Promise((done, fail) => {
+      signal.addEventListener('abort', () => fail(new Error('cancelled')), { once: true });
+      progress(0.5);
+      finish = () => { writeFileSync(part, 'rendered'); done(); };
+    });
+    const [asked] = ensurePreviews(dir, [[0, 1]], 30, 540, make);
+    const pending = [asked.key];
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual(previewProgress(dir, pending), [{ key: asked.key, state: 'making', ratio: 0.5 }]);
+    }
+    assert.equal(walks, 1);
+    assert.equal(previewProgress(dir, ['../invalid']), null);
+    writeFileSync(tail, 'changed');
+    finish();
+    await until(() => previewProgress(dir, pending) === null);
+    const [again] = ensurePreviews(dir, [[0, 1]], 30, 540, make, { schedule: false });
+    assert.notEqual(again.key, asked.key);
+    assert.equal(again.state, 'waiting');
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    cancelPreviews(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a page replaced under the same name, size and date is a new picture, not the old render', () => {
   const dir = project();
   const at = join(dir, 'a.html');
@@ -77,6 +124,30 @@ test('Windows 不使用修复前渲染的预览片段', { skip: process.platform
     assert.equal(read().state, 'ready');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an unavailable preview directory fails the job and a retry publishes the finished movie', async () => {
+  const root = project();
+  const obstacle = join(root, '.openfilm');
+  writeFileSync(obstacle, 'not a directory');
+  const ask = () => ensurePreviews(root, [[0, 1]], 24, 180, async (_root, _a, _b, _fps, _h, part) => {
+    writeFileSync(part, 'finished');
+  })[0];
+  try {
+    ask();
+    await new Promise((resolve) => setImmediate(resolve));
+    const bad = ask();
+    assert.equal(bad.state, 'failed');
+    assert.ok(bad.reason);
+    rmSync(obstacle);
+    retryPreviews(root);
+    ask();
+    await until(() => ask().state === 'ready');
+    assert.equal(readFileSync(join(previewDir(root), `${bad.key}.mp4`), 'utf8'), 'finished');
+  } finally {
+    cancelPreviews(root);
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

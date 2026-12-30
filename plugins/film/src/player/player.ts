@@ -51,6 +51,7 @@ const BEHIND = 8;
 const SEEK_MS = 80;
 /** The first word gets a bounded head start alongside the picture's cue, even on a cold seek. */
 const CUE_MS = 350;
+const CUE_AHEAD = 0.75;
 /** How far ahead of the film sounds are started (wall seconds); the rest are started as the film gets near them. */
 const AHEAD = 8;
 /** How often, while playing, sounds coming up are started and the line is checked against the sound (ms). */
@@ -89,6 +90,8 @@ export const LONG_SOUND = 30 * 60;
 // Timelines kept open and version previews share one renderer. Charge pending reads, decodes and retained buffers
 // together, even before any player has opened the audio device.
 const PCM_BUDGET = 768 * 1024 * 1024;
+// A parked player may retain a small cue, still charged against the page limit.
+const IDLE_CUE_BYTES = PCM_BUDGET / 16;
 let pageSoundBytes = 0;
 /** The header the projects' origin tells a sound's length in (s), see studio/server/pages.mjs SOUND_LENGTH. */
 const SOUND_LENGTH = 'x-sound-length';
@@ -391,7 +394,11 @@ export function limiter(ctx: BaseAudioContext): { in: AudioNode; out: AudioNode 
 }
 
 type Decoded = AudioBuffer | 'stream' | null;
-type SoundEntry = { version?: number; buffer: Promise<Decoded>; decoded?: Decoded; controller: AbortController; bytes: number };
+type SoundEntry = { key: string; users: number; version?: number; buffer: Promise<Decoded>; decoded?: Decoded; controller: AbortController; bytes: number };
+/* A decode belongs to its consumers on this page. Nothing is retained solely for reuse. */
+const pageSounds = new Map<string, SoundEntry>();
+/** Where a shared decoded copy starts in its file (DecodePlan head). */
+const heads = new WeakMap<AudioBuffer, number>();
 type ReservePcm = (bytes: number) => boolean;
 
 /**
@@ -476,6 +483,8 @@ export class Player {
    * known then); 'stream' for one too long to decode (LONG_SOUND), played by a media element
    */
   private buffers = new Map<string, SoundEntry>();
+  /** One batch of removed sounds for immediate undo. A weak reference leaves the samples free to be collected. */
+  private recent?: Map<string, WeakRef<AudioBuffer>>;
   private plans = new Map<PlaybackSound, DecodePlan>();
   private pendingSeek = 0;
   private origin = '';
@@ -487,8 +496,8 @@ export class Player {
   private draft: ReadonlyMap<string, SoundDraft> | null = null;
   /** A rendered speed curve still takes draft keyframes on the original source clock. */
   private originals = new WeakMap<Sound, Sound>();
-  /** where in its file a decoded copy starts (DecodePlan head) */
-  private heads = new WeakMap<AudioBuffer, number>();
+  private foreground = true;
+  private idleTimer?: ReturnType<typeof setTimeout>;
   private live: Playing[] = [];
   /** the clips' chains playing (see clipNode), and those warmed for a sound that is about to be */
   private chainNodes: AudioWorkletNode[] = [];
@@ -645,21 +654,54 @@ export class Player {
     }
   }
 
+  /** A hidden timeline keeps its edit and playhead. Keep ready sound for a quick switch back, never pending work. */
+  setForeground(on: boolean) {
+    if (this.closed || on === this.foreground) return;
+    this.foreground = on;
+    clearTimeout(this.idleTimer);
+    if (on) { this.fetchSounds(); return; }
+    this.recent = undefined;
+    for (const [key, entry] of this.buffers) if (entry.decoded === undefined) this.forgetSound(key, entry);
+    if (this.buffers.size) this.idleTimer = setTimeout(() => {
+      // Keep only sound that cue() would wait for. Reopening a small mix should not decode it all again.
+      const t = this.time();
+      const keep = new Set<string>();
+      let left = IDLE_CUE_BYTES;
+      for (const [s, plan] of this.plans) {
+        if (s.at >= t + CUE_AHEAD * this.rate || s.at + lengthOf(s) <= t || keep.has(plan.key)) continue;
+        const entry = this.buffers.get(plan.key);
+        if (!entry?.decoded || entry.decoded === 'stream' || entry.bytes > left) continue;
+        left -= entry.bytes;
+        keep.add(plan.key);
+      }
+      this.forgetSounds(keep);
+    }, 30_000);
+  }
+
   private forgetSound(key: string, entry: SoundEntry) {
+    this.buffers.delete(key);
+    if (--entry.users) return;
+    if (pageSounds.get(entry.key) === entry) pageSounds.delete(entry.key);
     entry.controller.abort();
     // Aborting fetch does not interrupt decodeAudioData. Pending entries return their bytes on settlement.
     if (entry.decoded !== undefined) releaseSound(entry);
-    this.buffers.delete(key);
   }
 
   private forgetSounds(keep?: ReadonlySet<string>) {
-    for (const [key, entry] of this.buffers) if (!keep?.has(key)) this.forgetSound(key, entry);
+    let removed: Map<string, WeakRef<AudioBuffer>> | undefined;
+    for (const [key, entry] of this.buffers) if (!keep?.has(key)) {
+      if (keep && this.foreground && entry.version !== undefined && entry.decoded && entry.decoded !== 'stream') {
+        (removed ??= new Map()).set(entry.key, new WeakRef(entry.decoded));
+      }
+      this.forgetSound(key, entry);
+    }
+    if (removed || !keep) this.recent = removed;
   }
 
   /** Limit decoded memory and pending work to the playhead's neighbourhood. A long timeline otherwise decodes
    * every bed and effect in the film at once. Only a changed version calls for restarting an existing mix. */
   private fetchSounds(t = this.time()): boolean {
-    if (this.closed || !this.origin) return false;
+    if (this.closed || !this.foreground || !this.origin) return false;
     const keep = new Set<string>();
     const due = new Map<string, PlaybackSound>();
     let changed = false;
@@ -670,7 +712,11 @@ export class Player {
       const version = this.versionOf(s.src);
       if (had) {
         if (had.version === version || had.version === undefined || version === undefined) {
-          had.version ??= version;
+          if (had.version === undefined && version !== undefined) {
+            // Stop advertising a previously unversioned read under its old URL.
+            if (pageSounds.get(had.key) === had) pageSounds.delete(had.key);
+            had.version = version;
+          }
           continue;
         }
         this.forgetSound(plan.key, had);
@@ -687,6 +733,16 @@ export class Player {
     this.forgetSounds(keep);
     for (const s of [...due.values()].sort((a, b) => awayFrom(a, t) - awayFrom(b, t))) {
       const plan = this.plans.get(s)!;
+      const url = new URL(this.soundUrl(s));
+      if (plan.tempo) url.searchParams.set('sound-tempo', plan.tempo);
+      if (plan.pitch) url.searchParams.set('sound-pitch', plan.pitch);
+      const key = JSON.stringify([url.href, plan.key, plan.head]);
+      const shared = pageSounds.get(key);
+      if (shared) {
+        shared.users++;
+        this.buffers.set(plan.key, shared);
+        continue;
+      }
       const controller = new AbortController();
       // The compatible copy and the final AudioBuffer each replace this entry's previous reservation.
       const reserve: ReservePcm = (bytes) => {
@@ -695,31 +751,35 @@ export class Player {
         entry.bytes = bytes;
         return true;
       };
+      const version = this.versionOf(s.src);
+      // An undo can reclaim the exact version, with the same budget check as a fresh decode.
+      const recent = version === undefined ? undefined : this.recent?.get(key)?.deref();
       const entry: SoundEntry = {
-        version: this.versionOf(s.src), controller, bytes: 0,
-        buffer: this.decode(s, plan, controller.signal, reserve).catch((): 'stream' => 'stream')
+        key, users: 1, version, controller, bytes: 0,
+        buffer: (recent ? Promise.resolve<Decoded>(recent)
+          : this.decode(s, plan, url, controller.signal, reserve).catch((): 'stream' => 'stream'))
           .then((got) => {
             const actual = got && got !== 'stream' ? got.length * got.numberOfChannels * Float32Array.BYTES_PER_ELEMENT : 0;
             if (!reserve(actual)) {
               releaseSound(entry);
               got = 'stream';
             }
-            if (got && got !== 'stream' && plan.head !== undefined) this.heads.set(got, plan.head);
+            if (got && got !== 'stream' && plan.head !== undefined) heads.set(got, plan.head);
+            // A transient fallback or a versionless read must not pin a later player's choice.
+            if ((entry.version === undefined || !got || got === 'stream') && pageSounds.get(key) === entry) pageSounds.delete(key);
             entry.decoded = got;
             return got;
           }),
       };
+      pageSounds.set(key, entry);
       this.buffers.set(plan.key, entry);
     }
     return changed;
   }
 
   /** Limit concurrent decodes as well as reads. Skip the fallback copy after an obsolete seek. */
-  private async decode(s: PlaybackSound, plan: DecodePlan, signal: AbortSignal, reserve: ReservePcm): Promise<Decoded> {
+  private async decode(s: PlaybackSound, plan: DecodePlan, url: URL, signal: AbortSignal, reserve: ReservePcm): Promise<Decoded> {
     const ctx = this.decoding();
-    const url = new URL(this.soundUrl(s));
-    if (plan.tempo) url.searchParams.set('sound-tempo', plan.tempo);
-    if (plan.pitch) url.searchParams.set('sound-pitch', plan.pitch);
     const done = await this.slot(plan.tempo && !s.bed ? this.tempo : this.files, plan.key, signal);
     try {
       signal.throwIfAborted();
@@ -746,7 +806,7 @@ export class Player {
     this.fetchSounds(t);
     const waiting = new Set<Promise<Decoded>>();
     for (const [s, plan] of this.plans) {
-      if (s.at >= t + 0.75 * this.rate || s.at + lengthOf(s) <= t) continue;
+      if (s.at >= t + CUE_AHEAD * this.rate || s.at + lengthOf(s) <= t) continue;
       if (this.heard && !(s.clip && this.heard.has(s.clip))) continue;
       const entry = this.buffers.get(plan.key);
       if (entry && entry.decoded === undefined) waiting.add(entry.buffer);
@@ -808,7 +868,7 @@ export class Player {
     if (this.ctx) return this.ctx;
     if (!this.decoder) {
       this.decoder = new OfflineAudioContext(1, 1, RATE);
-      const make = () => { if (!this.closed) this.context(); };
+      const make = () => { if (!this.closed && this.foreground) this.context(); };
       if (typeof requestIdleCallback === 'function') requestIdleCallback(make, { timeout: 3000 });
       else setTimeout(make, 1000);
     }
@@ -946,7 +1006,7 @@ export class Player {
       const a = Math.max(0, Math.ceil((s.at - from) * rate));
       /* All decoded buffers are on the mix clock. Request only this second: getChannelData can
          materialize an entire recording again once a source node has acquired the buffer. */
-      const start = Math.max(0, Math.round(bufferTime(s, 1, from + a / rate, this.heads.get(buffer)) * rate));
+      const start = Math.max(0, Math.round(bufferTime(s, 1, from + a / rate, heads.get(buffer)) * rate));
       const b = Math.min(n, Math.ceil((s.at + lengthOf(s) - from) * rate), a + buffer.length - start);
       if (b <= a) continue;
       const [l, r] = mix ??= [new Float32Array(n), new Float32Array(n)];
@@ -966,7 +1026,7 @@ export class Player {
 
   /** The frames of a clip as it plays (at the context's rate), and where its first one is in its decoded sound. */
   private framesOf(s: PlaybackSound, buffer: AudioBuffer) {
-    return { all: Math.round((lengthOf(s) / this.rate) * RATE), first: Math.round(bufferTime(s, this.rate, s.at, this.heads.get(buffer)) * RATE) };
+    return { all: Math.round((lengthOf(s) / this.rate) * RATE), first: Math.round(bufferTime(s, this.rate, s.at, heads.get(buffer)) * RATE) };
   }
 
   /**
@@ -1377,7 +1437,7 @@ export class Player {
       }
     }
     source.connect(gain);
-    source.start(when, bufferTime(s, r, startFilm, this.heads.get(buffer)), (end - startFilm) / r);
+    source.start(when, bufferTime(s, r, startFilm, heads.get(buffer)), (end - startFilm) / r);
     source.onended = () => this.drop(playing);
     return playing;
   }
@@ -1565,6 +1625,7 @@ export class Player {
 
   close() {
     this.closed = true;
+    clearTimeout(this.idleTimer);
     window.clearTimeout(this.pendingSeek);
     this.forgetSounds();
     this.plans.clear();

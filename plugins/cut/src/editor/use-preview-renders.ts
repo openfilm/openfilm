@@ -33,17 +33,20 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, film, f
     for (const [a] of report.detailSpans ?? []) { if (!rendered.some((r) => a >= r.a && a < r.b)) addHeat(heat.current, [[a, 20, 20]]); }
     const next = lateNow(); setLate((old) => sameStretches(old, next) ? old : next);
   }, []);
+  useEffect(() => { revision.current++; setMade([]); }, [film, files]);
   useEffect(() => {
     heat.current = new Map(); known.current = []; stopped.current = false; setLate([]); setMade([]); setError(false);
     if (!(fps > 0)) return;
-    let alive = true;
-    void fetch(`${endpoint}?fps=${fps}`).then((r) => r.ok ? r.json() : null).then((answer) => {
-      if (!alive || !answer?.late?.length) return;
-      known.current = answer.late; setLate(lateNow()); setMade(answer.ranges ?? []);
+    const version = revision.current;
+    const request = new AbortController();
+    void fetch(`${endpoint}?fps=${fps}`, { signal: request.signal }).then((r) => r.ok ? r.json() : null).then((answer) => {
+      if (request.signal.aborted || stopped.current || !answer?.late?.length) return;
+      known.current = joinStretches([...known.current, ...answer.late]);
+      setLate(lateNow());
+      if (version === revision.current) setMade(answer.ranges ?? []);
     }).catch(() => {});
-    return () => { alive = false; };
+    return () => request.abort();
   }, [endpoint, fps]);
-  useEffect(() => { revision.current++; setMade([]); }, [film, files]);
   useEffect(() => {
     let timer = 0, on = false;
     const idle = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { on = false; setEditing(false); }, 1200); };
@@ -55,21 +58,33 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, film, f
   useEffect(() => { if (!on || playing || editing) void command('pause').catch(() => setError(true)); }, [on, playing, editing, command]);
   useEffect(() => {
     if (!on || !late.length || !(fps > 0) || stopped.current) return;
-    let alive = true, timer = 0;
+    let timer = 0;
+    const request = new AbortController();
     const version = revision.current;
+    // The first request after any edit or file event always checks the full project. Only subsequent
+    // polls of the same work can report progress without walking the project folder again.
+    let pending: string[] | undefined;
     const ask = async () => {
       try {
-        const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ranges: late, fps, playing: playing || editing }) });
+        const response = await fetch(endpoint, { method: 'POST', signal: request.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ranges: late, fps, playing: playing || editing, pending }) });
         if (!response.ok) throw new Error();
-        const answer = await response.json();
-        if (!alive || version !== revision.current) return;
-        setMade(answer.ranges ?? []); setError(false);
+        const answer: { ranges?: MadePreview[]; progress?: Pick<MadePreview, 'key' | 'state' | 'ratio'>[] } = await response.json();
+        if (request.signal.aborted || version !== revision.current) return;
+        if (answer.progress) {
+          const progress = new Map(answer.progress.map((r) => [r.key, r]));
+          setMade((old) => old.map((r) => ({ ...r, ...progress.get(r.key) })));
+        } else {
+          const ranges: MadePreview[] = answer.ranges ?? [];
+          setMade(ranges);
+          pending = ranges.filter((r) => r.state === 'waiting' || r.state === 'making').map((r) => r.key);
+        }
+        setError(false);
         /* while it plays (or is edited) nothing is rendered, so nothing changes: asked again once it stops */
-        if (!(playing || editing) && answer.ranges?.some((r: MadePreview) => r.state === 'waiting' || r.state === 'making')) timer = window.setTimeout(() => void ask(), 800);
-      } catch { if (alive) setError(true); }
+        if (!(playing || editing) && pending?.length) timer = window.setTimeout(() => void ask(), 800);
+      } catch { if (!request.signal.aborted) setError(true); }
     };
     timer = window.setTimeout(() => void ask(), playing || editing ? 0 : 1200);
-    return () => { alive = false; window.clearTimeout(timer); };
+    return () => { request.abort(); window.clearTimeout(timer); };
   }, [on, late, fps, playing, editing, endpoint, film, files]);
   const request = useCallback((ranges: [number, number][]) => {
     stopped.current = false; void command('retry').catch(() => {}); known.current = joinStretches([...known.current, ...ranges]); setLate(lateNow()); setError(false);

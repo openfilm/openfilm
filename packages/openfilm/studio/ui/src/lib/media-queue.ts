@@ -130,18 +130,32 @@ async function showKept(): Promise<void> {
 }
 
 /** Wait for a turn, run, give the turn on. `still`: asked when the turn comes; false skips it (not wanted any more). */
-function inTurn<T>(run: () => Promise<T>, line: Line, picture: string | null, priority: Priority, still?: () => boolean): Promise<T | undefined> {
+function inTurn<T>(run: () => Promise<T>, line: Line, picture: string | null, priority: Priority, still?: () => boolean, signal?: AbortSignal | null): Promise<T | undefined> {
   const waiting = priority === 'visible' || priority === 'thumbnail' ? line.visible : priority === 'background' ? line.background
     : picture ? line.pictures : line.facts;
   const defer = picture !== null || priority === 'background' || priority === 'thumbnail';
   const execute = async () => (still && !still() ? undefined : run());
-  return new Promise<T | undefined>((resolve) => {
-    waiting.push({
-      start: () => { const done = execute(); resolve(done); return done; }, defer,
+  let started = false;
+  return new Promise<T | undefined>((resolve, reject) => {
+    signal?.throwIfAborted();
+    const cancel = () => {
+      const at = waiting.indexOf(job);
+      if (at >= 0) waiting.splice(at, 1);
+      reject(signal!.reason);
+    };
+    const job: Job = {
+      start: () => {
+        started = true;
+        signal?.removeEventListener('abort', cancel);
+        const done = execute(); resolve(done); return done;
+      }, defer,
       ...(picture !== null ? { picture: { url: picture, wanted: still ?? (() => true), asked: 0 } } : {}),
-    });
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
+    waiting.push(job);
     if (!holds || !defer) drain(line); else void showKept();
   }).finally(() => {
+    if (!started) return;
     line.running -= 1;
     drain(line);
   });
@@ -149,7 +163,7 @@ function inTurn<T>(run: () => Promise<T>, line: Line, picture: string | null, pr
 
 /** `fetch`, waiting its turn among the media requests. */
 export async function mediaFetch(url: string, init?: RequestInit, priority: Priority = 'normal'): Promise<Response> {
-  return (await inTurn(() => fetch(url, init), lineOf(url), null, priority))!;
+  return (await inTurn(() => fetch(url, init), lineOf(url), null, priority, undefined, init?.signal))!;
 }
 
 /** Pictures loaded once: the browser has them, so they are shown again without waiting a turn. */

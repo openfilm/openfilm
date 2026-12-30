@@ -17,7 +17,7 @@ import { rendererStopped, startRenderWorker } from './render-process.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { setPriority } from 'node:os';
-import { extname, join } from 'node:path';
+import { extname, join, sep } from 'node:path';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile, filmHead } from '../lib/film-doc.mjs';
 import { kill, renameWithRetry } from '../lib/shared.mjs';
 import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
@@ -32,9 +32,6 @@ import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 const VERSION = ['7', ...Object.values(VISION_MODELS).map((model) => model.sha256), HEADLESS_RASTER_VERSION].filter(Boolean).join(':');
 /** Files whose change cannot change the picture. */
 const SOUNDS = new Set(['.mp3', '.wav', '.m4a', '.qta', '.aac', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff', '.aifc', '.caf', '.weba']);
-/** Most files of a project read for its fingerprint (a folder of thousands of frames is taken as a whole beyond that). */
-const MOST_FILES = 20_000;
-
 /** Where a project's preview renders are kept. @param {string} root */
 export const previewDir = (root) => join(root, TOOL_DIR, 'cache', 'preview');
 
@@ -48,21 +45,21 @@ export const isPreviewKey = (key) => /^[0-9a-f]{20}$/.test(key);
  */
 export function projectPrint(root) {
   const hash = createHash('sha1');
-  let seen = 0;
   /** @param {string} dir @param {string} rel */
   const walk = (dir, rel) => {
     let names;
     try { names = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    // Directory entries are single names. Avoid normalizing the same parent for every file.
+    const prefix = dir.endsWith(sep) ? dir : dir + sep;
     for (const d of names) {
-      if (d.name.startsWith('.') || seen > MOST_FILES) continue;
+      if (d.name.startsWith('.')) continue;
       const path = rel ? `${rel}/${d.name}` : d.name;
-      if (d.isDirectory()) { walk(join(dir, d.name), path); continue; }
+      if (d.isDirectory()) { walk(prefix + d.name, path); continue; }
       if (path === FILM_FILE || SOUNDS.has(extname(d.name).toLowerCase())) continue;
-      seen += 1;
       /* an atomic rename lands a whole new file under the same name: size and a rounded date can match, its
          nanosecond time, inode and change time do not (the history store keys its files the same way) */
-      try { const s = statSync(join(dir, d.name), { bigint: true }); hash.update(`${path}\0${s.size}\0${s.mtimeNs}\0${s.ino}\0${s.ctimeNs}\n`); } catch { /* gone meanwhile */ }
+      try { const s = statSync(prefix + d.name, { bigint: true }); hash.update(`${path}\0${s.size}\0${s.mtimeNs}\0${s.ino}\0${s.ctimeNs}\n`); } catch { /* gone meanwhile */ }
     }
   };
   walk(root, '');
@@ -148,6 +145,24 @@ const paused = new Set();
 const wanted = new Map();
 
 /**
+ * Progress only, for the jobs still outstanding in one editor revision. Never announce a ready picture
+ * from a poll. When any job leaves the queue, recheck all inputs before handing back its file.
+ * @param {string} root @param {unknown} pending
+ */
+export function previewProgress(root, pending) {
+  if (!Array.isArray(pending) || !pending.length || pending.length > 1000 || paused.has(root)) return null;
+  const dir = previewDir(root);
+  const progress = [];
+  for (const key of pending) {
+    if (typeof key !== 'string' || !isPreviewKey(key)) return null;
+    const job = jobs.get(join(dir, `${key}.mp4`));
+    if (!job || job.state === 'failed') return null;
+    progress.push({ key, state: job.state, ratio: job.state === 'making' ? job.ratio ?? 0 : 0 });
+  }
+  return progress;
+}
+
+/**
  * Renders of `ranges` (film seconds, each put on the film's frame grid) for the project at `root`, at `fps` and
  * `height`: each one's name and state, a render asked for when there is none yet. Renders of this project asked for
  * earlier under other names (the film changed since) are let go.
@@ -205,9 +220,9 @@ async function drain(make) {
       job.state = 'making';
       job.ratio = 0;
       job.abort = new AbortController();
-      mkdirSync(previewDir(job.root), { recursive: true });
       const part = `${out}.part.mp4`;
       try {
+        mkdirSync(previewDir(job.root), { recursive: true });
         await make(job.root, job.a, job.b, job.fps, job.height, part, job.abort.signal, (ratio) => { job.ratio = ratio; });
         if (job.abort.signal.aborted) throw new Error('cancelled');
         await renameWithRetry(part, out, job.abort.signal);
@@ -271,11 +286,14 @@ export function pausePreviews(root, on = true) {
 }
 /** @param {string} root */
 export function cancelPreviews(root) {
+  paused.delete(root);
+  wanted.delete(root);
+  films.delete(root);
   for (const [out, job] of jobs) if (job.root === root) { job.abort?.abort(); jobs.delete(out); }
 }
 /** @param {string} root */
 export function clearPreviews(root) {
-  cancelPreviews(root); wanted.delete(root);
+  cancelPreviews(root);
   const dir = previewDir(root);
   try { for (const name of readdirSync(dir)) if (/^[0-9a-f]{20}\.mp4$/.test(name) || name === LATE_FILE) rmSync(join(dir, name), { force: true }); } catch {}
 }
