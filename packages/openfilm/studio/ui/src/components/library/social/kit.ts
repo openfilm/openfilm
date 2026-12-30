@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
+import { coverSlots } from './coverImage.ts';
 import { captionFor, copyFor, reportsUrl, sites, type Draft } from './model.ts';
 import { fileName, frameOf, videoFor } from './versions.ts';
 import { socialWords } from '../../../i18n/social.ts';
@@ -21,9 +22,11 @@ export function prepareKit(draft: Draft, language = 'en') {
     }
     if (target.account.label) files[folder + 'account.txt'] = strToU8(target.account.label);
     if (time) files[folder + 'planned-local-time.txt'] = strToU8(time);
-    if (cover.startsWith('data:image/jpeg;base64,')) {
-      files[folder + 'cover.jpg'] = Uint8Array.from(atob(cover.split(',')[1]), c => c.charCodeAt(0));
-    }
+    const picture = (name: string, url?: string) => {
+      if (url?.startsWith('data:image/jpeg;base64,')) files[folder + name + '.jpg'] = Uint8Array.from(atob(url.split(',')[1]), c => c.charCodeAt(0));
+    };
+    picture('cover', cover);
+    for (const slot of coverSlots) picture('cover-' + slot.replace(':', 'x'), copy.covers?.[slot]);
   });
   return zipSync(files, { level: 0 });
 }

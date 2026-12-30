@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { filmHead, filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { ensurePreviews, retryPreviews, cancelPreviews, isPreviewKey, previewDir, previewKey, previewProgress, projectPrint } from './preview-cache.mjs';
 import { startPages } from 'openfilm/kernel/server/pages';
+import { previewPressure } from 'openfilm/plugin-server';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
 
 const page = (word) => `<!doctype html><body style="margin:0;background:#123"><p>${word}</p><script>window.film={duration:2,frame(){}}</script></body>`;
@@ -89,6 +90,37 @@ test('progress polls do not walk the project, but a finished render is rechecked
     t.mock.restoreAll();
     syncBuiltinESMExports();
     cancelPreviews(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pressure interrupts a preview and waits for the active editor to request fresh work', async (t) => {
+  const dir = project();
+  let low = false;
+  let notify;
+  t.mock.method(previewPressure, 'low', () => low);
+  t.mock.method(previewPressure, 'subscribe', listener => { notify = listener; return () => { notify = null; }; });
+  const starts = [];
+  const make = (_root, _a, _b, _fps, _height, _part, signal) => new Promise((_, reject) => {
+    starts.push(signal);
+    signal.addEventListener('abort', () => reject(Error('cancelled')), { once: true });
+  });
+  const ask = () => ensurePreviews(dir, [[0, 1], [1, 2]], 30, 540, make);
+  try {
+    ask();
+    assert.equal(starts.length, 1);
+    low = true;
+    notify(low);
+    await until(() => !notify);
+    assert.ok(starts[0].aborted);
+    assert.deepEqual(ask().map(r => r.state), ['waiting', 'waiting']);
+    assert.equal(starts.length, 1);
+    low = false;
+    ask();
+    assert.equal(starts.length, 2);
+  } finally {
+    cancelPreviews(dir);
+    await until(() => !notify);
     rmSync(dir, { recursive: true, force: true });
   }
 });

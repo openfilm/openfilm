@@ -47,6 +47,8 @@ const sounding = (b: TimelineBlock) => Boolean(b.clipId && b.loc && b.src) && (
   b.kind === 'voice' || b.kind === 'sfx' || b.kind === 'music' || (b.kind === 'video' && b.ownAudio && !b.silent)
 ) && b.volume !== 0;
 
+const canFreeze = (one: TimelineBlock) => one.kind === 'video' && one.clipId && one.src && !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(one.src);
+
 export function useEditorTools({
   waveUrl, fps,
   projectId, tracks, heights, film, settings, patchSettings, player, timeRef, seek, edit, record, editModel, selectedClipIds, listing, toast, pickFile, onChangeVoice, onReselect,
@@ -528,9 +530,9 @@ export function useEditorTools({
         onSelect: () => { void splitScenes(lead); },
       });
     }
-    if (one?.kind === 'video' && one.clipId && one.src && !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(one.src)) {
+    if (one && canFreeze(one)) {
       const inside = freezeSourceMs(one, atMs) != null;
-      out.push({ id: 'freeze', label: t('plugin.cut.editorTools.freeze'), icon: <Snowflake size={14} />, disabled: !inside, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => { void freeze(one); } });
+      out.push({ id: 'freeze', label: t('plugin.cut.editorTools.freeze'), icon: <Snowflake size={14} />, shortcut: keyHint('freeze-frame'), disabled: !inside, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => { void freeze(one); } });
       /* beside freeze frame, ticked while it plays backwards (as the inspector's switch: not a held picture, not a clip
          inside another) */
       if (!one.anchor?.still && parseFilmDocLoc(one.loc ?? '') != null) {
@@ -620,6 +622,9 @@ export function useEditorTools({
     tracks: shownTracks,
     timeline: { solo: soloProp, markerLane, onAddMarker, rulerMenu, trackOverlay, snapPointsMs, onResizeTrack, onReplaceDrop },
     menuExtra,
+    freezeSelected: (selection: readonly TimelineBlock[]) => {
+      if (selection.length === 1 && canFreeze(selection[0]!)) void freeze(selection[0]!);
+    },
     /** what can replace a clip (the inspector's Replace) */
     replaceEntries,
     headMenuExtra,

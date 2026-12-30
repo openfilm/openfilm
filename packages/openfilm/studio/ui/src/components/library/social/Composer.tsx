@@ -9,6 +9,8 @@ import { Channel } from './Channel';
 import { useOwner } from './store';
 import { flowWords } from '@/i18n/social-flow';
 import { useLanguage } from '@/i18n';
+import { socialCoverWords } from '@/i18n/social-cover';
+import { packSocialDraft } from 'openfilm/kernel/social-profiles';
 import { composeWords } from '@/i18n/social-compose';
 import { studioHost } from '@/lib/host';
 import { copyFor, isSavedAccount, type Account, overseas, platformLabel, type Copy, type Draft, type Target } from './model';
@@ -63,7 +65,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, accounts, onSa
   };
   const [editing, setEditing] = React.useState(initialTarget);
   const [expanded, setExpanded] = React.useState(true);
-  const [making, setMaking] = React.useState<'text' | 'image' | null>(null);
+  const [writing, setWriting] = React.useState(false);
   const target = draft.targets.find((item) => !item.removed && item.account.id === editing);
   const id = target?.account.id;
   const locked = target && target.status !== 'draft';
@@ -73,9 +75,17 @@ export function Composer({ draft, onChange, onReview, onAccounts, accounts, onSa
   const copy = target ? copyFor(draft, target) : draft.common;
   const key = React.useId();
   const name = (item: Target) => [platformLabel(item.account.platform, lang), item.account.label].filter(Boolean).join(' · ');
-  const set = (patch: Partial<Copy>) => onChange(changeCopy(draft, id, patch));
+  const set = (patch: Partial<Copy>) => {
+    const next = changeCopy(draft, id, patch);
+    // Refuse an oversized replacement here, before it can block unrelated edits in the store.
+    if (patch.cover && JSON.stringify(packSocialDraft(next)).length > 32 * 1024 * 1024) {
+      toast.show(socialCoverWords[lang].tooLarge);
+      return;
+    }
+    onChange(next);
+  };
   const edit = (next?: string) => {
-    setMaking(null);
+    setWriting(false);
     setEditing(next);
     setExpanded(false);
   };
@@ -92,9 +102,9 @@ export function Composer({ draft, onChange, onReview, onAccounts, accounts, onSa
         list.querySelector<HTMLElement>('[data-world="' + world + '"]');
       if (first) list.scrollTop += first.getBoundingClientRect().top - list.getBoundingClientRect().top;
     }
-    if (target && !locked) { setEditing(undefined); setMaking(null); }
+    if (target && !locked) { setEditing(undefined); setWriting(false); }
   };
-  const field = (which: keyof Copy) => (
+  const field = (which: 'cover' | 'title' | 'body' | 'tags' | 'time') => (
     <div className={styles.label}>
       {which === 'cover' ? <span>{w.cover}</span> : <label htmlFor={key + which}>{w[which]}</label>}
       {target && !locked ? Object.hasOwn(target.overrides, which) ? (
@@ -168,7 +178,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, accounts, onSa
           <div className={styles.head}>
             <h3>{target ? name(target) : w.common}</h3>
             {!locked && draft.source.projectId && studioHost?.canvasWriting ? (
-              <button type="button" className={styles.secondary} onClick={() => setMaking('text')} data-social-ai-text="">
+              <button type="button" className={styles.secondary} onClick={() => setWriting(true)} data-social-ai-text="">
                 <Sparkles size={14} aria-hidden />{w.write}
               </button>
             ) : null}
@@ -189,8 +199,8 @@ export function Composer({ draft, onChange, onReview, onAccounts, accounts, onSa
             </div>
             <div>
               {field('cover')}
-              <Cover key={(id || '') + videoKey(source)} projectId={draft.source.projectId} source={source} cover={copy.cover} platform={target?.account.platform} locked={Boolean(locked)}
-                onChange={(cover) => set({ cover })} onGenerate={() => setMaking('image')} />
+              <Cover key={(id || '') + videoKey(source)} projectId={draft.source.projectId} source={source} copy={copy} platform={target?.account.platform} locked={Boolean(locked)}
+                onChange={set} />
             </div>
           </div>
           {field('time')}
@@ -208,10 +218,10 @@ export function Composer({ draft, onChange, onReview, onAccounts, accounts, onSa
           {count ? w.reviewCount.replace('{n}', String(count)) : w.review}<ChevronRight size={14} aria-hidden />
         </button>
       </div>
-      {making && !locked && draft.source.projectId ? (
-        <ComposeAI mode={making} source={source} projectId={draft.source.projectId} copy={copy}
+      {writing && !locked && draft.source.projectId ? (
+        <ComposeAI mode="text" source={source} projectId={draft.source.projectId} copy={copy}
           platform={target && platformLabel(target.account.platform, lang)} overrides={target?.overrides}
-          onClose={() => setMaking(null)} onApply={(patch) => { set(patch); setMaking(null); }} />
+          onClose={() => setWriting(false)} onApply={(patch) => { set(patch); setWriting(false); }} />
       ) : null}
     </div>
   </>;

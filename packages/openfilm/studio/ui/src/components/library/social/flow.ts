@@ -1,5 +1,6 @@
 import { copyFor, creatorRoute, overseas, reviewable, supportsCreator, type Draft, type Target } from './model.ts';
 import { ambiguousReport, linkedPostId, linkedReport, studioReading, type Observation, type PlatformReport } from './metrics.ts';
+import { coverSlots } from './coverImage.ts';
 import { videoFor, videoKey } from './versions.ts';
 import type { CreatorRequest, CreatorResult } from '../../../lib/host';
 
@@ -81,12 +82,14 @@ export function youtubeFields(copy: Pick<Draft['common'], 'title' | 'body' | 'ta
 export function samePlan(start: Draft, current: Draft, accountId: string) {
   const [a, extraStart] = start.targets.filter(t => t.account.id === accountId);
   const [b, extraCurrent] = current.targets.filter(t => t.account.id === accountId);
-  if (extraStart || extraCurrent) return false;
+  if (!a || !b || extraStart || extraCurrent) return false;
+  const x = copyFor(start, a), y = copyFor(current, b);
   return start.id === current.id && videoKey(start.source) === videoKey(current.source) &&
-    !!a && !!b && a.selected && b.selected && a.status === b.status && a.link === b.link &&
+    a.selected && b.selected && a.status === b.status && a.link === b.link &&
     a.placement === b.placement && videoKey(videoFor(start, a)) === videoKey(videoFor(current, b)) &&
     a.account.label === b.account.label && a.account.platform === b.account.platform &&
-    (['title', 'body', 'tags', 'time', 'cover'] as const).every(k => copyFor(start, a)[k] === copyFor(current, b)[k]);
+    (['title', 'body', 'tags', 'time', 'cover', 'coverRatio'] as const).every(k => x[k] === y[k]) &&
+    coverSlots.every(slot => x.covers?.[slot] === y.covers?.[slot]);
 }
 
 export function checkSample(t: Target, reports: PlatformReport[], result: CreatorResult, now: number) {

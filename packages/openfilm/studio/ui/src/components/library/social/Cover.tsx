@@ -1,96 +1,131 @@
 import * as React from 'react';
-import { ChevronLeft, ChevronRight, Crop, Film, Images, ImagePlus, LoaderCircle, Sparkles, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Crop, Film, Images, ImagePlus, LoaderCircle, Sparkles, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { socialCoverWords } from '@/i18n/social-cover';
+import { ComposeAI } from './ComposeAI';
 import { CoverPicture, ProjectCovers } from './CoverPicture';
-import { coverJPEG, previewRatios, verifiedFrame, type Ratio } from './coverImage';
+import { allRatios, editCover, localJPEG, previewRatios, savedCovers, verifiedFrame, type Ratio } from './coverImage';
 import { composeWords } from '@/i18n/social-compose';
 import { timeOf } from '@/lib/film-pages';
 import { studioHost } from '@/lib/host';
 import { PublishDialog } from '../PublishDialog';
-import type { Platform, Source } from './model';
+import type { Copy, CoverSet, CoverSlot, Platform, Source } from './model';
 import styles from './Composer.module.css';
-
-/** Re-encode local pictures and decoded frames. Keep drafts bounded and drop file metadata. */
-export async function localJPEG(input: string | Blob, purpose: 'cover' | 'writing' = 'cover'): Promise<string> {
-  const image = new Image();
-  const url = typeof input === 'string' ? input : URL.createObjectURL(input);
-  try {
-    image.src = url;
-    await image.decode();
-    return coverJPEG(image, purpose);
-  } finally {
-    if (typeof input !== 'string') URL.revokeObjectURL(url);
-  }
-}
 
 interface Props {
   source: Source;
   projectId?: string;
-  cover: string;
+  copy: Copy;
   platform?: Platform;
   locked: boolean;
-  onChange: (cover: string) => void;
-  onGenerate: () => void;
+  onChange: (covers: CoverSet) => void;
 }
 
-export function Cover({ source, projectId = source.projectId, cover, platform, locked, onChange, onGenerate }: Props) {
+export function Cover({ source, projectId = source.projectId, copy, platform, locked, onChange }: Props) {
   const lang = useLanguage();
   const w = composeWords[lang];
   const t = useT();
   const c = socialCoverWords[lang];
   const upload = React.useRef<HTMLInputElement>(null);
   const [picking, setPicking] = React.useState(false);
-  const [project, setProject] = React.useState(false);
+  const [request, setRequest] = React.useState<{ from: 'project' | 'image'; initial?: Ratio }>();
   const [candidate, setCandidate] = React.useState<{ input: File | string; initial?: Ratio }>();
-  const [crop, setCrop] = React.useState<Ratio>();
+  const [selected, setSelected] = React.useState<CoverSlot>();
+  const [dragging, setDragging] = React.useState(false);
+  const [dropError, setDropError] = React.useState(false);
   const [loaded, setLoaded] = React.useState<{ value: string; w: number; h: number }>();
   const canPick = Boolean(studioHost?.social && source.duration > 0 && !locked);
   const shapes = previewRatios(platform);
-  const shape = crop && shapes.includes(crop) ? crop : undefined;
+  const slots: CoverSlot[] = ['original', ...new Set([...shapes, ...allRatios])];
+  const versions = savedCovers(copy);
+  const slot = selected ?? copy.coverRatio ?? 'original';
+  const ratio = slot === 'original' ? undefined : slot;
+  const saved = versions[slot];
+  const cover = saved ?? versions.original ?? copy.cover;
+  const shape = saved ? undefined : ratio;
   const picture = loaded?.value === cover ? loaded : undefined;
   const padWide = platform === 'xiaohongshu' && picture && picture.w * 3 > picture.h * 4;
-  const fitted = (platform === 'douyin' || padWide) && Boolean(shape);
-  const save = (image: string) => {
+  const fitted = (platform === 'douyin' || padWide) && shape && shapes.includes(shape);
+  const save = (image: string, key: CoverSlot = 'original', original?: string) => {
     setCandidate(undefined);
-    setCrop(undefined);
+    setDropError(false);
     setPicking(false);
-    onChange(image);
+    setSelected(image ? key : undefined);
+    onChange(editCover(copy, key, image, original));
   };
+  // A project render or generation can finish later. Keep the slot chosen when it was requested.
+  const receive = (input?: string) => {
+    if (input && request) setCandidate({ input, initial: request.initial });
+    setRequest(undefined);
+  };
+  const choose = (files: FileList | null) => {
+    if (!files?.length) return;
+    setDropError(files.length !== 1);
+    if (files.length === 1) setCandidate({ input: files[0], initial: ratio });
+  };
+  const hasFiles = (event: React.DragEvent) => event.dataTransfer.types.includes('Files');
 
   return (
-    <div className={styles.cover}>
+    <div className={styles.cover} data-social-cover-drop="" data-dragging={dragging}
+      onDragOver={event => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = locked ? 'none' : 'copy';
+        setDragging(!locked);
+      }}
+      onDragLeave={event => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragging(false);
+      }}
+      onDrop={event => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDragging(false);
+        if (!locked) choose(event.dataTransfer.files);
+      }}>
+      {(!locked || cover) && <div className={styles.shapes} role="group" aria-label={c.versions}>
+        {slots.map(key => <button key={key} type="button" aria-pressed={slot === key}
+          data-social-cover-slot={key} data-saved={!!versions[key]} onClick={() => setSelected(key)}>
+          {versions[key] && <Check size={12} aria-hidden />}{key === 'original' ? w.original : key}
+        </button>)}
+      </div>}
+      {dropError && <p role="alert" className={styles.error}>{c.oneImage}</p>}
       {cover ? (
         <>
           <div className={styles.preview} style={{
             aspectRatio: shape ? shape.replace(':', '/') : picture ? picture.w + '/' + picture.h : '16/9',
             maxWidth: !shape && picture ? 216 * picture.w / picture.h : undefined,
           }}>
-            <img src={cover} alt={w.cover} onLoad={({ currentTarget: img }) =>
-              setLoaded({ value: cover, w: img.naturalWidth, h: img.naturalHeight })} style={fitted ? {
+            <img src={cover} alt={w.cover} draggable={!!saved} title={saved ? c.drag : undefined}
+              onDragStart={event => { event.preventDefault(); if (saved) studioHost?.social?.dragCover(saved); }}
+              onLoad={({ currentTarget: img }) =>
+                setLoaded({ value: cover, w: img.naturalWidth, h: img.naturalHeight })} style={fitted ? {
               // Show the optional narrower crops within the fitted landscape JPEG.
               objectFit: 'contain', background: '#0e2324', position: 'absolute', top: 0, left: '50%',
               transform: 'translateX(-50%)', width: (shape === '3:4' ? 16 / 9 : shape === '1:1' ? 4 / 3 : 1) * 100 + '%', maxWidth: 'none',
             } : { objectFit: shape ? 'cover' : 'contain' }} data-social-cover="" />
-            {!locked && <button type="button" title={w.remove} aria-label={w.remove} onClick={() => save('')}><X size={14} aria-hidden /></button>}
+            {!locked && saved && <button type="button" title={w.remove} aria-label={w.remove}
+              onClick={() => save('', slot)}><X size={14} aria-hidden /></button>}
           </div>
-          <div className={styles.shapes} role="group" aria-label={w.crop}>
-            {([undefined, ...shapes] as const).map((ratio) => (
-              <button type="button" key={ratio ?? 'original'} aria-pressed={shape === ratio} onClick={() => setCrop(ratio)}>{ratio || w.original}</button>
-            ))}
-            {shape ? <small>{w.crop}</small> : picture && <small>{picture.w} × {picture.h}</small>}
-          </div>
+          <small className={styles.note}>
+            {saved ? picture && <>{picture.w} × {picture.h}{platform && slot === (copy.coverRatio ?? 'original') && ' · ' + c.primary}</> : w.crop}
+          </small>
         </>
-      ) : locked ? <p className={styles.note}>{t('filmPublish.coverNone')}</p> : null}
+      ) : locked ? <p className={styles.note}>{t('filmPublish.coverNone')}</p> : (
+        <button type="button" className={styles.coverDrop} onClick={() => upload.current?.click()}>
+          <ImagePlus size={19} aria-hidden />{c.drop}
+        </button>
+      )}
       {!locked && (
         <>
           <div className={styles.actions}>
             {cover && <button type="button" className={styles.secondary} data-social-cover-adjust=""
-              onClick={() => setCandidate({ input: cover, initial: shape ?? shapes[0] })}>
+              onClick={() => setCandidate({ input: cover, initial: ratio ?? shapes[0] })}>
               <Crop size={14} aria-hidden />{c.adjust}
             </button>}
             {projectId && <button type="button" className={styles.secondary} data-social-project-covers=""
-              onClick={() => setProject(true)}>
+              onClick={() => setRequest({ from: 'project', initial: ratio })}>
               <Images size={14} aria-hidden />{c.project}
             </button>}
             {canPick && (
@@ -103,22 +138,28 @@ export function Cover({ source, projectId = source.projectId, cover, platform, l
             </button>
             <input ref={upload} hidden type="file" accept="image/jpeg,image/png,image/webp" data-social-cover-input=""
               onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
+                choose(event.currentTarget.files);
                 event.currentTarget.value = '';
-                if (file) setCandidate({ input: file });
               }} />
             {projectId && (
-              <button type="button" className={styles.secondary} onClick={onGenerate} data-social-ai-cover="">
+              <button type="button" className={styles.secondary} onClick={() => setRequest({ from: 'image', initial: ratio })} data-social-ai-cover="">
                 <Sparkles size={14} aria-hidden />{w.generateCover}
               </button>
             )}
           </div>
-          <p className={styles.note}>{padWide ? w.fitWide : w.coverNote}{!projectId && ' ' + w.needsProject}</p>
-          {picking && <FrameDialog source={source} onClose={() => setPicking(false)} onPick={save}
-            onAdjust={input => { setPicking(false); setCandidate({ input, initial: shape ?? shapes[0] }); }} />}
-          {project && projectId && <ProjectCovers key={projectId} projectId={projectId} onClose={() => setProject(false)}
-            onPick={input => { setProject(false); setCandidate({ input }); }} />}
-          {candidate && <CoverPicture input={candidate.input} initial={candidate.initial} shared={!platform} existing={candidate.input === cover}
+          <p className={styles.note}>{padWide ? w.fitWide : c.hint}{!projectId && ' ' + w.needsProject}</p>
+          {picking && <FrameDialog source={source} onClose={() => setPicking(false)}
+            onPick={image => {
+              if (!ratio) { save(image); return; }
+              setPicking(false);
+              setCandidate({ input: image, initial: ratio });
+            }}
+            onAdjust={input => { setPicking(false); setCandidate({ input, initial: ratio ?? shapes[0] }); }} />}
+          {request?.from === 'project' && projectId && <ProjectCovers key={projectId} projectId={projectId}
+            onClose={() => setRequest(undefined)} onPick={receive} />}
+          {request?.from === 'image' && projectId && <ComposeAI mode="image" source={source} projectId={projectId} copy={copy}
+            initialRatio={request.initial} onClose={() => setRequest(undefined)} onApply={patch => receive(patch.cover)} />}
+          {candidate && <CoverPicture input={candidate.input} initial={candidate.initial} shared={!platform} existing={candidate.input === cover} keepOriginal={!versions.original}
             onPick={save} onClose={() => setCandidate(undefined)} />}
         </>
       )}

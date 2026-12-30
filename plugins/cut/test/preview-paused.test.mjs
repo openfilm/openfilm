@@ -6,16 +6,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '@openfilm/film';
+import { previewPressure } from 'openfilm/plugin-server';
 import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
-test('desktop recovery opens an editable timeline without decoding the film until preview is enabled', { timeout: 60_000, skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+test('desktop recovery opens an editable timeline without decoding the film until preview is enabled', { timeout: 60_000, skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-preview-paused-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
   for (const name of names) process.env[`OPENFILM_${name}`] = join(scratch, name.toLowerCase());
+  const listeners = new Set();
+  let low = false;
+  t.mock.method(previewPressure, 'low', () => low);
+  t.mock.method(previewPressure, 'subscribe', (listener) => {
+    listeners.add(listener);
+    if (low) listener(low);
+    return () => listeners.delete(listener);
+  });
+  const pressure = (value) => { low = value; for (const listener of listeners) listener(low); };
   let studio, browser;
   try {
     const root = join(process.env.OPENFILM_LIBRARY, 'Recovery');
@@ -27,7 +37,7 @@ test('desktop recovery opens an editable timeline without decoding the film unti
       { id: 'last', src: 'clip.mp4', at: 4, time: [4, 8] },
     ] }] }));
     const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US', reducedMotion: 'reduce' });
     page.setDefaultTimeout(15_000);
@@ -44,6 +54,10 @@ test('desktop recovery opens an editable timeline without decoding the film unti
       window.resumes = 0;
       window.addEventListener('openfilm:preview-resumed', () => { window.resumes++; });
     });
+    const hidden = (value) => page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, value);
     const asked = [];
     page.on('request', (request) => {
       const url = new URL(request.url());
@@ -84,6 +98,10 @@ test('desktop recovery opens an editable timeline without decoding the film unti
     await page.locator('[data-preview-paused]').waitFor();
     assert.equal(await page.locator('[data-viewer-picture] iframe').count(), 0);
     const paused = await ruler.getAttribute('aria-valuenow');
+    /* A round trip to the foreground must never override explicit recovery. */
+    await hidden(true);
+    pressure(true);
+    await hidden(false);
     await page.keyboard.press('ControlOrMeta+z');
     await clips.nth(1).waitFor();
     await page.waitForTimeout(300);
@@ -92,6 +110,20 @@ test('desktop recovery opens an editable timeline without decoding the film unti
     await page.locator('[data-viewer-picture] iframe[title="film"]:not([data-loading])').waitFor();
     assert.equal(await page.evaluate(() => window.resumes), 2);
     assert.equal(await ruler.getAttribute('aria-valuemax'), '8000');
+
+    /* A visible editor can resume even under pressure. On leaving, only the viewer is retired. */
+    await hidden(true);
+    await page.locator('[data-preview-paused]').waitFor();
+    assert.equal(await page.locator('[data-viewer-picture] iframe').count(), 0);
+    pressure(false);
+    await hidden(false);
+    await page.locator('[data-viewer-picture] iframe[title="film"]:not([data-loading])').waitFor();
+    assert.equal(await ruler.getAttribute('aria-valuenow'), paused);
+    assert.equal(await page.evaluate(() => window.resumes), 2);
+    await hidden(true);
+    assert.equal(await page.locator('[data-preview-paused]').count(), 0);
+    pressure(true);
+    await page.locator('[data-preview-paused]').waitFor();
   } finally {
     await browser?.close();
     await studio?.close();

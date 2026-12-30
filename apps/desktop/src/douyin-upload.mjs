@@ -58,23 +58,46 @@ export function uploadPage(action, input = {}, receipt) {
   const panel = panels[0];
   const clickable = el => !el.closest('a,form,[type="submit"],[form],[role=link]') &&
     !el.querySelector('a,input,button,textarea') && exposed(el);
-  // Only after completing our own landscape cover. This prompt is optional and
-  // does not authorize another attachment, or any action on the post itself.
-  if (action === 'cover' && input.coverSent && receipt.finishing) {
-    if (!panels.length) return dialogs.length ? blocked : { status: 'confirmed' };
-    if (panels.length === 1 && panel === receipt.panel) return waiting;
+  const portrait = input.coverRatio === '3:4' || input.portrait;
+  const slot = input.portrait ? (receipt.vertical ??= {}) : receipt;
+  const controls = vertical => shown('[class^="coverControl-"]').filter(el => {
+    const value = text(el);
+    const horizontal = /横封面\s*4[:：]3(?!\d)/.test(value);
+    const upright = /竖封面\s*3[:：]4(?!\d)/.test(value);
+    return vertical ? upright && !horizontal : horizontal && !upright;
+  });
+  const previews = vertical => controls(vertical).flatMap(el => all('[class^="cover-"] img', el)
+    .filter(img => img.complete && img.naturalWidth > 0 && img.clientWidth >= 48).map(img => img.currentSrc).filter(Boolean));
+  const saved = (part, vertical) => part?.prior && controls(vertical).length === 1 &&
+    previews(vertical).some(src => !part.prior.has(src));
+  const previewLabel = (el, vertical) => (vertical ? /竖封面预览[（(]3[:：]4[）)]/ : /横封面预览[（(]4[:：]3[）)]/).test(text(el));
+  // The optional second step belongs only to our own confirmed landscape upload.
+  if (action === 'cover' && input.coverSent && slot.finishing) {
+    if (!panels.length) {
+      if (dialogs.length) return blocked;
+      if (input.dualCover && !saved(slot, portrait)) return waiting;
+      return { status: 'confirmed' };
+    }
+    if (dialogs.some(d => !panels.some(p => d.contains(p) || p.contains(d)))) return blocked;
+    if (panels.length === 1) {
+      if (slot.setPortrait && previewLabel(panel, true) && !previewLabel(panel, false)) {
+        return saved(slot, false) ? { status: 'confirmed', nextOpened: true } : waiting;
+      }
+      return panel === slot.panel ? waiting : blocked;
+    }
     const prompt = panels.find(el => el.closest('.dy-creator-content-modal-confirm') &&
       el.querySelector('[class*="verticalSupoortDualCoverModal-"]'));
-    if (!prompt || panels.length !== 2 || !panels.includes(receipt.panel)) return blocked;
-    if (dialogs.some(d => !panels.some(p => d.contains(p) || p.contains(d)))) return blocked;
+    if (portrait || !prompt || panels.length !== 2 || !panels.includes(slot.panel)) return blocked;
     if (!text(prompt).split('\n').some(line => line.trim() === '设置竖封面获更多流量')) return blocked;
-    if (receipt.declined) return waiting;
+    if (slot.declined || slot.setPortrait) return waiting;
     const buttons = shown('.dy-creator-content-modal-footer button', prompt);
     const skip = buttons.find(b => text(b) === '暂不设置');
-    if (buttons.length !== 2 || !skip || !buttons.some(b => text(b) === '设置竖封面') ||
-        skip.type !== 'button' || skip.form || !clickable(skip)) return blocked;
-    receipt.declined = true;
-    skip.click();
+    const set = buttons.find(b => text(b) === '设置竖封面');
+    const next = input.dualCover ? set : skip;
+    if (buttons.length !== 2 || !skip || !set || next.type !== 'button' || next.form || !clickable(next)) return blocked;
+    if (input.dualCover) slot.setPortrait = true;
+    else slot.declined = true;
+    next.click();
     return waiting;
   }
   if (panels.length > 1 || dialogs.some(d => !panel || !(d.contains(panel) || panel.contains(d)))) return blocked;
@@ -85,10 +108,8 @@ export function uploadPage(action, input = {}, receipt) {
   const uploadComplete = element => /^(?:重新上传|上传(?:完成|成功))$/m.test(text(element));
   const uploadInProgress = element => /(?:上传|解析|处理)中/.test(text(element));
   const ready = progress.some(uploadComplete) && !progress.some(uploadInProgress);
-  const controls = () => shown('[class^="coverControl-"]').filter(el => /横封面\s*4:3/.test(text(el)));
-  const previews = () => controls().flatMap(el => all('[class^="cover-"] img', el)
-    .filter(img => img.complete && img.naturalWidth > 0 && img.clientWidth >= 48).map(img => img.currentSrc).filter(Boolean));
-  const saved = () => input.coverSent && !panel && previews().some(src => !receipt.prior?.has(src));
+  const verified = () => input.coverSent && !panel && saved(receipt, input.coverRatio === '3:4') &&
+    (!input.dualCover || input.portrait && saved(receipt.vertical, true));
   const states = () => {
     const value = currentBody();
     const matches = value === caption;
@@ -100,7 +121,7 @@ export function uploadPage(action, input = {}, receipt) {
       body: !body ? 'skip' : matches || value === body.trim() ? 'matched' : value ? 'conflict' : 'missing',
       tags: !topics.length ? 'skip' : matches && topics.every(tag =>
         shown('[data-topic],[class*="topic"],[class*="hashtag"]', editor).some(el => text(el) === '#' + tag)) ? 'matched' : 'pending',
-      cover: !input.cover ? 'skip' : saved() ? 'matched' : input.coverSent ? 'pending' : 'missing',
+      cover: !input.cover ? 'skip' : verified() ? 'matched' : input.coverSent ? 'pending' : 'missing',
     };
   };
   const before = states();
@@ -130,9 +151,13 @@ export function uploadPage(action, input = {}, receipt) {
     return states();
   }
   if (action !== 'cover' || !input.cover || !receipt.heading) return blocked;
+  if (input.coverRatio && !['4:3', '3:4'].includes(input.coverRatio)) return blocked;
+  if (input.portrait && !saved(receipt, false)) return blocked;
   if (!panel) {
     if (!ready || input.coverOpened || input.coverSent) return waiting;
-    const entries = controls()
+    const choices = controls(portrait);
+    if (choices.length > 1 || ((input.coverRatio || portrait) && !choices.length)) return blocked;
+    const entries = choices
       .flatMap(el => shown('[class^="cover-"] [class^="title-"]', el))
       .filter(el => !el.children.length && text(el) === '选择封面');
     if (!entries.length) return waiting;
@@ -140,8 +165,8 @@ export function uploadPage(action, input = {}, receipt) {
     entries[0].click();
     return { status: 'opened' };
   }
-  if (!input.coverOpened || (receipt.panel && receipt.panel !== panel)) return blocked;
-  if (!/横封面预览[（(]4:3[）)]/.test(text(panel))) return waiting;
+  if (!input.coverOpened || (slot.panel && slot.panel !== panel) || previewLabel(panel, !portrait)) return blocked;
+  if (!previewLabel(panel, portrait)) return waiting;
   const selector = '.dy-creator-content-modal .semi-upload:has(.semi-upload-drag-area-main-text) input.semi-upload-hidden-input[type=file]';
   const targets = all(selector);
   if (!targets.length) return waiting;
@@ -156,20 +181,22 @@ export function uploadPage(action, input = {}, receipt) {
     if (thumb() || !enabled(el) || el.files.length || !exposed(box) || !/上传封面/.test(text(box))) return blocked;
     const bounds = box.getBoundingClientRect();
     if (!upload.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2))) return blocked;
-    receipt.input = el;
-    receipt.panel = panel;
-    receipt.prior = new Set(previews());
+    if (slot.input && slot.input !== el) return blocked;
+    slot.input = el;
+    slot.panel = panel;
+    slot.prior = new Set(previews(portrait));
     return { status: 'file', selector };
   }
   // Semi replaces its file input on change. The original node still holds the exact
   // File. Require the replacement to be empty and wait for the uploaded tile preview.
-  if (!receipt.cover || receipt.input?.files.length !== 1 || receipt.input.files[0] !== receipt.cover ||
-      receipt.cover.type !== 'image/jpeg' || (el !== receipt.input && (receipt.input.isConnected || el.files.length))) return blocked;
+  const file = input.portrait ? receipt.portrait : receipt.cover;
+  if (!file || slot.input?.files.length !== 1 || slot.input.files[0] !== file ||
+      file.type !== 'image/jpeg' || (el !== slot.input && (slot.input.isConnected || el.files.length))) return blocked;
   if (!thumb() || shown('.semi-spin:not(.semi-spin-hidden),[aria-busy=true]', panel).length) return waiting;
-  if (!receipt.previewSeen) { receipt.previewSeen = true; return waiting; }
+  if (!slot.previewSeen) { slot.previewSeen = true; return waiting; }
   const done = shown('button', panel).filter(b => text(b) === '完成');
   if (done.length !== 1 || done[0].type !== 'button' || done[0].form || !clickable(done[0])) return blocked;
-  receipt.finishing = true;
+  slot.finishing = true;
   done[0].click();
   return waiting;
 }

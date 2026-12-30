@@ -103,13 +103,14 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
       if (state.listHold) await state.listHold.promise;
       return { status: state.listStatus ?? 'listed', posts: state.posts, cards: state.cards };
     },
-    async fill({ input, videoPath, coverPath, beforeVideo, beforeAttach, awaitVerification }) {
+    async fill({ input, videoPath, coverPath, portraitPath, beforeVideo, beforeAttach, awaitVerification }) {
       if (!await beforeVideo()) return { status: 'changed' };
       await state.onReserved?.();
       if (!await beforeAttach()) return { status: 'partial' };
       state.calls.push({ input, videoPath });
       await state.onAttached?.();
       if (coverPath) state.cover = { path: coverPath, bytes: await readFile(coverPath) };
+      if (portraitPath) state.portrait = { path: portraitPath, bytes: await readFile(portraitPath) };
       if (state.verify) state.resumed = await awaitVerification();
       if (state.hold) await state.hold.promise;
       return { status: 'partial', fields: { video: 'pending' } };
@@ -1140,6 +1141,49 @@ async function consent(f, platforms = ['bilibili'], revision = 1) {
   assert.equal(reply.status, 'approved');
   return reply.batchId;
 }
+
+test('a single portrait crop reaches Douyin and Channels unpadded with its requested slot', async t => {
+  for (const platform of ['douyin', 'weixin']) {
+    const f = await fixture(t, false, platform);
+    const vertical = Buffer.from('ffd8ffc00011080010000c03012200021101031101ffd9', 'hex');
+    const jpeg = 'data:image/jpeg;base64,' + vertical.toString('base64');
+    const common = { ...f.draft.common, cover: jpeg, coverRatio: '3:4' };
+    assert.equal(await f.save({ ...f.draft, revision: 2, common }, 1), true);
+    const batchId = await consent(f, [platform], 2);
+    assert.equal(f.state.consent[0].coverRatio, '3:4');
+    assert.equal(f.state.consent[0].dualCover, undefined);
+    const result = await f.run('prepare', { batchId, revision: 2 });
+    assert.equal(result.status, 'partial');
+    assert.equal(f.state.calls[0].input.coverRatio, '3:4');
+    assert.deepEqual(f.state.cover.bytes, vertical);
+    assert.equal(f.state.portrait, undefined);
+    f.close();
+  }
+});
+
+test('Channels freezes both selected crops, verifies the packed reservation and cleans up both files', async t => {
+  const f = await fixture(t, false, 'weixin');
+  const horizontal = Buffer.from('ffd8ffc0001108000c001003012200021101031101ffd9', 'hex');
+  const vertical = Buffer.from('ffd8ffc00011080010000c03012200021101031101ffd9', 'hex');
+  const jpeg = bytes => 'data:image/jpeg;base64,' + bytes.toString('base64');
+  const common = { ...f.draft.common, cover: jpeg(vertical), coverRatio: '3:4', covers: { '4:3': jpeg(horizontal) } };
+  assert.equal(await f.save({ ...f.draft, revision: 2, common }, 1), true);
+  const batchId = await consent(f, ['weixin'], 2);
+  assert.equal(f.state.consent[0].dualCover, true);
+  assert.doesNotMatch(JSON.stringify(f.state.consent), /data:image/);
+  const result = await f.run('prepare', { batchId, revision: 2, portraitPath: '/other.jpg' });
+  assert.equal(result.status, 'partial');
+  assert.deepEqual(f.state.cover.bytes, horizontal);
+  assert.deepEqual(f.state.portrait.bytes, vertical);
+  const [target] = (await f.record()).targets;
+  assert.equal(target.handoff.status, 'partial');
+  assert.equal(target.overrides.coverRatio, '4:3');
+  assert.equal(target.overrides.cover, jpeg(horizontal));
+  assert.equal(target.overrides.covers['3:4'], jpeg(vertical));
+  f.close();
+  await assert.rejects(readFile(f.state.cover.path), { code: 'ENOENT' });
+  await assert.rejects(readFile(f.state.portrait.path), { code: 'ENOENT' });
+});
 
 test('only one native confirmation authorizes the exact frozen uploads, never a reread or replay', async t => {
   const f = await fixture(t);

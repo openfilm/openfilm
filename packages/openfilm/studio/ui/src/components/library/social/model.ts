@@ -1,6 +1,7 @@
 import type { CreatorProfile, HostSocialVideo } from '../../../lib/host.ts'
 import type { Observation } from './metrics.ts'
-import { composeCopy, creatorPages, postIdOf, profiles } from 'openfilm/kernel/social-profiles'
+import type { Ratio } from './coverImage.ts'
+import { composeCopy, creatorPages, postIdOf, profiles, socialCopyFor } from 'openfilm/kernel/social-profiles'
 import { platformLabel } from '../../../i18n/social.ts'
 export { platformLabel }
 
@@ -45,11 +46,17 @@ export function isSavedAccount(a: Account) {
   return a.id !== a.platform
 }
 
-export interface Copy {
+export type CoverSlot = Ratio | 'original'
+export interface CoverSet {
+  cover: string
+  coverRatio?: CoverSlot
+  covers?: Partial<Record<CoverSlot, string>>
+}
+
+export interface Copy extends CoverSet {
   title: string
   body: string
   tags: string
-  cover: string
   time: string
 }
 
@@ -89,7 +96,7 @@ export interface Draft {
 }
 
 export function copyFor(draft: Draft, target: Target): Copy {
-  return { ...draft.common, ...target.overrides }
+  return socialCopyFor(draft, target)
 }
 
 export const sites = Object.fromEntries(platforms.map(platform => {

@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { keptCrop, largestCrop } from 'openfilm/kernel/cover-crop';
-import { allRatios, coverRatios, outputSize, previewRatios, verifiedFrame, zoomCrop } from './library/social/coverImage.ts';
-import { platforms } from './library/social/model.ts';
+import { allRatios, coverRatios, editCover, outputSize, previewRatios, savedCovers, verifiedFrame, zoomCrop } from './library/social/coverImage.ts';
+import { changeCopy, followCommon } from './library/social/compose.ts';
+import { samePlan } from './library/social/flow.ts';
+import { prepareKit } from './library/social/kit.ts';
+import { changeStatus, copyFor, createDraft, platforms, type Draft, type Platform } from './library/social/model.ts';
+import { unzipSync, strFromU8 } from 'fflate';
 
 test('each advertised cover crop fits the original pixels and keeps the exact requested aspect at export', () => {
   for (const platform of platforms) {
@@ -59,4 +63,59 @@ test('frame selection checks the exact video version before and after decoding a
   assert.equal(await select(), null);
   assert.equal(await select(), null);
   assert.equal(decodes, 2);
+});
+
+function draft(...sites: Platform[]) {
+  const d = createDraft({ path: '/tmp/a.mp4', name: 'a.mp4', bytes: 2, duration: 2, modified: 1 },
+    sites.map(platform => ({ id: platform, platform, label: '' })));
+  d.targets.forEach(t => { t.selected = true; });
+  return d;
+}
+const jpeg = (data: string) => 'data:image/jpeg;base64,' + btoa(data);
+const forSite = (d: Draft, i = 0) => copyFor(d, d.targets[i]);
+
+test('four crops coexist with the original, pick the right destination and retain all the other versions', () => {
+  let d = draft('douyin', 'weixin', 'xiaohongshu', 'youtube', 'tiktok');
+  const ratios = ['4:3', '3:4', '16:9', '9:16'] as const;
+  for (const slot of ratios) d = changeCopy(d, undefined, editCover(d.common, slot, jpeg(slot), jpeg('original')));
+  assert.deepEqual(d.targets.map(t => copyFor(d, t).coverRatio), ['4:3', '4:3', '3:4', '16:9', '9:16']);
+  const common = savedCovers(d.common);
+  assert.equal(common.original, jpeg('original'));
+  for (const t of d.targets) assert.deepEqual(savedCovers(copyFor(d, t)), common);
+  const changed = changeCopy(d, 'douyin', editCover(forSite(d), '3:4', jpeg('replaced')));
+  assert.equal(forSite(changed).cover, jpeg('4:3'));
+  assert.equal(forSite(changed).covers?.['3:4'], jpeg('replaced'));
+  assert.equal(samePlan(d, changed, 'douyin'), false);
+  assert.equal(samePlan(d, changed, 'weixin'), true);
+  const files = unzipSync(prepareKit(changed));
+  assert.equal(strFromU8(files['1-douyin/cover.jpg']), '4:3');
+  assert.equal(strFromU8(files['1-douyin/cover-3x4.jpg']), 'replaced');
+  assert.equal(strFromU8(files['1-douyin/cover-original.jpg']), 'original');
+  assert.equal(strFromU8(files['2-weixin/cover-3x4.jpg']), '3:4');
+});
+
+test('old account covers stay separate, resets follow common and handoffs freeze every ratio', () => {
+  let d = draft('douyin', 'weixin');
+  d.targets[0].overrides.cover = jpeg('old account');
+  d = changeCopy(d, undefined, editCover(d.common, '4:3', jpeg('A'), jpeg('original')));
+  d = changeCopy(d, undefined, editCover(d.common, '3:4', jpeg('B')));
+  assert.deepEqual(savedCovers(forSite(d)), { original: jpeg('old account') });
+  d = followCommon(d, 'douyin', 'cover');
+  const frozen = forSite(d);
+  d = changeStatus(d, 'douyin', 'checking');
+  d = changeCopy(d, undefined, editCover(d.common, '3:4', jpeg('new')));
+  assert.deepEqual(forSite(d), frozen);
+  assert.equal(forSite(changeStatus(d, 'douyin', 'draft')).covers?.['3:4'], jpeg('new'));
+});
+
+test('removing one shape leaves the others untouched, even across an account reset and reload', () => {
+  let d = draft('weixin');
+  d = changeCopy(d, undefined, editCover(d.common, '4:3', jpeg('A'), jpeg('original')));
+  d = changeCopy(d, 'weixin', editCover(forSite(d), '4:3', ''));
+  assert.deepEqual(savedCovers(forSite(d)), { original: jpeg('original') });
+  d = changeCopy(d, 'weixin', editCover(forSite(d), 'original', ''));
+  assert.deepEqual(savedCovers(forSite(JSON.parse(JSON.stringify(d)))), {});
+  d = followCommon(d, 'weixin', 'cover');
+  assert.deepEqual(d.targets[0].overrides, {});
+  assert.equal(forSite(d).cover, jpeg('A'));
 });

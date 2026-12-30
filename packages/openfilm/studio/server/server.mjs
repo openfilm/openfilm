@@ -43,6 +43,7 @@ import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
 import { createHistoryPreviews } from './history-previews.mjs';
+import { previewPressure } from './preview-pressure.mjs';
 import { ownHost, servable, startPages } from './pages.mjs';
 import { transferLibraryEntries } from './library-transfer.mjs';
 import { HttpError, asking, cookie, errorText, json, readJson } from './http.mjs';
@@ -547,9 +548,10 @@ export async function startStudio({ port = 4747, key, agentSessions, openBrowser
     const outer = outerProject(project.path);
     const folder = relative(outer, resolve(project.path)).split(sep).join('/');
     const theirs = folder ? watchers.subscribe(outer, (event) => { const told = partFilesEvent(event, folder); if (told) send(told); }) : () => {};
-    const stop = () => { own(); theirs(); };
     /* A page reconnecting after a rename takes the current path even if it missed the live event. */
     send({ type: 'project', ...snapshot });
+    const pressure = previewPressure.subscribe(low => send({ type: 'preview-pressure', low }));
+    const stop = () => { pressure(); own(); theirs(); };
     /* a file a plugin follows missing as the page connects (or reconnects): said at once, not only when it goes */
     for (const f of follows) if (!statSync(join(project.path, f.file), { throwIfNoEntry: false })?.isFile()) send({ type: 'followed', file: f.file, missing: true });
     for (const ask of asks.pending(project.path)) send(ask);

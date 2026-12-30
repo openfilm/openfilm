@@ -124,3 +124,79 @@ export function composeCopy(input, separateTitle = false) {
   const extra = [...topics].filter(([name]) => !seen.has(name)).map(([, tag]) => tag).join(' ');
   return { title: separateTitle ? title : '', body: [text, extra].filter(Boolean).join('\n\n'), tags: [...topics.values()].join(' ') };
 }
+
+/** In order of preference for a single cover slot. Other ratios remain available for manual handoff. */
+export function socialCoverRatios(platform) {
+  switch (platform) {
+    case 'xiaohongshu': return ['3:4', '4:3', '1:1'];
+    case 'douyin':
+    case 'weixin': return ['4:3', '3:4'];
+    case 'bilibili': return ['4:3', '16:9'];
+    case 'instagram': return ['9:16', '4:5', '1:1'];
+    case 'tiktok':
+    case 'kuaishou': return ['9:16', '3:4'];
+    case 'youtube': return ['16:9', '9:16'];
+    default: return ['3:4', '16:9', '9:16'];
+  }
+}
+
+/** Both the native confirmation and the editor must pick exactly the same JPG. The primary JPG is
+ * kept in `cover` as in single-image drafts. `covers` holds only the other saved shapes. */
+export function socialCoverFor(copy, platform) {
+  const { cover, coverRatio, covers } = copy;
+  if (!cover || (!covers && !coverRatio)) return { cover };
+  const available = { ...covers, [coverRatio || 'original']: cover };
+  const preferred = socialCoverRatios(platform).find(ratio => available[ratio]);
+  const slot = preferred || coverRatio || 'original';
+  const chosen = available[slot];
+  delete available[slot];
+  return { cover: chosen, coverRatio: slot, covers: available };
+}
+
+/** An account with its own cover, including an explicit removal, no longer follows the common set. */
+export function socialCopyFor(draft, target) {
+  const { covers, coverRatio, ...common } = draft.common;
+  const own = Object.hasOwn(target.overrides, 'cover');
+  const pictures = own ? target.overrides : draft.common;
+  return { ...common, ...target.overrides, ...socialCoverFor(pictures, target.account.platform) };
+}
+
+/** Keep the 32 MiB draft limit even when many accounts freeze the same set of covers.
+ * Only these image slots can be references. Text and the user's other data pass through untouched. */
+function mapDraftImages(draft, visit) {
+  function copyOf(copy) {
+    const next = { ...copy };
+    if (Object.hasOwn(next, 'cover')) next.cover = visit(next.cover);
+    if (next.covers) next.covers = Object.fromEntries(Object.entries(next.covers).map(([key, url]) => [key, visit(url)]));
+    return next;
+  }
+  return { ...draft, common: copyOf(draft.common), targets: draft.targets.map(t => ({
+    ...t, overrides: copyOf(t.overrides), ...(t.beforeCheck && { beforeCheck: copyOf(t.beforeCheck) }),
+  })) };
+}
+
+export function packSocialDraft(draft) {
+  if (!draft?.common || !Array.isArray(draft.targets) || (!draft.common.covers &&
+    !draft.targets.some(t => t.overrides?.covers || t.beforeCheck?.covers))) return draft;
+  const images = new Map();
+  let reused = false;
+  const packed = mapDraftImages(draft, value => {
+    if (typeof value !== 'string' || !value.startsWith('data:image/jpeg;base64,')) return value;
+    if (images.has(value)) reused = true;
+    else images.set(value, images.size);
+    return images.get(value);
+  });
+  return reused ? { ...packed, coverPool: [...images.keys()] } : draft;
+}
+
+export function unpackSocialDraft(draft) {
+  const { coverPool, ...raw } = draft;
+  if (coverPool === undefined) return draft;
+  if (!Array.isArray(coverPool) || !coverPool.every(v => typeof v === 'string' &&
+    v.startsWith('data:image/jpeg;base64,') && v.length <= 440_000)) throw new TypeError('Invalid draft covers');
+  return mapDraftImages(raw, value => {
+    if (typeof value === 'string') return value;
+    if (!Number.isSafeInteger(value) || value < 0 || value >= coverPool.length) throw new TypeError('Invalid draft cover reference');
+    return coverPool[value];
+  });
+}

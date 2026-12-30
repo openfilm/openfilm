@@ -528,7 +528,7 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
  * Split mode's cursor: a slanted razor blade (pressing cuts, and the hand should say so). Measured, keep as is:
  * 28px (at 24 it reads as a white dot), slanted 32° (upright it is a white bar), hotspot (9,11) on the cutting
  * edge, white body with black outline and slot so it shows on every block color.
- * Before .tl-playhead-hot: on the playhead's ±4px the press scrubs, so that cursor must win.
+ * Before [data-tl-playhead-hot]: on the playhead's ±4px the press scrubs, so that cursor must win.
  */
 .tl-blade,
 .tl-blade * {
@@ -542,13 +542,16 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
 .tl-placed { animation: tl-placed 900ms ease-out both; }
 @keyframes tl-placed { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 0 transparent; } }
 
-/* Blocks carry their own cursor inline, so near the playhead and while scrubbing the whole subtree is held. */
-.tl-playhead-hot,
-.tl-playhead-hot *,
-body.tl-scrubbing,
-body.tl-scrubbing * {
-  cursor: col-resize !important;
+/* A single hit surface keeps the scrub cursor across clips and iframes. Changing the cursor on
+   every descendant of the page forces a full style pass twice per ruler click on large edits. */
+body[data-tl-scrubbing]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  cursor: col-resize;
 }
+body [data-tl-playhead-hot] { cursor: col-resize !important; }
 
 /* Keep the reference-selection cursor while dragging beyond the ruler. */
 body.tl-pinning, body.tl-pinning * { cursor: crosshair !important; }

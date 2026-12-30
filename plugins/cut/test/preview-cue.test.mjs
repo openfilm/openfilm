@@ -28,7 +28,7 @@ test('seeking past a loading chapter responds at once, and playback can still wa
       { id: 'next', src: 'next.html', at: 25, time: [0, 10] },
     ] }] }));
     const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US' });
     await page.route('**/ready.json', async (route) => { await chapter.promise; await route.fulfill({ json: {} }).catch(() => {}); });
@@ -90,9 +90,9 @@ test('seeking past a loading chapter responds at once, and playback can still wa
     await viewer.getByRole('button', { name: 'Pause', exact: true }).click();
     const box = await ruler.boundingBox();
     await ruler.dispatchEvent('pointerdown', { button: 0, pointerId: 41, clientX: box.x + 20, clientY: box.y + 5 });
-    await page.waitForFunction(() => document.body.classList.contains('tl-scrubbing'));
+    await page.waitForFunction(() => document.body.hasAttribute('data-tl-scrubbing'));
     await ruler.dispatchEvent('pointercancel', { pointerId: 41 });
-    await page.waitForFunction(() => !document.body.classList.contains('tl-scrubbing'));
+    await page.waitForFunction(() => !document.body.hasAttribute('data-tl-scrubbing'));
     await page.evaluate(() => window.studioCommand({ type: 'seek', time: 15 }));
     await viewer.getByRole('button', { name: 'Play', exact: true }).click();
     await page.waitForFunction(() => Number(document.querySelector('[data-timeline] [role="slider"][aria-valuemax]')?.getAttribute('aria-valuenow')) > 15_200, {}, { timeout: 3_000 });

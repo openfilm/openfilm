@@ -285,6 +285,7 @@ export interface StudioHost {
     authorizeExport: (source: HostSocialExport) => Promise<HostSocialExport | null>;
     derive: (options: HostSocialDerive) => Promise<HostSocialVideo | null>;
     cancelDerive: (requestId: string) => Promise<void>;
+    takeDroppedVideo: () => Promise<string | null>;
     pickVideo: () => Promise<string | null>;
     /** Modification time in milliseconds, video duration in seconds. */
     inspect: (path: string) => Promise<HostSocialInfo | null>;

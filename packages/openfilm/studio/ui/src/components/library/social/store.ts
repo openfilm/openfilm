@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { packSocialDraft, unpackSocialDraft } from 'openfilm/kernel/social-profiles';
 import { studioHost } from '@/lib/host';
 import { useCurrentAccount, onAccountChange, currentAccount } from '@/lib/community-profiles';
 import { restoreVideos } from './versions.ts';
@@ -61,7 +62,7 @@ function library(owner: string) {
       const saved = data.accounts ? JSON.parse(data.accounts) as Omit<Records, 'drafts'> : { accounts: [], reports: [], revision: 0 };
       const accounts = withDefaultAccounts(saved.accounts);
       staleTargets.clear();
-      const drafts = Object.entries(data).filter(([id]) => id !== 'accounts').map(([, row]) => reconcile(restoreVideos(JSON.parse(row) as Draft), accounts));
+      const drafts = Object.entries(data).filter(([id]) => id !== 'accounts').map(([, row]) => reconcile(restoreVideos(unpackSocialDraft(JSON.parse(row)) as Draft), accounts));
       drafts.sort((a, b) => b.updatedAt - a.updatedAt);
       const records = { ...saved, accounts, reports: saved.reports ?? [], drafts };
       remember(records);
@@ -87,7 +88,7 @@ function library(owner: string) {
     queue = queue.then(async ok => {
       if (!ok) return false;
       try {
-        if (!await api.save(owner, id, previous, row === null ? null : JSON.stringify(row))) {
+        if (!await api.save(owner, id, previous, row === null ? null : JSON.stringify(id === 'accounts' ? row : packSocialDraft(row)))) {
           set({ error: 'conflict', saving: false });
           return false;
         }

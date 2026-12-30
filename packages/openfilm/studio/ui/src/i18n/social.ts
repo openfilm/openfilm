@@ -23,6 +23,7 @@ const labels = {
   local: ['On this computer', '本机创作', 'この端末', '이 컴퓨터', 'En este equipo'],
   privacy: ['Drafts and records stay on this computer. Sign in on each site to publish.', '稿件和记录仅保存在本机。发布时在各平台官网登录。', '原稿と記録はこの端末に保存されます。投稿先でログインします。', '원고와 기록은 이 기기에 저장됩니다. 사이트마다 로그인하세요.', 'Los borradores y registros quedan en este equipo. Inicia sesión en cada sitio para publicar.'],
   start: ['Prepare one video for several platforms', '一条成片，准备好各站稿件', '1 本の動画を複数のサービス向けに準備', '하나의 영상으로 여러 플랫폼 준비', 'Prepara un vídeo para varios sitios'],
+  dropVideo: ['Drop one video here or choose a file. Set up the caption and covers for each platform.', '拖入一个视频或选择本机文件，再为各平台设置文案和封面。', '動画を1本ここにドロップするか、ファイルを選択して、各サービスの説明とカバーを設定します。', '동영상 한 개를 여기에 놓거나 파일을 선택한 후 플랫폼별로 소개 글과 커버를 설정하세요.', 'Arrastra un vídeo aquí o elige un archivo. Ajusta el texto y las portadas de cada plataforma.'],
   startHint: ['Write one caption and choose a cover. Adjust any channel, publish on each site, then compare results here.', '文案和封面只需填一次，可按平台微调。在各站亲自发布后，回到这里对比数据。', '文章とカバーを一度用意し、投稿先ごとに調整できます。各サイトで投稿したらここで成果を比較できます。', '문구와 표지를 한 번 준비하고 채널별로 조정하세요. 각 사이트에서 직접 게시한 후 여기에서 성과를 비교하세요.', 'Prepara el texto y la portada una vez. Ajusta cada canal, publica en cada sitio y compara los resultados aquí.'],
   community: ['OpenFilm Community', 'OpenFilm 社区', 'OpenFilm コミュニティ', 'OpenFilm 커뮤니티', 'Comunidad de OpenFilm'],
   communityWorks: ['Community posts', '社区投稿', 'コミュニティ投稿', '커뮤니티 게시물', 'Publicaciones'],

@@ -187,6 +187,7 @@ export function registerSocialMediaIpc({ ipcMain, app, dialog, shell, nativeImag
     });
     return canceled ? null : media.picked(filePaths[0]);
   });
+  handle('drop-video', null, media.picked);
   handle('inspect', null, media.inspect);
   handle('derive', null, (args, event) => media.variants.derive(args, event.sender));
   handle('cancel-derive', undefined, (id, event) => media.variants.cancel(id, event.sender));

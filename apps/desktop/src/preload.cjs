@@ -199,6 +199,16 @@ if (!ownWindow) globalThis.addEventListener?.('click', event => {
   }
 }, true);
 
+// Only a real OS drop on Creator Studio's picker can supply the file. Consume it once,
+// in this event dispatch. The page cannot turn a path or a synthetic File into a grant.
+let droppedVideo = null;
+if (process.isMainFrame === true) globalThis.addEventListener?.('drop', event => {
+  if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest('[data-social-picker]')) return;
+  const files = event.dataTransfer?.files;
+  droppedVideo = files?.length === 1 ? files[0] : null;
+  setTimeout(() => { droppedVideo = null; }, 0);
+}, true);
+
 if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNative', {
   platform: process.platform,
   /* the app: its flavour and version, the layout it kept and ffmpeg */
@@ -221,6 +231,13 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     authorizeExport: invoke('desktop:social:authorize-export'),
     recent: invoke('desktop:social:recent'),
     pickVideo: () => ipcRenderer.invoke('desktop:social:pick-video'),
+    takeDroppedVideo: async () => {
+      const file = droppedVideo;
+      droppedVideo = null;
+      if (!file) return null;
+      const path = webUtils.getPathForFile(file);
+      return path ? ipcRenderer.invoke('desktop:social:drop-video', path) : null;
+    },
     inspect: invoke('desktop:social:inspect'),
     derive: invoke('desktop:social:derive'),
     cancelDerive: invoke('desktop:social:cancel-derive'),

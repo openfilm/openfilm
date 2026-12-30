@@ -27,6 +27,7 @@ export function Picker({ projectId, onPick, onError, busy }: {
 }) {
   const lang = useLanguage();
   const s = socialWords(lang);
+  const [over, setOver] = React.useState(false);
   const [recent, setRecent] = React.useState<HostSocialExport[]>([]);
   const api = studioHost!.social!;
   React.useEffect(() => {
@@ -41,10 +42,27 @@ export function Picker({ projectId, onPick, onError, busy }: {
     void read().catch(() => { if (live) setRecent([]); });
     return () => { live = false; };
   }, [api, projectId]);
-  return <div className={styles.stack} data-social-picker="">
-    <div className={styles.start}>
+  return <div className={styles.stack} data-social-picker=""
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+      setOver(!busy);
+    }}
+    onDragLeave={event => {
+      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setOver(false);
+    }}
+    onDrop={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      setOver(false);
+      if (busy) return;
+      void api.takeDroppedVideo().then(path => path ? onPick(path) : onError()).catch(onError);
+    }}>
+    <div className={styles.start} data-over={over || undefined}>
       <FolderOpen size={32} strokeWidth={1.45} />
-      <h2>{s('start')}</h2><p>{s('startHint')}</p>
+      <h2>{s('start')}</h2><p>{s('dropVideo')}</p>
       <button className={styles.primary} disabled={busy} onClick={async () => {
         const path = await api.pickVideo();
         if (path) onPick(path);

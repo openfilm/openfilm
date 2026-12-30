@@ -25,6 +25,7 @@ import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
+import { previewPressure } from 'openfilm/plugin-server';
 
 /** Changing how renders are made names them anew (4: footage no longer lifted on a Mac, seekable.mjs asIsCopies; 5: nor
     footage that says no colors between SD and HD, guessedColors; 6: the pictures just before a key frame, open-gop.mjs;
@@ -210,10 +211,15 @@ export function ensurePreviews(root, ranges, fps, height, make = renderApart, { 
 
 /** Make the renders waiting, one at a time. @param {Parameters<typeof ensurePreviews>[4] & {}} make */
 async function drain(make) {
-  if (running) return;
+  if (running || !jobs.size || previewPressure.low()) return;
   running = true;
+  // Only this queue renders disposable previews. Never cancel exports, or resume a hidden
+  // project's work on recovery: the foreground editor will ask again with the current files.
+  const stop = previewPressure.subscribe(low => {
+    if (low) for (const job of jobs.values()) job.abort?.abort();
+  });
   try {
-    for (;;) {
+    while (!previewPressure.low()) {
       const next = [...jobs.entries()].find(([, job]) => job.state === 'waiting' && !paused.has(job.root));
       if (!next) return;
       const [out, job] = next;
@@ -235,7 +241,7 @@ async function drain(make) {
         if (jobs.get(out) === job) job.state = job.abort.signal.aborted ? 'waiting' : 'failed';
       }
     }
-  } finally { running = false; }
+  } finally { stop(); running = false; }
 }
 
 /** A number as render's range takes it: plain digits, no exponent. @param {number} n */

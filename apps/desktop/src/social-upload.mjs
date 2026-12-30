@@ -87,9 +87,35 @@ export function uploadPage(site, _postIdOf, action, input, receipt) {
     return text(editor) === body ? 'matched' : 'conflict';
   }
   const preview = root => shown('img', root).filter(el => el.complete && el.naturalWidth && el.currentSrc).map(el => el.currentSrc);
-  const confirmed = () => input.coverSent && receipt.cover && receipt.cover.type === 'image/jpeg' &&
-    receipt.coverInput.files[0] === receipt.cover && receipt.tile.isConnected && root.contains(receipt.tile) &&
-    preview(receipt.tile).some(src => !receipt.previous.has(src));
+  const label = tile => [tile.innerText, ...labels(tile)].join(' ');
+  // Channels may expose one or two otherwise identical inputs. Match each requested crop
+  // by the tile's own visible label, even for a single saved crop. Never rely on DOM order.
+  const slots = () => {
+    const tiles = shown(site.cover, root);
+    if (!input.dualCover && !input.coverRatio) return tiles.length === 1 ? { tiles, primary: tiles[0] } : null;
+    if (site.platform !== 'weixin' || !tiles.length || tiles.length > 2) return null;
+    const byRatio = new Map();
+    for (const tile of tiles) {
+      const value = label(tile);
+      const ratios = new Set((value.match(/\d+\s*[:：]\s*\d+/g) ?? []).map(s => s.replace(/\s/g, '').replace('：', ':')));
+      if (!/封面|缩略图|thumbnail|cover/i.test(value) || ratios.size !== 1) return null;
+      const [ratio] = ratios;
+      const [w, h] = ratio.split(':').map(Number);
+      if (byRatio.has(ratio) || (w >= h && /竖封面/.test(value)) || (h >= w && /横封面/.test(value))) return null;
+      byRatio.set(ratio, tile);
+    }
+    const primary = byRatio.get(input.coverRatio || '4:3'), secondary = byRatio.get('3:4');
+    return primary && (!input.dualCover || secondary) ? { tiles, primary, secondary } : null;
+  };
+  const saved = (slot, file, tile) => file?.type === 'image/jpeg' && slot?.tile === tile &&
+    slot.coverInput.files[0] === file && tile.isConnected && root.contains(tile) &&
+    preview(tile).some(src => !slot.previous.has(src));
+  const confirmed = () => {
+    if (!input.coverSent) return false;
+    const found = slots();
+    return found && saved(receipt, receipt.cover, found.primary) &&
+      (!input.dualCover || input.portrait && saved(receipt.vertical, receipt.portrait, found.secondary));
+  };
   const read = () => ({
     status: 'form', video: ready ? 'matched' : 'pending', title: titleState(),
     body: requested.body && body ? bodyState() : 'skip',
@@ -145,19 +171,28 @@ export function uploadPage(site, _postIdOf, action, input, receipt) {
   if (Object.values(read()).some(value => value === 'conflict')) return blocked;
   // No multi-step crop dialogs. Attach only to an unambiguous, labelled
   // image-only control in this very editor, and verify an actual new preview.
-  const tiles = shown(site.cover, root);
-  if (tiles.length !== 1 || !exposed(tiles[0])) return blocked;
-  const tile = tiles[0];
-  if (input.coverSent) return confirmed() ? { status: 'confirmed' } : waiting;
-  if (!/封面|缩略图|thumbnail|cover (?:photo|image)|upload cover/i.test([tile.innerText, ...labels(tile)].join(' '))) return blocked;
+  const found = slots();
+  if (!found) return blocked;
+  const { tiles, primary, secondary } = found;
+  const tile = input.portrait ? secondary : primary;
+  if (!exposed(tile)) return blocked;
+  if (input.portrait && !saved(receipt, receipt.cover, primary)) return blocked;
+  const slot = input.portrait ? (receipt.vertical ??= {}) : receipt;
+  if (input.coverSent) return saved(slot, input.portrait ? receipt.portrait : receipt.cover, tile)
+    ? { status: 'confirmed' } : waiting;
+  if (!input.dualCover && !input.coverRatio && !/封面|缩略图|thumbnail|cover (?:photo|image)|upload cover/i.test(label(tile))) return blocked;
   const selector = ':is(' + site.cover + ') input[type=file]';
   const files = all(selector);
-  if (files.length !== 1 || !tile.contains(files[0]) || !safeFile(files[0]) || files[0].multiple) return blocked;
-  const types = accept(files[0]);
+  if (files.length !== tiles.length || tiles.some(t => files.filter(el => t.contains(el)).length !== 1)) return blocked;
+  const file = files.find(el => tile.contains(el));
+  if (!safeFile(file) || file.multiple) return blocked;
+  const types = accept(file);
   if (!types.every(t => image.test(t)) || !types.some(t => /^(image\/(jpeg|\*)|\.jpe?g)$/.test(t))) return blocked;
-  if (receipt.coverInput && (receipt.coverInput !== files[0] || receipt.tile !== tile)) return blocked;
-  receipt.tile = tile;
-  receipt.coverInput = files[0];
-  receipt.previous = new Set(preview(tile));
-  return { status: 'file', selector };
+  if (slot.coverInput && (slot.coverInput !== file || slot.tile !== tile)) return blocked;
+  slot.tile = tile;
+  slot.coverInput = file;
+  slot.previous = new Set(preview(tile));
+  const paired = tiles.length === 2;
+  if (paired) receipt.activeCoverInput = file;
+  return { status: 'file', selector, paired };
 }

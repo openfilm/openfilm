@@ -14,7 +14,8 @@ import { connectService, openSettings } from '@/studio';
 import { PublishDialog } from '../PublishDialog';
 import { Choose } from './Choose';
 import { suggestedText, textFields, writingFrames, type TextField } from './compose';
-import { localJPEG } from './Cover';
+import { socialCoverWords } from '@/i18n/social-cover';
+import { localJPEG, type Ratio } from './coverImage';
 import type { Copy, Source } from './model';
 import styles from './Composer.module.css';
 
@@ -24,13 +25,14 @@ interface Props {
   projectId: string;
   copy: Copy;
   platform?: string;
+  initialRatio?: Ratio;
   overrides?: Partial<Copy>;
   onClose: () => void;
   onApply: (change: Partial<Copy>) => void;
 }
 
 /** Opening the dialog does not send the prompt or the video to a provider. A result is only a candidate. */
-export function ComposeAI({ mode, source, projectId, copy, platform, overrides, onClose, onApply }: Props) {
+export function ComposeAI({ mode, source, projectId, copy, platform, initialRatio, overrides, onClose, onApply }: Props) {
   const t = useT();
   const language = useLanguage();
   const w = composeWords[language];
@@ -56,7 +58,7 @@ export function ComposeAI({ mode, source, projectId, copy, platform, overrides, 
   const { state } = useProviders();
   const [pick, setPick] = React.useState<ModelPick | null>(null);
   const way = resolvePick(state, 'image', pick)?.way;
-  const [ratio, setRatio] = React.useState('16:9');
+  const [ratio, setRatio] = React.useState<string>(initialRatio ?? '16:9');
   const shapes: readonly string[] = way?.spec?.ratios?.length ? way.spec.ratios : IMAGE_RATIOS;
   const shape = shapes.includes(ratio) ? ratio : shapes[0];
   const engine = way ? { via: way.via, model: way.model } : {};
@@ -118,7 +120,7 @@ export function ComposeAI({ mode, source, projectId, copy, platform, overrides, 
       <button type="button" className={styles.quiet} onClick={() => setResult(undefined)}>{w.back}</button>
       <button type="button" disabled={!image && !selected.length} className={styles.primary}
         onClick={() => onApply(image ? result : Object.fromEntries(selected.map((key) => [key, result[key]])))}>
-        {image ? t('filmPublish.coverFrameSet') : w.apply}
+        {image ? socialCoverWords[language].adjust : w.apply}
       </button>
     </>
   ) : (

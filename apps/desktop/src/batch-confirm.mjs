@@ -95,7 +95,7 @@ function mount(data) {
     if (manual) kind.classList.add('manual');
     put(kind, manual ? w.local : w.auto);
     put(card.querySelector('.file bdi'), row.file);
-    put(card.querySelector('.info'), row.size + ' · ' + (row.cover ? w.cover : w.noCover));
+    put(card.querySelector('.info'), row.size + ' · ' + (row.cover ? w.cover : w.noCover) + (row.dualCover ? ' · 4:3 + 3:4' : row.coverRatio ? ' · ' + row.coverRatio : ''));
     put(card.querySelector('summary bdi'), row.title || row.body || row.tags);
     put(card.querySelector('summary span'), w.caption);
     for (const [label, text] of [[w.heading, row.title], [w.body, row.body], [w.tags, row.tags], [w.time, row.time]]) {
@@ -130,7 +130,7 @@ function display(row, w) {
     platform === 'instagram' && placement === 'feed' ? w.feed : w.platforms[platform];
   const unit = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)));
   const size = (bytes / 1024 ** unit).toLocaleString(w.lang, { maximumFractionDigits: 1 }) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][unit];
-  return { accountId, platform, name, size, cover: cover === true, file: plain(row.file), destination: plain(row.destination),
+  return { accountId, platform, name, size, cover: cover === true, coverRatio: row.coverRatio, dualCover: row.dualCover === true, file: plain(row.file), destination: plain(row.destination),
     label: plain(row.label), title: plain(row.title), body: plain(row.body), tags: plain(row.tags), time: plain(row.time) };
 }
 

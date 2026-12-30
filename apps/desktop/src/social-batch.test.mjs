@@ -36,7 +36,7 @@ function setup(t) {
   const state = { now: Date.parse('2026-10-01T01:00:00Z'), draft, targets, args, accounts, files, sender };
   const batches = createSocialBatches({ store: { read }, media: { allowed: async path => files.get(path) },
     nativeImage: { createFromBuffer: () => ({ isEmpty: () => false, getSize: () => ({ width: 16, height: 16 }) }) },
-    platforms: new Set(['bilibili', 'instagram', 'youtube']), now: () => state.now });
+    platforms: new Set(['bilibili', 'instagram', 'youtube', 'douyin']), now: () => state.now });
   t.after(() => batches.stop());
   const approve = (confirm = () => true) => batches.approve(sender, args, confirm);
   const request = (batchId, index = 0) => ({ batchId, ...targets[index], owner, draftId,
@@ -128,6 +128,30 @@ test('confirmation requires explicit acceptance and an unchanged snapshot even a
   assert.equal(await f.approve(() => { f.draft.common.body = 'Changed'; return true; }), null);
   assert.equal(await f.approve(() => { f.files.get(f.draft.source.path).stamp = 'new'; return true; }), null);
   assert.deepEqual(f.sender.eventNames(), []);
+});
+
+test('a change of requested slot revokes approval even for identical JPEG data', async t => {
+  const f = setup(t);
+  f.draft.targets[0].account = { platform: 'douyin', id: 'douyin', label: '' };
+  f.targets[0] = { accountId: 'douyin', platform: 'douyin' };
+  f.draft.common = { ...f.draft.common, cover, coverRatio: '3:4' };
+  const id = await f.approve();
+  assert.ok(id);
+  f.draft.common.coverRatio = '4:3';
+  assert.equal(await f.claim(f.request(id)), null);
+});
+
+test('a changed portrait cover invalidates the approval even if the primary picture is unchanged', async t => {
+  const f = setup(t);
+  f.draft.targets[0].account = { platform: 'douyin', id: 'douyin', label: '' };
+  f.targets[0] = { accountId: 'douyin', platform: 'douyin' };
+  f.draft.common = { ...f.draft.common, cover, coverRatio: '4:3', covers: { '3:4': 'file:///other.jpg' } };
+  assert.equal(await f.approve(), null);
+  f.draft.common.covers['3:4'] = cover;
+  const id = await f.approve();
+  assert.ok(id);
+  f.draft.common.covers['3:4'] = '';
+  assert.equal(await f.claim(f.request(id)), null);
 });
 
 test('a batch cannot be transferred or used to authorize an additional account, read, or duplicate handoff', async t => {

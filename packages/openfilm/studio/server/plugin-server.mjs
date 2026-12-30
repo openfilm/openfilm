@@ -54,6 +54,7 @@ export { writeProjectFacts } from './project-facts.mjs';
 export { keepAside } from './history.mjs';
 export { COVER_FRAME_W, CoverError, readCover, setCover } from './cover.mjs';
 export { servable } from './pages.mjs';
+export { previewPressure } from './preview-pressure.mjs';
 /* a library the plugin requires, as its package exports it (the film's: `library('film')`) */
 export { library } from '../../src/plugin-library.mjs';
 export { trashFile } from './files.mjs';
