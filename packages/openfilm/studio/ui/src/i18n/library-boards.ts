@@ -26,6 +26,7 @@ const words = {
   add: ['Add', '放上去', '追加', '추가', 'Añadir'],
   addN: ['Add {n}', '添加 {n} 项', '{n} 件を追加', '{n}개 추가', 'Añadir {n}'],
   putIn: ['Add to mood board', '放进情绪板', 'ムードボードに追加', '무드보드에 추가', 'Añadir a un moodboard'],
+  already: ['Already on {name}', '已在「{name}」中', '「{name}」に追加済みです', '이미 ‘{name}’에 있습니다', 'Ya está en «{name}»'],
   put: ['Added to {name}', '放进了「{name}」', '「{name}」に追加しました', '‘{name}’에 추가함', 'Añadido a «{name}»'],
   putN: ['Added {n} to {name}', '{n} 张放进了「{name}」', '{n} 枚を「{name}」に追加しました', '{n}장을 ‘{name}’에 추가함', '{n} añadidos a «{name}»'],
   onlySeen: ['Only pictures and videos go on a mood board', '情绪板上只能放图片和视频', 'ボードに置けるのは画像と動画だけです', '이미지와 동영상만 보드에 놓을 수 있습니다', 'En un moodboard solo caben imágenes y vídeos'],

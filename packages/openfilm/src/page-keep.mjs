@@ -342,12 +342,14 @@ export function pageKeeping(can) {
     if (turn !== watching.turn || !said) return;
     void watch(true, true);
     if (said.do !== 'one') { await go(said.do); return; }
-    const paths = await one(said.picture, said.into).catch(() => []);
-    await show({ show: 'kept', at: said.picture.at, kept: paths.length > 0 });
+    // A different tab may have picked another default since this button was drawn.
+    const paths = await one(said.picture, said.into, !said.mark).catch(() => []);
+    await show({ show: 'kept', at: said.picture.at, into: said.into, kept: paths.length > 0 });
   }
 
   /** @param {SeenPicture} picture @param {string} [to] @returns {Promise<string[]>} */
-  async function one(picture, to) {
+  async function one(picture, to, remember = true) {
+    const target = to ?? can.settings().into;
     const seenPage = await can.run(pageAsSeen);
     if (!seenPage) return [];
     const finds = findsOf(seenPage);
@@ -355,9 +357,9 @@ export function pageKeeping(can) {
     const found = picturesOf({ url: finds.url, pictures: [picture] })[0] ?? { url: picture.at, thumb: picture.at };
     let had;
     try { had = (await look([found.url])).get(found.url); } catch { void say(can.words().away, { error: true }); return []; }
-    if (had && into(to)?.kind !== 'board') { void there(had, found.thumb); return [had]; }
-    choose(to);
-    return keep([{ ...pictureOf(found, finds), existing: had }], to, { picture: found.thumb });
+    if (had && !target?.startsWith('board:')) { void there(had, found.thumb); return [had]; }
+    if (remember) choose(to);
+    return keep([{ ...pictureOf(found, finds), existing: had }], target, { picture: found.thumb });
   }
 
   return {

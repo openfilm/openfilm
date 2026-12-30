@@ -642,7 +642,7 @@ svg { flex: none; display: block; }
       const target = ask.places?.find((place) => place.path === ask.into);
       const into = target?.name ?? w.library ?? '';
       const says = is === 'kept' ? w.hadLong : fill(w.mark, { name: into });
-      mark = el('button', { class: is === 'busy' ? 'mark turns' : 'mark', 'data-kept': is === 'kept', 'data-come': came, disabled: is === 'busy', 'aria-label': says, click: () => { self.busy.add(seen.at); end({ do: 'one', picture: seen }); } }, icon(is === 'busy' ? 'wait' : is ? 'check' : target?.kind === 'board' ? 'board' : 'library', 16, is ? 2.2 : 1.75), is !== 'busy' && el('span', { text: says }));
+      mark = el('button', { class: is === 'busy' ? 'mark turns' : 'mark', 'data-kept': is === 'kept', 'data-come': came, disabled: is === 'busy', 'aria-label': says, click: () => { self.busy.add(seen.at); end({ do: 'one', picture: seen, into: ask.into, mark: true }); } }, icon(is === 'busy' ? 'wait' : is ? 'check' : target?.kind === 'board' ? 'board' : 'library', 16, is ? 2.2 : 1.75), is !== 'busy' && el('span', { text: says }));
       mark.style.setProperty('left', `${Math.max(0, box.left) + 8}px`);
       mark.style.setProperty('top', `${Math.max(0, box.top) + 8}px`);
       frame.append(mark);

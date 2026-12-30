@@ -25,7 +25,7 @@ import { Blank, Frame, Section } from './Frame';
 import { hush } from './listen';
 import { useStarredOf } from './Own';
 import page from './page.module.css';
-import { Grown, partCell, partChips, showPart, useParted } from './parted';
+import { Grown, partCell, partChips, sentCell, showPart, useParted } from './parted';
 import { FilmPicture } from './put-into';
 import css from './tiles.module.css';
 import { ownVoiceThing, voiceThing, type Thing, type ThingOf } from './things';
@@ -61,7 +61,8 @@ export function VoicePage() {
   const models = React.useMemo(() => modelsOf(catalog?.providers ?? []), [catalog?.providers]);
   const model = desktop ? models.find(item => item.key === modelKey) : undefined;
   const [picked] = usePicked<Thing>().list;
-  const sent = !desktop && picked?.kind === 'voice' && picked.voiceModel ? picked : null;
+  const sentKey = sentCell.use();
+  const sent = !desktop && picked?.kind === 'voice' && picked.key === sentKey ? picked : null;
   const own = lang.split('-')[0]!;
   const { everyone, languages } = React.useMemo(() => {
     const many = new Map<string, number>();

@@ -36,7 +36,7 @@ import { VoicePage } from './VoicePage';
 
 /** Whether what is asked for is looked for in all there is: the free sites, the bin and what is installed have searches of
  * their own, and one's files are narrowed by a condition where they are. */
-export function searches(spot: LibrarySpot, { words, conditions }: Asked, place: Place = 'page'): boolean {
+export function searches(spot: LibrarySpot, { words, conditions }: Asked, place: Place): boolean {
   if (place === 'page' && isToolKind(spot.kind)) return false;
   if (looksHere(spot)) return false;
   return words.length > 0 || (conditions.length > 0 && (spot.kind !== 'files' || spot.at === TIDY || boardOf(spot.at) !== null));

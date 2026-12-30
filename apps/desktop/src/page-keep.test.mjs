@@ -368,3 +368,29 @@ test('the button beside the address: only on a page that can be kept from, in wo
     assert.deepEqual([narrow.shown, narrow.wide, narrow.words, narrow.name], [true, false, false, w.keep]);
   } finally { await tab.close(); }
 });
+
+test('the picture button saves to its displayed board after another tab changes the default', async () => {
+  await on('/walk', { settings: { into: 'board:swim' } }, async ({ tab, can, until, press }) => {
+    const attached = [];
+    const page = pageKeeping({
+      ...can, boards: true,
+      ask: async (path, options) => {
+        if (path === '/api/library/boards') return { boards: [{ id: 'swim', name: 'Swim' }, { id: 'cycle', name: 'Cycle' }] };
+        if (path.startsWith('/api/library/boards/')) { attached.push(path); return { added: 1 }; }
+        return can.ask(path, options);
+      },
+    });
+    void page.watch(true);
+    await until(() => tab.evaluate(() => Boolean(globalThis.openfilmKeeper?.watch)));
+    // An already-open tab retains its hover label while the destination is shared across tabs.
+    can.set({ into: 'board:cycle' });
+    await tab.mouse.move(300, 200);
+    assert.equal((await until('.mark')).text, 'Save to “Swim”');
+    await press('.mark');
+    await until(() => attached.length > 0);
+    assert.deepEqual(attached, ['/api/library/boards/swim/pictures']);
+    await until(() => tab.evaluate(() => globalThis.openfilmKeeper.had.size));
+    assert.equal(can.settings().into, 'board:cycle');
+    assert.deepEqual(await tab.evaluate(() => [...globalThis.openfilmKeeper.had]), [`board:swim|${web}/a11.png`]);
+  });
+});

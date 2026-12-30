@@ -16,7 +16,7 @@ import { playedByPlugins } from './plugin-hooks.mjs';
 /** What the library knows of a file of it: its identity (what a project took from it remembers it by), and what the
  * person said of it (its tags, its stars, a note, the page of the web it is of: `url`, '' when that of `from` is not to be said).
  * `from`: whose it is, for one got from a free collection or a page of the web (noteSource).
- * @typedef {{ id: string, path: string, tags?: string[], rating?: number, note?: string, url?: string, from?: Source }} AssetMeta */
+ * @typedef {{ id: string, path: string, tags?: string[], rating?: number, note?: string, url?: string, from?: Source, communityItem?: string }} AssetMeta */
 /** A collection of the library: files gathered by hand (their identities), or a smart one (`rule`, applied as the
  * page's filters are, on the page); `pack`: a pack of the person's own (the Library's Assets).
  * @typedef {{ id: string, name: string, ids: string[], rule?: Record<string, unknown>, pack?: boolean, createdAt: string }} Collection */
@@ -746,8 +746,13 @@ export async function existingLibraryAsset(/** @type {string} */ root, /** @type
  * the video at `page`, which lasts so long (ms; 0: not known); `shot`: it was taken of that page, as it was seen.
  * @typedef {{ credit: string, license?: string, page?: string, by?: string, file?: string, video?: number, shot?: true, community?: true }} Source
  */
-export async function noteSource(/** @type {string} */ path, /** @type {Source} */ from) {
-  await update(async (catalog) => { (catalog.items[path] ??= { id: randomUUID(), path }).from = from; });
+/** The versioned item id follows a Community copy across renames, even when it has no credit. */
+export async function noteSource(/** @type {string} */ path, /** @type {Source | undefined} */ from, /** @type {string | undefined} */ communityItem = undefined) {
+  await update(async (catalog) => {
+    const item = catalog.items[path] ??= { id: randomUUID(), path };
+    if (from) item.from = from; else delete item.from;
+    if (communityItem) item.communityItem = communityItem; else delete item.communityItem;
+  });
 }
 /** Its line for a project's CREDITS.md, or none: as `landed`, its path there. @param {unknown} path @param {string | undefined} landed */
 export async function sourceLine(path, landed, { communityOnly = false } = {}) {

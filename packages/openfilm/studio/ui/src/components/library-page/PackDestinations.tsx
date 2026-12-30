@@ -67,9 +67,14 @@ export function PackDestinations({ selecting, items, busy, onBusy, onDone }: {
     onBusy(true);
     const paths = new Map<string, string>();
     try {
+      // A different window may have saved the item, or the person may have moved it since the last visit.
+      const copies = new Map<string, string>();
+      if ('board' in target) for (const file of libraryWall().files) {
+        if (file.communityItem && !file.link?.missing && space.includes(file.path)) copies.set(file.communityItem, file.path);
+      }
       // Serialize writes so that two files with the same display name get distinct paths.
       for (const [i, item] of items.entries()) {
-        const existing = local.current.get(item.id);
+        const existing = copies.get(item.id) ?? local.current.get(item.id);
         const file = existing && space.includes(existing) ? libraryWall().byPath.get(existing) : undefined;
         try {
           const path = file && !file.link?.missing && ('board' in target || parentOf(file.path) === into)
@@ -84,7 +89,7 @@ export function PackDestinations({ selecting, items, busy, onBusy, onDone }: {
         const files = (await knownFiles([...paths.values()])).filter(isPicture);
         const seen = new Set(files.map(file => file.path));
         for (const [id, path] of paths) if (!seen.has(path)) paths.delete(id);
-        if (files.length && !await putOnBoard(files, target.board)) return;
+        if (files.length && !await putOnBoard(files, target.board, { once: true })) return;
       } else {
         refreshSaved();
         if ('folder' in target && paths.size && currentSpace().includes(into)) {

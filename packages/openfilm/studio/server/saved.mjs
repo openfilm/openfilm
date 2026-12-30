@@ -485,9 +485,10 @@ function communityCredit(item, pack) {
  * @param {string} path @param {import('./community-library.mjs').Item} item @param {import('./community-library.mjs').Pack | undefined} pack */
 async function rememberCredit(path, item, pack) {
   const source = communityCredit(item, pack);
-  if (!source) return;
+  const picture = item.media === 'image' || item.media === 'video';
+  if (!source && !picture) return;
   const { noteSource } = await import('./asset-library.mjs');
-  await noteSource(libraryPath(path), { ...source, community: true });
+  await noteSource(libraryPath(path), source ? { ...source, community: true } : undefined, picture ? item.id : undefined);
 }
 
 /** Where a project keeps a sound that is said to be music, or an effect (film-doc.mjs soundRole reads it so). */

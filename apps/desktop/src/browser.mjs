@@ -840,7 +840,7 @@ export function createBrowser(o) {
       const into = to.places.find((place) => place.path === to.into) ?? to.places[0];
       const plain = (/** @type {string} */ name) => name.replaceAll('&', '&&');
       items.push(
-        { label: (w.mark ?? '').replace('{name}', () => plain(into?.name ?? '')), click: () => { void tab.keep.one(seen); } },
+        { label: (w.mark ?? '').replace('{name}', () => plain(into?.name ?? '')), click: () => { void tab.keep.one(seen, into?.path, false); } },
         { label: w.folder, submenu: to.places.filter(place => place.kind !== 'board').map((place) => ({ label: `${'\u2003'.repeat(place.deep)}${plain(place.name)}`, click: () => { void tab.keep.one(seen, place.path); } })) },
       );
       const boards = to.places.filter(place => place.kind === 'board');

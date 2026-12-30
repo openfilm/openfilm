@@ -34,6 +34,7 @@ export interface OwnFile extends WorkspaceResource {
   url?: string;
   /** whose it is, for one got from a free collection or a page of the web (studio/server/asset-library noteSource) */
   from?: FileSource;
+  communityItem?: string;
   /** a model made it */
   made?: true;
 }
@@ -68,7 +69,7 @@ export interface Wall {
 }
 
 type Row = [number | null, (number | null)?, (number | null)?, (number | null)?, (string | null)?];
-export type Answer = FilesListing & { dirs?: string[]; facts?: Record<string, Row>; used?: Record<string, string[]>; heaps?: Heap[]; made?: string[]; busy?: boolean; folder?: string; links?: Record<string, MediaLink>; catalog?: { items?: Record<string, { note?: string; url?: string; from?: FileSource; tags?: string[]; rating?: number }> } };
+export type Answer = FilesListing & { dirs?: string[]; facts?: Record<string, Row>; used?: Record<string, string[]>; heaps?: Heap[]; made?: string[]; busy?: boolean; folder?: string; links?: Record<string, MediaLink>; catalog?: { items?: Record<string, { note?: string; url?: string; from?: FileSource; communityItem?: string; tags?: string[]; rating?: number }> } };
 
 const NONE: Wall = { files: [], dirs: [], packed: [], links: {}, byPath: new Map(), got: new Map(), heaps: [], words: new Map(), ready: false, error: false, away: '', busy: false };
 /* as it was read, and as it is shown: without what was thrown away a moment ago (library-bin) */
@@ -101,8 +102,8 @@ export function filesOf(answer: Answer): OwnFile[] {
   return listing.files.map((file) => {
     const row = facts[file.path];
     const used = answer.used?.[file.path];
-    const { note, url, from, tags, rating } = answer.catalog?.items?.[file.path] ?? {};
-    return { ...file, takenMs: row?.[3] ?? file.mtimeMs, ...(row?.[4] ? { by: row[4] } : {}), ...(used ? { used } : {}), ...(tags?.length ? { tags } : {}), ...(rating ? { rating } : {}), ...(note ? { note } : {}), ...(url === undefined ? {} : { url }), ...(from ? { from } : {}), ...(made.has(file.path) ? { made: true as const } : {}) };
+    const { note, url, from, communityItem, tags, rating } = answer.catalog?.items?.[file.path] ?? {};
+    return { ...file, takenMs: row?.[3] ?? file.mtimeMs, ...(row?.[4] ? { by: row[4] } : {}), ...(used ? { used } : {}), ...(tags?.length ? { tags } : {}), ...(rating ? { rating } : {}), ...(note ? { note } : {}), ...(url === undefined ? {} : { url }), ...(from ? { from } : {}), ...(communityItem ? { communityItem } : {}), ...(made.has(file.path) ? { made: true as const } : {}) };
   });
 }
 

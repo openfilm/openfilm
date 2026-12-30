@@ -65,16 +65,18 @@ export async function dropBoard({ id, name }: Pick<BoardTold, 'id' | 'name'>): P
 }
 
 /** On that board, or (null) on one made for them. */
-export async function putOnBoard(files: readonly OwnFile[], to: Pick<BoardTold, 'id' | 'name'> | null): Promise<boolean> {
+export async function putOnBoard(files: readonly OwnFile[], to: Pick<BoardTold, 'id' | 'name'> | null, { once = false } = {}): Promise<boolean> {
   const lang = currentLanguage();
   const its = files.filter(isPicture);
   if (!its.length) { sayError(boardWord(lang, 'onlySeen')); return false; }
   try {
-    const board = to ?? await boardActions.make(freeName(), its.map(toPlace));
-    const ids = to ? await boardActions.add(to.id, its.map(toPlace)) : [];
-    say(fillIn(boardWord(lang, its.length > 1 ? 'putN' : 'put'), { n: its.length.toLocaleString(), name: board.name }), {
-      undo: () => (to ? boardActions.off(to.id, ids) : boardActions.drop(board.id)),
-      also: { label: lookup('libraryPage.look'), run: () => { if (to) cameCell.set({ board: to.id, ids }); openBoard(board.id); } },
+    const pictures = its.map(toPlace);
+    const board = to ?? await boardActions.make(freeName(), pictures);
+    const ids = to ? await (once ? boardActions.addOnce : boardActions.add)(to.id, pictures) : [];
+    const count = to ? ids.length : pictures.length;
+    say(fillIn(boardWord(lang, count === 0 ? 'already' : count > 1 ? 'putN' : 'put'), { n: count.toLocaleString(), name: board.name }), {
+      undo: count ? () => (to ? boardActions.off(to.id, ids) : boardActions.drop(board.id)) : undefined,
+      also: { label: lookup('libraryPage.look'), run: () => { if (to && ids.length) cameCell.set({ board: to.id, ids }); openBoard(board.id); } },
     });
     return true;
   } catch { sayError(lookup('libraryPage.failed')); return false; }

@@ -20,7 +20,7 @@ import { inLanguage, openActivity } from '@/lib/activities';
 import { studioHost } from '@/lib/host';
 import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNotifications, type CommunityNotification, type Notice } from '@/lib/community-notifications';
 import { ago } from '@/lib/relative-time';
-import { browseTools, openExample, openPlugins, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
+import { openExample, openPlugins, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
 import { useCommunityService } from '@/lib/community-service';
 import { BrandLogo } from './BrandLogo';
 import { eventDestination } from '../../../../src/community-event.mjs';
@@ -66,7 +66,8 @@ function openWhat(n: Notice) {
   }
   if (n.kind === 'follow' || !n.entry) { showPluginsLine(`author:${n.actor.name}`); return; }
   const [kind, rest] = [n.entry.id.slice(0, n.entry.id.indexOf(':')), n.entry.id.slice(n.entry.id.indexOf(':') + 1)];
-  if (kind === 'skill') browseTools('skills', rest);
+  // Community entries use the same prefix for skills, plugins and connectors. Their detail page resolves the uid.
+  if (kind === 'skill') openPlugins({ page: rest });
   else if (kind === 'pack') openPlugins({ page: `pack:${rest}` });
   else if (kind === 'example') { const [owner, name] = rest.split('/'); openExample(n.entry.hosted ? `${owner}.${name}` : name ?? rest); }
 }

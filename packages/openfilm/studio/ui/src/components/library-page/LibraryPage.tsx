@@ -127,7 +127,7 @@ function Room() {
   const { dropping, leave, over } = useTakesIn(spot, whole);
   const like = likeCell.use();
   /* the place among one's files that is shown, for the folders beside them: none, while something is looked for */
-  const sought = searches(spot, asked);
+  const sought = searches(spot, asked, 'page');
   const lit = spot.kind !== 'files' || sought || like ? null : communityPack(spot.at) !== null ? COMMUNITY : boardOf(spot.at) !== null ? spot.at : spot.at === FREE ? SITES : tagOf(spot.at) !== null ? TAGS : spot.at === TIDY || (inbox && folderOf(spot.at) === relOf(inbox)) ? '' : spot.at;
   return (
     <div ref={whole} className={`${css.page} ${dropping ? css.dropping : ''}`} data-library-kind-shown={spot.kind} data-library-desk="" data-tools-page={!sought && !like && isToolKind(spot.kind) ? spot.kind : undefined} {...over}>

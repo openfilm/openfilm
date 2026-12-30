@@ -1546,6 +1546,18 @@ test('community pack selections go to the chosen folder or mood board without sa
     assert.equal(copies.length, 2);
     assert.equal(copies[1].endsWith('/Cloud.jpg'), true);
 
+    // Sending the same community item twice must not place the same picture twice.
+    await idle.waitFor();
+    await pick('Cloud').click();
+    await add('board', board.name);
+    await idle.waitFor();
+    const again = await boardOf(page, board.id);
+    assert.deepEqual(again.things.map(it => it.path).sort(), doc.things.map(it => it.path).sort());
+    assert.equal(copies.length, 2);
+    const notice = page.locator('[data-library-said]');
+    await notice.getByText('Already on ' + board.name).waitFor();
+    assert.equal(await notice.getByRole('button', { name: 'Undo' }).count(), 0);
+
     await idle.click();
     await page.locator('[data-media-community]').getByRole('button', { name: 'Select all' }).click();
     fail = true;
@@ -1580,6 +1592,16 @@ test('community pack selections go to the chosen folder or mood board without sa
     const one = await keptSo(page, other.id, doc => doc.things.length === 1);
     assert.equal(one.things[0].path, 'saved/Shortlist/Lake.jpg');
     assert.equal(packsSaved, 0);
+
+    // Undo a mixed selection without removing the picture that was already on the board.
+    await pick('Pier').click();
+    await pick('Lake').click();
+    await add('board', board.name);
+    await idle.waitFor();
+    await keptSo(page, board.id, doc => doc.things.length === 3);
+    await notice.getByRole('button', { name: 'Undo' }).click();
+    const undone = await keptSo(page, board.id, doc => doc.things.length === 2);
+    assert.deepEqual(undone.things, doc.things);
     await place(page, 'dir:Harbour').click();
     await thing('Harbour/Lake.jpg').waitFor();
   });

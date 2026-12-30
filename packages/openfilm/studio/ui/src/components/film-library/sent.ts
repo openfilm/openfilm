@@ -36,7 +36,7 @@ export function useSentHere(projectId: string, front: boolean, file: number | un
   const index = useLibraryIndex();
   /* what of its kind is asked for, a thing or a pack: shown once the list that has it is here */
   const [sought, setSought] = React.useState<Revealed | null>(null);
-  const own = usePrivateVoice(sought?.voiceModel && sought.one?.startsWith('o:') ? sought.one.slice(2) : undefined);
+  const own = usePrivateVoice(sought?.one?.startsWith('o:') ? sought.one.slice(2) : undefined);
   React.useEffect(() => {
     if (!front) return undefined;
     const show = (asked: Revealed | null) => {
@@ -77,7 +77,7 @@ export function useSentHere(projectId: string, front: boolean, file: number | un
     if (!thing) return;
     setSought(null);
     sentCell.set(thing.key, 'film');
-    if (reader && voiceModel) showPart('voice', own ? 'mine' : '', 'film');
+    if (reader) showPart('voice', own ? 'mine' : '', 'film');
     if (thing.kind === 'item') to(thing.item, item ? partsOf(item)[0]?.id ?? OTHERS : 'mine');
     /* picked, and so tried, once its page is there: going to it lets go of what was picked before */
     requestAnimationFrame(() => {

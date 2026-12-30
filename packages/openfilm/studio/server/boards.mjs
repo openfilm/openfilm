@@ -14,7 +14,7 @@
  *   GET    /api/library/boards/:id              → { board }
  *   PUT    /api/library/boards/:id { rev, name?, things?, cover? } → { board }; 409 { board }: it was changed meanwhile
  *   POST   /api/library/boards/:id/copy { name } → { board }: another with the same things on it
- *   POST   /api/library/boards/:id/pictures { paths } → { added }: append library pictures once, in order
+ *   POST   /api/library/boards/:id/pictures { paths, shapes? } → { added, ids }: append pictures and videos once, in order
  *   DELETE /api/library/boards/:id              → {}: put aside; it goes to the system's trash later
  *   POST   /api/library/boards/:id/back         → { board }: as it was
  */
@@ -207,27 +207,38 @@ export async function copyBoard(id, body) {
 /** Append to the latest revision, including when two browser tabs save to the same board.
  * @param {string} id @param {unknown} body */
 export const addBoardPictures = (id, body) => inTurn(id, async () => {
-  const paths = /** @type {{ paths?: unknown }} */ (body ?? {}).paths;
+  const { paths, shapes: ratios } = /** @type {{ paths?: unknown, shapes?: unknown }} */ (body ?? {});
   if (!Array.isArray(paths) || !paths.length || paths.length > THINGS_MAX) throw wrong('expected picture paths');
   const kept = await theBoard(id);
   const { items } = await assetCatalog();
   const known = new Set(filesOf(kept));
-  const added = [];
-  for (const path of new Set(paths)) {
-    if (typeof path !== 'string' || !path.startsWith('saved/') || !items[path] || kindOf(path) !== 'image') throw wrong('expected a library picture');
-    const file = items[path].id;
-    if (known.has(file)) continue;
-    known.add(file);
-    added.push({ path, file });
+  // Two windows can have saved separate copies of the same pack item.
+  const community = new Set();
+  if (known.size && paths.some(path => typeof path === 'string' && items[path]?.communityItem)) {
+    for (const item of Object.values(items)) {
+      if (item.communityItem && known.has(item.id) && !item.path.includes('/.openfilm-bin/')) community.add(item.communityItem);
+    }
   }
-  if (!added.length) return { added: 0 };
+  const added = [];
+  for (const [i, path] of paths.entries()) {
+    if (typeof path !== 'string' || !path.startsWith('saved/') || !items[path] || !['image', 'video'].includes(kindOf(path))) throw wrong('expected a library picture');
+    const { id: file, communityItem } = items[path];
+    if (known.has(file) || (communityItem && community.has(communityItem))) continue;
+    known.add(file);
+    if (communityItem) community.add(communityItem);
+    const shape = Array.isArray(ratios) ? ratios[i] : undefined;
+    added.push({ path, file, shape });
+  }
+  if (!added.length) return { added: 0, ids: [] };
   if (kept.things.length + added.length > THINGS_MAX) throw wrong('too many things');
   const root = await libraryRoot();
   const header = Buffer.alloc(128 << 10);
   const shapes = [];
-  for (const { path } of added) {
+  for (const { path, shape } of added) {
     const handle = await open(readable(root, libraryRel(path)), 'r');
     try {
+      if (Number.isFinite(shape) && shape > 0) { shapes.push(Math.max(0.01, Math.min(100, shape))); continue; }
+      if (kindOf(path) === 'video') { shapes.push(16 / 9); continue; }
       const { bytesRead } = await handle.read(header);
       const size = imageSize(header.subarray(0, bytesRead));
       shapes.push(size?.w && size.h ? Math.max(0.01, Math.min(100, size.w / size.h)) : 1);
@@ -239,7 +250,7 @@ export const addBoardPictures = (id, body) => inTurn(id, async () => {
     ...thingOf({ ...boxes[i], kind: 'picture', id: randomBytes(8).toString('hex'), path }), file,
   }));
   await write(id, { ...kept, rev: kept.rev + 1, edited: Date.now(), things: [...kept.things, ...pictures] });
-  return { added: pictures.length };
+  return { added: pictures.length, ids: pictures.map(one => one.id) };
 });
 
 /** Another name, other things, another cover (null: the largest again). `rev`: the one it is a change of. @param {string} id @param {unknown} body */

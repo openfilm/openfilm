@@ -663,3 +663,32 @@ test('Community skills and All Tools show the same Skills tab without a second c
   await alone(page);
   assert.deepEqual(errors, []);
 });
+
+test('community notifications open plugin and connector details by their shared skill entry id', async t => {
+  const works = [
+    { name: 'editor', uid: 'Mira/editor', page: true },
+    { name: 'reader', uid: 'Mira/reader', connector: 'reader' },
+  ];
+  const own = { id: 'screening-test', workbench: 'screening-test', builtIn: true, on: false, skills: [], title: { en: 'Screening' }, summary: { en: 'View a film.' } };
+  const notifications = [...works, { name: 'Screening', uid: 'openfilm/screening-test' }].map(({ name, uid }) => ({
+    id: name, kind: 'like', createdAt: new Date().toISOString(), read: true,
+    actor: { name: 'ana', displayName: 'Ana', avatar: null },
+    entry: { id: 'skill:' + uid.toLowerCase(), title: name, hosted: false },
+  }));
+  const { page, errors } = await home(t, async page => {
+    await page.route('**/api/community/notifications', route => route.fulfill({ json: { signedIn: true, notifications, unread: 0 } }));
+    await page.route('**/api/skills', route => route.fulfill({ json: { skills: works.map(work => ({
+      ...work, description: 'A community tool.', scripts: 0, version: '1.0.0', source: 'official', installed: false,
+    })) } }));
+    await page.route('**/api/plugins', async route => {
+      const body = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...body, plugins: [...body.plugins, own] } });
+    });
+  }, () => { localStorage.setItem('openfilm.project-sidebar.docked', '1'); });
+  for (const [name, detail] of [['editor', 'data-skill-page="Mira/editor"'], ['reader', 'data-plugin-page="Mira/reader"'], ['Screening', 'data-plugin-page="screening-test"']]) {
+    await page.getByRole('button', { name: /^Notifications/ }).click();
+    await page.locator('[data-notification="like"]').filter({ hasText: name }).click();
+    await page.locator('[' + detail + ']').waitFor();
+  }
+  assert.deepEqual(errors, []);
+});
