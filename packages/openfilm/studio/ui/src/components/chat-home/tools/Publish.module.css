@@ -7,7 +7,7 @@
 .one + .one { margin-top: 8px; }
 .one:not(:disabled):hover { background: var(--over); }
 .one:disabled { opacity: .55; }
-.one > span { flex: 1; min-width: 0; }
+.oneText { flex: 1; min-width: 0; }
 .one :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .one b { font-size: 13.5px; font-weight: 500; }
 .one small { color: var(--soft); font-size: 12px; line-height: 18px; }

@@ -5,13 +5,12 @@
  * drawer and told the project as a workbench's is, or the page of one someone made in its frame.
  */
 import React from 'react';
-import { Puzzle } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import type { Plugin } from '@/lib/plugins';
 import { usePluginsOf } from '@/lib/project-plugins';
 import { inLanguage } from '../PluginWords';
 import { CategoryIcon } from './icons';
-import { PLUGIN_ICONS } from '../WorkbenchMark';
+import { pluginIcon } from '../WorkbenchMark';
 
 /** The plugins on that bring a tab of the library, of the project shown (none: OpenFilm's and the person's own). */
 export function usePluginTabs(projectId: string | null): Plugin[] {
@@ -39,6 +38,6 @@ export function useCategoryName(tabs: readonly Plugin[]): (id: string) => string
 export function CategoryMark({ id, tabs, on, size }: { id: string; tabs: readonly Plugin[]; on: boolean; size: number }) {
   const tab = tabs.find((p) => p.id === id);
   if (!tab) return <CategoryIcon id={id} on={on} size={size} />;
-  const Mark = PLUGIN_ICONS[tab.tab?.icon ?? tab.icon ?? ''] ?? Puzzle;
+  const Mark = pluginIcon(tab, tab.tab?.icon);
   return <Mark size={size} strokeWidth={on ? 2 : 1.6} aria-hidden />;
 }

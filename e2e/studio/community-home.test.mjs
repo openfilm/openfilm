@@ -323,8 +323,13 @@ test('Home switches categories in place and preserves the selection when returni
     const feed = page.locator('[data-home-inspiration]:visible');
     const layout = () => feed.evaluate(section => {
       const rect = node => { const { x, width } = node.getBoundingClientRect(); return [x, width]; };
-      return [rect(section), rect(document.querySelector('[data-home-starters]')),
-        ...Array.from(section.querySelectorAll('[data-inspiration-filter]'), rect)];
+      // A category can scroll into view without changing its position in the row.
+      const strip = section.querySelector('[data-inspiration-scroll]');
+      return [rect(section), rect(document.querySelector('[data-home-starters]')), rect(strip),
+        ...Array.from(strip.querySelectorAll('[data-inspiration-filter]'), node => {
+          const [x, width] = rect(node);
+          return [x + strip.scrollLeft, width];
+        })];
     });
     const overflowing = () => feed.evaluate(section => {
       const view = section.closest('[data-scroller]');

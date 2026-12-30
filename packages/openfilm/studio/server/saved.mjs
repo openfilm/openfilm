@@ -31,6 +31,7 @@ import { addCredits } from './credits.mjs';
 import { bringIn, byPath, cleanName, importFile, inProject, inside, kindOf, listingEntries, readable } from './files.mjs';
 import { BUILT_IN, builtInRoot, fetchLibrary, libraryIndex } from './library.mjs';
 import { fromPlugins } from './plugin-hooks.mjs';
+import { activeFileSpace, requireSpace } from './file-spaces.mjs';
 import { ensureConfiguredSaved } from './saved-location.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
@@ -364,7 +365,7 @@ export async function copyFromLibrary(from, into, as) {
 
 /**
  * A pack of the Community's media (footage, pictures, recordings) kept as a folder of the person's own: a new folder at
- * the top of the library folder, named after the pack, with each of its files fetched and copied in under its name
+ * the top of the active file space, named after the pack, with each of its files fetched and copied in under its name
  * (in `lang`, else English), as files the person put there. Returns the folder's place in the library. Throws when
  * there is no such pack, it has no media, or a file cannot be fetched (the folder keeps what came before it).
  * @param {unknown} packId @param {unknown} lang
@@ -377,8 +378,9 @@ export async function savePack(packId, lang) {
   const files = (pack.items ?? []).map((id) => index.items.find((it) => it.id === id)).filter((it) => it?.kind === 'file');
   if (!files.length) throw new SavedError('That pack has no media to keep in a folder.', 409);
   const lib = await libraryRoot();
-  await mkdir(lib, { recursive: true });
-  const name = freeName(lib, cleanName(said(pack.name)) || 'Media');
+  const space = await activeFileSpace(lib);
+  await requireSpace(lib, space.dir);
+  const name = posix.join(space.dir, freeName(join(lib, space.dir), cleanName(said(pack.name)) || 'Media'));
   const dir = join(lib, name);
   await mkdir(dir);
   for (const item of files) {

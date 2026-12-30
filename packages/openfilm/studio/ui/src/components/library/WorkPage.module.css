@@ -139,3 +139,39 @@
 .posterMark > * { width: 128px !important; height: 128px !important; }
 .posterChips { position: absolute; right: 24px; bottom: 22px; left: 24px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .posterChips > span { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid color-mix(in srgb, #fff 14%, transparent); border-radius: 999px; background: color-mix(in srgb, #0c0c0e 46%, transparent); color: #fff; font-size: 12.5px; font-weight: 500; backdrop-filter: blur(12px); }
+
+/* In Tools the title, actions and documentation share the library scroll area. */
+.scroll[data-installed-detail] { overflow: visible; overflow-wrap: anywhere; }
+.scroll[data-installed-detail] .page { max-width: 880px; padding: 20px var(--tool-inset, 10px) 36px; }
+.scroll[data-installed-detail] .info { flex-flow: row wrap; align-items: center; gap: 14px; }
+.scroll[data-installed-detail] .mark { display: flex; margin: 0; }
+.scroll[data-installed-detail] .mark:has(> svg) { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--tool-action); }
+.scroll[data-installed-detail] .title { flex: 1 1 120px; font-size: 19px; font-weight: 600; line-height: 26px; letter-spacing: normal; }
+.scroll[data-installed-detail] .actions { max-width: 100%; margin: 0; gap: 8px; }
+.scroll[data-installed-detail] :is(.primary, .secondary, .square) {
+  min-width: 30px;
+  min-height: 30px;
+  height: auto;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: normal;
+}
+.scroll[data-installed-detail] .square { padding-inline: 6px; }
+.scroll[data-installed-detail] :is(.tabs, .rule, .notice) { margin-top: 20px; }
+.scroll[data-installed-detail] [data-work-tabs] { flex-wrap: wrap; gap: 0; }
+.scroll[data-installed-detail] [data-work-tab] { font-size: 13px; height: 36px; }
+.scroll[data-installed-detail] .body { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-top: 18px; }
+.scroll[data-installed-detail] .side { position: static; border-top: 1px solid var(--border); }
+.scroll[data-installed-detail] .block { padding: 16px 0; }
+.scroll[data-installed-detail] .rows { gap: 8px; }
+.scroll[data-installed-detail] .rows > li { font-size: 13px; }
+.scroll[data-installed-detail] [data-doc-section]:not(:first-child),
+.scroll[data-installed-detail] :is([data-plugin-about], [data-skill-about]) > p:not(:first-child) { padding-top: 18px; margin-top: 18px; }
+.scroll[data-installed-detail] :is([data-plugin-about], [data-skill-about]) > p:first-child { padding-top: 0; margin-top: 0; }
+.scroll[data-installed-detail] h3 { font-size: 15px; margin-bottom: 10px; }
+.scroll[data-installed-detail] [data-doc-section] > div { margin-top: 8px; }
+.scroll[data-installed-detail] [data-doc-section] :is(li, p) { font-size: 13px; line-height: 20px; }
+.scroll[data-installed-detail] [data-doc-keys] { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.scroll[data-installed-detail] [data-skill-instructions] ul { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }

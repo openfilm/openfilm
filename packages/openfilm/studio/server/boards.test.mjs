@@ -32,6 +32,34 @@ async function call(method, parts, body) {
   return res;
 }
 
+test('concurrent library openings create only one starter board and leave existing boards alone', async () => {
+  const start = () => call('POST', [], { name: 'Inspiration', ifEmpty: true });
+  const made = (await Promise.all([start(), start()])).map(result => result.body.board).filter(Boolean);
+  assert.equal(made.length, 1);
+  await changeBoard(made[0].id, { rev: 1, name: 'Reference' });
+  assert.equal((await start()).body.board, null);
+  assert.deepEqual((await listBoards()).map(one => one.name), ['Reference']);
+  await dropBoard(made[0].id);
+});
+
+test('two web captures append in order without duplicating a picture or replacing existing items', async () => {
+  const board = await newBoard({ name: 'Web', things: [picture('cup', 'Mine/cup.jpg')] });
+  const add = (/** @type {string[]} */ paths) => call('POST', [board.id, 'pictures'], { paths });
+  const plate = 'saved/Mine/plate.jpg', wave = 'saved/Sea/wave.jpg', foam = 'saved/Sea/foam.jpg';
+  const results = await Promise.all([add([plate, wave, plate]), add([wave, foam])]);
+  assert.equal(results[0].body.added + results[1].body.added, 3);
+  const now = await readBoard(board.id);
+  assert.equal(now.rev, board.rev + 2);
+  assert.deepEqual(now.things[0], board.things[0]);
+  assert.deepEqual(new Set(pathsOf(now)), new Set(['saved/Mine/cup.jpg', plate, wave, foam]));
+  assert.ok(now.things.slice(1).every(one => one.y > 240));
+  assert.equal((await add([plate, wave])).body.added, 0);
+  await assert.rejects(add(['saved/../missing.jpg']), /library picture/);
+  assert.deepEqual(await readBoard(board.id), now);
+  await dropBoard(board.id);
+  await assert.rejects(add([wave]), /no such board/);
+});
+
 test('one is made, holds pictures, words and colours, and says what stands for it', async () => {
   await assert.rejects(newBoard({ name: '  ' }), /has a name/);
   assert.deepEqual(await listBoards(), []);

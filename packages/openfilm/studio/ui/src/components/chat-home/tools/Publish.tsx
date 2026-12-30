@@ -6,13 +6,16 @@
 import * as React from 'react';
 import { AlertTriangle, AppWindow, Blocks, Check, ChevronDown, ChevronRight, CircleCheck, Circle, Globe, ImagePlus, Loader2, ShieldCheck, SquareTerminal, Trash2, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { importWord } from '@/i18n/tool-import';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { shareApi } from '@/lib/community-share';
 import type { ToolKind } from '@/lib/home-tools';
 import { makerName } from '@/lib/library';
+import { isPlugin, pluginOfSkill } from '@/lib/project-plugins';
 import { sourcesApi, type PublishCheck, type SkillEntry } from '@/lib/project-sources';
 import { askSignIn } from '@/lib/sign-in-gate';
 import { compareVersions } from '@/lib/whats-new';
+import { WorkbenchMark } from '../../WorkbenchMark';
 import { MakerMark } from '../../library/CommunityHome';
 import { useSaid, useSharing, useWho } from '../../library/CommunityShare';
 import { PublishSteps, lockedWhile } from '../../library/PublishProgress';
@@ -33,19 +36,36 @@ export const ownOf = (tools: Tools, kind: ToolKind | 'any'): readonly Thing[] =>
   ...(kind === 'skills' ? [] : tools.connectors.filter((thing) => madeBy(thing) === 'mine' && skillOf(thing))),
 ];
 
+function PublishIcon({ thing, size }: { thing: Thing; size: number }) {
+  if (thing.kind === 'skill' && isPlugin(thing.skill)) return <WorkbenchMark plugin={pluginOfSkill(thing.skill)} size={size} />;
+  return <ThingIcon thing={thing} size={size} />;
+}
+
 /* ── which one ── */
 export function PublishPick({ kind, tools, made, onPick }: { kind: ToolKind; tools: Tools; made: Made; onPick: (thing: Thing) => void }) {
-  const t = useT(), own = ownOf(tools, kind);
+  return (
+    <PublishChoices kind={kind} own={ownOf(tools, kind)} made={made} onPick={onPick}>
+      <Bring kind={kind === 'connectors' ? kind : 'skills'} tools={tools} given onIn={(thing) => { if (thing && ownOf(tools, 'any').some(({ id }) => id === thing.id)) onPick(thing); }} />
+    </PublishChoices>
+  );
+}
+
+export function PublishChoices({ kind, own, made, onPick, children }: {
+  kind: ToolKind | 'plugins'; own: readonly Thing[]; made: Made;
+  onPick: (thing: Thing) => void; children: React.ReactNode;
+}) {
+  const t = useT(), lang = useLanguage();
   return (
     <div className={css.pick} data-publish-pick={kind}>
-      <h3>{t(`homeTools.pick_${kind === 'connectors' ? kind : 'skills'}`)}</h3><p>{t(kind === 'connectors' ? 'homeTools.pickNoteConnector' : 'homeTools.pickNote')}</p>
+      <h3>{kind === 'plugins' ? importWord(lang, 'pickPlugin') : t(kind === 'connectors' ? 'homeTools.pick_connectors' : 'homeTools.pick_skills')}</h3>
+      <p>{t(kind === 'plugins' ? 'codePublish.pickNote_plugin' : kind === 'connectors' ? 'homeTools.pickNoteConnector' : 'homeTools.pickNote')}</p>
       {own.map((thing) => (
         <button key={thing.id} type="button" className={css.one} data-publish-one={thing.id} disabled={made.waits(thing)} onClick={() => onPick(thing)}>
-          <ThingIcon thing={thing} size={40} /><span><b>{thing.name}</b><small>{thing.gist}</small></span><em>{made.word(thing)}</em><ChevronRight strokeWidth={1.7} aria-hidden />
+          <PublishIcon thing={thing} size={40} /><span className={css.oneText}><b>{thing.name}</b><small>{thing.gist}</small></span><em>{made.word(thing)}</em><ChevronRight strokeWidth={1.7} aria-hidden />
         </button>
       ))}
       <h5>{t(own.length ? 'homeTools.notHere' : 'homeTools.addFirst')}</h5>
-      <Bring kind={kind === 'connectors' ? kind : 'skills'} tools={tools} given onIn={(thing) => { if (thing && ownOf(tools, 'any').some(({ id }) => id === thing.id)) onPick(thing); }} />
+      {children}
     </div>
   );
 }
@@ -57,7 +77,7 @@ function readDraft(uid: string): Partial<Draft> {
   try { const raw = JSON.parse(localStorage.getItem(draftAt(uid)) ?? 'null') as unknown; return raw && typeof raw === 'object' ? raw as Partial<Draft> : {}; } catch { return {}; }
 }
 
-export function PublishForm({ thing, skill, tools, made, onSaved, onSent }: { thing: Thing; skill: SkillEntry; tools: Tools; made: Made; onSaved: (saved: boolean) => void; onSent: (name: string, again: boolean) => void }) {
+export function PublishForm({ thing, skill, catalog, made, onSaved, onSent }: { thing: Thing; skill: SkillEntry; catalog: readonly (SkillEntry | undefined)[]; made: Made; onSaved: (saved: boolean) => void; onSent: (name: string, again: boolean) => void }) {
   const t = useT(), language = useLanguage(), { uid } = skill;
   const you = useWho(), said = useSaid(), sharing = useSharing(said, { line: `code-publish:${uid}` });
   const me = you.who?.profile?.name ?? null, maker = usePublicMaker(me ?? ''), signedIn = Boolean(you.who?.signedIn);
@@ -86,13 +106,13 @@ export function PublishForm({ thing, skill, tools, made, onSaved, onSent }: { th
 
   const found = check && check !== 'failed' ? check : null, high = found?.findings.filter(({ severity }) => severity === 'high') ?? [];
   const work = made.of(thing), again = work?.state === 'listed', version = found?.version ?? skill.version ?? null;
-  const listed = again && me ? [...tools.skills, ...tools.off, ...tools.connectors].map(skillOf).find((one) => one?.uid.toLowerCase() === `${me}/${skill.name}`.toLowerCase() && one.source === 'official') : undefined;
+  const listed = again && me ? catalog.find((one) => one?.uid.toLowerCase() === `${me}/${skill.name}`.toLowerCase() && one.source === 'official') : undefined;
   const about = draft.about.trim(), connector = thing.kind === 'connector';
   const checks: { ok: boolean; words: string; act?: () => void }[] = [
     { ok: Boolean(signedIn && me), words: t(signedIn && !me ? 'articleEditor.checkName' : 'homeTools.check_you'), ...(you.who && !signedIn ? { act: () => askSignIn('publish', { then: you.read }) } : {}) },
     { ok: Boolean(draft.title.trim()), words: t('homeTools.check_name') },
     { ok: about.length >= 10 && about.length <= 300, words: t('homeTools.check_about') },
-    { ok: Boolean(found && !found.missing.length), words: t(connector ? 'homeTools.check_filesConnector' : 'homeTools.check_files') },
+    { ok: Boolean(found && !found.missing.length), words: t(isPlugin(skill) ? 'homeTools.check_filesConnector' : 'homeTools.check_files') },
     { ok: Boolean(found && !high.length), words: t('homeTools.check_safe') },
     ...(again ? [{ ok: Boolean(draft.notes.trim()), words: t('homeTools.check_notes') }] : []),
     ...(listed?.version ? [{ ok: Boolean(version && compareVersions(version, listed.version) > 0), words: fillIn(t('codePublish.checkNewer'), { version: listed.version }) }] : []),
@@ -147,7 +167,7 @@ export function PublishForm({ thing, skill, tools, made, onSaved, onSent }: { th
       </div>
       <aside>
         <div className={css.shown}>
-          <span>{cover ? <img src={cover} alt="" draggable={false} /> : <ThingIcon thing={thing} size={64} />}</span>
+          <span>{cover ? <img src={cover} alt="" draggable={false} /> : <PublishIcon thing={thing} size={64} />}</span>
           <div><b>{draft.title.trim() || t('homeTools.noName')}</b><p>{draft.about}</p>
             <small>{me ? <MakerPicture name={me} size={20} avatar={maker?.avatar ?? null} fallback={<MakerMark name={me} size={20} />} /> : null}{name}{version ? <em>v{version}</em> : null}</small></div>
         </div>
@@ -169,7 +189,7 @@ export function PublishDone({ thing, name, again, onMore, onMine }: { thing: Thi
   const t = useT(), cover = skillOf(thing)?.cover;
   return (
     <div className={css.done} data-publish-done="">
-      {cover ? <img src={cover} alt="" draggable={false} /> : <ThingIcon thing={thing} size={84} />}
+      {cover ? <img src={cover} alt="" draggable={false} /> : <PublishIcon thing={thing} size={84} />}
       <h3>{fillIn(t('homeTools.sent'), { name })}</h3><p>{t(again ? 'homeTools.sentAgain' : 'homeTools.sentFirst')}</p>
       <div><button type="button" className={bits.second} data-round="" onClick={onMore}>{t('homeTools.lookOn')}</button><button type="button" className={bits.main} data-round="" onClick={onMine}>{t('homeTools.toMine')}</button></div>
     </div>

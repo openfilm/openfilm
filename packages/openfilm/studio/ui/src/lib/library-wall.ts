@@ -163,10 +163,19 @@ export function useGotPath(page: string): string {
   return React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => page ? inSpace(wall, scope).got.get(page) ?? '' : '', () => '');
 }
 
+// Look up the closest link first, including a file inside a linked folder.
+export function linkedPathOf(path: string, links: Wall['links']): string | undefined {
+  for (let key = path; key; key = key.slice(0, Math.max(0, key.lastIndexOf('/')))) {
+    const link = links[key];
+    if (link) return key === path ? link.to : localMediaPaths(link.to, [path.slice(key.length + 1)], false)[0];
+  }
+  return undefined;
+}
+
 /** Where a file of the library is on this computer: under the folder pointed at when it is in one, else in the library's own. */
 export async function realPathOf(path: string): Promise<string> {
-  const from = Object.keys(wall.links).filter((link) => path === link || path.startsWith(`${link}/`)).sort((a, b) => b.length - a.length)[0];
-  if (from) return wall.links[from]!.to + path.slice(from.length);
+  const linked = linkedPathOf(path, wall.links);
+  if (linked) return linked;
   root ??= (await api.locations()).saved.path;
   return localMediaPaths(root ?? '', [path], true)[0] ?? '';
 }

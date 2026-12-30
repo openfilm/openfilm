@@ -125,7 +125,7 @@ export const es: Words = {
     stillWorking: 'Sigue trabajando',
     thinking: 'Pensando',
     stall: {
-      waiting: "{agent} lleva 5 minutos sin avanzar. El turno se detendrá tras {m} minutos de inactividad.", ongoing: "Esperando a {agent}. Esta espera no tiene límite de tiempo.", keepWaiting: "Seguir esperando",
+      waiting: "{agent} lleva {waited} minutos sin avanzar. El turno se detendrá tras {m} minutos de inactividad.", ongoing: "Esperando a {agent}. Esta espera no tiene límite de tiempo.", keepWaiting: "Seguir esperando",
       label: 'Tiempo de espera agotado', details: 'Ver detalles', hideDetails: 'Ocultar detalles',
       stopped: '{agent} sin respuesta en {m} min',
       stopping: 'Deteniendo el turno…',

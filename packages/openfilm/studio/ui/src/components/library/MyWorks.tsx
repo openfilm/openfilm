@@ -16,7 +16,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowUpRight, Copy, Ellipsis, EllipsisVertical, FileText, Loader2, PenLine, PencilLine, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
 import { ReplyIcon } from '../ReplyIcon';
-import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from '../feature-kinds';
+import { ARTICLE_ICON, AssetsIcon, CONNECTOR_ICON, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from '../feature-kinds';
 import { LANGUAGES, useLanguage, useT } from '@/i18n';
 import { wordsApi, type EditedField, type WorkWords, type WordsBy } from '@/lib/community-words';
 import { askEditFilm, askPublishKind, askShare, askShareFilm, askShareTutorial, shareTutorialAgain, shareApi, worksApi, type PublishKind, type Work } from '@/lib/community-share';
@@ -38,7 +38,7 @@ import { FilmReview } from './FilmReview';
 type State = 'all' | 'listed' | 'reviewing' | 'changes' | 'rejected' | 'drafts' | 'withdrawn';
 type Kind = 'all' | 'pack' | 'film' | 'tutorial' | 'workbench' | 'skill';
 /* as Publish and the Community's chips mark them (feature-kinds) */
-const KIND_ICON = { pack: AssetsIcon, media: AssetsIcon, film: FILM_ICON, tutorial: ARTICLE_ICON, skill: SKILL_ICON, workbench: PLUGIN_ICON, connector: PLUGIN_ICON } as const;
+const KIND_ICON = { pack: AssetsIcon, media: AssetsIcon, film: FILM_ICON, tutorial: ARTICLE_ICON, skill: SKILL_ICON, workbench: PLUGIN_ICON, connector: CONNECTOR_ICON } as const;
 export const kindOf = (w: Pick<Work, 'kind'>): Exclude<Kind, 'all'> => (w.kind === 'media' ? 'pack' : w.kind === 'connector' ? 'workbench' : w.kind);
 export const TONE: Record<string, string> = {
   listed: 'text-[#2fbf71] before:bg-[#2fbf71]',

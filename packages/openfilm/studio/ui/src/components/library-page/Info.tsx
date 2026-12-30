@@ -6,7 +6,7 @@ import * as React from 'react';
 import { ExternalLink } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import type { LibraryItem } from '@/lib/library';
-import { boardOf, SITES, useLibrarySpot, type LibraryKind } from '@/lib/library-kinds';
+import { boardOf, useLibrarySpot, type LibraryKind } from '@/lib/library-kinds';
 import { paceOf } from '@/lib/library-parts';
 import { usePicked } from '@/lib/library-picked';
 import { useBrands } from '@/lib/library-brands';
@@ -16,12 +16,11 @@ import { useLibraryVoices, type LibraryVoice } from '@/lib/library-voices';
 import { languageName, mannersOf, wordOfUse, usesOf } from '@/lib/voice-words';
 import { useInfo } from './info-open';
 import css from './info.module.css';
-import { InfoActs, Sounds } from './InfoActs';
+import { FileTools, InfoActs, Sounds } from './InfoActs';
 import { InfoFile, Part } from './InfoFile';
 import { InfoBoard } from './InfoBoard';
 import { InfoHere } from './InfoHere';
 import { InfoMany } from './InfoMany';
-import { InfoSite } from './InfoSite';
 import { SubjectFoot, SubjectInfo, SubjectsHere } from './SubjectInfo';
 import { BrandFoot, BrandInfo } from './BrandInfo';
 import { useReadyBrand, useReadyRole } from './subject-ready';
@@ -33,7 +32,7 @@ import { Line, Whose } from './Whose';
 import { clock, feelOf, listed, partOf } from './words';
 
 export function Info() {
-  return useInfo() ? <Panel /> : null;
+  return useInfo().open ? <Panel /> : null;
 }
 
 function Panel() {
@@ -42,6 +41,7 @@ function Panel() {
   const { kind, at } = useLibrarySpot();
   const one = list.length === 1 ? list[0]! : null;
   const file = one?.kind === 'file' ? one : null;
+  const files = kind === 'files' && (list.length > 0 || boardOf(at) === null) && list.every(item => item.kind === 'file');
   /* a subject that is open is told of too, with nothing picked: as it is now, and not as it was when it was picked */
   const roles = useRoles();
   const brands = useBrands()?.list;
@@ -55,11 +55,12 @@ function Panel() {
   const scroll = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [of]);
   return (
-    <aside className={css.info} aria-label={t('libraryPage.info')} data-library-info={list.length > 1 ? 'many' : one ? 'one' : 'here'} data-keep-picked="">
+    <aside className={files ? `${css.info} ${css.files}` : css.info} aria-label={t('libraryPage.info')} data-library-info={one ? 'one' : list.length > 1 ? 'many' : 'here'} data-keep-picked="">
+      {files && list.length > 0 ? <FileTools things={list} /> : <header><b>{t('libraryPage.info')}</b></header>}
       <div ref={scroll} className={css.scroll}>
-        {list.length > 1 ? <InfoMany things={list} /> : role ? <SubjectInfo key={role.id} role={role} opened={opened} /> : brand ? <BrandInfo key={brand.id} brand={brand} opened={opened} /> : kind === 'role' || kind === 'brand' ? <SubjectsHere brands={kind === 'brand'} /> : file ? <InfoFile thing={file} /> : one ? <Other thing={one} /> : kind === 'files' && at === SITES ? <InfoSite /> : kind === 'files' && boardOf(at) !== null ? <InfoBoard id={boardOf(at)!} /> : kind === 'files' ? <InfoHere /> : <InfoKind kind={kind} />}
+        {list.length > 1 ? <InfoMany things={list} /> : role ? <SubjectInfo key={role.id} role={role} opened={opened} /> : brand ? <BrandInfo key={brand.id} brand={brand} opened={opened} /> : kind === 'role' || kind === 'brand' ? <SubjectsHere brands={kind === 'brand'} /> : file ? <InfoFile thing={file} filePanel={files} /> : one ? <Other thing={one} /> : kind === 'files' && boardOf(at) !== null ? <InfoBoard id={boardOf(at)!} /> : kind === 'files' ? <InfoHere /> : <InfoKind kind={kind} />}
       </div>
-      {list.length < 2 && role ? <SubjectFoot role={role} /> : list.length < 2 && brand ? <BrandFoot brand={brand} /> : list.length ? <InfoActs things={list} /> : null}
+      {list.length < 2 && role ? <SubjectFoot role={role} /> : list.length < 2 && brand ? <BrandFoot brand={brand} /> : list.length ? <InfoActs things={list} filePanel={files} /> : null}
     </aside>
   );
 }
@@ -77,7 +78,7 @@ function InfoKind({ kind }: { kind: LibraryKind }) {
 function Other({ thing }: { thing: Thing }) {
   const words = useSpaceText();
   return <>
-    <div className={css.view} style={{ aspectRatio: ratioOf(thing) }} data-library-info-view=""><Picture thing={thing} large /></div>
+    {thing.kind !== 'voice' && thing.kind !== 'own-voice' && <div className={css.view} style={{ aspectRatio: ratioOf(thing) }} data-library-info-view=""><Picture thing={thing} large /></div>}
     <Sounds thing={thing} />
     <h3 className={css.title}>{thing.name}</h3>
     {thing.kind === 'item' || thing.kind === 'voice' || thing.kind === 'stock' ? (
@@ -88,7 +89,7 @@ function Other({ thing }: { thing: Thing }) {
 /** The picture in its own shape, none so tall that the words under it are out of sight. */
 function ratioOf(thing: Thing): number {
   if (thing.kind === 'stock' && thing.stock.w && thing.stock.h) return Math.max(0.8, thing.stock.w / thing.stock.h);
-  return thing.kind === 'item' && (thing.item.cat === 'music' || thing.item.cat === 'sticker') ? 1.4 : thing.kind === 'voice' || thing.kind === 'own-voice' ? 2.4 : 16 / 9;
+  return thing.kind === 'item' && (thing.item.cat === 'music' || thing.item.cat === 'sticker') ? 1.4 : 16 / 9;
 }
 
 function OfItem({ item }: { item: LibraryItem }) {

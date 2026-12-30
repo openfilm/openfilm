@@ -7,11 +7,13 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, File as FileIcon, Image as ImageIcon, Link2, LoaderCircle, Music2, Play, Sparkles, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
-import { folderOf, useLibrarySpot } from '@/lib/library-kinds';
+import { boardOf, folderOf, useLibrarySpot } from '@/lib/library-kinds';
 import { useLibraryPlaces } from '@/lib/library-places';
 import { typedLink } from '@/lib/web-links';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { useLanding } from './adds';
+import { addToOpenBoard, importedPictures } from './board-put';
+import { useBoardText } from '@/i18n/library-boards';
 import { LibraryIcon } from '../LibraryIcon';
 import { FolderMark } from './folder-menu';
 import { followVideo } from './follow';
@@ -50,6 +52,9 @@ function useLook(address: string, typed: boolean): Look | null {
 
 function Opened({ asked }: { asked: { address: string; into?: string } }) {
   const t = useT();
+  const { kind, at } = useLibrarySpot();
+  // Links opened from the Add menu, pasted and dropped all use this dialog.
+  const board = kind === 'files' ? boardOf(at) : null;
   const [typed, setTyped] = React.useState(asked.address);
   const [byHand, setByHand] = React.useState(false);
   const field = React.useRef<HTMLInputElement>(null);
@@ -59,7 +64,10 @@ function Opened({ asked }: { asked: { address: string; into?: string } }) {
   const close = () => linkCell.set(null);
   React.useEffect(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, []);
   const found = look?.found ?? null;
-  const done = (keeping: Promise<unknown>) => { close(); void keeping; };
+  const done = (keeping: Promise<readonly string[]>) => {
+    close();
+    if (board) void addToOpenBoard(board, importedPictures(keeping));
+  };
   return createPortal(
     <div className={css.veil} onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className={css.box} role="dialog" aria-modal="true" aria-label={t('libraryPage.web_add')} data-library-link={!look ? '' : !found ? 'looking' : 'file' in found ? 'file' : 'failed' in found || !holds(found) ? 'none' : found.finds.video ? 'video' : 'pictures'}
@@ -77,6 +85,7 @@ function Opened({ asked }: { asked: { address: string; into?: string } }) {
         </label>
         {!address ? <p className={css.hint}>{t('libraryPage.web_what')}</p>
           : !found ? <p className={css.wait} role="status"><LoaderCircle size={16} strokeWidth={2} aria-hidden />{t('libraryPage.web_looking')}</p>
+          : 'file' in found && board && !['picture', 'video'].includes(found.file.media) ? <BoardOnlyMedia />
           : 'file' in found ? <OneFile key={address} file={found.file} into={asked.into} main={main} onKeep={done} />
           : 'finds' in found && found.finds.video ? <OneVideo key={address} finds={found.finds} into={asked.into} main={main} onKeep={done} />
           : 'finds' in found && found.finds.pictures.length ? <Pictures key={address} finds={found.finds} more={Boolean(look?.more)} into={asked.into} main={main} onKeep={done} />
@@ -96,7 +105,23 @@ function Nothing({ why }: { why: Extract<Found, { failed: string }>['failed'] | 
 
 /* ── what is found ── */
 
-interface Of { into: string | undefined; main: React.RefObject<HTMLButtonElement | null>; onKeep: (keeping: Promise<unknown>) => void }
+interface Of { into: string | undefined; main: React.RefObject<HTMLButtonElement | null>; onKeep: (keeping: Promise<readonly string[]>) => void }
+
+function BoardOnlyMedia() {
+  const words = useBoardText();
+  return <p className={css.hint}>{words('onlySeen')}</p>;
+}
+
+function AlreadySaved({ path, main, onKeep }: Pick<Of, 'main' | 'onKeep'> & { path: string }) {
+  const t = useT();
+  const words = useBoardText();
+  const { kind, at } = useLibrarySpot();
+  const board = kind === 'files' && boardOf(at);
+  return <button ref={main} type="button" className={`${page.button} ${page.full}`} onClick={() => {
+    if (board) onKeep(Promise.resolve([path]));
+    else { linkCell.set(null); showInFolder(path); }
+  }}>{board ? words('putIn') : t('libraryPage.look')}</button>;
+}
 
 /** A picture as its page shows it; one whose site shows it only on its own pages comes by Studio, which asks for it as from there. */
 function Seen({ at, of, or }: { at: string | undefined; of?: string | undefined; or: React.ReactNode }) {
@@ -159,7 +184,7 @@ function OneVideo({ finds, into, main, onKeep }: Of & { finds: Finds }) {
     </div>
     <Foot to={had ? null : to}>
       <button type="button" className={`${page.button} ${page.soft}`} data-web-follow="" onClick={() => { linkCell.set(null); followVideo(finds.url); }}><Sparkles size={14} />{t('libraryPage.follow')}</button>
-      {had ? <button ref={main} type="button" className={`${page.button} ${page.full}`} onClick={() => { linkCell.set(null); showInFolder(had); }}>{t('libraryPage.look')}</button>
+      {had ? <AlreadySaved path={had} main={main} onKeep={onKeep} />
         : <button ref={main} type="button" className={`${page.button} ${page.full}`} disabled={!video.cover} data-web-keep="" onClick={() => onKeep(keepVideo(video, finds, to.into))}>{t('libraryPage.web_keep')}</button>}
     </Foot>
   </>;
@@ -181,7 +206,7 @@ function OneFile({ file, into, main, onKeep }: Of & { file: FoundFile }) {
       <div><b>{file.name}</b><span>{about}</span>{had ? <p>{t('libraryPage.web_had')}</p> : null}</div>
     </div>
     <Foot to={had ? null : to}>
-      {had ? <button ref={main} type="button" className={`${page.button} ${page.full}`} onClick={() => { linkCell.set(null); showInFolder(had); }}>{t('libraryPage.look')}</button>
+      {had ? <AlreadySaved path={had} main={main} onKeep={onKeep} />
         : <button ref={main} type="button" className={`${page.button} ${page.full}`} data-web-keep="" onClick={() => onKeep(keepFile(file, to.into))}>{t('libraryPage.web_keep')}</button>}
     </Foot>
   </>;

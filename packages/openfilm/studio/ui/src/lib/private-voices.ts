@@ -40,11 +40,17 @@ let snapshot: Catalog | null = null;
 let inFlight: Promise<void> | null = null;
 let revision = 0;
 const subscribers = new Set<() => void>();
+const subscribe = (fn: () => void) => { subscribers.add(fn); return () => { subscribers.delete(fn); }; };
 const emit = () => { for (const fn of subscribers) fn(); };
 export const isPrivateVoice = (v: LibraryVoice): v is PrivateVoice => 'mine' in v && v.mine === true;
 /** The service one's own voice is at, once they were read. */
 export const privateVoiceService = (v: PrivateVoice): VoiceConnection | undefined => snapshot?.services.find((one) => one.id === v.provider);
-export const privateVoiceAccess = (v: PrivateVoice): VoiceAccess | undefined => v.available && v.status === 'ready' ? { via: v.provider, models: v.models } : undefined;
+export function privateVoiceAccess(v: PrivateVoice, selectedModel?: string): VoiceAccess | undefined {
+  if (!v.available || v.status !== 'ready') return undefined;
+  if (!selectedModel) return { via: v.provider, models: v.models };
+  const model = v.models.find(id => id === selectedModel || (v.engine ? id === `${v.engine}/${selectedModel}` : id.endsWith(`/${selectedModel}`)));
+  return model ? { via: v.provider, models: [model] } : undefined;
+}
 
 export function reloadPrivateVoices(): Promise<void> {
   if (inFlight) return inFlight;
@@ -57,9 +63,14 @@ export function reloadPrivateVoices(): Promise<void> {
   return inFlight;
 }
 
+/** Wait for the project voice page to load a private voice without fetching the catalog on every project open. */
+export function usePrivateVoice(uid: string | undefined): PrivateVoice | undefined {
+  return React.useSyncExternalStore(subscribe, () => uid ? snapshot?.voices.find(voice => voice.uid === uid) : undefined, () => undefined);
+}
+
 export function usePrivateVoices() {
   const { state: providers } = useProviders();
-  const seen = React.useSyncExternalStore((fn) => { subscribers.add(fn); return () => { subscribers.delete(fn); }; }, () => snapshot, () => snapshot);
+  const seen = React.useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
   const [error, setError] = React.useState<string | null>(null);
   const refresh = React.useCallback(() => reloadPrivateVoices().then(() => setError(null), (e: Error) => setError(e.message)), []);
   React.useEffect(() => { void refresh(); }, [refresh, providers]);

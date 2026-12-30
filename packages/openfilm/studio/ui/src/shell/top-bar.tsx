@@ -16,7 +16,7 @@
 import * as React from 'react';
 import { FrontContext, pageFront } from '@/lib/page-front';
 import { createPortal } from 'react-dom';
-import { CircleHelp, Maximize2, Minimize2, MonitorDown, Puzzle, Settings, SquareArrowDownLeft } from 'lucide-react';
+import { CircleHelp, Maximize2, Minimize2, MonitorDown, Settings, SquareArrowDownLeft } from 'lucide-react';
 import { api, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -29,7 +29,7 @@ import { setChatStart, setSidePageShown, sidePageHostRef, useChatStart } from '@
 import { librarySpot } from '@/lib/library-kinds';
 import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
-import { closePlugins, isStore, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
+import { closePlugins, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
 import { AppModeSwitch } from '@/components/AppModeSwitch';
 import { useChatHere } from '@/lib/app-mode';
@@ -45,7 +45,7 @@ import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
 import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
-import { PLUGIN_ICONS } from '@/components/WorkbenchMark';
+import { pluginIcon } from '@/components/WorkbenchMark';
 import { usePluginWords } from '@/components/PluginWords';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { PluginSettingsDialog, useHasSettings } from '@/components/settings/PluginSettings';
@@ -243,7 +243,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     <WorkbenchGuide plugin={guide.plugin} benches={navigation || pickBench ? benchPlugins.length : 0} onClose={guide.close} />
   </>;
   if (own) {
-    const OwnIcon = ownPlugin ? PLUGIN_ICONS[ownPlugin.icon ?? ''] ?? Puzzle : null;
+    const OwnIcon = ownPlugin ? pluginIcon(ownPlugin) : null;
     const dockLabel = t('canvas.backToWindow');
     return <>
       {/* the window's bar: its controls' room, the workbench and its project in the middle, the workbench's own buttons,
@@ -360,7 +360,7 @@ const topWords = (on = false) => `flex h-[26px] shrink-0 items-center gap-1.5 ro
 function PluginTools() {
   const tools = React.useSyncExternalStore(topBarTools.subscribe, topBarTools.get);
   return [...tools].flatMap(([owner, list]) => list.map((tool) => {
-    const Icon = tool.icon ? PLUGIN_ICONS[tool.icon] ?? Puzzle : null;
+    const Icon = tool.icon ? pluginIcon(tool) : null;
     return (
       <Tooltip key={`${owner}\u0000${tool.id}`} label={tool.label} side="bottom">
         <button type="button" aria-label={tool.label} aria-pressed={tool.pressed} disabled={tool.disabled} data-plugin-tool={`${owner}:${tool.id}`} onClick={() => tool.onClick()}
@@ -442,11 +442,11 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
   /* the project whose archived conversations are shown (its More's Archived), or none */
   const [chatsOf, setChatsOf] = React.useState<string | null>(null);
   /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
-     place is lit for them; for a store, the Library, which it belongs to */
+     place is lit for them */
   const studioLine = pluginsWindow.line === 'studio' || pluginsWindow.line === 'publish';
   const startingChat = useChatStart(windowProject);
   const page: SidePage | null = community
-    ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : isStore(pluginsWindow.line) ? 'store' : 'community')
+    ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community')
     : frame.projectsOpen ? 'projects' : chatsOf ? 'chats' : section ?? (home ? 'home' : null);
   // A new chat fills the window beside the sidebar. Keep only the corner controls and a transparent drag area.
   const chatStartShown = !page && startingChat;

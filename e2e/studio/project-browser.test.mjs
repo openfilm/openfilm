@@ -227,6 +227,7 @@ test(
       await sidebarToggle.click();
       await accountMenu.locator(`img[src="${profile.avatar}"]`).waitFor();
       await accountMenu.click();
+      await page.getByRole('menuitem', { name: 'Creator Studio' }).waitFor();
       await page.locator('[data-account-head="switch"]').click();
       const accounts = page.locator('[data-accounts-menu]');
       await accounts.getByRole('menuitemradio', { name: 'Other editor' }).waitFor();

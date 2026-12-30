@@ -245,6 +245,11 @@ export function useBoard(id: string): Opened {
 export interface ToPlace { path: string; shape: number }
 
 export const boardActions = {
+  async ensureInitial(name: string): Promise<void> {
+    const { board } = await ask<{ board: Board | null }>('', 'POST', { name, ifEmpty: true });
+    if (board) told();
+    else await readBoards();
+  },
   async make(name: string, files: readonly ToPlace[] = []): Promise<Board> {
     const boxes = placeNew(files.map(({ shape }) => shape), []);
     const board = await theBoard('', 'POST', { name, ...(files.length ? { things: files.map(({ path }, i) => ({ ...boxes[i]!, id: thingId(), kind: 'picture', path })) } : {}) });

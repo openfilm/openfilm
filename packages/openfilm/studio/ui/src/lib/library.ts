@@ -151,6 +151,8 @@ export interface LibraryPack {
   retired?: true;
 }
 
+export const isMediaPack = (pack: LibraryPack): boolean => !pack.lone && (pack.cats as readonly string[]).includes('media');
+
 /** The things of a pack, in its order (OpenFilm's: as its group lists them). */
 export function packItems(index: LibraryIndex | null, pack: LibraryPack): LibraryItem[] {
   const all = index?.items ?? [];
@@ -185,8 +187,8 @@ onParts(() => {
   for (const fn of listeners) fn();
 });
 
-export function readIndex(): Promise<LibraryIndex | null> {
-  if (index && Date.now() - readAt < (index.away ? 4000 : 60_000)) return Promise.resolve(index);
+export function readIndex(force = false): Promise<LibraryIndex | null> {
+  if (!force && index && Date.now() - readAt < (index.away ? 4000 : 60_000)) return Promise.resolve(index);
   reading ??= fetch('/api/library', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((body: LibraryIndex | null) => {

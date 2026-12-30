@@ -32,7 +32,6 @@ export function InfoMany({ things }: { things: readonly Thing[] }) {
   const files = things.flatMap((thing) => (thing.kind === 'file' ? [thing.file] : []));
   const lasts = files.reduce((sum, file) => sum + (file.durationMs ?? 0), 0);
   const size = files.reduce((sum, one) => sum + one.size, 0);
-  const idle = things.filter((thing) => thing.kind === 'file' && !thing.file.used?.length).length;
   const folders = React.useMemo(() => { const of = new Map<string, number>(); for (const { dir } of files) of.set(dir, (of.get(dir) ?? 0) + 1); return [...of].sort((a, b) => b[1] - a[1]); }, [things]);
   const own = things.every((thing) => thing.kind === 'file');
   return <>
@@ -52,7 +51,6 @@ export function InfoMany({ things }: { things: readonly Thing[] }) {
     <div className={css.lines}>
       <p>{counted(things, t, lang)}</p>
       {files.length ? <p>{[lasts ? fillIn(t('libraryPage.lastsInAll'), { length: clock(lasts) }) : '', bytes(size)].filter(Boolean).join(' · ')}</p> : null}
-      {own ? <p>{idle ? fillIn(t(idle === 1 ? 'libraryPage.unused_one' : 'libraryPage.unused_many'), { n: idle.toLocaleString() }) : t('libraryPage.allUsed')}</p> : null}
     </div>
     {own && folders.length ? (
       <Part name={t('libraryPage.folders')}>

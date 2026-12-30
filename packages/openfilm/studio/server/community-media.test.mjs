@@ -63,6 +63,12 @@ test('a media pack of the Community is kept as a folder of the person\'s own, ea
   assert.ok((await (await api('/api/library/added')).json()).ids.includes('ana/city'));
   /* again: another folder beside it, never over it */
   assert.equal((await (await api('/api/library/packs/save', { pack: 'ana/city', lang: 'en' })).json()).path, 'saved/City');
+  /* A second file library gets its own copy even if the pack has already been added. */
+  const spaces = await (await api('/api/saved/spaces', { action: 'create', name: 'Footage' })).json();
+  const space = spaces.spaces.find((s) => s.id === spaces.active);
+  const other = await (await api('/api/library/packs/save', { pack: 'ana/city', lang: 'en' })).json();
+  assert.equal(other.path, `saved/${space.dir}/City`);
+  assert.deepEqual(readFileSync(join(root, other.path, 'street.mp4')), video);
   /* no such pack, or one with no media: said */
   assert.equal((await api('/api/library/packs/save', { pack: 'ana/none' })).status, 404);
 

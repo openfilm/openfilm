@@ -504,7 +504,7 @@ test('an idle message can keep waiting without resending or stop the current tur
     await editor.press('Enter');
     const banner = page.locator('[data-model-wait]');
     await banner.waitFor();
-    assert.match(await banner.innerText(), /15 minutes/);
+    assert.match(await banner.innerText(), /5 minutes.*15 minutes/);
     await page.locator('[data-keep-waiting]').click();
     await page.waitForFunction(() => window.waited === 'live');
     await page.locator('[data-keep-waiting]').waitFor({ state: 'detached' });
@@ -793,6 +793,7 @@ test('the button of the tools and a `/` open the card of the home over the butto
     page.setDefaultTimeout(30_000);
     await page.setViewportSize({ width: 1100, height: 800 });
     await page.evaluate(() => {
+      localStorage.setItem('openfilm.sidebar.tools-icon', 'layers');
       const skill = (name, description, more) => ({ name, description, ...more });
       window.openfilmDesktop.skills.list = async () => ({ openfilm: [skill('our-titles', 'Titles as this film has them', { source: 'project' })], own: { filtered: false, skills: [skill('make-a-plan', 'Plans the work')] } });
       window.openfilmHost = { version: 1, name: 'Test', useSkill: (one) => window.pick(one), refer: (one) => window.refer(one) };
@@ -803,6 +804,7 @@ test('the button of the tools and a `/` open the card of the home over the butto
     const button = page.locator('[data-composer-tools]'), card = page.locator('[data-home-tool-list]'), editor = page.locator('[contenteditable="true"]').first();
     const icons = page.locator('.openfilm-composer-foot .openfilm-composer-tool');
     await button.waitFor();
+    assert.ok(await button.locator('svg.lucide-layers').isVisible(), 'the project composer uses the Tools icon selected in the sidebar');
     assert.deepEqual(await icons.evaluateAll(all => all.map(icon => [icon.getAttribute('aria-label'), icon.innerText, !!icon.querySelector('svg')])),
       [['Assets', '', true], ['Tools', '', true]]);
     const said = async () => (await editor.innerText()).replace(/\s+/g, ' ').trim();

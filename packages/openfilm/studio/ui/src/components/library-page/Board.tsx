@@ -39,7 +39,7 @@ import { isTypingTarget } from '../typing-target';
 import { useLanding } from './adds';
 import { ArrowAt, Empty, nameHigh, PartAt, Zoom } from './board-marks';
 import { boardPicture } from './board-picture';
-import { cameCell, isPicture, knownFiles, toPlace } from './board-put';
+import { cameCell, importedPictures, isPicture, toPlace } from './board-put';
 import { useBoardText } from '@/i18n/library-boards';
 import css from './board.module.css';
 import { largeCell, useDesk } from './desk';
@@ -123,7 +123,7 @@ const unitOf = (things: readonly BoardThing[]): number => middleOf(things.filter
 /** On or off for all of them. */
 const turned = (one: BoardThing, what: 'flip' | 'grey', on: boolean): BoardThing => { if (one.kind !== 'picture') return one; const { [what]: _, ...rest } = one; return on ? { ...rest, [what]: true } : rest; };
 
-export function Sheet({ board, onPick }: { board: Board; /** choose pictures of the library */ onPick: () => void }) {
+export function Sheet({ board, onPick, onImport }: { board: Board; onPick: () => void; onImport: () => void }) {
   const t = useT();
   const words = useBoardText();
   const desk = useDesk();
@@ -198,6 +198,26 @@ export function Sheet({ board, onPick }: { board: Board; /** choose pictures of 
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  /* Toggling details resizes the canvas. Keep an auto-fitted selection in view,
+     or keep the point the person panned to at the same zoom. */
+  const previousSize = React.useRef(size);
+  React.useLayoutEffect(() => {
+    if (!size.w || !size.h || previousSize.current === size) return;
+    const before = previousSize.current;
+    previousSize.current = size;
+    if (!before.w || !before.h) return;
+    const view = sight.get();
+    for (const group of [picked, things]) {
+      const bounds = boundsOf(group);
+      if (!bounds) continue;
+      const fit = fitted(bounds, before, { foot: FOOT });
+      if (Math.abs(fit.k - view.k) < .001 && Math.abs(fit.x - view.x) < 1 && Math.abs(fit.y - view.y) < 1) {
+        look(fitted(bounds, size, { foot: FOOT }));
+        return;
+      }
+    }
+    look({ ...view, x: view.x + (size.w - before.w) / 2, y: view.y + (size.h - before.h) / 2 });
+  }, [size, sight, look, picked, things]);
   /* the first time all of it is seen; later where one left it */
   React.useLayoutEffect(() => {
     if (begun.current || !size.w) return;
@@ -340,10 +360,7 @@ export function Sheet({ board, onPick }: { board: Board; /** choose pictures of 
 
   /* ── what comes in ── */
   const bring = async (paths: Promise<readonly string[]>, where?: Point) => {
-    const came = await paths;
-    if (!came.length) return;
-    const files = (await knownFiles(came)).filter(isPicture);
-    if (files.length < came.length) sayError(words('onlySeen'));
+    const files = await importedPictures(paths);
     if (files.length) showNew(await boardActions.add(id, files.map(toPlace), where));
   };
   const comesIn = (data: DataTransfer): boolean => Boolean(heldCell.get()?.things.some((thing) => thing.kind === 'file')) || isMediaFileDrop(data) || isWebDrop(data);
@@ -832,7 +849,7 @@ export function Sheet({ board, onPick }: { board: Board; /** choose pictures of 
         {cropping && cropped ? <Cut sight={sight} cropping={cropping} thing={cropped} src={((file) => (file ? boardPicture(file, cropping.whole.w * seen.k * ratio) : undefined))(fileOf(cropped))}
           onBox={(box) => setCropping({ ...cropping, box })} onDone={() => cutDone()} onWhole={() => setCropping({ ...cropping, box: cropping.whole })} says={{ done: words('done'), whole: words('uncropped') }} /> : null}
       </Over>
-      {drawn.length || draft ? null : <Empty onPick={onPick} />}
+      {drawn.length || draft ? null : <Empty onPick={onPick} onImport={onImport} />}
       {looking ? (
         <div className={css.bar} role="toolbar" data-board-over="" data-board-looking="" onMouseDown={(event) => event.preventDefault()}>
           <button type="button" aria-label={words('before')} data-board-act="before" onClick={() => lookOn(-1)}><ChevronLeft size={16} strokeWidth={1.7} aria-hidden /></button>

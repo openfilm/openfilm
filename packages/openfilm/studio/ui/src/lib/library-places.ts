@@ -161,10 +161,10 @@ export function saveToEntry(folders: readonly OwnFolder[], o: { id: string; labe
 export const relOf = (path: string) => (path === SAVED ? '' : path.slice(SAVED.length + 1));
 
 /** A thing of OpenFilm's library or a pack (`openfilm/…`) copied into one of the person's folders. */
-export async function copyFromLibrary(from: string, into: string, name?: string): Promise<string> {
+export async function copyFromLibrary(from: string, into: string, name?: string, { refresh = true } = {}): Promise<string> {
   const response = await fetch('/api/saved/files/from-library', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, into, ...(name ? { name } : {}) }) });
   const body = await response.json().catch(() => ({})) as { path?: string; error?: string };
-  refreshSaved();
+  if (refresh) refreshSaved();
   if (!response.ok || !body.path) throw new Error(body.error ?? 'failed');
   return body.path;
 }

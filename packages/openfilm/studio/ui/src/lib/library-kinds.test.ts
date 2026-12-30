@@ -1,20 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardOf, boardPlace, BOARDS, CAPTIONS, filmOf, folderOf, folderPlace, FREE, leaveLibraryPicker, LIBRARY_GROUPS, LIBRARY_KINDS, librarySpot, OWN_SKILLS, parseBeside, parseSpot, sameSpot, showLibrarySpot, spotNamed, STARRED, TIDY } from './library-kinds.ts';
+import { boardOf, boardPlace, BOARDS, CAPTIONS, filmOf, folderOf, folderPlace, FREE, leaveLibraryPicker, LIBRARY_GROUPS, LIBRARY_KINDS, librarySpot, OWN_SKILLS, parseBeside, parseSpot, sameSpot, showLibrarySpot, spotNamed, STARRED, TIDY, TOOL_KINDS } from './library-kinds.ts';
 import { en } from '../i18n/en.ts';
 import { zhCN } from '../i18n/zh-CN.ts';
 import { ja } from '../i18n/ja.ts';
 import { ko } from '../i18n/ko.ts';
 import { es } from '../i18n/es.ts';
 
-test('twelve kinds in two groups, with tools left to Home', () => {
+test('the twelve asset kinds and the four sidebar tools are separate', () => {
+  assert.deepEqual(TOOL_KINDS, ['skill', 'connector', 'plugin', 'voice']);
   assert.equal(LIBRARY_KINDS.length, 12);
-  assert.equal(new Set(LIBRARY_KINDS).size, 12);
+  assert.equal(new Set([...LIBRARY_KINDS, ...TOOL_KINDS]).size, 16);
   assert.deepEqual(LIBRARY_GROUPS.map((group) => [group.name, group.kinds.length]), [['mine', 4], ['ready', 8]]);
 });
 
 test('every class with what it is in a sentence, every kind, and every place inside one, has its word in the five languages', () => {
-  const names = [...LIBRARY_KINDS, ...LIBRARY_GROUPS.flatMap((group) => [group.name, `${group.name}Say`]), 'ref', 'stock', 'caption'];
+  const names = [...LIBRARY_KINDS, ...TOOL_KINDS, ...LIBRARY_GROUPS.flatMap((group) => [group.name, `${group.name}Say`]), 'ref', 'stock', 'caption'];
   for (const [name, table] of Object.entries({ en, zhCN, ja, ko, es })) {
     const words = (table as unknown as { libraryKinds: Record<string, string> }).libraryKinds;
     for (const word of names) assert.ok(words[word]?.trim(), `${name} has no word for ${word}`);

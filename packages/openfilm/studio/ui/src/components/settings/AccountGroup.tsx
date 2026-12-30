@@ -2,14 +2,16 @@
  * summary. Neither Studio nor extensions in this page receive usage or read tokens. */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ExternalLink, Eye, EyeOff, LoaderCircle, LogOut, User, X } from 'lucide-react';
+import { Bot, Boxes, ChevronRight, CircleUserRound, ExternalLink, Eye, EyeOff, LoaderCircle, LogOut, User, X } from 'lucide-react';
 import { studioHost } from '@/lib/host';
 import { useLanguage, useT } from '@/i18n';
 import { accountOf, accountState } from '@/lib/account';
 import { useOwnCommunityProfile } from '@/lib/community-profiles';
 import { useLogoutWarning, useOpenFilmAccount } from '@/lib/providers';
 import { pictureEdge } from '@/lib/picture-edge';
-import { SettingsButton, SettingsGroup, SettingsItem, SettingsLinkButton, settingsError } from './ui';
+import { SettingsButton, SettingsGroup, SettingsItem, SettingsLinkButton, settingsError, settingsOpen, settingsRows } from './ui';
+import { McpMark } from '../McpMark';
+import { ProviderMark } from './ProviderMark';
 import styles from './settings.module.css';
 
 /** The account's picture, else the first letter of its name on the app's color. */
@@ -28,11 +30,13 @@ export function Avatar({ src, fallbackSrc, name, size = 40 }: { src: string | nu
 }
 
 type Props = { onClose: () => void };
+type SetupSection = 'agents' | 'models' | 'outside';
+type OpenSection = (section: SetupSection) => void;
 
 /** What the account goes by: its own name, never an address in its place. */
 const nameOf = (own: { profile?: { name?: string | null } | null }) => (own.profile?.name && !own.profile.name.includes('@') ? own.profile.name : 'OpenFilm');
 
-/** Whether an account is signed in here: its page then begins with the person, not with a title. */
+/** Only a signed-in account has usage and billing settings. */
 export function useSignedIn() {
   const { own, signingIn } = useOpenFilmAccount();
   return own ? accountState(own, signingIn) === 'signed-in' : false;
@@ -64,7 +68,53 @@ function Person({ name, handle, pictures, line, onPicture }: { name: string; han
   );
 }
 
-/** Signed out or outside the desktop app, keep the same destinations on the website. */
+/** The shortcuts go to the same pages as the sidebar. Browser Studio has no agent picker. */
+function LocalAccount({ onOpen, signingIn, control, problem }: {
+  onOpen: OpenSection;
+  signingIn: boolean;
+  control: React.ReactNode;
+  problem?: string | null;
+}) {
+  const t = useT();
+  const shortcut = (section: SetupSection, icon: React.ReactNode, title: string, hint: string) => (
+    <button type="button" className={`${settingsOpen} ${styles.accountRow}`} onClick={() => onOpen(section)}>
+      {icon}
+      <span className="min-w-0 flex-1">{title}<small>{hint}</small></span>
+      <ChevronRight size={16} aria-hidden />
+    </button>
+  );
+  return (
+    <div className={styles.localAccount}>
+      <div className="flex flex-col items-center text-center">
+        <div className={styles.accountMark} aria-hidden>
+          <ProviderMark id="openfilm" size={46} />
+        </div>
+        <h3 className="mt-6 text-balance text-[22px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text)]">{t('settings.signedOut.title')}</h3>
+        <p className="mt-2 text-balance text-[14px] leading-relaxed text-[var(--text-muted)]">{t('settings.signedOut.hint')}</p>
+      </div>
+
+      <div className={settingsRows}>
+        {studioHost?.agents && shortcut('agents', <Bot size={21} strokeWidth={1.65} aria-hidden />,
+          t('settings.signedOut.agents'), t('settings.signedOut.agentsHint'))}
+        {shortcut('models', <Boxes size={21} strokeWidth={1.65} aria-hidden />,
+          t('settings.signedOut.media'), t('settings.signedOut.mediaHint'))}
+        {shortcut('outside', <McpMark size={21} strokeWidth={1.65} />,
+          t('settings.signedOut.mcp'), t('settings.signedOut.mcpHint'))}
+        <div className={styles.accountRow}>
+          <CircleUserRound size={21} strokeWidth={1.65} aria-hidden />
+          <div className="min-w-0 flex-1">
+            {t('settings.signedOut.account')}
+            <small>{signingIn ? <span role="status">{t('settings.account.signingIn')}</span> : t('settings.signedOut.accountHint')}</small>
+            {problem ? <p className={`mt-1 ${settingsError}`} role="alert">{problem}</p> : null}
+          </div>
+          {control}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Fallback for a signed-in account when the desktop's private view isn't available. */
 function Website() {
   const t = useT();
   return <>
@@ -139,7 +189,7 @@ function SignOut({ disabled, run }: { disabled: boolean; run: () => void }) {
   </>;
 }
 
-export function AccountGroup({ onClose }: Props) {
+export function AccountGroup({ onClose, onOpen }: Props & { onOpen: OpenSection }) {
   const t = useT();
   const hook = useOpenFilmAccount();
   const logout = useLogoutWarning();
@@ -161,22 +211,19 @@ export function AccountGroup({ onClose }: Props) {
     </div>
   );
 
-  if (!own) return <>
+  if (!own) return (
     <SettingsGroup>
       <SettingsItem mark={<User size={18} strokeWidth={1.75} aria-hidden />} title="OpenFilm"
         description={<span role="status">{t(hook.accountLoadFailed ? 'settings.account.loadFailed' : 'settings.account.loading')}</span>}
         control={hook.accountLoadFailed ? <SettingsButton onClick={hook.retryAccount}>{t('settings.account.retry')}</SettingsButton> : null} />
     </SettingsGroup>
-    {hook.accountLoadFailed && <Website />}
-  </>;
+  );
 
   const state = accountState(own, signing);
   const signedIn = state === 'signed-in';
   const email = own.account;
   const accountId = own.accountId;
   const reconnect = accountId && accountId === reconnectId;
-  const line = state === 'env' ? t('settings.account.env').replace('{env}', own.env)
-    : state === 'signing-in' ? t('settings.account.signingIn') : t('settings.account.localHint');
   const connected = signedIn && !busy && !signing?.provider && !own.connectionError && own.account &&
     own.keysUrl === 'https://openfilm.dev/account' && studioHost?.settings?.accountView && own.accountId;
   const again = reconnect && signedIn && !signing?.provider;
@@ -187,24 +234,11 @@ export function AccountGroup({ onClose }: Props) {
   const name = community?.displayName || nameOf(own);
   const pictures = [community?.avatar, own.profile?.avatar].filter((url): url is string => Boolean(url));
   return <>
-    {signedIn ? (problem || again || cancel ? (
-      /* what is the matter, and what can be done about it */
+    {signedIn && (problem || again || cancel) && (
       <div className="flex flex-wrap items-center justify-center gap-3 pt-2 text-center">
         {problem ? <p className={settingsError} role="alert">{problem}</p> : null}
         {again ? <SettingsButton variant="primary" disabled={busy} onClick={() => void hook.signIn('openfilm', { add: true })}>{t('settings.account.signInAgain')}</SettingsButton> : null}
         {cancel}
-      </div>
-    ) : null) : (
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-field)] text-[var(--text-muted)]"><User size={17} strokeWidth={1.75} aria-hidden /></span>
-        <div className="min-w-36 flex-1">
-          <div className="truncate text-[14px] font-medium leading-[1.4] text-[var(--text)]">{state === 'env' ? nameOf(own) : t('settings.account.local')}</div>
-          <div className="text-[12.5px] leading-[1.5] text-[var(--text-muted)]">{line}</div>
-          {problem ? <p className={`mt-1 ${settingsError}`} role="alert">{problem}</p> : null}
-        </div>
-        {cancel ?? (state === 'env' ? null : (
-          <SettingsButton variant="primary" disabled={busy} onClick={() => void hook.signIn('openfilm')}>{t('settings.account.signIn')}</SettingsButton>
-        ))}
       </div>
     )}
     {logout.warning && <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 text-[13px]">
@@ -214,10 +248,20 @@ export function AccountGroup({ onClose }: Props) {
       </SettingsLinkButton>
       {logout.warning === 'manual' && <SettingsButton variant="quiet" onClick={logout.dismiss}>{t('project.close')}</SettingsButton>}
     </div>}
+    {state === 'env' && (
+      <SettingsItem mark={<User size={18} strokeWidth={1.75} aria-hidden />} title={nameOf(own)}
+        description={<>{t('settings.account.env').replace('{env}', own.env)}{problem && <p className={settingsError} role="alert">{problem}</p>}</>}
+        control={cancel} />
+    )}
+    {(state === 'local' || state === 'signing-in') && (
+      <LocalAccount onOpen={onOpen} signingIn={state === 'signing-in'} problem={problem} control={cancel ?? (
+        <SettingsButton disabled={busy} onClick={() => void hook.signIn('openfilm')}>{t('settings.account.signIn')}</SettingsButton>
+      )} />
+    )}
     {signedIn ? <Person key={`person ${own.accountId ?? email}`} name={name} handle={handle} pictures={pictures} line={!connected || !over} onPicture={setPicture} /> : null}
     {signedIn && signing?.provider === 'openfilm' ? <p role="status" className="mt-4 text-center text-[13px] text-[var(--text-muted)]">{t('settings.account.signingIn')}</p> :
       connected ? <PrivateAccount key={connected} id={connected} handle={handle} picture={picture} showSignIn={setReconnectId} onClose={onClose} onOver={setOver} /> :
-      !busy && state !== 'signing-in' && <div className={signedIn ? 'mt-10' : ''}><Website /></div>}
+      signedIn && !busy && <div className="mt-10"><Website /></div>}
     {signedIn && signing?.provider !== 'openfilm' ? <>
       {email ? <Email key={email} email={email} /> : null}
       <SignOut disabled={busy || !accountId} run={() => {

@@ -17,21 +17,12 @@
 }
 .panel svg { flex: none; }
 
-/* the places: a film begun, the projects, the Community, the Library (its own row and list: LibraryNavigation.module.css) */
+/* Assets and Tools share their row and list styles in LibraryNavigation.module.css. */
 .places { flex: none; display: grid; gap: 2px; padding: 0 8px; }
 .place { display: flex; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; text-align: start; }
 .place:hover { background: var(--nav-hover); color: var(--text); }
 .place[aria-current] { background: var(--nav-selected); color: var(--nav-current); }
 .place[aria-current]:hover { background: var(--nav-selected-hover); }
-.assetRow { display: flex; min-width: 0; gap: 2px; container-type: inline-size; }
-.tools { flex: none; gap: 3px; padding: 0 6px; font-size: 13px; }
-.tools[aria-expanded='true'] { background: var(--nav-hover); color: var(--text); }
-.tools[aria-expanded='true'] svg { transform: rotate(180deg); }
-/* Keep Recursos and Herramientas on one line even at the sidebar's 200px minimum. */
-@container (width < 220px) {
-  .tools:lang(es) { gap: 1px; padding: 0 2px; font-size: 12px; }
-  .tools:lang(es) svg { width: 11px; }
-}
 
 .heading { display: flex; align-items: center; height: 28px; padding-left: 10px; border-radius: 8px; }
 .heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 12px; font-weight: 500; color: var(--text-muted); }
@@ -46,13 +37,16 @@
    down by it (River, 2026-12-23: opened, all of it opens and pushes the projects down). A line comes under the places as
    something has gone beneath them */
 .tree {
+  --tools-height: 34px;
+  --projects-height: 32px;
+  --sticky-height: calc(var(--tools-height) + var(--projects-height));
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
   padding: 0 8px;
-  scroll-padding: 30px 0;
+  scroll-padding: var(--sticky-height) 0;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -62,35 +56,41 @@
 /* asked of the list as it is, not of how it was last scrolled: grown so short that all of it is in sight, it has no line */
 @container nav-tree scroll-state(scrollable: top) { .tree::before { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .tree::before { transition: none; } }
-/* the projects' heading is always in sight: it waits at the foot of the column while the Library's list is long, and stays
-   at its top over the projects going by */
-.projects { position: sticky; top: 0; bottom: 0; z-index: 2; margin-top: 12px; background: var(--bg-titlebar); container-type: scroll-state; }
+/* Tools follows the Assets tree. Keep both Tools and the Projects heading reachable when the tree is tall. */
+.toolsRow, .projects { position: sticky; z-index: 2; background: var(--bg-titlebar); container-type: scroll-state; }
+.toolsRow { top: 0; bottom: var(--projects-height); height: var(--tools-height); padding-top: 2px; }
+.projects { top: var(--tools-height); bottom: 0; margin-top: 12px; }
 /* On glass (ProjectTabs.module.css) the heading has no ground of its own: a second tint over the sidebar's is a dark bar.
    What goes by behind it fades out at its edge instead, so nothing stands under its words. The blur, without a colour, is
    for a fast scroll, where the fade can come a frame after the rows. What is pointed at is a film on the glass */
 :global(:root[data-home-under]) .panel { --nav-hover: color-mix(in srgb, var(--text) 8%, transparent); --nav-selected: color-mix(in srgb, var(--text) 15%, transparent); --nav-selected-hover: color-mix(in srgb, var(--text) 20%, transparent); }
-:global(:root[data-home-under]) .projects { background: none; }
-:global(:root[data-home-under]) .projects::after { content: ''; position: absolute; z-index: -1; inset: 0 -8px; }
-@container scroll-state((stuck: top) or (stuck: bottom)) { :global(:root[data-home-under]) .projects::after { backdrop-filter: blur(8px); } }
-/* how much of a list has gone under the heading, of its own height: the projects at its top, the lists above it at the foot.
-   32 px is the heading's height; not clipped, for the line of a drag that lands above the first row */
-@property --nav-gone { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }
-@keyframes navGoneTop { from { --nav-gone: -10px; } to { --nav-gone: 100%; } }
-@keyframes navGoneFoot { from { --nav-gone: 0%; } to { --nav-gone: calc(100% + 10px); } }
-:global(:root[data-home-under]) .tree > [data-navigation-recent] {
-  mask: linear-gradient(transparent var(--nav-gone), #000 calc(var(--nav-gone) + 10px)) no-clip;
-  animation: navGoneTop linear both;
-  animation-timeline: view(block 32px 0px);
-  animation-range: exit-crossing;
+:global(:root[data-home-under]) :is(.toolsRow, .projects) { background: none; }
+:global(:root[data-home-under]) :is(.toolsRow, .projects)::after { content: ''; position: absolute; z-index: -1; inset: 0 -8px; }
+@container scroll-state((stuck: top) or (stuck: bottom)) { :global(:root[data-home-under]) :is(.toolsRow, .projects)::after { backdrop-filter: blur(8px); } }
+/* The middle lists pass under Tools at the top and Projects at the bottom. Assets and the project
+   list only pass under the two headings together, at opposite ends. Keep drag indicators unclipped. */
+@property --nav-top { syntax: '<length-percentage>'; inherits: false; initial-value: -20px; }
+@property --nav-foot { syntax: '<length-percentage>'; inherits: false; initial-value: calc(100% + 20px); }
+@keyframes navGoneTop { from { --nav-top: -10px; } to { --nav-top: 100%; } }
+@keyframes navGoneFoot { from { --nav-foot: 0%; } to { --nav-foot: calc(100% + 10px); } }
+:global(:root[data-home-under]) .tree > :not(.toolsRow, .projects) {
+  mask: linear-gradient(transparent var(--nav-top), #000 calc(var(--nav-top) + 10px), #000 calc(var(--nav-foot) - 10px), transparent var(--nav-foot)) no-clip;
+  animation: navGoneTop linear both, navGoneFoot linear both;
+  animation-timeline: view(block var(--tools-height) 0px), view(block 0px var(--projects-height));
+  animation-range: exit-crossing, entry-crossing;
 }
-:global(:root[data-home-under]) .tree > :not(.projects, [data-navigation-recent]) {
-  mask: linear-gradient(#000 calc(var(--nav-gone) - 10px), transparent var(--nav-gone)) no-clip;
-  animation: navGoneFoot linear both;
-  animation-timeline: view(block 0px 32px);
+:global(:root[data-home-under]) .tree > :first-child {
+  animation-name: navGoneFoot;
+  animation-timeline: view(block 0px var(--sticky-height));
   animation-range: entry-crossing;
 }
-.projects .heading { height: 32px; margin-bottom: 2px; }
-.projects .headingToggle { height: 32px; }
+:global(:root[data-home-under]) .tree > [data-navigation-recent] {
+  animation-name: navGoneTop;
+  animation-timeline: view(block var(--sticky-height) 0px);
+  animation-range: exit-crossing;
+}
+.projects .heading { height: var(--projects-height); margin-bottom: 2px; }
+.projects .headingToggle { height: var(--projects-height); }
 .projects .heading:is(:hover, :has(:focus-visible)) { background: var(--nav-hover); }
 .projects::before { content: ''; position: absolute; inset: 0 -8px auto; height: 1px; background: transparent; }
 @container scroll-state(stuck: bottom) { .projects::before { background: var(--frame-line); } }

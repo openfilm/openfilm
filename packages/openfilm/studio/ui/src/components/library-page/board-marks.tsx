@@ -1,6 +1,6 @@
 /** What stands on a mood board (Board) besides its pictures, words and colours: its parts with their names, and arrows; and what stands over it: how large it is seen, and what an empty one says. */
 import * as React from 'react';
-import { Maximize, Minus, Plus } from 'lucide-react';
+import { FolderOpen, Images, Maximize, Minus, Plus } from 'lucide-react';
 import { endsOf, GAP, type Box, type Ends, type Point, type View } from '@/lib/board-layout';
 import type { BoardArrow, BoardPart } from '@/lib/library-boards';
 import { Tooltip } from '../Tooltip';
@@ -73,13 +73,17 @@ export function Zoom({ sight, onZoom, onWhole, onAll }: { sight: { subscribe: (f
   );
 }
 
-/** A board with nothing on it yet: where pictures will stand, and one line that says how they come there. */
-export function Empty({ onPick }: { onPick: () => void }) {
+/** Keep both common import paths one click away on an empty board. */
+export function Empty({ onPick, onImport }: { onPick: () => void; onImport: () => void }) {
   const words = useBoardText();
   return (
     <div className={css.empty} data-board-empty="">
       <div aria-hidden>{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</div>
-      <p>{words('empty')} <button type="button" data-board-over="" data-board-pick="" onClick={onPick}>{words('emptyPick')}</button></p>
+      <section data-board-over="">
+        <button type="button" data-board-pick="" onClick={onPick}><Images size={15} strokeWidth={1.7} aria-hidden />{words('pick')}</button>
+        <button type="button" data-board-import="" onClick={onImport}><FolderOpen size={15} strokeWidth={1.7} aria-hidden />{words('fromDevice')}</button>
+      </section>
+      <p>{words('dropHint')}</p>
     </div>
   );
 }

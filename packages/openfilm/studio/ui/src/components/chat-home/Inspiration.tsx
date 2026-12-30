@@ -1,6 +1,6 @@
 /** Home is a short selection. More opens the corresponding collection in the community. */
 import * as React from 'react';
-import { BookOpen, Clapperboard, CopyPlus, Heart, Search, X } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Clapperboard, CopyPlus, Heart, Search, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { homeFirst, type Featured } from '@/lib/community-featured';
 import { useActivities } from '@/lib/activities';
@@ -236,6 +236,69 @@ function Activities({ columns }: { columns: number }) {
     .map((one) => <div key={one.id} className={styles.tile} data-inspiration-item={'activity:' + one.id}><ActivityTile activity={one} fromHome /></div>);
 }
 
+/** Move just the category strip, never the page, as a label is focused or the sidebar changes width. */
+function revealFilter(rail: HTMLElement, button: HTMLElement) {
+  const room = Math.min(20, Math.max(0, (rail.clientWidth - button.offsetWidth) / 2));
+  const left = button.offsetLeft - room, right = button.offsetLeft + button.offsetWidth + room;
+  if (left < rail.scrollLeft) rail.scrollLeft = left;
+  else if (right > rail.scrollLeft + rail.clientWidth) rail.scrollLeft = right - rail.clientWidth;
+}
+
+function Categories({ filters, active, onChoose }: {
+  filters: { id: string; label: string }[]; active: string; onChoose: (id: string) => void;
+}) {
+  const t = useT();
+  const rail = React.useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = React.useState({ prev: false, next: false });
+  React.useLayoutEffect(() => {
+    const el = rail.current!;
+    const strip = el.parentElement!, labels = el.firstElementChild!;
+    const read = () => {
+      // Measure against the whole strip so the arrows never keep themselves on screen.
+      const overflow = el.scrollWidth > strip.clientWidth;
+      const prev = overflow && el.scrollLeft > 1, next = overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      setEdges(old => old.prev === prev && old.next === next ? old : { prev, next });
+    };
+    const resize = () => {
+      const button = el.querySelector<HTMLElement>('button:focus-visible') ?? el.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (button) revealFilter(el, button);
+      read();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    observer.observe(labels);
+    el.addEventListener('scroll', read);
+    resize();
+    return () => { observer.disconnect(); el.removeEventListener('scroll', read); };
+  }, [active]);
+  const turn = (by: number) => rail.current?.scrollBy({ left: by * rail.current.clientWidth * .8,
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  const navigate = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? filters.length - 1
+      : event.key === 'ArrowLeft' ? index - 1 : event.key === 'ArrowRight' ? index + 1 : null;
+    if (next === null) return;
+    event.preventDefault();
+    rail.current?.querySelectorAll('button')[next]?.focus();
+  };
+  const title = t('communityHome.featuredCategories');
+  return (
+    <div className={styles.strip}>
+      <div ref={rail} className={styles.scroll} data-inspiration-scroll="" data-prev={edges.prev || undefined} data-next={edges.next || undefined}>
+        <div className={styles.filters} role="group" aria-label={title}>
+          {filters.map(({ id, label }, index) => <button key={id} type="button" data-inspiration-filter={id} data-label={label} aria-pressed={active === id}
+            onFocus={event => { if (event.currentTarget.matches(':focus-visible')) revealFilter(rail.current!, event.currentTarget); }}
+            onKeyDown={event => navigate(event, index)} onClick={() => onChoose(id)}>{label}</button>)}
+        </div>
+      </div>
+      {(edges.prev || edges.next) && <div className={styles.turns}>
+        <button type="button" data-inspiration-turn="prev" aria-label={title + ' · ' + t('assetDrawer.pagerPrev')} disabled={!edges.prev} onClick={() => turn(-1)}><ChevronLeft size={16} aria-hidden /></button>
+        <button type="button" data-inspiration-turn="next" aria-label={title + ' · ' + t('assetDrawer.pagerNext')} disabled={!edges.next} onClick={() => turn(1)}><ChevronRight size={16} aria-hidden /></button>
+      </div>}
+    </div>
+  );
+}
+
 export function Inspiration() {
   const t = useT();
   const name = useKindName();
@@ -309,10 +372,7 @@ export function Inspiration() {
         </div>}
       </div>
       <div className={styles.categories}>
-        <div className={styles.filters} role="group" aria-label={t('communityHome.featuredCategories')}>
-          {filters.map(({ id, label }) => <button key={id} type="button" data-inspiration-filter={id} data-label={label} aria-pressed={tab === id || 'category:' + pick.group === id}
-            onClick={() => setTab(id)}>{label}</button>)}
-        </div>
+        <Categories filters={filters} active={pick.group ? 'category:' + pick.group : tab} onChoose={setTab} />
         {tab === 'benchmark'
           ? <span className={styles.browse} aria-hidden="true">{t('homePage.more')}</span>
           : <button type="button" className={styles.browse} data-inspiration-browse="" onClick={browse}>{t('homePage.more')}</button>}

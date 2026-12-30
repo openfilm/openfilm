@@ -10,8 +10,6 @@ import { useColours, type Colours } from '@/lib/library-colours';
 import { conditionWord, TONES, type Condition, type Tone } from '@/lib/library-search';
 import type { OwnFile } from '@/lib/library-wall';
 import { TIDY, useLibrarySpot } from '@/lib/library-kinds';
-import { beginWith } from './begin';
-import { useDesk } from './desk';
 import { hereCell, type FileKind, type Here } from './here';
 import css from './info.module.css';
 import { Export } from './InfoActs';
@@ -26,11 +24,8 @@ import { sayError } from '@/lib/library-undo';
 import { spaceLocation } from '@/lib/file-space-scope';
 import { useFileSpaces } from '@/lib/file-spaces';
 import { useSpaceText } from '@/i18n/library-files';
-import { fileThing } from './things';
 import { bytes, clock, fillIn, stampOf } from './words';
 
-/** A film is begun with a folder of so many at the most: with more one picks first. */
-const MOST = 60;
 const KINDS: readonly FileKind[] = ['video', 'image', 'audio', 'other'];
 const kindOf = (file: OwnFile): FileKind => (file.kind === 'mg' ? 'other' : file.kind);
 
@@ -74,7 +69,6 @@ function FolderNote({ path }: { path: string }) {
 function Told({ here }: { here: Here }) {
   const t = useT();
   const words = useSpaceText();
-  const desk = useDesk();
   const { scope } = useFileSpaces();
   const pressed = narrowCell.use();
   const lang = useLanguage();
@@ -86,7 +80,7 @@ function Told({ here }: { here: Here }) {
   const idle = React.useMemo(() => (narrows ? all.reduce((n, file) => n + Number(!file.used?.length), 0) : 0), [all, narrows]);
   const waits = idle > 0 && idle < all.length;
   const bar = (id: string, name: string, n: number, on: boolean, onPress?: () => void) => {
-    const line = <><span>{name}</span><small>{n.toLocaleString()}</small></>;
+    const line = <><span title={name}>{name}</span><i aria-hidden><b style={{ width: `${100 * n / all.length}%` }} /></i><small>{n.toLocaleString()}</small></>;
     return onPress ? <button key={id} type="button" className={css.bar} aria-pressed={on} data-library-info-kind={id} onClick={onPress}>{line}</button> : <div key={id} className={css.bar} data-library-info-kind={id}>{line}</div>;
   };
   return <>
@@ -107,7 +101,6 @@ function Told({ here }: { here: Here }) {
     ) : null}
     <Tones files={shown} narrows={narrows} />
     {top && at !== TIDY ? <ToTidy /> : null}
-    {!top && narrows && shown.length && shown.length <= MOST ? <button type="button" className={css.make} data-library-info-make="" onClick={() => void beginWith(desk, shown.map(fileThing))}>{t(shown.length > 1 ? 'libraryPage.makeThem' : 'libraryPage.makeIt')}</button> : null}
   </>;
 }
 

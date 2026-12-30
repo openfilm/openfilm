@@ -1,7 +1,6 @@
 /**
  * Where one's files are, beside them, in groups by what they are for: the ways to look at all of them; one's folders as
- * a tree; what is on disks and cards; one's mood boards. At the foot, always in sight, what adds and the websites one
- * goes to for more (ColumnFoot). How many files each has stands at its end.
+ * a tree; what is on disks and cards; one's mood boards. Stock websites and the Community stay at the foot.
  *
  * A row opens its files; the small triangle before it folds and unfolds what is in it, and so does the row pressed
  * again. Things let go of on a row go into it (column-drops).
@@ -21,12 +20,13 @@ import { SAVED, useStarredSaved } from '@/lib/saved';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { Unfold } from '../Unfold';
 import { useBoardText } from '@/i18n/library-boards';
+import { useColumnText } from '@/i18n/library-columns';
 import { boardMenu } from './Boards';
 import { newBoard, openBoard } from './board-put';
 import { ColumnMark } from './asset-marks';
 import { dragFolder } from './column-drops';
 import { Column, ColumnPart, Row, type RowProps } from './Column';
-import { ColumnFoot } from './ColumnFoot';
+import { COMMUNITY, CommunityMark } from './ColumnFoot';
 import css from './column.module.css';
 import { queryCell } from './desk';
 import { folderEntries, FolderMark } from './folder-menu';
@@ -37,8 +37,6 @@ import { nameHere } from './naming';
 import { newFolderFor } from './own-files';
 import { useSpaceText } from '@/i18n/library-files';
 import { useDrops } from './use-drops';
-import { useFileView } from './view';
-import { fillIn } from './words';
 
 /** Go to a place among one's files, whatever was looked for. */
 function goTo(at: string): void {
@@ -60,27 +58,19 @@ function apart(top: Folders['top']): { here: Folders['top']; disks: readonly { n
   });
   return { here, disks: [...on].map(([name, of]) => ({ name, of, away: of.every((one) => one.own?.link?.missing) })) };
 }
-/** How many files lie in each folder itself, by its path among them. */
-function ownCounts(files: readonly { dir: string }[]): ReadonlyMap<string, number> {
-  const out = new Map<string, number>();
-  for (const { dir } of files) out.set(dir, (out.get(dir) ?? 0) + 1);
-  return out;
-}
-
 /** `lit`: the place that is shown, null for none of them; `onOver`: something is held over it, and no longer over the files. */
 export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOver: () => void }) {
   const t = useT();
   const wall = useLibraryWall();
   const words = useSpaceText();
   const boardWords = useBoardText();
+  const columnWords = useColumnText();
   const boards = useBoards() ?? [];
   const folders = useFolders();
   const { colors } = useLibraryPlaces();
   const { opened, shut } = useFolderColumn();
-  const { deep } = useFileView();
   const box = React.useRef<HTMLDivElement>(null);
   const [menu, setMenu] = React.useState<Menu | null>(null);
-  const itself = React.useMemo(() => ownCounts(wall.files), [wall.files]);
   const { here, disks } = React.useMemo(() => apart(folders.top), [folders.top]);
   /* a disk is unfolded while it is there; folded or unfolded by hand, it stays so */
   const [turned, setTurned] = React.useState<Readonly<Record<string, boolean>>>({});
@@ -99,7 +89,7 @@ export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOve
   React.useLayoutEffect(() => { if (wall.ready) bring(); }, [lit, wall.ready, bring]);
 
   /* one row at a time has the keyboard's stop: the one shown, when it is in sight */
-  const sight = new Set<string>(['', RECENT, STARRED, TAGS, SITES, ...(boardsOpen ? boards.map(({ id }) => boardPlace(id)) : []), ...disks.map(({ name }) => diskPlace(name))]);
+  const sight = new Set<string>(['', RECENT, STARRED, TAGS, SITES, COMMUNITY, ...(boardsOpen ? boards.map(({ id }) => boardPlace(id)) : []), ...disks.map(({ name }) => diskPlace(name))]);
   const look = (node: FolderNode) => { sight.add(folderPlace(node.dir)); if (opened.includes(node.dir)) node.kids.forEach(look); };
   folders.top.forEach(({ node }) => look(node));
   const stop = lit !== null && sight.has(lit) ? lit : '';
@@ -113,14 +103,13 @@ export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOve
     const link = own?.link;
     const away = awayWord(own ?? {});
     const turn = () => unfoldFolder(node.dir, !open);
-    const n = deep || !kids ? node.n : itself.get(node.dir) ?? 0;
     return (
       <div key={path} className={css.node}>
         {row(at, {
           name, deep: deepness, path, own: Boolean(own), away: Boolean(away), ...(kids ? { open, onTurn: turn } : {}),
           mark: <FolderMark color={colors[path]} open={open} />,
           /* its disk says that it is away itself */
-          count: node.n, says: n, tail: away && !(link && diskOf(link.to)) ? t(away) : undefined, title: link ? `${name}\n${link.to}` : name,
+          count: node.n, says: 0, tail: away && !(link && diskOf(link.to)) ? t(away) : undefined, title: link ? `${name}\n${link.to}` : name,
           onGo: () => { if (at === lit && kids) turn(); else { goTo(at); if (kids && !open) turn(); } },
           onAsk: (event, of) => ask(event, at, folderEntries(t, { path, link }, colors[path], of)),
           onDragStart: (event) => dragFolder(event, { path, name, own: Boolean(own), link: Boolean(link) }),
@@ -140,11 +129,14 @@ export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOve
   ];
   const newOne = () => newFolderFor([]);
   return (
-    <Column box={box} label={t('libraryPage.folders')} go={goTo} {...drops} foot={<ColumnFoot at={SITES} lit={lit} title={words('sitesSay')} onGo={() => goTo(SITES)} />}
+    <Column box={box} label={t('libraryPage.folders')} go={goTo} {...drops} foot={<>
+      {row(SITES, { name: words('sites'), mark: <ColumnMark name="sites" />, title: words('sitesSay') })}
+      {row(COMMUNITY, { name: columnWords('community'), mark: <CommunityMark /> })}
+    </>}
       more={menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}>
       {wall.ready ? <>
         <div role="group">{places.map(({ at, ...rest }) => row(at, rest))}</div>
-        <ColumnPart id="folders" top name={total ? fillIn(words('foldersN'), { n: total.toLocaleString() }) : t('libraryPage.folders')} adds={{ name: t('libraryPage.newFolder'), run: newOne }} none={folders.top.length ? undefined : words('foldersNone')}
+        <ColumnPart id="folders" top name={t('libraryPage.folders')} adds={{ name: t('libraryPage.newFolder'), run: newOne }}
           looks={total > MANY ? { name: `${t('libraryPage.findFolder')} ${shortcutHint('J', { mod: true })}`, run: () => jumpCell.set({}), mark: <Search size={13} strokeWidth={1.7} aria-hidden /> } : undefined}>
           {here.map((one) => branch(one.node, one, 0))}
         </ColumnPart>
@@ -159,7 +151,7 @@ export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOve
             );
           })}
         </div></ColumnPart> : null}
-        <ColumnPart id="boards" name={boardWords('boards')} adds={{ name: boardWords('fresh'), run: () => void newBoard() }} none={boards.length ? undefined : boardWords('boardsNone')}
+        <ColumnPart id="boards" name={boardWords('boards')} adds={{ name: boardWords('fresh'), run: () => void newBoard() }}
           looks={boards.length > 1 ? { name: boardWords('seeAll'), run: () => goTo(BOARDS), mark: <LayoutGrid size={13} strokeWidth={1.7} aria-hidden /> } : undefined}>
           {boards.map((one) => row(boardPlace(one.id), {
             name: one.name, mark: <ColumnMark name="board" />, onGo: () => openBoard(one.id),

@@ -646,15 +646,20 @@ test('the small card stays as wide as it is however its list is scrolled, on eve
   assert.deepEqual(errors, []);
 });
 
-test('Community skills opens the catalog from the composer and the skills panel (#868)', async (t) => {
-  for (const full of [false, true]) {
-    const { page, panel, errors } = await home(t);
-    if (full) await openAll(page, 'skills');
-    else await page.locator('[data-home-tool-menu]').click();
-    const source = full ? panel : page.locator('[data-home-tool-list]');
-    await source.getByRole('button', { name: 'Community skills' }).click();
-    await source.waitFor({ state: 'hidden' });
-    await page.getByPlaceholder('Search skills', { exact: true }).waitFor();
-    assert.deepEqual(errors, []);
-  }
+test('Community skills and All Tools show the same Skills tab without a second catalog (#868)', async (t) => {
+  const { page, panel, errors } = await home(t);
+  await page.locator('[data-home-tool-menu]').click();
+  const menu = page.locator('[data-home-tool-list]');
+  await menu.getByRole('button', { name: 'Community skills' }).click();
+  await menu.waitFor({ state: 'hidden' });
+  const skills = panel.locator('[data-kind="skills"][aria-current="page"]');
+  await skills.waitFor();
+  await alone(page);
+  assert.equal(await panel.locator('[data-community-skills]').count(), 0);
+  await panel.locator('[data-tools-close]').click();
+  await panel.waitFor({ state: 'hidden' });
+  await openAll(page, 'skills');
+  await skills.waitFor();
+  await alone(page);
+  assert.deepEqual(errors, []);
 });

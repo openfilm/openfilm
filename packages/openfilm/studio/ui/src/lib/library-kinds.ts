@@ -1,9 +1,9 @@
 /**
- * The Library's kinds of things: what the sidebar lists under 资产 (components/LibraryNavigation) and what its page
+ * The Library's kinds of things: what the sidebar lists under Assets and Tools (components/LibraryNavigation) and what its page
  * shows (components/library-page).
  *
  * The two lists contain the person's own files and assets and the ready-made material for a film.
- * Home owns tools. Commands such as reading selected captions can still open a picker directly.
+ * Tools has its own branch. Commands such as reading selected captions can also open a picker directly.
  *
  * Each class has its order, which is the person's to change, and any kind can be put away behind More
  * (lib/library-rows). Which one is shown, whether the list is open and what is open in it are one for the whole window:
@@ -22,10 +22,12 @@ export const LIBRARY_GROUPS = [
 export type LibraryGroup = (typeof LIBRARY_GROUPS)[number]['name'];
 export type LibraryRowKind = (typeof LIBRARY_GROUPS)[number]['kinds'][number];
 export const LIBRARY_KINDS: readonly LibraryRowKind[] = LIBRARY_GROUPS.flatMap((group): readonly LibraryRowKind[] => group.kinds);
-const TOOL_KINDS = ['skill', 'voice', 'plugin', 'connector'] as const;
-export type LibraryKind = LibraryRowKind | (typeof TOOL_KINDS)[number];
+export const TOOL_KINDS = ['skill', 'connector', 'plugin', 'voice'] as const;
+export type ToolKind = (typeof TOOL_KINDS)[number];
+export const isToolKind = (value: unknown): value is ToolKind => TOOL_KINDS.includes(value as ToolKind);
+export type LibraryKind = LibraryRowKind | ToolKind;
 const isLibraryRow = (value: unknown): value is LibraryRowKind => LIBRARY_KINDS.includes(value as LibraryRowKind);
-export const isKind = (value: unknown): value is LibraryKind => isLibraryRow(value) || TOOL_KINDS.includes(value as (typeof TOOL_KINDS)[number]);
+export const isKind = (value: unknown): value is LibraryKind => isLibraryRow(value) || isToolKind(value);
 
 /**
  * Where one is in the Library: a kind, and `at`, a place inside it ('' for the kind itself): of one's own files, a
@@ -59,8 +61,13 @@ export const tagPlace = (tag: string): string => `tag:${tag}`;
 export const tagOf = (at: string): string | null => (at.startsWith('tag:') ? at.slice('tag:'.length) : null);
 /** The websites one goes to for material: each opens in the app's own browser. */
 export const SITES = 'sites';
+export const COMMUNITY = 'community';
+export const communityPlace = (id: string): string => id ? `${COMMUNITY}:${id}` : COMMUNITY;
+export const communityItem = (at: string): string | null => at === COMMUNITY ? '' : at.startsWith(`${COMMUNITY}:`) ? at.slice(COMMUNITY.length + 1) : null;
+export const packPlace = communityPlace;
+export const communityPack = communityItem;
 /** A page of its own there, not a wall of one's files. */
-export const pageOfItsOwn = (at: string): boolean => at === TIDY || at === FREE || at === SITES || at === TAGS || boardOf(at) !== null;
+export const pageOfItsOwn = (at: string): boolean => at === TIDY || at === FREE || at === SITES || communityPack(at) !== null || at === TAGS || boardOf(at) !== null;
 /** All that is linked on a disk or a card, by the name one knows it by (lib/library-away `diskOf`). */
 export const diskPlace = (name: string): string => `disk:${name}`;
 export const diskAt = (at: string): string | null => (at.startsWith('disk:') ? at.slice('disk:'.length) : null);
@@ -74,8 +81,12 @@ const among = (at: string): string => (/^(?:loose|untagged|random|ref|bin)$|^(?:
 export const CAPTIONS = 'caption';
 /** One's own skills, where each is looked at, turned off or taken away: a page of 技能. */
 export const OWN_SKILLS = 'own';
+/** An inline contribution to the community of the selected tool. */
+export const TOOL_PUBLISH = 'publish';
+export type PublishToolKind = Exclude<ToolKind, 'voice'>;
+export const canPublishTool = (kind: LibraryKind): kind is PublishToolKind => kind === 'skill' || kind === 'connector' || kind === 'plugin';
 /** Whether what is typed is looked for in this place alone: the free sites, the websites, the tags, what is installed or connected, one's subjects and brands. */
-export const looksHere = ({ kind, at }: LibrarySpot): boolean => at === FREE || at === SITES || at === TAGS || at === OWN_SKILLS || boardOf(at) !== null || kind === 'plugin' || kind === 'connector' || kind === 'role' || kind === 'brand';
+export const looksHere = ({ kind, at }: LibrarySpot): boolean => at === FREE || at === SITES || communityPack(at) !== null || at === TAGS || at === OWN_SKILLS || boardOf(at) !== null || kind === 'plugin' || kind === 'connector' || kind === 'role' || kind === 'brand';
 
 /** The kinds as the chat's Assets and the library's index name them (lib/library `cat`), those that are kinds here too. */
 const BY_CATEGORY: Readonly<Record<string, LibrarySpot>> = {
@@ -99,6 +110,7 @@ const TOOLS: Readonly<Record<string, LibrarySpot>> = {
 export function spotNamed(place: string | null | undefined, at = ''): LibrarySpot {
   if (!place) return FIRST_SPOT;
   if (isKind(place)) return TOOLS[at] ?? { kind: place, at: place === 'files' ? among(at) : at };
+  if (place.startsWith('cat:media:')) return { kind: 'files', at: packPlace(place.slice('cat:media:'.length)) };
   if (MOVED[place]) return MOVED[place](at);
   if (place === 'starred') return { kind: 'fav', at: '' };
   if (place === 'unused' || place === 'duplicates' || place === 'missing') return { kind: 'files', at: TIDY };

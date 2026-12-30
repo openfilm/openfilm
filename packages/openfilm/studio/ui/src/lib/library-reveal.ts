@@ -2,24 +2,39 @@
  * Showing one of the library's categories from elsewhere (the Community's page of a thing that is in the library): the
  * drawer opens on that category. Asked before the drawer is drawn, it is taken as the drawer opens.
  */
-import { sideHistory } from './side-history';
+import { sideHistory } from './side-history.ts';
 
 /**
  * A category, and a group of it when one is asked for; or a line of its side bar (`line`: the text's 个人预设
  * `presets`, a pack of one's own `library:ownpack:<pack>`), shown as a click on it would.
  */
-export interface Revealed { category: string; group?: string; line?: string; /** one thing of it: what the Library knows it by (an item's id, a voice's key) */ one?: string }
+export interface Revealed {
+  category: string;
+  group?: string;
+  line?: string;
+  /** One thing of it: what the Library knows it by (an item's id, a voice's key). */
+  one?: string;
+  /** The model chosen in Tools for this voice alone, without its provider prefix. */
+  voiceModel?: string;
+}
 const listeners = new Set<(asked: Revealed) => void>();
 let asked: Revealed | null = null;
 /** The same for the Library beside a film (components/film-library), which takes a moment to be there the first time: whoever opens it may have taken what was asked for by then. */
 let sent: { asked: Revealed; at: number } | null = null;
 
 /** Open the library on a category (its id: `sound`, `transition`…), on one of its groups (or its lines) when given. */
-export function revealInLibrary(category: string, group?: string, line?: string, one?: string): void {
-  const now: Revealed = { category, ...(group ? { group } : {}), ...(line ? { line } : {}), ...(one ? { one } : {}) };
+export function revealInLibrary(category: string, group?: string, line?: string, one?: string, voiceModel?: string): void {
+  const now: Revealed = { category, ...(group ? { group } : {}), ...(line ? { line } : {}), ...(one ? { one } : {}), ...(voiceModel ? { voiceModel } : {}) };
   asked = now;
   sent = { asked: now, at: Date.now() };
   for (const l of listeners) l(now);
+}
+
+/** The Assets opened on this kind (a pack of it), the page put away: where it is put in the film. */
+export function openInAssets(cat: string, group?: string, kind?: string, one?: string, voiceModel?: string): void {
+  sideHistory.leave();
+  const at = !group ? undefined : cat === 'text' ? `${kind === 'page' ? 'tpl' : 'art'}:${group}` : group;
+  revealInLibrary(cat, at, undefined, one, voiceModel);
 }
 
 /* ── in another project ──
@@ -41,7 +56,7 @@ function takeNote(): void {
     localStorage.removeItem(NOTE);
     if (Date.now() - (note.at ?? 0) > NOTE_MS) return;
     sideHistory.leave();
-    revealInLibrary(note.revealed.category, note.revealed.group, note.revealed.line, note.revealed.one);
+    revealInLibrary(note.revealed.category, note.revealed.group, note.revealed.line, note.revealed.one, note.revealed.voiceModel);
   } catch { /* nothing asked */ }
 }
 if (typeof window !== 'undefined') window.addEventListener('storage', (event) => { if (event.key === NOTE && event.newValue) takeNote(); });

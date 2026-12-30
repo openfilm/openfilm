@@ -731,11 +731,10 @@ test('Claude Code, silent while it thinks unseen, is waited on longer than the o
   assert.equal(stallLimit(AGENTS.deepseek), 5 * 60_000);
 });
 
-test('desktop chat warns at five minutes, can keep waiting once, and rereads the idle setting per turn (#888)', async (t) => {
+test('desktop chat reminds after 5 idle minutes and stops at 15 unless this wait was extended (#888)', async (t) => {
   const waits = [], requests = [], stops = [];
-  let limit = 15;
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 1_000_000 });
-  const session = new AgentSession({ agent: 'codex', cwd: '.', agentWaitMinutes: () => limit, onWait: wait => waits.push(wait) });
+  const session = new AgentSession({ agent: 'codex', cwd: '.', onWait: wait => waits.push(wait) });
   session.sessionId = 'test';
   session.conn = { agent: {
     request: () => {
@@ -765,23 +764,18 @@ test('desktop chat warns at five minutes, can keep waiting once, and rereads the
   assert.equal(await first, 'end_turn');
   assert.equal(waits.at(-1), null);
 
-  limit = 10;
   const second = ask();
-  minutes(5);
-  assert.equal(waits.at(-1).timeoutMs, 600_000);
-  assert.equal(session.keepWaiting(reminder.waitId), false);
-  minutes(5);
-  await assert.rejects(second, { code: 'agent-stalled', stall: { agentLabel: 'Codex', step: 'session/prompt', waitedMs: 600_000, timeoutMs: 600_000 } });
-  assert.deepEqual(stops, ['session/cancel']);
-
-  limit = 0;
-  const third = ask();
-  minutes(90);
-  assert.equal(waits.at(-1).timeoutMs, 0);
-  assert.equal(stops.length, 1);
-  finish();
-  assert.equal(await third, 'end_turn');
+  minutes(4);
   assert.equal(waits.at(-1), null);
+  minutes(1);
+  assert.equal(waits.at(-1).waitedMs, 300_000);
+  assert.equal(waits.at(-1).timeoutMs, 900_000);
+  assert.equal(session.keepWaiting(reminder.waitId), false);
+  minutes(9);
+  assert.deepEqual(stops, []);
+  minutes(1);
+  await assert.rejects(second, { code: 'agent-stalled', stall: { agentLabel: 'Codex', step: 'session/prompt', waitedMs: 900_000, timeoutMs: 900_000 } });
+  assert.deepEqual(stops, ['session/cancel']);
 });
 
 test('an ACP progress event clears the idle reminder and a later silent interval is timed independently', async t => {

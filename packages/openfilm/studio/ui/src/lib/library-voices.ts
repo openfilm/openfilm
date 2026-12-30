@@ -49,7 +49,12 @@ export interface VoiceService { id: string; name: string; models: { id: string; 
 export interface LibraryVoices { version: number; providers: VoiceService[]; voices: LibraryVoice[]; legacy?: LibraryVoice[] }
 
 /** How the person reaches a service now: `via` the provider `openfilm media get` runs (its own, or OpenFilm), with these models. */
-export interface VoiceAccess { via: string; models: string[] }
+export interface VoiceAccess {
+  via: string;
+  models: string[];
+  /** When the person chose a specific model, a take made with it has a distinct output file. */
+  modelSelected?: true;
+}
 
 let voices: LibraryVoices | null = null;
 let reading: Promise<void> | null = null;
@@ -90,18 +95,20 @@ export const languageOf = (v: LibraryVoice): string | null => v.language?.split(
 /**
  * How each of `services` is reached with what Settings › Services has: with the person's own key for it first (as every
  * model is, lib/models), else through OpenFilm, signed in and offering its models (`<service>/<model>`); absent: not
- * at all.
+ * at all. An explicit model uses its bare id. Check it before choosing a route, since a direct connection can
+ * offer a different model from the one the person chose through OpenFilm.
  */
-export function voiceAccess(services: readonly VoiceService[], state: Pick<ProvidersState, 'providers'> | null): Record<string, VoiceAccess> {
+export function voiceAccess(services: readonly VoiceService[], state: Pick<ProvidersState, 'providers'> | null, selectedModel?: string): Record<string, VoiceAccess> {
   const out: Record<string, VoiceAccess> = {};
   if (!state) return out;
   const own = (id: string): OwnProvider | undefined => state.providers.find((p) => p.id === id && p.source);
   const openfilm = own('openfilm');
   for (const service of services) {
+    if (selectedModel && !service.models.some(model => model.id === selectedModel)) continue;
     const direct = own(service.id);
-    const offered = direct?.models.tts?.map((m) => m.id).filter((id) => service.models.some((m) => m.id === id)) ?? [];
+    const offered = direct?.models.tts?.map((m) => m.id).filter((id) => selectedModel ? id === selectedModel : service.models.some((m) => m.id === id)) ?? [];
     if (direct && offered.length) { out[service.id] = { via: service.id, models: offered }; continue; }
-    const through = openfilm?.models.tts?.map((m) => m.id).filter((id) => id.startsWith(`${service.id}/`)) ?? [];
+    const through = openfilm?.models.tts?.map((m) => m.id).filter((id) => selectedModel ? id === `${service.id}/${selectedModel}` : id.startsWith(`${service.id}/`)) ?? [];
     if (through.length) out[service.id] = { via: 'openfilm', models: through };
   }
   return out;

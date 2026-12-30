@@ -5,7 +5,7 @@
 import { Plus } from 'lucide-react';
 import { currentLanguage, lookup } from '@/i18n';
 import { boardActions, boardsNow, type BoardTold, type ToPlace } from '@/lib/library-boards';
-import { boardPlace, showLibrarySpot } from '@/lib/library-kinds';
+import { boardPlace, librarySpot, showLibrarySpot } from '@/lib/library-kinds';
 import { say, sayError } from '@/lib/library-undo';
 import { onLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { refreshSaved } from '@/lib/saved';
@@ -26,12 +26,35 @@ export const pickingCell = cell('');
 /** What was put on a board that is opened now: picked there, and in sight. */
 export const cameCell = cell<{ board: string; ids: readonly string[] } | null>(null, true);
 
+/** Imports and drops share the same media checks. Keep the destination captured at the time of the action. */
+export async function importedPictures(paths: Promise<readonly string[]>): Promise<OwnFile[]> {
+  const came = await paths;
+  if (!came.length) return [];
+  const files = (await knownFiles(came)).filter(isPicture);
+  if (files.length < came.length) sayError(boardWord(currentLanguage(), 'onlySeen'));
+  return files;
+}
+
+export async function addToOpenBoard(id: string, files: readonly OwnFile[] | Promise<readonly OwnFile[]>) {
+  try {
+    const chosen = await files;
+    if (!chosen.length) return;
+    const ids = await boardActions.add(id, chosen.map(toPlace));
+    cameCell.set({ board: id, ids });
+  } catch { sayError(lookup('libraryPage.failed')); }
+}
+
 /** A name no other has: Untitled, Untitled 2. */
 export function freeName(name = boardWord(currentLanguage(), 'untitled')): string {
   const had = new Set(boardsNow().map((one) => one.name));
   for (let n = 1; ; n++) { const said = n > 1 ? `${name} ${n}` : name; if (!had.has(said)) return said; }
 }
-export const openBoard = (id: string): void => showLibrarySpot({ kind: 'files', at: boardPlace(id) });
+export const boardFromRoot = cell('');
+export const openBoard = (id: string): void => {
+  const from = librarySpot();
+  boardFromRoot.set(from.kind === 'files' && !from.at ? id : '');
+  showLibrarySpot({ kind: 'files', at: boardPlace(id) });
+};
 /** An empty one, opened with its name to be written. */
 export async function newBoard(): Promise<void> {
   try { const board = await boardActions.make(freeName()); freshCell.set(board.id); openBoard(board.id); } catch { sayError(lookup('libraryPage.failed')); }
@@ -42,10 +65,10 @@ export async function dropBoard({ id, name }: Pick<BoardTold, 'id' | 'name'>): P
 }
 
 /** On that board, or (null) on one made for them. */
-export async function putOnBoard(files: readonly OwnFile[], to: Pick<BoardTold, 'id' | 'name'> | null): Promise<void> {
+export async function putOnBoard(files: readonly OwnFile[], to: Pick<BoardTold, 'id' | 'name'> | null): Promise<boolean> {
   const lang = currentLanguage();
   const its = files.filter(isPicture);
-  if (!its.length) { sayError(boardWord(lang, 'onlySeen')); return; }
+  if (!its.length) { sayError(boardWord(lang, 'onlySeen')); return false; }
   try {
     const board = to ?? await boardActions.make(freeName(), its.map(toPlace));
     const ids = to ? await boardActions.add(to.id, its.map(toPlace)) : [];
@@ -53,14 +76,18 @@ export async function putOnBoard(files: readonly OwnFile[], to: Pick<BoardTold, 
       undo: () => (to ? boardActions.off(to.id, ids) : boardActions.drop(board.id)),
       also: { label: lookup('libraryPage.look'), run: () => { if (to) cameCell.set({ board: to.id, ids }); openBoard(board.id); } },
     });
-  } catch { sayError(lookup('libraryPage.failed')); }
+    return true;
+  } catch { sayError(lookup('libraryPage.failed')); return false; }
 }
 /** Which one: those there are, the one changed last first, and a new one. */
 export function boardEntries(files: readonly OwnFile[], boards: readonly BoardTold[]): ContextMenuEntry[] {
+  return boardChoices(boards.slice(0, 14), board => void putOnBoard(files, board));
+}
+export function boardChoices(boards: readonly BoardTold[], pick: (board: BoardTold | null) => void): ContextMenuEntry[] {
   return [
-    ...boards.slice(0, 14).map((board): ContextMenuEntry => ({ id: board.id, icon: <ColumnMark name="board" size={14} />, label: board.name, onSelect: () => void putOnBoard(files, board) })),
+    ...boards.map((board): ContextMenuEntry => ({ id: board.id, icon: <ColumnMark name="board" size={14} />, label: board.name, onSelect: () => pick(board) })),
     ...(boards.length ? [{ id: 'board-line', separator: true as const }] : []),
-    { id: 'new', icon: <Plus size={14} />, label: boardWord(currentLanguage(), 'fresh'), onSelect: () => void putOnBoard(files, null) },
+    { id: 'new', icon: <Plus size={14} />, label: boardWord(currentLanguage(), 'fresh'), onSelect: () => pick(null) },
   ];
 }
 

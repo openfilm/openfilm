@@ -560,7 +560,7 @@ const asks = signal<HostAsk[]>([]);
 let answerAsk: (id: string, allow: boolean, feedback?: string) => void = () => {};
 
 /* ── Settings → Developer (kept by the app): Studio switches it, the chat shows each turn's log and changes by it ── */
-interface AppPrefs { agentWaitMinutes?: number; developer: boolean; changes: boolean; notify?: boolean; notifyExports?: boolean; tray?: boolean }
+interface AppPrefs { developer: boolean; changes: boolean; notify?: boolean; notifyExports?: boolean; tray?: boolean }
 const developerOf = (prefs: AppPrefs) => ({ logs: prefs.developer === true, changes: prefs.changes !== false });
 const developer = {
   get: async () => developerOf(await native.prefs.get()),
@@ -766,11 +766,6 @@ export const host: StudioHost = {
   connectors: native.connectors,
   asks: { show: (list, answer) => { answerAsk = answer; asks.set(list); } },
   developer,
-  agentWait: {
-    get: async () => (await native.prefs.get()).agentWaitMinutes ?? 15,
-    set: (agentWaitMinutes: number) => native.prefs.set({ agentWaitMinutes }),
-    onChange: (listener: Listener<number>) => native.prefs.onChange((prefs) => listener(prefs.agentWaitMinutes ?? 15)),
-  },
   notifications,
   ...(native.platform === 'darwin' ? { exportNotifications: notificationPreference('notifyExports') } : {}),
   ...(native.platform === 'win32' ? { tray } : {}),

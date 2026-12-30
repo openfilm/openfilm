@@ -85,6 +85,7 @@ test('a film has two sides: itself and the films put forward, whose it is and wh
     assert.ok(player.right < right.left && player.width > right.width, JSON.stringify({ player, right }));
     near(right.top, whole.top, 'the side begins with the page'); near(right.bottom, whole.bottom, 'and ends with it'); near(right.right, whole.right, 'at its edge');
     near(who.top, whole.top + 24, 'whose it is, at its top');
+    near(who.left - player.right, 24, 'gap between the film and the right column');
     await side.locator('[data-film-followers="172"]').waitFor();
     await side.locator('[data-film-follow="off"]').waitFor();
     await side.locator('[data-film-follow="off"]').click();
@@ -184,6 +185,11 @@ test('a film has two sides: itself and the films put forward, whose it is and wh
     assert.equal(await words_.inputValue(), 'Where was this?');
     await writing.getByRole('button', { name: 'Cancel' }).click();
     assert.doesNotMatch(await box.innerText(), /Where was this/);
+
+    /* The same gap when the window height limits the width of the film. */
+    await page.setViewportSize({ width: 2000, height: 760 });
+    near((await at(box)).left - (await at(shown.locator('[data-film-player]'))).right, 24, 'gap on a wide page');
+    await page.setViewportSize({ width: 1500, height: 900 });
 
     /* another of them: its page, with nobody's words yet */
     await tiles.nth(2).click();

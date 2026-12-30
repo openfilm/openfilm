@@ -6,8 +6,9 @@
 import { studioHost } from '@/lib/host';
 import { libraryUrl, posterUrl } from '@/lib/library';
 import { markUrl, type Brand } from '@/lib/library-brands';
+import { pickedNow } from '@/lib/library-picked';
 import { brandReference, itemReference, lookReference, roleReference } from '@/lib/library-references';
-import { voiceRef, type LibraryVoice, type VoiceAccess, type VoiceService } from '@/lib/library-voices';
+import { voiceAccess, voiceRef, type LibraryVoice, type VoiceAccess, type VoiceService } from '@/lib/library-voices';
 import { libraryWall } from '@/lib/library-wall';
 import { referenceOf } from '@/lib/own-references';
 import { isPrivateVoice, privateVoiceAccess, privateVoiceService } from '@/lib/private-voices';
@@ -18,13 +19,25 @@ import { videoAt } from '../library-page/follow';
 import { isKeptLook } from '../library-page/kept-look';
 import { keepStock } from '../library-page/stock-take';
 import { stretchOf } from '../library-page/stretch';
-import type { Thing } from '../library-page/things';
+import type { Thing, ThingOf } from '../library-page/things';
 import { wordsCell } from '../library-page/tried';
 import type { Side } from './side';
 
-export interface Voices { services: readonly VoiceService[]; access: Readonly<Record<string, VoiceAccess>> }
-/** How a voice is spoken with now; undefined: its service is not connected. */
-export const accessOf = (voice: LibraryVoice, { access }: Voices): VoiceAccess | undefined => (isPrivateVoice(voice) ? privateVoiceAccess(voice) : access[voice.provider]);
+export interface Voices { services: readonly VoiceService[]; connected: Parameters<typeof voiceAccess>[1] }
+export type Reader = ThingOf<'voice' | 'own-voice'>;
+
+/** A row's + action gets its catalog item. Only the matching selection carries the model sent from Tools. */
+export function pickedReader(thing: Reader): Reader {
+  if (thing.voiceModel) return thing;
+  const selected = pickedNow<Thing>('film').list.find(one => one.key === thing.key);
+  return selected?.kind === thing.kind && selected.voiceModel ? { ...thing, voiceModel: selected.voiceModel } : thing;
+}
+
+/** How a voice is spoken with now; undefined: the selected model or service is not connected. */
+export function accessOf({ voice, voiceModel }: Reader, voices: Voices): VoiceAccess | undefined {
+  if (isPrivateVoice(voice)) return privateVoiceAccess(voice, voiceModel);
+  return voiceAccess([serviceOf(voice, voices)], voices.connected, voiceModel)[voice.provider];
+}
 export const serviceOf = (voice: LibraryVoice, { services }: Voices): VoiceService => (isPrivateVoice(voice) ? privateVoiceService(voice) : services.find((one) => one.id === voice.provider))
   ?? { id: voice.provider, name: voice.provider, models: [] };
 
@@ -50,7 +63,7 @@ async function* saidBy(side: Side, what: readonly Thing[] | Brand | Reference, v
   for (const thing of what as readonly Thing[]) {
     if (thing.kind === 'item') yield ready(thing, t);
     else if (thing.kind === 'role') yield roleReference(thing.role, t(`libraryPage.role_${thing.role.kind}`));
-    else if (thing.kind === 'voice' || thing.kind === 'own-voice') yield referenceOf(voiceRef(thing.voice, serviceOf(thing.voice, voices), accessOf(thing.voice, voices)));
+    else if (thing.kind === 'voice' || thing.kind === 'own-voice') yield referenceOf(voiceRef(thing.voice, serviceOf(thing.voice, voices), accessOf(pickedReader(thing), voices)));
     else {
       const reference = thing.kind === 'file' || thing.kind === 'stock' ? await ofFile(side, thing) : null;
       if (reference) yield reference;

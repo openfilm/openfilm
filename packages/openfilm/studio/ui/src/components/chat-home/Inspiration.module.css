@@ -20,16 +20,27 @@
 .search button:hover { background: var(--rule); }
 .feed button:focus-visible { outline: 2px solid var(--on); outline-offset: 3px; }
 .categories {
-  --tab-gap: clamp(16px, 2.2cqw, 24px);
+  --tab-gap: clamp(16px, 1.7cqw, 24px);
   display: flex; align-items: flex-start; gap: var(--tab-gap);
   margin-bottom: 20px; border-bottom: 1px solid var(--rule);
 }
-.filters { min-width: 0; flex-wrap: wrap; gap: 6px var(--tab-gap); }
+.strip { display: flex; flex: 1; min-width: 0; gap: 6px; }
+.scroll {
+  position: relative; min-width: 0; flex: 1; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+  mask-image: linear-gradient(90deg, transparent, black var(--left, 0px), black calc(100% - var(--right, 0px)), transparent);
+}
+.scroll[data-prev] { --left: 20px; }
+.scroll[data-next] { --right: 20px; }
+.filters { width: max-content; gap: var(--tab-gap); }
 .filters button:focus-visible { outline-offset: -1px; }
-.categories :is(button, .browse) { position: relative; font-size: 13px; line-height: 20px; padding: 3px 0 8px; color: var(--muted); white-space: nowrap; }
+.filters button, .categories .browse { position: relative; font-size: 13px; line-height: 20px; padding: 3px 0 8px; color: var(--muted); white-space: nowrap; }
+.turns { display: flex; align-items: flex-start; gap: 2px; }
+.turns button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--muted); }
+.turns button:enabled:hover { background: var(--rule); }
+.turns button:disabled { opacity: .35; pointer-events: none; }
 .categories .browse { flex: none; margin-left: auto; padding-right: 4px; }
 .categories button:is([aria-pressed="true"], :hover) { color: var(--on); }
-/* The same labels fit on each line, even when More is absent or a wider word becomes bold. */
+/* Keep the horizontal positions stable, even when More is absent or a wider word becomes bold. */
 .browse[aria-hidden] { visibility: hidden; }
 .filters button::before { content: attr(data-label); display: block; height: 0; visibility: hidden; font-weight: 600; }
 .filters button[aria-pressed="true"] { font-weight: 600; }
