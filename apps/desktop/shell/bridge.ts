@@ -15,7 +15,7 @@ import { parseLink } from 'openfilm/studio-ui/lib/links.ts';
 import { fileAroundPart, linkIntoPart, referenceId, referenceIntoPart, referenceOutOfPart } from 'openfilm/studio-ui/lib/references.ts';
 import { answerPartTabs, partTabs, setPartAim, setRunningTurns, showPart, type PartAimBy, type PartTabsAsk, type PartTabsShown, type PartTurn } from 'openfilm/studio-ui/lib/part-tabs.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
-import { macInset, windowsInset } from '../src/titlebar.mjs';
+import { macInset, overlayButtons, windowsInset } from '../src/titlebar.mjs';
 import { windowRect } from '../src/page-zoom.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
 import type { CommunityItem, FirstMessage, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWatching, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
@@ -620,6 +620,8 @@ const onProject = () => /^\/projects\/[\w-]+/.test(location.pathname);
 /* ── Studio's host ── */
 const mac = native.platform === 'darwin';
 const windows = native.platform === 'win32';
+/* Windows and Linux draw their window buttons over the top bar's right (titleBarOverlay, src/main.mjs) */
+const buttonsOverlay = overlayButtons(native.platform);
 /* the window's own controls: macOS's traffic lights in the top bar's left, Studio's logo a little after them; Windows
    draws its buttons over the bar's right. The page zoomed (View → Zoom In / Out), they stay in the bar, which grows or
    shrinks with it (src/main.mjs moves them), and the room kept for them is in the page's px (src/titlebar.mjs) */
@@ -667,7 +669,7 @@ export const host: StudioHost = {
   },
   workbenchChanged: workbench.set,
   ...(mac ? { titlebar: { get inset() { return macRoom(); }, onChange: (listener: Listener<number>) => { fullScreen.on(() => listener(macRoom())); zoom.on(() => listener(macRoom())); } } } : {}),
-  ...(windows ? { titlebar: { inset: 0, get insetRight() { return windowsInset(zoom.get()); }, onChange: (listener: (inset: number, insetRight?: number) => void) => { zoom.on((z) => listener(0, windowsInset(z))); } } } : {}),
+  ...(buttonsOverlay ? { titlebar: { inset: 0, get insetRight() { return windowsInset(zoom.get()); }, onChange: (listener: (inset: number, insetRight?: number) => void) => { zoom.on((z) => listener(0, windowsInset(z))); } } } : {}),
   /* in order, each with its picture: two pointed at quickly must not swap or share a screenshot */
   refer: (reference, instead) => {
     setChatOpen(true);

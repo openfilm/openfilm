@@ -30,6 +30,15 @@ export function macInset(zoom) {
   return Math.ceil((macButtonsAt(zoom).x + MAC_BUTTONS.width) / factor(zoom));
 }
 
+/**
+ * Whether the system draws the window's three buttons itself, over Studio's top bar at its right (titleBarOverlay):
+ * on Windows and on Linux, where the frame is hidden too. A Mac keeps its own buttons at the bar's left (the traffic
+ * lights) instead.
+ */
+export function overlayButtons(platform) {
+  return platform === 'win32' || platform === 'linux';
+}
+
 /** The room the page keeps at its top bar's right for Windows' buttons at `zoom`, in the page's px. */
 export function windowsInset(zoom) {
   return Math.ceil(WINDOWS_BUTTONS_WIDTH / factor(zoom));
