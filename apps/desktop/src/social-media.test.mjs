@@ -6,6 +6,7 @@ import { mkdtemp, readFile, readdir, rename, rm, stat, symlink, utimes, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import vm from 'node:vm';
 import { ffmpegOnPath } from './ffmpeg-runtime.mjs';
 import { iconSize } from './browser-policy.mjs';
 import { registerSocialMediaIpc } from './social-media.mjs';
@@ -65,6 +66,39 @@ test('social: the main process checks the video against its own completed export
   await rename(other, source.path); // same number of bytes, different file
   await desktop()('drag-video', source.path);
   assert.equal(dragged.length, 1);
+});
+
+test('social: only a trusted single file dropped on the picker grants the actual file once', async t => {
+  const { desktop, other, source, dragged } = await fixture(t);
+  const call = desktop();
+  const file = {};
+  const listeners = {};
+  class Element { closest(selector) { return selector === '[data-social-picker]'; } }
+  let native;
+  vm.runInNewContext(await readFile(new URL('./preload.cjs', import.meta.url), 'utf8'), {
+    process: { isMainFrame: true }, Element, setTimeout,
+    addEventListener: (event, fn) => { listeners[event] = fn; },
+    require: () => ({
+      contextBridge: { exposeInMainWorld: (_name, obj) => { native = obj; } },
+      webUtils: { getPathForFile: f => f === file ? other : '' },
+      ipcRenderer: { invoke: (channel, arg) => call(channel.slice('desktop:social:'.length), arg) },
+    }),
+  });
+  const drop = (files, isTrusted = true, target = new Element()) => listeners.drop({ isTrusted, target, dataTransfer: { files } });
+  assert.equal(await call('drop-video', other, false), null);
+  for (const args of [[[file], false], [[file], true, {}], [[file, file]], [[{}]]]) {
+    drop(...args);
+    assert.equal(await native.social.takeDroppedVideo(other), null);
+  }
+  drop([file]);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(await native.social.takeDroppedVideo(), null);
+  drop([file]);
+  assert.equal(await native.social.takeDroppedVideo(source.path), other);
+  assert.equal(await native.social.takeDroppedVideo(), null);
+  await call('drag-video', source.path);
+  await call('drag-video', other);
+  assert.deepEqual(dragged, [{ file: other, icon: 'icon' }]);
 });
 
 test('social: a native selection survives a restart and cannot be reused for a replaced file', async t => {

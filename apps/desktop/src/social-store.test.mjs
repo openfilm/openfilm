@@ -46,3 +46,26 @@ test('concurrent imports of one file leave a single draft. A second export is in
   assert.equal(await add(store, 2), true);
   assert.equal(Object.keys(await store.load('local')).length, 2);
 });
+
+test('saved cover sets deduplicate frozen JPEGs, restore on both readers and reject invalid references', async t => {
+  const { packSocialDraft, unpackSocialDraft } = await import('openfilm/kernel/social-profiles');
+  const dir = await mkdtemp(join(tmpdir(), 'openfilm-social-covers-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = socialStore(dir);
+  const owner = 'local', key = randomUUID();
+  const jpeg = 'data:image/jpeg;base64,';
+  const common = { title: '0', cover: jpeg + 'AA==', coverRatio: '4:3', covers: { '3:4': jpeg + 'AQ==' } };
+  const draft = { id: key, revision: 1, common, targets: Array.from({ length: 13 }, () => ({
+    overrides: common, beforeCheck: { cover: jpeg + 'AQ==' },
+  })) };
+  const packed = packSocialDraft(draft);
+  assert.equal(packed.coverPool.length, 2);
+  assert.equal((JSON.stringify(packed).match(/data:image/g) ?? []).length, 2);
+  assert.equal(await store.save({ key, owner, previous: 0, json: JSON.stringify(packed) }), true);
+  assert.deepEqual(await socialStore(dir).read(owner, key), draft);
+  assert.deepEqual(unpackSocialDraft(JSON.parse((await store.load(owner))[key])), draft);
+  packed.targets[0].overrides.covers['3:4'] = 23;
+  packed.revision++;
+  await assert.rejects(store.save({ key, owner, previous: 1, json: JSON.stringify(packed) }), /reference/);
+  assert.deepEqual(await store.read(owner, key), draft);
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addHeat, joinStretches, lateStretches, sameStretches, type Heat } from './preview-renders.ts';
+import { addHeat, joinStretches, lateStretches, previewPauseFor, sameStretches, type Heat } from './preview-renders.ts';
 
 test('a stretch is late where many refreshes got no new frame; joined across a short gap, padded, a second at least', () => {
   const heat: Heat = new Map();
@@ -26,4 +26,17 @@ test('what a half second does now outweighs what it did: played smoothly again, 
 test('stretches known late before and found late now are one list, overlapping ones joined', () => {
   assert.deepEqual(joinStretches([[5, 6], [1, 2], [1.5, 3], [3, 4]]), [[1, 4], [5, 6]]);
   assert.deepEqual(joinStretches([]), []);
+});
+
+test('only hidden viewers are released, and returning never clears an explicit recovery pause', () => {
+  assert.equal(previewPauseFor(null, false, false), null);
+  assert.equal(previewPauseFor(null, true, true), null);
+  const released = previewPauseFor(null, false, true);
+  assert.equal(released, 'memory');
+  assert.equal(previewPauseFor(released, false, false), 'memory');
+  for (const low of [true, false]) {
+    assert.equal(previewPauseFor(released, true, low), null);
+    assert.equal(previewPauseFor('recovery', true, low), 'recovery');
+    assert.equal(previewPauseFor('recovery', false, low), 'recovery');
+  }
 });

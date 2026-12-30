@@ -35,6 +35,7 @@ import {
   type VoiceSpeech,
 } from 'openfilm/studio';
 import { usePreviewRenders } from '../editor/use-preview-renders';
+import { previewPauseFor, type PreviewPause } from '../lib/preview-renders';
 import { isCoverPath } from '../lib/picture-files';
 import { STANDARD, colorFilesChanged, readColorTexts, writeColorFiles, type ColorHost, type PeopleState } from '../lib/color-files';
 import { apartPaths, draftOf, filterWrite, keptApart, lookOf, lookPaths, lookWrite, type ClipLook } from '../lib/clip-color';
@@ -264,7 +265,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
 }) {
   const t = useT();
   /* Desktop recovery must skip the very first mount of Preview. Keep other open timelines dormant when one resumes. */
-  const [previewPaused, setPreviewPaused] = React.useState(() => document.documentElement.hasAttribute('data-openfilm-preview-paused'));
+  const [previewPause, setPreviewPause] = React.useState<PreviewPause>(() => document.documentElement.hasAttribute('data-openfilm-preview-paused') ? 'recovery' : null);
+  const previewPaused = previewPause !== null;
+  const [lowMemory, setLowMemory] = React.useState(false);
   /* what the shell holds of the project (shell/ProjectFrame): the project and its files as read there, how they were
      made, the media pane's operations on them, the toast. What is read of the project here is put there with its
      operations (adoptFilm, readFilm, listFiles) */
@@ -314,6 +317,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* ── the film's picture, as the folder changes (the project and its files are read by the shell: shell/project-read) ── */
   React.useEffect(() => {
     const stop = projectEvents(projectId, (event) => {
+      if (event.type === 'preview-pressure') { setLowMemory(event.low); return; }
       const film = event.type === 'followed' && (event.file == null || event.file === FILM);
       /* film.html alone gone: the project stays open (an agent at work in it goes on), and the picture says so until
          the film is back; a page opened while it was missing reads it then */
@@ -948,7 +952,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }), [projectId]);
   const [renderInTab, setRenderInTab] = React.useState(true);
   const allowRenders = rendersOn && !previewPaused && !trialShown;
-  const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: inFront && renderInTab && allowRenders, film: film.film, files: pageFilesTick, preview, duration: totalMs / 1000 });
+  const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: inFront && renderInTab && allowRenders, lowMemory, film: film.film, files: pageFilesTick, preview, duration: totalMs / 1000 });
   /* Settings → Developer: how playing goes, in the viewer's corner, said about once a second */
   const showingStats = statsOn && playing;
   const [played, setPlayed] = React.useState<PlayedReport | null>(null);
@@ -975,13 +979,24 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const foreground = inFront && tabShown.current;
     if (!foreground && (player.current.playing || playPending.current || shuttleFrame.current || playSoon.current)) pause();
     player.current.setForeground(foreground);
+    const next = previewPauseFor(previewPause, foreground, lowMemory);
+    if (next !== previewPause) {
+      if (next === 'memory') releasePreview();
+      setPreviewPause(current => previewPauseFor(current, foreground, lowMemory));
+    }
     // A tab change alone need not redraw the timeline. Follow it in React only while there are previews to manage.
     if (hasPreviewWork) setRenderInTab(tabShown.current);
   });
-  React.useEffect(() => { syncForeground(); }, [inFront, hasPreviewWork]);
+  React.useLayoutEffect(() => { syncForeground(); }, [inFront, hasPreviewWork, lowMemory, previewPause]);
   React.useEffect(() => {
     const tabs = studioHost?.tabs;
-    if (!tabs || studioHost?.windows?.self) return;
+    if (!tabs) {
+      const shown = () => { tabShown.current = !document.hidden; syncForeground(); };
+      document.addEventListener('visibilitychange', shown);
+      shown();
+      return () => document.removeEventListener('visibilitychange', shown);
+    }
+    if (studioHost?.windows?.self) return;
     let live = true;
     let latest: { id: string; active: boolean }[] | undefined;
     let self: string | null = null;
@@ -2558,27 +2573,27 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const beginLibraryPreview = React.useCallback(() => { pause(); pickMedia(null); }, [pause, pickMedia]);
   /* A project already kept open behind the library can enter recovery in place. Flush stage edits and let go of
      decoded sound (including queued loads), keeping the player, playhead and edit history for this timeline. */
+  const releasePreview = React.useEffectEvent(() => {
+    stageControl.current?.flushPending();
+    stopShuttle();
+    pause();
+    dismissLibraryPreview.current();
+    pickMedia(null);
+    dropSpansSoon();
+    player.current.load('', [], player.current.duration);
+    setInfo(null);
+    setPreviewError(null);
+  });
   React.useLayoutEffect(() => {
-    const skipPreview = () => {
-      stageControl.current?.flushPending();
-      stopShuttle();
-      pause();
-      dismissLibraryPreview.current();
-      pickMedia(null);
-      dropSpansSoon();
-      player.current.load('', [], player.current.duration);
-      setInfo(null);
-      setPreviewError(null);
-      setPreviewPaused(true);
-    };
+    const skipPreview = () => { releasePreview(); setPreviewPause('recovery'); };
     window.addEventListener('openfilm:preview-paused', skipPreview);
     return () => window.removeEventListener('openfilm:preview-paused', skipPreview);
-  }, [pause, stopShuttle, pickMedia, dropSpansSoon]);
+  }, []);
   const resumePreview = () => {
     dismissLibraryPreview.current();
     pickMedia(null);
     document.documentElement.removeAttribute('data-openfilm-preview-paused');
-    setPreviewPaused(false);
+    setPreviewPause(null);
     window.dispatchEvent(new CustomEvent('openfilm:preview-resumed'));
   };
   /* tried again, it starts again */
@@ -5742,6 +5757,12 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     }
     if (!commands || !timelineOpen) return;
     switch (cmd) {
+      case 'freeze-frame':
+        if (!pickedMedia && selectedBlocks.length === 1) {
+          take();
+          if (once) tools.freezeSelected(selectedBlocks);
+        }
+        return;
       case 'split': take(); if (once) commands.split(); return;
       case 'split-all': take(); if (once) commands.splitAll(); return;
       case 'cut': if (!selectedBlocks.length) return; take(); if (once) commands.cut(); return;

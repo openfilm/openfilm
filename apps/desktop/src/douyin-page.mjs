@@ -29,7 +29,7 @@ export function canOperate(address, mode) {
 }
 
 const site = {
-  origin, canOperate, listPage, reportPage, uploadPage, listCards, readCard,
+  origin, canOperate, listPage, reportPage, uploadPage, listCards, readCard, dualCover: true,
   editor: address => canOperate(address, 'compose'), formTimeout: 120_000,
   idKey: 'postId', validId,
   metrics: ['views', 'likes', 'comments', 'shares', 'saves'],

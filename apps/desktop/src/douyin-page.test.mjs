@@ -25,13 +25,13 @@ test('Douyin only accepts an empty upload route for dispatch and a new work edit
   }
 });
 
-test('Douyin file handoff in offline Chromium', { timeout: 60_000 }, async t => {
+test('Douyin file handoff in offline Chromium', { timeout: 90_000 }, async t => {
   const html = await readFile(new URL('../bench/fixtures/locales/zh-CN/douyin-upload.html', import.meta.url), 'utf8');
   const dir = await mkdtemp(join(tmpdir(), 'douyin-fixture-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const input = { filename: 'clip.mp4', title: 'A test title', body: 'A short caption', tags: '#骑行，#sunset #骑行', cover: true };
   const videoPath = join(dir, input.filename);
-  const coverPath = join(dir, 'cover.jpg');
+  const coverPath = join(dir, 'cover.jpg'), portraitPath = join(dir, 'portrait.jpg');
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const context = await browser.newContext({ offline: true, serviceWorkers: 'block' });
@@ -49,6 +49,7 @@ test('Douyin file handoff in offline Chromium', { timeout: 60_000 }, async t => 
   });
   await writeFile(videoPath, 'fixture only');
   await writeFile(coverPath, await page.screenshot({ type: 'jpeg' }));
+  await writeFile(portraitPath, await page.screenshot({ type: 'jpeg' }));
   const cdp = await context.newCDPSession(page);
   let attached = false, address;
   const contents = Object.assign(new EventEmitter(), {
@@ -71,13 +72,13 @@ test('Douyin file handoff in offline Chromium', { timeout: 60_000 }, async t => 
   cdp.on('Page.navigatedWithinDocument', ({ url }) => navigate(url, true));
   cdp.on('Page.frameNavigated', ({ frame }) => { if (!frame.parentId) navigate(frame.url, false); });
 
-  async function run({ setup, beforeVideo, awaitVerification, cover = true } = {}) {
+  async function run({ setup, beforeVideo, awaitVerification, cover = true, dual = false, coverRatio } = {}) {
     await page.goto(uploadUrl);
     posts.length = dispatched.length = routes.length = 0;
     await setup?.();
     let commits = 0;
     const result = await fillPost({
-      page: contents, input: { ...input, cover }, videoPath, coverPath: cover ? coverPath : undefined,
+      page: contents, input: { ...input, cover, coverRatio }, videoPath, coverPath: cover ? coverPath : undefined, portraitPath: dual ? portraitPath : undefined,
       signal: AbortSignal.timeout(12_000), progress() {}, awaitVerification,
       beforeVideo: async () => {
         assert.deepEqual(dispatched, []);
@@ -120,6 +121,69 @@ test('Douyin file handoff in offline Chromium', { timeout: 60_000 }, async t => 
     })), { original: 'cover.jpg', connected: false, replacements: [0] });
     assert.equal(await page.locator('#publish').isVisible(), true);
     assert.equal(await page.locator('#draft').isVisible(), true);
+  });
+
+  await t.test('a single 3:4 crop goes only into a verified portrait picker', async () => {
+    const result = await run({ coverRatio: '3:4', setup: () => page.evaluate(() => {
+      document.querySelector('.semi-spin').previousElementSibling.textContent = '竖封面预览（3:4）';
+    }) });
+    assert.equal(result.status, 'prepared', JSON.stringify(result));
+    assert.deepEqual(dispatched, [videoPath, coverPath]);
+    assert.equal(await page.locator('#portrait .cover-img').isVisible(), true);
+    assert.equal(await page.locator('#landscape .cover-img').count(), 0);
+    const wrong = await run({ coverRatio: '3:4' });
+    assert.equal(wrong.status, 'partial');
+    assert.deepEqual(dispatched, [videoPath]);
+    const missing = await run({ coverRatio: '3:4', setup: () => page.evaluate(() => document.querySelector('#portrait').remove()) });
+    assert.equal(missing.status, 'partial');
+    assert.deepEqual(dispatched, [videoPath]);
+  });
+
+  for (const prompt of [true, false]) {
+    await t.test('paired Douyin covers use only their own labelled slots' + (prompt ? ' via the optional prompt' : ''), async () => {
+      const result = await run({ dual: true, setup: () => page.evaluate(showPrompt => {
+        const done = document.querySelector('#done');
+        const panel = document.querySelector('.dy-creator-content-modal');
+        const apply = done.onclick;
+        const upload = document.querySelector('#cover').onchange;
+        const portrait = document.querySelector('#portrait .cover-test');
+        const open = portrait.onclick;
+        const actions = window.actions = [];
+        portrait.onclick = () => {
+          actions.push('portrait');
+          document.querySelector('.bg-test').style.backgroundImage = '';
+          document.querySelector('#cover').onchange = upload;
+          document.querySelector('.semi-spin').previousElementSibling.textContent = '竖封面预览（3:4）';
+          open();
+        };
+        done.onclick = () => {
+          actions.push(panel.dataset.target + '-done');
+          if (!showPrompt || panel.dataset.target === 'portrait') return apply();
+          const prompt = document.createElement('div');
+          prompt.className = 'dy-creator-content-modal-confirm';
+          prompt.innerHTML = '<div class="dy-creator-content-modal"><div role="dialog" class="verticalSupoortDualCoverModal-pair">' +
+            '<div>设置竖封面获更多流量</div><div class="dy-creator-content-modal-footer">' +
+            '<button type="button">暂不设置</button><button type="button">设置竖封面</button></div></div></div>';
+          const [skip, set] = prompt.querySelectorAll('button');
+          skip.onclick = () => actions.push('skip');
+          set.onclick = () => { actions.push('set'); prompt.remove(); apply(); portrait.onclick(); };
+          panel.after(prompt);
+        };
+      }, prompt) });
+      assert.equal(result.status, 'prepared', JSON.stringify(result));
+      assert.equal(result.fields.cover, 'matched');
+      assert.deepEqual(dispatched, [videoPath, coverPath, portraitPath]);
+      assert.deepEqual(await page.evaluate(() => window.actions), ['landscape-done', ...(prompt ? ['set'] : []), 'portrait', 'portrait-done']);
+      assert.equal(await page.locator('#portrait .cover-img').isVisible(), true);
+      assert.equal(await page.locator('#landscape .cover-img').isVisible(), true);
+    });
+  }
+
+  await t.test('a portrait entry opening a landscape-only editor requires manual review', async () => {
+    const result = await run({ dual: true });
+    assert.equal(result.status, 'partial');
+    assert.equal(result.fields.cover, 'pending');
+    assert.deepEqual(dispatched, [videoPath, coverPath]);
   });
 
   await t.test('an existing post, an ambiguous upload control or a login gate prevents any handoff', async () => {

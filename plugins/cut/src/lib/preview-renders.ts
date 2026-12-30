@@ -69,3 +69,12 @@ export function joinStretches(list: readonly (readonly [number, number])[]): [nu
   }
   return out;
 }
+
+/** Recovery is explicit. Automatically released viewers reopen only when their own tab comes back,
+ * even when the act of releasing them immediately brought memory back above the threshold. */
+export type PreviewPause = 'recovery' | 'memory' | null;
+export function previewPauseFor(current: PreviewPause, foreground: boolean, low: boolean): PreviewPause {
+  if (current === 'recovery') return current;
+  if (foreground) return null;
+  return low ? 'memory' : current;
+}

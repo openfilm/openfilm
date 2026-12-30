@@ -1,6 +1,9 @@
 import * as React from 'react';
 import { ArrowUpRight, Check, Copy as CopyIcon, Download, GripVertical, FolderOpen, Pencil } from 'lucide-react';
 import { formatBytes } from '@/lib/project-sources';
+import { coverSlots, savedCovers } from './coverImage';
+import { composeWords } from '@/i18n/social-compose';
+import { socialCoverWords } from '@/i18n/social-cover';
 import { useCreatorUpload } from './CreatorBrowser';
 import { Channel, trial } from './Channel';
 import { Sequence, type RecordsStore } from './Sequence';
@@ -11,6 +14,7 @@ import { batchWords } from '@/i18n/social-batch';
 import { youtubeFields } from './flow';
 import { flowWords } from '@/i18n/social-flow';
 import ui from './Flow.module.css';
+import coverUI from './CoverPicture.module.css';
 import { downloadKit } from './kit';
 import { useLanguage } from '@/i18n';
 import { creatorLabels, socialWords } from '@/i18n/social';
@@ -110,6 +114,13 @@ function ReviewRow({ draft, target, ready, files, focus, visit, onRefresh, onSav
   const edit = target.status === 'draft';
   const checking = target.status === 'checking';
   const copy = copyFor(draft, target);
+  const covers = savedCovers(copy);
+  const primary = copy.coverRatio ?? 'original';
+  const slots = [primary, ...coverSlots.filter(key => key !== primary && !!covers[key])];
+  const [view, setView] = React.useState<typeof coverSlots[number]>();
+  const slot = view && covers[view] ? view : primary;
+  const shown = covers[slot];
+  const coverWords = socialCoverWords[lang];
   const youtube = platform === 'youtube' && (edit || checking);
   const reopenStudio = async () => {
     setFailed(false);
@@ -161,9 +172,17 @@ function ReviewRow({ draft, target, ready, files, focus, visit, onRefresh, onSav
     </div>}
     <div className={styles.prepared}>
       <div className={styles.cover}>
-        {copy.cover ? <><img alt={s('original')} src={copy.cover} draggable title={s('dragCover')}
-          onDragStart={e => { e.preventDefault(); studioHost!.social!.dragCover(copy.cover); }} />
-          <a download={platform + '-cover.jpg'} href={copy.cover}><Download size={13} />{s('saveCover')}</a></> : s('onSite')}
+        {shown ? <>
+          <img alt={s('original')} src={shown} draggable title={s('dragCover')}
+            onDragStart={e => { e.preventDefault(); studioHost!.social!.dragCover(shown); }} />
+          {slots.length > 1 && <div role="group" className={coverUI.choices} aria-label={coverWords.versions}>
+            {slots.map(key => <button key={key} type="button" aria-pressed={slot === key} data-social-review-cover={key}
+              title={key === primary ? coverWords.primary : undefined} onClick={() => setView(key)}>
+              {key === primary && <Check size={11} aria-hidden />}{key === 'original' ? composeWords[lang].original : key}</button>)}
+          </div>}
+          <a download={platform + '-cover' + (slot === 'original' ? '' : '-' + slot.replace(':', 'x')) + '.jpg'} href={shown}>
+            <Download size={13} />{s('saveCover')}</a>
+        </> : s('onSite')}
       </div>
       <div className={styles.stack}>
         {!edit && <small>{s('original')}</small>}

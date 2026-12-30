@@ -82,6 +82,8 @@ test('OpenFilm\'s keys are the keys Studio had', () => {
   assert.equal(mac('~', { shiftKey: true }), 'toggle-linkage');
   assert.equal(actionOf({ ...press('`'), code: 'Backquote' }, OPENFILM_MAC, true), 'preview-fullscreen');
   assert.equal(actionOf(press('Dead', { code: 'Backquote' }), OPENFILM_MAC, true), 'preview-fullscreen', 'the physical key works on dead-key layouts');
+  assert.equal(mac('f', { shiftKey: true }), 'freeze-frame');
+  assert.equal(win('f', { shiftKey: true }), 'freeze-frame');
   assert.equal(mac('s'), 'toggle-skimming');
   assert.equal(win('s'), 'toggle-skimming');
   assert.equal(mac('S', { shiftKey: true, ctrlKey: true }), 'detach-audio');

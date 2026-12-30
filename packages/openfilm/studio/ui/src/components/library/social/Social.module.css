@@ -5,6 +5,7 @@
 .stack { display: flex; min-width: 0; flex-direction: column; gap: 14px; }
 .card, .start { display: flex; min-width: 0; flex-direction: column; gap: 14px; padding: 18px; border-radius: 14px; border: 1px solid var(--frame-line); }
 .start { align-items: center; justify-content: center; text-align: center; padding: 46px 16px; background: color-mix(in srgb, var(--text) 2%, transparent); }
+.start[data-over] { border-color: var(--text); border-style: dashed; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .start > svg { color: var(--text-muted); }
 .start h2 { font-size: 19px; font-weight: 630; }
 .start p { max-width: 430px; }

@@ -1,6 +1,8 @@
 /** Studio sends record IDs, never an upload path, web origin, selector or browser script. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { packSocialDraft, socialCopyFor } from 'openfilm/kernel/social-profiles';
+import { coverSlotsFor } from './social-profiles.mjs';
 import { adapters } from './social-adapters.mjs';
 import { createSocialBatches } from './social-batch.mjs';
 import { confirmBatch } from './batch-confirm.mjs';
@@ -58,7 +60,7 @@ async function reserve(store, owner, draft, target, copy, requestId, assisted = 
   const targets = draft.targets.map(t => t === target
     ? { ...t, beforeCheck: t.overrides, overrides: copy, status: 'checking', assisted, handoff } : t);
   return store.save({ owner, key: draft.id, previous: draft.revision,
-    json: JSON.stringify({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() }) });
+    json: JSON.stringify(packSocialDraft({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() })) });
 }
 
 // A delayed file handoff or result must not revive a reset, submitted or re-edited task.
@@ -79,7 +81,7 @@ async function recordOutcome(store, args, result, source) {
   const handoff = { ...target.handoff, status, fields: result.fields ?? {} };
   const targets = draft.targets.map(t => t === target ? { ...t, handoff } : t);
   await store.save({ owner, key: draftId, previous: draft.revision,
-    json: JSON.stringify({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() }) });
+    json: JSON.stringify(packSocialDraft({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() })) });
 }
 
 async function lookupAccount(store, owner, accountId, platform) {
@@ -211,9 +213,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const postId = !reporting || listing ? null : lookup ? args[idKey] : site.postIdOf(target.link);
     if (reporting && !listing && !cardKey && !site.validId(postId)) return unavailable;
     const url = reporting ? site.managementUrl : site.uploadUrl;
-    const copy = reporting ? null : { ...draft.common, ...target.overrides };
+    const copy = reporting ? null : socialCopyFor(draft, target);
     const source = reporting ? null : sourceOf(draft, target);
-    let cover;
+    const { coverRatio, portrait: second } = coverSlotsFor(copy, platform);
+    let cover, portrait;
     if (reporting) {
       if (!lookup && !['submitted', 'live'].includes(target.status)) return unavailable;
     } else {
@@ -223,6 +226,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       if (copy.cover) {
         cover = coverOf(copy.cover, nativeImage);
         if (!cover) return unavailable;
+        if (second) {
+          portrait = coverOf(second, nativeImage);
+          if (!portrait) return unavailable;
+        }
       }
     }
     if (signal.aborted) return cancelled;
@@ -280,7 +287,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       progress('refreshList');
       return changed;
     }
-    let coverPath;
+    let coverPath, portraitPath;
     let version = 0;
     const mode = listing ? 'list' : reporting ? 'report' : 'upload';
     const ready = () => !page.isDestroyed() && canOperate(page.getURL(), mode);
@@ -319,16 +326,21 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
         discard(entry);
         entry.folder = mkdtempSync(join(app.getPath('temp'), 'openfilm-post-'));
         coverPath = join(entry.folder, 'cover.jpg');
-        const bytes = site.prepareCover ? site.prepareCover(cover.bytes, nativeImage) : cover.bytes;
+        const bytes = site.prepareCover && (!coverRatio || coverRatio === '4:3')
+          ? site.prepareCover(cover.bytes, nativeImage) : cover.bytes;
         writeFileSync(coverPath, bytes, { mode: 0o600, flag: 'wx' });
+        if (portrait) {
+          portraitPath = join(entry.folder, 'portrait.jpg');
+          writeFileSync(portraitPath, portrait.bytes, { mode: 0o600, flag: 'wx' });
+        }
       }
       const stillApproved = async part => await matches(media, source) &&
         (task.grant ? await task.grant.valid() : !usesDirectory || await sameAccount()) &&
         active() && !event.sender.isDestroyed() && fromPage(event) &&
         (ready() || (part === 'cover' && !page.isDestroyed() && canOperate(page.getURL(), 'compose')));
       let result = await (fill ?? site.fillPost)({
-        page, signal, videoPath: source.path, coverPath, progress, awaitVerification,
-        input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover) },
+        page, signal, videoPath: source.path, coverPath, portraitPath, progress, awaitVerification,
+        input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover), ...(coverRatio && { coverRatio }) },
         beforeAttach: async part => task.reserved && !!reservedTarget(await store.read(owner, draftId), args, source) &&
           stillApproved(part),
         beforeVideo: async () => {
@@ -357,6 +369,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       progress(result.status === 'prepared' && result.fields?.siteCheck === 'pending' ? 'siteCheck' : result.status);
       task.resolve(result);
     }
+    if (coverRatio) subject.push(portrait ? '4:3 + 3:4' : coverRatio);
     const instruction = listing ? words.list : reporting ? words.report : words.prepare;
     const command = listing ? words.listAction : reporting ? words.read : words.upload;
     function prompt(message = instruction) {

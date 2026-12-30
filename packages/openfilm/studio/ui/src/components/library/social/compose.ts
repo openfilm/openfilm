@@ -13,14 +13,23 @@ export function changeTarget(draft: Draft, id: string, change: (target: Target) 
 
 /** Empty text is deliberate. Only an explicit reset removes an override. */
 export function changeCopy(draft: Draft, id: string | undefined, patch: Partial<Copy>): Draft {
-  if (id === undefined) return { ...draft, common: { ...draft.common, ...patch } };
-  return changeTarget(draft, id, (target) => ({ ...target, overrides: { ...target.overrides, ...patch } }));
+  const changed = <T extends Partial<Copy>>(current: T) => {
+    const next = { ...current, ...patch };
+    if ('cover' in patch) {
+      if (!patch.covers) delete next.covers;
+      if (!patch.coverRatio) delete next.coverRatio;
+    }
+    return next;
+  };
+  if (id === undefined) return { ...draft, common: changed(draft.common) };
+  return changeTarget(draft, id, (target) => ({ ...target, overrides: changed(target.overrides) }));
 }
 
 export function followCommon(draft: Draft, id: string, field: keyof Copy): Draft {
   return changeTarget(draft, id, (target) => {
     const overrides = { ...target.overrides };
     delete overrides[field];
+    if (field === 'cover') { delete overrides.coverRatio; delete overrides.covers; }
     return { ...target, overrides };
   });
 }

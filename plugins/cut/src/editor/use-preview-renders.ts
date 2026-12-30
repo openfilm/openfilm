@@ -12,8 +12,8 @@ const chunks = (ranges: [number, number][]) => ranges.flatMap(([a, b]) => {
   for (let start = a; start < b - .000001 && result.length < 1000; start += 4) result.push([start, Math.min(b, start + 4)]);
   return result;
 });
-export function usePreviewRenders({ projectId, folder, fps, playing, on, film, files, preview, duration: filmDuration }: {
-  projectId: string; folder: string; fps: number; playing: boolean; on: boolean; film: unknown; files: unknown; preview: RefObject<PreviewHandle | null>; duration?: number;
+export function usePreviewRenders({ projectId, folder, fps, playing, on, lowMemory, film, files, preview, duration: filmDuration }: {
+  projectId: string; folder: string; fps: number; playing: boolean; on: boolean; lowMemory: boolean; film: unknown; files: unknown; preview: RefObject<PreviewHandle | null>; duration?: number;
 }) {
   const end = useRef(filmDuration); end.current = filmDuration;
   const [editing, setEditing] = useState(false);
@@ -55,9 +55,9 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, film, f
     window.addEventListener('keydown', active, true); window.addEventListener('wheel', active, true);
     return () => { window.clearTimeout(timer); window.removeEventListener('pointerdown', active, true); window.removeEventListener('pointerup', idle, true); window.removeEventListener('keydown', active, true); window.removeEventListener('wheel', active, true); };
   }, []);
-  useEffect(() => { if (!on || playing || editing) void command('pause').catch(() => setError(true)); }, [on, playing, editing, command]);
+  useEffect(() => { if (!on || lowMemory || playing || editing) void command('pause').catch(() => setError(true)); }, [on, lowMemory, playing, editing, command]);
   useEffect(() => {
-    if (!on || !late.length || !(fps > 0) || stopped.current) return;
+    if (!on || lowMemory || !late.length || !(fps > 0) || stopped.current) return;
     let timer = 0;
     const request = new AbortController();
     const version = revision.current;
@@ -85,7 +85,7 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, film, f
     };
     timer = window.setTimeout(() => void ask(), playing || editing ? 0 : 1200);
     return () => { request.abort(); window.clearTimeout(timer); };
-  }, [on, late, fps, playing, editing, endpoint, film, files]);
+  }, [on, lowMemory, late, fps, playing, editing, endpoint, film, files]);
   const request = useCallback((ranges: [number, number][]) => {
     stopped.current = false; void command('retry').catch(() => {}); known.current = joinStretches([...known.current, ...ranges]); setLate(lateNow()); setError(false);
   }, [command]);
@@ -99,6 +99,6 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, film, f
   const total = made.length || late.length, ready = made.filter((r) => r.state === 'ready').length;
   const duration = made.reduce((n, r) => n + r.b - r.a, 0);
   const progress = duration ? made.reduce((n, r) => n + (r.b - r.a) * (r.state === 'ready' ? 1 : r.ratio ?? 0), 0) / duration : 0;
-  const phase: PreviewRenderControl['phase'] = error || made.some((r) => r.state === 'failed') ? 'failed' : total && ready === total ? 'ready' : (playing || editing) && total ? 'paused' : made.some((r) => r.state === 'making') ? 'making' : total ? 'waiting' : 'idle';
+  const phase: PreviewRenderControl['phase'] = error || made.some((r) => r.state === 'failed') ? 'failed' : total && ready === total ? 'ready' : (playing || editing || lowMemory) && total ? 'paused' : made.some((r) => r.state === 'making') ? 'making' : total ? 'waiting' : 'idle';
   return { onPlayed, request, cancel: () => stop(false), clear: () => stop(true), phase, progress, ready, total, made, error: made.find((r) => r.reason)?.reason };
 }

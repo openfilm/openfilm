@@ -35,7 +35,7 @@ function adapter(profile) {
     try { return route(profile, address, mode); } catch { return false; }
   };
   const site = {
-    topOnly: true, idKey: 'postId', validId: profile.validId, canOperate, resolveId: postIdOf,
+    topOnly: true, dualCover: platform === 'weixin', idKey: 'postId', validId: profile.validId, canOperate, resolveId: postIdOf,
     uploadPage, formTimeout: 45_000, listPage: reportPage, reportPage,
     controls: { ...controls[platform], platform, newPost: composerTitles[platform], metricNames },
     metrics: ['views', 'likes', 'comments', 'shares', 'saves'],

@@ -14,3 +14,7 @@
 .designs img { width: 100%; height: 122px; background: #101010; border-radius: 5px; object-fit: contain; }
 .designs bdi { overflow-wrap: anywhere; }
 .designs small { display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
+
+.choices { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
+.choices button { display: inline-flex; gap: 2px; align-items: center; padding: 4px 6px; border-radius: 5px; font-size: 12px; line-height: 1.2; color: var(--text-muted); }
+.choices button:hover, .choices button[aria-pressed='true'] { background: var(--bg-panel); color: var(--text); }

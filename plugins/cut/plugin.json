@@ -430,11 +430,23 @@
             "premiere": ["mod+k"],
             "fcp": ["mod+b"],
             "title": {
-              "en": "Split at playhead",
-              "zh-CN": "在播放头处分割",
-              "ja": "再生ヘッドで分割",
-              "ko": "재생 헤드에서 분할",
-              "es": "Dividir en el cabezal"
+              "en": "Split at preview or playhead",
+              "zh-CN": "在鼠标预览或播放头处分割",
+              "ja": "プレビュー位置または再生ヘッドで分割",
+              "ko": "미리보기 또는 재생 헤드에서 분할",
+              "es": "Dividir en la vista previa o el cabezal"
+            }
+          },
+          {
+            "id": "freeze-frame",
+            "tab": "timeline",
+            "keys": ["shift+f"],
+            "title": {
+              "en": "Freeze selected video frame",
+              "zh-CN": "定格所选视频帧",
+              "ja": "選択した動画のフレームを固定",
+              "ko": "선택한 동영상 프레임 고정",
+              "es": "Congelar fotograma del vídeo seleccionado"
             }
           },
           {

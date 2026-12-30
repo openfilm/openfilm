@@ -12,7 +12,7 @@ import ui from './CoverPicture.module.css';
 
 interface Result {
   onClose: () => void;
-  onPick: (image: string) => void;
+  onPick: (image: string, ratio?: Ratio, original?: string) => void;
 }
 
 type PictureProps = Result & {
@@ -20,10 +20,11 @@ type PictureProps = Result & {
   initial?: Ratio;
   shared: boolean;
   existing: boolean;
+  keepOriginal: boolean;
 };
 
 /** Editing and previewing are local to the dialog. Persist only the explicitly accepted JPEG. */
-export function CoverPicture({ input, initial, shared, existing, onPick, onClose }: PictureProps) {
+export function CoverPicture({ input, initial, shared, existing, keepOriginal, onPick, onClose }: PictureProps) {
   const language = useLanguage();
   const w = composeWords[language];
   const c = socialCoverWords[language];
@@ -62,7 +63,8 @@ export function CoverPicture({ input, initial, shared, existing, onPick, onClose
     if (!image.current || !fit) return;
     if (existing && !ratio) { onClose(); return; }
     try {
-      onPick(coverJPEG(image.current, 'cover', ratio && rect ? { ratio, crop: rect } : undefined));
+      const original = keepOriginal && !existing && ratio ? coverJPEG(image.current, 'cover') : undefined;
+      onPick(coverJPEG(image.current, 'cover', ratio && rect ? { ratio, crop: rect } : undefined), ratio, original);
     } catch { setFailed(true); }
   };
 

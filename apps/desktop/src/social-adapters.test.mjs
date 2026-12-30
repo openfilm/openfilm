@@ -149,9 +149,10 @@ test('offline Chromium handoff and verified report for each assisted site', { ti
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const videoPath = join(dir, 'valley.mp4'), coverPath = join(dir, 'cover.jpg');
+  const videoPath = join(dir, 'valley.mp4'), coverPath = join(dir, 'cover.jpg'), portraitPath = join(dir, 'portrait.jpg');
   await writeFile(videoPath, 'test file');
   await writeFile(coverPath, await page.screenshot({ type: 'jpeg' }));
+  await writeFile(portraitPath, await page.screenshot({ type: 'jpeg' }));
   let html, address;
   await context.route('**/*', route => {
     const request = route.request();
@@ -180,10 +181,11 @@ test('offline Chromium handoff and verified report for each assisted site', { ti
   }
   const input = { title: 'Rain', body: 'Slow afternoon', tags: '', filename: 'valley.mp4' };
   const common = () => ({ page: contents, signal: AbortSignal.timeout(12_000) });
-  async function fill(site, cover, extra = {}, reserve) {
+  async function fill(site, cover, extra = {}, reserve, dual = false, beforeAttach) {
     let attempts = 0;
     const result = await site.fillPost({
       ...common(), input: { ...input, ...extra, cover }, videoPath, coverPath: cover ? coverPath : undefined,
+      portraitPath: dual ? portraitPath : undefined, beforeAttach,
       beforeVideo: async () => { attempts++; return reserve ? reserve() : true; }, progress() {},
     });
     assert.ok(attempts <= 1);
@@ -193,6 +195,53 @@ test('offline Chromium handoff and verified report for each assisted site', { ti
     assert.deepEqual(await page.evaluate(() => window.events), []);
     return result;
   }
+  await t.test('Channels binds the two JPEGs by ratio even when the portrait tile comes first', async () => {
+    const site = adapters.get('weixin');
+    const pair = editor(fixtures.weixin)
+      .replace('Upload thumbnail', '横封面 4:3')
+      .replace('<div class="video-cover">', '<div class="video-cover">竖封面 3:4<input id="portrait" type="file" accept="image/jpeg"><img></div><div class="video-cover">')
+      .replace("document.querySelector('img')", "image.parentElement.querySelector('img')") +
+      '<script>const p=document.getElementById("portrait"); p.onchange=()=>p.nextElementSibling.src=URL.createObjectURL(p.files[0]);</script>';
+    await load(site.uploadUrl, pair);
+    const result = await fill(site, true, {}, undefined, true);
+    assert.equal(result.status, 'prepared', JSON.stringify(result));
+    assert.equal(result.fields.cover, 'matched');
+    assert.deepEqual(dispatched, [videoPath, coverPath, portraitPath]);
+    assert.equal(await page.locator('#cover').evaluate(el => el.files[0].name), 'cover.jpg');
+    assert.equal(await page.locator('#portrait').evaluate(el => el.files[0].name), 'portrait.jpg');
+    for (const ratio of ['3:4', '4:3']) {
+      await load(site.uploadUrl, pair);
+      assert.equal((await fill(site, true, { coverRatio: ratio })).status, 'prepared');
+      assert.deepEqual(dispatched, [videoPath, coverPath]);
+      assert.equal(await page.locator(ratio === '3:4' ? '#portrait' : '#cover').evaluate(el => el.files[0].name), 'cover.jpg');
+    }
+    const single = editor(fixtures.weixin);
+    await load(site.uploadUrl, single.replace('Upload thumbnail', '竖封面 3:4'));
+    assert.equal((await fill(site, true, { coverRatio: '3:4' })).status, 'prepared');
+    assert.deepEqual(dispatched, [videoPath, coverPath]);
+    for (const html of [single, single.replace('Upload thumbnail', '横封面 4:3')]) {
+      await load(site.uploadUrl, html);
+      assert.equal((await fill(site, true, { coverRatio: '3:4' })).status, 'partial');
+      assert.deepEqual(dispatched, [videoPath]);
+    }
+    // The labelled tiles can be rebuilt while the app rechecks the saved grant.
+    await load(site.uploadUrl, pair);
+    let attempts = 0;
+    const changed = await fill(site, true, {}, undefined, true, async part => {
+      if (part === 'cover' && ++attempts === 2) await page.evaluate(() => {
+        const tile = document.querySelector('#portrait').parentElement;
+        tile.firstChild.nodeValue = '横封面 4:3';
+      });
+      return true;
+    });
+    assert.equal(changed.status, 'partial');
+    assert.deepEqual(dispatched, [videoPath, coverPath]);
+    for (const html of [pair.replace('3:4', '4:3'), pair.replace('3:4', '3:4 4:3'), editor(fixtures.weixin)]) {
+      await load(site.uploadUrl, html);
+      assert.equal((await fill(site, true, {}, undefined, true)).status, 'partial');
+      assert.deepEqual(dispatched, [videoPath]);
+    }
+  });
   for (const [key, site] of adapters) {
     await t.test(key, async () => {
       const fixture = fixtures[key];

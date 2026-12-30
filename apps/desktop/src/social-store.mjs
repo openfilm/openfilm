@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { unpackSocialDraft } from 'openfilm/kernel/social-profiles';
 
 const validKey = key => typeof key === 'string' && /^(accounts|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(key);
 
@@ -39,7 +40,8 @@ export function socialStore(dataDir) {
   return {
     read: (owner, key) => enqueue(async () => {
       if (!validKey(key)) throw new TypeError('Invalid record');
-      return JSON.parse(await readFile(join(folder(owner), key + '.json'), 'utf8'));
+      const row = JSON.parse(await readFile(join(folder(owner), key + '.json'), 'utf8'));
+      return key === 'accounts' ? row : unpackSocialDraft(row);
     }),
     load: owner => enqueue(() => readAll(owner)),
     save: ({ owner, key, previous, json }) => enqueue(async () => {
@@ -57,6 +59,7 @@ export function socialStore(dataDir) {
       if (typeof json !== 'string' || json.length > 32 * 1024 * 1024) throw new RangeError('Invalid record size');
       const after = JSON.parse(json);
       if (after.revision !== previous + 1 || (key === 'accounts' ? !Array.isArray(after.accounts) : after.id !== key)) throw new TypeError('Invalid revision');
+      if (key !== 'accounts') unpackSocialDraft(after); // Validate every reference before writing.
       const version = identity(after.source);
       if (version && previous === 0) {
         if (!index.has(owner)) await readAll(owner);

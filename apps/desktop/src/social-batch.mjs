@@ -4,7 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { creatorPages } from 'openfilm/kernel/social-profiles';
+import { coverSlotsFor } from './social-profiles.mjs';
+import { creatorPages, socialCopyFor } from 'openfilm/kernel/social-profiles';
 import { coverOf, matchesVideo } from './social-media.mjs';
 
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
@@ -20,12 +21,14 @@ function selection(draft, route, now, requestId) {
   } else if (target.status !== 'draft' || target.handoff) return null;
   const { label } = target.account;
   const { placement = '' } = target;
-  const { title, body, tags, time = '', cover } = { ...draft.common, ...target.overrides };
+  const copy = socialCopyFor(draft, target);
+  const { title, body, tags, time = '', cover } = copy;
+  const { coverRatio, portrait } = coverSlotsFor(copy, platform);
   if (![label, placement, title, body, tags, time, cover].every(v => typeof v === 'string') ||
       (!title.trim() && !body.trim()) || (time && !(Date.parse(time) > now))) return null;
   const video = Object.hasOwn(target, 'video') ? target.video : draft.source;
   if (!video?.path) return null;
-  return { platform, accountId, label, placement, title, body, tags, time, cover, video };
+  return { platform, accountId, label, placement, title, body, tags, time, cover, coverRatio, portrait, video };
 }
 
 // A reserved handoff writes once, and may write a second time for its
@@ -40,9 +43,9 @@ function followsBatch(batch, draft, accountId, revision) {
   return writes >= previous.size && writes <= 2 * previous.size;
 }
 
-function display({ platform, accountId, label, placement, title, body, tags, time, cover, video }) {
+function display({ platform, accountId, label, placement, title, body, tags, time, cover, coverRatio, portrait, video }) {
   return Object.freeze({
-    platform, accountId, label, placement, title, body, tags, time, cover: !!cover,
+    platform, accountId, label, placement, title, body, tags, time, cover: !!cover, ...(coverRatio && { coverRatio }), ...(portrait && { dualCover: true }),
     file: basename(video.path), bytes: video.bytes, destination: new URL(creatorPages[platform].homeUrl).hostname,
   });
 }
@@ -124,7 +127,8 @@ export function createSocialBatches({ store, media, nativeImage, platforms, now 
       const rows = [];
       for (const route of routes.values()) {
         const approved = await snapshot(owner, draft, route);
-        if (!approved || !batch.live() || (approved.item.cover && !coverOf(approved.item.cover, nativeImage))) return null;
+        if (!approved || !batch.live() || [approved.item.cover, approved.item.portrait]
+          .some(value => value && !coverOf(value, nativeImage))) return null;
         batch.pending.set(route.accountId, structuredClone(approved));
         rows.push(display(approved.item));
       }

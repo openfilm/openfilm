@@ -99,14 +99,16 @@ async function scoped(page, mode, signal, site, run) {
         return byValue ? result.value : result.objectId;
       };
       const invoke = (fn, ...args) => evaluate('(' + script(fn) + ')(...' + JSON.stringify(args) + ')');
-      const inputOf = async selector => {
+      const inputOf = async (selector, paired = false) => {
         if (typeof selector !== 'string' || !selector || selector.length > 1000) throw new Error('No file selector');
         const objectId = await evaluate(`(() => {
           const items = document.querySelectorAll(${JSON.stringify(selector)});
-          const el = items[0];
-          return items.length === 1 && el instanceof HTMLInputElement && el.type === 'file' &&
+          // For two labelled tiles the isolated reader has already pinned the exact input.
+          const el = ${paired ? 'this.activeCoverInput' : 'items[0]'};
+          return items.length === ${paired ? 2 : 1} && [...items].includes(el) &&
+            el instanceof HTMLInputElement && el.type === 'file' &&
             el.isConnected && !el.disabled && !el.webkitdirectory && !el.files.length ? el : null;
-        })()`, false);
+        })()`, false, paired ? receipt : undefined);
         if (!objectId) throw new Error('File control changed');
         return objectId;
       };
@@ -167,14 +169,18 @@ const checked = result => ({
 });
 
 /** Authorized by the native toolbar or a single-use batch grant. Never retry a dispatch. */
-export async function fillCreatorPost({ page, signal, input, videoPath, coverPath, beforeVideo, beforeAttach, progress, awaitVerification }, site) {
+export async function fillCreatorPost({ page, signal, input, videoPath, coverPath, portraitPath, beforeVideo, beforeAttach, progress, awaitVerification }, site) {
   const { uploadPage } = site;
   let committed = false;
   let sent = false;
+  const dualCover = Boolean(portraitPath);
+  const targetedCover = dualCover || Boolean(input.coverRatio);
+  let portrait = false, portraitSent = false;
   let coverSent = false;
   let coverOpened = false;
   let coverConfirmed = false;
   const result = (status, fields) => ({ status, committed, sent, coverSent, fields: checked(fields) });
+  if (targetedCover && (!site.dualCover || !coverPath || !input.cover || (dualCover && input.coverRatio && input.coverRatio !== '4:3'))) return result('unavailable');
   try {
     return await scoped(page, 'upload', signal, site, async (discover, command) => {
       const probe = async () => {
@@ -202,11 +208,13 @@ export async function fillCreatorPost({ page, signal, input, videoPath, coverPat
       // A fresh native action can resume the same document, never the video dispatch.
       let paused = 0;
       const operationTime = () => Date.now() - paused;
-      async function action(name, options) {
+      async function action(name, options, canPause = true) {
         for (;;) {
-          const value = await form.upload(name, { ...input, coverSent, coverOpened, ...options });
+          const value = await form.upload(name, {
+            ...input, dualCover, portrait, coverSent: portrait ? portraitSent : coverSent, coverOpened, ...options,
+          });
           if (value?.status !== 'verification') return value;
-          if (!sent || !awaitVerification) return { status: 'blocked' };
+          if (!canPause || !sent || !awaitVerification) return { status: 'blocked' };
           const start = Date.now();
           if (!await awaitVerification()) throw new Error('Verification not resumed');
           paused += Date.now() - start;
@@ -244,7 +252,7 @@ export async function fillCreatorPost({ page, signal, input, videoPath, coverPat
       if (state?.status !== 'form' || Object.values(state).includes('conflict')) return result('partial', state);
       if (coverPath) {
         progress('cover');
-        const coverUntil = operationTime() + 22_000;
+        let coverUntil = operationTime() + 22_000;
         while (operationTime() < coverUntil) {
           await pause(400, undefined, { signal });
           const cover = await action('cover');
@@ -258,17 +266,31 @@ export async function fillCreatorPost({ page, signal, input, videoPath, coverPat
             continue;
           }
           if (cover.status === 'opened') coverOpened = true;
-          if (cover.status === 'confirmed') { coverConfirmed = coverSent; break; }
+          if (cover.status === 'confirmed') {
+            if (dualCover && !portrait && coverSent) {
+              portrait = true;
+              coverOpened = cover.nextOpened === true;
+              coverUntil = operationTime() + 22_000;
+              continue;
+            }
+            coverConfirmed = dualCover ? portraitSent : coverSent;
+            break;
+          }
           if (cover.status === 'file') {
-            if (coverSent) break;
-            const node = await form.inputOf(cover.selector);
-            const current = await action('cover');
-            if (current?.status !== 'file' || current.selector !== cover.selector ||
-                !await form.sameInput(node, await form.inputOf(current.selector))) return result('partial');
-            if (beforeAttach && !await beforeAttach('cover')) return result('partial');
+            if (portrait ? portraitSent : coverSent) break;
+            const paired = targetedCover && cover.paired === true;
+            const node = await form.inputOf(cover.selector, paired);
+            // For a specified crop, check the slot label again after the disk check. A challenge
+            // between approval and dispatch hands off to the person instead of waiting on a stale grant.
+            if (targetedCover && beforeAttach && !await beforeAttach('cover')) return result('partial');
+            const current = await action('cover', undefined, !targetedCover);
+            if (current?.status !== 'file' || current.selector !== cover.selector || current.paired !== cover.paired ||
+                !await form.sameInput(node, await form.inputOf(current.selector, paired))) return result('partial');
+            if (!targetedCover && beforeAttach && !await beforeAttach('cover')) return result('partial');
             signal.throwIfAborted();
-            coverSent = true;
-            await form.attach(node, coverPath, 'cover');
+            if (portrait) portraitSent = true;
+            else coverSent = true;
+            await form.attach(node, portrait ? portraitPath : coverPath, portrait ? 'portrait' : 'cover');
           }
         }
       }
@@ -292,6 +314,7 @@ export async function fillCreatorPost({ page, signal, input, videoPath, coverPat
       } while (operationTime() < verifyBy);
       if (input.cover && !coverSent) verification.cover = 'missing';
       if (!coverConfirmed && verification.cover === 'matched') verification.cover = 'pending';
+      if (dualCover && coverSent && !portraitSent) verification.cover = 'pending';
       return result(keys.every(key => ['matched', 'skip'].includes(verification[key])) ? 'prepared' : 'partial', verification);
     });
   } catch {

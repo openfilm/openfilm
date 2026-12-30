@@ -792,6 +792,7 @@ export const host: StudioHost = {
       openSocialExport(approved);
     },
     recent: native.social.recent,
+    takeDroppedVideo: native.social.takeDroppedVideo,
     pickVideo: native.social.pickVideo,
     inspect: native.social.inspect,
     frame: native.social.frame,

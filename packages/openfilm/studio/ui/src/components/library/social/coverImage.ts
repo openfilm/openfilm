@@ -1,6 +1,7 @@
 import { keptCrop, largestCrop } from 'openfilm/kernel/cover-crop';
+import { socialCoverRatios } from 'openfilm/kernel/social-profiles';
 import type { StudioHost } from '../../../lib/host';
-import { sameFile, type Platform, type Source } from './model.ts';
+import { sameFile, type CoverSet, type CoverSlot, type Platform, type Source } from './model.ts';
 
 export interface Size { w: number; h: number }
 export type Crop = Size & { x: number; y: number };
@@ -12,19 +13,29 @@ export const coverRatios = {
 export type Ratio = keyof typeof coverRatios;
 export const allRatios = Object.keys(coverRatios) as Ratio[];
 
-/** Preferred previews only. Account type and the website still govern the actual cover accepted. */
 export function previewRatios(platform?: Platform): Ratio[] {
-  switch (platform) {
-    case 'xiaohongshu': return ['3:4', '4:3', '1:1'];
-    case 'douyin': return ['4:3', '3:4'];
-    case 'bilibili': return ['4:3', '16:9'];
-    case 'instagram': return ['9:16', '4:5', '1:1'];
-    case 'tiktok':
-    case 'weixin':
-    case 'kuaishou': return ['9:16', '3:4'];
-    case 'youtube': return ['16:9', '9:16'];
-    default: return ['3:4', '16:9', '9:16'];
-  }
+  return socialCoverRatios(platform) as Ratio[];
+}
+
+export const coverSlots: CoverSlot[] = ['original', ...allRatios];
+
+export function savedCovers(copy: CoverSet): Partial<Record<CoverSlot, string>> {
+  return copy.cover ? { ...copy.covers, [copy.coverRatio ?? 'original']: copy.cover } : {};
+}
+
+/** A crop never overwrites another ratio. Keep the original too when cropping a new image for the first time. */
+export function editCover(copy: CoverSet, slot: CoverSlot, image: string, original?: string): CoverSet {
+  const versions = savedCovers(copy);
+  if (original && !versions.original) versions.original = original;
+  if (image) versions[slot] = image;
+  else delete versions[slot];
+  const previous = copy.coverRatio ?? 'original';
+  const primary = image ? slot : versions[previous] ? previous : coverSlots.find(key => versions[key]);
+  if (!primary) return { cover: '' };
+  const cover = versions[primary]!;
+  delete versions[primary];
+  if (primary === 'original' && !Object.keys(versions).length) return { cover };
+  return { cover, coverRatio: primary, covers: versions };
 }
 
 export function zoomCrop(crop: Crop, zoom: number, img: Size, stage: Size): Crop {
@@ -60,6 +71,19 @@ export function coverJPEG(image: HTMLImageElement, purpose: 'cover' | 'writing',
     if (jpeg.startsWith('data:image/jpeg;base64,') && jpeg.length <= (writing ? 340_000 : 440_000)) return jpeg;
   }
   throw new Error('Invalid cover image');
+}
+
+/** Re-encode local pictures and decoded frames. Keep drafts bounded and drop file metadata. */
+export async function localJPEG(input: string | Blob, purpose: 'cover' | 'writing' = 'cover'): Promise<string> {
+  const image = new Image();
+  const url = typeof input === 'string' ? input : URL.createObjectURL(input);
+  try {
+    image.src = url;
+    await image.decode();
+    return coverJPEG(image, purpose);
+  } finally {
+    if (typeof input !== 'string') URL.revokeObjectURL(url);
+  }
 }
 
 /** A variant must still point to the exact local file from which its frame was taken. */
