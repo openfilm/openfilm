@@ -14,6 +14,7 @@
  * on through the sidebar's pages beside its button.
  */
 import * as React from 'react';
+import { useAttends } from '@/lib/new-films-store';
 import { FrontContext, pageFront } from '@/lib/page-front';
 import { createPortal } from 'react-dom';
 import { CircleHelp, Maximize2, Minimize2, MonitorDown, Puzzle, Settings, SquareArrowDownLeft } from 'lucide-react';
@@ -448,6 +449,8 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
   const page: SidePage | null = community
     ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : isStore(pluginsWindow.line) ? 'store' : 'community')
     : frame.projectsOpen ? 'projects' : chatsOf ? 'chats' : section ?? (home ? 'home' : null);
+  /* its film is no news to whoever is at the project */
+  useAttends(!home && page === null && studioHost?.social ? windowProject : null);
   // A new chat fills the window beside the sidebar. Keep only the corner controls and a transparent drag area.
   const chatStartShown = !page && startingChat;
   const { setProjectsOpen, setLoaded } = frame;
