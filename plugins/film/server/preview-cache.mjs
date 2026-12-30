@@ -145,6 +145,24 @@ const paused = new Set();
 const wanted = new Map();
 
 /**
+ * Progress only, for the jobs still outstanding in one editor revision. Never announce a ready picture
+ * from a poll. When any job leaves the queue, recheck all inputs before handing back its file.
+ * @param {string} root @param {unknown} pending
+ */
+export function previewProgress(root, pending) {
+  if (!Array.isArray(pending) || !pending.length || pending.length > 1000 || paused.has(root)) return null;
+  const dir = previewDir(root);
+  const progress = [];
+  for (const key of pending) {
+    if (typeof key !== 'string' || !isPreviewKey(key)) return null;
+    const job = jobs.get(join(dir, `${key}.mp4`));
+    if (!job || job.state === 'failed') return null;
+    progress.push({ key, state: job.state, ratio: job.state === 'making' ? job.ratio ?? 0 : 0 });
+  }
+  return progress;
+}
+
+/**
  * Renders of `ranges` (film seconds, each put on the film's frame grid) for the project at `root`, at `fps` and
  * `height`: each one's name and state, a render asked for when there is none yet. Renders of this project asked for
  * earlier under other names (the film changed since) are let go.

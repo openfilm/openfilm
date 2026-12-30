@@ -20,7 +20,7 @@ export { captionRoutes, writeSubtitleStyle } from '../server/captions.mjs';
 export { captionTrackRoutes } from '../server/caption-tracks.mjs';
 export { transitionPageRoutes } from '../server/transition-pages.mjs';
 /* renders of the stretches the preview played late (plugins/film/server/preview-cache.mjs) */
-export { cancelPreviews, clearPreviews, ensurePreviews, knownLate, pausePreviews, retryPreviews } from '../server/preview-cache.mjs';
+export { cancelPreviews, clearPreviews, ensurePreviews, knownLate, pausePreviews, previewProgress, retryPreviews } from '../server/preview-cache.mjs';
 export { FILM_PAGE, PageFactsError, PageFrameError, closePageFrames, compoundSound, filmFirstFrame, filmPoster, pageFacts, pageFrame } from '../server/pageframes.mjs';
 /* its exports (plugins/film/server/exports.mjs): the queue, what this machine can encode, the project's sizes */
 export { ExportError, createExports, draftApps, exportCapabilities, projectSizes } from '../server/exports.mjs';

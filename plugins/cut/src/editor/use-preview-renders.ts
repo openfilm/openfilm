@@ -61,15 +61,26 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, film, f
     let timer = 0;
     const request = new AbortController();
     const version = revision.current;
+    // The first request after any edit or file event always checks the full project. Only subsequent
+    // polls of the same work can report progress without walking the project folder again.
+    let pending: string[] | undefined;
     const ask = async () => {
       try {
-        const response = await fetch(endpoint, { method: 'POST', signal: request.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ranges: late, fps, playing: playing || editing }) });
+        const response = await fetch(endpoint, { method: 'POST', signal: request.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ranges: late, fps, playing: playing || editing, pending }) });
         if (!response.ok) throw new Error();
-        const answer = await response.json();
+        const answer: { ranges?: MadePreview[]; progress?: Pick<MadePreview, 'key' | 'state' | 'ratio'>[] } = await response.json();
         if (request.signal.aborted || version !== revision.current) return;
-        setMade(answer.ranges ?? []); setError(false);
+        if (answer.progress) {
+          const progress = new Map(answer.progress.map((r) => [r.key, r]));
+          setMade((old) => old.map((r) => ({ ...r, ...progress.get(r.key) })));
+        } else {
+          const ranges: MadePreview[] = answer.ranges ?? [];
+          setMade(ranges);
+          pending = ranges.filter((r) => r.state === 'waiting' || r.state === 'making').map((r) => r.key);
+        }
+        setError(false);
         /* while it plays (or is edited) nothing is rendered, so nothing changes: asked again once it stops */
-        if (!(playing || editing) && answer.ranges?.some((r: MadePreview) => r.state === 'waiting' || r.state === 'making')) timer = window.setTimeout(() => void ask(), 800);
+        if (!(playing || editing) && pending?.length) timer = window.setTimeout(() => void ask(), 800);
       } catch { if (!request.signal.aborted) setError(true); }
     };
     timer = window.setTimeout(() => void ask(), playing || editing ? 0 : 1200);
