@@ -2813,15 +2813,18 @@ test('a visible-track sidecar requires a movie with a sidecar format', () => {
   }
 });
 
-test('a missing second visible sidecar track fails before render and leaves no files', ffmpeg, async () => {
+for (const { source, track, options } of [
+  { source: 'first.vtt', track: 2, options: {} },
+  { source: 'second.vtt', track: 3, options: { sidecarTracks: 'visible' } },
+]) test(`a missing sidecar track (${source}) fails before render and leaves no files`, ffmpeg, async () => {
   const pj = sidecarProject();
-  rmSync(join(pj.path, 'second.vtt'));
+  rmSync(join(pj.path, source));
   const folder = mkdtempSync(join(scratch, 'empty-'));
   const phases = [];
   const q = createExports({ onChange: (job) => phases.push(job.phase) });
-  const done = await ended(q, q.start(pj, { kind: 'video', sidecar: 'srt', sidecarTracks: 'visible', captions: false }, { folder }));
+  const done = await ended(q, q.start(pj, { kind: 'video', sidecar: 'srt', captions: false, ...options }, { folder }));
   assert.equal(done.status, 'failed');
-  assert.deepEqual(done.captionSourceFailure, { source: 'second.vtt', track: 3, reason: 'missing' });
+  assert.deepEqual(done.captionSourceFailure, { source, track, reason: 'missing' });
   assert.ok(!phases.includes('rendering'));
   assert.deepEqual(readdirSync(folder), []);
 });
@@ -2930,7 +2933,7 @@ test('cancelling or failing the sidecar leaves existing files intact and no new 
     const result = await ended(queue, job);
     assert.equal(result.status, stop === 'cancel' ? 'cancelled' : 'failed');
     if (stop === 'error') assert.match(result.error, /could not read subtitles/);
-    assert.ok(reached);
+    assert.equal(reached, stop === 'cancel', 'an unreadable sidecar fails before the movie is rendered');
     assert.deepEqual(result.outputs, []);
     assert.deepEqual(readdirSync(folder), ['Delivery.vtt']);
     assert.equal(readFileSync(join(folder, 'Delivery.vtt'), 'utf8'), 'my original VTT');
