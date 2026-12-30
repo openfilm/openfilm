@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { rmSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -37,6 +37,31 @@ function project(tracks, files = {}) {
 }
 
 const shown = (cues) => cues.map(({ startMs, durMs, text, clip }) => ({ startMs, durMs, text, clip }));
+
+test('a file cut into many clips is looked at on disk as often as a file with one', async (t) => {
+  const looks = t.mock.method(fs.realpathSync, 'native');
+  const reads = async (count) => {
+    const clips = ['talk.mp4', 'voice.wav', 'said.wav'].map((name) => ({ clips: Array.from({ length: count }, (_, i) => ({ src: `assets/${name}`, at: i, time: [i, i + 1] })) }));
+    const root = project(clips, { 'assets/talk.mp4': '', 'assets/voice.wav': '', 'assets/said.wav': '', 'assets/said.vtt': VTT });
+    looks.mock.resetCalls();
+    const { cues, untranscribed } = await filmCaptions(root, noProbe);
+    assert.equal(cues.length, count === 1 ? 1 : 2);
+    assert.deepEqual(untranscribed, ['assets/voice.wav']);
+    return looks.mock.callCount();
+  };
+  assert.equal(await reads(40), await reads(1));
+});
+
+test('a clip prints the lines it plays, not the rest of its transcript', (t) => {
+  const lines = Array.from({ length: 50 }, (_, i) => ({ text: `Line ${i}.`, startMs: i * 1000, endMs: i * 1000 + 900 }));
+  const span = { fromMs: 20_000, startMs: 0, durMs: 1000, speed: 1 };
+  assert.deepEqual(clipCues(lines, span, { umWord: false }).map((c) => c.text), ['Line 20.']);
+  const printed = t.mock.method(String.prototype, 'replace');
+  clipCues(lines.slice(20, 21), span, { umWord: false });
+  const one = printed.mock.callCount();
+  clipCues(lines, span, { umWord: false });
+  assert.equal(printed.mock.callCount() - one, one);
+});
 
 test('editing project subtitles come from all visible timeline tracks', async () => {
   const track = (src, hidden = false) => ({ clips: [], captions: { src }, hidden });
