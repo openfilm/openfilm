@@ -177,7 +177,22 @@ export function dissolvedOf(value, id, film, folder, durations) {
   /* its film's seconds in one of this film's */
   const k = typeof outer.speed === 'number' && outer.speed > 0 ? outer.speed : 1;
   const round = (/** @type {number} */ n) => Math.round(n * 1000) / 1000;
-  const taken = value.tracks.flatMap((tr) => tr.clips.map((c) => c.id)).filter((x) => x !== id);
+  const remaining = new Map(value.tracks.flatMap((tr) => tr.clips.map((c) => [c.id, c.attrs?.['data-link']])));
+  remaining.delete(id);
+  const taken = [...remaining.keys()];
+  /* A picture can rejoin sound left outside the compound clip. If the same clip is already in that
+     link, though, this is a copy: give the whole group a link of its own, unused in either film. */
+  const inside = film.tracks.flatMap((tr) => tr.clips);
+  const takenLinks = new Set([...remaining.values(), ...inside.map((c) => c.attrs?.['data-link'])]);
+  /** @type {Map<string, string>} */
+  const renamedLinks = new Map();
+  for (const clip of inside) {
+    const link = clip.attrs?.['data-link'];
+    if (!link || remaining.get(clip.id) !== link || renamedLinks.has(link)) continue;
+    let n = 2;
+    while (takenLinks.has(`${link}-${n}`)) n++;
+    renamedLinks.set(link, `${link}-${n}`);
+  }
 
   /** @type {Op[]} */
   const ops = [{ op: 'remove', clip: id }];
@@ -212,6 +227,10 @@ export function dissolvedOf(value, id, film, folder, durations) {
       if (start >= to || end <= from) continue;
       /** @type {Clip} */
       const clip = mapClipSources(/** @type {Clip} */ (structuredClone(inner)), src => srcOutOf(src, folder));
+      if (clip.attrs?.['data-link']) {
+        const link = clip.attrs['data-link'];
+        clip.attrs['data-link'] = renamedLinks.get(link) ?? link;
+      }
       /* cut where the clip's part starts and ends (in the file's own seconds) */
       const lo = Math.max(start, from);
       const hi = Math.min(end, to);
