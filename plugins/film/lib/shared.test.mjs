@@ -628,10 +628,48 @@ test('mix graph keeps first-use input order and per-stream cut order across inte
   }));
   const { inputs, filter } = mixGraph(clips, 128);
   assert.deepEqual(inputs, ['-vn', '-i', 'recording.mov', '-vn', '-i', 'other.wav', '-vn', '-i', 'recording.mov']);
-  const splits = filter.split(';', 3);
+  const splits = filter.split(';').filter((part) => part.includes('asplit='));
+  const outputs = (part) => [...part.slice(part.indexOf('asplit=')).matchAll(/\[(\w+)\]/g)].map((m) => m[1]);
   for (const [i, name] of ['0:a', '1:a', '2:a:1'].entries()) {
-    const cuts = clips.flatMap((_, j) => (j % 4 === 3 ? 0 : j % 4) === i ? [`[s${j}]`] : []);
-    assert.equal(splits[i], `[${name}]asplit=${cuts.length}${cuts.join('')}`);
+    const cuts = clips.flatMap((_, j) => (j % 4 === 3 ? 0 : j % 4) === i ? [`s${j}`] : []);
+    const near = outputs(splits.find((part) => part.startsWith(`[${name}]`)));
+    assert.deepEqual(near.flatMap((group) => outputs(splits.find((part) => part.startsWith(`[${group}]`)))), cuts);
   }
-  assert.ok(filter.includes(clips.map((_, i) => `[a${i}]`).join('') + 'amix=inputs=1024:'));
+  /* the sounds follow one another: added in groups, every one once and in order */
+  const mixes = filter.split(';').filter((part) => part.includes('amix='));
+  assert.deepEqual(mixes.flatMap((part) => part.match(/\[a\d+\]/g) ?? []), clips.map((_, i) => `[a${i}]`));
+  assert.ok(mixes.length <= 33 && mixes.every((part) => Number(/amix=inputs=(\d+)/.exec(part)[1]) <= 32));
+});
+
+test('a film of many cuts is mixed in groups, to the same samples as sound by sound', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-mix-groups-'));
+  try {
+    for (const [name, sound] of [['talk.wav', 'aevalsrc=0.4*sin(2*PI*(200+t*30)*t):d=20:s=44100'], ['bed.wav', 'aevalsrc=0.2*sin(2*PI*330*t)|0.2*sin(2*PI*331*t):d=20:s=48000']]) {
+      await ffmpeg(['-f', 'lavfi', '-i', sound, join(dir, name)]).done;
+    }
+    /* cuts out of order, one played backwards, one faster, a gap; under them a bed, and effects over them */
+    const cuts = Array.from({ length: 24 }, (_, i) => ({
+      file: join(dir, 'talk.wav'), at: i * 0.5 + (i > 9 ? 0.3 : 0), from: (i * 7 % 24) * 0.8, to: (i * 7 % 24) * 0.8 + (i === 5 ? 0.75 : 0.5),
+      volume: i % 3 ? 1 : 0.5, speed: i === 5 ? 1.5 : 1, channels: 1, ...(i === 8 ? { reverse: true } : {}),
+    }));
+    const bed = { file: join(dir, 'bed.wav'), at: 0, from: 0, to: 12.3, volume: 0.7, speed: 1, channels: 2 };
+    const effects = Array.from({ length: 6 }, (_, i) => ({ ...bed, at: i * 2 + 0.1, from: 15, to: 16 }));
+    const clips = [...cuts, bed, ...effects], length = 12.3;
+    const mixed = async (graph, out) => {
+      await ffmpeg([...graph.inputs, '-filter_complex', graph.filter, '-map', '[out]', '-t', String(length), '-f', 'f32le', '-ac', '2', '-ar', '48000', out]).done;
+      return new Float32Array(readFileSync(out).buffer.slice(0));
+    };
+    const whole = await mixed(mixGraph(clips, length), join(dir, 'whole.raw'));
+    /* fewer than a group's worth at a time are mixed sound by sound */
+    const sum = new Float32Array(whole.length);
+    for (let i = 0; i < clips.length; i++) {
+      const one = await mixed(mixGraph([clips[i]], length), join(dir, 'one.raw'));
+      for (let k = 0; k < sum.length; k++) sum[k] += one[k];
+    }
+    assert.equal(whole.length, Math.round(length * 48000) * 2);
+    assert.ok(whole.some((v) => Math.abs(v) > 0.3));
+    let apart = 0;
+    for (let k = 0; k < sum.length; k++) apart = Math.max(apart, Math.abs(whole[k] - sum[k]));
+    assert.ok(apart < 1e-4, `the grouped mix is ${apart} from the sounds added one by one`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
