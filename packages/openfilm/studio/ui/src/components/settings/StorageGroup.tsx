@@ -29,6 +29,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { useSpaceText } from '@/i18n/library-files';
 import { SettingsButton, SettingsField, SettingsGroup, SettingsItem, SettingsSwitch, settingsError, settingsOpen, settingsRows } from './ui';
 import { takeOffList } from '@/lib/project-listing';
+import { formatDiskSize } from '@/lib/byte-sizes';
 import css from './settings.module.css';
 
 type Which = keyof StudioLocations;
@@ -37,9 +38,7 @@ type Which = keyof StudioLocations;
 type Move = { which: 'projects'; folder: string | null } | { which: 'saved'; to?: string | null };
 
 /** Bytes as the person reads a disk's free space: GB, or MB below one. */
-export function size(bytes: number): string {
-  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(bytes >= 1e11 ? 0 : 1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
-}
+export const size = formatDiskSize;
 
 /** Bytes a folder takes, down to nothing: GB, MB, or 0. */
 function amount(bytes: number): string {

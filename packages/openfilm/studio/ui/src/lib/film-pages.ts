@@ -132,11 +132,4 @@ export function readFilmReadme(id: string, language: string | null): Promise<Fil
   return read;
 }
 
-/** A size in bytes as people read it: 186 MB, 4.2 MB, 940 KB. */
-export function sizeOf(bytes: number, language: string): string {
-  const units = [['GB', 1e9], ['MB', 1e6], ['KB', 1e3]] as const;
-  for (const [unit, n] of units) {
-    if (bytes >= n) return `${new Intl.NumberFormat(language, { maximumFractionDigits: bytes >= n * 10 ? 0 : 1 }).format(bytes / n)} ${unit}`;
-  }
-  return `${bytes} B`;
-}
+export { formatSize as sizeOf } from './byte-sizes';
