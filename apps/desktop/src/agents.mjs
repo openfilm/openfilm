@@ -45,6 +45,7 @@ import { BROWSER_DOOR_ENV, CONNECTORS_ENV, mergeConfig, sessionSkills, skillCata
 import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldStore, whoIsKept, whoIsWorn } from './agent-context.mjs';
 import { nodeRuntime, onDisk } from './node-runtime.mjs';
 import { claudeEnvFile, openfilmCommand } from './openfilm-command.mjs';
+import { freeOnlyRequested } from './festival-status.mjs';
 import { outOfBalance } from './pi-config.mjs';
 import { AGENT_DEFINITIONS } from './agent-definitions.mjs';
 import { systemPrompt } from 'openfilm/system-prompt';
@@ -1915,7 +1916,7 @@ export class AgentSession {
    * Send a message; resolves with the stopReason when the turn ends. Everything on the way comes from onUpdate.
    * `turnId`: the app's own agent writes each request to its model in that turn's log (chat-store.mjs).
    */
-  async prompt(blocks, { turnId, recover = false, isStopped, sources } = {}) {
+  async prompt(blocks, { turnId, recover = false, isStopped, sources, freeOnly = freeOnlyRequested() } = {}) {
     if (!this.sessionId) throw new Error('The session has not started.');
     if (recover && !turnId) throw new Error('The task to continue was not specified.');
     /* what it is told of OpenFilm with this message, the same for every agent (agent-context.mjs): all of it the first
@@ -1931,7 +1932,11 @@ export class AgentSession {
     const guide = this.guidance && withMessage && (said ? said.whole : !this.guided) ? guidanceText(this.guidance) : '';
     const text = [guide, said?.text && this.run ? this.lib.asRun(said.text, this.run) : said?.text ?? ''].filter(Boolean).join('\n\n');
     const told = text ? [{ type: 'text', text }] : [];
-    const meta = this.opts.harness && turnId ? { _meta: { openfilm: { turnId, cwd: this.opts.cwd, ...(sources?.length ? { sources } : {}), ...(recover ? { recover } : {}) } } } : {};
+    const protect = freeOnly && this.opts.agent === 'openfilm';
+    const meta = this.opts.harness && (turnId || protect) ? { _meta: { openfilm: {
+      ...(turnId ? { turnId, cwd: this.opts.cwd } : {}), ...(protect ? { freeOnly: true } : {}),
+      ...(sources?.length ? { sources } : {}), ...(recover ? { recover } : {}),
+    } } } : {};
     // ACP can reopen a conversation but has no operation to resume an interrupted prompt.
     if (recover && !this.opts.harness) told.push({ type: 'text', text: [
       '<studio_note>Continue the interrupted task in this conversation.',

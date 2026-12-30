@@ -1,13 +1,13 @@
 export const calendar = [
-  ['12.30', '福利开放', '开门红包、订阅优惠和 DeepSeek 免费创作同步开启。可以提前拍短片，也可以去盲盒寄个心愿。'],
-  ['01.01', '四项评选正式开始', '零点开放新年短片、Vibe 创意大赛与社区共创计划投稿，最佳推荐官同步开始统计邀请。创作分享有奖和新年宣传官第二期随 1.0 上线。'],
+  ['12.30', '福利开放', '领取新年礼包，开始拍一部短片，或去盲盒寄个心愿。'],
+  ['01.01', '四项评选正式开始', '开放新年短片、Vibe 创意大赛与社区共创计划投稿，最佳推荐官同步开始统计邀请。创作分享有奖和新年宣传官第二期随正式版上线。'],
   ['01.10', '活动截止', '当天 23:59 截止投稿、邀请注册、礼包领取及优惠购买。受邀人注册后的 7 天奖励期完整保留。'],
   ['01.11 – 17', '评审与核验', '评委审阅影片、试用社区资产和工具，核验有效邀请。'],
   ['01.18 – 24', '结果公示与发奖', '1 月 18 日起在活动页公示名单，礼品卡和永久积分在这一周内陆续发放。'],
 ];
 export const calendarEn = [
-  ['Dec 30', 'Festival perks open', 'Claim your New Year gift, save on a subscription and create for free with DeepSeek. Start a film or send a wish.'],
-  ['Jan 1', 'All four contests open', 'At midnight, submissions open for short films, the Vibe challenge and community tools and assets. Referrals, Share Your Work and Ambassador II start with OpenFilm 1.0.'],
+  ['Dec 30', 'Festival perks open', 'Claim your New Year gift, start a film or send a wish.'],
+  ['Jan 1', 'All four contests open', 'Submissions open for short films, the Vibe challenge and community tools and assets. Referrals, Share Your Work and Ambassador II open with the official release of OpenFilm.'],
   ['Jan 10', 'Last day to take part', 'Enter, refer friends, claim your gift or subscribe by 11:59 PM. Friends who join on the last day still have seven days to subscribe.'],
   ['Jan 11–17', 'Judging and verification', 'The judges review films, try out community tools and assets, and verify referrals.'],
   ['Jan 18–24', 'Results and rewards', 'Look for the winners here on Jan 18. We’ll send Apple Gift Cards and permanent credits throughout the week.'],

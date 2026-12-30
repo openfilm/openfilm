@@ -55,6 +55,7 @@ interface Native {
     onChanged(listener: Listener<{projectId: string}>): Stop;
   };
   tabs: NonNullable<StudioHost['tabs']>;
+  festivalStatus: NonNullable<StudioHost['festivalStatus']>;
   localAgents: Record<string, unknown>;
   chat: Record<string, (...args: never[]) => Promise<unknown>>;
   /* the composer's Skills button (src/skills-ipc.mjs) */
@@ -641,6 +642,7 @@ const webAddress = (text: string): string | null => {
 
 export const host: StudioHost = {
   version: 1,
+  festivalStatus: () => native.festivalStatus(),
   manyConnections: true,
   name: 'OpenFilm',
   projectChanged,

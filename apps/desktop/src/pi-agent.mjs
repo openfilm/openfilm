@@ -406,9 +406,9 @@ async function open(client, cwd, resumeId) {
   if (!now.id) await use(entry, onModel, entry.effort);
   else if (videoModel) session.setActiveToolsByName(agentTools(process.platform, byId.get(onModel)));
   sessionId = session.sessionId;
-  entry.newTurn = (sources) => {
+  entry.newTurn = (sources, freeOnly) => {
     // Keep the offer through tool calls and network retries, even across midnight.
-    entry.freeDeepSeek = freeDeepSeekTurn(byId.get(entry.model));
+    entry.freeDeepSeek = freeDeepSeekTurn(byId.get(entry.model), freeOnly);
     permissions.newTurn(sources);
     toldAboutImages = false;
     cuts = 0;
@@ -712,7 +712,7 @@ const connection = new acp.AgentSideConnection((client) => ({
     entry.overflow = null;
     entry.modelConnection = null;
     entry.retries = 0;
-    entry.newTurn(meta.sources);
+    entry.newTurn(meta.sources, meta.freeOnly);
     if (videoModel) entry.videoTurn = videoTurn(params.prompt);
     try {
       await observeModelTransport(session.model.baseUrl, entry.transport, async () => {

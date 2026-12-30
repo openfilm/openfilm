@@ -85,11 +85,11 @@ const zh = {
     ],
   },
   thanks: {
-    intro: '谢谢你陪 OpenFilm 走到 1.0。活动期内升级或续费，再送 1,000 永久活动积分。',
+    intro: '谢谢你陪 OpenFilm 从内测走到正式版。活动期内升级或续费，再送 1,000 永久活动积分。',
     answer: ['年费还在有效期内，可以参加吗？', '可以。符合资格的年费老会员在活动期内完成一次升级或续费即可。先升级再续费也只加赠一次。'],
     action: '查看订阅优惠', section: '送给内测老会员', related: 'beta',
     instructions: [
-      ['适用账号', 'OpenFilm 1.0 正式发布前已有付费订阅记录的老会员可参加。'],
+      ['适用账号', 'OpenFilm 正式版发布前已有付费订阅记录的老会员可参加。'],
       ['以支付成功为准', '用原订阅账号在活动期间完成升级或续费，支付成功后加赠 1,000 永久活动积分，每个账号一次。仅持有有效订阅不会自动获赠。'],
       ['可与订阅折扣叠加', '月付 88 折，年付 75 折。老会员在享受折扣后仍可获得感恩礼。'],
     ],
@@ -142,7 +142,7 @@ const zh = {
     answer: ['和内测感恩礼有什么区别？', '内测用户自动获得永久徽章。感恩礼的 1,000 积分仅发给活动期间升级或续费的内测付费会员。两份纪念可以同时获得。'],
     action: '欣赏徽章', section: '内测永久徽章', related: 'debut',
     instructions: [
-      ['按内测账号发放', '2027 年 1 月 1 日，OpenFilm 1.0 正式发布前已加入的内测用户自动获得，每个账号一枚。无需付费、投稿或手动领取。'],
+      ['按内测账号发放', '2027 年 1 月 1 日，OpenFilm 正式版发布前已加入的内测用户自动获得，每个账号一枚。无需付费、投稿或手动领取。'],
       ['永久收藏', '徽章永久归获得它的内测账号所有。其他用户可欣赏徽章，只有获得者本人可下载模型与高清图片。'],
     ],
   },
@@ -235,10 +235,10 @@ const english: Record<keyof typeof zh, Omit<Brief, 'related'>> = {
     answer: ['How do I check the price?', 'Use the regular price for your billing cycle. A monthly plan priced at $100 comes to $88. An annual plan priced at $100 comes to $75. For upgrades that include prorated time, check the final amount at checkout.'],
   },
   thanks: {
-    intro: 'Thanks for being with us before OpenFilm 1.0. Renew or upgrade during the festival to get 1,000 extra credits.',
+    intro: 'Thank you for supporting OpenFilm before its official release. Renew or upgrade during the festival to get 1,000 extra credits.',
     action: 'See subscription offer', section: 'For paid beta subscribers',
     instructions: [
-      ['Who qualifies', 'Use an account that had a paid subscription before OpenFilm 1.0 launched.'],
+      ['Who qualifies', 'Use an account that had a paid subscription before OpenFilm’s official release.'],
       ['Complete payment', 'Renew or upgrade on that account during the offer. A successful payment earns 1,000 credits once per account. They never expire. An active subscription alone does not trigger the bonus.'],
       ['Combine the offers', 'You can still claim this bonus when you use the 12% monthly or 25% annual discount.'],
     ],
@@ -291,7 +291,7 @@ const english: Record<keyof typeof zh, Omit<Brief, 'related'>> = {
     intro: 'You were here before opening night. The lighthouse marks our first stretch of open water together.',
     action: 'View badge', section: 'A permanent beta badge',
     instructions: [
-      ['One per beta account', 'Everyone who joined the beta before the OpenFilm 1.0 launch receives this badge automatically on Jan 1, 2027 (UTC+8). No payment, entry, or claim is required.'],
+      ['One per beta account', 'Everyone who joined the beta before OpenFilm’s official release receives this badge automatically on Jan 1, 2027 (UTC+8). No payment, entry, or claim is required.'],
       ['Yours to keep', 'The badge stays with the original beta account. Anyone can view it. Only the recipient can download the model and high-resolution image.'],
     ],
     answer: ['How does this differ from the Beta Member Bonus?', 'Every beta user receives the badge. The extra 1,000 credits go to paid beta subscribers who renew or upgrade during the event. You can receive both.'],

@@ -9,12 +9,12 @@ import { MenuSelect, type MenuGroup } from '../MenuSelect';
 import { PoolSummary } from './Awards';
 import { tierNames } from './i18n/awards';
 import { calendar, calendarEn, timeline } from './i18n/calendar';
-import { festivalPrefix, previewPhase, showFestival, useFestival } from './campaign';
+import { listedOffer, festivalPrefix, previewPhase, showFestival, useFestival } from './campaign';
 import { categoryLabel, entryName, getEvent, localizedEvents, outsideFestival, type FestivalEvent } from './catalog';
 import { BrandLogo } from '../BrandLogo';
 import { DoorTitle, FilmTitle, PoolLine, WhaleMark } from './FestivalArt';
 import { useGiftOpened } from './FestivalPerks';
-import { localWindow, useFestivalEnglish } from './locale';
+import { opening, localWindow, useFestivalEnglish } from './locale';
 import { poolFor, poolCredits } from './prizes';
 import { communityOpen, eventOpen, eventStatus, publishedIds, type Phase } from './schedule';
 import { festivalModal } from './dialog';
@@ -42,6 +42,7 @@ function FestivalDialog({ kind, close }: { kind: 'awards' | 'calendar'; close: (
   const title = useId();
   const en = useFestivalEnglish();
   const t = festivalLabels(en);
+  const { startsAt } = useFestival();
   const heading = kind === 'calendar'
     ? t.calendarTitle
     : t.grandTotal;
@@ -61,13 +62,13 @@ function FestivalDialog({ kind, close }: { kind: 'awards' | 'calendar'; close: (
         {en && <div className={styles.local}>
           <strong>{t.localTime}</strong>
           <dl>
-            <dt>{t.localPerks}</dt><dd>{localWindow('free')}</dd>
-            <dt>{t.localContests}</dt><dd>{localWindow('film')}</dd>
+            <dt>{t.localPerks}</dt><dd>{localWindow('free', startsAt)}</dd>
+            <dt>{t.localContests}</dt><dd>{localWindow('film', startsAt)}</dd>
           </dl>
         </div>}
         <p className={styles.zone}>{t.calendarZone}</p>
-        <ol>{(en ? calendarEn : calendar).map(([date, name, copy]) =>
-          <li key={date}><time>{date}</time><div><b>{name}</b><p>{copy}</p></div></li>)}</ol>
+        <ol>{(en ? calendarEn : calendar).map(([date, name, copy], index) =>
+          <li key={date}><time>{index < 2 ? opening(index ? 'film' : 'free', startsAt, en).date : date}</time><div><b>{name}</b><p>{copy}</p></div></li>)}</ol>
       </>}
     </article>
   </dialog>;
@@ -186,11 +187,12 @@ export function FestivalHub({ all, fromHome = false, children, resultsFor }: {
 }) {
   const { sub } = usePluginsWindow();
   const initial = resultsFor ?? (!fromHome && publishedIds.find(key => festivalPrefix + key === sub) || 'film');
-  const { phase, preview, selected } = useFestival();
+  const festival = useFestival();
+  const { phase, preview, selected } = festival;
   const en = useFestivalEnglish();
   const t = festivalLabels(en);
   const language = useLanguage();
-  const events = localizedEvents(en);
+  const events = localizedEvents(en).filter(event => listedOffer(event.id, festival));
   const opened = useGiftOpened();
   const [filter, setFilter] = useState<typeof filters[number]>('all');
   const [dialog, setDialog] = useState<'calendar' | 'awards' | null>(null);
@@ -234,7 +236,7 @@ export function FestivalHub({ all, fromHome = false, children, resultsFor }: {
       <div className={styles.projection} aria-hidden />
       <div className={styles.dateline}>
         <button type="button" className={styles.calendar} aria-label={t.viewCalendar} onClick={() => setDialog('calendar')}>
-          <CalendarDays size={14} />{t.festivalDates}<ChevronRight size={13} />
+          <CalendarDays size={14} />{t.festivalDates.replace('{date}', opening('free', festival.startsAt, en, true).date)}<ChevronRight size={13} />
         </button>
         <span>{timeline[phase][en ? 1 : 0]}</span>
       </div>

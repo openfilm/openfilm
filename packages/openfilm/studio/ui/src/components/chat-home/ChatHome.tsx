@@ -42,7 +42,7 @@ import { createHomeMode } from './home-mode';
 import { ModeSwitch, Stage } from './HomeStage';
 import { FilmTrain } from './FilmTrain';
 import { NewYear } from './NewYear';
-import { festivalEnabled } from '../festival/campaign';
+import { useFestival } from '../festival/campaign';
 import { FestivalBanner, FestivalPerks } from '../festival/FestivalPerks';
 import { OpenSource } from './OpenSource';
 import { Inspiration } from './Inspiration';
@@ -148,6 +148,7 @@ export function ChatHome({ onOpenProject }: {
   const sheets = { 'data-tone': look.sheet, ...(ground ? { 'data-theme': look.sheet } : {}), ...(bare && look.glass === 'solid' ? {} : { 'data-glass': look.glass }) };
   const toast = useToast();
   /* the parts of the home this person has put away; with no activity to tell of there is none to put away */
+  const { visible: festivalEnabled } = useFestival();
   const shown = (part: HomePart) => !hides.includes(part), told = Boolean(useActivities()?.length) || festivalEnabled;
   const there = React.useMemo(() => PARTS.filter((part) => part !== 'activities' || told), [told]);
   /* where one is in the window of all the tools; none: it is put away */

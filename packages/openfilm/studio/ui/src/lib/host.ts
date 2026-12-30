@@ -410,6 +410,8 @@ export interface StudioHost {
   composer?: React.ComponentType<HostComposerProps>;
   /** An explicit account-checked choice for new conversations. Does not send a message. */
   chooseFestivalChat?: () => boolean;
+  /** The desktop protects free turns before returning an offer to display. */
+  festivalStatus?: () => Promise<{ enabled: boolean; now: number; startsAt: number | null; freeChat: boolean; sale: boolean } | null>;
   /**
    * The app shows someone new round as it first opens (lib/first-time), with the agent its chat works with read and
    * chosen there. Without this nothing of the kind is shown.

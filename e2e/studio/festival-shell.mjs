@@ -6,6 +6,7 @@ const root = fileURLToPath(new URL('../../packages/openfilm/', import.meta.url))
 const fixture = root + 'studio/ui/src/components/festival/test-shell.tsx';
 // Replace only the shell integrations and heavyweight artwork outside these flows.
 const defaults = {
+  '@/lib/host': 'export const studioHost={festivalStatus:async()=>({enabled:true,freeChat:true,sale:true,startsAt:Date.parse("2026-12-30T00:00:00+08:00"),now:Date.now()})};',
   '@/lib/community-profiles': 'export const currentAccount=()=>window.owner,useCurrentAccount=currentAccount,onAccountChange=()=>{};',
   '@/lib/sign-in-gate': 'export const requireAccount=()=>false,askedToSignIn=()=>{};',
   '@/lib/plugins-window': 'export const openPlugins=()=>{},closePlugins=()=>{},usePluginsWindow=()=>({sub:null});',

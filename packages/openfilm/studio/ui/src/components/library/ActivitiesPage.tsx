@@ -1,7 +1,7 @@
 /** The Community's activities (lib/activities), all of them: those on now, those being judged, and those before with who won. */
 import { useT } from '@/i18n';
 import { useActivities, type Activity } from '@/lib/activities';
-import { festivalEnabled } from '../festival/campaign';
+import { useFestival } from '../festival/campaign';
 import { outsideFestival } from '../festival/catalog';
 import { FestivalHub } from '../festival/FestivalHub';
 import { ActivityCard, ActivityTile } from './ActivityCards';
@@ -9,6 +9,7 @@ import styles from './ActivitiesPage.module.css';
 
 export function ActivitiesPage() {
   const t = useT(), all = useActivities();
+  const { visible: festivalEnabled } = useFestival();
   const of = (state: Activity['state']) => all?.filter(one => one.state === state && (!festivalEnabled || outsideFestival(one))) ?? [];
   const on = festivalEnabled ? [] : of('on');
   const history = (['judging', 'over'] as const).map((state) => {

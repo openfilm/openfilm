@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronRight, X } from 'lucide-react';
 import { useOwner } from './festival-client';
 import { entryName, getEvent } from './catalog';
-import { changeGuestPage, showFestival, useGuestResultsFor } from './campaign';
+import { changeGuestPage, listedOffer, showFestival, useFestival, useGuestResultsFor } from './campaign';
 import { festivalModal } from './dialog';
 import { festivalLabels } from './i18n/labels';
 import { FestivalHub } from './FestivalHub';
@@ -23,7 +23,8 @@ export default function GuestCatalog({page, en}: {page:string; en:boolean}) {
   useLayoutEffect(() => {
     if (owner) { changeGuestPage(null); showFestival(page, resultsFor); }
   }, [owner, page, resultsFor]);
-  const home = page === 'hub';
+  const festival = useFestival();
+  const home = page === 'hub' || !listedOffer(page, festival);
   return createPortal(<dialog {...festivalModal} ref={ref} className={styles.catalog}
     aria-label={labels.festivalName} onCancel={() => changeGuestPage(null)}>
     <div className={styles.bar}>

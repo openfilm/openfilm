@@ -1,10 +1,10 @@
 /** The header asks for free service only. The service decides eligibility, never this clock. */
-const startsAt = Date.parse('2026-12-30T00:00:00+08:00');
+export const offerStartsAt = Date.parse('2026-12-30T00:00:00+08:00');
 export const offerEndsAt = Date.parse('2027-01-11T00:00:00+08:00');
 
-export function freeDeepSeekTurn(model, now = Date.now()) {
+export function freeDeepSeekTurn(model, freeOnly = false) {
   return model?.keyEnv === 'OPENFILM_ACCOUNT_KEY' && /^deepseek\/deepseek-v4\.1-flash(?:-1214|-1017)?$/.test(model.model)
-    && now >= startsAt && now < offerEndsAt;
+    && freeOnly === true;
 }
 
 const reasons = {

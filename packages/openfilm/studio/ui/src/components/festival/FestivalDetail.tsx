@@ -2,9 +2,9 @@ import { festivalLabels } from './i18n/labels';
 import * as React from 'react';
 import { ArrowDown, ArrowUpRight, Box, ChevronDown, ChevronRight, Trophy } from 'lucide-react';
 import { categoryLabel, getEvent } from './catalog';
-import { showFestival, useFestival } from './campaign';
+import { listedOffer, showFestival, useFestival } from './campaign';
 import { poolCredits, poolFor } from './prizes';
-import { startsAtRelease, eventOpen, eventStatus, publishedIds } from './schedule';
+import { eventOpen, eventStatus, publishedIds } from './schedule';
 import { AwardTable } from './Awards';
 import { BrandLogo } from '../BrandLogo';
 import { FestivalBadge } from './FestivalBadge';
@@ -14,7 +14,7 @@ import recording from './art/stills/voice.webp';
 import { DoorTitle, FilmTitle, WhaleMark } from './FestivalArt';
 import { openGift, useGiftOpened } from './FestivalPerks';
 import { briefFor } from './i18n/briefs';
-import { localWindow, useFestivalEnglish } from './locale';
+import { opening, localWindow, useFestivalEnglish } from './locale';
 import { FestivalFilm } from './FestivalFilm';
 import { WishBox } from './WishBox';
 import { ContestPanel } from './ContestPanel';
@@ -35,11 +35,12 @@ function Offer({en, thanks, preview, close}: {en: boolean; thanks: boolean; prev
         ? t.thanksPaid
         : data.thanksEligible ? t.thanksEligible
         : t.thanksUnavailable}</p>}
+      {!data.discount && !thanks && <Notice en={en} busy={busy} error={explain({code:'not_open'},en)} refresh={run}/>}
       {data.discount && <div className={panel.info}>
         <h3>{t.discountRates}</h3>
         <p>{t.confirmOfferPrice}</p>
       </div>}
-      {!preview && <div className={panel.actions}><button type="button" className={panel.primary}
+      {!preview && (thanks || data.discount) && <div className={panel.actions}><button type="button" className={panel.primary}
         onClick={() => window.open('https://openfilm.dev/account#credits', '_blank', 'noopener,noreferrer')}>
         {t.manageSubscription} <ArrowUpRight size={15}/>
       </button></div>}
@@ -68,7 +69,8 @@ function MakersReel({ en, cover }: { en: boolean; cover: string }) {
 }
 
 export function FestivalDetail({ id }: { id: string }) {
-  const { phase, preview } = useFestival();
+  const festival = useFestival();
+  const { phase, preview } = festival;
   const en = useFestivalEnglish();
   const t = festivalLabels(en);
   const [dialog, setDialog] = React.useState(false);
@@ -81,6 +83,7 @@ export function FestivalDetail({ id }: { id: string }) {
   const [giftError, setGiftError] = React.useState('');
   React.useEffect(() => { setGiftError(''); setDialog(false); setViewBadge(false); }, [id]);
   const awards = React.useRef<HTMLElement>(null);
+  if (!listedOffer(id, festival)) return null;
   const item = getEvent(id, en), brief = briefFor(id, en), pool = poolFor(id), related = getEvent(brief.related, en);
   const badge = id === 'beta' || id === 'debut';
   const published = publishedIds.includes(id);
@@ -93,12 +96,13 @@ export function FestivalDetail({ id }: { id: string }) {
   const history = entries && (phase === 'review' || phase === 'payout' || phase === 'ended');
   const showAction = id !== 'ideas' && ((open && !received) || badge || results || preparing);
   const accountAction = () => withAccount(() => setDialog(true));
-  const windowLabel = en ? localWindow(id) : '';
+  const start = opening(id, festival.startsAt, en);
+  const windowLabel = en ? localWindow(id, festival.startsAt) : '';
   const awardTitle = t.prizes;
   const schedule = id === 'beta' ? [
     [t.jan1, t.issuedToBeta],
   ] : [
-    [startsAtRelease(id) ? t.jan1 : t.dec30, t.opensAtMidnight],
+    [start.date, t.opensAtMidnight.replace('{time}', start.time)],
     [t.jan10, id === 'invite'
       ? t.signupEnd
       : t.closesAtEndOfDay],
@@ -209,11 +213,11 @@ export function FestivalDetail({ id }: { id: string }) {
                 <p>{windowLabel}</p>
               </section>}
             </section>
-            <button type="button" className={styles.related} onClick={() => showFestival(related.id)}>
+            {listedOffer(related.id, festival) && <button type="button" className={styles.related} onClick={() => showFestival(related.id)}>
               <img src={related.image} data-badge={related.badge || undefined} alt="" draggable={false} />
               <span><small>{categoryLabel(related.category, en)}</small>{related.id === 'film' ? related.subtitle : related.title}</span>
               <ChevronRight size={16} />
-            </button>
+            </button>}
           </aside>
         </div>
         {item.contest && <section className={styles.prizes} ref={awards} tabIndex={-1} aria-label={awardTitle}>

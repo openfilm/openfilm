@@ -203,6 +203,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   platform: process.platform,
   /* the app: its flavour and version, the layout it kept and ffmpeg */
   hello: () => ipcRenderer.invoke('desktop:hello'),
+  festivalStatus: () => ipcRenderer.invoke('desktop:festival-status'),
   onPausePreview: on('desktop:pause-preview'),
   previewResumed: () => ipcRenderer.send('desktop:preview-resumed'),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },

@@ -6,6 +6,7 @@
  *
  *   const text = await quickAsk({ harness, options, text, signal, onText, light: true });   // null: ask the agent
  */
+import { freeOnlyRequested } from './festival-status.mjs';
 import { freeDeepSeekTurn } from './deepseek-offer.mjs';
 import { lightestEffort } from './effort-levels.mjs';
 
@@ -30,7 +31,7 @@ export function quickRequest(harness, options, light) {
   return {
     url: `${model.baseUrl.replace(/\/+$/, '')}/chat/completions`,
     key,
-    freeDeepSeek: freeDeepSeekTurn(model),
+    freeDeepSeek: freeDeepSeekTurn(model, freeOnlyRequested()),
     body: { model: model.model, stream: true, ...(effort === 'auto' ? {} : { reasoning: { effort: effort === 'off' ? 'none' : effort } }) },
   };
 }

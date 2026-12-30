@@ -63,7 +63,7 @@ import { useCollections } from '@/lib/film-collections';
 import { AssetDetail } from './AssetDetail';
 import { cached, dropCached, readCached } from '@/lib/community-cache';
 import { ActivitiesPage } from './ActivitiesPage';
-import { festivalPrefix, festivalEnabled } from '../festival/campaign';
+import { festivalPrefix, listedOffer, useFestival } from '../festival/campaign';
 import { getEvent } from '../festival/catalog';
 import { FestivalDetail } from '../festival/FestivalDetail';
 import { ActivityPage } from './ActivityPage';
@@ -158,6 +158,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /** the name of the work opened in the creator studio's Works (`publish` and its entry), for the way to it at the top */
   onWorkTitle?: (title: string | null) => void;
 }) {
+  const festival = useFestival();
   const t = useT();
   const filmKind = useFilmKind();
   /* drawn as the desktop sidebar's page (components/CommunityFrame): its first page and its own places are laid out
@@ -1229,8 +1230,9 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   }
   if (line === 'benchmark') return <BenchmarkPage />;
   if (line === 'activities') return <ActivitiesPage />;
-  if (festivalEnabled && line.startsWith('activity:' + festivalPrefix)) {
+  if (line.startsWith('activity:' + festivalPrefix)) {
     const id = line.slice('activity:'.length + festivalPrefix.length);
+    if (!listedOffer(id, festival)) return <ActivitiesPage />;
     if (getEvent(id)) return <FestivalDetail key={id} id={id} />;
   }
   if (line.startsWith('activity:')) return <ActivityPage key={line} id={line.slice('activity:'.length)} />;

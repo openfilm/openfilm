@@ -23,7 +23,7 @@ const shell = `
 // Import the desktop's actual chooseFestivalChat. A never-ready bridge prevents it
 // from starting Studio or the chat runtime; every preference change is observable.
 const stubs = {
-  './bridge': 'export const ready = new Promise(()=>{}), ownWindow = false, host = window.bridge = {};',
+  './bridge': 'export const ready = new Promise(()=>{}), ownWindow = false, host = window.bridge = { festivalStatus:async()=>({enabled:true,freeChat:true,sale:true,startsAt:Date.parse("2026-12-30T00:00:00+08:00"),now:Date.now()}) };',
   '@/lib/host': 'export {host as studioHost} from "./bridge";',
   'openfilm/studio-ui/App.tsx': 'export const App=null;',
   'openfilm/studio-ui/components/chat-home/ConversationTools.tsx': 'export const ConversationTools=null;',
@@ -224,3 +224,43 @@ for (const [freeChat, shown, error] of [
     assert.deepEqual(await page.evaluate(() => window.calls), [['GET perks'], ['GET perks']]);
   });
 }
+
+test('the festival waits for public status, filters paused offers and recovers after going offline', async t => {
+  const bundle = await bundleFestival(`
+    import {createRoot} from 'react-dom/client';
+    import {useFestival, listedOffer} from './campaign';
+    import {opening} from './locale';
+    function Gate() {
+      const state = useFestival();
+      return <output>{state.visible ? [state.phase, opening('free',state.startsAt,false).time,
+        ...['free', 'sale', 'film'].filter(id=>listedOffer(id,state))].join(' ') : 'hidden'}</output>;
+    }
+    createRoot(document.body.appendChild(document.createElement('main'))).render(<Gate/>);
+  `, {
+    '@/lib/host': 'export const studioHost={festivalStatus:async()=>window.availability};',
+  });
+  const page = await browser.newPage({offline:true});
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  await page.addScriptTag({content:bundle});
+  const status = text => page.getByText(text, {exact:true}).waitFor();
+  const set = data => page.evaluate(value => {
+    window.availability = value;
+    window.dispatchEvent(new Event('online'));
+  }, data);
+  await status('hidden');
+  const startsAt = Date.parse('2026-12-31T10:17:00+08:00');
+  const response = {enabled:true,startsAt,now:startsAt,freeChat:false,sale:false};
+  await set(response);
+  await status('early 10:17 film');
+  await set({...response,freeChat:true});
+  await status('early 10:17 free film');
+  await set({...response,sale:true});
+  await status('early 10:17 sale film');
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await status('hidden');
+  await set({...response,now:Date.parse('2027-01-11T00:00:00+08:00'),sale:true,freeChat:true});
+  await status('review 10:17 film');
+  await set({...response,enabled:false});
+  await status('hidden');
+});

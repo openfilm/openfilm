@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { desktopFestival, freeOnlyRequested } from './festival-status.mjs';
 import { quickAsk } from './agent-quick-ask.mjs';
 import { AgentSession } from './agents.mjs';
 import { agentOffer } from './openfilm-agent.mjs';
@@ -12,15 +13,46 @@ import { deepSeekPause, freeDeepSeekTurn, offerEndsAt } from './deepseek-offer.m
 const model = 'deepseek/deepseek-v4.1-flash-1214';
 const start = Date.parse('2026-12-30T00:00:00+08:00');
 const builtIn = { model, keyEnv: 'OPENFILM_ACCOUNT_KEY' };
-test('Free DeepSeek request marker is limited to built-in Flash turns within the offer', () => {
-  assert.equal(freeDeepSeekTurn(builtIn, start - 1), false);
+test('An official free-only response protects only the three built-in models', () => {
+  assert.equal(freeDeepSeekTurn(builtIn), false);
   for (const suffix of ['', '-1214', '-1017']) {
-    assert.equal(freeDeepSeekTurn({ ...builtIn, model: 'deepseek/deepseek-v4.1-flash' + suffix }, start), true);
+    assert.equal(freeDeepSeekTurn({ ...builtIn, model: 'deepseek/deepseek-v4.1-flash' + suffix }, true), true);
   }
-  assert.equal(freeDeepSeekTurn(builtIn, offerEndsAt - 1), true);
-  assert.equal(freeDeepSeekTurn(builtIn, offerEndsAt), false);
-  assert.equal(freeDeepSeekTurn({ ...builtIn, model: 'deepseek/other' }, start), false);
-  assert.equal(freeDeepSeekTurn({ ...builtIn, keyEnv: 'OPENFILM_BYOK_KEY_x' }, start), false);
+  assert.equal(freeDeepSeekTurn({ ...builtIn, model: 'deepseek/other' }, true), false);
+  assert.equal(freeDeepSeekTurn({ ...builtIn, keyEnv: 'OPENFILM_BYOK_KEY_x' }, true), false);
+});
+
+const live = {enabled:true, startsAt:start, now:start + 3000, freeChat:true, sale:false};
+function statusFixture(t, read) {
+  const folder = mkdtempSync(join(tmpdir(), 'ny27-'));
+  t.after(() => {
+    rmSync(folder, {recursive:true, force:true});
+    desktopFestival(join(folder, 'missing'), read);
+  });
+  const path = join(folder, 'guard');
+  return { status: desktopFestival(path, read), path };
+}
+
+test('No guard without confirmation. A confirmed guard survives revocation, restart and outage', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: start - 500_000 });
+  let reply = null;
+  const { status, path } = statusFixture(t, async () => reply);
+  for (reply of [null, {}, {...live, enabled:false}, {...live, startsAt:null}, {...live, now:start-1},
+    {...live, now:offerEndsAt}, {...live, freeChat:false}]) {
+    assert.equal((await status()).freeChat, false);
+    assert.equal(freeOnlyRequested(), false);
+  }
+  reply = live;
+  assert.deepEqual(await status(), live);
+  assert.equal(freeOnlyRequested(), true);
+  reply = {...live, enabled:false};
+  assert.equal((await status()).enabled, false);
+  assert.equal(freeOnlyRequested(), true);
+  const unavailable = desktopFestival(path, () => { throw Error('offline'); });
+  await assert.rejects(unavailable(), /offline/);
+  assert.equal(freeOnlyRequested(), true);
+  t.mock.timers.tick(offerEndsAt - live.now + 70000);
+  assert.equal(freeOnlyRequested(), false);
 });
 
 const busy = 'Free DeepSeek: hourly limit reached. Try again in 1 second. No credits were charged.';
@@ -57,9 +89,8 @@ for (const [status, code, message, reason] of [[429, 'festival_busy', busy, 'hou
       harness: { home: join(work, 'home'), ...offer, env: { OPENFILM_ACCOUNT_KEY: 'ofk-test-account' } } });
     try {
       await session.start();
-      const before = freeDeepSeekTurn(builtIn);
-      const error = await session.prompt([{ type: 'text', text: 'hi' }]).then(() => null, e => e);
-      assert.deepEqual(requests, [{ model, offer: before ? 'ny27' : undefined }]);
+      const error = await session.prompt([{ type: 'text', text: 'hi' }], { freeOnly: true }).then(() => null, e => e);
+      assert.deepEqual(requests, [{ model, offer: 'ny27' }]);
       assert.equal(deepSeekPause(error?.message, start)?.reason, reason, String(error?.message));
     } finally {
       session.close();
@@ -71,6 +102,8 @@ for (const [status, code, message, reason] of [[429, 'festival_busy', busy, 'hou
 
 test('Studio quick requests use the same header and do not fall back on a refusal', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: start });
+  const { status } = statusFixture(t, async () => live);
+  await status();
   const offer = agentOffer({ default: model, data: [{ id: model }, { id: 'other' }] }, 'https://openfilm.test/v1');
   const harness = { ...offer, env: { OPENFILM_ACCOUNT_KEY: 'test' } };
   const headers = [];

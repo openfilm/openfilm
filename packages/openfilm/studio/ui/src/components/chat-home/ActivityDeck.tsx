@@ -27,9 +27,9 @@ export const onHome = (all: readonly Activity[], order: readonly string[] | null
 export function ActivityDeck({ activities: cards }: { activities: readonly Activity[] }) {
   const t = useT(), language = useLanguage();
   const deck = React.useRef<HTMLElement>(null);
-  const { visible, phase } = useFestival();
+  const { visible, phase, freeChat, sale } = useFestival();
   const festival = visible ? (['review', 'payout', 'ended'].includes(phase)
-    ? contestIds : ['film', 'whale', 'free', 'sale', 'contribute', 'invite']) : null;
+    ? contestIds : ['film', 'whale', ...(freeChat ? ['free'] : []), ...(sale ? ['sale'] : []), 'contribute', 'invite']) : null;
   // Lead with the festival, then keep the regular community cards in console order.
   const slides = festival ? [...festival, ...cards] : cards;
   const count = slides.length;

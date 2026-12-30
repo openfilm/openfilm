@@ -33,6 +33,7 @@ import { PAGE_FAILURE_WORDS, RECOVERY_WORDS } from './i18n/page-failure.mjs';
 import { watchRenderer } from './renderer-recovery.mjs';
 import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
+import { desktopFestival } from './festival-status.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
 import { logFile } from './log-file.mjs';
@@ -122,6 +123,8 @@ app.setName(PRODUCT_NAME);
 if (windows) app.setAppUserModelId(IDENTITY.bundleId);
 app.setPath('userData', IDENTITY.userData ?? join(app.getPath('appData'), PRODUCT_NAME));
 const DATA = app.getPath('userData');
+const festivalStatus = desktopFestival(join(DATA, 'ny27-free-until'), () =>
+  studioApi('/api/festival/status', 'GET', undefined, AbortSignal.timeout(6000)));
 const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? process.env.OPENFILM_HOME ?? join(app.getPath('home'), '.openfilm');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
@@ -1608,6 +1611,7 @@ async function start() {
     showTray();
   });
   /* the page is up and takes the link that opened the app, if one did (deep-links.mjs) */
+  ipcMain.handle('desktop:festival-status', event => fromPage(event) ? festivalStatus().catch(() => null) : null);
   ipcMain.handle('desktop:take-link', (event) => (fromPage(event) ? links.take() : null));
   ipcMain.on('desktop:preview-resumed', (event) => {
     if (fromPage(event)) pausedPreviews.delete(previewOwner(event.sender));

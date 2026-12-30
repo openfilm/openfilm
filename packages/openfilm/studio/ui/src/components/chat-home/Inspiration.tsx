@@ -15,7 +15,7 @@ import { pickEntry, picksFirst, useFeatured } from '@/lib/film-picks';
 import { streamConfig } from '@/lib/film-stream';
 import { filmTags } from '@/lib/film-tags';
 import { openExample, openPlugins, openTutorial } from '@/lib/plugins-window';
-import { festivalEnabled } from '../festival/campaign';
+import { useFestival } from '../festival/campaign';
 import { FestivalHub } from '../festival/FestivalHub';
 import { ActivityTile } from '../library/ActivityCards';
 import { CardPicture } from '../library/CardPicture';
@@ -231,6 +231,7 @@ function CommunityPicks({ tab, words, limit, videos, featured, waiting }: {
 /** What one takes part in: those that are on, then the latest that closed, as large as the films under the other tabs. The rest are on their own page. */
 function Activities({ columns }: { columns: number }) {
   const t = useT(), all = useActivities();
+  const { visible: festivalEnabled } = useFestival();
   if (festivalEnabled) return <FestivalHub all={all} fromHome />;
   if (!all) return <div aria-busy="true" />;
   if (!all.length) return <p role="status" className={styles.none}>{t('activity.none')}</p>;

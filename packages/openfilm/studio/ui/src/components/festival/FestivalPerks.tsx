@@ -143,6 +143,7 @@ export function FestivalBanner({ dressed }: { dressed: Dressed }) {
   const en = useFestivalEnglish();
   const t = festivalLabels(en);
   const active = usePerks();
+  const { freeChat, sale } = useFestival();
   const [dismissed, dismiss] = React.useState(false);
   if (!active || dismissed) return null;
   const title = t.festivalName;
@@ -153,12 +154,12 @@ export function FestivalBanner({ dressed }: { dressed: Dressed }) {
         <button type="button" className={styles.title} onClick={() => showFestival('hub')}>
           <NewYearMark />{title}
         </button>
-        <button type="button" className={styles.offer} aria-label={unlimited} onClick={() => showFestival('free')}>
+        {freeChat && <button type="button" className={styles.offer} aria-label={unlimited} onClick={() => showFestival('free')}>
           <span>{unlimited}</span><span>{t.freeDeepSeekShort}</span>
-        </button>
-        <button type="button" className={styles.price} onClick={() => showFestival('sale')}>
+        </button>}
+        {sale && <button type="button" className={styles.price} onClick={() => showFestival('sale')}>
           {t.subscriptionOffer}
-        </button>
+        </button>}
         <button type="button" className={styles.all} onClick={() => showFestival('hub')}>
           {t.allEvents}<ChevronRight size={13} aria-hidden />
         </button>

@@ -34,3 +34,14 @@ test('an anonymous wish request reads the offer only and cannot draw or post', a
     await assert.rejects(festivalRequest(['wishes'], 'POST', {action}, reader, () => assert.fail()), /sign in/i);
   }
 });
+
+test('festival status uses only GET and sends no identity or credentials', async () => {
+  assert.throws(() => festivalRoute(['status'], 'POST'));
+  const status = { enabled: true, now: 1800000000000, startsAt: 1799000000000, freeChat: false, sale: true };
+  const result = await festivalRequest(['status'], 'GET', undefined, () => assert.fail(), async (url, init) => {
+    assert.equal(new URL(url).pathname, '/v1/community/festival/status');
+    assert.equal(init.headers.authorization, undefined);
+    return Response.json(status);
+  });
+  assert.deepEqual(result, status);
+});

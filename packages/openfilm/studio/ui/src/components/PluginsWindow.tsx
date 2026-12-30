@@ -17,7 +17,7 @@ import { KindIcon } from './feature-kinds';
 import { PluginsPane, QuickSearch } from './library/LazyPluginsPane';
 import { socialWords } from '@/i18n/social';
 import { useLanguage, useT } from '@/i18n';
-import { festivalPrefix, festivalEnabled } from './festival/campaign';
+import { festivalPrefix, listedOffer, useFestival } from './festival/campaign';
 import { getEvent, entryName } from './festival/catalog';
 import { inLanguage, useActivities } from '@/lib/activities';
 import { studioHost } from '@/lib/host';
@@ -35,6 +35,7 @@ import { watchCommunity } from '@/lib/community-live';
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
 
 export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: string | null; /** an editor's Open */ onShowWorkbench?: (plugin: Plugin) => void }) {
+  const festivalState = useFestival();
   const t = useT();
   const placeState = usePluginsWindow();
   const { open, line, page, query: asked, sub, fromHome } = placeState;
@@ -161,7 +162,8 @@ export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: strin
     const author = line.startsWith('author:') ? line.slice('author:'.length) : null;
     const category = author ? 'creators' : shown;
     const activity = line.startsWith('activity:') ? activities?.find(({ id }) => line === `activity:${id}`) : undefined;
-    const festival = festivalEnabled && line.startsWith('activity:' + festivalPrefix) ? getEvent(line.slice('activity:'.length + festivalPrefix.length), language !== 'zh-CN') : undefined;
+    const festivalId = line.startsWith('activity:' + festivalPrefix) ? line.slice('activity:'.length + festivalPrefix.length) : null;
+    const festival = festivalId && listedOffer(festivalId, festivalState) ? getEvent(festivalId, language !== 'zh-CN') : undefined;
     const where = names[category];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
     /* a sort of a store's things (素材's kind; 插件's editors or connectors; 技能's job, or all of them): its crumb under the store */
