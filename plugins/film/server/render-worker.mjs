@@ -89,12 +89,14 @@ if (process.argv.includes('--pool')) {
   });
 } else {
   const abort = new AbortController();
+  let seekingUntil = -Infinity;
   /** @param {string[]} args @param {Record<string, unknown>} opts */
   const draw = async (args, opts) => {
     try {
       const progress = (/** @type {number} */ done, /** @type {number} */ total) => { process.send?.({ type: 'progress', done, total }); };
       const result = await renderForJob(args, {
         ...opts, signal: abort.signal,
+        ...(opts.stagedOutput && process.platform === 'win32' ? { seeking: () => performance.now() < seekingUntil } : {}),
         ...(opts.traceRoutes ? { onChunkRoute: (/** @type {unknown} */ segment) => process.send?.({ type: 'chunkRoute', segment }) } : {}),
         onWorkerLimit: (/** @type {number} */ limit) => process.send?.({ type: 'workerLimit', limit }),
         onKept: (/** @type {number} */ frames, /** @type {string} */ folder) => { process.send?.({ type: 'kept', frames, folder }); },
@@ -114,6 +116,8 @@ if (process.argv.includes('--pool')) {
   };
   process.on('message', (/** @type {{ type?: string, args?: string[], opts: Record<string, unknown>, commit?: number, browserCheck?: Parameters<typeof inheritWindowsBrowser>[0] }} */ m) => {
     if (m?.type === 'memory') tellCommitAvailable(m.commit);
+    // Hints expire even if the viewer closes, changes tabs, or loses its connection.
+    else if (m?.type === 'seeking') seekingUntil = performance.now() + 360;
     else if (m?.type === 'cancel') abort.abort();
     else if (m?.type === STUDIO_SHUTDOWN) abort.abort(STUDIO_SHUTDOWN);
     else if (m?.args) {

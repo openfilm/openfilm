@@ -211,6 +211,11 @@ export async function cancelExport(projectId: string, jobId: string): Promise<vo
   await call(`${endpoint(projectId)}/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
 }
 
+/** A stalled foreground seek can briefly share the video decoder with this job. */
+export async function notifyExportSeek(projectId: string, jobId: string): Promise<void> {
+  await call(`${endpoint(projectId)}/${encodeURIComponent(jobId)}/seeking`, { method: 'POST', json: {} });
+}
+
 /** Show the export's file in the system's file manager. */
 export async function revealExport(projectId: string, jobId: string): Promise<void> {
   await call(`${endpoint(projectId)}/${encodeURIComponent(jobId)}/reveal`, { method: 'POST', json: {} });

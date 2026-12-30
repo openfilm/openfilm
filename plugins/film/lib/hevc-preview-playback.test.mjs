@@ -8,6 +8,7 @@ import {
   seekScheduler,
   playback,
   playbackPlan,
+  readWindow,
 } from "./hevc-preview-playback.mjs";
 
 const samples = [
@@ -156,7 +157,7 @@ test("six inputs saturate four slots, rejected work yields its slot and an abort
   assert.equal(started.length, 5);
 });
 
-function fixture(t, get, defer = false) {
+function fixture(t, get, defer = false, prepare = () => ({})) {
   const frames = [],
     sent = [],
     write = Promise.withResolvers();
@@ -237,7 +238,7 @@ function fixture(t, get, defer = false) {
   );
   session = playback(
     lane,
-    { feed, visible: feed.slice(1).map((p) => p.pts) },
+    { feed, visible: feed.slice(1).map((p) => p.pts), ...prepare(feed, lane) },
     (frame, _, pts) => frame.timestamp === pts
   );
   t.after(() => session.close());
@@ -250,6 +251,31 @@ function fixture(t, get, defer = false) {
     notify: (pts) => note(0, { mediaTime: pts / 1e6 }),
   };
 }
+
+test("a scrub continuation counts existing outputs against the same playback budget", async (t) => {
+  const checked = [];
+  const get = async (_, { headers }) => {
+    assert.equal(headers.Range, "bytes=30-199");
+    return new Response(new Uint8Array(170), {
+      status: 206,
+      headers: { "content-range": "bytes 30-199/200", "content-length": "170", "x-openfilm-media-id": "same" },
+    });
+  };
+  const { session, frames, write, sent } = fixture(t, get, false, (feed, lane) => ({
+    decoder: lane.decoder,
+    feed: feed.slice(3),
+    submitted: 2,
+    buffered: [33333, 66666].map(timestamp => ({ clone: () => ({ timestamp, close() {} }) })),
+    validate(view, at, size) { checked.push([view.byteLength, at, size]); },
+  }));
+  assert.ok(await session.ready);
+  await turn();
+  assert.deepEqual(checked, [0, 10, 20, 30].map(at => [170, at, 10]));
+  assert.equal(frames.length, 4);
+  write.resolve();
+  session.tick(33333);
+  assert.deepEqual(sent, [33333]);
+});
 
 test("one source picture per refresh through boundary jitter, then catch up after a stall", async (t) => {
   const { session, write, sent, notify } = fixture(t);
@@ -339,6 +365,32 @@ test("reject stale media and abort a pending range without feeding a decoder", a
   assert.equal(await session.ready, false);
   assert.equal(session.signal.aborted, true);
   assert.deepEqual(frames, []);
+});
+
+test("replay one transient window, retaining identity, bounds and cancellation", async (t) => {
+  const lane = { src: "http://local/file.mp4", index: { bytes: 40, identity: "original" } };
+  const read = signal => readWindow(lane, [{ offset: 10, size: 2 }], 0, signal);
+  const packet = (id = "original") => new Response(Uint8Array.of(7, 8), {
+    status: 206, headers: { "content-range": "bytes 10-11/40", "content-length": "2", "x-openfilm-media-id": id },
+  });
+  const unavailable = () => new Response(null, { status: 503 });
+  const stop = new AbortController();
+  const responses = [unavailable(), packet(), unavailable(), packet("changed"), unavailable(), unavailable(), packet("changed")];
+  const calls = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, lane.src);
+    assert.equal(init.headers.Range, "bytes=10-11");
+    assert.equal(init.signal, stop.signal);
+    if (responses.length) return responses.shift();
+    stop.abort();
+    return unavailable();
+  });
+  assert.deepEqual((await read(stop.signal)).bytes, Uint8Array.of(7, 8));
+  for (const count of [4, 6, 7]) {
+    await assert.rejects(read(stop.signal), /source changed/);
+    assert.equal(calls.mock.callCount(), count);
+  }
+  await assert.rejects(read(stop.signal), { name: "AbortError" });
+  assert.equal(calls.mock.callCount(), 8);
 });
 
 test("closing during a range read releases a waiting play cue immediately", async (t) => {

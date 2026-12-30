@@ -7,7 +7,7 @@ import { usePageInFront, useT } from 'openfilm/studio/react';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
   basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, listTimelineExports, openExport,
-  revealExport, type ExportJob,
+  revealExport, notifyExportSeek, type ExportJob,
 } from '@openfilm/film/page';
 import { capCutDraftHints } from '../../lib/nle-settings';
 import { destinationAccessKey } from '../../lib/destination-access';
@@ -53,7 +53,7 @@ export interface ExportTrayHandle {
  * timeline while they run still shows how far they have got.
  * `onError`: a finished export that could not be opened or shown (its file moved or deleted since), in a sentence.
  */
-export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void; timelines?: ReadonlyArray<{ id: string; label: string }> }>(function ExportTray({ projectId, onError, timelines }, ref) {
+export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void; timelines?: ReadonlyArray<{ id: string; label: string }>; waitingForSeek?: () => boolean }>(function ExportTray({ projectId, onError, timelines, waitingForSeek }, ref) {
   const t = useT();
   const fileAction = (run: Promise<void>) => {
     void run.catch((error) => onError?.(t(error?.code === 'export-open-failed' ? 'plugin.cut.exportTray.openFailed' : 'plugin.cut.exportTray.fileGone')));
@@ -99,6 +99,16 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     : pct != null && !Number.isInteger(pct) ? `${pct}%` : null;
   /* told by the page in front only, of those kept in the window (openfilm/studio keepPages) */
   const inFront = usePageInFront(projectId);
+  // Piggyback on the existing progress updates. No polling or traffic for normal playback or fast seeks.
+  const lastHint = React.useRef(-Infinity);
+  React.useEffect(() => {
+    if (!inFront || document.hidden || !current?.encoder?.endsWith('_nvenc') || current.phase !== 'rendering' || !waitingForSeek?.()) return;
+    const now = performance.now();
+    if (now - lastHint.current < 180) return;
+    // Never queue hints behind a stalled server. The tray can also show a sibling timeline.
+    lastHint.current = Infinity;
+    void notifyExportSeek(current.project || projectId, current.id).catch(() => {}).finally(() => { lastHint.current = now; });
+  }, [current, inFront, projectId, waitingForSeek]);
   React.useEffect(() => {
     if (inFront) studioHost?.tabs?.report({ exporting: pct == null ? share : pct / 100, exportStage });
   }, [share, pct, exportStage, inFront]);

@@ -11,7 +11,7 @@ import { placed, p010Turn } from './compose.mjs';
 import { footageTick } from './direct.mjs';
 import { metalParams } from './metal.mjs';
 import { checkedCompositeHash } from './surface-check.mjs';
-import { CompositeError, compositeCommands, cudaDelivery } from './cuda-compositor.mjs';
+import { CompositeError, compositeFeed, cudaDelivery } from './cuda-compositor.mjs';
 import { sampleRevision } from './avc-samples.mjs';
 import { presentationOrder } from 'openfilm/kernel/video-index';
 
@@ -55,11 +55,16 @@ async function camera(layer, signal) {
   const fields = 'stream=codec_name,profile,codec_tag_string,width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries,'+
     'sample_aspect_ratio,field_order,start_pts,time_base,nb_frames,extradata,extradata_size:stream_tags=rotate:'+
     'stream_side_data=side_data_type,displaymatrix,rotation,dv_profile,dv_bl_signal_compatibility_id,el_present_flag:'+
-    'packet=pts,dts,pos,size,flags:format=start_time,format_name';
-  const {stdout} = await probe('ffprobe',['-v','error','-select_streams','v','-read_intervals','%+#65537',
-    '-show_data','-show_entries',fields,'-of','json=compact=1','-i',file],
-    {windowsHide:true,timeout:15000,maxBuffer:16*1024**2,signal});
-  const {streams,packets,format} = parseFfprobeJson(stdout), s = streams[0];
+    'format=start_time,format_name';
+  // -show_data also formats the payload of every selected packet, even when
+  // packet.data is filtered out of the JSON. Only hvcC needs the hex dump.
+  const inspect = async (args, entries) => {
+    const {stdout} = await probe('ffprobe',['-v','error','-select_streams','v',...args,
+      '-show_entries',entries,'-of','json=compact=1','-i',file],
+      {windowsHide:true,timeout:15000,maxBuffer:16*1024**2,signal});
+    return parseFfprobeJson(stdout);
+  };
+  const {streams,format} = await inspect(['-show_data'], fields), s = streams[0];
   const turn = turns[p010Turn(s,layer.own)];
   requireLayer(streams.length===1 && s.codec_tag_string==='hvc1' && s.profile==='Main 10' && s.color_range==='tv'
     && s.color_transfer==='arib-std-b67' && s.color_primaries==='bt2020' && s.color_space==='bt2020nc'
@@ -72,6 +77,8 @@ async function camera(layer, signal) {
   const bytes = Buffer.from(s.extradata.split('\n').filter(Boolean).map(line=>line.slice(10,49).replaceAll(' ','')).join(''),'hex');
   requireLayer(bytes.length===s.extradata_size,'truncated HEVC header');
   const [n,d] = s.time_base.split('/').map(Number);
+  const {packets} = await inspect(['-read_intervals','%+#65537'], 'packet=pts,dts,pos,size,flags');
+  requireLayer(sampleRevision(await stat(file))===sampleRevision(before),'source changed');
   requireLayer(packets?.length && packets.length===Number(s.nb_frames) && packets.length<=65536 && n>0 && d>0,'invalid clock');
   const seen = new Set();
   let last = 0;
@@ -139,7 +146,7 @@ export function main10Session(hlg) {
     if (!tables.has(name)) tables.set(name,readFile(join(looksDir(),name),{encoding:'utf8',signal}).then(packDisplayCube));
     return tables.get(name);
   }
-  return async function encode(plan,file,{size,scale,rate,format,pictures,signal,onFrames,acceptStream,timeoutMs}) {
+  return async function encode(plan,file,{size,scale,rate,format,pictures,signal,onFrames,acceptStream,timeoutMs,seeking}) {
     const preset=cudaDelivery(size,rate,format,undefined,hlg);
     requireLayer(preset && plan.pieces.length<=32,'invalid delivery settings');
     const frames=Array.from({length:plan.frames},()=>[]);
@@ -174,16 +181,21 @@ export function main10Session(hlg) {
     const indices=Array(plan.frames).fill(-1), cards=[];
     let bytes=0;
     for (const pic of plan.pictures) {
-      const path=pictures.get(pic.state);
+      // A sibling encoder may have stopped while the page is still painting.
+      signal.throwIfAborted();
+      let cancel;
+      const stopped=new Promise(resolve=>{ cancel=resolve; signal.addEventListener('abort',cancel,{once:true}); });
+      const path=await Promise.race([pictures.get(pic.state),stopped]).finally(()=>signal.removeEventListener('abort',cancel));
+      signal.throwIfAborted();
       const info=await stat(path);
       requireLayer((bytes+=info.size)<=128*1024**2,'title budget exceeded');
       for (const [a,b] of pic.runs) indices.fill(cards.length,a,b);
       cards.push(await readFile(path,{signal}));
     }
     await check();
-    const commands=compositeCommands({frames,ranges,cubes},cards,indices);
-    await runNativeComposite(file,{main10:true,hlg,files:ranges.map(r=>r.file),commands},
-      {...preset,width:size.w,height:size.h,count:plan.frames,signal,onFrames,stallMs:timeoutMs});
+    const feed=compositeFeed({frames,ranges,cubes},cards,indices,{seeking,signal,onFrames});
+    await runNativeComposite(file,{main10:true,hlg,files:ranges.map(r=>r.file),commands:feed.commands},
+      {...preset,width:size.w,height:size.h,count:plan.frames,signal,onFrames:feed.onFrames,stallMs:timeoutMs});
     await check();
     acceptStream(await checkedCompositeHash(file,{size,rate,count:plan.frames,signal,hlg}));
   };

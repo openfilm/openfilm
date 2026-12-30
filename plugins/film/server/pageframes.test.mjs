@@ -379,6 +379,53 @@ test('a page whose ready fails on a file not there says which, by its path in th
   assert.equal((await fixed.json()).duration, 3);
 });
 
+test('an abandoned export strip releases its frame only after the last reader leaves and can reopen it immediately', { timeout: 30_000 }, async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Strip') } })).json();
+  const began = Promise.withResolvers();
+  const gone = Promise.withResolvers();
+  let attempts = 0;
+  const hold = createServer((req, res) => {
+    if (req.url !== '/draw' || ++attempts > 1) { res.writeHead(204); res.end(); return; }
+    res.once('close', () => gone.resolve());
+    began.resolve();
+  });
+  await new Promise((done) => hold.listen(0, '127.0.0.1', () => done(undefined)));
+  try {
+    writeFileSync(join(project.path, 'p.html'), `<!doctype html><body style="background:#06c"><script>
+      window.film = { duration: 4, frame(t) {
+        if (Math.abs(t - 1) > .01) return;
+        return new Promise(resolve => {
+          const img = new Image();
+          img.onload = img.onerror = () => resolve();
+          img.src = 'http://127.0.0.1:${hold.address().port}/draw';
+        });
+      } };
+    </script></body>`);
+    writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html' }] }] }));
+    const url = `${studio.origin}/api/projects/${project.id}/media?what=frame&path=film.html&ms=1000&w=240`;
+    const draw = signal => fetch(url, { headers: { 'x-studio-key': studio.key }, signal });
+    const a = new AbortController(), b = new AbortController();
+    const first = draw(a.signal), second = draw(b.signal);
+    await began.promise;
+    a.abort();
+    await assert.rejects(first, { name: 'AbortError' });
+    const stillOpen = await Promise.race([gone.promise.then(() => false), new Promise(ok => setTimeout(() => ok(true), 150))]);
+    assert.equal(stillOpen, true);
+    b.abort();
+    await assert.rejects(second, { name: 'AbortError' });
+    await gone.promise;
+    const fresh = await draw();
+    assert.equal(fresh.status, 200);
+    const kept = await draw();
+    assert.deepEqual(Buffer.from(await kept.arrayBuffer()), Buffer.from(await fresh.arrayBuffer()));
+    assert.equal(attempts, 2);
+  } finally {
+    hold.closeAllConnections();
+    hold.close();
+  }
+});
+
+
 test('a page is opened once for its poster, its thumbnails and its facts, each picture at its own width', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Opened once') } })).json();
   /* each time the page is opened it says so, to a server of the test's */

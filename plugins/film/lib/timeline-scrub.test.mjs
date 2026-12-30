@@ -52,6 +52,7 @@ export const clearKept = () => {
    shown, and the pictures that have a say in how they are drawn; window.share, which pictures may be shown on the way */
 window.asked = [];
 export const previewable = (c) => Boolean(window.cameras) || own.previewable(c);
+export const rollingAvc = () => window.rollingGroup || own.rollingAvc();
 export const seekPreviews = (targets, current, nudge, moving, share, says) => {
   const ids = (list) => list.map((c) => c.id).join(' '), cameras = [...targets.keys()];
   window.share = share;
@@ -162,6 +163,35 @@ test('repeated steps let a UHD seek land and coalesce to the latest request, wit
   assert.ok(result.uhd.last && result.proxy.last);
   assert.equal(result.uhd.picture, result.proxy.picture);
   assert.equal(result.uhd.picture, 750000);
+});
+
+test('a moving scrub can join its UHD decode without issuing another seek or holding a proxy', options, async () => {
+  const result = await preview(async () => {
+    const { watch, pendingScrub, stage } = window.__filmEditor;
+    const v = stage.clips().find(c => c.id === 'v').el;
+    const time = Object.getOwnPropertyDescriptor(v, 'currentTime');
+    let issued, scale = 1;
+    Object.defineProperty(v, 'videoWidth', { get: () => 3840 / scale });
+    Object.defineProperty(v, 'videoHeight', { get: () => 2160 / scale });
+    Object.defineProperty(v, 'currentTime', { ...time, set(t) { time.set.call(this, t); issued.resolve(); } });
+    const seek = async t => {
+      issued = Promise.withResolvers();
+      const draw = watch(t, null, { scrub: true, moving: true });
+      await issued.promise;
+      let checked = 0;
+      const changed = () => { checked++; };
+      const active = pendingScrub(t, changed);
+      const stale = pendingScrub(t + 0.1, changed);
+      const holds = Boolean(active?.(t + 0.1));
+      const cut = Boolean(active?.(stage.clips().find(c => c.id === 'v').pictureEnd));
+      await draw;
+      return [holds, cut, Boolean(stale), Boolean(active?.(t)), checked, window.picture()];
+    };
+    const uhd = await seek(0.5);
+    scale = 3;
+    return [uhd, await seek(0.75), window.seeks];
+  });
+  assert.deepEqual(result, [[true, false, false, false, 1, 500000], [false, false, false, false, 0, 750000], [0.5, 0.75]]);
 });
 
 test('dense scrubs show the same pictures as individual seeks and a commit positions the media inside a reused picture', options, async () => {
@@ -1013,4 +1043,15 @@ test('preview reserves the next cut, budgets by decoded dimensions and recovers 
   assert.deepEqual(result.limited, ['v', 'v0', 'v1', 'v2']);
   assert.deepEqual(result.proxies, result.warm);
   assert.deepEqual(result.visible, ['v4', 'v5', 'v6', 'v7', 'v8', 'v9']);
+});
+
+test('a spare refresh never delays the entrance or exit of a layer or crosses a cut', options, async () => {
+  const result = await preview(() => {
+    const { canRecoverFrame } = window.__filmEditor;
+    const ordinary = canRecoverFrame(0.4, 0.45);
+    window.rollingGroup = true;
+    return [ordinary, canRecoverFrame(0.4, 0.45), canRecoverFrame(0.96, 1.02),
+      canRecoverFrame(1.45, 1.5), canRecoverFrame(1.85, 1.91)];
+  }, { cuts: [1], layers: [LOGO], surfaces: true });
+  assert.deepEqual(result, [false, true, false, false, false]);
 });

@@ -89,6 +89,17 @@ for (const [extension, prefix, platform, arch] of [
   });
 }
 
+test('standalone 7za can verify the 7z embedded in a Windows executable, including its native programs', async t => {
+  const { dir, resources } = await fixture(t, 'resources', 'win32', 'x64');
+  const archive = join(dir, 'app.7z'), setup = join(dir, 'setup.exe');
+  execFileSync(await getPath7za(), ['a', archive, 'resources'], { cwd: dir });
+  writeFileSync(setup, Buffer.concat([Buffer.alloc(1024), readFileSync(archive), Buffer.alloc(32)]));
+  await verifyInstallerLicenses(setup, resources, name, 'x64');
+  const helper = 'app.asar.unpacked/node_modules/openfilm/src/native-grade/openfilm-grade.exe';
+  writeFileSync(join(resources, helper), 'changed');
+  await assert.rejects(verifyInstallerLicenses(setup, resources, name, 'x64'), error => error.message.endsWith(helper));
+});
+
 test('embedded notices need no external copies', async t => {
   const { dir, resources } = await fixture(t, 'resources', 'win32', 'x64', null);
   const file = join(dir, 'embedded.7z');
